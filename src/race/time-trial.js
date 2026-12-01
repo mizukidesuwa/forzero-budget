@@ -1,17 +1,18 @@
 import { COUNTDOWN_TICKS, PHYSICS_STEP, REJOIN_MS, STEP_MS } from '../core/clock.js';
 import { clamp, mix } from '../core/math.js';
-import { getActiveCampus, worldState } from '../core/state.js';
+import { worldState } from '../core/state.js';
 import { bindGameplayProfile, getGameplayProfileId } from '../core/gameplay-profiles.js';
 import { RIDE_RULES_REVISION } from '../data/ride-controls.js';
 import { MAX_REPLAY_SAMPLES, crossesGate, packPose, recordingRules, replayAt } from '../replay/ghost.js';
 import { replayFromTimedAttempt } from '../replay/timed-replay.js';
 import { soloBudget } from '../ride/budget.js';
+import { capturePhysicsStep } from '../ride/live-physics-context.js';
 import { makeCyclist, moveCyclist } from '../ride/physics.js';
 import { tuning190 } from '../ride/tuning-rules.js';
 import { bicycleAppearance, buildBike, buildVehicleTuning, knownVehicle, stockBike, vehicleChoices } from '../ride/vehicles.js';
 import { activeWind, captureRideEnvironment } from '../world/environment.js';
 import { courseFrame, plannedSpeed } from '../world/geometry.js';
-import { courseGround, createWorldQuery, nearestSafeRoad, surfaceAt } from '../world/query.js';
+import { createWorldQuery } from '../world/query.js';
 import { resolveMap } from '../world/registry.js';
 import { routeRefForCourse } from '../world/route-resolver.js';
 import { raceTrafficTime, stageRaceTraffic, trialTraffic } from '../world/traffic.js';
@@ -36,7 +37,7 @@ export class TimeTrial {
   constructor(event, bike = stockBike, vehicle = 'bike', worldQuery = null) {
     this.bike = bike;
     this.vehicle = knownVehicle(vehicle);
-    this.worldQuery = worldQuery;
+    this.worldQueryOverride = worldQuery;
     this.online = false;
     this.recordsByProfile = new Map();
     this.practiceBest = new Map();
@@ -57,6 +58,7 @@ export class TimeTrial {
   select(event, opponent = null, extraOpponents = []) {
     this.practice = null;
     this.event = event;
+    this.worldQuery = this.worldQueryOverride ?? createWorldQuery(event.campus, event.mapRevision);
     this.opponent = opponent;
     this.extraOpponents = Array.isArray(extraOpponents) ? extraOpponents.slice(0, 2) : [];
     this.abandon();
@@ -203,6 +205,7 @@ export class TimeTrial {
     launch = null, recordReplay = true, onStart, onTerminal, onRelease } = {}) {
     this.startFailure = null;
     const event = this.event;
+    if (this.worldQuery.available === false) return { reason: /** @type {const} */ ('map-revision-unavailable') };
     const challenge = mode === 'challenge';
     if (challenge && (!launch?.environment || !launch.parts || !Object.hasOwn(vehicleChoices, launch.vehicle) || practice || this.online)) return { reason: /** @type {const} */ ('invalid-challenge') };
     const environment = challenge ? freezeLaunchEnvironment(launch.environment) : this.captureStartEnvironment(options);
@@ -268,14 +271,12 @@ export class TimeTrial {
     const startGate = this.event.gates[fromGate], endGate = this.event.gates[toGate];
     const { rider } = this;
     const drive = rider.tuning ?? rider.bike;
-    const campus = this.worldQuery?.campus ?? getActiveCampus();
+    const query = this.worldQuery;
     if (fromGate > 0) {
       const frame = courseFrame(this.event.path, startGate.distance);
-      rider.position = courseGround(this.event, frame.p, startGate.rise);
+      rider.position = query.courseGround(this.event, frame.p, startGate.rise);
       rider.heading = Math.atan2(frame.f[2], frame.f[0]);
-      rider.paved = this.worldQuery
-        ? this.worldQuery.surfaceAt(rider.position[0], rider.position[2], campus === 'szu')
-        : surfaceAt(rider.position[0], rider.position[2], campus === 'szu', campus);
+      rider.paved = query.surfaceAt(rider.position[0], rider.position[2], query.campus === 'szu');
     }
     this.nextGate = fromGate + 1;
     this.routeAnchor = startGate.distance;
@@ -399,14 +400,12 @@ export class TimeTrial {
     const ride = makeCyclist(this.event, this.rider.bike, this.rider.vehicle, this.rider.tuning, this.worldQuery);
     const from = last?.distance ?? 0;
     const at = Math.max(from, Math.min(this.routeAnchor - 3.1, gates[this.nextGate].distance - 6.1));
-    const campus = this.worldQuery?.campus ?? getActiveCampus();
+    const query = this.worldQuery;
     if (last) {
       const frame = courseFrame(this.event.path, at);
-      ride.position = courseGround(this.event, frame.p);
+      ride.position = query.courseGround(this.event, frame.p);
       ride.heading = Math.atan2(frame.f[2], frame.f[0]);
-      ride.paved = this.worldQuery
-        ? this.worldQuery.surfaceAt(ride.position[0], ride.position[2], campus === 'szu')
-        : surfaceAt(ride.position[0], ride.position[2], campus === 'szu', campus);
+      ride.paved = query.surfaceAt(ride.position[0], ride.position[2], query.campus === 'szu');
     }
     ride.energy = this.rider.energy;
     if (ride.tuning?.rocketBoost) {
@@ -573,8 +572,8 @@ export class TimeTrial {
       stepRivals(this, PHYSICS_STEP);
     }
     const speedBefore = this.rider.speed;
-    const campus = this.worldQuery?.campus ?? getActiveCampus();
-    const exploring = campus === 'szu';
+    const query = this.worldQuery;
+    const exploring = query.campus === 'szu';
     const stepClock = raceTrafficTime(this);
     const stepWind = activeWind(this);
     this.previousRiderPose = {
@@ -583,7 +582,9 @@ export class TimeTrial {
       lean: this.rider.lean ?? 0,
       travel: this.rider.travel ?? 0,
     };
-    const previous = moveCyclist(this.rider, input, PHYSICS_STEP, exploring, stepWind, stepClock, trialTraffic(this).vehicles, this.worldQuery, this.rideEnvironment);
+    const physicsStep = capturePhysicsStep(this.rideEnvironment, this);
+    const previous = moveCyclist(this.rider, input, PHYSICS_STEP, exploring, stepWind, stepClock,
+      trialTraffic(this).vehicles, query, this.rideEnvironment, physicsStep);
     if (this.phase === 'race') {
       const feedback = this.feedbackStats;
       if (this.rider.drafting) feedback.draftingMs += STEP_MS;
@@ -605,9 +606,7 @@ export class TimeTrial {
         this.rejoin();
         this.rejoinReason = label;
       } else {
-        const spot = this.worldQuery
-          ? this.worldQuery.nearestSafeRoad(this.rider.position[0], this.rider.position[2])
-          : nearestSafeRoad(this.rider.position[0], this.rider.position[2], campus);
+        const spot = query.nearestSafeRoad(this.rider.position[0], this.rider.position[2]);
         if (spot) {
           this.rider.position = [...spot.p];
           this.previousRiderPose = null;
@@ -616,10 +615,7 @@ export class TimeTrial {
           this.rider.yawRate = 0;
           this.rider.lean = 0;
           this.rider.slip = 0;
-          this.rider.paved = this.worldQuery
-            ? this.worldQuery.surfaceAt(spot.p[0], spot.p[2], exploring)
-            : surfaceAt(spot.p[0], spot.p[2], exploring, campus);
-          const query = this.worldQuery ?? createWorldQuery(campus);
+          this.rider.paved = query.surfaceAt(spot.p[0], spot.p[2], exploring);
           this.rider.surfaceKind = query.hasSurfaceKinds ? query.surfaceKindAt(spot.p[0], spot.p[2], exploring) :
             (this.rider.paved ? 'paved' : 'grass');
           const now = typeof performance !== 'undefined' ? performance.now() : Date.now();

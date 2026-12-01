@@ -105,3 +105,5 @@ export const mapDetailPerformanceBudget = {
   maxTriangleMultiplier: 1.10,
   maxMeshCellMultiplier: 1.10,
 };
+
+export const groundMeshBatching = Object.freeze({ minTriangles: 16_384, cellWidth: 128 });

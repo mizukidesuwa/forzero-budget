@@ -97,7 +97,7 @@ function stageReleaseArtifacts(targetDir) {
   const manifest = {
     name: pkg.name,
     version,
-    stagedAt: new Date().toISOString(),
+    ...(build.sourceCommit ? { sourceCommit: build.sourceCommit } : {}),
     desktopEntries: desktopRequired.length,
     artifacts,
   };
@@ -270,7 +270,6 @@ function buildGitHubExport(candidate) {
     'AGENTS.md',
     'CHANGELOG.md',
     'CONTRIBUTING.md',
-    'FORZERO-3.0.0-PLAN.md',
     'FORZERO-ROUTE-SKIN-DESIGN.md',
     'FORZERO-WORK-GUIDE.md',
     'HISTORY.md',

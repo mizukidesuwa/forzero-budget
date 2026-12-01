@@ -18,7 +18,7 @@ import { CampusCourier } from '../race/courier.js';
 import { restoreInstalledMapPackages } from '../world/map-packages.js';
 import saveRules from '../data/shared-rules.cjs';
 import { friendArchiveTransaction, friendScoreKey, readFriendScores, readSavedFriendGhost, recordingRules, validReplay } from '../replay/ghost.js';
-import { setActiveWeather } from '../render/atmosphere.js';
+import { setActiveWeather } from '../world/weather.js';
 import { CUSTOM_SKIN_KEY, refreshRiderSkinRegistry, restoredRiderSkinLibrary } from '../ride/rider-skin.js';
 import { DRIVER_KEY, knownVehicle, readDriverProfile, savedBike, savedVehicleTunings } from '../ride/vehicles.js';
 import { message, translate } from './language.js';

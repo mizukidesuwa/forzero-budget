@@ -159,6 +159,7 @@ export function createMapPackageScene(pack) {
       // The rectangular map ends at the terrain edge. A sloping edge must
       // still trigger recovery when crossed in an uphill direction.
       rideElevation: (/** @type {number} */ x, /** @type {number} */ z) => inside(x, z) ? rideElevation(x, z) : belowBoundary,
+      terrainMeshHeight: (/** @type {number} */ x, /** @type {number} */ z) => inside(x, z) ? rideElevation(x, z) : null,
       nearestSafeRoad,
       cliffHazardAt: (/** @type {number} */ x, /** @type {number} */ z) => !inside(x, z),
       riderGrade: (/** @type {number[]} */ [x, , z], /** @type {number} */ heading) => {

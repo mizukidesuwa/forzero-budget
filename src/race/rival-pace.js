@@ -2,7 +2,7 @@ import { rivalRules as rules, benchmarkRules } from '../data/race.js';
 import { createWorldQuery } from '../world/query.js';
 
 export function rivalPaceProfile(event, run, vehicle, targetMs, difficulty = 'standard', driverIndex = 0) {
-  const query = createWorldQuery(event.campus);
+  const query = createWorldQuery(event.campus, event.mapRevision);
   const skill = rules.skill[vehicle];
   const behavior = rules.behavior[difficulty] ?? rules.behavior.standard;
   const samples = [run.samples[0].slice()];

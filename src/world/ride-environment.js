@@ -1,7 +1,7 @@
 // @ts-check
 import { clamp } from '../core/math.js';
 import { WIND_LABELS, customWindLimits } from '../data/environment.js';
-import { knownWeather } from '../render/atmosphere.js';
+import { knownWeather } from '../data/weather.js';
 import { knownTraffic, trafficSeedFor } from './traffic.js';
 
 /**

@@ -1,7 +1,8 @@
 import { ROAD_Y, TAU, mix } from '../core/math.js';
 import { Shape } from '../core/shape.js';
 import { getActiveCampus, getPreferences, worldState } from '../core/state.js';
-import { getActiveWeatherId, knownWeather, weatherChoices } from '../render/atmosphere.js';
+import { knownWeather, rideWeather } from '../data/weather.js';
+import { getActiveWeatherId } from './weather.js';
 import { courseFrame } from './geometry.js';
 import { createWorldQuery, rideElevation } from './query.js';
 import { createSpatialGrid } from './spatial-grid.js';
@@ -157,6 +158,6 @@ export function windEffectLabel(raceObj, label = text => text) {
   const shelter = exposure < .70 ? ' · ' + label('背风') : '';
   const direction = `${label(wind.label)} ${speed}m/s · ${label(rel)}${shelter}`;
   if (wind.custom) return direction;
-  const weatherName = label(weatherChoices[wind.weather]?.name ?? wind.weather);
+  const weatherName = label(rideWeather[wind.weather]?.name ?? wind.weather);
   return `${weatherName} · ${direction}`;
 }

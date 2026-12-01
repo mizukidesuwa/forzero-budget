@@ -1,0 +1,211 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { setTimeout as delay } from 'node:timers/promises';
+import { openTestBrowser } from './browser-runner.mjs';
+import { readBuildManifest } from './build-manifest.mjs';
+
+const args = process.argv.slice(2);
+const requireHardware = args.includes('--hardware');
+const enforceTarget = args.includes('--require-target');
+const desktopOnly = args.includes('--desktop-only');
+const baseline = args.find(arg => arg.startsWith('--baseline='))?.slice('--baseline='.length);
+assert.ok(!enforceTarget || requireHardware && desktopOnly, '--require-target needs --hardware --desktop-only');
+
+const output = resolve(process.env.FORZERO_PLAYER_PERF_OUTPUT ?? 'dist-v2/player-performance.verify.json');
+const buildDir = process.env.FORZERO_BUILD_DIR ?? 'dist-v2';
+const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+const { mobile } = readBuildManifest(buildDir, pkg);
+const desktop = { name: 'desktop', width: 1280, height: 720, deviceScaleFactor: 1, mobile: false };
+const phone = { name: 'phone-emulation', width: 412, height: 820, deviceScaleFactor: 2, mobile: true };
+const scenarios = [
+  ...(baseline ? [{ version: 'baseline', profile: desktop, file: join(baseline, 'index.html') }] : []),
+  { version: pkg.version, profile: desktop, file: join(buildDir, 'desktop', 'index.html') },
+  ...desktopOnly ? [] : [{ version: pkg.version, profile: phone, file: join(buildDir, mobile.file) }],
+];
+if (baseline && process.env.FORZERO_PERF_ORDER === 'reverse') scenarios.reverse();
+const refreshMs = 1000 / 60;
+const desktopBudget = {
+  p95Ms: refreshMs + 2, p99Ms: refreshMs * 2 + 2, lateFrameShare: .05, multiRefreshFrameShare: .01,
+  inputResponseP95Ms: refreshMs * 3, firstFrameP95Ms: refreshMs * 4,
+};
+const samplesPerRun = 360;
+const inputBursts = 8;
+const softwareRenderer = /swiftshader|software|llvmpipe|basic render/i;
+
+function percentile(samples, fraction) {
+  const ascending = [...samples].sort((a, b) => a - b);
+  return ascending[Math.ceil(ascending.length * fraction) - 1];
+}
+
+function instrumentRide(frames, touch, bursts) {
+  const { race, canvas } = globalThis.__FORZERO__;
+  const gl = canvas.getContext('webgl2');
+  const audit = { intervals: [], inputs: [], travel: 0, glError: null, finished: false };
+  globalThis.playerAudit = audit;
+  const advance = race.advance;
+  const draw = gl.drawElements;
+  let pending, previous = null;
+  const inputEvent = touch ? 'pointerdown' : 'keydown';
+  const markInput = event => {
+    const gas = touch ? event.target.closest('[data-drive="gas"]') : event.code === 'ArrowUp';
+    if (!event.isTrusted || !gas) return;
+    pending = { inputAt: event.timeStamp, throttle: race.rider.throttle, responseMs: null, firstFrameMs: null };
+    audit.inputs.push(pending);
+  };
+  globalThis.addEventListener(inputEvent, markInput, true);
+  race.advance = function (...args) {
+    const result = advance.apply(this, args);
+    if (pending && pending.responseMs === null && this.rider.throttle > pending.throttle + .001) {
+      pending.responseMs = performance.now() - pending.inputAt;
+    }
+    return result;
+  };
+  gl.drawElements = function (...args) {
+    if (pending?.responseMs !== null && pending?.responseMs !== undefined && pending.firstFrameMs === null) {
+      pending.firstFrameMs = performance.now() - pending.inputAt;
+      pending = null;
+    }
+    return draw.apply(this, args);
+  };
+  const startTravel = race.rider.travel;
+  const onFrame = now => {
+    if (previous !== null && audit.intervals.length < frames) audit.intervals.push(now - previous);
+    previous = now;
+    audit.travel = Math.max(audit.travel, race.rider.travel - startTravel);
+    if (audit.intervals.length >= frames && audit.inputs.length === bursts && !pending) {
+      delete race.advance;
+      delete gl.drawElements;
+      globalThis.removeEventListener(inputEvent, markInput, true);
+      audit.glError = gl.getError();
+      audit.finished = true;
+    } else {
+      globalThis.requestAnimationFrame(onFrame);
+    }
+  };
+  globalThis.requestAnimationFrame(onFrame);
+}
+
+async function measure({ version, profile, file }) {
+  const { rpc, close } = await openTestBrowser({ hardwarePreferred: requireHardware, timeoutMs: 120_000 });
+  try {
+    const { targetId } = await rpc('Target.createTarget', { url: 'about:blank' });
+    const { sessionId } = await rpc('Target.attachToTarget', { targetId, flatten: true });
+    await rpc('Page.enable', {}, sessionId);
+    await rpc('Performance.enable', {}, sessionId);
+    await rpc('Target.activateTarget', { targetId });
+    const taskDuration = async () => (await rpc('Performance.getMetrics', {}, sessionId)).metrics
+      .find(metric => metric.name === 'TaskDuration').value;
+    const evaluate = async expression => {
+      const result = await rpc('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, sessionId);
+      if (result.exceptionDetails) throw Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
+      return result.result.value;
+    };
+    const waitFor = async (condition, label, timeout = 30_000) => {
+      const deadline = Date.now() + timeout;
+      while (!await evaluate(condition)) {
+        if (Date.now() >= deadline) {
+          const detail = await evaluate(`JSON.stringify({ errors: globalThis.playerErrors,
+            inputs: globalThis.playerAudit?.inputs, phase: globalThis.__FORZERO__?.race.phase,
+            paused: globalThis.__FORZERO__?.race.paused })`);
+          throw Error(profile.name + ': timed out waiting for ' + label + ' ' + detail);
+        }
+        await delay(50);
+      }
+    };
+    const { name, ...viewport } = profile;
+    await rpc('Emulation.setDeviceMetricsOverride', viewport, sessionId);
+    await rpc('Emulation.setTouchEmulationEnabled', { enabled: profile.mobile }, sessionId);
+    const navigation = await rpc('Page.navigate', { url: pathToFileURL(resolve(file)).href }, sessionId);
+    assert.ok(!navigation.errorText, navigation.errorText);
+    await waitFor('globalThis.__FORZERO__?.ready === true', 'build startup', 60_000);
+    await evaluate(`
+      globalThis.playerErrors = [];
+      addEventListener('error', event => playerErrors.push(event.message));
+      addEventListener('unhandledrejection', event => playerErrors.push(String(event.reason)));
+    `);
+    await evaluate(`(() => {
+      const f = globalThis.__FORZERO__;
+      Object.assign(f.preferences, { resolution: 'fast', aa: 'fxaa', collision: false });
+      f.race.freeRide();
+      f.arriveAtStation();
+      f.ui.travel.click();
+      f.ui.travelChoices.querySelector('[data-destination="shunde2"]').click();
+    })()`);
+    await waitFor("globalThis.__FORZERO__.activeCampus === 'shunde2' && !globalThis.__FORZERO__.pendingCampus", 'arrival');
+    const browser = await rpc('Browser.getVersion');
+    const target = await evaluate(`(async () => {
+      const f = globalThis.__FORZERO__;
+      f.setActiveWeather('rain');
+      f.race.freeRide();
+      f.stage.focus();
+      for (let i = 0; i < 20; i++) await new Promise(requestAnimationFrame);
+      const gl = f.canvas.getContext('webgl2'), info = gl.getExtension('WEBGL_debug_renderer_info');
+      const pedal = f.stage.querySelector('[data-drive="gas"]').getBoundingClientRect();
+      return { renderer: info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),
+        canvas: [f.canvas.width, f.canvas.height], course: f.race.event.id,
+        x: pedal.left + pedal.width / 2, y: pedal.top + pedal.height / 2, pedalWidth: pedal.width };
+    })()`);
+    if (requireHardware) assert.ok(!softwareRenderer.test(target.renderer), 'A hardware WebGL renderer is required');
+    if (profile.mobile) assert.ok(target.pedalWidth > 0, 'Touch controls must be visible');
+    assert.equal(await evaluate('document.visibilityState'), 'visible', 'Browser tab must remain visible');
+    const taskBefore = await taskDuration();
+    await evaluate(`(${instrumentRide.toString()})(${samplesPerRun}, ${profile.mobile}, ${inputBursts})`);
+
+    const gas = pressed => profile.mobile
+      ? rpc('Input.dispatchTouchEvent', { type: pressed ? 'touchStart' : 'touchEnd',
+        touchPoints: pressed ? [{ x: target.x, y: target.y }] : [] }, sessionId)
+      : rpc('Input.dispatchKeyEvent', { type: pressed ? 'rawKeyDown' : 'keyUp',
+        key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 }, sessionId);
+    for (let i = 0; i < inputBursts; i++) {
+      await gas(true);
+      await waitFor(`globalThis.playerAudit.inputs[${i}]?.firstFrameMs != null`, 'accelerator response', 8000);
+      await delay(400);
+      await gas(false);
+      await delay(160);
+    }
+    await waitFor('globalThis.playerAudit.finished', 'all frame samples', 105_000);
+    const { intervals, inputs, travel, glError } = await evaluate('globalThis.playerAudit');
+    assert.equal(glError, 0, 'WebGL error during ride');
+    assert.ok(travel > 2, 'Driving must move the rider');
+    assert.equal(inputs.length, inputBursts);
+    const delays = inputs.flatMap(({ responseMs, firstFrameMs }) => [responseMs, firstFrameMs]);
+    assert.ok(delays.every(value => typeof value === 'number' && value >= 0 && Number.isFinite(value)), 'Invalid input timestamp');
+    assert.equal(intervals.length, samplesPerRun);
+    const p95Ms = percentile(intervals, .95);
+    const browserTaskMs = ((await taskDuration()) - taskBefore) * 1000;
+    const result = { version, profile: name, viewport, browser: browser.product, renderer: target.renderer,
+      canvas: target.canvas, course: target.course, weather: 'rain', resolution: 'fast', aa: 'fxaa',
+      samples: intervals.length, inputs: inputs.length, travel, browserTaskMs,
+      p50Ms: percentile(intervals, .50), p95Ms, p99Ms: percentile(intervals, .99),
+      longestMs: Math.max(...intervals),
+      lateFrameShare: intervals.filter(ms => ms > refreshMs + 2).length / intervals.length,
+      multiRefreshFrameShare: intervals.filter(ms => ms > refreshMs * 2 + 2).length / intervals.length,
+      inputResponseP95Ms: percentile(inputs.map(input => input.responseMs), .95),
+      firstFrameP95Ms: percentile(inputs.map(input => input.firstFrameMs), .95),
+    };
+    assert.deepEqual(await evaluate('globalThis.playerErrors'), [], 'Browser runtime errors during ride');
+    assert.ok(p95Ms <= 250, profile.name + ': player frame smoke budget exceeded');
+    console.log(JSON.stringify(result));
+    return result;
+  } finally {
+    await close();
+  }
+}
+
+const results = [];
+for (const scenario of scenarios) results.push(await measure(scenario));
+if (baseline) {
+  const [first, second] = results.filter(result => result.profile === desktop.name);
+  assert.equal(first.renderer, second.renderer, 'Compare builds on the same renderer');
+}
+mkdirSync(dirname(output), { recursive: true });
+writeFileSync(output, JSON.stringify({ refreshMs, desktopBudget, results }, null, 2) + '\n');
+if (enforceTarget) {
+  const candidate = results.find(result => result.version === pkg.version);
+  for (const [metric, limit] of Object.entries(desktopBudget)) {
+    assert.ok(candidate[metric] <= limit, `${metric}: ${candidate[metric]} exceeds ${limit}`);
+  }
+}
+console.log('Real-input frame and response report:', output);

@@ -26,7 +26,7 @@ try {
   copyFileSync(new URL('./stage-release.mjs', import.meta.url), stageScript);
   copyFileSync(new URL('./build-manifest.mjs', import.meta.url), join(root,'scripts','build-manifest.mjs'));
   for (const file of ['.editorconfig', '.gitattributes', '.gitignore', 'AGENTS.md', 'CHANGELOG.md', 'CONTRIBUTING.md',
-    'FORZERO-3.0.0-PLAN.md', 'FORZERO-ROUTE-SKIN-DESIGN.md', 'FORZERO-WORK-GUIDE.md', 'HISTORY.md', 'LICENSE', 'README.md', 'SECURITY.md',
+    'FORZERO-ROUTE-SKIN-DESIGN.md', 'FORZERO-WORK-GUIDE.md', 'HISTORY.md', 'LICENSE', 'README.md', 'SECURITY.md',
     'eslint.config.mjs', 'jsconfig.json']) write(file);
   const metadata = { name: 'forzero-budget', version };
   write('package.json', JSON.stringify({...metadata,scripts:{test:'node scripts/test-export.mjs'}}));

@@ -1,7 +1,7 @@
 // @ts-check
 import { trialMedal } from '../race/records.js';
 import { aiRank } from '../race/rivals.js';
-import { activeStage } from '../world/maps/szu.js';
+import { activeStage } from '../race/race-review.js';
 import { checkpointLabel, message, translate } from './language.js';
 import { gapTone, signedSeconds } from './presentation-text.js';
 

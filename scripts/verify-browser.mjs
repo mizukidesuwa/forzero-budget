@@ -1587,12 +1587,13 @@ try {
       }
       const fit = await evaluate(`(()=>{
         const f=__FORZERO__, u=f.ui, r=f.race, box=element=>element.getBoundingClientRect();
-        const rider=r.rider, campus=f.activeCampus;
+        const rider=r.rider, campus=f.activeCampus, query=r.worldQuery;
         const missedGate=r.missedGate;
         const sample=${JSON.stringify(shenbuGravel)};
         const fitsHorizontally=(inner,outer)=>inner.width>0 && inner.left>=outer.left && inner.right<=outer.right;
         try {
           f.activeCampus='shunde';
+          r.worldQuery=f.createWorldQuery('shunde');
           r.rider={...rider,...sample,speed:30,inPuddle:true,draft:{charge:.6}};
           r.missedGate=true;
           f.updateHud();
@@ -1623,6 +1624,7 @@ try {
         } finally {
           r.rider=rider;
           r.missedGate=missedGate;
+          r.worldQuery=query;
           f.activeCampus=campus;
           f.updateHud();
         }

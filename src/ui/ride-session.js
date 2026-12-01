@@ -2,7 +2,7 @@
 import { BlindNav } from '../race/blind-nav.js';
 import { ShadowChase } from '../race/chase.js';
 import { CampusCourier } from '../race/courier.js';
-import { getActiveWeatherId, setActiveWeather } from '../render/atmosphere.js';
+import { getActiveWeatherId, setActiveWeather } from '../world/weather.js';
 import { getActiveCampus, getPreferences, setActiveCampus, worldState } from '../core/state.js';
 import { clearWorldShapes, sceneLists } from '../world/geometry.js';
 import { buildRidingScene } from '../world/scene-builder.js';

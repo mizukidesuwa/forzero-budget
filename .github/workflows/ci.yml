@@ -61,9 +61,21 @@ jobs:
       - run: node scripts/verify-browser.mjs
       - run: node scripts/verify-four-player.mjs --network-only
 
+  acceptance:
+    name: Required checks
+    if: ${{ always() }}
+    needs: [verify, browser-e2e]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every verification job to succeed
+        env:
+          VERIFY: ${{ needs.verify.result }}
+          BROWSER: ${{ needs.browser-e2e.result }}
+        run: test "$VERIFY" = success && test "$BROWSER" = success
+
   pages:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    needs: browser-e2e
+    needs: acceptance
     permissions:
       contents: read
       pages: write
@@ -72,7 +84,7 @@ jobs:
 
   release:
     if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
-    needs: browser-e2e
+    needs: acceptance
     permissions:
       contents: write
     uses: ./.github/workflows/release.yml

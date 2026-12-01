@@ -1,8 +1,19 @@
 # 更新日志（CHANGELOG）
 
-## Unreleased
+## 3.0.1
+
+- 发车和空间查询绑定地图修订。旧地图包复盘按同一修订读取地形、路面与围挡，缺失修订可明确识别。天气抓地与本局物理步使用独立参数和状态，地图提供者负责道路、桥面与亭廊的驾驶文案。关联 `src/world/query.js`、`src/race/time-trial.js`、`src/ride/live-physics-context.js` 和 `src/ui/ride-location.js`。
+- 大地形可按视野裁剪。场景网格以紧凑索引分块，切图时释放已离开的雨水网格和反射引用。真实键盘、触屏与切图性能报告分别增加帧间隔尾部、物理响应、首次绘制提交和堆内存低水位。关联 `src/render/`、`scripts/verify-player-performance.mjs` 和 `scripts/verify-performance.mjs`。
+- 局域网竞速仅在本轮时间窗接收完赛，抓捕时间按房主收到事件的时刻记录。3.0.1 桌面优先迁移同级 3.0.0 存档。关联 `server/server.mjs`。
+- 主分支验收汇总为 `Required checks`。发行工作流对同一份候选运行专项浏览器检查和 Windows 便携启动，发布清单记录源码提交及 SHA-256。GitHub Release 在草稿中上传并校验附件，重复执行时核对已有附件。关联 `.github/workflows/` 和 `scripts/publish-release.mjs`。
+- 地图制作指南补充每周挑战接入规范，说明地图路网输入、共享种子生成、路线重建和跨客户端验收。入口位于 `FORZERO-WORK-GUIDE.md` 和 `src/world/maps/README.md`。
+
+- 通过 `npm run lint`、`npm run typecheck`、`npm run build`、`npm run build:release:win`、`npm run verify:all -- --skip-build` 的 34 项回归，以及栖霭湖山道和四人联机专项。Windows 便携包通过空 PATH 的启动、3.0.0 存档迁移和开房测试。验收沿用原 24 条赛线与地图、资产、运行时基线。
 
 ## 3.0.0
+
+- 主工作区同步至 3.0.0。移除已完成的规划文档，并同步调整 `scripts/stage-release.mjs` 的源码导出清单和发布验收用例。沿用 3.0.0 的地图与运行时基线。
+- 从根目录通过 `npm run lint`、`npm run typecheck`、`npm run build:release:win` 和 `npm run verify:all -- --skip-build` 的 33 项回归。栖霭湖山道通过 `node scripts/verify-shunde2.mjs` 和 `node scripts/verify-four-player.mjs --shunde2 --network-only`。发布导出的源码副本通过 `npm test` 的 23 项检查，四个本地发行文件的 SHA-256 与正式版一致。
 
 ### 3.0.0 · 音效音量
 

@@ -22,3 +22,12 @@ export function raceReviewRows(race) {
     }));
   return rows.filter(row => row.sector !== null);
 }
+
+/**
+ * @template {{finishGate: number, name: string}} Stage
+ * @param {{stages?: readonly Stage[]}} event @param {number} nextGate
+ * @returns {Stage | undefined}
+ */
+export function activeStage(event, nextGate) {
+  return event.stages?.find(stage => nextGate <= stage.finishGate) ?? event.stages?.at(-1);
+}

@@ -118,7 +118,7 @@ export function makeBenchmark(event, vehicle = 'bike', drive = null) {
   const tuning = drive ?? vehicleChoices[vehicle], cycling = vehicle === 'bike';
   const top = cycling ? (drive ? drive.roadSpeed * benchmarkRules.tunedBikeSpeedScale : benchmarkRules.stockBikeSpeed) : tuning.roadSpeed * benchmarkRules.poweredSpeedScale;
   const acceleration = cycling ? benchmarkRules.bikeAcceleration * (drive?.force ?? 1) : benchmarkRules.poweredAcceleration * tuning.force;
-  const query = createWorldQuery(event.campus);
+  const query = createWorldQuery(event.campus, event.mapRevision);
   const variedSurface = query.hasSurfaceKinds;
   const interval = recordingRules(vehicle).interval;
   const cornerPace = vehicle === 'trail' ? Math.sqrt(tuning.roadGrip / stockBike.roadGrip) : 1;

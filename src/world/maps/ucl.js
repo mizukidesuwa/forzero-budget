@@ -2073,6 +2073,8 @@ registerCampus('ucl', {
   buildScene: ({ legacyUclFence }) => buildUclWorld(legacyUclFence),
   getCourses: () => londonCourses,
   getReplayPaths: () => londonRoads.values(),
+  roadNameAt: (x, z) => uclWayByPath.get(uclStreetAt(x, z, 1.15)),
+  gateTagHeight: 4.36,
   buildTraffic: () => buildLondonTraffic(cityVehicles),
   timingSpan: (frame, _c, fallback) => londonGateSpan(frame, fallback),
   safeToRide: (x, z) => canRideUcl(x, z),
