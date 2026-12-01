@@ -1,12 +1,19 @@
-name: FORZERO 3.0.1 candidate audio diagnostic
+name: FORZERO 3.0.1 candidate input diagnostic
 on: workflow_dispatch
 permissions:
   contents: read
   actions: read
 jobs:
   verify-exact-candidate:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    defaults:
+      run:
+        shell: bash
     env:
       FORZERO_BROWSER_RPC_TIMEOUT_MS: '120000'
     steps:
@@ -23,19 +30,16 @@ jobs:
           github-token: ${{ github.token }}
           run-id: '46663099768'
           path: dist-v2
-      - name: Check candidate source and browser
+      - name: Check candidate source and report runner hardware
         run: |
           TAGGED_COMMIT=$(git rev-parse 'refs/tags/v3.0.1^{commit}')
           test "$TAGGED_COMMIT" = "$(node -p 'require("./dist-v2/build-manifest.json").sourceCommit')"
           git diff --exit-code "$TAGGED_COMMIT" HEAD -- src server package.json package-lock.json
-          CHROME=$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)
-          test -x "$CHROME"
-          echo "CHROME_PATH=$CHROME" >> "$GITHUB_ENV"
-      - run: node scripts/verify-ride-audio.mjs
+          node -p 'JSON.stringify({ platform: process.platform, cpus: require("node:os").cpus().length, cpu: require("node:os").cpus()[0]?.model })'
       - run: node scripts/verify-player-performance.mjs
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: success()
         with:
-          name: forzero-diagnostic-performance
+          name: forzero-input-diagnostic-${{ matrix.os }}
           path: dist-v2/*perf*.verify.json
-          if-no-files-found: ignore
+          if-no-files-found: error
