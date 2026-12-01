@@ -29,7 +29,15 @@ const [shundeStart, shundeEnd] = shunde.gravel[0];
 const shundeRoadProbe = shunde.path.rows.filter(row => row.distance >= shundeStart - 12 && row.distance <= shundeEnd + 16);
 
 function tapAudio() {
-  const { AudioNode, OscillatorNode, GainNode, BiquadFilterNode } = globalThis;
+  const { AudioContext, AudioNode, OscillatorNode, GainNode, BiquadFilterNode } = globalThis;
+  if ('setSinkId' in AudioContext.prototype) {
+    // Keep rendering PCM on hosted browsers without a physical audio device.
+    globalThis.AudioContext = class extends AudioContext {
+      constructor(options) {
+        super({ ...options, sinkId: { type: 'none' } });
+      }
+    };
+  }
   const connect = AudioNode.prototype.connect;
   const edges = new Map();
   let mixer, freehub;
@@ -72,20 +80,29 @@ function tapAudio() {
       return true;
     },
     async measure({ settle = 330, duration = 300 } = {}) {
-      const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-      await sleep(settle);
+      if (settle) await new Promise(resolve => requestAnimationFrame(resolve));
+      const { context } = this.channels.output;
+      const cutoff = performance.now() + 12000;
+      const waitForSample = async () => {
+        if (performance.now() >= cutoff) throw Error('Web Audio clock stalled at ' + context.currentTime + 's');
+        await new Promise(resolve => setTimeout(resolve, 15));
+      };
+
+      // Browser and Web Audio clocks can diverge during shader compilation.
+      const start = context.currentTime + settle / 1000;
+      while (context.currentTime < start) await waitForSample();
       const channels = Object.entries(this.channels);
       const peaks = Object.fromEntries(channels.map(([channel]) => [channel, 0]));
       const samples = new Float32Array(channels[0][1].fftSize);
-      const end = performance.now() + duration;
+      const end = context.currentTime + duration / 1000;
       do {
         for (const [channel, analyser] of channels) {
           analyser.getFloatTimeDomainData(samples);
           const rms = Math.sqrt(samples.reduce((sum, value) => sum + value * value, 0) / samples.length);
           peaks[channel] = Math.max(peaks[channel], rms);
         }
-        await sleep(15);
-      } while (performance.now() < end);
+        await waitForSample();
+      } while (context.currentTime < end);
       return peaks;
     },
   };

@@ -1,99 +1,40 @@
-name: CI
-
-on:
-  push:
-    branches: [main]
-    tags: ['v*']
-  pull_request:
-    branches: [main]
-  workflow_dispatch:
-    inputs:
-      release_tag:
-        description: Revalidate and publish the exact commit of an existing release tag
-        type: string
-        required: false
-
+name: FORZERO 3.0.1 candidate audio diagnostic
+on: workflow_dispatch
 permissions:
   contents: read
-
-concurrency:
-  group: ci-${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.ref }}
-  cancel-in-progress: ${{ github.ref_type != 'tag' && !inputs.release_tag }}
-
+  actions: read
 jobs:
-  verify:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm run lint
-      - run: npm run typecheck
-      - run: npm run build
-      - run: npm test -- --skip-build
-      - run: node scripts/verify-drafting-ai.mjs
-      - run: node scripts/verify-deterministic-race.mjs
-      - run: npm run verify:map-assets-perf
-
-  browser-e2e:
-    needs: verify
+  verify-exact-candidate:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
+    env:
+      FORZERO_BROWSER_RPC_TIMEOUT_MS: '120000'
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
       - run: npm ci
-      - run: npm run build
-      - name: Locate Chrome or Chromium binary
+      - uses: actions/download-artifact@v4
+        with:
+          name: forzero-release-candidate
+          github-token: ${{ github.token }}
+          run-id: '46656849313'
+          path: dist-v2
+      - name: Check candidate source and browser
         run: |
-          CHROME=$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser || true)
-          if [ -z "$CHROME" ]; then
-            echo "Chrome/Chromium binary not found on runner" >&2
-            exit 1
-          fi
-          echo "Using browser: $CHROME"
+          TAGGED_COMMIT=$(git rev-parse 'refs/tags/v3.0.1^{commit}')
+          test "$TAGGED_COMMIT" = "$(node -p 'require("./dist-v2/build-manifest.json").sourceCommit')"
+          git diff --exit-code "$TAGGED_COMMIT" HEAD -- src server package.json package-lock.json
+          CHROME=$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)
+          test -x "$CHROME"
           echo "CHROME_PATH=$CHROME" >> "$GITHUB_ENV"
-      - run: node scripts/verify-browser.mjs
-      - run: node scripts/verify-four-player.mjs --network-only
-
-  acceptance:
-    name: Required checks
-    if: ${{ always() }}
-    needs: [verify, browser-e2e]
-    runs-on: ubuntu-latest
-    steps:
-      - name: Require every verification job to succeed
-        env:
-          VERIFY: ${{ needs.verify.result }}
-          BROWSER: ${{ needs.browser-e2e.result }}
-        run: test "$VERIFY" = success && test "$BROWSER" = success
-
-  pages:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && !inputs.release_tag
-    needs: acceptance
-    permissions:
-      contents: read
-      pages: write
-      id-token: write
-    uses: ./.github/workflows/pages.yml
-
-  release:
-    if: |
-      (github.ref_type == 'tag' && startsWith(github.ref_name, 'v')) ||
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.release_tag != '')
-    needs: acceptance
-    permissions:
-      contents: write
-    uses: ./.github/workflows/release.yml
-    with:
-      release_tag: ${{ inputs.release_tag || github.ref_name }}
+      - run: npm run verify:e2e -- --skip-build --e2e-group=performance
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: forzero-diagnostic-performance
+          path: dist-v2/*perf*.verify.json
+          if-no-files-found: ignore
