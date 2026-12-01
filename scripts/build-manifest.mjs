@@ -28,12 +28,19 @@ export function describeBuildFile(directory, file) {
   return { file, bytes:content.length, sha256:createHash('sha256').update(content).digest('hex') };
 }
 
+export function readSourceCommit(value) {
+  if (value === undefined) return null;
+  assert(typeof value === 'string' && /^[a-f0-9]{40}$/.test(value), 'Expected a full source commit SHA');
+  return value;
+}
+
 export function readBuildManifest(directory, pkg) {
   const build = buildIdentity(pkg);
   const manifest = JSON.parse(readFileSync(join(directory, buildManifestName), 'utf8'));
   assert(manifest.version === build.version && (manifest.buildId ?? manifest.version) === build.id &&
     ['development','release'].includes(manifest.kind), `Expected a completed build manifest for ${build.id}. Run the build again.`);
   assert.equal(manifest.mobile?.file, mobileBuildFile(build, manifest.kind === 'release'), 'Unexpected mobile build path');
+  if (manifest.sourceCommit != null) readSourceCommit(manifest.sourceCommit);
   return manifest;
 }
 

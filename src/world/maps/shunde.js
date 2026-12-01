@@ -143,8 +143,22 @@ export function parkFirmSurface(x, z) {
   return parkSurfaceKind(x, z) === 'paved';
 }
 
+function parkRideLocation(x, z, landmarkAt) {
+  if (parkPavilionDeck(x, z) !== null && !parkPaved(x, z)) return { roadName: '湖心亭', surface: 'plank' };
+  const shortcut = shundeShortcutAt(x, z);
+  if (shortcut) return { roadName: shortcut.name };
+  const branch = mountainRoadAt(x, z, true);
+  if (branch && branch.gap <= branch.lane.path.width + 2.5) {
+    return { roadName: branch.lane.path === mountainUp ? '神步山上山道' : '神步山下山道' };
+  }
+  if (Math.abs(bridgeAxis(x, z)) < 40 && Math.abs(parkBridgeSide(x, z)) < 6) return { roadName: '九孔伏波桥' };
+  return { roadName: landmarkAt('shunde', x, z, 42) ?? (parkPaved(x, z, -2) ? '青云湖环线' : '顺峰山公园') };
+}
+
 registerCampus('shunde', {
   buildScene: buildParkWorld,
+  rideLocationAt: parkRideLocation,
+  pitchRemoteRiders: true,
   getCourses: () => shundeCourses,
   getReplayPaths: () => [parkPath, ...mountainRoads.map(road => road.path), pavilionWalk],
   parkPath,

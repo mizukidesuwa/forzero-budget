@@ -13,9 +13,9 @@ export function resetStreetIndex() {
   worldState.indexedRoads = null;
 }
 
-export function indexRidingObstacles(region) {
+export function indexRidingObstacles(region, mapRevision = null) {
   const buildings = new Map(), trees = new Map(), fixtures = new Map(), city = new Map();
-  const lots = getCampusProvider(region)?.getBuildings?.() ?? campusFixtures;
+  const lots = getCampusProvider(region, mapRevision)?.getBuildings?.() ?? campusFixtures;
   for (const lot of lots) {
     for (const part of lot.parts ?? [lot]) {
       indexFootprint(buildings, { lot, part }, part, part.obstacleMargin ?? OBSTACLE_MARGIN);
@@ -32,7 +32,7 @@ export function indexRidingObstacles(region) {
   for (const { mesh, from, to } of terrainSpans) {
     indexSurfaceTriangles(mesh, from, to, { index: ground, maxCellsPerFace });
   }
-  return { region, buildings, trees, fixtures, city, ground };
+  return { region, mapRevision, buildings, trees, fixtures, city, ground };
 }
 
 export function uclFixtureAt(x, z) {

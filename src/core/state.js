@@ -26,7 +26,6 @@ export const worldState = {
   storage: browserPlayerStorage(),
   ui: null,
   hooks: {
-    onWeatherChange: null,
     playSound: null,
     scheduleSave: /** @type {(() => void) | null} */ (null),
     onlineDraftingAt: null,

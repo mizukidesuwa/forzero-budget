@@ -12,6 +12,8 @@ const args = process.argv.slice(2);
 const baselineArg = args.find(arg => arg.startsWith('--baseline='));
 const baselineDir = baselineArg?.slice('--baseline='.length) ?? (args.includes('--baseline') ? process.env.FORZERO_BASELINE_DIR : null);
 if ((baselineArg || args.includes('--baseline')) && !baselineDir) throw Error('Provide a directory with --baseline=<directory> or FORZERO_BASELINE_DIR');
+const baselineCurrentMaps = args.includes('--baseline-current-maps');
+assert.ok(!baselineCurrentMaps || baselineDir, '--baseline-current-maps requires --baseline');
 const { version: currentVersion } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 const editions = [
   ...(baselineDir ? [['historical baseline', join(baselineDir, 'index.html')]] : []),
@@ -78,6 +80,20 @@ for (const [version, file] of editions) {
     await rpc('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false }, sessionId);
     await rpc('Page.addScriptToEvaluateOnNewDocument', { source: `
       window.gpuAudit={created:0,deleted:0,draws:0,triangles:0};
+      if (${measureMemory}) {
+        globalThis.sampleTravelHeap = () => {
+          const span = globalThis.travelHeap, used = performance.memory?.usedJSHeapSize;
+          if (span === null || used == null) return;
+          span.peak = Math.max(span.peak, used);
+          span.samples++;
+        };
+        globalThis.travelHeap = null;
+        const bufferData = WebGL2RenderingContext.prototype.bufferData;
+        WebGL2RenderingContext.prototype.bufferData = function(...args) {
+          if (globalThis.travelHeap && (args[1]?.byteLength ?? 0) >= 1024 * 1024) globalThis.sampleTravelHeap();
+          return bufferData.apply(this, args);
+        };
+      }
       for(const [method,key] of [['createBuffer','created'],['deleteBuffer','deleted']]) {
         const original=WebGL2RenderingContext.prototype[method];
         WebGL2RenderingContext.prototype[method]=function(...args){gpuAudit[key]++;return original.apply(this,args)};
@@ -105,24 +121,34 @@ for (const [version, file] of editions) {
     if (baselineDir && usesSoftware(renderer)) throw Error('Browser selected software rendering; historical hardware GPU comparison requires a hardware renderer');
     await evalPage("(()=>{const f=globalThis.__FORZERO__;if(f){f.preferences.aa='fxaa';f.preferences.resolution='fast';f.setActiveWeather('day');f.race.freeRide()}else{preferences.aa='fxaa';preferences.resolution='fast';setActiveWeather('day');race.freeRide()}})()");
     const scenes = [];
-    const campuses = version === currentVersion ? mapDefinitions().map(map => map.id) : ['szu', 'ucl', 'shunde'];
+    const campuses = version === currentVersion || baselineCurrentMaps
+      ? mapDefinitions().map(map => map.id) : ['szu', 'ucl', 'shunde'];
     const campusSequence = Array.from({ length: cycles }, () => campuses).flat();
     for (const [index, campus] of campusSequence.entries()) {
       let switchMs = 0;
-      let switchWork = null;
+      let switchWork = null, switchHeap = null;
       if (index !== 0) {
         const beforeMetrics = await metrics();
-        switchMs = await evalPage(`(async()=>{
+        const travel = await evalPage(`(async()=>{
           const f=globalThis.__FORZERO__, travelUi=f?f.ui:ui;
           (f?f.arriveAtStation:arriveAtStation)();travelUi.travel.click();
           const start=performance.now();
+          const before=performance.memory?.usedJSHeapSize;
+          if (${measureMemory} && before != null) globalThis.travelHeap={before,peak:before,samples:1};
           travelUi.travelChoices.querySelector('[data-destination="${campus}"]').click();
           while((f?f.activeCampus:activeCampus)!=='${campus}'||(f?f.pendingCampus:pendingCampus)){
             if(performance.now()-start>20000)throw Error('Map switch timeout: ${campus}');
             await new Promise(resolve=>requestAnimationFrame(resolve));
+            globalThis.sampleTravelHeap?.();
           }
-          return performance.now()-start;
+          globalThis.sampleTravelHeap?.();
+          const heap=globalThis.travelHeap;
+          if (heap) heap.after=performance.memory.usedJSHeapSize;
+          globalThis.travelHeap=null;
+          return {ms:performance.now()-start,heap:heap??null};
         })()`);
+        switchMs = travel.ms;
+        switchHeap = travel.heap;
         const afterMetrics = await metrics();
         switchWork = Object.fromEntries(['TaskDuration', 'ScriptDuration', 'LayoutDuration', 'RecalcStyleDuration']
           .map(name => [name, 1000 * ((afterMetrics[name] ?? 0) - (beforeMetrics[name] ?? 0))]));
@@ -131,7 +157,7 @@ for (const [version, file] of editions) {
         const f=globalThis.__FORZERO__, c=f?f.canvas:canvas, r=f?f.race:race, cf=f?f.courseFrame:courseFrame, cg=f?f.courseGround:courseGround;
         const gl=c.getContext('webgl2'), frame=()=>new Promise(res=>requestAnimationFrame(()=>{gl.finish();res(performance.now())}));
         for(let i=0;i<30;i++) await frame();
-        const before={...gpuAudit},times=[];let last=await frame(),peak=performance.memory?.usedJSHeapSize??null;
+        const before={...gpuAudit},times=[];let last=await frame(),peak=performance.memory?.usedJSHeapSize??null,low=peak;
         for(let i=0;i<300;i++){
           if(${followRoute}) {
             const framePos=cf(r.event.path, r.event.length * i / 300);
@@ -139,14 +165,18 @@ for (const [version, file] of editions) {
             r.moved=true;if(f){f.cameraRevision++;}else{cameraRevision++;}
           }
           const now=await frame();times.push(now-last);last=now;
-          if(peak!==null)peak=Math.max(peak,performance.memory.usedJSHeapSize);
+          if(peak!==null){
+            const used=performance.memory.usedJSHeapSize;
+            peak=Math.max(peak,used);
+            low=Math.min(low,used);
+          }
         }
         times.sort((a,b)=>a-b);const delta=Object.fromEntries(Object.keys(before).map(k=>[k,gpuAudit[k]-before[k]]));
-        return {p95:times[284],median:times[150],drawCallsPerFrame:delta.draws/301,trianglesPerFrame:delta.triangles/301,
+        return {p95:times[284],p99:times[296],median:times[150],drawCallsPerFrame:delta.draws/301,trianglesPerFrame:delta.triangles/301,
           buffersCreated:delta.created,buffersDeleted:delta.deleted,buffersLive:gpuAudit.created-gpuAudit.deleted,
-          sampledJsHeapPeak:peak,glError:gl.getError(),canvas:[c.width,c.height]};
+          sampledJsHeapPeak:peak,sampledJsHeapLow:low,glError:gl.getError(),canvas:[c.width,c.height]};
       })()`);
-      scenes.push({ campus, cycle: Math.floor(index / campuses.length) + 1, switchMs, switchWork, ...sample });
+      scenes.push({ campus, cycle: Math.floor(index / campuses.length) + 1, switchMs, switchWork, switchHeap, ...sample });
       console.log(version, campus, JSON.stringify(scenes.at(-1)));
     }
     stopMemory = true;

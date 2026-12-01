@@ -525,7 +525,9 @@ function applyCommand(room,player,body) {
     case 'finish':
       if (isChaseFormat(room.format)) throw new RoomError('捉人模式无需冲线。',409);
       if (!isCurrentRound(room,player,body) || !room.roster.some(item=>item.id===player.id)) throw new RoomError('这一轮已结算。');
-      if (!Number.isInteger(body.ms)||body.ms<1||body.ms>MATCH_LIMIT+120_000||Date.now()<room.round.goAt) {
+      const now = Date.now();
+      if (!Number.isInteger(body.ms) || body.ms < 1 || body.ms > MATCH_LIMIT + 120_000 ||
+          now < room.round.goAt || now >= room.round.deadline) {
         throw new RoomError('完赛时间与本轮时间不符。');
       }
       if (!room.round.results.some(item=>item.id===player.id)) room.round.results.push({id:player.id,ms:body.ms});
@@ -539,11 +541,11 @@ function applyCommand(room,player,body) {
       if (player.id!==chase.hunterId) throw new RoomError('只有捉人者可以提交拦截。',403);
       const district = room.format===DISTRICT_CHASE_RULES.format;
       const now = Date.now();
-      if (district && now>=room.round.deadline) throw new RoomError('这一轮已结算。');
+      if (now >= room.round.deadline) throw new RoomError('这一轮已结算。');
       if (now<room.round.goAt+chase.headStartMs-(district?0:500)) throw new RoomError('逃跑者先行时间尚未结束。');
       if (typeof body.targetId!=='string') throw new RoomError('拦截目标无效。',400);
       const elapsed = now-room.round.goAt;
-      const ms = Math.max(1,Math.min(chase.durationMs,district?elapsed:Math.round(Number(body.ms)||elapsed)));
+      const ms = Math.max(1, Math.min(chase.durationMs, elapsed));
       if (!tagChaseRunner(room,player.id,body.targetId,ms)) throw new RoomError('无法拦截该目标或目标已被抓获。');
       break;
     }
@@ -801,7 +803,7 @@ async function listenWithFallback(server,host,requestedPort,allowFallback) {
 const gameVersion = (page, assets) => /(?:FORZERO:\s*BUDGET[^<]*?|荔园环骑)\s+([0-9.]+)<\/title>/
   .exec(String(assets?.['/index.html']?.body ?? page))?.[1] ?? null;
 
-const desktopSaveVersions = ['2.6.6fork-b7','2.6.6fork-b6','2.6.6fork-b5','2.6.6','2.6.5','2.6.4','2.6.3','2.6.2','2.6.1','2.6.0','2.5.7','2.5.6','2.5.5','2.5.4','2.5.3','2.5.2','2.5.1.1','2.5.1','2.5.0','2.4.0','2.3.4','2.3.3.1','2.3.3','2.3.2','2.3.1',
+const desktopSaveVersions = ['3.0.0','2.6.6fork-b7','2.6.6fork-b6','2.6.6fork-b5','2.6.6','2.6.5','2.6.4','2.6.3','2.6.2','2.6.1','2.6.0','2.5.7','2.5.6','2.5.5','2.5.4','2.5.3','2.5.2','2.5.1.1','2.5.1','2.5.0','2.4.0','2.3.4','2.3.3.1','2.3.3','2.3.2','2.3.1',
   '2.1.0','2.0.0','1.9.1.1','1.9.1','1.9.0','1.8.8','1.8.7','1.8.6','1.8.5','1.8.1'];
 const legacySaveVersions = ['1.8.0','1.7.0','1.6.6','1.6.5','1.6.4','1.6.3','1.6.2','1.6.1','1.6.0','1.5.0'];
 

@@ -2,10 +2,10 @@ import { clamp } from './core/math.js';
 import { getActiveCampus, setActiveCampus } from './core/state.js';
 import { getDistrictReplayRecord, getOnlineRoom } from './online/client.js';
 import { checkpointRecordKey } from './race/records.js';
-import { setActiveWeather } from './render/atmosphere.js';
+import { setActiveWeather } from './world/weather.js';
 import { applySaveSnapshot, buildSaveSnapshot } from './ui/save-sync.js';
 import { along, courseFrame, plannedSpeed } from './world/geometry.js';
-import { courseGround } from './world/query.js';
+import { courseGround, createWorldQuery } from './world/query.js';
 
 /**
  * Installs a single namespaced `__FORZERO__` harness bridge on `globalThis`
@@ -33,6 +33,7 @@ export function installDebugBridge(bridge) {
     applySaveSnapshot,
     courseFrame,
     courseGround,
+    createWorldQuery,
     along,
     clamp,
     plannedSpeed,

@@ -421,12 +421,17 @@ void main() {
     const frustum = frustumPlanes(camera.vp);
     const solid = visibleStatic(world.solid, frustum);
     const surfaces = visibleStatic(world.surfaces, frustum);
+    const ground = visibleStatic(world.ground, frustum);
     const course = [], decals = visibleStatic(world.labels, frustum);
     for (const entry of visibleStatic(route, frustum)) {
       (entry[0].material === 5 ? decals : course).push(entry);
     }
     const nearLight = lightMatrix(add(riderPosition, [0, .56, 0]), 3.6, 9.6, 21);
     shadowPass(riderDepth, nearLight, riderObjects);
+    if (reflection.lastWorld && reflection.lastWorld !== world) {
+      reflection.lastWorld = null;
+      reflection.valid = false;
+    }
     const area = world.hasWater ? waterReflectionArea(camera, frustum, world.waterBounds ?? lakeBounds) : null;
     const reflect = area !== null;
     if (reflect) {
@@ -470,7 +475,7 @@ void main() {
     const actors = riderObjects.concat(traffic);
     surfacePass(opaqueSurface, camera.vp, camera.eye, nearLight, size, time, actors, lighting);
     surfacePass(solidSurface, camera.vp, camera.eye, nearLight, size, time, solid, lighting);
-    surfacePass(opaqueSurface, camera.vp, camera.eye, nearLight, size, time, surfaces.concat(course, [world.ground]), lighting);
+    surfacePass(opaqueSurface, camera.vp, camera.eye, nearLight, size, time, surfaces.concat(course, ground), lighting);
     if (currentWeather().rain && world.rainPuddles) {
       surfacePass(opaqueSurface, camera.vp, camera.eye, nearLight, size, time, world.rainPuddles, { reflect: false });
     }

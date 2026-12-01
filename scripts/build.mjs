@@ -3,11 +3,11 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import esbuild from 'esbuild';
-import { buildIdentity, buildManifestName, describeBuildFile, mobileBuildFile, stampBuildIdentity } from './build-manifest.mjs';
+import { buildIdentity, buildManifestName, describeBuildFile, mobileBuildFile, readSourceCommit, stampBuildIdentity } from './build-manifest.mjs';
 import { makeMapAuthorKit } from './build-map-author-kit.mjs';
 import { createDeterministicZip } from './deterministic-zip.mjs';
 
-export const VERSION = '3.0.0';
+export const VERSION = '3.0.1';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '..');
@@ -122,7 +122,8 @@ if (release) {
 mkdirSync(outBase, { recursive: true });
 for (const [file, data] of releaseFiles) writeFileSync(join(outBase, file), data);
 
-const manifestVersion = { version: VERSION, buildId: build.id };
+const sourceCommit = readSourceCommit(process.env.FORZERO_SOURCE_COMMIT);
+const manifestVersion = { version: VERSION, buildId: build.id, ...(sourceCommit ? { sourceCommit } : {}) };
 writeFileSync(manifestFile, JSON.stringify({ ...manifestVersion, kind: 'incomplete' }));
 mkdirSync(join(desktopDir, 'sound'), { recursive: true });
 for (const [name, data] of desktopFiles) writeFileSync(join(desktopDir, name), data);

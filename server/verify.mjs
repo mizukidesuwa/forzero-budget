@@ -246,8 +246,9 @@ try {
 
   const caughtAt = twoRiderChase.round.chase.headStartMs + 1000;
   time = twoRiderChase.round.goAt + caughtAt;
-  await command(rotatingHunter,'tag',{round:twoRiderChase.round.number,targetId:stableRunner.id,ms:caughtAt});
+  await command(rotatingHunter,'tag',{round:twoRiderChase.round.number,targetId:stableRunner.id,ms:caughtAt - 1000});
   const firstChase = rotatingHunter.stream.state();
+  assert.equal(firstChase.history[0].chase.caught[stableRunner.id], caughtAt);
   assert.equal(firstChase.phase,'between');
   assert.ok(firstChase.standing.find(row=>row.id===rotatingHunter.id).points>0);
   const nextChaseDeadline = await beginChaseTuning(rotatingHunter,[rotatingHunter,stableRunner],1,stableRunner);
@@ -299,7 +300,8 @@ try {
   time = round.goAt+40_000;
   await command(endA,'finish',{round:round.number,ms:25_000});
   await command(endA,'finish',{round:round.number,ms:10_000});
-  time = round.deadline+1;
+  time = round.deadline + 1;
+  await command(endB,'finish',{round:round.number,ms:27_000},409);
   await sleep(1650);
   assert.equal(endA.stream.state().phase,'done');
   assert.deepEqual(endA.stream.state().history[0].results,[{id:endA.id,ms:25_000},{id:endB.id,ms:null}]);

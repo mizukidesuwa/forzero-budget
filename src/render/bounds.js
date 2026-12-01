@@ -41,39 +41,57 @@ export function visibleStatic(objects, planes) {
   return objects.filter(([mesh]) => seesBounds(planes, mesh.bounds));
 }
 
-export function meshCells(gpu, shapes, material = 0) {
-  const cellWidth = 32;
-  const cells = new Map();
+export function meshCells(gpu, shapes, material = 0, cellWidth = 32) {
+  const cellsByKey = new Map();
+  const cells = [];
   const vertices = new Float32Array(shapes.reduce((sum, shape) => sum + shape.vertices.length, 0));
   const packedIndices = new Uint32Array(shapes.reduce((sum, shape) => sum + shape.indices.length, 0));
-  let position = 0;
-  // Assign each triangle once. Its full extent is included in its cell's bounds.
+  if (!packedIndices.length) return [];
+  const triangleCells = new Uint32Array(packedIndices.length / 3);
+  let position = 0, triangle = 0;
+  // Count each cell's indices and retain one cell number per triangle for the packing pass.
   for (const shape of shapes) {
     const { indices } = shape, base = position / 11;
     vertices.set(shape.vertices, position);
     position += shape.vertices.length;
     for (let i = 0; i < indices.length; i += 3) {
-      const a = indices[i] + base, b = indices[i + 1] + base, c = indices[i + 2] + base;
-      const x = Math.floor((vertices[a * 11] + vertices[b * 11] + vertices[c * 11]) / (3 * cellWidth));
-      const z = Math.floor((vertices[a * 11 + 2] + vertices[b * 11 + 2] + vertices[c * 11 + 2]) / (3 * cellWidth));
+      const a = (indices[i] + base) * 11, b = (indices[i + 1] + base) * 11, c = (indices[i + 2] + base) * 11;
+      const x = Math.floor((vertices[a] + vertices[b] + vertices[c]) / (3 * cellWidth));
+      const z = Math.floor((vertices[a + 2] + vertices[b + 2] + vertices[c + 2]) / (3 * cellWidth));
       const key = x * 4096 + z;
-      if (!cells.has(key)) cells.set(key, { indices: [], bounds: emptyBounds() });
-      const cell = cells.get(key);
-      cell.indices.push(a, b, c);
-      addToBounds(cell.bounds, vertices, a * 11);
-      addToBounds(cell.bounds, vertices, b * 11);
-      addToBounds(cell.bounds, vertices, c * 11);
+      let cell = cellsByKey.get(key);
+      if (!cell) {
+        cell = { key, number: cells.length, count: 0, cursor: 0, bounds: emptyBounds() };
+        cellsByKey.set(key, cell);
+        cells.push(cell);
+      }
+      triangleCells[triangle++] = cell.number;
+      cell.count += 3;
+      addToBounds(cell.bounds, vertices, a);
+      addToBounds(cell.bounds, vertices, b);
+      addToBounds(cell.bounds, vertices, c);
     }
   }
   let first = 0;
-  const ranges = Array.from(cells.keys()).sort((a, b) => a - b).map(key => {
-    const { indices, bounds } = cells.get(key);
-    packedIndices.set(indices, first);
-    const range = { offset: first * Uint32Array.BYTES_PER_ELEMENT, count: indices.length, bounds };
-    first += indices.length;
+  const ranges = cells.slice().sort((a, b) => a.key - b.key).map(cell => {
+    const { count, bounds } = cell;
+    cell.cursor = first;
+    const range = { offset: first * Uint32Array.BYTES_PER_ELEMENT, count, bounds };
+    first += count;
     return range;
   });
-  if (!ranges.length) return [];
+  position = 0;
+  triangle = 0;
+  for (const { indices, vertices: source } of shapes) {
+    const base = position / 11;
+    for (let i = 0; i < indices.length; i += 3) {
+      const cell = cells[triangleCells[triangle++]];
+      packedIndices[cell.cursor++] = indices[i] + base;
+      packedIndices[cell.cursor++] = indices[i + 1] + base;
+      packedIndices[cell.cursor++] = indices[i + 2] + base;
+    }
+    position += source.length;
+  }
   const owner = new gpu.Mesh({ vertices, indices: packedIndices }, material);
   const { vao, texture } = owner;
   return ranges.map(range => ({ ...range, vao, texture, material, owner }));

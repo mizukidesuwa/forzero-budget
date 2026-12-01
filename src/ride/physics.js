@@ -1,12 +1,11 @@
 import {
   CITY_ASPHALT, ROAD_Y, TAU, clamp, headingVector, mix, scale,
 } from '../core/math.js';
-import { getActiveCampus, getPreferences, worldState } from '../core/state.js';
 import { flyoverClearance, trafficRules } from '../data/traffic.js';
 import { draftingRules } from '../data/race.js';
 import { advanceDraft, findWake } from './drafting.js';
 import { rivalYieldsContact } from '../race/rivals.js';
-import { currentWeather, weatherChoices } from '../render/atmosphere.js';
+import { capturePhysicsStep, sampleOnlineRiders, selectedVehicleParts, vehicleCollisionEnabled } from './live-physics-context.js';
 import { rainPuddleAt, shelteredWind } from '../world/environment.js';
 import { cityVehicles } from '../world/geometry.js';
 import { courseGround, createWorldQuery } from '../world/query.js';
@@ -21,6 +20,7 @@ import { rocketSkill, skillPhysics } from '../data/vehicle-skills.js';
 import { poweredDefaults } from '../data/vehicles.js';
 
 export { vehicleSkills } from '../data/vehicle-skills.js';
+export { vehicleCollisionEnabled } from './live-physics-context.js';
 
 export function updateBicyclePosture(rider, input, grade, dt) {
   const speed = rider.speed, turn = steeringAxis(input) !== 0;
@@ -133,18 +133,13 @@ export function speedFov(rider, prior, dt) {
 export function makeCyclist(event, bike = stockBike, vehicle = 'bike', tuning = null, worldQuery = null) {
   const activeTuning = vehicle === 'bike'
     ? null
-    : (tuning ?? buildVehicleTuning(vehicle, worldState.vehicleTunings?.[vehicle] ?? null));
+    : (tuning ?? buildVehicleTuning(vehicle, selectedVehicleParts(vehicle)));
   const position = worldQuery ? worldQuery.courseGround(event, event.spawn) : courseGround(event, event.spawn);
   return {
     bike, tuning: activeTuning, vehicle, position, heading: event.heading, speed: 0, steering: 0, travel: 0, paved: true,
     energy: 1, sprinting: false, sprintLocked: false, throttle: 0, brake: 0, yawRate: 0, lean: 0, slip: 0,
     stationaryBrake: 0, surfaceKind: 'paved', hazard: null, drafting: false,
   };
-}
-
-export function vehicleCollisionEnabled() {
-  if (worldState.onlineRoom) return Boolean(worldState.onlineRoom.state?.collision);
-  return Boolean(getPreferences()?.collision);
 }
 
 export function riderCollisionRadius(vehicle) {
@@ -167,11 +162,11 @@ function collisionTime(trafficClock, now) {
   return Number.isFinite(trafficClock) ? trafficClock * 1000 : now;
 }
 
-export function resolveVehicleCollisions(rider, x, z, y, trafficClock, mayRide, actors = cityVehicles, worldQuery = null, collision = vehicleCollisionEnabled()) {
+export function resolveVehicleCollisions(rider, x, z, y, trafficClock, mayRide, actors = cityVehicles, worldQuery = null,
+  collision = vehicleCollisionEnabled(), onlinePoses = undefined, now = performance.now()) {
   if (!collision) return [x, z, false];
-  const query = worldQuery ?? createWorldQuery(getActiveCampus());
+  const query = worldQuery ?? createWorldQuery();
   const r = riderCollisionRadius(rider.vehicle);
-  const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
   const rules = trafficRules.collision;
   const state = collisionState(rider);
   const timeline = collisionTime(trafficClock, now);
@@ -237,9 +232,8 @@ export function resolveVehicleCollisions(rider, x, z, y, trafficClock, mayRide, 
       }
     }
   }
-  const onlinePoses = worldState.onlineRoom && worldState.hooks.onlineRiderPoses &&
-    worldState.race?.phase === 'race' ? worldState.hooks.onlineRiderPoses(now) : [];
-  const nearbyRiders = onlinePoses.length ? onlinePoses : rider.rivalPoses ?? [];
+  const peers = onlinePoses === undefined ? sampleOnlineRiders(now) : onlinePoses;
+  const nearbyRiders = peers?.length ? peers : rider.rivalPoses ?? [];
   if (!hit && nearbyRiders.length) {
     for (const pose of nearbyRiders) {
       if (rivalYieldsContact(pose, rider, x, z)) continue;
@@ -288,9 +282,14 @@ export function resolveVehicleCollisions(rider, x, z, y, trafficClock, mayRide, 
   return [x, z, hit];
 }
 
-/** @param {import('../world/ride-environment.js').RideEnvironment | null} [environment] */
-export function moveCyclist(rider, input, dt, exploring = false, wind = null, trafficClock = null, actors = cityVehicles, worldQuery = null, environment = null) {
-  const query = worldQuery ?? createWorldQuery(getActiveCampus());
+/**
+ * @param {import('../world/ride-environment.js').RideEnvironment | null} [environment]
+ * @param {ReturnType<typeof capturePhysicsStep>} [stepContext]
+ */
+export function moveCyclist(rider, input, dt, exploring = false, wind = null, trafficClock = null, actors = cityVehicles,
+  worldQuery = null, environment = null, stepContext = capturePhysicsStep(environment)) {
+  const query = worldQuery ?? createWorldQuery();
+  const { weather, onlinePoses, playSound } = stepContext;
   const campus = query.campus;
   const p = rider.position;
   const { paved, vehicle } = rider, cycling = vehicle === 'bike';
@@ -318,25 +317,22 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
   } else if (cycling) rider.energy = Math.min(1, rider.energy + dt * (rider.drafting ? sprint.draftingRecovery : paved ? sprint.pavedRecovery : gravel ? sprint.gravelRecovery : sprint.grassRecovery) * (bike.sprintRecover ?? 1));
   if (!cycling) updateVehicleSkill(rider, input, dt);
   if (bike.magicEnergy) rider.energy = Math.min(1, rider.energy + skillPhysics.magicEnergyRecovery * dt);
-  const weather = environment ? weatherChoices[environment.weather] : currentWeather();
   const wet = (paved || poweredOnGravel) && weather.wetness > 0;
   const puddle = rainPuddleAt(campus, p[0], p[2], weather.rain);
-  if (puddle && !rider.inPuddle && rider.speed > puddleRules.splashMinSpeed) worldState.hooks.playSound?.('splash');
+  if (puddle && !rider.inPuddle && rider.speed > puddleRules.splashMinSpeed) playSound?.('splash');
   rider.inPuddle = puddle;
   wind = shelteredWind(wind, rider, dt, query);
   const wetGrip = wet ? wetGripScale(bike, weather.gripScale) : 1;
   const wetBrake = wet ? wetBrakeScale(bike, weather.brakeScale) : 1;
-  const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
   const trackedWake = rider.draft?.wake?.id;
-  const raceRiders = worldState.onlineRoom && worldState.race?.phase === 'race'
-    ? worldState.hooks.onlineRiderPoses?.(now) : rider.rivalPoses;
+  const raceRiders = onlinePoses ?? rider.rivalPoses;
   const wake = raceRiders?.length ? findWake(rider, raceRiders, trackedWake) : null;
   const eligible = paved && !input.brake && !rider.hazard;
   const wasBoosting = (rider.draft?.burst ?? 0) > 0;
   rider.draft = advanceDraft(rider.draft, wake, dt, eligible);
   rider.drafting = Boolean(rider.draft.wake);
   const slingshot = eligible && rider.draft.burst > 0;
-  if (slingshot && !wasBoosting) worldState.hooks.playSound?.('slingshot');
+  if (slingshot && !wasBoosting) playSound?.('slingshot');
   const wakeTuning = draftingRules.vehicles[vehicle] ?? draftingRules.vehicles.bike;
   const hillAcceleration = grade * 9.81;
   const gravelBase = cycling ? bicycleGravelSpeed(bike) : bike.gravelSpeed;
@@ -458,7 +454,7 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
   rider.hazard = movement === 'water' || movement === 'cliff' ? movement : null;
   if (!rider.hazard) {
     [x, z] = resolveVehicleCollisions(rider, x, z, p[1], trafficClock,
-      (px, pz) => movementAt(px, pz) === 'clear', actors, query, environment?.collision);
+      (px, pz) => movementAt(px, pz) === 'clear', actors, query, stepContext.collision, onlinePoses, stepContext.now);
   }
   if (variedSurface) {
     rider.surfaceKind = query.surfaceKindAt(x, z, exploring);

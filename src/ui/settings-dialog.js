@@ -6,7 +6,8 @@ import { getOnlineRoom, showOnlineDialog, syncOnlineProfile } from '../online/cl
 import { BlindNav } from '../race/blind-nav.js';
 import { ShadowChase } from '../race/chase.js';
 import { isPaintUnlocked, courseMedalSummary } from '../race/records.js';
-import { knownWeather, setActiveWeather } from '../render/atmosphere.js';
+import { knownWeather } from '../data/weather.js';
+import { setActiveWeather } from '../world/weather.js';
 import { knownSkinId, skinForProfile, skinSpecHash } from '../ride/rider-skin.js';
 import { bicyclePaints, knownPaint, riderName, storeDriverProfile, vehicleChoices } from '../ride/vehicles.js';
 import { knownWindMode } from '../world/environment.js';

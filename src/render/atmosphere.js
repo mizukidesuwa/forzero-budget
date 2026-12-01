@@ -1,13 +1,15 @@
 import { normalize } from '../core/math.js';
-import { worldState } from '../core/state.js';
-import { weatherTraction } from '../data/surfaces.js';
+import { rideWeather } from '../data/weather.js';
+import { getActiveWeatherId } from '../world/weather.js';
+
+export { knownWeather } from '../data/weather.js';
+export { getActiveWeatherId, setActiveWeather } from '../world/weather.js';
 
 export const SUN = normalize([-.55, .63, .54]);
 
 export const weatherChoices = {
   day: {
-    name: '正午晴天',
-    note: '标准抓地与清晰视野。',
+    ...rideWeather.day,
     sun: normalize([-.55, .63, .54]),
     sunColor: [.52, .43, .30],
     fillLow: [.55, .65, .68],
@@ -20,11 +22,9 @@ export const weatherChoices = {
     cloudAlpha: .64,
     sunGlow: [.20, .164, .088],
     headlight: 0,
-    ...weatherTraction.dry,
   },
   sunset: {
-    name: '黄昏日落',
-    note: '低角度暖色夕阳，标准路面抓地。',
+    ...rideWeather.sunset,
     sun: normalize([.82, .34, .46]),
     sunColor: [.68, .35, .17],
     fillLow: [.36, .34, .44],
@@ -37,11 +37,9 @@ export const weatherChoices = {
     cloudAlpha: .58,
     sunGlow: [.42, .20, .07],
     headlight: .18,
-    ...weatherTraction.dry,
   },
   night: {
-    name: '夜骑灯光',
-    note: '夜间低照度，开启随车前照灯。',
+    ...rideWeather.night,
     sun: normalize([-.35, .72, .60]),
     sunColor: [.13, .17, .26],
     fillLow: [.14, .18, .25],
@@ -54,11 +52,9 @@ export const weatherChoices = {
     cloudAlpha: .32,
     sunGlow: [.05, .07, .12],
     headlight: 1.0,
-    ...weatherTraction.dry,
   },
   rain: {
-    name: '小雨湿地',
-    note: '湿滑铺装降低抓地与制动，越野胎与渐进刹车更稳。',
+    ...rideWeather.rain,
     sun: normalize([.36, .74, .56]),
     sunColor: [.22, .24, .26],
     fillLow: [.42, .48, .52],
@@ -71,27 +67,11 @@ export const weatherChoices = {
     cloudAlpha: .84,
     sunGlow: [.04, .05, .06],
     headlight: .25,
-    ...weatherTraction.rain,
   },
 };
 
-export const knownWeather = id => Object.hasOwn(weatherChoices, id) ? id : 'day';
-let activeWeatherId = 'day';
-
-export function getActiveWeatherId() {
-  return activeWeatherId;
-}
-
 export function currentWeather() {
-  return weatherChoices[activeWeatherId] ?? weatherChoices.day;
-}
-
-export function setActiveWeather(id) {
-  const next = knownWeather(id);
-  if (activeWeatherId === next) return;
-  activeWeatherId = next;
-  worldState.hooks.onWeatherChange?.(weatherChoices[next], next);
-  if (worldState.ui?.weatherOverlay) worldState.ui.weatherOverlay.hidden = !weatherChoices[next].rain;
+  return weatherChoices[getActiveWeatherId()];
 }
 
 export function drawRainOverlay(canvas, speed, now) {

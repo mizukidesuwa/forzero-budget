@@ -1800,10 +1800,6 @@ function raiseDeckPaint(shape) {
   }
 }
 
-function activeStage(event,nextGate) {
-  return event.stages?.find(stage=>nextGate<=stage.finishGate)??event.stages?.at(-1);
-}
-
 function szuBuildingAt(x, z, margin = .38, y = 0) {
   const floor = hillHeight(x, z);
   const contains = part => y < floor + (part.height ?? 3.9 + part.floors * 1.93) && closeToBlock(x, z, part, margin) &&
@@ -1964,6 +1960,8 @@ const szuCampusInfo = mapDefinition('szu').display;
 
 registerCampus('szu', {
   buildScene: campusUrbanWorld,
+  roadNameAt: (x, z) => inCampus(x, z) ? null : cityStreetAt(x, z)?.name ?? null,
+  roadLabelWhenPaved: '深大校内道路',
   getCourses: () => courses,
   getReplayPaths: () => roads,
   isProtectedGround: (x, z) => protectedCampusGrounds.some(site => closeToBlock(x, z, site, 1.05)),
@@ -2005,7 +2003,7 @@ libraryEvent.shortcut = {
 };
 
 export {
-  athleticsField, activeStage, basins, betweenLakes, boundaryEdges, buildPerimeterCourse,
+  athleticsField, basins, betweenLakes, boundaryEdges, buildPerimeterCourse,
   campus, campusBoundary, campusGates, campusLanes, campusOutlines, campusUrbanWorld,
   canghaiGates, canghaiStreets, centralSquare, cityBlocked, cityExtent, cityIcons,
   cityLinks, cityRoadContains, cityRoadIndex, cityRoads, cityStreetAt,

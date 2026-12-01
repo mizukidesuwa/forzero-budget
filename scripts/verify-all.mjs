@@ -46,6 +46,7 @@ const E2E_CHECKS = [
   ['map-package-browser', ['scripts/verify-map-packages.mjs', '--browser']],
   ['four-player', ['scripts/verify-four-player.mjs']],
   ['ride-audio', ['scripts/verify-ride-audio.mjs']],
+  ['player-performance', ['scripts/verify-player-performance.mjs']],
   ['performance', ['scripts/verify-performance.mjs', '--repeat-maps', '--route', '--memory'], {
     FORZERO_PERF_OUTPUT: path.join(ROOT, 'dist-v2', 'hardware-perf.verify.json'),
   }],

@@ -9,12 +9,14 @@ import { BlindNav } from '../race/blind-nav.js';
 import { blindNavRules, knownLaunchMode } from '../data/modes.js';
 import { districtChaseSpawn } from '../race/district-chase.js';
 import { raceLaunchOptions } from '../race/launch-options.js';
-import { raceReviewRows } from '../race/race-review.js';
+import { activeStage, raceReviewRows } from '../race/race-review.js';
 import { liveDeltaMs, vehicleBenchmark } from '../race/records.js';
 import { aiRank } from '../race/rivals.js';
 import { hasSeedCourses } from '../race/seed-code.js';
 import { TimeTrial } from '../race/time-trial.js';
-import { currentWeather, drawRainOverlay, knownWeather, setActiveWeather } from '../render/atmosphere.js';
+import { currentWeather, drawRainOverlay } from '../render/atmosphere.js';
+import { knownWeather, rideWeather } from '../data/weather.js';
+import { setActiveWeather, subscribeWeather } from '../world/weather.js';
 import { rideCamera } from '../render/ride-camera.js';
 import { courseDecor, disposeRidingScene, uploadRidingScene } from '../render/scene-upload.js';
 import { renderer } from '../render/webgl-renderer.js';
@@ -32,15 +34,10 @@ import {
 } from '../ride/vehicles.js';
 import { knownWindMode, rainPuddleShape, windEffectLabel } from '../world/environment.js';
 import { plannedSpeed } from '../world/geometry.js';
-import {
-  bridgeAxis, mountainRoadAt, mountainUp, parkBridgeSide, parkPaved, parkPavilionDeck,
-  shundeShortcutAt,
-} from '../world/maps/shunde.js';
 import { mapDefinition } from '../data/maps.js';
 import { getCampusProvider } from '../world/registry.js';
-import { activeStage, cityStreetAt, inCampus } from '../world/maps/szu.js';
-import { uclStreetAt, uclWayByPath } from '../world/maps/ucl.js';
-import { courseGround, rideElevation, riderGrade } from '../world/query.js';
+import { courseGround, riderGrade } from '../world/query.js';
+import { getRideLocation } from './ride-location.js';
 import { buildRidingScene, courseByCampus, courses, coursesByCampus } from '../world/scene-builder.js';
 import { availableCourses } from '../world/seed-courses.js';
 import { knownTraffic, raceTrafficTime, trialTraffic } from '../world/traffic.js';
@@ -168,6 +165,9 @@ worldState.driverProfile = driverProfile;
 worldState.vehicleTunings = vehicleTunings;
 worldState.race = race;
 worldState.ui = ui;
+subscribeWeather(weather => {
+  if (ui.weatherOverlay) ui.weatherOverlay.hidden = !rideWeather[weather].rain;
+});
 let refreshBicycleModels = () => {};
 const driveInput = createDriveInput(document.querySelector('.touch'), {
   enabled: () => ready && !settingsOpen && !pendingCampus,
@@ -430,34 +430,12 @@ export function updateHud() {
     previousGate = race.nextGate;
   }
   const { rider } = race;
-  const [x,,z] = rider.position;
-  const gradeAt = worldState.hooks.riderGrade ?? race.worldQuery?.riderGrade ?? riderGrade;
-  const london=getActiveCampus()==='ucl';
-  const outside=getActiveCampus()==='szu'&&!inCampus(x,z)?cityStreetAt(x,z):null;
-  const streetName=london?uclWayByPath.get(uclStreetAt(x,z,1.15)):outside?.name;
-  let roadLoc=streetName;
-  const onPavilionWalk=getActiveCampus()==='shunde'&&parkPavilionDeck(x,z)!==null&&!parkPaved(x,z);
-  if(getActiveCampus()==='shunde') {
-    const sc=typeof shundeShortcutAt==='function'?shundeShortcutAt(x,z):null;
-    if(onPavilionWalk) roadLoc='湖心亭';
-    else if(sc) roadLoc=sc.name;
-    else {
-      const branch=typeof mountainRoadAt==='function'?mountainRoadAt(x,z,true):null;
-      if(branch&&branch.gap<=branch.lane.path.width+2.5) roadLoc=branch.lane.path===mountainUp?'神步山上山道':'神步山下山道';
-      else if(typeof bridgeAxis==='function'&&Math.abs(bridgeAxis(x,z))<40&&Math.abs(parkBridgeSide(x,z))<6) roadLoc='九孔伏波桥';
-      else roadLoc=(typeof nearestCourierLandmark==='function'?nearestCourierLandmark('shunde',x,z,42):null)??(parkPaved(x,z,-2)?'青云湖环线':'顺峰山公园');
-    }
-  } else if(!roadLoc) {
-    const near=nearestCourierLandmark(campus,x,z,38);
-    const provider = getCampusProvider(campus);
-    const localRoad = provider?.localRoadNameAt?.(x, z);
-    const mapRoad = provider?.roadLabel ?? (campus === 'szu' && rider.paved ? '深大校内道路' : null);
-    roadLoc=localRoad??near??mapRoad;
-  }
-  const surface = onPavilionWalk ? 'plank' : rider.paved ? 'paved' : rider.surfaceKind === 'gravel' ? 'gravel' : 'grass';
+  const gradeAt = worldState.hooks.riderGrade ?? race.worldQuery.riderGrade;
+  const { roadName, surface, streetName } = getRideLocation(race.worldQuery, rider);
   updateDrivingHud(rider, {
+    roadName, surface,
     grade: gradeAt(rider.position, rider.heading),
-    surface, roadName: roadLoc, wind: windEffectLabel(race, translate),
+    wind: windEffectLabel(race, translate),
   });
   updateCoach();
   const clock = timeLabel(race.elapsed);
@@ -480,7 +458,7 @@ export function updateHud() {
   const remaining=race.phase==='done'?0:Math.max(0,event.length-routeProgress);
   const remainingLabel=remaining>=1000?message`${(remaining/1000).toFixed(2)} 公里`:message`${Math.ceil(remaining)} 米`;
   const timedName=race.practice?message`区间单练 · ${checkpointLabel(race.practice.name)}`:
-    translate(online?'联机竞速':opponent?'友人对战':london?(leg?'伦敦耐力赛':'伦敦特别赛'):(leg?'耐力赛':'计时赛'));
+    translate(online?'联机竞速':opponent?'友人对战':campus==='ucl'?(leg?'伦敦耐力赛':'伦敦特别赛'):(leg?'耐力赛':'计时赛'));
   setRawText(ui.timedTitle,leg&&race.onGuide?message`${timedName} · 余 ${remainingLabel}`:timedName);
   const touch = touchDriving.matches;
   const navigation = describeRaceNavigation(race, { timed, freeRiding, now, touch });
@@ -1191,7 +1169,8 @@ function run() {
     }
     const { models: trafficModels, batches: trafficBatches } = prepareTraffic(
       previousCamera, raceTrafficTime(race), trialTraffic(race).vehicles, cars,
-      rideElevation, (getActiveCampus()==='shunde'||getActiveCampus()==='shunde2') ? riderGrade : null,
+      race.worldQuery.rideElevation, getCampusProvider(race.worldQuery.campus, race.worldQuery.mapRevision)?.pitchRemoteRiders
+        ? race.worldQuery.riderGrade : null,
     );
     for(const [index,rival] of aiRiders.entries()) {
       if(roomLimbs[index]) trafficModels.push(...ghostMeshes(rival,roomLimbs[index]));
@@ -1242,7 +1221,9 @@ function run() {
     const gates=race.event.gates,gate=gates[race.nextGate];
     if (race.phase === 'race' && gate && length(subtract(p,gate.p)) < 96) {
       setText(ui.gateTag,gate.index > 0 && gate.index < gates.length-1 ? message`检查点 ${gate.number}` : gate.number);
-      projectTag(ui.gateTag,previousCamera,courseGround(race.event,[gate.p[0],race.event.campus==='ucl'?4.36:6.04,gate.p[2]],gate.rise),width,height);
+      const markerHeight = getCampusProvider(race.worldQuery.campus, race.worldQuery.mapRevision)?.gateTagHeight ?? 6.04;
+      projectTag(ui.gateTag, previousCamera,
+        race.worldQuery.courseGround(race.event, [gate.p[0], markerHeight, gate.p[2]], gate.rise), width, height);
     } else ui.gateTag.hidden = true;
   }
 

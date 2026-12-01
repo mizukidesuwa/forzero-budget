@@ -1148,6 +1148,7 @@ export function shunde2Chart(width, height, dpr, compact, event, focus, explorin
 
 registerCampus('shunde2', {
   buildScene: buildShunde2World,
+  pitchRemoteRiders: true,
   getCourses: () => shunde2Courses,
   getReplayPaths: () => park2RidingPaths,
   getSpawnPoints: () => shunde2SpawnPoints,

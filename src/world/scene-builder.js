@@ -39,16 +39,17 @@ refreshPlayableMaps();
 export const courses = coursesByCampus.szu;
 
 export function buildRidingScene(campus, { legacyUclFence = false } = {}) {
-  const provider = getCampusProvider(campus);
+  const definition = mapDefinition(campus);
+  const provider = getCampusProvider(campus, definition?.mapRevision);
   if (!provider?.buildScene) throw new Error('Missing map provider: ' + campus);
   worldState.trafficSceneRevision++;
   worldState.ridingObstacles = null;
   resetStreetIndex();
   clearWorldShapes();
   for (const items of sceneLists) items.length = 0;
-  withRandom(mapDefinition(campus)?.sceneSeed ?? 30986, () => {
+  withRandom(definition?.sceneSeed ?? 30986, () => {
     provider.buildScene({ legacyUclFence });
     provider?.buildTraffic?.();
-    worldState.ridingObstacles = indexRidingObstacles(campus);
+    worldState.ridingObstacles = indexRidingObstacles(campus, definition?.mapRevision ?? null);
   });
 }

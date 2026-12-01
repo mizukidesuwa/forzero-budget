@@ -2,7 +2,7 @@
 
 本文档是源码、构建和验证的按需索引，不是第二份开发规则。规则只看仓库根目录的 AGENTS.md。
 
-新地图的场景、危险区、固定赛道、路线码和验收步骤见 [地图制作指南](src/world/maps/README.md)。
+新地图的场景、危险区、固定赛道、路线码和验收步骤见 [地图制作指南](src/world/maps/README.md)。每周挑战的路网输入、通用引擎边界和复验步骤见 [每周挑战接入规范](src/world/maps/README.md#每周挑战接入规范)。
 
 ## 2.x 生效源码索引
 
@@ -51,23 +51,28 @@
 | `src/race/night-results.js` | 夜骑按实际发车条件分组、保留原始分段与旧通关统计、按尝试编号恢复 | `node scripts/verify-chase-blind.mjs` |
 | `src/replay/replay-record.js`、`src/replay/replay-player.js`、`src/replay/timed-replay.js`、`src/ui/map-review.js` | 复盘契约、分段与本机时间定位、复原旧轨迹高度、按修订查看地图 | `node scripts/verify-replay-record.mjs`、`node scripts/verify-browser.mjs` |
 | `src/data/career-actions.js`、`src/race/{story-package,career-runner,career-store}.js`、`src/core/gameplay-profiles.js`、`src/ui/career-runtime.js` | 校验章节、分支与玩法引用，按尝试编号恢复节点和奖励，分开保存正式及试演进度。占位剧情验证跨图旅行、计时和定点闪送 | `node scripts/verify-career.mjs`、`node scripts/verify-career-browser.mjs` |
-| `scripts/build-manifest.mjs`、`scripts/stage-release.mjs`、`scripts/verify-release-staging.mjs` | 正式版标识、玩家附件和地图作者套件、暂存校验与 GitHub 导出保护 | `npm test`、`node scripts/verify-release-staging.mjs` |
+| `scripts/build-manifest.mjs`、`scripts/stage-release.mjs`、`scripts/publish-release.mjs`、`scripts/verify-release-staging.mjs` | 正式版标识、源提交、附件哈希、同一候选的浏览器发行门禁与 GitHub 草稿发布 | `npm test`、`node scripts/verify-release-staging.mjs` |
+| `scripts/verify-player-performance.mjs`、`scripts/verify-performance.mjs`、`src/render/bounds.js`、`src/render/scene-upload.js` | 键盘与触屏实跑帧间隔、输入延迟及切图时的内存观测。高面数地形按分块裁剪。 | `npm run verify:e2e`、`node scripts/verify-player-performance.mjs --hardware --desktop-only --require-target` |
+| `src/data/weather.js`、`src/world/weather.js`、`src/ride/live-physics-context.js`、`src/ui/ride-location.js` | 抓地参数、当前天气的状态归属、每物理步的本局输入，以及通过地图提供者查询驾驶位置。 | `node scripts/verify-deterministic-race.mjs`、`node scripts/verify-map-packages.mjs --browser`、`node scripts/verify-browser.mjs` |
 
 `npm run verify:hygiene` 的摘要包含 `src/ui/app.js` 行数。超过 1700 行时会提示审阅职责边界，随后继续校验。
 
 > 历史交付与早期架构见 [HISTORY.md](HISTORY.md)；版本流水见 [CHANGELOG.md](CHANGELOG.md)；1.8.6 车流见本地归档 `szu-litchi-dev/ride-update/1.8.6-traffic.md`。巨型 `perf-*.json`、截图与旧包已归档至 `D:\szubikeGPT-archive\`。
 
-## 1. 3.0.0 构建产物与本地版
+## 1. 3.0.1 构建产物与本地版
 
 - Windows 便携版构建需要同一个官方 Node.js 22 Windows x64 归档内的 `node.exe` 和完整的 `LICENSE`。将 `FORZERO_NODE_EXE` 指向解压后的二进制，再执行 `npm run build:release:win`。构建器默认从二进制同目录读取 `LICENSE`，也可通过 `FORZERO_NODE_LICENSE` 指定该归档里的许可文件。
-- 性能检查默认只测当前构建，报告写入 `dist-v2/hardware-perf.verify.json`。当前预算为硬件渲染 p95 120 ms、软件渲染 p95 250 ms、JS 堆峰值 640 MiB 和浏览器进程内存峰值 3 GiB。需要历史硬件对比时，再给 `scripts/verify-performance.mjs` 传入 `--baseline=<目录>`。目录内需有历史桌面版的 `index.html`。
+- 性能检查默认只测当前构建，报告写入 `dist-v2/hardware-perf.verify.json`。当前预算为硬件渲染 p95 120 ms、软件渲染 p95 250 ms、JS 堆峰值 640 MiB 和浏览器进程内存峰值 3 GiB。切图报告还记录加载阶段观测到的 JS 堆峰值、场景稳定后的低水位与 P99。历史硬件对比可传 `--baseline=<目录>`，目录需含旧版桌面 `index.html`。对比 3.0.0 这类包含四张内置地图的版本时加 `--baseline-current-maps`。
+- 玩家性能目标先以 Windows 10/11、AMD Radeon 610M 级硬件 WebGL、Chrome、1280×720、快渲染及 FXAA 为参照，在雨天栖霭湖山道以 60 Hz 预算统计。帧间隔 P95 ≤ 18.67 ms、P99 ≤ 35.33 ms，超过一帧预算加 2 ms 的比例 ≤ 5%，超过两帧预算加 2 ms 的比例 ≤ 1%。输入到物理响应和首次 WebGL 提交的 P95 分别 ≤ 50 ms 与 66.67 ms。
+- Windows 上执行 `node scripts/verify-player-performance.mjs --hardware --desktop-only --require-target`，避免和其他负载同时运行。可加 `--baseline=<目录>` 进行同显卡对比。报告位于 `dist-v2/player-performance.verify.json`。
+- 托管 CI 使用 Chrome 软件渲染检查键盘、手机布局及触屏输入，并保留性能报告。手机真机按同地图、天气和画质采集性能轨迹，记录具体机型、浏览器、刷新率和屏幕分辨率。端到端输入延迟需在设备上采样。
 - `npm run build:release` 生成 `dist-v2/desktop/`、桌面 ZIP、手机离线 HTML 和地图作者套件。附件文件名由 `package.json` 的正式版本号生成。`npm run build` 的开发版手机文件为 `forzero-budget-mobile.html`。执行 `npm run build:release:win` 可生成内置 `runtime/node.exe` 的 Windows ZIP。
 - `npm run release:stage` 将归档和校验清单暂存到 `dist-v2/release/v<构建标识>/`。`npm run release:github` 按 `AGENTS.md` 生成 `github-upload-<构建标识>/repo/` 和 `release-assets/`。
 - GitHub 导出先校验候选源码，再在隔离副本中运行 `npm ci` 和 `npm test`。验证通过后才替换旧导出，测试生成的依赖和构建文件留在隔离目录。
-- `.github/workflows/ci.yml` 在 `main` 推送、PR 和 `v*` 标签上运行 Windows 和 Ubuntu 校验及 Chrome 桌面、手机和四客户端联机验收。通过后，`main` 可部署 Pages，`v<构建标识>` 标签可进入 Release。Release 在 Windows 上按本次构建清单暂存附件，解压并用包内 Node.js 验收启动，再上传附件。
+- `.github/workflows/ci.yml` 在 `main` 推送、PR 和 `v*` 标签上运行 Windows 和 Ubuntu 校验及 Chrome 桌面、手机和四客户端联机验收。通过后，`main` 可部署 Pages，`v<构建标识>` 标签可进入 Release。Release 在 Windows 上暂存并验收便携包，Ubuntu 对同一份候选执行 `verify:e2e`，然后校验版本、提交和附件 SHA-256 并发布。PR 通过 `Required checks` 状态检查后可合入 `main`。
 - `dist-v2/build-manifest.json` 指定本次构建的手机 HTML 和发行附件及其校验值。浏览器验收 `node scripts/verify-browser.mjs` 和手机预览 `node scripts/serve-phone.mjs` 从该清单选择手机文件。手动指定其他构建时使用 `FORZERO_BUILD_DIR`，或通过 `FORZERO_MOBILE_HTML` 提供明确文件。
 - fork 工作区的 `szu-litchi-dev/` 是本地历史归档，发行产物沿用上游 2.x 构建链。
-- 3.0.0 桌面版先从同级轻量版或 Windows 免安装版目录读取旧栖霭湖山道 b7、b6、b5 存档，再尝试 2.6.6 及前序正式版本。手机单文件通过游戏设置导出和导入备份。
+- 3.0.1 桌面版依次查找同级目录里的 3.0.0、栖霭湖山道 b7、b6、b5，以及 2.6.6 与更早的正式版存档。手机单文件通过游戏设置导出和导入备份。
 
 ### 栖霭湖山道迁移与验证
 

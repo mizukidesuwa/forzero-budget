@@ -4,11 +4,13 @@ on:
   workflow_call:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  release:
+  build:
     runs-on: windows-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
     defaults:
       run:
         shell: bash
@@ -29,6 +31,7 @@ jobs:
           NODE
           )
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "FORZERO_SOURCE_COMMIT=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
           if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "$GITHUB_REF_NAME" != "v$VERSION" ]; then
             echo "Tag $GITHUB_REF_NAME does not match release v$VERSION" >&2
             exit 1
@@ -61,25 +64,63 @@ jobs:
           $installation = Join-Path $env:RUNNER_TEMP "forzero-budget-windows-x64-$env:VERSION"
           Expand-Archive -LiteralPath $archive -DestinationPath $installation
           node scripts/verify-desktop-start.mjs --portable $installation
-      - name: Create or update GitHub Release
-        if: github.ref_type == 'tag'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: forzero-release-candidate
+          if-no-files-found: error
+          overwrite: true
+          path: |
+            dist-v2/desktop/
+            dist-v2/build-manifest.json
+            dist-v2/forzero-budget-mobile-${{ steps.meta.outputs.version }}.html
+            dist-v2/release/v${{ steps.meta.outputs.version }}/
+
+  release-e2e:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: forzero-release-candidate
+          path: dist-v2
+      - name: Locate Chrome or Chromium binary
+        run: |
+          CHROME=$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser)
+          test -x "$CHROME"
+          echo "CHROME_PATH=$CHROME" >> "$GITHUB_ENV"
+      - run: npm run verify:e2e -- --skip-build
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: forzero-release-performance
+          path: dist-v2/*perf*.verify.json
+          if-no-files-found: ignore
+          overwrite: true
+
+  publish:
+    needs: [build, release-e2e]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: forzero-release-candidate
+          path: dist-v2
+      - name: Publish the verified release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION: ${{ steps.meta.outputs.version }}
-        run: |
-          STAGE_DIR="dist-v2/release/v$VERSION"
-          TAG="v$VERSION"
-          FILES=(
-            "$STAGE_DIR/forzero-budget-windows-x64-$VERSION.zip"
-            "$STAGE_DIR/forzero-budget-$VERSION.zip"
-            "$STAGE_DIR/forzero-budget-mobile-$VERSION.html"
-            "$STAGE_DIR/forzero-map-author-kit-$VERSION.zip"
-            "$STAGE_DIR/SHA256SUMS.txt"
-            "$STAGE_DIR/MANIFEST.json"
-          )
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "${FILES[@]}" --clobber
-            gh release edit "$TAG" --title "FORZERO: BUDGET $TAG" --notes-file "$STAGE_DIR/RELEASE-NOTES.md"
-          else
-            gh release create "$TAG" "${FILES[@]}" --title "FORZERO: BUDGET $TAG" --notes-file "$STAGE_DIR/RELEASE-NOTES.md"
-          fi
+          VERSION: ${{ needs.build.outputs.version }}
+        run: node scripts/publish-release.mjs "dist-v2/release/v$VERSION"
