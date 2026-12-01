@@ -89,7 +89,9 @@ function assertPort(port, endpoint) {
   }
 }
 
-export async function openTestBrowser({ hardwarePreferred = false, launchArgs = [], timeoutMs = 20_000 } = {}) {
+export async function openTestBrowser({ hardwarePreferred = false, launchArgs = [],
+  timeoutMs = Number(process.env.FORZERO_BROWSER_RPC_TIMEOUT_MS ?? 20_000) } = {}) {
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0) throw Error('Invalid browser RPC timeout');
   const graphicsArgs = hardwarePreferred ? [] : ['--use-gl=angle', '--use-angle=swiftshader'];
   const candidates = process.env.CHROME_PATH ? [process.env.CHROME_PATH] : [
     'C:/Program Files/Google/Chrome/Application/chrome.exe',

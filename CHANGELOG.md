@@ -1,5 +1,9 @@
 # 更新日志（CHANGELOG）
 
+## Unreleased
+
+- 发行验收按浏览器、玩法、联机与性能并行执行。云端联机持续渲染房主画面，并验证四端通信、重赛和房主地图。云端 CDP 请求使用独立的 120 秒上限，验收仍读取实际赛果、存档和性能指标。CI 支持从主分支对已存在的标签重新验收，核对标签提交与候选产物，并验证运行时代码一致。关联 `.github/workflows/`、`scripts/browser-runner.mjs` 和 `scripts/verify-all.mjs`。
+
 ## 3.0.1
 
 - 发车和空间查询绑定地图修订。旧地图包复盘按同一修订读取地形、路面与围挡，缺失修订可明确识别。天气抓地与本局物理步使用独立参数和状态，地图提供者负责道路、桥面与亭廊的驾驶文案。关联 `src/world/query.js`、`src/race/time-trial.js`、`src/ride/live-physics-context.js` 和 `src/ui/ride-location.js`。
