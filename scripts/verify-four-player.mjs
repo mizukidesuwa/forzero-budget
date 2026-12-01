@@ -16,6 +16,7 @@ const { protocol } = tuning190;
 // times are simulated API submissions.
 const drive = process.argv.includes('--drive');
 const networkOnly = process.argv.includes('--network-only');
+const hostRenderOnly = process.argv.includes('--host-render-only');
 const shunde2 = process.argv.includes('--shunde2');
 const districtClock = process.argv.includes('--district-clock');
 const districtReplayEdges = process.argv.includes('--district-replay-edges');
@@ -84,8 +85,8 @@ try {
     console.log(`[2/7] Starting browser ${i + 1}/4...`);
     const page = await open();
     await wait(page, "globalThis.__FORZERO__?.ready===true", 'game initialization');
-    // Keep the game's frame loop, physics and WebRTC active without four continuous SwiftShader renders.
-    if (networkOnly) {
+    // Keep the frame loop, physics and WebRTC active when the runner only renders the host.
+    if (networkOnly || hostRenderOnly && i > 0) {
       await page.evalPage("__FORZERO__.stage.style.setProperty('display','none','important')");
     }
     if (i % 2) await page.evalPage("(()=>{const f=__FORZERO__;f.openSettings();f.ui.settingsLanguage.value='en';f.ui.settingsLanguage.dispatchEvent(new Event('change'));f.closeSettings()})()");

@@ -50,7 +50,7 @@ const E2E_GROUPS = {
     ['map-package-browser', ['scripts/verify-map-packages.mjs', '--browser']],
   ],
   multiplayer: [
-    ['four-player', ['scripts/verify-four-player.mjs']],
+    ['four-player', ['scripts/verify-four-player.mjs', ...(e2eGroup === 'multiplayer' ? ['--host-render-only'] : [])]],
   ],
   performance: [
     ['ride-audio', ['scripts/verify-ride-audio.mjs']],

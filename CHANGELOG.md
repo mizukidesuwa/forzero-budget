@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- 发行验收按浏览器、玩法、联机与性能并行执行。云端 CDP 请求使用独立的 120 秒上限，验收仍读取实际赛果、存档和性能指标。CI 支持从主分支对已存在的标签重新验收，核对标签提交与候选产物，并验证运行时代码一致。关联 `.github/workflows/`、`scripts/browser-runner.mjs` 和 `scripts/verify-all.mjs`。
+- 发行验收按浏览器、玩法、联机与性能并行执行。云端联机持续渲染房主画面，并验证四端通信、重赛和房主地图。云端 CDP 请求使用独立的 120 秒上限，验收仍读取实际赛果、存档和性能指标。CI 支持从主分支对已存在的标签重新验收，核对标签提交与候选产物，并验证运行时代码一致。关联 `.github/workflows/`、`scripts/browser-runner.mjs` 和 `scripts/verify-all.mjs`。
 
 ## 3.0.1
 
