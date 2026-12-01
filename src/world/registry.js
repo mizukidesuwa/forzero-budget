@@ -1,11 +1,88 @@
-const campusProviders = new Map();
+// @ts-check
+import { mapDefinition } from '../data/maps.js';
 
-export function registerCampus(id, provider) {
-  const previous = campusProviders.get(id) ?? {};
-  campusProviders.set(id, { ...previous, ...provider });
-  return campusProviders.get(id);
+/** @typedef {import('../data/maps.cjs').MapBounds} MapBounds */
+/** @typedef {{ rows: readonly { p: readonly number[] }[] }} ReplayPath */
+/**
+ * @typedef {Record<string, any> & {
+ *   getReplayPaths?: () => Iterable<ReplayPath>,
+ *   rideElevation?: (x: number, z: number) => number,
+ * }} CampusProvider
+ */
+const unversioned = '';
+/** @type {Map<string, Map<string, Readonly<CampusProvider>>>} */
+const campusProviders = new Map();
+/** @type {Map<string, ReturnType<typeof makeMapView>>} */
+const mapViews = new Map();
+
+/** @param {string} id @param {CampusProvider} provider @param {string | null} [mapRevision] */
+export function registerCampus(id, provider, mapRevision) {
+  const revision = mapRevision ?? mapDefinition(id)?.mapRevision ?? unversioned;
+  if (revision && !mapDefinition(id, revision)) throw new Error('Undeclared map revision: ' + id + '@' + revision);
+  let versions = campusProviders.get(id);
+  if (!versions) campusProviders.set(id, versions = new Map());
+  if (versions.has(revision)) throw new Error('Map provider already registered: ' + id + '@' + revision);
+  const installed = Object.freeze({ ...provider });
+  versions.set(revision, installed);
+  return installed;
 }
 
-export function getCampusProvider(id) {
-  return campusProviders.get(id) ?? null;
+/** @param {string} id @param {string | null} [mapRevision] */
+export function getCampusProvider(id, mapRevision) {
+  const revision = mapRevision ?? mapDefinition(id)?.mapRevision ?? unversioned;
+  return campusProviders.get(id)?.get(revision) ?? null;
+}
+
+/**
+ * @param {Readonly<MapBounds>} bounds
+ * @param {number} rotation
+ * @param {number} width
+ * @param {number} height
+ * @param {number} [padding]
+ */
+export function createMapProjection(bounds, rotation, width, height, padding = 0) {
+  const { minX, maxX, minZ, maxZ } = bounds;
+  const c = Math.cos(rotation), s = Math.sin(rotation);
+  /** @param {number} x @param {number} z */
+  const rotate = (x, z) => [c * x + s * z, c * z - s * x];
+  const corners = [rotate(minX, minZ), rotate(minX, maxZ), rotate(maxX, minZ), rotate(maxX, maxZ)];
+  const left = Math.min(...corners.map(([x]) => x)), right = Math.max(...corners.map(([x]) => x));
+  const top = Math.min(...corners.map(([, z]) => z)), bottom = Math.max(...corners.map(([, z]) => z));
+  const scale = Math.max(.01, Math.min((width - 2 * padding) / (right - left), (height - 2 * padding) / (bottom - top)));
+  const dx = (width - (right - left) * scale) / 2, dy = (height - (bottom - top) * scale) / 2;
+  return Object.freeze({
+    /** @param {readonly number[]} position */
+    project: ([x, , z]) => {
+      const [u, v] = rotate(x, z);
+      return [dx + (u - left) * scale, dy + (v - top) * scale];
+    },
+    /** @param {number} pixelX @param {number} pixelY */
+    unproject: (pixelX, pixelY) => {
+      const u = left + (pixelX - dx) / scale, v = top + (pixelY - dy) / scale;
+      return [c * u - s * v, s * u + c * v];
+    },
+  });
+}
+
+/** @param {Readonly<import('../data/maps.cjs').MapDefinition>} definition @param {Readonly<CampusProvider>} provider */
+function makeMapView(definition, provider) {
+  const { id, mapRevision, display, labels } = definition;
+  const polylines = Object.freeze(Array.from(provider.getReplayPaths?.() ?? [], path =>
+    Object.freeze(path.rows.map(({ p }) => Object.freeze([...p])))));
+  return Object.freeze({
+    mapId: id, mapRevision, name: display.name, bounds: display.bounds, polylines,
+    rideElevation: provider.rideElevation,
+    /** @param {number} width @param {number} height @param {number} [padding] */
+    projection: (width, height, padding) => createMapProjection(display.bounds, labels.rotation ?? 0, width, height, padding),
+  });
+}
+
+/** Open an isolated read-only view of one installed revision. @param {string} mapId @param {string} mapRevision */
+export function resolveMap(mapId, mapRevision) {
+  const definition = mapDefinition(mapId, mapRevision), provider = getCampusProvider(mapId, mapRevision);
+  if (!definition || !provider?.rideElevation) return null;
+  const key = mapId + '@' + mapRevision;
+  let view = mapViews.get(key);
+  if (!view) mapViews.set(key, view = makeMapView(definition, provider));
+  return view;
 }

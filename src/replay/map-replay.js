@@ -1,6 +1,9 @@
 import { clamp, mix } from '../core/math.js';
 
-export const mapReplay = { run: null, time: 0, speed: 1, playing: false, lastDraw: null };
+export const mapReplay = {
+  run: null, time: 0, speed: 1, playing: false, lastDraw: null,
+  player: null, frame: null, external: null,
+};
 
 export function replayGapAt(run, reference, time) {
   const index = run.splits.findIndex(split => split >= time);

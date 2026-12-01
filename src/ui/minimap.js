@@ -1,15 +1,17 @@
 import { TAU, add, headingVector } from '../core/math.js';
 import { getLanguage, message, translate } from './language.js';
 import { getActiveCampus, getPreferences, worldState } from '../core/state.js';
-import { districtChaseRules } from '../data/modes.js';
 import { CampusCourier } from '../race/courier.js';
 import { replayAt } from '../replay/ghost.js';
 import { mapReplay } from '../replay/map-replay.js';
+import { drawArchivedReplay } from './map-review.js';
 import { along, citySolid, courseFrame, footprintCorners, lotPart, offsetVertex, treeSites } from '../world/geometry.js';
 import {
   mountainRoads, parkBounds, parkEdgesList, parkFrames, parkPavilion, parkTower,
   pavilionWalk, shundeHighRiskShortcuts,
 } from '../world/maps/shunde.js';
+import { getCampusProvider, resolveMap } from '../world/registry.js';
+import { mapDefinition } from '../data/maps.js';
 import {
   athleticsField, bank, basins, campus, campusBoundary, campusGates, campusLanes,
   campusOutlines, canghaiGates, cityExtent, cityRoads, clay, courts, dujuanHill,
@@ -310,8 +312,10 @@ export function parkChart(width,height,dpr,compact,event,focus,exploring,cityVie
 export function drawReplayPins(ctx,project,race,compact) {
   if(compact||!mapReplay.run||mapReplay.run!==race.lastRun||race.phase!=='done') return false;
   const run=race.lastRun, ref=run.comparison??race.reference;
-  mapPin(ctx,project,replayAt(ref,Math.min(mapReplay.time,ref.time)),false,true);
-  mapPin(ctx,project,replayAt(run,Math.min(mapReplay.time,run.time)),false);
+  if (ref?.samples?.length) mapPin(ctx,project,replayAt(ref,Math.min(mapReplay.time,ref.time)),false,true);
+  const sample = mapReplay.frame?.positions[0]?.sample;
+  if (sample) mapPin(ctx, project, { position: [sample.x, sample.y, sample.z], heading: 0 }, false);
+  else if (!mapReplay.player && run.samples?.length) mapPin(ctx,project,replayAt(run,Math.min(mapReplay.time,run.time)),false);
   return true;
 }
 
@@ -582,7 +586,7 @@ function drawDistrictZones(ctx,project,district,compact) {
   ctx.font = `700 ${compact?9:12}px sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  for (const zone of districtChaseRules.zones) {
+  for (const zone of district.zones) {
     const [x,y] = project([zone.x,0,zone.z]);
     const clue = district.clueId===zone.id;
     ctx.beginPath();
@@ -605,10 +609,39 @@ function drawDistrictZones(ctx,project,district,compact) {
   ctx.restore();
 }
 
+const builtInCharts = { szu: campusChart, ucl: uclChart, shunde: parkChart };
+
+function registeredMapChart(width, height, dpr, compact, event, focus, exploring, cityView) {
+  const revision = mapDefinition(event.campus)?.mapRevision;
+  const view = resolveMap(event.campus, revision);
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(width * dpr));
+  canvas.height = Math.max(1, Math.round(height * dpr));
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = compact ? '#293137' : '#dadfcd';
+  ctx.fillRect(0, 0, width, height);
+  const { project, unproject } = view.projection(width, height, compact ? 6 : 16);
+  ctx.strokeStyle = compact ? '#b7c0a9' : '#556450';
+  ctx.lineWidth = compact ? 2 : 4;
+  ctx.lineJoin = 'round';
+  for (const points of view.polylines) {
+    mapPath(ctx, project, points);
+    ctx.stroke();
+  }
+  travelPin(ctx, project, event.campus, compact);
+  return { canvas, width, height, dpr, event, focus, exploring, cityView, project, unproject };
+}
+
 export function renderCampusMap(element,race,compact,focused=false,overlay=null) {
   const width = element.clientWidth, height = element.clientHeight;
   if (!width || !height) return;
   const dpr=Math.min(2,devicePixelRatio||1),event=race.event;
+  if (!compact && mapReplay.external) {
+    mapCache.delete(element);
+    drawArchivedReplay(element, width, height, dpr, mapReplay.external, mapReplay.frame);
+    return;
+  }
   const district = overlay?.district;
   const exploring = Boolean(district) || race.phase === 'free';
   if (district) focused = false;
@@ -617,9 +650,11 @@ export function renderCampusMap(element,race,compact,focused=false,overlay=null)
   let layout = mapCache.get(element);
   if (!layout || layout.width !== width || layout.height !== height || layout.dpr !== dpr || layout.event!==event ||
       layout.language!==getLanguage() || layout.focus!==focused || layout.exploring!==exploring || layout.cityView!==cityView || layout.campus!==getActiveCampus()) {
-    const chart=getActiveCampus()==='shunde'?parkChart:getActiveCampus()==='ucl'?uclChart:campusChart;
-    layout=chart(width,height,dpr,compact,event,focused,exploring,cityView);
+    const campus = getActiveCampus();
+    const chart = getCampusProvider(campus)?.chart ?? builtInCharts[campus] ?? registeredMapChart;
+    layout = chart(width, height, dpr, compact, event, focused, exploring, cityView, translate);
     layout.campus=getActiveCampus();
+    layout.cityView=cityView;
     layout.language=getLanguage();
     element.width = layout.canvas.width;
     element.height = layout.canvas.height;

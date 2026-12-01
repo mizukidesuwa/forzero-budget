@@ -1,8 +1,9 @@
-import { readSeedCode, seedVersion, weeklySeed } from '../race/seed-code.js';
+import { hasSeedCourses, readSeedCode, weeklySeed } from '../race/seed-code.js';
+import { mapDefinition, supportsRouteSource } from '../data/maps.js';
 import { getActiveCampus, getStorage, worldState } from '../core/state.js';
 import { routeRules } from '../data/routes.js';
 import { coursesByCampus } from '../world/scene-builder.js';
-import { resolveRouteRef } from '../world/route-resolver.js';
+import { resolveRouteRef, routeRefForCourse } from '../world/route-resolver.js';
 import { makeNetworkCourse, makeSeedCourse, networkForCampus } from '../world/seed-courses.js';
 import { message, setLabel as setText, setText as setRawText } from './language.js';
 
@@ -19,16 +20,24 @@ export function createSeedDialogController({
   const seedStorageKey = campus => 'szu-litchi-last-seed-' + campus;
 
   function openSeedDialog() {
-    if (getActiveCampus() === 'shunde' || !isSeedAvailable() || ui.seedDialog.open || ui.friendDialog.open) return;
+    if (!isSeedAvailable() || ui.seedDialog.open || ui.friendDialog.open) return;
+    const campus = getActiveCampus(), map = mapDefinition(campus), seed = map.seed;
     let remembered = '';
-    try { remembered = getStorage()?.getItem(seedStorageKey(getActiveCampus())) ?? ''; } catch {}
-    if (!readSeedCode(remembered, getActiveCampus())) remembered = '';
-    const prefix = getActiveCampus() === 'ucl' ? 'U' : 'S';
-    setText(ui.seedCampus, getActiveCampus() === 'ucl' ? '伦敦 · Bloomsbury' : '深圳 · 粤海校区');
-    ui.seedInput.placeholder = prefix + seedVersion + '-326';
-    ui.seedInput.value = worldState.seedCourses[getActiveCampus()]?.seed ?? remembered;
-    ui.weeklyCode.value = weeklySeed(getActiveCampus());
-    setText(ui.seedStatus, '输入种子码或 R1 路线代码，可在同一张地图重建赛道并分享给朋友。');
+    if (seed) {
+      try { remembered = getStorage()?.getItem(seedStorageKey(campus)) ?? ''; } catch {}
+      if (!readSeedCode(remembered, campus)) remembered = '';
+    }
+    setText(ui.seedCampus, map.display.name);
+    setText(ui.seedTitle, seed ? '种子赛道' : '路线代码');
+    setText(ui.seedInputLabel, seed ? '种子码 / 路线代码' : '路线代码');
+    ui.weeklySection.hidden = ui.weeklyActions.hidden = ui.seedRandom.hidden = !seed;
+    ui.seedInput.placeholder = seed ? seed.prefix + seed.version + '-326' : 'R1…';
+    ui.seedInput.value = seed ? worldState.seedCourses[campus]?.seed ?? remembered : '';
+    ui.weeklyCode.value = seed ? weeklySeed(campus) : '';
+    ui.currentRouteCode.value = routeRefForCourse(race.event)?.code ?? '';
+    ui.currentRouteSection.hidden = !ui.currentRouteCode.value;
+    setText(ui.seedStatus, seed ? '输入种子码或 R1 路线代码，可在同一张地图重建赛道并分享给朋友。' :
+      '输入当前地图的 R1 路线代码，或复制当前赛道。');
     clearInput();
     setPriorTimestamp(undefined);
     ui.seedDialog.showModal();
@@ -38,7 +47,15 @@ export function createSeedDialogController({
   function chooseSeedCourse(raw) {
     if (!isSeedAvailable()) return;
     const routeInput = String(raw ?? '').trim();
+    const campus = getActiveCampus(), seed = mapDefinition(campus).seed;
     if (routeInput.startsWith('R1.')) {
+      const [, mapId, type] = routeInput.split('.', 3);
+      const source = { f: 'fixed', n: 'network', s: 'seed' }[type];
+      if (mapId === campus && source && !supportsRouteSource(campus, source)) {
+        setText(ui.seedStatus, '当前地图不支持该路线类型。');
+        ui.seedInput.focus();
+        return;
+      }
       const resolved = resolveRouteRef(routeInput, {
         coursesByCampus, makeSeedCourse, networkFor: networkForCampus, makeNetworkCourse,
       });
@@ -54,10 +71,10 @@ export function createSeedDialogController({
       ui.seedDialog.close();
       return;
     }
-    const code = readSeedCode(routeInput, getActiveCampus());
+    const code = seed && readSeedCode(routeInput, campus);
     if (!code) {
-      const prefix = getActiveCampus() === 'ucl' ? 'U' : 'S';
-      setRawText(ui.seedStatus, message`请输入种子码（${prefix}${seedVersion}- 开头）或 R1 路线代码。`);
+      if (seed) setRawText(ui.seedStatus, message`请输入种子码（${seed.prefix}${seed.version}- 开头）或 R1 路线代码。`);
+      else setText(ui.seedStatus, '请输入 R1 路线代码。');
       ui.seedInput.focus();
       return;
     }
@@ -78,7 +95,7 @@ export function createSeedDialogController({
     let rollover;
     function refreshWeek() {
       clearTimeout(rollover);
-      if (!ui.seedDialog.open) return;
+      if (!ui.seedDialog.open || !hasSeedCourses(getActiveCampus())) return;
       const now = new Date(), next = new Date(now);
       next.setDate(now.getDate() + 7 - (now.getDay() + 6) % 7);
       next.setHours(0, 0, 0, 0);
@@ -88,6 +105,7 @@ export function createSeedDialogController({
     ui.seedInput.maxLength = routeRules.maxCodeLength;
     ui.seedButton.addEventListener('click', openSeedDialog);
     ui.seedButton.addEventListener('click', refreshWeek);
+    ui.routeCodeButton.addEventListener('click', openSeedDialog);
     window.addEventListener('focus', refreshWeek);
     document.addEventListener('visibilitychange', refreshWeek);
     ui.weeklyPlay.addEventListener('click', () => { refreshWeek(); chooseSeedCourse(ui.weeklyCode.value); });
@@ -110,6 +128,19 @@ export function createSeedDialogController({
         }
       }
       setRawText(ui.seedStatus, message`已复制 ${ui.weeklyCode.value}`);
+    });
+    ui.currentRouteCopy.addEventListener('click', async () => {
+      const code = ui.currentRouteCode.value;
+      try { await navigator.clipboard.writeText(code); }
+      catch {
+        ui.currentRouteCode.focus();
+        ui.currentRouteCode.select();
+        if (!document.execCommand?.('copy')) {
+          setText(ui.seedStatus, '路线代码已选中。');
+          return;
+        }
+      }
+      setRawText(ui.seedStatus, message`已复制 ${code}`);
     });
     ui.seedForm.addEventListener('submit', event => {
       event.preventDefault();

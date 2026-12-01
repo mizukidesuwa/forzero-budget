@@ -14,12 +14,17 @@
 | `src/ui/language.js`、`src/ui/presentation-text.js`、`src/data/english-text.js` | 设置语言选择、界面词条和动态文案。翻译应用于界面与俯视地图文字。路线身份、记录键及场景招牌沿用原数据 | `npm run verify:hygiene`、`node scripts/verify-browser.mjs`、`node scripts/verify-four-player.mjs --drive` |
 | `src/ui/app.js`、`friend-duel.js`、`medal-travel.js`、`workshop-ui.js`、`settings-dialog.js` | 主舞台、模块装配与帧循环调度、友人对战弹窗、勋章/站点旅行与海拔图、车库/预算/皮肤导入 UI、二级设置面板 | `npm run build`、`npm run verify:hygiene`、`node scripts/verify-browser.mjs` |
 | `src/data/interface.js`、`src/ui/hud-controls.js`、`src/render/ride-camera.js` | 共用驾驶仪表（车速、路况、坡度、抓地、技能与状态）、HUD / 触屏按钮缩放、全屏视角控制与三档镜头 | `node scripts/verify-browser.mjs`、`node scripts/verify-save.mjs` |
+| `src/ui/drive-input.js`、`src/ride/control-state.js`、`src/data/ride-controls.js` | 键盘和触屏共用 120 Hz 转向轴与刹停、倒车状态。驾驶规则修订为 `ride-controls-v1` | `node scripts/verify-ride-controls.mjs`、`node scripts/verify-browser.mjs` |
+| `src/ride/ride-feedback.js`、`src/ride/models.js`、`src/ui/audio.js` | 车辆与骑手姿态、路面细振、路面声和擦胎声读取骑行状态 | `node scripts/verify-ride-controls.mjs`、`node scripts/verify-ride-audio.mjs` |
 | `src/ui/scene-hud.js`、`src/ui/race-hud.js`、`src/ui/mode-hud.js`、`src/styles/hud-compact.css` | 骑行时的计时与任务、导航与警告、阶段提示共用布局与渲染入口。玩法模块提供显示状态 | `node scripts/verify-browser.mjs`、`node scripts/verify-four-player.mjs` |
 | `src/data/vehicles.js`、`parts.js`、`surfaces.js` | `src/ride/vehicles.js`、`physics.js` 组装四车型五槽调校。动力车技能槽只作用于原车技能，火箭沿用独立短爆发 | `node scripts/verify-data.mjs`、`node scripts/verify-browser.mjs` |
 | `src/data/shared-rules.cjs`、`server/shared-rules.cjs` | 联机捉人、路线规则/路网快照与皮肤限制单源真源（双端复用） | `npm run lint`、`node scripts/verify-data.mjs`、`node server/verify.mjs` |
-| `src/data/routes.js`、`src/race/seed-code.js`、`src/race/route-code.js`、`src/race/route-key.js`、`src/race/route-validation.js` | 版本化 fixed/seed/network RouteRef、R1 编码、网络 revision/边链校验、canonical key 和环境键（`seed-code`/`route-code`/`route-key` 已启用 `// @ts-check` + JSDoc 契约） | `npm run typecheck`、`node scripts/verify-data.mjs`、路线编码回环和网络重建探针 |
+| `src/data/maps.cjs`、`src/world/registry.js`、`src/world/scene-builder.js`、`src/data/courier-sites.js` | 双端共用地图目录、修订绑定的底图与高程、稳定闪送地标和旧发现进度映射 | `node scripts/verify-map-registration.mjs --browser`、`node scripts/verify-maps.mjs harbor`、`node scripts/verify-map-assets-perf.mjs --harbor` |
+| `src/data/map-authoring.js`、`src/world/map-package-format.js`、`src/world/map-package-scene.js`、`src/world/map-packages.js` | 地图内容包、公开资产目录、同修订保存与恢复、导入后的旅行和骑行 | `node scripts/build-map-author-kit.mjs`、`node scripts/verify-map-packages.mjs --browser` |
+| `src/data/routes.js`、`src/race/seed-code.js`、`src/race/route-code.js`、`src/race/route-key.js`、`src/race/route-validation.js` | 版本化 fixed/seed/network RouteRef、R1 编码、网络 revision/边链校验、canonical key、路线几何指纹和环境键（`seed-code`/`route-code`/`route-key` 已启用 `// @ts-check` + JSDoc 契约） | `npm run typecheck`、`node scripts/verify-data.mjs`、路线编码回环和网络重建探针 |
 | `src/world/route-resolver.js`、`src/world/route-builder.js`、`src/world/seed-courses.js`、`src/ui/map-controls.js`、`src/ui/seed-dialog.js`、`src/ui/app.js` | fixed/seed/network `R1...` 路线导入、地图点选道路建线、道路边路线重建、方向/圈数变体和联机身份 | `npm run build`、`node scripts/verify-route-builder-chase.mjs`、`node scripts/verify-browser.mjs` |
 | `src/data/rider-skins.js`、`src/ride/rider-skin.js`、`src/ride/models.js` | shared-rider-v1 SkinModelSpec、AI JSON/ModelFile 导入、比例/挂点/图元白名单、完整非人类模型发射（`rider-skin.js` 已启用 `// @ts-check` + JSDoc 契约） | `npm run typecheck`、`node scripts/verify-data.mjs`、SkinModelSpec 导入和网格探针 |
+| `src/data/rider-skin-prompt.js`、`src/ui/settings-dialog.js`、`src/data/shared-rules.cjs` | 车库内三档中英文生成提示词。提示词配额由共享图元成本和面数上限生成，导入和联机准入使用同一上限 | `node scripts/verify-data.mjs`、`node scripts/verify-browser.mjs`、`node server/verify.mjs` |
 | `src/ride/vehicles.js`、`src/ride/models.js`、`src/ride/skin-animation.js`、`src/data/vehicles.js`、`src/replay/ghost.js`、`src/online/client.js`、`server/server.mjs` | 独立骑手皮肤缓存、动态四肢踩踏/转向联动（`skin-animation.js` 已启用 `// @ts-check` + JSDoc）、四载具座椅挂点适配、本地/Ghost/联机 profile 与规范哈希 | `npm run typecheck`、`node scripts/verify-data.mjs`、`node scripts/verify-save.mjs`、`node scripts/verify-four-player.mjs --drive`、`node server/verify.mjs` |
 | `src/world/traffic.js`、`src/render/traffic.js`、`src/ride/physics.js` | 按物理时间复用车流姿态，渲染点与碰撞姿态隔离 | `node scripts/verify-maps.mjs`、`node scripts/verify-esm-parity.mjs` |
 | `src/world/ride-environment.js`、`src/world/environment.js`、`src/race/environment-key.js`、`src/race/time-trial.js`、`src/race/records.js` | 发车时冻结天气、风场、交通和碰撞。好友影子可在匹配设置下复现房间车流与阵风种子，成绩按完整环境标识比较。旧环境元数据按档案处理 | `node scripts/verify-deterministic-race.mjs`、`node scripts/verify-browser.mjs`、`node scripts/verify-save.mjs` |
@@ -32,28 +37,37 @@
 | `src/world/maps/shunde2.js`、`src/world/maps/shunde2/`、`src/data/shunde2-road.js`、`src/data/shunde2-places.js` | 栖霭湖山道的地图注册、四条赛道、外围街道和桥头接路、虚构地名、碎石和小地图 | `node scripts/verify-shunde2.mjs`、`node scripts/verify-browser.mjs` |
 | `src/world/assets/{park-gate,lake-sculpture,park-backdrop,pagodas}.js` | 栖霭湖山道的门楼、湖心雕塑、远山、沿街低层建筑和双塔，由资产索引导出 | `node scripts/verify-assets.mjs`、`npm run verify:map-assets-perf` |
 | `src/data/modes.js`、`src/race/chase.js`、`src/race/online-chase.js`、`src/race/blind-nav.js`、`src/ui/mode-hud.js` | 单人影子追捕、联机捉人与夜骑盲区规则常量、纯状态机与 HUD 渲染（`online-chase.js` 已启用 `// @ts-check` + JSDoc 契约） | `npm run typecheck`、`node scripts/verify-route-builder-chase.mjs`、`node scripts/verify-chase-blind.mjs`、`node scripts/verify-esm-parity.mjs`、`node scripts/verify-browser.mjs` |
-| `src/data/shared-rules.cjs`、`src/race/district-chase.js`、`server/district-chase.cjs`、`src/online/client.js` | UCL 街区捉人的固定房规与区域、对手遮挡和触发提示、两轮换边及计分 | `npm run typecheck`、`node server/verify.mjs`、`node scripts/verify-route-builder-chase.mjs`、`node scripts/verify-four-player.mjs` |
+| `src/data/district-rules.cjs`、`src/data/district-scenes.cjs`、`src/race/district-chase.js`、`server/district-chase.cjs`、`src/online/client.js` | 街区捉人按版本选择规则与场景，指定地图修订提供出生点标高与遮挡查询。房间确认各轮角色、事件、用时与终局。 | `node scripts/verify-district-chase.mjs`、`node server/verify.mjs`、`node scripts/verify-four-player.mjs --network-only` |
+| `src/data/district-replay.js`、`src/replay/district-replay.js`、`src/online/district-replay-session.js` | 街区捉人按对局和轮次采集本机位置及首尾校时，双方确认正常终局后交换走线，交给共用播放器。 | `node scripts/verify-district-replay.mjs`、`node scripts/verify-four-player.mjs --network-only --district-clock` |
+| `src/replay/ghost-replay.js`、`src/ui/friend-duel.js`、`src/ui/map-review.js` | 友人档案按原地图修订回放。旧格式按发布版布局复核，缺少地图修订时展示原始用时和分段。 | `node scripts/verify-legacy-replay.mjs`、`node scripts/verify-map-registration.mjs --browser` |
+| `src/ui/courier-activity.js`、`src/race/courier.js`、`src/replay/courier-replay.js` | 定点投递与生涯共用玩法会话，完成时按当前档案提供带送达标记的复盘。 | `node scripts/verify-legacy-replay.mjs`、`node scripts/verify-map-registration.mjs --browser` |
 | `jsconfig.json`、`eslint.config.mjs`、`scripts/build.mjs`、`scripts/verify-hygiene.mjs`、`scripts/verify-all.mjs`、`scripts/stage-release.mjs` | 渐进式 JSDoc `@ts-check` 类型门禁、ESLint AST 检查（`no-undef` 等）、esbuild 0.28.2、`metafile` 体积汇报、静态门禁、分层验收编排、校验暂存与 GitHub 分包上传（`--github`） | `npm run lint`、`npm run typecheck`、`npm test`、`npm run verify:e2e`、`npm run verify:all`、`npm run build:release`、`npm run release:stage`、`npm run release:github` |
-| `server/server.mjs`、`server/room-rules.cjs`、`server/route-rules.cjs`、`src/online/client.js` | 桌面实例和存档迁移、联机发车前复核参赛者与轮次身份、房规与 canonical 路线 profile | `node scripts/verify-save.mjs`、`node scripts/verify-desktop-start.mjs`、`node server/verify.mjs`、`node scripts/verify-four-player.mjs` |
+| `server/server.mjs`、`server/room-rules.cjs`、`server/route-rules.cjs`、`src/online/client.js`、`src/online/desktop-host.js` | 桌面实例和存档迁移、桌面主机启停顺序、联机发车前复核参赛者与轮次身份、房规与 canonical 路线 profile | `node scripts/verify-save.mjs`、`node scripts/verify-desktop-start.mjs`、`node server/verify.mjs`、`node scripts/verify-four-player.mjs` |
 | `src/core/browser-storage.js`、`src/core/desktop-save-journal.js`、`src/ui/save-sync.js`、`server/server.mjs`、`src/race/time-trial.js`、`src/replay/ghost.js` | 桌面安装的存档隔离、启动器在 `save/player-data.pending.json` 持久化待写个人进度、跨端口与浏览器恢复、磁盘修订核对、个人最佳与影子布局校验 | `node scripts/verify-save.mjs`、`node scripts/verify-browser.mjs`、`node scripts/verify-chase-blind.mjs`、`node scripts/verify-route-builder-chase.mjs` |
 | `src/race/launch-options.js`、`src/race/race-review.js`、`src/ui/app.js` | 单机与房间发车选项、完赛复盘赛段和单练结果 | `npm run typecheck`、`node scripts/verify-browser.mjs`、`node scripts/verify-four-player.mjs --network-only` |
-| `scripts/build-manifest.mjs`、`scripts/stage-release.mjs`、`scripts/verify-release-staging.mjs` | fork 构建标识、手机和桌面附件清单、暂存校验与 GitHub 导出保护 | `npm test`、`node scripts/verify-release-staging.mjs` |
+| `src/race/budget-challenge.js`、`src/race/score-group.js`、`src/race/environment-key.js` | 好友预算挑战文件、冻结环境复原、五槽准入、完赛文件及成绩分组契约 | `node scripts/verify-budget-challenge.mjs`、`node scripts/verify-budget-browser.mjs` |
+| `src/race/personal-results.js`、`src/race/records.js`、`src/ui/save-sync.js`、`src/ui/medal-travel.js` | 复核个人成绩的发车证据，分开保存当前规则与历史最佳、原始分段及授牌门槛，并按档案合并浏览器和桌面备份 | `node scripts/verify-personal-results.mjs`、`node scripts/verify-browser.mjs` |
+| `src/race/gameplay-session.js`、`src/race/time-trial.js`、`src/ui/ride-session.js` | 尝试登记、冻结发车事实、一次性结算、重试归属、夜骑写档与进退房状态恢复。旅行在场景就绪后报告结果 | `node scripts/verify-chase-blind.mjs`、`node scripts/verify-deterministic-race.mjs`、`node scripts/verify-browser.mjs`、`node scripts/verify-four-player.mjs` |
+| `src/race/night-results.js` | 夜骑按实际发车条件分组、保留原始分段与旧通关统计、按尝试编号恢复 | `node scripts/verify-chase-blind.mjs` |
+| `src/replay/replay-record.js`、`src/replay/replay-player.js`、`src/replay/timed-replay.js`、`src/ui/map-review.js` | 复盘契约、分段与本机时间定位、复原旧轨迹高度、按修订查看地图 | `node scripts/verify-replay-record.mjs`、`node scripts/verify-browser.mjs` |
+| `src/data/career-actions.js`、`src/race/{story-package,career-runner,career-store}.js`、`src/core/gameplay-profiles.js`、`src/ui/career-runtime.js` | 校验章节、分支与玩法引用，按尝试编号恢复节点和奖励，分开保存正式及试演进度。占位剧情验证跨图旅行、计时和定点闪送 | `node scripts/verify-career.mjs`、`node scripts/verify-career-browser.mjs` |
+| `scripts/build-manifest.mjs`、`scripts/stage-release.mjs`、`scripts/verify-release-staging.mjs` | 正式版标识、玩家附件和地图作者套件、暂存校验与 GitHub 导出保护 | `npm test`、`node scripts/verify-release-staging.mjs` |
 
 `npm run verify:hygiene` 的摘要包含 `src/ui/app.js` 行数。超过 1700 行时会提示审阅职责边界，随后继续校验。
 
 > 历史交付与早期架构见 [HISTORY.md](HISTORY.md)；版本流水见 [CHANGELOG.md](CHANGELOG.md)；1.8.6 车流见本地归档 `szu-litchi-dev/ride-update/1.8.6-traffic.md`。巨型 `perf-*.json`、截图与旧包已归档至 `D:\szubikeGPT-archive\`。
 
-## 1. 2.6.6 构建产物与本地版
+## 1. 3.0.0 构建产物与本地版
 
 - Windows 便携版构建需要同一个官方 Node.js 22 Windows x64 归档内的 `node.exe` 和完整的 `LICENSE`。将 `FORZERO_NODE_EXE` 指向解压后的二进制，再执行 `npm run build:release:win`。构建器默认从二进制同目录读取 `LICENSE`，也可通过 `FORZERO_NODE_LICENSE` 指定该归档里的许可文件。
 - 性能检查默认只测当前构建，报告写入 `dist-v2/hardware-perf.verify.json`。当前预算为硬件渲染 p95 120 ms、软件渲染 p95 250 ms、JS 堆峰值 640 MiB 和浏览器进程内存峰值 3 GiB。需要历史硬件对比时，再给 `scripts/verify-performance.mjs` 传入 `--baseline=<目录>`。目录内需有历史桌面版的 `index.html`。
-- `npm run build:release` 生成 `dist-v2/desktop/`、`forzero-budget-<构建标识>.zip` 和 `forzero-budget-mobile-<构建标识>.html`。fork 的构建标识形如 `2.6.6fork-b7`，由 `package.json` 的 `version` 和 `forkBuild` 组成。`npm run build` 的开发版手机文件末尾带 `-dev`。执行 `npm run build:release:win` 可额外生成内置 `runtime/node.exe` 的 `forzero-budget-windows-x64-<构建标识>.zip`。
+- `npm run build:release` 生成 `dist-v2/desktop/`、桌面 ZIP、手机离线 HTML 和地图作者套件。附件文件名由 `package.json` 的正式版本号生成。`npm run build` 的开发版手机文件为 `forzero-budget-mobile.html`。执行 `npm run build:release:win` 可生成内置 `runtime/node.exe` 的 Windows ZIP。
 - `npm run release:stage` 将归档和校验清单暂存到 `dist-v2/release/v<构建标识>/`。`npm run release:github` 按 `AGENTS.md` 生成 `github-upload-<构建标识>/repo/` 和 `release-assets/`。
 - GitHub 导出先校验候选源码，再在隔离副本中运行 `npm ci` 和 `npm test`。验证通过后才替换旧导出，测试生成的依赖和构建文件留在隔离目录。
 - `.github/workflows/ci.yml` 在 `main` 推送、PR 和 `v*` 标签上运行 Windows 和 Ubuntu 校验及 Chrome 桌面、手机和四客户端联机验收。通过后，`main` 可部署 Pages，`v<构建标识>` 标签可进入 Release。Release 在 Windows 上按本次构建清单暂存附件，解压并用包内 Node.js 验收启动，再上传附件。
 - `dist-v2/build-manifest.json` 指定本次构建的手机 HTML 和发行附件及其校验值。浏览器验收 `node scripts/verify-browser.mjs` 和手机预览 `node scripts/serve-phone.mjs` 从该清单选择手机文件。手动指定其他构建时使用 `FORZERO_BUILD_DIR`，或通过 `FORZERO_MOBILE_HTML` 提供明确文件。
 - fork 工作区的 `szu-litchi-dev/` 是本地历史归档，发行产物沿用上游 2.x 构建链。
-- 2.6.6 桌面版优先读取同级轻量版或 Windows 免安装版目录中的 `2.6.5` 存档，再依次尝试 `2.6.4`、`2.6.3`、`2.6.2`、`2.6.1`、`2.6.0`、`2.5.7`、`2.5.6`、`2.5.5`、`2.5.4`、`2.5.3`、`2.5.2`、`2.5.1.1`、`2.5.1`、`2.5.0`、`2.4.0`、`2.3.4` 及前序存档。手机单文件可通过游戏设置导出和导入备份。
+- 3.0.0 桌面版先从同级轻量版或 Windows 免安装版目录读取旧栖霭湖山道 b7、b6、b5 存档，再尝试 2.6.6 及前序正式版本。手机单文件通过游戏设置导出和导入备份。
 
 ### 栖霭湖山道迁移与验证
 
@@ -131,6 +145,7 @@ node szu-litchi-dev/online/verify.mjs                        # 联机服务端 A
 
 - 使用 `npm run build` 生成开发构建，用 `npm run build:release` 生成发行构建。依赖缺失时运行 `npm ci`。
 - `node scripts/verify-esm-parity.mjs` 使用 `scripts/fixtures/runtime-baseline.json` 中公开 v2.6.0 发布源码生成的固定快照。`npm test` 和 `npm run verify:all` 均执行这项检查。
+- 驾驶验收用 `scripts/fixtures/ride-controls-v2.6.6.json` 对比 v2.6.6 的转向与制动。ESM 对拍保留原地形、路线和刹车前轨迹快照，使用 `scripts/fixtures/ride-controls-runtime-v1.json` 核对新版制动后的轨迹和固定赛道用时。可用 `node scripts/verify-esm-parity.mjs --capture-current-physics` 输出当前规则的对照值，审阅差异后再写入夹具。
 - 下次刷新基线时，使用当时最近一次正式发布标签的干净 Git 检出，通过 `node scripts/verify-esm-parity.mjs --capture-from=<检出目录>` 输出 JSON。与仓库中的快照比对并审阅差异后，再更新基线与更新日志。
 - 2.1.2 地图资产与性能基线的入口见下方地图资产章节。
 

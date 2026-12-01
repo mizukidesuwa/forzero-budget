@@ -5,14 +5,14 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b0d0f">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 340 340'%3E%3Crect width='340' height='340' rx='52' fill='%230b0d0f'/%3E%3Cg transform='translate(0,116)'%3E%3Cg transform='translate(14,0) skewX(-10)' font-family='Arial Black, Arial, sans-serif'%3E%3Ctext x='10' y='65' font-size='59' font-weight='950' letter-spacing='-2' fill='%23ffffff'%3EFOR%3Ctspan fill='%23ff6433'%3EZERO%3C/tspan%3E:%3C/text%3E%3Ctext x='15' y='96' font-size='26' font-weight='900' letter-spacing='9' fill='%23ff6433'%3EBUDGET%3C/text%3E%3C/g%3E%3C/g%3E%3C/svg%3E">
-<meta name="description" content="FORZERO: BUDGET（有限竞速：地贫线）— 在深圳大学、伦敦与顺峰山公园之间自由骑行与计时竞速。">
-<title>FORZERO: BUDGET · 有限竞速：地贫线 2.6.6</title>
+<meta name="description" content="FORZERO: BUDGET（有限竞速：地贫线）— 在深圳大学、伦敦 UCL、顺峰山与栖霭湖山道参加三维计时竞速。">
+<title>FORZERO: BUDGET · 有限竞速：地贫线 {{FORZERO_BUILD_VERSION}}</title>
 <!-- @style -->
 </head>
 <body>
 <main class="shell">
   <header class="masthead">
-    <div class="identity"><span class="brand-badge" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 108"><g transform="translate(14,0) skewX(-10)" font-family="Arial Black, Arial, sans-serif"><text x="10" y="65" font-size="59" font-weight="950" letter-spacing="-2" fill="#FFFFFF">FOR<tspan fill="#FF6433">ZERO</tspan>:</text><text x="15" y="96" font-size="26" font-weight="900" letter-spacing="9" fill="#FF6433">BUDGET</text></g></svg></span><div><strong class="brand-zh">有限竞速：地贫线</strong><small lang="en">FORZERO: BUDGET · 2.6.6</small></div></div>
+    <div class="identity"><span class="brand-badge" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 108"><g transform="translate(14,0) skewX(-10)" font-family="Arial Black, Arial, sans-serif"><text x="10" y="65" font-size="59" font-weight="950" letter-spacing="-2" fill="#FFFFFF">FOR<tspan fill="#FF6433">ZERO</tspan>:</text><text x="15" y="96" font-size="26" font-weight="900" letter-spacing="9" fill="#FF6433">BUDGET</text></g></svg></span><div><strong class="brand-zh">有限竞速：地贫线</strong><small lang="en">FORZERO: BUDGET · {{FORZERO_BUILD_VERSION}}</small></div></div>
     <div class="location" id="campusName">深圳大学 · 粤海校区</div>
   </header>
   <section class="stage" tabindex="0" id="stage" data-phase="free" aria-label="FORZERO: BUDGET 有限竞速：地贫线">
@@ -22,7 +22,6 @@
     <div id="sceneHud">
       <div class="shade"></div>
       <div class="intro" id="intro">
-        <div class="eyebrow">自由骑行</div>
         <h1 class="intro-brand" aria-label="FORZERO: BUDGET 有限竞速：地贫线"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 150" role="img" aria-label="FORZERO: BUDGET 有限竞速：地贫线"><g transform="translate(14,0) skewX(-10)" font-family="Arial Black, Arial, sans-serif"><text x="10" y="65" font-size="59" font-weight="950" letter-spacing="-2" fill="#FFFFFF">FOR<tspan fill="#FF6433">ZERO</tspan>:</text><text x="15" y="96" font-size="26" font-weight="900" letter-spacing="9" fill="#FF6433">BUDGET</text><text class="brand-zh" x="15" y="134" font-size="24" font-weight="900" letter-spacing="3.5" fill="#FFFFFF" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', sans-serif">有限竞速：<tspan fill="#FF6433">地贫线</tspan></text></g></svg></h1>
         <p class="brief" id="courseBrief"></p>
         <span class="measure" id="courseFacts"></span><span class="measure" id="goldGoal"></span>
@@ -90,7 +89,18 @@
     </div>
     <section class="map-screen" id="mapScreen" aria-labelledby="mapTitle" hidden>
       <div class="map-head"><h2 id="mapTitle">校园俯视地图</h2><span id="mapLegend">橙色是 player</span></div>
-      <div class="map-plate"><canvas id="bigMap" aria-label="俯视地图，显示校园道路、湖泊、教学楼、检查点和骑手位置">校园俯视地图</canvas><div id="mapReplay" class="map-replay" hidden><button id="replayPlay" class="action" type="button">播放</button><select id="replaySpeed" aria-label="播放倍速"><option value="1">1×</option><option value="2">2×</option></select><input id="replaySeek" type="range" min="0" max="1" value="0" aria-label="回放时间轴"><output id="replayDetail"></output></div><div class="map-tools"><button class="float-button" id="mapZoom" type="button" aria-pressed="false">看赛道</button><button class="float-button" id="mapCompare" type="button" aria-pressed="true" hidden>走线对比</button><button class="float-button" id="mapRouteBuild" type="button" aria-pressed="false" hidden>路线工坊</button><output class="map-place" id="mapPlace" hidden></output></div></div>
+      <div class="map-plate">
+        <canvas id="bigMap" aria-label="俯视地图，显示校园道路、湖泊、教学楼、检查点和骑手位置">校园俯视地图</canvas>
+        <div id="mapReplay" class="map-replay" hidden>
+          <button id="replayPlay" class="action" type="button">播放</button>
+          <select id="replaySpeed" aria-label="播放倍速"><option value="1">1×</option><option value="2">2×</option></select>
+          <select id="replayTrack" aria-label="复盘时间轴" hidden></select>
+          <select id="replaySplit" aria-label="定位分段" hidden></select>
+          <input id="replaySeek" type="range" min="0" max="1" step="any" value="0" aria-label="回放时间轴">
+          <output id="replayDetail"></output>
+        </div>
+        <div class="map-tools"><button class="float-button" id="mapZoom" type="button" aria-pressed="false">看赛道</button><button class="float-button" id="mapCompare" type="button" aria-pressed="true" hidden>走线对比</button><button class="float-button" id="mapRouteBuild" type="button" aria-pressed="false" hidden>路线工坊</button><output class="map-place" id="mapPlace" hidden></output></div>
+      </div>
       <aside class="map-side">
         <h3 id="mapCourse">计时赛路线</h3>
         <div class="route-builder-panel" id="routeBuilderPanel" hidden>
@@ -113,10 +123,10 @@
       </aside>
     </section>
     <div class="stage-controls">
-      <button class="float-button mode-button" id="freeRide" type="button" aria-pressed="true" title="切换到自由骑行" hidden>自由骑行</button>
+      <button class="float-button" id="exitActivity" type="button" hidden>退出比赛</button>
       <button class="float-button" id="mapToggle" type="button" aria-pressed="false"><span id="mapText">俯视地图</span><kbd>M</kbd></button>
       <button class="float-button" id="cameraToggle" type="button" aria-keyshortcuts="V" aria-label="切换视角，当前第三人称" title="切换视角，当前第三人称"><span id="cameraModeTag">3P</span><kbd>V</kbd></button>
-      <button class="float-button" id="courierButton" type="button" aria-pressed="false" title="自由骑行校园闪送">闪送</button>
+      <button class="float-button" id="courierButton" type="button" aria-pressed="false" title="开始校园闪送">闪送</button>
       <button class="float-button" id="medalButton" type="button" aria-haspopup="dialog" aria-controls="medalDialog">勋章</button>
       <button class="float-button bike-shop-button" id="bikeButton" type="button" aria-haspopup="dialog" aria-controls="settingsDialog">车库</button>
       <button class="float-button settings-button" id="settingsButton" type="button" aria-haspopup="dialog" aria-controls="settingsDialog"><i aria-hidden="true"></i>设置</button>
@@ -183,6 +193,9 @@
         <label for="settingsSound">动态骑行音效<small>风噪 · 胎噪 · 飞轮棘轮与提示音</small></label>
         <input id="settingsSound" type="checkbox" checked>
       </div>
+      <div class="setting-line scale-setting"><label for="soundVolume">音效音量</label>
+        <div class="scale-control"><input id="soundVolume" type="range" min="0" max="100" step="1" value="100"><output id="soundVolumeValue" for="soundVolume">100%</output></div>
+      </div>
       <div class="setting-line">
         <label for="settingsTraffic">车流密度<small>计时赛发车前选择</small></label>
         <select id="settingsTraffic"><option value="off">关闭</option><option value="sparse">稀疏（默认）</option><option value="standard">标准</option></select>
@@ -198,6 +211,12 @@
       </div>
       <div class="settings-result" id="settingsStatus">等待 3D 画面</div>
       <div class="setting-line"><label>存档备份<small>启动器自动写入 save/player-data.json</small></label><div class="save-actions"><button class="action" id="saveExport" type="button">导出备份</button><button class="action" id="saveImport" type="button">导入备份</button><input id="saveFile" type="file" accept=".json,application/json" hidden></div></div>
+      <div class="setting-line">
+        <label>地图内容包</label>
+        <button class="action" id="mapPackageImport" type="button">导入地图</button>
+        <input id="mapPackageFile" type="file" accept=".json,application/json" hidden>
+      </div>
+      <p class="bike-note" id="mapPackageStatus" role="status"></p>
       <p class="bike-note" id="saveStatus" role="status"></p>
       </div>
       <div class="guide-panel" id="guideSettings" hidden>
@@ -222,13 +241,13 @@
           <ul>
             <li>柏油路面极速最高，碎石路面需提前减速与渐进制动，草地会明显降速；左下角「抓地」进度条变橙/红时表示接近侧滑极限。</li>
             <li>在车库可比较不同载具的碎石极速和抓地。顺峰山湖心亭从青云塔山脚一侧上栈道，低速居中通过。</li>
-            <li>顺峰山落水或冲出山路悬崖会触发强制遣返（计时赛 +2 秒罚时，自由骑行传回最近路面）。</li>
+            <li>在顺峰山落水或冲出山路悬崖时会被送回路面，计时赛另加 2 秒罚时。</li>
           </ul>
         </section>
         <section class="guide-card">
           <h3>模式、工坊与联机</h3>
           <ul>
-            <li>支持深圳大学、伦敦 UCL 与顺峰山三站直达，可玩自由骑行 / 闪送打卡 / 计时赛（含区间单练与 0.90× 紫牌大师）/ 周赛种子 / 友人多影子对战。</li>
+            <li>支持深圳大学、伦敦 UCL、顺峰山与栖霭湖山道四站直达，可玩闪送打卡 / 计时赛（含区间单练与 0.90× 紫牌大师）/ 周赛种子 / 友人多影子对战。</li>
             <li>「车库」支持流派预设、5 槽配件取舍调校与外观定制；「联机」支持 BO1 / BO3 / 积分联赛 / 盲盒随机 / 四项全能及赛前改车、车流、风场与碰撞箱规则。</li>
           </ul>
         </section>
@@ -300,6 +319,14 @@
           <div class="setting-line"><label for="riderSkin">当前皮肤</label><select id="riderSkin"></select></div>
           <label for="riderSkinImport">导入 AI 皮肤模型文件</label>
           <textarea id="riderSkinImport" rows="4" spellcheck="false" placeholder="粘贴 AI 生成的 SkinModelSpec JSON"></textarea>
+          <div class="setting-line">
+            <label for="riderSkinPromptFreedom">AI 造型自由度</label>
+            <select id="riderSkinPromptFreedom">
+              <option value="low">低自由度</option>
+              <option value="medium">中自由度</option>
+              <option value="high">高自由度</option>
+            </select>
+          </div>
           <div class="settings-actions seed-actions">
             <button class="action" type="button" id="riderSkinFile">选择模型文件</button>
             <button class="action" type="button" id="riderSkinPrompt">复制 AI 提示词</button>
@@ -311,6 +338,7 @@
         </details>
       </div>
       <footer class="settings-actions">
+        <button class="action" id="budgetChallengePauseResult" type="button" hidden>下载上一场成绩单</button>
         <button class="action primary" id="settingsContinue" type="button">返回骑行</button>
         <button class="action" id="recover" type="button" aria-keyshortcuts="F" hidden>回到赛道 · 加 2 秒</button>
         <button class="action exit" id="settingsExit" type="button" hidden>退出比赛</button>
@@ -320,18 +348,43 @@
     <dialog id="seedDialog" class="settings-dialog" aria-labelledby="seedTitle">
       <form id="seedForm">
         <h2 id="seedTitle">种子赛道</h2>
-        <div class="setting-line"><label for="weeklyCode">本周挑战 <small>本机时间 · 周一更新</small></label>
+        <div class="setting-line" id="weeklySection"><label for="weeklyCode">本周挑战 <small>本机时间 · 周一更新</small></label>
           <input id="weeklyCode" readonly aria-label="本周公开种子码"></div>
-        <div class="settings-actions seed-actions">
+        <div class="settings-actions seed-actions" id="weeklyActions">
           <button class="action primary" type="button" id="weeklyPlay">参加本周挑战</button>
           <button class="action" type="button" id="weeklyCopy">复制本周种子</button>
           <button class="action" type="button" id="weeklyBoard" aria-haspopup="dialog">本周友人对战</button>
         </div>
         <div class="setting-line">
-          <label for="seedInput">种子码 / 路线代码 <small id="seedCampus"></small></label>
+          <label for="seedInput"><span id="seedInputLabel">种子码 / 路线代码</span> <small id="seedCampus"></small></label>
           <input id="seedInput" type="text" autocomplete="off" spellcheck="false" autocapitalize="characters" aria-describedby="seedStatus">
         </div>
+        <div class="setting-line" id="currentRouteSection"><label for="currentRouteCode">当前路线代码</label>
+          <input id="currentRouteCode" readonly><button class="action" type="button" id="currentRouteCopy">复制路线代码</button></div>
         <p class="bike-note" id="seedStatus" role="status">同一张地图输入同一种子码，得到同一条赛道。</p>
+        <details class="workshop-group" id="budgetChallengePanel">
+          <summary>好友预算挑战</summary>
+          <div class="setting-line"><label for="budgetChallengeVehicle">挑战车型</label>
+            <select id="budgetChallengeVehicle"><option value="bike">自行车</option><option value="ebike">电助力</option><option value="chair">轮椅</option><option value="trail">越野车</option></select></div>
+          <div class="setting-line"><label for="budgetChallengeWeather">挑战天气</label>
+            <select id="budgetChallengeWeather"><option value="day">晴天</option><option value="rain">雨天</option><option value="sunset">黄昏</option><option value="night">夜晚</option></select></div>
+          <div class="setting-line"><label for="budgetChallengeLimit">配车预算</label>
+            <select id="budgetChallengeLimit"><option value="400">¥400</option><option value="700">¥700</option></select></div>
+          <div class="settings-actions seed-actions">
+            <button class="action" type="button" id="budgetChallengeIssue">从当前赛道发单</button>
+            <button class="action" type="button" id="budgetChallengeImport">导入挑战或成绩文件</button>
+            <input id="budgetChallengeFile" type="file" accept=".json,application/json" hidden>
+          </div>
+          <div class="setting-line"><label for="budgetChallengeSelect">我的挑战</label><select id="budgetChallengeSelect"></select></div>
+          <label class="setting-check"><input id="budgetChallengeRecordReplay" type="checkbox" checked>录制复盘轨迹</label>
+          <div class="settings-actions seed-actions">
+            <button class="action primary" type="button" id="budgetChallengeStart">开始预算挑战</button>
+            <button class="action" type="button" id="budgetChallengeExport">下载挑战单</button>
+            <button class="action" type="button" id="budgetChallengeResult">下载上一场成绩单</button>
+          </div>
+          <p class="bike-note" id="budgetChallengeStatus" role="status"></p>
+          <ul id="budgetChallengeBoard"></ul>
+        </details>
         <div class="settings-actions seed-actions">
           <button class="action primary" id="seedApply" type="submit">生成并选中</button>
           <button class="action" id="seedRandom" type="button">随机一条</button>
@@ -357,8 +410,11 @@
           <input class="friend-pick" type="checkbox" aria-label="加入多影子群跑">
           <span class="friend-score-name"></span>
           <span class="friend-score-time"></span>
-          <button class="action friend-play" type="button">对战</button>
-          <button class="action friend-remove" type="button">移除</button>
+          <span class="friend-score-actions">
+            <button class="action friend-replay" type="button">复盘</button>
+            <button class="action friend-play" type="button">对战</button>
+            <button class="action friend-remove" type="button">移除</button>
+          </span>
         </div></li>
       </template>
       <input type="file" id="friendFile" accept=".json,application/json" hidden>
@@ -452,7 +508,7 @@
         <p id="onlineBike" class="bike-note"></p>
         <p id="onlineHostHint" class="bike-note online-host-hint" hidden></p>
         <div class="online-host-controls" id="onlineHostControls" hidden>
-          <label>地图<select id="onlineLobbyCampus"><option value="szu">深大粤海</option><option value="ucl">伦敦 Bloomsbury</option><option value="shunde">顺峰山公园</option></select></label>
+          <label>地图<select id="onlineLobbyCampus"></select></label>
           <label>赛道<select id="onlineLobbyCourse"></select></label>
           <button class="action" id="onlineLobbySeed" type="button">摇新种子</button>
           <label>车型<select id="onlineLobbyVehicle">
@@ -494,6 +550,11 @@
           <button class="action exit" id="onlineLeave" type="button">退出房间</button>
         </div>
       </section>
+      <label id="districtReplayRecordingRow" hidden><input id="districtReplayRecording" type="checkbox" checked>记录街区捉人走线</label>
+      <div class="settings-actions" id="districtReplayArchive" hidden>
+        <label>街区捉人复盘<select id="districtReplayList"></select></label>
+        <button class="action" id="districtReplayOpen" type="button">打开复盘</button>
+      </div>
       <p class="bike-note" id="onlineStatus" role="status"></p>
     </dialog>
     <dialog id="travelDialog" class="settings-dialog" aria-labelledby="travelTitle">
@@ -513,16 +574,18 @@
         <h3 class="medal-group-title">伦敦 · Bloomsbury（7 条）</h3>
         <ul class="medal-list" id="medalListUcl"></ul>
         <h3 class="medal-group-title">顺峰山公园（4 条）</h3><ul class="medal-list" id="medalListPark"></ul>
+        <h3 class="medal-group-title">栖霭湖山道（4 条）</h3><ul class="medal-list" id="medalListPark2"></ul>
       </div>
     </dialog>
     <div class="touch" aria-label="触屏骑行控制">
       <div class="touch-steer"><button type="button" data-drive="left">左转</button><button type="button" data-drive="right">右转</button></div>
-      <div class="touch-pedals"><button type="button" id="touchBell" class="touch-bell" hidden>摇铃</button><button type="button" data-drive="sprint">冲刺</button><button type="button" data-drive="brake" title="刹车，停车后长按可倒车">刹车</button><button type="button" class="accent" data-drive="gas">加速</button></div>
+      <div class="touch-pedals"><button type="button" id="touchBell" class="touch-bell" hidden>摇铃</button><button type="button" data-drive="sprint">冲刺</button><button type="button" data-drive="brake" title="刹停后松开，再长按倒车">刹车</button><button type="button" class="accent" data-drive="gas">加速</button></div>
     </div>
   </section>
   <div class="bar">
     <div class="actions" aria-label="骑行控制"><button class="action travel" id="travel" type="button" aria-haspopup="dialog" aria-controls="travelDialog">到深大站</button><div class="course-field"><span class="course-picker"><label for="coursePicker">赛道</label><select id="coursePicker"></select></span><span id="courseVariants" class="course-variants" hidden><select id="courseDirection" class="race-option" aria-label="赛道方向"><option value="forward">正向</option><option value="reverse">反向</option></select><select id="courseLaps" class="race-option" aria-label="比赛圈数"><option value="1">1 圈</option><option value="2">2 圈</option><option value="3">3 圈</option></select></span></div>
       <button class="action seed-button" id="seedButton" type="button" aria-haspopup="dialog">每周挑战 / 种子</button>
+      <button class="action seed-button" id="routeCodeButton" type="button" aria-haspopup="dialog" hidden>路线代码</button>
       <button class="action" id="friendButton" type="button" aria-haspopup="dialog" aria-controls="friendDialog">友人对战</button>
       <button class="action" id="onlineButton" type="button" aria-haspopup="dialog" aria-controls="onlineDialog">联机</button>
       <label class="race-mode"><select id="raceMode" aria-label="单人比赛模式"><option value="solo">单人计时</option><option value="team">AI 车队赛</option><option value="duel">1v1 街头单挑</option><option value="chase">影子追捕</option><option value="blind">夜骑盲区</option></select></label>
@@ -530,6 +593,14 @@
       <button class="action primary" id="startTrial" type="button" aria-keyshortcuts="R">开始计时赛</button><small id="soloRulesStatus" class="mod-warning" role="status" hidden></small>
       <button class="action" id="pause" type="button" aria-keyshortcuts="P">暂停</button>
     </div>
+    <details class="courier-launch" id="courierLaunch" hidden>
+      <summary>定点投递</summary>
+      <div class="actions">
+        <label>投递目的地<select id="courierDestination"></select></label>
+        <button class="action" id="courierLaunchTarget" type="button">开始投递</button>
+        <button class="action" id="courierReview" type="button" hidden>复盘</button>
+      </div>
+    </details>
     <output id="friendReady" class="friend-ready" aria-live="polite" hidden></output>
     <div class="hints">
       <span class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 或方向键骑行</span>

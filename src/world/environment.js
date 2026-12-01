@@ -119,7 +119,7 @@ export function shelteredWind(wind, rider, dt, worldQuery = null) {
   const sheltered = shelter.distances.some(distance => {
     const px = x - dx * distance, pz = z - dz * distance;
     return query.buildingAt(px, pz, 0, y + shelter.wallClearance) || query.cityWallAt(px, pz, y + shelter.wallClearance) ||
-      (campus === 'shunde' && query.rideElevation(px, pz) > y + shelter.terrainClearance);
+      ((campus === 'shunde' || campus === 'shunde2') && query.rideElevation(px, pz) > y + shelter.terrainClearance);
   });
   rider.windExposure = mix(rider.windExposure ?? 1, sheltered ? shelter.exposure : 1, 1 - Math.exp(-shelter.response * dt));
   return { ...wind, speed: wind.speed * rider.windExposure };

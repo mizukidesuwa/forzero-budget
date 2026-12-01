@@ -1,0 +1,68 @@
+// @ts-check
+'use strict';
+
+const { mapDefinition } = require('./maps.cjs');
+const { districtRules } = require('./district-rules.cjs');
+
+/** @typedef {'trigger' | 'exit'} DistrictZoneKind */
+/** @typedef {{id: string, name: string, kind: DistrictZoneKind, x: number, z: number, radius: number}} DistrictZone */
+/** @typedef {{sceneId: string, sceneRevision: string, mapId: string, mapRevision: string, courseId: string, rulesId: string, rulesRevision: string}} DistrictSceneRef */
+/** @typedef {DistrictSceneRef & {start: Readonly<{x: number, z: number, heading: number}>, zones: readonly Readonly<DistrictZone>[]}} DistrictScene */
+
+/** @type {Map<string, Readonly<DistrictScene>>} */
+const scenes = new Map();
+const UCL_DISTRICT_SCENE = Object.freeze({ sceneId: 'ucl-district-chase', sceneRevision: '1' });
+const sceneToken = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
+
+/** @param {DistrictScene} scene @returns {Readonly<DistrictScene>} */
+function registerDistrictScene(scene) {
+  const { sceneId, sceneRevision, mapId, mapRevision, courseId, rulesId, rulesRevision, start, zones } = scene;
+  const key = sceneId + '@' + sceneRevision;
+  const map = mapDefinition(mapId, mapRevision);
+  if (!sceneToken.test(sceneId) || !sceneToken.test(sceneRevision) || scenes.has(key) ||
+      !map?.fixedCourses.includes(courseId) || !map.online.includes('fixed') || !districtRules(rulesId, rulesRevision) ||
+      ![start.x, start.z, start.heading].every(Number.isFinite)) {
+    throw new Error('Invalid district scene: ' + key);
+  }
+  if (new Set(zones.map(zone => zone.id)).size !== zones.length ||
+      !zones.some(zone => zone.kind === 'trigger') || !zones.some(zone => zone.kind === 'exit') ||
+      zones.some(zone => !sceneToken.test(zone.id) || !zone.name || !['trigger', 'exit'].includes(zone.kind) ||
+        ![zone.x, zone.z, zone.radius].every(Number.isFinite) || zone.radius <= 0)) {
+    throw new Error('Invalid district zones: ' + key);
+  }
+  const registered = Object.freeze({ ...scene, start: Object.freeze({ ...start }),
+    zones: Object.freeze(zones.map(zone => Object.freeze({ ...zone }))) });
+  scenes.set(key, registered);
+  return registered;
+}
+
+/** @param {{sceneId: string, sceneRevision: string}} [ref] @returns {Readonly<DistrictScene> | null} */
+function districtScene(ref = UCL_DISTRICT_SCENE) {
+  return scenes.get(ref.sceneId + '@' + ref.sceneRevision) ?? null;
+}
+
+/** @param {DistrictScene} scene @returns {DistrictSceneRef} */
+function districtSceneReference({ sceneId, sceneRevision, mapId, mapRevision, courseId, rulesId, rulesRevision }) {
+  return { sceneId, sceneRevision, mapId, mapRevision, courseId, rulesId, rulesRevision };
+}
+
+/** @param {Readonly<DistrictScene>} scene @param {number} x @param {number} z @param {DistrictZoneKind} kind */
+function districtChaseZoneAt(scene, x, z, kind) {
+  if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
+  return scene.zones.find(zone => zone.kind === kind && Math.hypot(zone.x - x, zone.z - z) <= zone.radius) ?? null;
+}
+
+registerDistrictScene({
+  ...UCL_DISTRICT_SCENE,
+  mapId: 'ucl', mapRevision: '2.6.6', courseId: 'square-circuit',
+  rulesId: 'district-chase', rulesRevision: '1',
+  start: { x: 120, z: 180, heading: -Math.PI / 2 },
+  zones: [
+    { id: '1', kind: 'trigger', name: 'Gordon Square 西北角', x: 120, z: 79, radius: 8 },
+    { id: '2', kind: 'trigger', name: 'Gordon Square 东北角', x: 213, z: 79, radius: 8 },
+    { id: 'A', kind: 'exit', name: 'Gower Place 西口', x: 1, z: -81, radius: 8 },
+    { id: 'B', kind: 'exit', name: 'Upper Woburn Place 东口', x: 335, z: -51, radius: 8 },
+  ],
+});
+
+module.exports = { UCL_DISTRICT_SCENE, districtScene, districtSceneReference, districtChaseZoneAt, registerDistrictScene };

@@ -17,6 +17,7 @@ import {
   wallPanel, water,
 } from '../geometry.js';
 import { registerCampus } from '../registry.js';
+import { mapDefinition } from '../../data/maps.js';
 import {
   buildSzuShortcutVisuals, indexGroundSurfaces, lawnPatch, pavedGroundAt,
   shortcutRibbonContains, szuHighRiskShortcuts,
@@ -1959,16 +1960,12 @@ function szuTimingSpan(frame, cityAccess, fallback, minimum = 0) {
   return { half: Math.max(minimum, (hit.street?.width ?? fallback) + .34) };
 }
 
-const szuCampusInfo = {
-  name: '深圳大学 · 粤海校区',
-  station: '深大站',
-  arrival: [metroStop[0] - 8, ROAD_Y, metroStop[1] + 9],
-  heading: 0,
-  bounds: cityExtent,
-};
+const szuCampusInfo = mapDefinition('szu').display;
 
 registerCampus('szu', {
   buildScene: campusUrbanWorld,
+  getCourses: () => courses,
+  getReplayPaths: () => roads,
   isProtectedGround: (x, z) => protectedCampusGrounds.some(site => closeToBlock(x, z, site, 1.05)),
   shouldSubdivideRibbon: (a) => getActiveCampus() === 'szu' &&
     Math.abs(a.p[0] - dujuanHill.x) < dujuanHill.rx + 6 && Math.abs(a.p[2] - dujuanHill.z) < dujuanHill.rz + 6,
@@ -1985,7 +1982,7 @@ registerCampus('szu', {
   nearestSafeRoad: (x, z) => nearestPathSpot(roads, x, z, hillHeight),
   flyoverAt,
   getRoads: () => roads,
-  getBuildings: () => campus,
+  getBuildings: () => [...campus, ...campusFixtures],
   raiseMesh: raiseHillMesh,
 });
 

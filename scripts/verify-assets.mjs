@@ -9,6 +9,7 @@ import {
   emitCourtyardBench,
   emitGatePalm,
   emitIronGateRail,
+  emitLeapingCarp,
   emitLowHedgeBorder,
   emitLowTree,
   emitMountainTree,
@@ -46,6 +47,26 @@ game.withRandom(() => { throw new Error('Rail consumed the map random stream'); 
 });
 assert.equal(footprints.length, 2);
 assert.equal(railShape.indices.length / 3, 512);
+
+// The sculpture is a self-contained prop with a deterministic transform.
+{
+  const standard = new game.Shape(), repeat = new game.Shape(), turned = new game.Shape();
+  const origin = { x: 0, y: 0, z: 0 };
+  game.withRandom(() => { throw Error('Lake sculpture consumed the map random stream'); }, () => {
+    emitLeapingCarp(origin, { masonry: standard });
+    emitLeapingCarp(origin, { masonry: repeat });
+    emitLeapingCarp({ x: 20, y: 3, z: 14, yaw: Math.PI / 2, size: 2 }, { masonry: turned });
+  });
+  assert.equal(digest(standard), digest(repeat));
+  assert.deepEqual(standard.indices, turned.indices);
+  assert.ok(standard.indices.length / 3 > 450 && standard.indices.length / 3 < 1200);
+  assert.ok(standard.vertices.every(Number.isFinite) && turned.vertices.every(Number.isFinite));
+  for (let i = 0; i < standard.vertices.length; i += 11) {
+    const [x, y, z] = standard.vertices.slice(i, i + 3);
+    const [a, b, c] = turned.vertices.slice(i, i + 3);
+    assert.ok(Math.hypot(a - (20 - 2 * z), b - (3 + 2 * y), c - (14 + 2 * x)) < 1e-7);
+  }
+}
 
 function snapshot(legacyUclFence) {
   game.setActiveCampus('ucl');

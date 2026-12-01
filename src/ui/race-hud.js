@@ -68,7 +68,7 @@ export function describeRaceCallout(race, { clock, online, blindNote, timeLabel,
     const practiceBest = race.practice ? race.practiceBest.get(race.practice.key) : null;
     const record = race.practice ? (race.record ? translate('刷新本段最佳') : message`本段最佳 ${timeLabel(practiceBest)}`) :
       race.blindRun ? blindNote : online || race.record || race.best === null ?
-        translate(online ? '房间成绩' : race.record ? '刷新个人最佳' : '挑战完成') : message`个人最佳 ${timeLabel(race.best)}`;
+        translate(online ? '房间成绩' : race.record ? '刷新当前规则最佳' : '挑战完成') : message`当前规则最佳 ${timeLabel(race.best)}`;
     let duel = race.opponent ? friendResult(race.opponent, race.elapsed) : '';
     if (race.opponent && race.extraOpponents?.length) {
       const beats = [race.opponent, ...race.extraOpponents].filter(opponent => race.elapsed < opponent.time).length;
@@ -77,7 +77,10 @@ export function describeRaceCallout(race, { clock, online, blindNote, timeLabel,
     const result = race.blindRun ? record : race.unranked ? translate('娱乐改装 · 不计榜') : ai ?
       (race.aiWinCount === null ? translate('AI 独立成绩') : message`AI 夺冠 · 累计 ${race.aiWinCount} 胜`) : record;
     return {
-      mode: 'done', title: translate('完赛'), value: clock, detail: [duel, rank, result].filter(Boolean).join(' · '),
+      mode: 'done', title: translate('完赛'), value: clock, detail: [
+        duel, rank, result, !online && !race.blindRun && !race.practice && race.historicalBest
+          ? message`历史最佳 ${timeLabel(race.historicalBest.run.time)} · ${translate(race.historicalBest.reason)}` : '',
+      ].filter(Boolean).join(' · '),
       action: online ? '' : translate(race.practice ? '再练本段' : '再跑一次'), review: !race.practice,
     };
   }

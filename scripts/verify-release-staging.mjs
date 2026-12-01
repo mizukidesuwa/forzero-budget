@@ -17,6 +17,7 @@ const run = target => spawnSync(process.execPath, [stageScript, '--github', '--s
 const buildDir = join(root,'dist-v2');
 const desktopZip = `forzero-budget-${version}.zip`;
 const mobileHtml = `forzero-budget-mobile-${version}.html`;
+const authorKit = `forzero-map-author-kit-${version}.zip`;
 const windowsZip = `forzero-budget-windows-x64-${version}.zip`;
 const stage = (target, ...args) => spawnSync(process.execPath,[stageScript,'--out',target,...args],{encoding:'utf8'});
 
@@ -25,7 +26,7 @@ try {
   copyFileSync(new URL('./stage-release.mjs', import.meta.url), stageScript);
   copyFileSync(new URL('./build-manifest.mjs', import.meta.url), join(root,'scripts','build-manifest.mjs'));
   for (const file of ['.editorconfig', '.gitattributes', '.gitignore', 'AGENTS.md', 'CHANGELOG.md', 'CONTRIBUTING.md',
-    'FORZERO-ROUTE-SKIN-DESIGN.md', 'FORZERO-WORK-GUIDE.md', 'HISTORY.md', 'LICENSE', 'README.md', 'SECURITY.md',
+    'FORZERO-3.0.0-PLAN.md', 'FORZERO-ROUTE-SKIN-DESIGN.md', 'FORZERO-WORK-GUIDE.md', 'HISTORY.md', 'LICENSE', 'README.md', 'SECURITY.md',
     'eslint.config.mjs', 'jsconfig.json']) write(file);
   const metadata = { name: 'forzero-budget', version };
   write('package.json', JSON.stringify({...metadata,scripts:{test:'node scripts/test-export.mjs'}}));
@@ -33,13 +34,13 @@ try {
   write('scripts/test-export.mjs',`import { mkdirSync, writeFileSync } from 'node:fs';\nmkdirSync('dist-v2'); writeFileSync('dist-v2/test-marker','tested');\n`);
   write('src/sentinel.js');
   write('scripts/verify-hygiene.mjs', '');
-  for (const file of ['index.html', 'style.css', 'game.js', 'server.mjs', 'shared-rules.cjs', 'room-rules.cjs', 'district-chase.cjs',
+  for (const file of ['index.html', 'style.css', 'game.js', 'server.mjs', 'shared-rules.cjs', 'maps.cjs', 'room-rules.cjs', 'district-chase.cjs', 'district-rules.cjs', 'district-scenes.cjs',
     'route-rules.cjs', 'tuning-190.cjs', 'README.md', '启动游戏.bat', 'LICENSE']) write(`dist-v2/desktop/${file}`);
-  for (const file of [desktopZip,mobileHtml,windowsZip]) write(`dist-v2/${file}`);
+  for (const file of [desktopZip,mobileHtml,authorKit,windowsZip]) write(`dist-v2/${file}`);
   const retainPortable = join(sandbox,'staged');
   const buildManifest = portable => ({
     version,kind:'release',mobile:describeBuildFile(buildDir,mobileHtml),
-    artifacts:(portable?[windowsZip,desktopZip,mobileHtml]:[desktopZip,mobileHtml]).map(file=>describeBuildFile(buildDir,file)),
+    artifacts:(portable?[windowsZip,desktopZip,mobileHtml,authorKit]:[desktopZip,mobileHtml,authorKit]).map(file=>describeBuildFile(buildDir,file)),
   });
   write(`dist-v2/${buildManifestName}`,JSON.stringify(buildManifest(true)));
   const portable = stage(retainPortable,'--skip-build');
@@ -50,7 +51,8 @@ try {
   assert.equal(light.status,0,light.stderr);
   assert.ok(existsSync(join(buildDir,windowsZip)));
   assert.equal(existsSync(join(retainPortable,windowsZip)),false);
-  assert.deepEqual(JSON.parse(readFileSync(join(retainPortable,'MANIFEST.json'),'utf8')).artifacts.map(entry=>entry.file),[desktopZip,mobileHtml]);
+  assert.deepEqual(JSON.parse(readFileSync(join(retainPortable,'MANIFEST.json'),'utf8')).artifacts.map(entry=>entry.file),
+    [desktopZip,mobileHtml,authorKit]);
   write(`dist-v2/${desktopZip}`,'mismatched file');
   const mismatch = stage(join(sandbox,'mismatch'),'--skip-build');
   assert.notEqual(mismatch.status,0);
@@ -110,7 +112,30 @@ try {
   assert.match(modified.stderr, /unrecognized or modified GitHub export/);
   assert.equal(readFileSync(unrelated, 'utf8'), 'user notes');
   assert.ok(readdirSync(sandbox).every(name => !name.includes('forzero')));
-  console.log('GitHub staging rejects unsafe destinations, preserves an old export on failure, and replaces only intact exports.');
+  const nextVersion = '0.0.2';
+  const nextFiles = [
+    `forzero-budget-${nextVersion}.zip`, `forzero-budget-mobile-${nextVersion}.html`, `forzero-map-author-kit-${nextVersion}.zip`,
+  ];
+  const nextOut = join(sandbox, 'next-stage');
+  write('package.json',JSON.stringify({...metadata, version: nextVersion}));
+  write('CHANGELOG.md',`## Unreleased\n\n## ${nextVersion} — Current\n\nCurrent changes.\n\n## ${version} — Previous\n\nPrevious changes.\n`);
+  const stale = stage(nextOut,'--skip-build');
+  assert.notEqual(stale.status,0);
+  assert.match(stale.stderr,/Expected a completed build manifest for 0\.0\.2/);
+  for (const file of nextFiles) write(`dist-v2/${file}`);
+  const nextArtifacts = nextFiles.map(file=>describeBuildFile(buildDir,file));
+  write(`dist-v2/${buildManifestName}`,JSON.stringify({
+    version: nextVersion, buildId: nextVersion, kind:'release', mobile:nextArtifacts[1], artifacts:nextArtifacts,
+  }));
+  const next = stage(nextOut,'--skip-build');
+  assert.equal(next.status,0,next.stderr);
+  const staged = JSON.parse(readFileSync(join(nextOut,'MANIFEST.json'),'utf8'));
+  assert.equal(staged.version,nextVersion);
+  assert.deepEqual(staged.artifacts,nextArtifacts);
+  const notes = readFileSync(join(nextOut,'RELEASE-NOTES.md'),'utf8');
+  assert.match(notes,/Current changes\./);
+  assert.doesNotMatch(notes,/Previous changes\./);
+  console.log('Release staging preserves versioned player files and author kit, rejects stale manifests and unsafe destinations, and preserves intact exports.');
 } finally {
   rmSync(sandbox, { recursive: true, force: true });
 }

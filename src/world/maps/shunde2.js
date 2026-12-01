@@ -1,0 +1,1196 @@
+// shunde2 · 栖霭湖山道
+import { ROAD_Y, TAU, WATER_Y, clamp, mix, normalize, random, randomSource, range, tint } from '../../core/math.js';
+import { worldState } from '../../core/state.js';
+import { shunde2English, shunde2Names as names } from '../../data/shunde2-places.js';
+import { shunde2Road } from '../../data/shunde2-road.js';
+import {
+  emitDeciduous, emitLeapingCarp, emitLowTree, emitMountainTree, emitPagoda, emitPagodaBase, emitPalm,
+  emitParkBackdropBuilding, emitParkBackdropHill, emitParkBackdropHouse, emitParkBench, emitParkDirectionSign, emitParkGate, emitRailFence,
+  emitTrailPost, pagodaPalettes,
+} from '../assets/index.js';
+import { OBSTACLE_MARGIN } from '../collision-index.js';
+import {
+  ROAD_CELL, along, campusFixtures, campusFootprint, closeToBlock, courseFrame, emitTerrain, foliage, indexStreets, masonry,
+  namedSign, placeTravelSign, plate, pointDistance, road, scenery, streetCell, treeSites, travelTable, water,
+} from '../geometry.js';
+import { createShunde2Courses } from './shunde2/courses.js';
+import { shunde2Backdrop, shunde2Detail, shunde2LakeSculpture, shunde2Neighborhoods } from './shunde2/details.js';
+import { buildRoadCoverage } from './shunde2/road-mesh.js';
+import { registerCampus } from '../registry.js';
+import {
+  park2Bounds, park2Bridge, park2BridgePath, park2BridgeRoad, park2CanalPoly, park2FootPath, park2FootStart, park2Gate,
+  park2LakeCenter, park2LakePoly, park2LocalRoads, park2Path, park2ReferenceDistance, park2ReferenceLength, park2RingPoly, park2RoadAnchor,
+  park2RoadDistance, park2WestWalk,
+  park2RoutePts, park2Taiping, park2Qingyun, shunde2CampusInfo as shunde2Info,
+} from './shunde2/layout.js';
+
+const spawnAt = (x, z) => {
+  let best = null, bd = Infinity;
+  for (const row of park2Path.rows) {
+    const d = (row.p[0] - x) ** 2 + (row.p[2] - z) ** 2;
+    if (d < bd) { bd = d; best = row; }
+  }
+  const f = courseFrame(park2Path, best.distance);
+  return { position: [f.p[0], park2Height(f.p[0], f.p[2]) + ROAD_Y, f.p[2]], heading: Math.atan2(f.f[2], f.f[0]) };
+};
+export const shunde2CampusInfo = { ...shunde2Info };
+export {
+  park2Path, park2FootPath, park2RoutePts, park2Bounds, park2Qingyun,
+  park2LakePoly, park2CanalPoly, park2Gate, park2Taiping, park2Bridge, park2BridgePath,
+};
+
+const park2Segments = indexStreets([park2Path]);
+const park2BridgeSegments = indexStreets([park2BridgePath]);
+const park2WestWalkSegments = indexStreets([park2WestWalk]);
+const localRoadRefs = park2LocalRoads.map(({ name, path }) => ({ name, path, segments: indexStreets([path]) }));
+const gardenStreet = park2LocalRoads.find(({ name }) => name === names.gardenStreet).path;
+const park2RidingPaths = [park2Path, park2BridgePath, park2WestWalk, ...park2LocalRoads.map(({ path }) => path)];
+
+export function pointInPoly2D(x, z, poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, zi] = poly[i], [xj, zj] = poly[j];
+    if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+// 2D 耳切三角剖分：把简单多边形拆成互不重叠的三角形（面积守恒，水面与校验共用）。
+export function triangulatePoly2D(poly) {
+  const n = poly.length;
+  if (n < 3) return [];
+  let area = 0;
+  for (let i = 0; i < n; i++) {
+    const a = poly[i], b = poly[(i + 1) % n];
+    area += a[0] * b[1] - b[0] * a[1];
+  }
+  const idx = Array.from({ length: n }, (_, i) => i);
+  if (area < 0) idx.reverse();
+  const cross2 = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  const inTri = (p, a, b, c) =>
+    cross2(a, b, p) >= -1e-9 && cross2(b, c, p) >= -1e-9 && cross2(c, a, p) >= -1e-9;
+  const tris = [];
+  let guard = n * n;
+  while (idx.length > 3 && guard-- > 0) {
+    let clipped = false;
+    for (let i = 0; i < idx.length; i++) {
+      const a = poly[idx[(i - 1 + idx.length) % idx.length]];
+      const b = poly[idx[i]];
+      const c = poly[idx[(i + 1) % idx.length]];
+      if (cross2(a, b, c) <= 1e-6) continue;
+      let hasInside = false;
+      for (let j = 0; j < idx.length; j++) {
+        if (j === i || j === (i - 1 + idx.length) % idx.length || j === (i + 1) % idx.length) continue;
+        if (inTri(poly[idx[j]], a, b, c)) { hasInside = true; break; }
+      }
+      if (hasInside) continue;
+      tris.push([a, b, c]);
+      idx.splice(i, 1);
+      clipped = true;
+      break;
+    }
+    if (!clipped) break;
+  }
+  if (idx.length === 3) tris.push([poly[idx[0]], poly[idx[1]], poly[idx[2]]]);
+  return tris;
+}
+
+// ---- 地形 ----
+// 环线等高线距离：<0 在环内（往山顶升高），>0 在环外（往山脚降低）。
+export function park2RingDist(x, z) {
+  let inside = false, best = 1e9;
+  const R = park2RingPoly;
+  for (let i = 0; i < R.length; i++) {
+    const a = R[i], c = R[(i + 1) % R.length];
+    if ((a[1] > z) !== (c[1] > z) && x < (c[0] - a[0]) * (z - a[1]) / (c[1] - a[1]) + a[0]) inside = !inside;
+    const dx = c[0] - a[0], dz = c[1] - a[1], l2 = dx * dx + dz * dz;
+    let t = l2 > 0 ? ((x - a[0]) * dx + (z - a[1]) * dz) / l2 : 0;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const d = Math.hypot(x - (a[0] + dx * t), z - (a[1] + dz * t));
+    if (d < best) best = d;
+  }
+  return inside ? -best : best;
+}
+
+// 山体由叠岫岭外坡与绀汀塔低丘组成。
+function taipingHill(x, z) {
+  const r = Math.hypot(x - park2Taiping[0], z - park2Taiping[1]);
+  if (r <= 20) return 46;
+  if (r <= 150) {
+    const u = (r - 20) / 130;
+    return 46 - 14 * u * u * (3 - 2 * u);
+  }
+  const k = clamp(1 - (r - 150) / 210, 0, 1);
+  return 32 * k * k * (3 - 2 * k);
+}
+
+function qingyunHill(x, z) {
+  const qr = Math.hypot(x - park2Qingyun[0], z - park2Qingyun[1]);
+  if (qr >= 40) return 0;
+  const t = 1 - qr / 40;
+  return 13 * t * t * (3 - 2 * t);
+}
+
+export function park2Mountain(x, z) {
+  return Math.max(taipingHill(x, z), qingyunHill(x, z));
+}
+
+const park2LakeBBox = (() => {
+  let minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9;
+  for (const [x, z] of park2LakePoly) {
+    minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+    minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
+  }
+  return { minX, maxX, minZ, maxZ };
+})();
+
+// 湖面 + 东北运河合并包围盒：反射/泛光按全部水体覆盖。
+const park2WaterBBox = (() => {
+  let minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9;
+  for (const [x, z] of [...park2LakePoly, ...park2CanalPoly]) {
+    minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+    minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
+  }
+  return { minX, maxX, minZ, maxZ };
+})();
+
+export function park2LakeDist(x, z) {
+  const b = park2LakeBBox;
+  const dx = Math.max(b.minX - x, 0, x - b.maxX);
+  const dz = Math.max(b.minZ - z, 0, z - b.maxZ);
+  const boxDistance = Math.hypot(dx, dz);
+  const { exactTo, boxFrom, limit } = shunde2Road.shoreDistance;
+  if (boxDistance >= boxFrom) return Math.min(boxDistance, limit);
+  let inside = false, best = 1e9;
+  const L = park2LakePoly;
+  for (let i = 0; i < L.length; i++) {
+    const a = L[i], c = L[(i + 1) % L.length];
+    if ((a[1] > z) !== (c[1] > z) && x < (c[0] - a[0]) * (z - a[1]) / (c[1] - a[1]) + a[0]) inside = !inside;
+    const dx = c[0] - a[0], dz = c[1] - a[1], l2 = dx * dx + dz * dz;
+    let t = l2 > 0 ? ((x - a[0]) * dx + (z - a[1]) * dz) / l2 : 0;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const d = Math.hypot(x - (a[0] + dx * t), z - (a[1] + dz * t));
+    if (d < best) best = d;
+  }
+  if (inside) return -best;
+  // Fade to the cheaper far-field distance so the height stays continuous across the foothills.
+  const fade = smoothWidth(clamp((boxDistance - exactTo) / (boxFrom - exactTo), 0, 1));
+  return Math.min(limit, mix(best, boxDistance, fade));
+}
+
+export function park2BridgeArch(x, z) {
+  if (Math.abs(x - park2Bridge[0]) > 8) return 0;
+  const t = clamp((122 - z) / 68, 0, 1);
+  return 3 * Math.sin(Math.PI * t);
+}
+
+export const park2FootRoadDist = (x, z) => park2FootSide(x, z).gap;
+
+// ===== 高度系统：平滑山体 + 每条路的走廊（最近一条生效） =====
+function nearestOnPath(path, segs, x, z) {
+  const gx = Math.floor(x / ROAD_CELL), gz = Math.floor(z / ROAD_CELL);
+  let list = null;
+  for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+    const found = segs.get((gx + dx) * 4096 + (gz + dz));
+    if (!found) continue;
+    if (!list) list = [];
+    for (const seg of found) list.push(seg);
+  }
+  if (!list) return null;
+  let best = null, bd = Infinity;
+  for (const seg of list) {
+    const dx = x - seg.x, dz = z - seg.z;
+    const t = clamp((dx * seg.dx + dz * seg.dz) * seg.ratio, 0, 1);
+    const d2 = (dx - seg.dx * t) ** 2 + (dz - seg.dz * t) ** 2;
+    if (d2 < bd) { bd = d2; best = { seg, t }; }
+  }
+  if (!best) return null;
+  const rows = path.rows;
+  const d0 = rows[best.seg.row - 1].distance, d1 = rows[best.seg.row].distance;
+  return { gap: Math.sqrt(bd), distance: d0 + (d1 - d0) * best.t };
+}
+
+// 阶段开关：先把路搭准，山体后做。true = 暂时关掉山。
+export const park2MountainOff = false;
+export function park2Pure(x, z) {
+  const d = park2LakeDist(x, z);
+  if (park2MountainOff) return park2BridgeArch(x, z);
+  const kt = d <= 0 ? 0 : Math.min(1, d / 95);
+  const tHill = taipingHill(x, z) * kt * kt * (3 - 2 * kt);
+  const kq = d <= 0 ? 0 : Math.min(1, d / 24);
+  const qHill = qingyunHill(x, z) * kq * kq * (3 - 2 * kq);
+  return Math.max(tHill, qHill) + park2BridgeArch(x, z);
+}
+
+// 纵断面按设计写死（不让地形反推）：平段 0.9 → M 起爬升 → 环线 32（含并行路段对齐）→ 塔 46 → 下山
+const park2RouteProfile = (() => {
+  const n = Math.ceil(park2ReferenceLength) + 1;
+  const t = new Float64Array(n);
+  const keys = [[0, 0.9], [1694, 0.9], [2130, 32], [3105, 32], [3332, 46], [3470, 32], [n - 1, 32]];
+  for (let i = 0; i < n; i++) {
+    let j = 1;
+    while (j < keys.length - 1 && i > keys[j][0]) j++;
+    const [d0, h0] = keys[j - 1], [d1, h1] = keys[j];
+    const u = d1 > d0 ? clamp((i - d0) / (d1 - d0), 0, 1) : 0;
+    const sm = u * u * (3 - 2 * u);
+    t[i] = h0 + (h1 - h0) * sm;
+  }
+  return t;
+})();
+function profileAt(table, distance, length) {
+  const clamped = clamp(distance, 0, length);
+  const i = Math.min(Math.floor(clamped), table.length - 2);
+  const t = clamped - i;
+  return table[i] + (table[i + 1] - table[i]) * t;
+}
+export const park2RouteHeightAt = (d) => profileAt(park2RouteProfile, park2ReferenceDistance(d), park2ReferenceLength);
+export const park2FootHeightAt = (d) => park2RouteHeightAt(park2FootStart + d);
+
+const bridgeSouthJoinD = pointDistance(park2Path, park2BridgeRoad.at(-1));
+const bridgeSouthH = park2RouteHeightAt(bridgeSouthJoinD);
+const park2BridgeProfile = (() => {
+  const n = Math.ceil(park2BridgePath.length) + 1;
+  const t = new Float64Array(n);
+  const southZ = park2BridgeRoad.at(-1)[1];
+  for (let i = 0; i < n; i++) {
+    const p = along(park2BridgePath, Math.min(i, park2BridgePath.length));
+    if (p[2] <= 122) {
+      t[i] = 0.9 + park2BridgeArch(p[0], p[2]);
+    } else {
+      const u = clamp((p[2] - 122) / Math.max(1, southZ - 122), 0, 1);
+      t[i] = 0.9 + (bridgeSouthH - 0.9) * (u * u * (3 - 2 * u));
+    }
+  }
+  return t;
+})();
+export const park2BridgeHeightAt = (d) => profileAt(park2BridgeProfile, d, park2BridgePath.length);
+
+function park2NorthLandingHeight(x, z, ground) {
+  const { minZ, maxZ, innerMinZ, innerMaxZ, core, fullBlend, flatAt } = shunde2Road.northLanding;
+  if (z <= minZ || z >= maxZ || Math.abs(x - park2Bridge[0]) > flatAt) return ground;
+  const near = park2BridgeNear(x, z);
+  if (!near || near.gap <= core) return ground;
+  // Keep the bridge crown for the fixed courses, and grade its flank down to the lake road.
+  const window = smoothWidth(clamp(Math.min((z - minZ) / (innerMinZ - minZ),
+    (maxZ - z) / (maxZ - innerMaxZ)), 0, 1));
+  const profile = smoothWidth(clamp((near.gap - core) / (flatAt - core), 0, 1));
+  const blend = smoothWidth(clamp((near.gap - core) / (fullBlend - core), 0, 1)) * window;
+  const landing = mix(park2BridgeHeightAt(near.distance), park2RouteHeightAt(0), profile);
+  return mix(ground, landing, blend);
+}
+
+const switchbackLegs = (() => {
+  const { from, apex, to } = shunde2Road.switchback;
+  const stations = [from, apex, to].map(park2RoadDistance);
+  return stations.slice(1).map((end, i) => {
+    const start = stations[i];
+    const points = park2Path.rows.filter(row => row.distance > start && row.distance < end).map(row => row.p);
+    const path = travelTable([along(park2Path, start), ...points, along(park2Path, end)], park2Path.width);
+    return { start, path, segments: indexStreets([path]) };
+  });
+})();
+
+function park2SwitchbackHeight(x, z, ground) {
+  const { core, maxCoreFraction, blendInner, blendOuter } = shunde2Road.switchback;
+  const [approach, exit] = switchbackLegs;
+  const low = nearestOnPath(approach.path, approach.segments, x, z);
+  const high = nearestOnPath(exit.path, exit.segments, x, z);
+  if (!low || !high) return ground;
+  const far = Math.max(low.gap, high.gap);
+  if (far === 0 || far >= blendOuter) return ground;
+  // Keep the surveyed centerlines, and blend the two elevations across the inside of the bend.
+  const inBend = smoothWidth(clamp((blendOuter - far) / (blendOuter - blendInner), 0, 1));
+  const gap = low.gap + high.gap;
+  const coreWidth = Math.min(core, gap * maxCoreFraction);
+  const across = smoothWidth(clamp((low.gap - coreWidth) / (gap - 2 * coreWidth), 0, 1));
+  const lower = park2RouteHeightAt(approach.start + low.distance);
+  const upper = park2RouteHeightAt(exit.start + high.distance);
+  return mix(ground, mix(lower, upper, across), inBend);
+}
+
+// 每个道路单元格预存「窗口内候选线段」，避免每次高度查询扫描 21×21 个格子。
+const corridorWindows = new WeakMap();
+function corridorWindow(segs, span) {
+  let per = corridorWindows.get(segs);
+  if (!per) { per = new Map(); corridorWindows.set(segs, per); }
+  let win = per.get(span);
+  if (win) return win;
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (const key of segs.keys()) {
+    const gx = Math.floor(key / 4096), gz = key - gx * 4096;
+    if (gx < minX) minX = gx;
+    if (gx > maxX) maxX = gx;
+    if (gz < minZ) minZ = gz;
+    if (gz > maxZ) maxZ = gz;
+  }
+  win = new Map();
+  if (minX <= maxX) {
+    for (let gz = minZ - span; gz <= maxZ + span; gz++) {
+      for (let gx = minX - span; gx <= maxX + span; gx++) {
+        const out = [], seen = new Set();
+        for (let dz = -span; dz <= span; dz++) for (let dx = -span; dx <= span; dx++) {
+          const found = segs.get((gx + dx) * 4096 + (gz + dz));
+          if (!found) continue;
+          for (const seg of found) if (!seen.has(seg)) { seen.add(seg); out.push(seg); }
+        }
+        if (out.length) win.set(gx * 4096 + gz, out);
+      }
+    }
+  }
+  per.set(span, win);
+  return win;
+}
+
+function corridorBranches(path, segs, heightAt, widthFn, shoulder, blend, x, z) {
+  const gx = Math.floor(x / ROAD_CELL), gz = Math.floor(z / ROAD_CELL);
+  const span = Math.max(2, Math.ceil((blend + 12) / ROAD_CELL));
+  const found = corridorWindow(segs, span).get(gx * 4096 + gz);
+  if (!found) return [];
+  const hits = [];
+  for (const seg of found) {
+    const sx = x - seg.x, sz = z - seg.z;
+    const t = clamp((sx * seg.dx + sz * seg.dz) * seg.ratio, 0, 1);
+    const gap = Math.hypot(sx - seg.dx * t, sz - seg.dz * t);
+    const rows = path.rows;
+    const d0 = rows[seg.row - 1].distance, d1 = rows[seg.row].distance;
+    const distance = d0 + (d1 - d0) * t;
+    const edge = widthFn(distance) + shoulder;
+    if (gap < edge + blend) hits.push({ gap, edge, blend, distance });
+  }
+  if (!hits.length) return [];
+  hits.sort((a, b) => a.gap - b.gap || a.distance - b.distance);
+  const branches = [];
+  for (const h of hits) {
+    if (branches.some(b => Math.abs(b.distance - h.distance) < 45)) continue;
+    branches.push({
+      gap: h.gap, edge: h.edge, blend: h.blend, distance: h.distance,
+      height: heightAt(h.distance),
+    });
+  }
+  return branches;
+}
+
+// 湖滨主路山脚段的湖侧判定。
+export function park2FootSide(x, z) {
+  let best = 1e9, side = 0;
+  const F = park2FootPath.rows;
+  for (let i = 1; i < F.length; i++) {
+    const [ax, , az] = F[i - 1].p, [bx, , bz] = F[i].p;
+    const dx = bx - ax, dz = bz - az;
+    const t = clamp(((x - ax) * dx + (z - az) * dz) / Math.max(dx * dx + dz * dz, 1e-8), 0, 1);
+    const px = ax + dx * t, pz = az + dz * t;
+    const d = Math.hypot(x - px, z - pz);
+    if (d < best) { best = d; side = dx * (z - az) - dz * (x - ax); }
+  }
+  // side<0 表示在路的湖水一侧（北/西）
+  return { gap: best, lakeSide: side < 0 };
+}
+
+function park2GroundHeight(x, z) {
+  const base = park2Pure(x, z);
+  const list = [
+    ...corridorBranches(park2Path, park2Segments, park2RouteHeightAt, d => park2WidthAt(d) * 0.5, 3.0, shunde2Road.mainRoadBlend, x, z),
+    ...corridorBranches(park2BridgePath, park2BridgeSegments, park2BridgeHeightAt, park2BridgeHalfWidthAt, 2.0, 18.0, x, z),
+  ];
+  // 路堑封顶：靠近任一条路时，地面不得高于该路路面，且随离开路缘按 0.45 的坡度抬升。
+  // 否则相邻且高差很大的两条路（例如环山道与东侧上山段）会把混合高度顶到低处路面之上，
+  // 5 m 地形网格就会从路面里穿出来，表现为路面上跳动/闪烁的深色块。
+  const cap = (h) => {
+    let out = h;
+    for (const c of list) {
+      const rise = Math.max(0, c.gap - c.edge) * .45;
+      if (c.gap <= c.edge + 6.5 && c.height + rise < out) out = c.height + rise;
+    }
+    return out;
+  };
+  const inside = list.filter(c => c.gap <= c.edge);
+  if (inside.length === 1) return inside[0].height;
+  if (inside.length > 1) {
+    let sumW = 0, sumH = 0;
+    for (const c of inside) {
+      const w = 1 / (0.002 + c.gap * c.gap);
+      sumW += w; sumH += w * c.height;
+    }
+    return sumH / sumW;
+  }
+  if (!list.length) return base;
+  let sumW = 0, sumH = 0, maxInf = 0;
+  for (const c of list) {
+    const dOut = Math.max(0, c.gap - c.edge);
+    const t = clamp(dOut / c.blend, 0, 1);
+    const inf = 1 - t * t * (3 - 2 * t);
+    if (inf <= 0) continue;
+    if (inf > maxInf) maxInf = inf;
+    const wt = inf / (0.5 + dOut * dOut);
+    sumW += wt; sumH += wt * c.height;
+  }
+  if (!sumW) return base;
+  return cap(mix(base, sumH / sumW, maxInf));
+}
+
+// 叠岫塔山顶平台：塔基与塔前广场整平到 46 m，外侧 3.3 m 斜坡落回周边地面。
+// 山顶主路路心距塔 11.2 m，位于平台影响范围之外，不影响路面高度。
+const park2TaipingPad = { y: 46, inner: 7.5, outer: 10.8 };
+export function park2Height(x, z) {
+  const ground = park2GroundHeight(x, z);
+  const h = park2SwitchbackHeight(x, z, park2NorthLandingHeight(x, z, ground));
+  const pad = Math.hypot(x - park2Taiping[0], z - park2Taiping[1]);
+  if (pad >= park2TaipingPad.outer) return h;
+  const u = clamp((pad - park2TaipingPad.inner) / (park2TaipingPad.outer - park2TaipingPad.inner), 0, 1);
+  return Math.max(h, mix(park2TaipingPad.y, h, u * u * (3 - 2 * u)));
+}
+
+export function park2RoadNear(x, z) { return nearestOnPath(park2Path, park2Segments, x, z); }
+
+// 拱桥及引道的最近点。
+export function park2BridgeNear(x, z) { return nearestOnPath(park2BridgePath, park2BridgeSegments, x, z); }
+
+// ---- 水面与路面 ----
+export function park2InWater(x, z) {
+  if (pointInPoly2D(x, z, park2LakePoly)) return true;
+  if (pointInPoly2D(x, z, park2CanalPoly) &&
+    !(Math.abs(x - park2Bridge[0]) < 6.5 && z > 52 && z < 128)) return true;
+  return false;
+}
+
+export const park2Width = () => park2Path.width;
+const smoothWidth = (t) => t * t * (3 - 2 * t);
+
+export function park2WidthAt(d) {
+  const { widthTransitions } = shunde2Detail;
+  const reference = park2ReferenceDistance(d);
+  for (const { at, span, before, after } of widthTransitions) {
+    if (reference <= at - span / 2) return before;
+    if (reference < at + span / 2) return mix(before, after, smoothWidth((reference - at) / span + .5));
+  }
+  return widthTransitions.at(-1).after;
+}
+
+function park2BridgeHalfWidthAt(d) {
+  const { length, extraHalfWidth } = shunde2Detail.bridgeApron;
+  if (d < length) return mix(gardenStreet.width, park2BridgePath.width, smoothWidth(d / length));
+  const southEdgeDistance = park2BridgePath.length - d;
+  return park2BridgePath.width + extraHalfWidth * smoothWidth(clamp(1 - southEdgeDistance / length, 0, 1));
+}
+
+const wayfinding = shunde2Road.wayfinding;
+export const park2DirectionSigns = wayfinding.signs.map((sign) => {
+  const { road, at, direction = 1, lead = wayfinding.lead, toward, arrow } = sign;
+  const path = road === 'main' ? park2Path : road === 'bridge' ? park2BridgePath
+    : localRoadRefs.find(({ name }) => name === names[road]).path;
+  const junction = road === 'main' && at.main !== undefined ? park2RoadDistance(at.main) : pointDistance(path, park2RoadAnchor(at));
+  const distance = junction - direction * lead;
+  const { p, f, side } = courseFrame(path, distance);
+  const halfWidth = road === 'main' ? park2WidthAt(distance) * .5 : road === 'bridge' ? park2BridgeHalfWidthAt(distance) : path.width;
+  const setback = direction * (halfWidth + wayfinding.setback);
+  return {
+    x: p[0] + side[0] * setback, z: p[2] + side[2] * setback, yaw: Math.atan2(-direction * f[0], -direction * f[2]),
+    title: `${arrow} ${names[toward]}`, subtitle: shunde2English[names[toward]],
+  };
+});
+
+const gravelStart = park2RoadDistance(shunde2Road.mountainGravel.from);
+const gravelEnd = park2RoadDistance(shunde2Road.mountainGravel.to);
+const asphalt = { kind: 'paved', color: shunde2Road.asphalt };
+const gravel = { kind: 'gravel', color: shunde2Road.gravel, shoulder: shunde2Road.gravelShoulder };
+const walkGravel = { kind: 'gravel', color: shunde2Road.footpath };
+let roadCoverage;
+function park2RoadCoverage() {
+  return roadCoverage ??= buildRoadCoverage([
+    { path: park2Path, halfWidthAt: d => park2WidthAt(d) / 2, breaks: [gravelStart, gravelEnd],
+      materialAt: d => d >= gravelStart && d < gravelEnd ? gravel : asphalt },
+    { path: park2BridgePath, halfWidthAt: park2BridgeHalfWidthAt, materialAt: () => asphalt },
+    { path: park2WestWalk, halfWidthAt: () => park2WestWalk.width, materialAt: () => walkGravel },
+    ...park2LocalRoads.map(({ path, kind, step }) => ({
+      path, step, halfWidthAt: () => path.width, materialAt: () => kind === 'paved' ? asphalt : walkGravel,
+    })),
+  ], { heightAt: park2Height, step: shunde2Road.meshStep });
+}
+
+export function park2SurfaceKind(x, z) { return park2RoadCoverage().materialAt(x, z); }
+export function park2FirmSurface(x, z) { return park2SurfaceKind(x, z) === 'paved'; }
+
+// Includes gravel. A nonzero margin is used for scenery setbacks.
+export function park2Paved(x, z, margin = 0) {
+  return margin ? park2RoadEdgeGap(x, z) <= -margin : park2SurfaceKind(x, z) !== 'grass';
+}
+
+export function park2Fixture(x, z, margin, y) {
+  const index = worldState.ridingObstacles;
+  const candidates = index?.region === 'shunde2' && margin <= OBSTACLE_MARGIN
+    ? index.buildings.get(streetCell(x, z))?.map(({ part }) => part) ?? []
+    : campusFixtures;
+  for (const f of candidates) {
+    if (y !== undefined && y > (f.height ?? 4) + .2) continue;
+    if (closeToBlock(x, z, f, margin)) return f;
+  }
+  return null;
+}
+
+export function park2DropOff(x, z, previousY = null) {
+  return previousY !== null && previousY - park2Height(x, z) >= shunde2Road.cliffDrop && !park2Paved(x, z);
+}
+
+export function park2Rideable(x, z, skipHazard = false) {
+  const b = park2Bounds;
+  if (x < b.minX || x > b.maxX || z < b.minZ || z > b.maxZ) return false;
+  if (!skipHazard && park2InWater(x, z)) return false;
+  if (park2Fixture(x, z, .28, park2Height(x, z))) return false;
+  return true;
+}
+
+export function park2NearestRoad(x, z) {
+  let best = null, bd = Infinity, bestPath = park2Path;
+  for (const path of park2RidingPaths) {
+    for (const row of path.rows) {
+      const dx = row.p[0] - x, dz = row.p[2] - z, d = dx * dx + dz * dz;
+      if (d < bd) { bd = d; best = row; bestPath = path; }
+    }
+  }
+  const f = courseFrame(bestPath, best.distance);
+  return { p: [f.p[0], park2Height(f.p[0], f.p[2]) + ROAD_Y, f.p[2]], heading: Math.atan2(f.f[2], f.f[0]) };
+}
+
+// ---- 水面反射包围盒 ----
+export const park2ReflectionBounds = (() => {
+  const cells = [], b = park2WaterBBox, step = 95;
+  const minX = Math.floor(b.minX), maxX = Math.ceil(b.maxX);
+  const minZ = Math.floor(b.minZ), maxZ = Math.ceil(b.maxZ);
+  for (let x = minX; x < maxX; x += step) for (let z = minZ; z < maxZ; z += step) {
+    const x2 = Math.min(maxX, x + step), z2 = Math.min(maxZ, z + step);
+    cells.push({
+      x: (x + x2) / 2, z: (z + z2) / 2,
+      low: [x - .5, WATER_Y, z - .5], high: [x2 + .5, WATER_Y, z2 + .5],
+    });
+  }
+  return cells;
+})();
+
+// ---- 植被：路缘行道树 + 山坡林（复用 trees.js 资产，跟随 build 随机流确定性摆放） ----
+function park2RoadEdgeGap(x, z) {
+  let gap = Infinity;
+  const main = nearestOnPath(park2Path, park2Segments, x, z);
+  if (main) gap = Math.min(gap, main.gap - park2WidthAt(main.distance) * .5);
+  const walk = nearestOnPath(park2WestWalk, park2WestWalkSegments, x, z);
+  if (walk) gap = Math.min(gap, walk.gap - park2WestWalk.width);
+  const bridge = nearestOnPath(park2BridgePath, park2BridgeSegments, x, z);
+  if (bridge) gap = Math.min(gap, bridge.gap - park2BridgeHalfWidthAt(bridge.distance));
+  for (const { path, segments } of localRoadRefs) {
+    const near = nearestOnPath(path, segments, x, z);
+    if (near) gap = Math.min(gap, near.gap - path.width);
+  }
+  return gap;
+}
+
+export function shunde2LocalRoadNameAt(x, z) {
+  if (!park2Paved(x, z)) return null;
+  const { from, to } = shunde2Road.bridgeRail;
+  const bridge = park2BridgeNear(x, z);
+  if (bridge && bridge.distance >= from && bridge.distance <= to && bridge.gap <= park2BridgePath.width) return names.bridge;
+  let label = null, closest = Infinity;
+  for (const { name, path, segments } of localRoadRefs) {
+    const near = nearestOnPath(path, segments, x, z);
+    if (!near || near.gap > path.width || near.gap >= closest) continue;
+    label = name;
+    closest = near.gap;
+  }
+  return label;
+}
+
+function park2Plantable(x, z, margin = 2.4) {
+  if (park2InWater(x, z)) return false;
+  if (park2RoadEdgeGap(x, z) < margin) return false;
+  if (park2DirectionSigns.some(sign => Math.hypot(x - sign.x, z - sign.z) < wayfinding.treeClearance)) return false;
+  if (park2Fixture(x, z, .9, park2Height(x, z))) return false;
+  if (Math.hypot(x - park2Gate[0], z - park2Gate[1]) < 22) return false;
+  if (Math.hypot(x - park2Taiping[0], z - park2Taiping[1]) < 13) return false;
+  if (Math.hypot(x - park2Qingyun[0], z - park2Qingyun[1]) < 12) return false;
+  if (Math.hypot(x - park2Bridge[0], z - park2Bridge[1]) < 10) return false;
+  return true;
+}
+
+function park2TreePlantable(x, z, margin) {
+  const { benches, benchTreeClearance, viewOpenings } = shunde2Detail;
+  return park2Plantable(x, z, margin) &&
+    !benches.some(bench => Math.hypot(x - bench.x, z - bench.z) < benchTreeClearance) &&
+    !viewOpenings.some(poly => pointInPoly2D(x, z, poly));
+}
+
+function inSwitchbackBed(x, z) {
+  const { minX, maxX, minZ, maxZ } = shunde2Road.switchback.ground;
+  return x >= minX && x <= maxX && z >= minZ && z <= maxZ;
+}
+
+function park2VisualGround(x, z) {
+  const { inset, shoreDepth } = shunde2Road.terrain;
+  const bedInset = inSwitchbackBed(x, z) ? shunde2Road.switchback.ground.bedInset : 0;
+  const h = Math.max(-.2, park2Height(x, z) - inset - bedInset);
+  if (pointInPoly2D(x, z, park2CanalPoly)) return WATER_Y - .13;
+  const shore = park2LakeDist(x, z);
+  return shore < shoreDepth
+    ? mix(WATER_Y - .13, h, smoothWidth(clamp(shore / shoreDepth, 0, 1)))
+    : h;
+}
+
+function emitPark2Terrain(terrain, coverage) {
+  const { step, east, south, seam } = shunde2Road.terrain;
+  const { minX, minZ } = park2Bounds;
+  const rows = [];
+  for (let z = minZ; z <= south; z += step) {
+    const row = [];
+    for (let x = minX; x <= east; x += step) row.push([x, park2VisualGround(x, z), z]);
+    rows.push(row);
+  }
+  const height = (i, j) => rows[clamp(j, 0, rows.length - 1)][clamp(i, 0, rows[0].length - 1)][1];
+  for (let j = 1; j < rows.length; j++) for (let i = 1; i < rows[j].length; i++) {
+    const a = rows[j - 1][i - 1], b = rows[j - 1][i], c = rows[j][i], d = rows[j][i - 1];
+    if (Math.max(a[1], b[1], c[1], d[1]) <= -.2) continue;
+    const cx = (a[0] + c[0]) / 2, cz = (a[2] + c[2]) / 2;
+    const shore = park2LakeDist(cx, cz);
+    if (shore < -step || (Math.max(a[1], b[1], c[1], d[1]) < WATER_Y && pointInPoly2D(cx, cz, park2CanalPoly))) continue;
+    const gx = (height(i + 1, j - 1) - height(i - 1, j - 1)) / (2 * step);
+    const gz = (height(i - 1, j + 1) - height(i - 1, j - 1)) / (2 * step);
+    const normal = normalize([-gx, 1, -gz]);
+    const shade = 1 + .035 * Math.sin(cx / 31) + .025 * Math.sin(cz / 19);
+    const color = tint(shore < 3.5 ? '#8e8862' : shore < 14 && normal[1] > .85 ? '#849761' :
+      normal[1] < .42 ? '#827b68' : normal[1] < .73 ? '#747e52' : '#879a63', shade);
+    // Keep the graded switchback bed contiguous beneath the road, including inside the bend.
+    if (inSwitchbackBed(cx, cz)) {
+      terrain.quad(a, d, c, b, color, normal);
+      continue;
+    }
+    const outline = [a, b, c, d].map(([x, , z]) => [x, z]);
+    const cut = coverage.uncovered(outline);
+    if (cut.length === 1 && cut[0] === outline) {
+      terrain.quad(a, d, c, b, color, normal);
+      continue;
+    }
+    // Keep clipped vertices on the original triangle plane so split edges meet.
+    for (const [triangle, dx, dz] of [
+      [[outline[0], outline[1], outline[2]], b[1] - a[1], c[1] - b[1]],
+      [[outline[0], outline[2], outline[3]], c[1] - d[1], d[1] - a[1]],
+    ]) {
+      for (const piece of coverage.uncovered(triangle)) {
+        const ground = piece.map(([x, z]) => [x, a[1] + (dx * (x - a[0]) + dz * (z - a[2])) / step, z]);
+        for (let n = 2; n < ground.length; n++) {
+          terrain.triangle(ground[0], ground[n], ground[n - 1], color, normal);
+        }
+        for (let n = 0; n < ground.length; n++) {
+          const p = ground[n], q = ground[(n + 1) % ground.length];
+          const py = coverage.deckAt(p[0], p[2]), qy = coverage.deckAt(q[0], q[2]);
+          if (py === null || qy === null || coverage.deckAt((p[0] + q[0]) * .5, (p[2] + q[2]) * .5) === null) continue;
+          const lift = (py - p[1] + qy - q[1]) / 2;
+          if (Math.abs(lift) < seam) continue;
+          const edgeNormal = normalize([(p[2] - q[2]) * lift, Math.abs(lift) * .35, (q[0] - p[0]) * lift]);
+          terrain.quad(p, q, [q[0], qy, q[2]], [p[0], py, p[2]], tint(color, .91), edgeNormal);
+        }
+      }
+    }
+  }
+}
+
+let park2SurfaceMeshes;
+function emitPark2Surfaces(ground) {
+  const meshes = [road, ground];
+  if (park2SurfaceMeshes) {
+    for (const [index, mesh] of meshes.entries()) {
+      const source = park2SurfaceMeshes[index];
+      const vertexStart = mesh.vertices.length, indexStart = mesh.indices.length;
+      mesh.vertices.length += source.vertices.length;
+      mesh.indices.length += source.indices.length;
+      for (let i = 0; i < source.vertices.length; i++) mesh.vertices[vertexStart + i] = source.vertices[i];
+      for (let i = 0; i < source.indices.length; i++) mesh.indices[indexStart + i] = source.indices[i] + vertexStart / 11;
+    }
+    return;
+  }
+
+  const starts = meshes.map(mesh => [mesh.vertices.length, mesh.indices.length]);
+  const { minX, maxX, minZ, maxZ } = shunde2Backdrop.bounds;
+  ground.quad([minX, -.2, minZ], [maxX, -.2, minZ], [maxX, -.2, maxZ], [minX, -.2, maxZ], '#96aa73');
+  const coverage = park2RoadCoverage();
+  coverage.emit(road, ground, shunde2Road.roadBedDepth);
+  emitPark2Terrain(ground, coverage);
+
+  // Reuse the static clipped meshes on later visits. The shared collision index
+  // is rebuilt from the restored triangles together with the rest of the scene.
+  park2SurfaceMeshes = meshes.map((mesh, index) => {
+    const [vertexStart, indexStart] = starts[index];
+    const vertices = new Float64Array(mesh.vertices.length - vertexStart);
+    const indices = new Uint32Array(mesh.indices.length - indexStart);
+    for (let i = 0; i < vertices.length; i++) vertices[i] = mesh.vertices[vertexStart + i];
+    for (let i = 0; i < indices.length; i++) indices[i] = mesh.indices[indexStart + i] - vertexStart / 11;
+    return { vertices, indices };
+  });
+}
+
+function emitPark2RoadsideDetails() {
+  const ground = park2VisualGround;
+  const grounded = ([x, y, z]) => [x, y + ground(x, z), z];
+  const posts = new Set();
+  const railSinks = {
+    scenery: {
+      box([x, y, z], [width, , depth], color, yaw) {
+        const dx = width * .5 * Math.cos(yaw), dz = -width * .5 * Math.sin(yaw);
+        scenery.tube(grounded([x - dx, y, z - dz]), grounded([x + dx, y, z + dz]),
+          depth * .5, depth * .5, color, 4, false);
+      },
+      tube(a, b, ...args) {
+        const key = `${a[0].toFixed(3)}:${a[2].toFixed(3)}`;
+        if (posts.has(key)) return;
+        posts.add(key);
+        scenery.tube(grounded(a), grounded(b), ...args);
+      },
+    },
+    footprint: (x, z, width, depth, yaw, height) => {
+      const dx = width * .5 * Math.cos(yaw), dz = -width * .5 * Math.sin(yaw);
+      const top = Math.max(ground(x, z), ground(x - dx, z - dz), ground(x + dx, z + dz)) + height;
+      const { collisionDepth, endOverlap } = shunde2Road.rail;
+      campusFixtures.push({
+        ...campusFootprint(x, z, width + endOverlap, Math.max(depth, collisionDepth), yaw, top),
+        name: '山路护栏',
+      });
+    },
+  };
+  const { mountainRail, cliffRailJoins, benches, cliffRails } = shunde2Detail;
+  const { step, clearance } = shunde2Road.rail;
+  for (const path of [mountainRail, ...cliffRailJoins]) {
+    for (let i = 1; i < path.length; i++) emitRailFence({ from: path[i - 1], to: path[i] }, railSinks);
+  }
+  for (const { from, to, side, setback = shunde2Road.rail.setback } of cliffRails) {
+    const at = (ref) => {
+      const d = park2RoadDistance(ref);
+      const f = courseFrame(park2Path, d);
+      const offset = side * (park2WidthAt(d) * .5 + setback);
+      return [f.p[0] + f.side[0] * offset, f.p[2] + f.side[2] * offset];
+    };
+    let previous = at(from);
+    for (let ref = from; ref < to; ref += step) {
+      const next = at(Math.min(to, ref + step));
+      if ([0, .25, .5, .75, 1].every(t => !park2Paved(mix(previous[0], next[0], t), mix(previous[1], next[1], t), -clearance))) {
+        emitRailFence({ from: previous, to: next }, railSinks);
+      }
+      previous = next;
+    }
+  }
+  const benchSinks = { scenery: { box: (center, ...args) => scenery.box(grounded(center), ...args) } };
+  for (const bench of benches) emitParkBench(bench, benchSinks);
+  const signSinks = { scenery, namedSign, plate };
+  for (const sign of park2DirectionSigns) emitParkDirectionSign({ ...sign, y: ground(sign.x, sign.z) }, signSinks);
+  for (const d of [gravelStart, gravelEnd]) {
+    const { p, side } = courseFrame(park2Path, d);
+    const offset = park2WidthAt(d) / 2 + shunde2Road.gravelPostSetback;
+    for (const sign of [-1, 1]) {
+      const x = p[0] + side[0] * offset * sign, z = p[2] + side[2] * offset * sign;
+      if (!park2Paved(x, z, -.3)) emitTrailPost({ x, y: ground(x, z), z, firm: false }, { masonry });
+    }
+  }
+}
+
+function emitPark2Blocks(clusters, colors, emitBuilding) {
+  for (const { x, z, yaw, blocks } of clusters) {
+    const c = Math.cos(yaw), s = Math.sin(yaw);
+    for (const [index, [offset, width, depth, height]] of blocks.entries()) {
+      const bx = x + offset * c, bz = z + offset * s;
+      emitBuilding({ x: bx, z: bz, width, depth, height, yaw, base: park2VisualGround(bx, bz),
+        color: colors[index % colors.length] }, { scenery });
+    }
+  }
+}
+
+function emitPark2Neighborhoods() {
+  const { houseColors } = shunde2Backdrop;
+  for (const { name, lots } of shunde2Neighborhoods) {
+    for (const [index, [x, z, width, depth, height, yaw]] of lots.entries()) {
+      const c = Math.cos(yaw), s = Math.sin(yaw);
+      let base = park2VisualGround(x, z);
+      for (const u of [-width / 2, width / 2]) for (const v of [-depth / 2, depth / 2]) {
+        base = Math.min(base, park2VisualGround(x + u * c + v * s, z - u * s + v * c));
+      }
+      const top = emitParkBackdropHouse({ x, z, base, width, depth, height, yaw,
+        color: houseColors[index % houseColors.length] }, { scenery });
+      campusFixtures.push({ name, ...campusFootprint(x, z, width, depth, yaw, top) });
+    }
+  }
+}
+
+function emitPark2Backdrop() {
+  const { hills, buildings, buildingColors, houses, houseColors, groveSeed, groves } = shunde2Backdrop;
+  for (const hill of hills) emitParkBackdropHill(hill, { scenery });
+  emitPark2Blocks(buildings, buildingColors, emitParkBackdropBuilding);
+  emitPark2Blocks(houses, houseColors, emitParkBackdropHouse);
+  const random = randomSource(groveSeed);
+  for (const { x, z, rx, rz, count, height: [min, max] } of groves) {
+    for (let i = 0; i < count; i++) {
+      const angle = random() * TAU, radius = Math.sqrt(random());
+      const tx = x + Math.cos(angle) * radius * rx, tz = z + Math.sin(angle) * radius * rz;
+      emitMountainTree({ x: tx, y: park2VisualGround(tx, tz), z: tz, height: mix(min, max, random()) }, { scenery, foliage });
+    }
+  }
+}
+
+function plantPark2Margins() {
+  const { groves, seed, streetSpacing, streetOffset } = shunde2Backdrop.marginPlanting;
+  const sample = randomSource(seed);
+  function plant(x, z, height, withTrunk = true) {
+    if (!park2Plantable(x, z, height * .52 + 1)) return;
+    emitMountainTree({ x, y: park2VisualGround(x, z), z, height, withTrunk }, { scenery, foliage });
+  }
+  for (const { x, z, rx, rz, count, height: [min, max] } of groves) {
+    for (let i = 0; i < count; i++) {
+      const angle = sample() * TAU, radius = Math.sqrt(sample());
+      const tx = x + Math.cos(angle) * radius * rx, tz = z + Math.sin(angle) * radius * rz;
+      const low = i % 4 === 0;
+      plant(tx, tz, low ? mix(.65, 1.65, sample()) : mix(min, max, sample()), !low);
+    }
+  }
+  for (let d = 2 * streetSpacing; d < gardenStreet.length - streetSpacing; d += streetSpacing) {
+    const { p, side } = courseFrame(gardenStreet, d);
+    for (const edge of [-1, 1]) {
+      const offset = edge * (gardenStreet.width + streetOffset + sample() * 1.4);
+      plant(p[0] + side[0] * offset, p[2] + side[2] * offset, mix(4.5, 7.2, sample()));
+    }
+  }
+}
+
+function plantPark2Lookouts() {
+  for (const { trees, rocks, shrubs = [] } of shunde2Detail.lookoutClusters) {
+    for (const [x, z, size] of trees) {
+      if (park2Plantable(x, z, 3)) plantPark2Canopy(x, z, size, true);
+    }
+    for (const [x, z, size] of rocks) {
+      if (park2Plantable(x, z, size + .35)) plantPark2Rock(x, z, size);
+    }
+    for (const [x, z, size] of shrubs) plantPark2Shrub(x, z, size);
+  }
+}
+
+function park2TreeSinks(x, z) {
+  const y = park2VisualGround(x, z);
+  const lift = ([x, height, z]) => [x, height + y, z];
+  return {
+    treeSites, range,
+    scenery: {
+      box: (p, ...args) => scenery.box(lift(p), ...args),
+      ellipsoid: (p, ...args) => scenery.ellipsoid(lift(p), ...args),
+      tube: (a, b, ...args) => scenery.tube(lift(a), lift(b), ...args),
+    },
+    foliage: {
+      ellipsoid: (p, ...args) => foliage.ellipsoid(lift(p), ...args),
+      triangle: (a, b, c, ...args) => foliage.triangle(lift(a), lift(b), lift(c), ...args),
+    },
+  };
+}
+
+function park2Deciduous(x, z, size, variant) {
+  emitDeciduous({ x, z, size, variant }, park2TreeSinks(x, z));
+}
+
+function park2Palm(x, z, size) {
+  emitPalm({ x, z, size }, park2TreeSinks(x, z));
+}
+
+function plantPark2Shore() {
+  const random = randomSource(46791);
+  const { step, minOffset, maxOffset, minHeight, maxHeight } = shunde2Road.shorePlanting;
+  for (const i of shunde2Detail.shorePlanting) {
+    const [ax, az] = park2LakePoly[i], [bx, bz] = park2LakePoly[(i + 1) % park2LakePoly.length];
+    const length = Math.hypot(bx - ax, bz - az);
+    const dx = -(bz - az) / length, dz = (bx - ax) / length;
+    const side = pointInPoly2D((ax + bx) / 2 + dx, (az + bz) / 2 + dz, park2LakePoly) ? -1 : 1;
+    const count = Math.ceil(length / step);
+    for (let j = 0; j < count; j++) {
+      const t = (j + .22 + random() * .56) / count;
+      const offset = side * mix(minOffset, maxOffset, random());
+      const x = mix(ax, bx, t) + dx * offset, z = mix(az, bz, t) + dz * offset;
+      const height = mix(minHeight, maxHeight, random());
+      if (!park2Plantable(x, z, height * .65 + .35)) continue;
+      if (j % 3 === 0) {
+        plantPark2Rock(x, z, height * .52);
+        plantPark2Shrub(x + dx * side * .8, z + dz * side * .8, height * .65);
+      } else {
+        plantPark2Shrub(x, z, height);
+        plantPark2Shrub(x + (bx - ax) / length, z + (bz - az) / length, height * .74);
+      }
+    }
+  }
+}
+
+function plantPark2Shrub(x, z, height) {
+  if (!park2Plantable(x, z, height * .65 + .35)) return;
+  emitMountainTree({ x, y: park2VisualGround(x, z) - height * .28, z, height, withTrunk: false }, { scenery, foliage });
+}
+
+function plantPark2Canopy(x, z, size, roadside = false) {
+  emitMountainTree({ x, y: park2VisualGround(x, z), z, height: size * 1.85, roadside, withTrunk: true }, { scenery, foliage });
+  treeSites.push({ x, z, r: size * .82, color: 0 });
+}
+
+// 陡壁脚下的碎石与岩块：把路堑边坡的硬三角面读成石坡
+function plantPark2Rock(x, z, size) {
+  const y = park2VisualGround(x, z);
+  foliage.ellipsoid([x, y + size * .34, z], [size * 1.02, size * .58, size * .92],
+    ['#8b8271', '#7d7667', '#968d79'][Math.floor(random() * 3)], 6, 3);
+  treeSites.push({ x, z, r: size * .9, color: 1 });
+}
+
+// ---- 场景 ----
+export function buildShunde2World() {
+  emitPark2Backdrop();
+  emitPark2Neighborhoods();
+  plantPark2Margins();
+
+  // 湖面与东北运河：耳切三角剖分，与点包含判定共用同一组多边形（单一真源）。
+  for (const poly of [park2LakePoly, park2CanalPoly]) {
+    for (const [a, c, b] of triangulatePoly2D(poly)) {
+      water.triangle([a[0], WATER_Y, a[1]], [c[0], WATER_Y, c[1]], [b[0], WATER_Y, b[1]], '#6caa99', [0, 1, 0]);
+    }
+  }
+  const { x, z, yaw, size } = shunde2LakeSculpture;
+  emitLeapingCarp({ x, y: WATER_Y, z, yaw, size }, { masonry });
+
+  emitTerrain(emitPark2Surfaces);
+  emitPark2RoadsideDetails();
+
+  // 路堑陡壁：沿盘山道与山脚路上坡侧向外扫到坡脚，堆碎石与岩块，降低大块草坡的“贴片感”
+  const scatterPark2Rocks = (path, heightAt, step, maxOff) => {
+    for (let d = 8; d < path.length - 8; d += step) {
+      const f = courseFrame(path, d);
+      const roadH = heightAt(d);
+      for (const s of [1, -1]) {
+        let base = 0;
+        for (let off = path.width + 1.6; off <= path.width + maxOff; off += 1) {
+          const x = f.p[0] + f.side[0] * off * s, z = f.p[2] + f.side[2] * off * s;
+          if (park2InWater(x, z)) break;
+          if (park2Height(x, z) - roadH >= 2.2) { base = off; break; }
+        }
+        if (!base) continue;
+        for (let k = 0; k < 2; k++) {
+          const off = base + k * 1.4;
+          const x = f.p[0] + f.side[0] * off * s, z = f.p[2] + f.side[2] * off * s;
+          if (!park2Plantable(x, z, .5)) continue;
+          const x2 = f.p[0] + f.side[0] * (off + 1.2) * s, z2 = f.p[2] + f.side[2] * (off + 1.2) * s;
+          if (park2Height(x2, z2) - park2Height(x, z) > 1.6) continue;
+          if (k > 0 && random() < .55) continue;
+          plantPark2Rock(x, z, .7 + random() * .85);
+        }
+        break;
+      }
+    }
+  };
+  scatterPark2Rocks(park2Path, park2RouteHeightAt, 8, 13);
+  const { treeSpacing } = shunde2Road;
+  // Keep a slower rhythm around the lake and reserve denser shade for the mountain.
+  for (let d = 26, i = 0; d < park2Path.length - 24; i++) {
+    const f = courseFrame(park2Path, d);
+    const mountain = d >= bridgeSouthJoinD;
+    const side = i % 2 ? 1 : -1;
+    const off = park2WidthAt(d) * .5 + 5.4 + random() * 3.0;
+    const x = f.p[0] + f.side[0] * off * side, z = f.p[2] + f.side[2] * off * side;
+    const lakeside = d >= park2FootStart && d < park2FootStart + park2FootPath.length && park2FootSide(x, z).lakeSide;
+    d += mountain ? treeSpacing.mountain : treeSpacing.lake;
+    if (lakeside || !park2TreePlantable(x, z, 4.0)) continue;
+    const h = park2Height(x, z);
+    if (!mountain && i % 5 === 0) park2Palm(x, z, .86 + random() * .28);
+    else if (i % 3 === 0) park2Deciduous(x, z, .95 + random() * .28, h > 34 ? 1 : 2);
+    else plantPark2Canopy(x, z, 2.1 + random() * 1.6, true);
+  }
+
+  // 牌坊广场与北岸前景的疏林，避免出生长镜头是一片空草
+  for (let i = 0; i < 260; i++) {
+    const x = -70 + random() * 200, z = -46 + random() * 62;
+    if (park2InWater(x, z)) continue;
+    if (!park2TreePlantable(x, z, 3.4)) continue;
+    if (random() < .34) park2Palm(x, z, .9 + random() * .5);
+    else if (random() < .5) emitLowTree({ x, z, size: 2.0 + random() * 1.3, crown: random() < .5 ? '#6f8a4e' : '#7d9455' }, park2TreeSinks(x, z));
+    else plantPark2Canopy(x, z, 2.2 + random() * 2.4, true);
+  }
+
+  // 盘山主路外侧的近景林带：填补路面两侧 8–22 m 的空白草坡
+  for (let d = 20; d < park2Path.length - 20; d += treeSpacing.nearRoad) {
+    const f = courseFrame(park2Path, d);
+    for (const s of [1, -1]) {
+      if (random() < .45) continue;
+      const off = park2WidthAt(d) * .5 + 7 + random() * 13;
+      const x = f.p[0] + f.side[0] * off * s, z = f.p[2] + f.side[2] * off * s;
+      if (!park2TreePlantable(x, z, 3)) continue;
+      if (random() < .22) plantPark2Canopy(x, z, 2.0 + random() * 1.6);
+      else plantPark2Canopy(x, z, 2.6 + random() * 3.0, true);
+    }
+  }
+
+  // 山坡散生林：低多边形树冠覆盖空坡，顺带遮住陡坡三角面
+  for (let i = 0; i < treeSpacing.forestSamples; i++) {
+    const x = -30 + random() * 640, z = 16 + random() * 830;
+    if (park2Height(x, z) < 2.4) continue;
+    if (!park2TreePlantable(x, z, 3.2)) continue;
+    plantPark2Canopy(x, z, 2.4 + random() * 3.1);
+  }
+  plantPark2Lookouts();
+  plantPark2Shore();
+
+  // 桥栏止于水岸外，北桥头留出弯接路。
+  const { from: railStart, to: railEnd, postStep, beamStep } = shunde2Road.bridgeRail;
+  const { stations, capInset } = shunde2Road.bridgeSupports;
+  for (const d of stations) {
+    const f = courseFrame(park2BridgePath, d);
+    const deckY = park2BridgeHeightAt(d);
+    const h = deckY - (WATER_Y - .5);
+    for (const s of [-2.8, 2.8]) {
+      const px = f.p[0] + f.side[0] * s, pz = f.p[2] + f.side[2] * s;
+      masonry.box([px, WATER_Y - .5 + h * .5, pz], [.7, h, .9], '#7d6850');
+    }
+    masonry.box([f.p[0], deckY - capInset, f.p[2]], [7.0, .4, 1.1], '#8c765c');
+  }
+  for (let d = railStart; d <= railEnd; d += postStep) {
+    for (const s of [-3.4, 3.4]) {
+      const f = courseFrame(park2BridgePath, d);
+      const p = [f.p[0] + f.side[0] * s, park2BridgeHeightAt(d), f.p[2] + f.side[2] * s];
+      masonry.box([p[0], p[1] + .45, p[2]], [.18, .9, .18], '#7d6850');
+    }
+  }
+  for (let d = railStart; d < railEnd; d += beamStep) {
+    const d2 = Math.min(railEnd, d + beamStep);
+    const f = courseFrame(park2BridgePath, d), f2 = courseFrame(park2BridgePath, d2);
+    const y1 = park2BridgeHeightAt(d) + ROAD_Y, y2 = park2BridgeHeightAt(d2) + ROAD_Y;
+    for (const s of [-3.5, 3.5]) {
+      const p1 = [f.p[0] + f.side[0] * s, y1 - .18, f.p[2] + f.side[2] * s];
+      const p2 = [f2.p[0] + f2.side[0] * s, y2 - .18, f2.p[2] + f2.side[2] * s];
+      masonry.tube(p1, p2, .22, .22, '#7d6850', 4);
+    }
+    for (const s of [-3.4, 3.4]) {
+      const p1 = [f.p[0] + f.side[0] * s, park2BridgeHeightAt(d) + .9, f.p[2] + f.side[2] * s];
+      const p2 = [f2.p[0] + f2.side[0] * s, park2BridgeHeightAt(d2) + .9, f2.p[2] + f2.side[2] * s];
+      masonry.tube(p1, p2, .07, .07, '#a8906a', 5);
+    }
+  }
+
+  // 两座塔
+  for (const [xy, palette] of [[park2Taiping, pagodaPalettes.taiping], [park2Qingyun, pagodaPalettes.qingyun]]) {
+    const base = park2Height(xy[0], xy[1]);
+    emitPagodaBase({ x: xy[0], z: xy[1], base }, { masonry });
+    emitPagoda({ x: xy[0], z: xy[1], base: base + .72, floors: 7 }, { masonry, palette });
+  }
+
+  // 牌坊与旅行站
+  const gateBase = park2Height(park2Gate[0], park2Gate[1]);
+  emitParkGate({ x: park2Gate[0], z: park2Gate[1], yaw: 0, base: gateBase }, { masonry, campusFixtures });
+  placeTravelSign(park2Gate[0] + 10, park2Gate[1] - 8.5, names.station, names.map, Math.PI / 2);
+}
+
+// ---- 导览图 ----
+export function shunde2Chart(width, height, dpr, compact, event, focus, exploring, labelText = value => value) {
+  const canvas = document.createElement('canvas');
+  canvas.width = width * dpr; canvas.height = height * dpr;
+  const ctx = canvas.getContext('2d'); ctx.scale(dpr, dpr);
+  const pad = compact ? 8 : 24;
+  const { minX, maxX, minZ, maxZ } = park2Bounds;
+  const cx = (minX + maxX) / 2, cz = (minZ + maxZ) / 2;
+  const k = Math.min((width - 2 * pad) / (maxX - minX + 18), (height - 2 * pad) / (maxZ - minZ + 18));
+  const project = ([x, , z]) => [width / 2 + (x - cx) * k, height / 2 + (z - cz) * k];
+  const unproject = (x, y) => [(x - width / 2) / k + cx, (y - height / 2) / k + cz];
+  ctx.fillStyle = '#304f40'; ctx.fillRect(0, 0, width, height);
+
+  ctx.fillStyle = '#477e77';
+  for (const poly of [park2LakePoly, park2CanalPoly]) {
+    ctx.beginPath();
+    poly.forEach((p, i) => {
+      const [sx, sy] = project([p[0], 0, p[1]]);
+      if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+    });
+    ctx.closePath(); ctx.fill();
+  }
+
+  for (const roadPath of park2RidingPaths) {
+    const lane = park2LocalRoads.find(({ path }) => path === roadPath);
+    const gravel = roadPath === park2WestWalk || lane?.kind === 'gravel';
+    ctx.strokeStyle = gravel ? shunde2Road.footpath : '#e2d5ab';
+    ctx.lineWidth = (compact ? 1.7 : 3.4) * (gravel ? .65 : lane ? .8 : 1);
+    ctx.beginPath();
+    ctx.moveTo(...project(roadPath.rows[0].p));
+    for (const r of roadPath.rows) ctx.lineTo(...project(r.p));
+    ctx.stroke();
+  }
+  ctx.strokeStyle = shunde2Road.gravel;
+  ctx.beginPath();
+  ctx.moveTo(...project(along(park2Path, gravelStart)));
+  for (let d = gravelStart + 3; d < gravelEnd; d += 3) ctx.lineTo(...project(along(park2Path, d)));
+  ctx.lineTo(...project(along(park2Path, gravelEnd)));
+  ctx.stroke();
+
+  if (event && (!exploring || focus)) {
+    ctx.strokeStyle = '#fff0b0'; ctx.lineWidth = compact ? 2 : 4.4;
+    ctx.beginPath(); ctx.moveTo(...project(along(event.path, 0)));
+    for (let d = 6; d <= event.length; d += 6) ctx.lineTo(...project(along(event.path, d)));
+    ctx.stroke();
+  }
+
+  const [px, py] = project([park2Gate[0], 0, park2Gate[1]]);
+  ctx.beginPath(); ctx.arc(px, py, compact ? 3 : 5, 0, TAU);
+  ctx.fillStyle = '#ffe066'; ctx.fill();
+
+  const landmark = shunde2LakeSculpture;
+  const [lx, ly] = project([landmark.x, 0, landmark.z]);
+  ctx.beginPath(); ctx.arc(lx, ly, compact ? 2 : 3, 0, TAU);
+  ctx.fillStyle = '#e9bb7b'; ctx.fill();
+
+  if (!compact) {
+    ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#eafaec';
+    const neighborhoods = shunde2Neighborhoods.map(({ name, label }) => [...label, name]);
+    for (const [x, z, label] of [[...park2Gate, names.station], [...park2Qingyun, names.lakeTower],
+      [...park2Taiping, names.ridgeTower], [...park2Bridge, names.bridge], [...park2LakeCenter, names.lake],
+      [365, -25, names.neighborhood], [landmark.x, landmark.z + 29, landmark.name], ...neighborhoods]) {
+      const [sx, sy] = project([x, 0, z]);
+      ctx.fillText(labelText(label), sx, sy - 9);
+    }
+  }
+  return { canvas, width, height, dpr, event, focus, exploring, project, unproject };
+}
+
+registerCampus('shunde2', {
+  buildScene: buildShunde2World,
+  getCourses: () => shunde2Courses,
+  getReplayPaths: () => park2RidingPaths,
+  getSpawnPoints: () => shunde2SpawnPoints,
+  chart: (width, height, dpr, compact, event, focused, exploring, _cityView, translate) =>
+    shunde2Chart(width, height, dpr, compact, event, focused, exploring, translate),
+  localRoadNameAt: shunde2LocalRoadNameAt,
+  roadLabel: names.map,
+  parkPath: park2Path,
+  timingSpan: (frame) => ({ half: park2Width(frame.p[0], frame.p[2]) - .24 }),
+  safeToRide: (x, z, _exploring, skipHazard) => park2Rideable(x, z, skipHazard),
+  surfaceAt: (x, z) => park2FirmSurface(x, z),
+  surfaceKindAt: (x, z) => park2SurfaceKind(x, z),
+  buildingAt: (x, z, margin, y) => park2Fixture(x, z, margin, y),
+  rideElevation: (x, z) => park2Height(x, z),
+  riderGrade: (position, heading) => {
+    const [x, , z] = position, dx = .5 * Math.cos(heading), dz = .5 * Math.sin(heading);
+    return park2Height(x + dx, z + dz) - park2Height(x - dx, z - dz);
+  },
+  waterHazardAt: (x, z) => park2InWater(x, z),
+  cliffHazardAt: park2DropOff,
+  nearestSafeRoad: (x, z) => park2NearestRoad(x, z),
+  raiseMesh: (shape) => {
+    const v = shape.vertices;
+    for (let i = 0; i < v.length; i += 11) v[i + 1] += park2Height(v[i], v[i + 2]);
+  },
+  getReflectionBounds: () => park2ReflectionBounds,
+});
+
+// ---- 赛道（4 条模块化赛道） ----
+export const {
+  lakeCourse: shunde2LakeCourse,
+  climbCourse: shunde2ClimbCourse,
+  descentCourse: shunde2DescentCourse,
+  grandCourse: shunde2GrandCourse,
+  shunde2Courses,
+} = createShunde2Courses({ park2BridgePath, park2Height });
+export const park2Course = shunde2LakeCourse;
+
+// 自由骑行出生点。
+export const shunde2SpawnPoints = [
+  { name: names.station, position: [park2Gate[0], park2Height(park2Gate[0], park2Gate[1]) + ROAD_Y, park2Gate[1]], heading: Math.PI },
+  { name: names.bridge, position: [park2Bridge[0], park2Height(park2Bridge[0], park2Bridge[1]) + ROAD_Y, park2Bridge[1]], heading: Math.PI / 2 },
+  { name: names.climbFork, ...spawnAt(366.8, 227.5) },
+  { name: names.midpoint, ...spawnAt(349, 556) },
+];
+shunde2CampusInfo.spawnPoints = shunde2SpawnPoints;

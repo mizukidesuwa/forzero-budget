@@ -68,21 +68,28 @@ export function cliffHazardAt(x, z, y = 0, campus = getActiveCampus()) {
   return p?.cliffHazardAt ? p.cliffHazardAt(x, z, y) : null;
 }
 
-export function courseGround(event, p, rise = event?.flyover ? (getCampusProvider('szu')?.deckRiseAt?.(p) ?? 0) : 0) {
+export function courseGround(event, p, rise) {
   const [x, y, z] = p;
-  const camp = event?.campus ?? 'szu';
-  return [x, y + rideElevation(x, z, camp) + rise, z];
+  const campus = event?.campus ?? 'szu';
+  const provider = getCampusProvider(campus, event?.mapRevision);
+  const ground = provider?.rideElevation?.(x, z) ?? rideElevation(x, z, campus);
+  const deck = rise ?? (event?.flyover ? provider?.deckRiseAt?.(p) ?? 0 : 0);
+  return [x, y + ground + deck, z];
 }
 
-export function createWorldQuery(campus = getActiveCampus()) {
+export function createWorldQuery(campus = getActiveCampus(), mapRevision = null) {
+  const revision = mapRevision === null ? null : getCampusProvider(campus, mapRevision);
   return {
     campus,
+    hasSurfaceKinds: Boolean(getCampusProvider(campus)?.surfaceKindAt),
     safeToRide: (x, z, exploring = false, skipHazard = false) => safeToRide(x, z, exploring, skipHazard, campus),
     surfaceAt: (x, z, exploring = false) => surfaceAt(x, z, exploring, campus),
     surfaceKindAt: (x, z, exploring = false) => surfaceKindAt(x, z, exploring, campus),
-    buildingAt: (x, z, margin = .38, y = 0) => buildingAt(x, z, margin, y, campus),
+    buildingAt: (x, z, margin = .38, y = 0) => mapRevision === null
+      ? buildingAt(x, z, margin, y, campus) : revision?.buildingAt?.(x, z, margin, y) ?? null,
     cityWallAt: (x, z, y = 0) => cityWallAt(x, z, y, campus),
-    rideElevation: (x, z) => rideElevation(x, z, campus),
+    rideElevation: (x, z) => mapRevision === null
+      ? rideElevation(x, z, campus) : revision?.rideElevation?.(x, z) ?? 0,
     terrainMeshHeight: (x, z) => terrainMeshHeight(x, z, campus),
     onCampusGround: (pt) => onCampusGround(pt, campus),
     riderGrade: (position, heading) => riderGrade(position, heading, campus),

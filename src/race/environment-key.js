@@ -67,6 +67,29 @@ export function knownRaceEnvironmentKey(value) {
   return typeof value === 'string' && readRaceEnvironmentKey(value) ? value : null;
 }
 
+/**
+ * Rebuild the frozen riding settings described by an independently verified key.
+ * @param {RaceCourse} event
+ * @param {unknown} key
+ * @returns {import('../world/ride-environment.js').RideEnvironment | null}
+ */
+export function rideEnvironmentFromKey(event, key) {
+  const recorded = readRaceEnvironmentKey(key);
+  if (!recorded) return null;
+  const { weather, trafficMode, collision } = recorded;
+  const trafficSeed = recorded.trafficSeed ?? String(trafficSeedFor(event, null));
+  const wind = recorded.wind && Object.freeze({
+    weather, speed: recorded.wind.speed, angle: recorded.wind.angle,
+    vector: Object.freeze([Math.cos(recorded.wind.angle), Math.sin(recorded.wind.angle)]),
+  });
+  const environment = Object.freeze({
+    weather, trafficMode, trafficSeed, collision, wind,
+    windMode: recorded.wind?.mode ?? 'steady',
+    windSeed: recorded.wind?.seed ?? trafficSeed,
+  });
+  return raceEnvironmentKey(event, environment) === key ? environment : null;
+}
+
 /** @param {string | null | undefined} seed @returns {seed is string} */
 function isRoomSeed(seed) {
   return typeof seed === 'string' && seed === String(Number(seed) >>> 0);

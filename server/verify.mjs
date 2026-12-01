@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { Readable, Writable } from 'node:stream';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { validateSkinSpec } from '../src/ride/rider-skin.js';
 import { createRideServer } from './server.mjs';
 import sharedRules from './shared-rules.cjs';
 import tuning190 from './tuning-190.cjs';
@@ -97,7 +98,7 @@ try {
   const b = await enter('乙',null,a.room.code);
   const c = await enter('丙',null,a.room.code);
   const d = await enter('丁',null,a.room.code);
-  const { schemaVersion, rig, proportionDefaults, vehicles } = sharedRules.SKIN_CONSTANTS;
+  const { schemaVersion, rig, proportionDefaults, vehicles, maxTriangleBudget } = sharedRules.SKIN_CONSTANTS;
   const body = { id: 'body', primitive: 'ellipsoid', material: 'green', center: [-0.10, 1.06, 0], size: [0.24, 0.34, 0.24] };
   const tiltedHead = { id: 'head', primitive: 'ellipsoid', material: 'green', center: [0.02, 1.62, 0], size: [0.20, 0.20, 0.20], yaw: 0, roll: 0.05 };
   const tiltedSkin = {
@@ -105,12 +106,17 @@ try {
     palette: { green: '#66bb88' }, proportions: proportionDefaults,
     headMode: 'integrated', limbMode: 'hidden', animationProfile: 'seated-soft', accessories: [],
     allowedVehicles: vehicles, bounds: { width: 1.04, height: 1.80, depth: 0.96 },
-    triangleBudget: 2400, model: { version: 1, parts: [body, tiltedHead] }, unlock: null,
+    triangleBudget: maxTriangleBudget, model: { version: 1, parts: [body, tiltedHead] }, unlock: null,
   };
+  assert.equal(validateSkinSpec(tiltedSkin).valid, true);
   await command(b, 'profile', { skinId: tiltedSkin.id, skinSpec: tiltedSkin });
   const publishedSkin = a.stream.state().players.find(player => player.id === b.id);
   assert.equal(publishedSkin.skinId, tiltedSkin.id);
   assert.deepEqual(publishedSkin.skinSpec?.model.parts.find(part => part.id === 'head'), tiltedHead);
+  const overBudgetSkin = { ...tiltedSkin, triangleBudget: maxTriangleBudget + 1 };
+  assert.equal(validateSkinSpec(overBudgetSkin).valid, false);
+  await command(b, 'profile', { skinId: overBudgetSkin.id, skinSpec: overBudgetSkin });
+  assert.equal(a.stream.state().players.find(player => player.id === b.id).skinSpec, null);
 
   const oversizedSkin = {
     ...tiltedSkin,
@@ -474,7 +480,8 @@ try {
   console.log('Shared blind budget, over-budget block, frozen gear, seed and party-only mods passed.');
 
   const district = sharedRules.DISTRICT_CHASE_RULES;
-  const districtRoute = {campus:district.campus,id:district.courseId,seed:null,layout:'0123abcd'};
+  const districtScene = sharedRules.districtScene();
+  const districtRoute = {campus:districtScene.mapId,id:districtScene.courseId,seed:null,layout:'0123abcd'};
   const districtClient = {districtChase:true,roundIdentity:true};
   await request('POST','/online/rooms',{name:'Wrong map',protocol,format:district.format,route,...districtClient},undefined,400);
   const districtHost = await enter('District H',district.format,null,{...districtClient,route:districtRoute,weather:'rain',tuningSeconds:30});
@@ -493,7 +500,7 @@ try {
   function visit(player,round,zone,status=200,x=zone.x) {
     return command(player,'district-zone',{round:round.number,roundId:round.id,zoneId:zone.id,x,z:zone.z},status);
   }
-  const [westTrigger,eastTrigger,westExit,eastExit] = district.zones;
+  const [westTrigger,eastTrigger,westExit,eastExit] = districtScene.zones;
   const districtFirst = await startDistrict();
   assert.equal(districtFirst.chase.hunterId,districtHost.id);
   assert.equal(districtFirst.chase.headStartMs,4000);

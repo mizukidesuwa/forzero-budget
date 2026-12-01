@@ -1,19 +1,27 @@
 import { desktopInstallId } from '../core/browser-storage.js';
-import { changedDesktopSaveKeys, extendDesktopSaveJournal, pendingDesktopSaveKey, pendingDesktopSaveKeys } from '../core/desktop-save-journal.js';
+import { changedDesktopSaveKeys, confirmDesktopProfileBatch, extendDesktopSaveJournal, pendingDesktopProfileBatch,
+  pendingDesktopSaveKey, pendingDesktopSaveKeys } from '../core/desktop-save-journal.js';
+import { gameplaySaveKeyOwner, getGameplayProfileId } from '../core/gameplay-profiles.js';
 import { getPreferences, getStorage, worldState } from '../core/state.js';
 import { desktopSaveTiming } from '../data/interface.js';
 import { blindNavRules, chaseRules } from '../data/modes.js';
 import { recordRules } from '../data/race.js';
 import { BlindNav } from '../race/blind-nav.js';
+import { BUDGET_CHALLENGE_KEY, mergeChallengeArchives, readChallengeArchive } from '../race/budget-challenge-archive.js';
+import { careerSaveKey, mergeCareerProgress } from '../race/career-store.js';
 import { ShadowChase } from '../race/chase.js';
 import { knownRaceEnvironmentKey } from '../race/environment-key.js';
+import { mergeNightProgress, parseNightProgress } from '../race/night-results.js';
 import { checkpointRecordEnvironment } from '../race/records.js';
-import { CampusCourier, readExplorerProgress } from '../race/courier.js';
+import { mergeGroupedPersonalResults, personalGroupConditions, readGroupedPersonalResult, validResultTiming } from '../race/personal-results.js';
+import { CampusCourier } from '../race/courier.js';
+import { restoreInstalledMapPackages } from '../world/map-packages.js';
 import saveRules from '../data/shared-rules.cjs';
 import { friendArchiveTransaction, friendScoreKey, readFriendScores, readSavedFriendGhost, recordingRules, validReplay } from '../replay/ghost.js';
 import { setActiveWeather } from '../render/atmosphere.js';
 import { CUSTOM_SKIN_KEY, refreshRiderSkinRegistry, restoredRiderSkinLibrary } from '../ride/rider-skin.js';
 import { DRIVER_KEY, knownVehicle, readDriverProfile, savedBike, savedVehicleTunings } from '../ride/vehicles.js';
+import { message, translate } from './language.js';
 
 export const SAVE_FORMAT = 'litchi-save';
 export const SAVE_VERSION = 1;
@@ -21,10 +29,12 @@ const { MAX_SAVE_BYTES } = saveRules;
 const saveEncoder = new TextEncoder();
 const pendingRecordImportKey = 'forzero-pending-record-import';
 const retrySaveMessage = '桌面存档写入失败，正在重试。';
+const rollbackSaveMessage = '浏览器拒绝还原旧存档，请检查可用存储空间。';
 const retryLauncherImportMessage = '存档已在此浏览器生效，启动器暂未保存，正在重试。';
 let saveSyncTimer = null;
 let saveSyncBusy = false;
 let saveHydrated = false;
+let saveRollbackFailed = false;
 let saveViewTag = null;
 let launcherProgressWrite = null;
 let desktopSaveRead = null;
@@ -99,7 +109,8 @@ function savedRecord(raw, gateCount, environment = null) {
   if (!raw || raw.length > recordRules.maxBytes) return null;
   try {
     const record = JSON.parse(raw);
-    return validReplay(record, gateCount ?? record?.splits?.length) && !record.unranked && !record.blind &&
+    return record && validResultTiming(record.time, record.splits, gateCount, null) &&
+      (!record.samples?.length || validReplay(record, gateCount ?? record.splits.length)) && !record.unranked && !record.blind &&
       (!environment || record.environment === environment) &&
       record.time > recordRules.minTime && record.time <= recordingRules(knownVehicle(record.vehicle)).limit ? record : null;
   } catch { return null; }
@@ -109,6 +120,18 @@ function keepBrowserRecord(existing, incoming, imported, environment) {
   const diskRecord = savedRecord(incoming, undefined, environment);
   const localRecord = savedRecord(existing, diskRecord?.splits.length, environment);
   return Boolean(localRecord && (imported || !diskRecord || localRecord.time < diskRecord.time));
+}
+
+function groupedAttempts(storage) {
+  const attempts = new Map();
+  const keys = storage.keys?.() ?? Array.from({ length: storage.length }, (_, index) => storage.key(index));
+  for (const physicalKey of keys) {
+    const source = physicalKey && gameplaySaveKeyOwner(physicalKey);
+    if (!source || !personalGroupConditions(source.key)) continue;
+    const result = readGroupedPersonalResult(storage.getItem(physicalKey), source.key);
+    if (result) attempts.set(JSON.stringify([source.profileId, result.run.score.attemptId]), physicalKey);
+  }
+  return attempts;
 }
 
 function savedFriendEnvironment(score, replay) {
@@ -185,10 +208,11 @@ async function restoreSaveSnapshot(snapshot, {
   }
   const storage = getStorage();
   if (!storage) throw new Error('无法写入浏览器存档。');
-  const updatedRecords = new Set();
+  const updatedRecords = new Map();
   const changes = [];
   const applied = [];
   const importKeys = [];
+  const challengeConflicts = new Set();
   let imported;
   const stage = (key, value, previous) => {
     if (rememberImport) importKeys.push(key);
@@ -205,15 +229,44 @@ async function restoreSaveSnapshot(snapshot, {
     try {
       if (!currentView()) return;
       const pending = fromDisk ? pendingDesktopSaveKeys(storage.getItem(pendingDesktopSaveKey)) : null;
+      let attempts = null;
       for (const change of changes) {
-        const { key, value } = change;
-        if (pending?.has(key)) continue;
+        const { key } = change;
+        let { value } = change;
+        const owner = gameplaySaveKeyOwner(key);
+        const challengeArchive = owner?.key === BUDGET_CHALLENGE_KEY;
+        const nightProgress = owner?.key === blindNavRules.storageKey;
+        const grouped = owner && personalGroupConditions(owner.key);
+        if (pending?.has(key) && (value === null || !challengeArchive && !nightProgress && !grouped)) continue;
         const previous = storage.getItem(key);
-        const checkpoint = key.startsWith('checkpoints:');
-        if (fromDisk && checkpoint && !launcherPendingKeys.has(key) && previous !== value && previous !== change.previous &&
-            keepBrowserRecord(previous, value, imported.has(key), checkpointRecordEnvironment(key))) continue;
+        if (challengeArchive && value !== null) {
+          const { raw, conflicts } = mergeChallengeArchives(previous, value);
+          for (const conflict of conflicts) challengeConflicts.add(conflict);
+          writeChange(key, raw, previous);
+          continue;
+        }
+        if (nightProgress && value !== null) {
+          writeChange(key, mergeNightProgress(previous, value), previous);
+          continue;
+        }
+        const checkpoint = owner?.key.startsWith('checkpoints:');
+        if (grouped && value !== null) {
+          const incoming = readGroupedPersonalResult(value, owner.key);
+          if (!incoming) continue;
+          attempts ??= groupedAttempts(storage);
+          const identity = JSON.stringify([owner.profileId, incoming.run.score.attemptId]);
+          if (attempts.has(identity) && attempts.get(identity) !== key) continue;
+          value = mergeGroupedPersonalResults(owner.key, previous, value);
+          const merged = readGroupedPersonalResult(value, owner.key);
+          if (merged) attempts.set(JSON.stringify([owner.profileId, merged.run.score.attemptId]), key);
+        } else if (fromDisk && checkpoint && !launcherPendingKeys.has(key) && previous !== value && previous !== change.previous &&
+            keepBrowserRecord(previous, value, imported.has(key), checkpointRecordEnvironment(owner.key))) continue;
+        if (value !== null && owner?.key === careerSaveKey && previous !== change.previous) value = mergeCareerProgress(previous, value);
         writeChange(key, value, previous);
-        if (checkpoint) updatedRecords.add(key);
+        if (checkpoint) {
+          if (!updatedRecords.has(owner.profileId)) updatedRecords.set(owner.profileId, new Set());
+          updatedRecords.get(owner.profileId).add(owner.key);
+        }
       }
       if (rememberImport) {
         // Journal deliberate imports in the same rollback as their data.
@@ -239,14 +292,36 @@ async function restoreSaveSnapshot(snapshot, {
     imported = pendingRecordImports(fromDisk ? storage.getItem(pendingRecordImportKey) : null);
     const pending = fromDisk ? pendingDesktopSaveKeys(storage.getItem(pendingDesktopSaveKey)) : null;
     for (const [key, value] of entries) {
-      if (key===CUSTOM_SKIN_KEY || pending?.has(key)) continue;
+      const owner = gameplaySaveKeyOwner(key);
+      const grouped = owner && personalGroupConditions(owner.key);
+      const nightProgress = owner?.key === blindNavRules.storageKey;
+      if (!owner || key === CUSTOM_SKIN_KEY || pending?.has(key) && owner.key !== BUDGET_CHALLENGE_KEY && !nightProgress && !grouped) continue;
       const existing = storage.getItem(key);
-      const environment = checkpointRecordEnvironment(key);
+      if (grouped) {
+        if (readGroupedPersonalResult(value, owner.key)) stage(key, value, existing);
+        continue;
+      }
+      if (nightProgress) {
+        if (parseNightProgress(value)) stage(key, value, existing);
+        continue;
+      }
+      if (owner.key === BUDGET_CHALLENGE_KEY) {
+        readChallengeArchive(value);
+        stage(key, value, existing);
+        continue;
+      }
+      if (owner.key === careerSaveKey) {
+        const merged = mergeCareerProgress(existing, value);
+        if (merged !== null) stage(key, merged, existing);
+        continue;
+      }
+      const checkpoint = owner.key.startsWith('checkpoints:');
+      const environment = checkpointRecordEnvironment(owner.key);
       const incomingRecord = environment ? savedRecord(value, undefined, environment) : null;
       if (environment && !incomingRecord) continue;
-      if (key.startsWith('checkpoints:') && existing && fromDisk && !launcherPendingKeys.has(key) && existing !== value) {
+      if (checkpoint && existing && fromDisk && !launcherPendingKeys.has(key) && existing !== value) {
         if (keepBrowserRecord(existing, value, imported.has(key), environment)) continue;
-      } else if (key.startsWith('checkpoints:') && existing && !preferIncoming) {
+      } else if (checkpoint && existing && !preferIncoming) {
         if (environment) {
           const localRecord = savedRecord(existing, incomingRecord.splits.length, environment);
           if (localRecord && localRecord.time <= incomingRecord.time) continue;
@@ -257,7 +332,7 @@ async function restoreSaveSnapshot(snapshot, {
           } catch {}
         }
       }
-      if (existing === null || preferIncoming || key.startsWith('checkpoints:')) {
+      if (existing === null || preferIncoming || checkpoint) {
         stage(key, value, existing);
       }
     }
@@ -305,16 +380,28 @@ async function restoreSaveSnapshot(snapshot, {
     try { rollback(); }
     catch {
       saveHydrated = false;
-      throw new Error('浏览器拒绝还原旧存档，请检查可用存储空间。');
+      saveRollbackFailed = true;
+      clearTimeout(saveSyncTimer);
+      saveSyncTimer = null;
+      throw new Error(rollbackSaveMessage);
     }
     if (error.message === '无法写入浏览器存档。') throw error;
     throw new Error('无法写入友人对战记录。');
   }
 
   refreshRiderSkinRegistry();
-  worldState.race?.refreshRestoredRecords(updatedRecords);
-  ShadowChase.refreshProgress();
-  BlindNav.refreshProgress();
+  restoreInstalledMapPackages();
+  for (const [profileId, keys] of updatedRecords) worldState.race?.refreshRestoredRecords(keys, profileId);
+  const updatedProfiles = new Set([getGameplayProfileId()]);
+  for (const { key } of applied) {
+    const profileId = gameplaySaveKeyOwner(key)?.profileId;
+    if (profileId) updatedProfiles.add(profileId);
+  }
+  for (const profileId of updatedProfiles) {
+    ShadowChase.refreshProgress(profileId);
+    BlindNav.refreshProgress(profileId);
+    CampusCourier.refreshProgress(profileId);
+  }
   const preferences = getPreferences();
   const race = worldState.race;
   const onlineRoom = saveCallbacks.getOnlineRoom?.() ?? worldState.onlineRoom;
@@ -322,12 +409,16 @@ async function restoreSaveSnapshot(snapshot, {
   saveCallbacks.fillPreferences();
   saveCallbacks.applyTouchSize?.();
   if (!onlineRoom) setActiveWeather(race?.rideEnvironment?.weather ?? race?.event?.environment?.weather ?? preferences.weather);
-  CampusCourier.progress = readExplorerProgress();
   restoreVehiclePending = true;
   applyPendingSaveVehicle();
   race?.refreshPreviewRecords();
   saveCallbacks.rebuildCourseHud();
   saveCallbacks.updateHud();
+  return { challengeConflicts: [...challengeConflicts] };
+}
+
+function challengeConflictWarning(conflicts) {
+  return conflicts?.length ? message`挑战档案有冲突，已保留原记录 ${conflicts.join(', ')}。` : '';
 }
 
 async function writeLauncherProgress(keepalive) {
@@ -336,16 +427,17 @@ async function writeLauncherProgress(keepalive) {
   for (;;) {
     if (desktopSaveRead) await desktopSaveRead;
     if (pendingRestores) await restoreQueue;
+    if (saveRollbackFailed) throw new Error(rollbackSaveMessage);
     const personal = collectLocalStorageSave();
     const revision = observePersonalSave(personal);
-    const keys = pendingDesktopSaveKeys(revision);
-    if (!keys.size) return;
+    const keys = pendingDesktopProfileBatch(revision);
+    if (!keys.length) return;
     if (!saveViewTag) {
       if (keepalive || !await readDesktopSave() || !saveViewTag) throw new Error(retrySaveMessage);
       continue;
     }
     const baseTag = saveViewTag;
-    const patch = Object.fromEntries([...keys].map(key => [key, Object.hasOwn(personal, key) ? personal[key] : null]));
+    const patch = Object.fromEntries(keys.map(key => [key, Object.hasOwn(personal, key) ? personal[key] : null]));
     const response = await fetch('/app/save/pending', {
       method: 'POST', keepalive, cache: 'no-store',
       signal: keepalive ? undefined : AbortSignal.timeout(desktopSaveTiming.timeoutMs),
@@ -360,8 +452,12 @@ async function writeLauncherProgress(keepalive) {
     if (!response.ok || !ackTag) throw new Error(retrySaveMessage);
     if (saveViewTag === baseTag) saveViewTag = ackTag;
     if (storage.getItem(pendingDesktopSaveKey) === revision) {
-      storage.removeItem(pendingDesktopSaveKey);
-      return;
+      const remaining = confirmDesktopProfileBatch(revision, keys);
+      if (!remaining) {
+        storage.removeItem(pendingDesktopSaveKey);
+        return;
+      }
+      storage.setItem(pendingDesktopSaveKey, remaining);
     }
     if (keepalive) return;
     conflicts = 0;
@@ -376,7 +472,7 @@ function saveLauncherProgress(keepalive = false) {
 }
 
 export async function flushLocalSave(keepalive = false) {
-  if (!desktopInstallId || !saveCallbacks.isOnlineAppMode()) return;
+  if (saveRollbackFailed || !desktopInstallId || !saveCallbacks.isOnlineAppMode()) return;
   if (!saveHydrated || saveSyncBusy || pendingRestores) {
     if (keepalive && !pendingRestores) void saveLauncherProgress(true).catch(() => {});
     else if (!keepalive && saveHydrated) queueLocalSave();
@@ -394,15 +490,18 @@ export async function flushLocalSave(keepalive = false) {
     const snapshot = { format: SAVE_FORMAT, version: SAVE_VERSION, updatedAt: new Date().toISOString(), storage: personal,
       friends: keepalive ? null : await collectFriendArchiveSave() };
     let { body, archiveTooLarge } = encodeSaveSnapshot(snapshot);
-    const post = body => fetch('/app/save', {
-      method: 'POST',
-      keepalive,
-      cache: 'no-store',
-      signal: keepalive ? undefined : AbortSignal.timeout(desktopSaveTiming.timeoutMs),
-      headers: { 'Content-Type': 'application/json', 'X-Forzero-Installation': desktopInstallId,
-        ...(baseTag && { 'If-Match': baseTag }) },
-      body,
-    });
+    const post = body => {
+      if (saveRollbackFailed) throw new Error(rollbackSaveMessage);
+      return fetch('/app/save', {
+        method: 'POST',
+        keepalive,
+        cache: 'no-store',
+        signal: keepalive ? undefined : AbortSignal.timeout(desktopSaveTiming.timeoutMs),
+        headers: { 'Content-Type': 'application/json', 'X-Forzero-Installation': desktopInstallId,
+          ...(baseTag && { 'If-Match': baseTag }) },
+        body,
+      });
+    };
     let response = await post(body);
     if (response.status===413 && Array.isArray(snapshot.friends) && !archiveTooLarge) {
       ({ body } = encodeSaveSnapshot({ ...snapshot, friends:null }));
@@ -453,6 +552,7 @@ export async function flushLocalSave(keepalive = false) {
 }
 
 function queueLocalSave(delay = desktopSaveTiming.debounceMs) {
+  if (saveRollbackFailed) return;
   clearTimeout(saveSyncTimer);
   saveSyncTimer = setTimeout(() => {
     saveSyncTimer = null;
@@ -461,7 +561,7 @@ function queueLocalSave(delay = desktopSaveTiming.debounceMs) {
 }
 
 export function scheduleLocalSave(delay = desktopSaveTiming.debounceMs) {
-  if (!desktopInstallId || !saveCallbacks.isOnlineAppMode()) return;
+  if (saveRollbackFailed || !desktopInstallId || !saveCallbacks.isOnlineAppMode()) return;
   if (observedPersonalSave && !pendingRestores) {
     try {
       if (observePersonalSave(collectLocalStorageSave())) void saveLauncherProgress().catch(() => {});
@@ -488,11 +588,15 @@ async function loadDesktopSave() {
   }
   const payload = await response.json().catch(() => null);
   if (payload?.instanceId !== desktopInstallId || typeof payload.exists !== 'boolean') return false;
+  if (saveRollbackFailed) return false;
   if (saveViewTag !== requestedTag) return true;
   if (payload.exists && payload.data) {
     const launcherPendingKeys = new Set(Array.isArray(payload.pendingKeys) ? payload.pendingKeys.filter(key => typeof key === 'string') : []);
-    await applySaveSnapshot(payload.data, { preferIncoming: true, fromDisk: true, launcherPendingKeys, expectedViewTag: requestedTag });
+    const restored = await applySaveSnapshot(payload.data, { preferIncoming: true, fromDisk: true, launcherPendingKeys, expectedViewTag: requestedTag });
+    const warning = challengeConflictWarning(restored?.challengeConflicts);
+    if (warning && ui?.saveStatus) saveCallbacks.setText(ui.saveStatus, warning);
   } else if (payload.exists) return false;
+  if (saveRollbackFailed) return false;
   if (saveViewTag !== requestedTag) return true;
   saveViewTag = response.headers.get('ETag');
   observedPersonalSave = payload.data?.storage ?? {};
@@ -540,12 +644,16 @@ export async function importSaveFile(file) {
   try {
     if (file.size > MAX_SAVE_BYTES) throw new Error('存档文件过大。');
     const parsed = JSON.parse(await file.text());
-    await applySaveSnapshot(parsed, { preferIncoming: true, rememberImport: Boolean(desktopInstallId) });
+    const restored = await applySaveSnapshot(parsed, { preferIncoming: true, rememberImport: Boolean(desktopInstallId) });
+    const warning = challengeConflictWarning(restored.challengeConflicts);
+    const report = status => {
+      if (ui?.saveStatus) saveCallbacks.setText(ui.saveStatus, warning ? translate(status) + ' ' + warning : status);
+    };
     if (desktopInstallId) {
       try { await saveLauncherProgress(); }
       catch {
         if (ui?.saveStatus) {
-          saveCallbacks.setText(ui.saveStatus, retryLauncherImportMessage);
+          report(retryLauncherImportMessage);
           retryStatusText = ui.saveStatus.textContent;
         }
         queueLocalSave(desktopSaveTiming.retryMs);
@@ -553,8 +661,8 @@ export async function importSaveFile(file) {
       }
     }
     scheduleLocalSave();
-    if (ui?.saveStatus) saveCallbacks.setText(ui.saveStatus, restoreVehiclePending
-      ? '存档已导入。车辆配置将在返回自由骑行或重新发车时生效。'
+    report(restoreVehiclePending
+      ? '存档已导入。车辆配置将在离开本场或重新发车时生效。'
       : '存档已导入并生效。');
   } catch (error) {
     if (ui?.saveStatus) saveCallbacks.setText(ui.saveStatus, error?.message ?? '存档导入失败。');

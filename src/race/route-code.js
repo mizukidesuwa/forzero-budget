@@ -1,11 +1,12 @@
 // @ts-check
 import { readSeedCode } from './seed-code.js';
 import {
-  routeCampus, routeCampuses, routeRules, routeSources,
+  routeCampus, routeNetworkRevision, routeRules, routeSources,
 } from '../data/routes.js';
+import { supportsRouteSource } from '../data/maps.js';
 
 /**
- * @typedef {'szu' | 'ucl' | 'shunde'} RouteCampus
+ * @typedef {ReturnType<typeof routeCampus> & string} RouteCampus
  * @typedef {'fixed' | 'seed' | 'network'} RouteSource
  * @typedef {'forward' | 'reverse'} RouteDirection
  * @typedef {{ id: string, direction: 1 | -1 }} RouteEdge
@@ -20,6 +21,7 @@ import {
  * @property {readonly RouteEdge[]} edges
  * @property {Readonly<RouteVariant>} variant
  * @property {string} [layout]
+ * @property {string} [mapRevision]
  */
 
 /** @type {Readonly<Record<RouteSource, string>>} */
@@ -85,11 +87,12 @@ function normalizeEdges(edges) {
 /**
  * @param {unknown} value
  * @param {RouteCampus} campus
+ * @param {string | undefined} mapRevision
  * @returns {string | null}
  */
-function normalizeSeed(value, campus) {
+function normalizeSeed(value, campus, mapRevision) {
   if (typeof value !== 'string') return null;
-  const seed = readSeedCode(value, campus);
+  const seed = readSeedCode(value, campus, mapRevision);
   return seed && seed.length <= routeRules.maxSeedLength ? seed : null;
 }
 
@@ -128,6 +131,9 @@ export function normalizeRouteSpec(input) {
   if (!direction || !Number.isInteger(laps) || laps < 1 || laps > routeRules.maxLaps) return null;
   const edges = normalizeEdges(raw.edges);
   if (!edges) return null;
+  const mapRevision = raw.mapRevision;
+  if (mapRevision !== undefined && (typeof mapRevision !== 'string' || !TOKEN_PATTERN.test(mapRevision))) return null;
+  if (!supportsRouteSource(campus, routeSource, mapRevision) || (routeSource !== 'network' && edges.length)) return null;
 
   /** @type {RouteRef} */
   const route = {
@@ -139,20 +145,24 @@ export function normalizeRouteSpec(input) {
     networkRevision: null,
     edges,
     variant: { direction, laps },
+    ...(mapRevision === undefined ? {} : { mapRevision }),
   };
   if (routeSource === 'fixed') {
     if (typeof raw.id !== 'string' || !TOKEN_PATTERN.test(raw.id) || raw.id.length > routeRules.maxRouteIdLength) return null;
     route.id = raw.id;
   } else if (routeSource === 'seed') {
-    route.seed = normalizeSeed(raw.seed ?? raw.id, campus);
+    route.seed = normalizeSeed(raw.seed ?? raw.id, campus, mapRevision);
     if (!route.seed) return null;
     route.id = typeof raw.id === 'string' && TOKEN_PATTERN.test(raw.id) ? raw.id : `seed-${route.seed}`;
   } else {
-    const rev = typeof raw.networkRevision === 'string' ? raw.networkRevision : routeCampuses[campus].networkRevision;
+    const rev = typeof raw.networkRevision === 'string' ? raw.networkRevision : routeNetworkRevision(campus, mapRevision);
     route.networkRevision = rev;
-    if (!NETWORK_PATTERN.test(rev) || rev.length > routeRules.maxNetworkRevisionLength || !edges.length) return null;
+    if (!rev || !NETWORK_PATTERN.test(rev) || rev.length > routeRules.maxNetworkRevisionLength || !edges.length) return null;
   }
-  if (typeof raw.layout === 'string' && /^[0-9a-f]{8}$/i.test(raw.layout)) route.layout = raw.layout.toLowerCase();
+  if (raw.layout !== undefined) {
+    if (typeof raw.layout !== 'string' || !/^[0-9a-f]{8}$/i.test(raw.layout)) return null;
+    route.layout = raw.layout.toLowerCase();
+  }
   return freezeRoute(route);
 }
 
@@ -176,9 +186,10 @@ function decodeEdges(value) {
 /**
  * Parse the compact `R1.campus.source.payload.direction.laps[.edges]` form.
  * @param {unknown} text
+ * @param {string} [mapRevision]
  * @returns {Readonly<RouteRef> | null}
  */
-export function parseRouteCode(text) {
+export function parseRouteCode(text, mapRevision) {
   if (typeof text !== 'string' || text.length > routeRules.maxCodeLength) return null;
   const parts = text.trim().split('.');
   if (parts.length < 6 || parts.length > 7 || parts[0] !== `${routeRules.codePrefix}${routeRules.schemaVersion}`) return null;
@@ -192,10 +203,10 @@ export function parseRouteCode(text) {
   const edges = parts.length === 7 ? decodeEdges(parts[6]) : [];
   if (!edges) return null;
   return normalizeRouteSpec(source === 'fixed'
-    ? { schemaVersion: routeRules.schemaVersion, campus, source, id: payload, edges, variant: { direction, laps } }
+    ? { schemaVersion: routeRules.schemaVersion, campus, mapRevision, source, id: payload, edges, variant: { direction, laps } }
     : source === 'seed'
-      ? { schemaVersion: routeRules.schemaVersion, campus, source, seed: payload, edges, variant: { direction, laps } }
-      : { schemaVersion: routeRules.schemaVersion, campus, source, networkRevision: payload, edges, variant: { direction, laps } });
+      ? { schemaVersion: routeRules.schemaVersion, campus, mapRevision, source, seed: payload, edges, variant: { direction, laps } }
+      : { schemaVersion: routeRules.schemaVersion, campus, mapRevision, source, networkRevision: payload, edges, variant: { direction, laps } });
 }
 
 /** @param {string} value */

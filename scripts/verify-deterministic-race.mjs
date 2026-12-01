@@ -31,6 +31,31 @@ game.buildRidingScene('szu');
     return game.checkpointRecordKey(event, 'bike', trial.environmentKey);
   };
   try {
+    const challenge = makeTrial();
+    const originalBike = challenge.bike;
+    const parts = { tyres: 'stock', gears: 'short', brakes: 'stock', frame: 'stock', sprint: 'burst' };
+    const environment = { ...challenge.captureStartEnvironment(), weather: 'rain', collision: true, trafficSeed: '607' };
+    assert.notEqual(challenge.start(undefined, {
+      mode: 'challenge', launch: { vehicle: 'bike', parts, environment }, recordReplay: false,
+      snapshot: { challengeId: 'rain-dujuan', participantId: 'player-one', budgetLimit: 400 },
+    }), false);
+    const challengeId = challenge.attemptId;
+    assert.equal(challenge.gameplay.active.snapshot.attemptId, challengeId);
+    assert.equal(challenge.bike, originalBike);
+    assert.equal(challenge.rider.bike.sprint, 'burst');
+    parts.sprint = 'endurance';
+    environment.weather = 'day';
+    assert.equal(challenge.rideEnvironment.weather, 'rain');
+    assert.equal(challenge.raceTraffic.seed, '607');
+    finish(challenge, 89_030);
+    const challengeResult = challenge.gameplay.getResult(challengeId);
+    assert.equal(challengeResult.facts.challengeEligible, true);
+    assert.equal(challengeResult.facts.personalEligible, false);
+    assert.equal(challengeResult.snapshot.parts.sprint, 'burst');
+    assert.equal(challengeResult.facts.timeMs, 89_030);
+    assert.deepEqual(challenge.lastRun.samples, []);
+    assert.equal(records.size, 0);
+
     const calm = makeTrial();
     calm.start();
     const calmIdentity = calm.environmentKey;

@@ -10,7 +10,8 @@ import { evaluateDistrictChase } from './district-chase.js';
  * @typedef {{ id: string, name: string, position: number[], heading: number, speed: number, atMs: number, landmark: string | null }} OnlineChaseCachedPing
  * @typedef {OnlineChaseCachedPing & { ageMs: number, fadeMs: number, role: OnlineChaseRole }} OnlineChaseRadarPing
  * @typedef {{ lastAt?: number, byId?: Map<string, OnlineChaseCachedPing> }} OnlineChasePingCache
- * @typedef {{ landmarkAt?: ((campus: string, x: number, z: number) => string | null) | null, pingCache?: OnlineChasePingCache | null }} OnlineChaseEvalOptions
+ * @typedef {{ landmarkAt?: ((campus: string, x: number, z: number) => string | null) | null, pingCache?: OnlineChasePingCache | null,
+ *   district?: import('./district-chase.js').DistrictChaseContext | null }} OnlineChaseEvalOptions
  * @typedef {{
  *   active: false,
  *   phase: string,
@@ -147,10 +148,12 @@ export function onlineChaseSnapshot(session, now = performance.now()) {
 export function evaluateOnlineChasePeers(session, selfPos, remoteRiders, now, {
   landmarkAt = null,
   pingCache = null,
+  district = null,
 } = {}) {
   const snap = onlineChaseSnapshot(session, now);
   if (snap?.active && session.state.format===districtChaseRules.format) {
-    return evaluateDistrictChase(snap,session.state.round.chase.trigger,selfPos,remoteRiders);
+    return district ? evaluateDistrictChase(district,snap,session.state.round.chase.trigger,selfPos,remoteRiders)
+      : {snap,visibleRiders:[],radarPings:[],proximity:'far',nearestDistance:Infinity,catchCandidate:null};
   }
   if (!snap?.active || !selfPos) {
     return {

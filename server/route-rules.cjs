@@ -1,8 +1,8 @@
-const { ROUTE_RULES, CAMPUS_NETWORKS } = require('./shared-rules.cjs');
+const { ROUTE_RULES, CAMPUS_NETWORKS, mapDefinition, supportsRouteSource } = require('./shared-rules.cjs');
 const TOKEN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const NETWORK = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/;
 
-function campus(value) { return Object.hasOwn(CAMPUS_NETWORKS, value) ? value : null; }
+function campus(value) { return mapDefinition(value) ? value : null; }
 function direction(value) {
   if (value === 'reverse' || value === -1 || value === '-1') return 'reverse';
   if (value === 'forward' || value === 1 || value === '1' || value == null) return 'forward';
@@ -39,17 +39,22 @@ function normalizeRoute(input) {
   const laps = Number(variant.laps ?? input.laps ?? 1);
   const edges = normalizeEdges(input.edges);
   if (!dir || !Number.isInteger(laps) || laps < 1 || laps > 9 || !edges) return null;
-  const route = { schemaVersion: 1, campus: camp, source, id: null, seed: null, networkRevision: null, edges, variant: { direction: dir, laps } };
+  const mapRevision = input.mapRevision;
+  if (mapRevision !== undefined && (typeof mapRevision !== 'string' || !TOKEN.test(mapRevision))) return null;
+  const map = mapDefinition(camp, mapRevision);
+  if (!map || !supportsRouteSource(camp, source, mapRevision) || (source !== 'network' && edges.length)) return null;
+  const route = { schemaVersion: 1, campus: camp, source, id: null, seed: null, networkRevision: null, edges, variant: { direction: dir, laps }, ...(mapRevision === undefined ? {} : { mapRevision }) };
   if (source === 'fixed') {
     if (typeof input.id !== 'string' || !TOKEN.test(input.id) || input.id.length > 64) return null;
     route.id = input.id;
   } else if (source === 'seed') {
     const seed = typeof input.seed === 'string' ? input.seed : input.id;
-    if (!seed || !/^[SU][0-9]-[A-Z0-9]{1,12}$/.test(seed) || seed.length > 16) return null;
+    if (typeof seed !== 'string' || !/^[A-Z][0-9]-[A-Z0-9]{1,12}$/.test(seed) ||
+        seed.slice(0, 2) !== map.seed.prefix + map.seed.version) return null;
     route.seed = seed;
     route.id = typeof input.id === 'string' && TOKEN.test(input.id) ? input.id : `seed-${seed}`;
   } else {
-    route.networkRevision = typeof input.networkRevision === 'string' ? input.networkRevision : CAMPUS_NETWORKS[camp];
+    route.networkRevision = typeof input.networkRevision === 'string' ? input.networkRevision : map.workshop.revision;
     if (!NETWORK.test(route.networkRevision) || route.networkRevision.length > 40 || !edges.length) return null;
   }
   return route;
@@ -64,7 +69,7 @@ function encodeRoute(route) {
   const code = `R1.${normalized.campus}.${sourceCode}.${encodeToken(payload)}.${normalized.variant.direction}.${normalized.variant.laps}${edges}`;
   return code.length <= ROUTE_RULES.maxCodeLength ? code : null;
 }
-function parseRouteCode(text) {
+function parseRouteCode(text, mapRevision) {
   if (typeof text !== 'string' || text.length > ROUTE_RULES.maxCodeLength) return null;
   const parts = text.trim().split('.');
   if (parts.length < 6 || parts.length > 7 || parts[0] !== 'R1') return null;
@@ -84,9 +89,9 @@ function parseRouteCode(text) {
     if (!edges) return null;
   }
   return normalizeRoute(source === 'fixed'
-    ? { campus: camp, source, id: payload, edges, variant: { direction: dir, laps } }
+    ? { campus: camp, mapRevision, source, id: payload, edges, variant: { direction: dir, laps } }
     : source === 'seed'
-      ? { campus: camp, source, seed: payload, edges, variant: { direction: dir, laps } }
-      : { campus: camp, source, networkRevision: payload, edges, variant: { direction: dir, laps } });
+      ? { campus: camp, mapRevision, source, seed: payload, edges, variant: { direction: dir, laps } }
+      : { campus: camp, mapRevision, source, networkRevision: payload, edges, variant: { direction: dir, laps } });
 }
 module.exports = { CAMPUS_NETWORKS, normalizeRoute, parseRouteCode, encodeRoute };

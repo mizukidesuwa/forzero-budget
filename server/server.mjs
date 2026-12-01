@@ -10,16 +10,17 @@ import rules from './room-rules.cjs';
 import tuning190 from './tuning-190.cjs';
 import routeRules from './route-rules.cjs';
 import sharedRules from './shared-rules.cjs';
+import district from './district-chase.cjs';
 
 const {ROOM_ROUNDS,ALL_ROUND_VEHICLES,lockRoomVehicle,tally,settle,settleChaseRound,settleDistrictRound,tagChaseRunner,retire,beginTuning,beginRoomRound,nextChaseHunterId,
   roomVehicle,roomParts,roomBuildProblem,roomBudgetProblems,blindBudget,roomPlayerOnline,roomRosterOnline} = rules;
-const {DISTRICT_CHASE_RULES,districtChaseZoneAt,isChaseFormat} = sharedRules;
+const {DISTRICT_CHASE_RULES,districtRules,districtScene,districtSceneReference,isChaseFormat} = sharedRules;
+const {districtZoneEvent,districtMatchResult} = district;
 
 const LIMIT = 4;
 const ROOM_LIMIT = 500;
 const MATCH_LIMIT = 20 * 60_000;
 const RECONNECT = 15_000;
-const CAMPUSES = new Set(['szu','ucl','shunde']);
 const VEHICLE_RULES = new Set(['bike','trail','ebike','chair','any']);
 const VEHICLES = new Set(['bike','trail','ebike','chair']);
 const WEATHERS = new Set(['day','sunset','night','rain']);
@@ -28,8 +29,7 @@ const SKIN_CONSTANTS = sharedRules.SKIN_CONSTANTS;
 const SKIN_VERSION = SKIN_CONSTANTS.schemaVersion;
 const SKIN_IDS = new Set(['default']);
 const REMOVED_SKIN_IDS = new Set(['yellow-orb']);
-const SKIN_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,47}$/;
-const SKIN_PRIMITIVES = new Set(['ellipsoid','tube','box']);
+const SKIN_ID_PATTERN = new RegExp(`^[a-z0-9][a-z0-9_-]{0,${SKIN_CONSTANTS.maxIdLength-1}}$`);
 const SKIN_TRIANGLE_COSTS = SKIN_CONSTANTS.modelTriangleCosts;
 const SKIN_ACCESSORIES = new Set(SKIN_CONSTANTS.accessories);
 const SKIN_VEHICLES = new Set(SKIN_CONSTANTS.vehicles);
@@ -60,14 +60,14 @@ function sanitizeSkinSpec(value, requestedId) {
   if (!value || typeof value!=='object' || Array.isArray(value)) return null;
   let json;
   try { json=JSON.stringify(value); } catch { return null; }
-  if (json.length>MAX_SKIN_SPEC_BYTES || value.schemaVersion!==SKIN_VERSION || value.rig!=='shared-rider-v1' || value.class!=='model') return null;
+  if (json.length>MAX_SKIN_SPEC_BYTES || value.schemaVersion!==SKIN_VERSION || value.rig!==SKIN_CONSTANTS.rig || value.class!=='model') return null;
   if (typeof value.id!=='string' || !SKIN_ID_PATTERN.test(value.id) || value.id!==requestedId) return null;
-  const label=typeof value.label==='string'&&value.label.trim().length<=64?value.label.trim():value.id;
+  const label=typeof value.label==='string'&&value.label.trim().length<=SKIN_CONSTANTS.maxLabelLength?value.label.trim():value.id;
   const palette=value.palette;
-  if (!palette||typeof palette!=='object'||Array.isArray(palette)||Object.keys(palette).length>8) return null;
+  if (!palette||typeof palette!=='object'||Array.isArray(palette)||Object.keys(palette).length>SKIN_CONSTANTS.maxPaletteEntries) return null;
   const cleanPalette={};
   for (const [key,color] of Object.entries(palette)) {
-    if (!/^[a-z][a-zA-Z0-9_-]{0,23}$/.test(key)||typeof color!=='string'||!/^#[0-9a-f]{6}$/i.test(color)) return null;
+    if (!SKIN_MATERIAL.test(key)||typeof color!=='string'||!/^#[0-9a-f]{6}$/i.test(color)) return null;
     cleanPalette[key]=color.toLowerCase();
   }
   const proportionRanges=SKIN_CONSTANTS.proportionRules;
@@ -89,7 +89,7 @@ function sanitizeSkinSpec(value, requestedId) {
   }
   if (!SKIN_HEAD_MODES.has(value.headMode)||!SKIN_LIMB_MODES.has(value.limbMode)||!SKIN_ANIMATION_PROFILES.has(value.animationProfile)) return null;
   const accessoriesInput=value.accessories??[];
-  if (!Array.isArray(accessoriesInput)||accessoriesInput.length>6) return null;
+  if (!Array.isArray(accessoriesInput)||accessoriesInput.length>SKIN_CONSTANTS.maxAccessories) return null;
   const accessories=[];
   for (const item of accessoriesInput) {
     const source=typeof item==='string'?{type:item}:item;
@@ -100,12 +100,12 @@ function sanitizeSkinSpec(value, requestedId) {
         (color!==null&&(typeof color!=='string'||!/^#[0-9a-f]{6}$/i.test(color)))) return null;
     accessories.push({type:source.type,anchor,scale,...(color?{color:color.toLowerCase()}: {})});
   }
-  const vehiclesInput=value.allowedVehicles??['bike','ebike','chair','trail'];
+  const vehiclesInput=value.allowedVehicles??SKIN_CONSTANTS.vehicles;
   if (!Array.isArray(vehiclesInput)||!vehiclesInput.length) return null;
   const allowedVehicles=[...new Set(vehiclesInput)];
   if (allowedVehicles.some(vehicle=>!SKIN_VEHICLES.has(vehicle))) return null;
   const triangleBudget=value.triangleBudget;
-  if (!Number.isInteger(triangleBudget)||triangleBudget<1||triangleBudget>2400) return null;
+  if (!Number.isInteger(triangleBudget)||triangleBudget<1||triangleBudget>SKIN_CONSTANTS.maxTriangleBudget) return null;
   const unlock=value.unlock==null?null:value.unlock;
   if (unlock!==null&&(typeof unlock!=='string'||unlock.length>80)) return null;
   const model=value.model;
@@ -114,7 +114,7 @@ function sanitizeSkinSpec(value, requestedId) {
   const partIds=new Set(), parts=[];
   for (const part of model.parts) {
     if (!part||typeof part!=='object'||Array.isArray(part)||typeof part.id!=='string'||!SKIN_PART_ID.test(part.id)||FORBIDDEN_SKIN_PART.test(part.id)||partIds.has(part.id)||
-        !SKIN_PRIMITIVES.has(part.primitive)||typeof part.material!=='string'||!SKIN_MATERIAL.test(part.material)||!Object.hasOwn(cleanPalette,part.material)||
+        !Object.hasOwn(SKIN_TRIANGLE_COSTS,part.primitive)||typeof part.material!=='string'||!SKIN_MATERIAL.test(part.material)||!Object.hasOwn(cleanPalette,part.material)||
         (part.anchor!=null&&!SKIN_ANCHORS.has(part.anchor))) return null;
     partIds.add(part.id);
     const id=part.id, primitive=part.primitive, material=part.material;
@@ -162,7 +162,7 @@ function sanitizeSkinSpec(value, requestedId) {
   const modelTriangles=parts.reduce((sum,part)=>sum+(SKIN_TRIANGLE_COSTS[part.primitive]??0),0);
   if (modelTriangles>triangleBudget) return null;
   return {
-    schemaVersion:SKIN_VERSION,id:value.id,label,class:'model',rig:'shared-rider-v1',palette:cleanPalette,
+    schemaVersion:SKIN_VERSION,id:value.id,label,class:'model',rig:SKIN_CONSTANTS.rig,palette:cleanPalette,
     proportions,headMode:value.headMode,limbMode:value.limbMode,animationProfile:value.animationProfile,
     accessories,allowedVehicles,bounds,triangleBudget,model:{version:1,parts},unlock,
   };
@@ -292,32 +292,31 @@ async function readRequest(req) {
   catch { throw new RoomError('请求格式错误。',400); }
 }
 
-function assertRoute(route) {
-  if (!route || !CAMPUSES.has(route.campus) || typeof route.id!=='string' || !/^[a-zA-Z0-9._-]{1,64}$/.test(route.id) ||
-      typeof route.layout!=='string' || !/^[0-9a-f]{8}$/.test(route.layout) ||
-      (route.campus==='shunde' && route.seed!==null) ||
-      (route.seed!==null && (typeof route.seed!=='string' || !/^[SU][0-9]-[A-Z0-9]{1,12}$/.test(route.seed) ||
-        route.id!=='seed-'+route.seed || route.seed[0]!==route.campus[0].toUpperCase()))) {
-    throw new RoomError('赛道信息无效。',400);
+function assertRoute(route, installedMaps) {
+  if (!route || typeof route.campus !== 'string' || typeof route.id !== 'string' || !/^[a-zA-Z0-9._-]{1,64}$/.test(route.id) ||
+      typeof route.layout !== 'string' || !/^[0-9a-f]{8}$/.test(route.layout) ||
+      (route.seed !== null && (typeof route.seed !== 'string' || route.id !== 'seed-' + route.seed))) {
+    throw new RoomError('赛道信息无效。', 400);
   }
-  const candidate = routeRules.normalizeRoute({
-    campus: route.campus, id: route.id, seed: route.seed, source: route.networkRevision || route.edges?.length ? 'network' : route.seed ? 'seed' : 'fixed',
-    networkRevision: route.networkRevision, edges: route.edges, variant: route.variant,
-  });
-  if (!candidate || (candidate.source === 'network' && candidate.networkRevision !== routeRules.CAMPUS_NETWORKS[route.campus])) {
-    throw new RoomError('赛道身份无效。',400);
+  const changes = installedMaps.get(route.campus);
+  const map = route.mapRevision == null ? changes?.[0] : changes?.find(entry => entry.mapRevision === route.mapRevision);
+  if (!map) throw new RoomError('房主缺少所需地图或修订：' + route.campus + '@' + (route.mapRevision ?? '当前版本'), 400);
+  const source = route.networkRevision || route.edges?.length ? 'network' : route.seed ? 'seed' : 'fixed';
+  if (!map.online.includes(source)) throw new RoomError('当前地图不支持该联机路线类型。', 400);
+  const candidate = routeRules.normalizeRoute({ ...route, source, mapRevision: map.mapRevision });
+  if (!candidate || (source === 'network' && candidate.networkRevision !== map.workshop?.revision) ||
+      (source === 'fixed' && !map.fixedCourses.includes(candidate.id))) {
+    throw new RoomError('赛道身份无效。', 400);
   }
   const canonical = routeRules.encodeRoute(candidate);
-  if (!canonical || (route.code !== undefined && route.code !== canonical)) throw new RoomError('路线代码与赛道字段不一致。',400);
-  const parsed = route.code ? routeRules.parseRouteCode(route.code) : candidate;
-  if (!parsed || parsed.campus !== route.campus || parsed.variant.direction !== candidate.variant.direction || parsed.variant.laps !== candidate.variant.laps) {
-    throw new RoomError('路线代码版本或变体不一致。',400);
+  if (!canonical || (route.code !== undefined && route.code !== canonical)) {
+    throw new RoomError('路线代码与赛道字段不一致。', 400);
   }
-  const {campus,id,layout,seed} = route;
+  const { campus, id, layout, seed } = route;
   return {
-    campus, id, layout, seed,
-    variant: parsed.variant,
-    ...(parsed.networkRevision ? { networkRevision: parsed.networkRevision, edges: parsed.edges } : {}),
+    campus, id, layout, seed, mapRevision: map.mapRevision,
+    variant: candidate.variant,
+    ...(candidate.networkRevision ? { networkRevision: candidate.networkRevision, edges: candidate.edges } : {}),
     code: canonical,
   };
 }
@@ -346,7 +345,7 @@ function clampWindDir(value,fallback=0) {
 function addPlayer(room,name,profile={}) {
   const district = room.format===DISTRICT_CHASE_RULES.format;
   if (district && profile.districtChase!==true) throw new RoomError('请使用支持街区捉人的版本。',400);
-  if (room.players.size>=(district?DISTRICT_CHASE_RULES.players:LIMIT)) throw new RoomError('房间已满。');
+  if (room.players.size>=(district?room.districtRules.players:LIMIT)) throw new RoomError('房间已满。');
   if (typeof name!=='string' || name.length>48) throw new RoomError('骑手名无效。',400);
   const nickname = Array.from(name.normalize('NFC').replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu,'').trim())
     .slice(0,12).join('') || 'player';
@@ -378,9 +377,12 @@ function roomState(room) {
       return {id,name,ready,online:roomPlayerOnline(player),raceProgress,paint,skinId,skinVersion,skinSpec,skinSpecHash,vehicle,look,bike,
         tuning:roomVehicle(room,player)==='bike'?{}:roomParts(room,player)};
     }),
-    roundsTotal:ROOM_ROUNDS[room.format],
+    roundsTotal:room.districtRules?.rounds ?? ROOM_ROUNDS[room.format],
     ...(room.format === 'triathlon' && { vehicleRotation: ALL_ROUND_VEHICLES }),
     ...(isChaseFormat(room.format) && { nextHunterId: nextChaseHunterId(room) }),
+    ...(room.districtScene && {
+      districtScene:districtSceneReference(room.districtScene), districtResult:districtMatchResult(room),
+    }),
     round:room.round,history:room.history,standing:room.standing,winners:room.winners};
 }
 
@@ -414,7 +416,8 @@ function allRoomPlayersReady(room) {
 function applyCommand(room,player,body) {
   if (((body?.action==='ready' && body.ready===true) || body?.action==='start' || body?.action==='skipTuning') &&
       ((body.routeCode!==undefined && body.routeCode!==room.route.code) ||
-       (body.routeLayout!==undefined && body.routeLayout!==room.route.layout))) {
+       (body.routeLayout!==undefined && body.routeLayout!==room.route.layout) ||
+       (body.mapRevision!==undefined && body.mapRevision!==room.route.mapRevision))) {
     throw new RoomError('房间赛道已更换，请载入新赛道后重试。');
   }
   switch (body?.action) {
@@ -456,7 +459,7 @@ function applyCommand(room,player,body) {
           (room.phase!=='done' || Object.keys(body).some(key=>key!=='action'))) {
         throw new RoomError('街区捉人使用固定房规。');
       }
-      if (body.route!==undefined) room.route = assertRoute(body.route);
+      if (body.route!==undefined) room.route = assertRoute(body.route, room.installedMaps);
       if (body.format!==undefined) {
         if (!Object.hasOwn(ROOM_ROUNDS,body.format)) throw new RoomError('赛制无效。',400);
         room.format = body.format;
@@ -548,19 +551,14 @@ function applyCommand(room,player,body) {
       if (room.format!==DISTRICT_CHASE_RULES.format || !isCurrentRound(room,player,body) || !room.round.chase) {
         throw new RoomError('这一轮已结算。');
       }
-      const {chase,goAt,deadline} = room.round;
-      if (player.id===chase.hunterId || !room.roster.some(({id})=>id===player.id)) {
-        throw new RoomError('只有逃跑者可以触发区域或撤离。',403);
-      }
-      const now = Date.now();
-      if (now<goAt || now>=deadline) throw new RoomError('当前不可触发区域或撤离。');
-      const kind = DISTRICT_CHASE_RULES.zones.find(zone=>zone.id===body.zoneId)?.kind;
-      const zone = kind ? districtChaseZoneAt(body.x,body.z,kind) : null;
-      if (!zone || zone.id!==body.zoneId) throw new RoomError('当前位置未进入该区域。',400);
-      const marker = {id:zone.id,ms:now-goAt};
-      if (zone.kind==='trigger') chase.trigger ??= marker;
+      const {chase} = room.round;
+      const outcome = districtZoneEvent(room.districtScene,room.round,room.roster,player.id,body,Date.now());
+      if (outcome.error) throw new RoomError(outcome.error,outcome.status);
+      if (!outcome.event) break;
+      const {event,marker} = outcome;
+      chase.events.push(event);
+      if (event.type==='trigger') chase.trigger = marker;
       else {
-        if (!chase.trigger) throw new RoomError('先经过任一触发区，再前往出口。');
         chase.exit = marker;
         settleDistrictRound(room,'escaped',player.id,marker.ms);
       }
@@ -635,7 +633,12 @@ function serveStatic(req,res,staticFiles,pathname) {
   return true;
 }
 
-export function createRideServer({page,assets,soundDir,iceServers=[{urls:'stun:stun.l.google.com:19302'}],turn}={}) {
+export function createRideServer({page,assets,soundDir,iceServers=[{urls:'stun:stun.l.google.com:19302'}],turn,maps=sharedRules.mapDefinitions()}={}) {
+  const installedMaps = new Map();
+  for (const map of maps) {
+    if (!installedMaps.has(map.id)) installedMaps.set(map.id, []);
+    installedMaps.get(map.id).push(map);
+  }
   const rooms = new Map();
   const staticFiles = buildStaticFiles({page,assets});
   const sweep = setInterval(()=>{
@@ -693,11 +696,14 @@ export function createRideServer({page,assets,soundDir,iceServers=[{urls:'stun:s
           if (rooms.size>=ROOM_LIMIT) throw new RoomError('房间已达上限，请稍后再试。',503);
           if (!Object.hasOwn(ROOM_ROUNDS,body.format)) throw new RoomError('赛制无效。',400);
           const district = body.format===DISTRICT_CHASE_RULES.format;
-          const route = assertRoute(body.route);
-          if (district && (route.campus!==DISTRICT_CHASE_RULES.campus || route.id!==DISTRICT_CHASE_RULES.courseId ||
+          const scene = district ? districtScene(body.districtScene ?? undefined) : null;
+          if (district && !scene) throw new RoomError('房主缺少所需街区捉人场景或修订。',400);
+          const route = assertRoute(body.route, installedMaps);
+          if (scene && (route.campus!==scene.mapId || route.mapRevision!==scene.mapRevision || route.id!==scene.courseId ||
               route.seed!==null || route.networkRevision || route.variant.direction!=='forward' || route.variant.laps!==1)) {
-            throw new RoomError('街区捉人使用固定的 UCL 路网。',400);
+            throw new RoomError('街区捉人场景需要固定赛道及指定地图修订。',400);
           }
+          const params = scene ? districtRules(scene.rulesId,scene.rulesRevision) : null;
           const vehicleRule = body.format==='triathlon' ? 'bike' : (body.vehicleRule===undefined ? 'bike' : body.vehicleRule);
           const weather = body.weather===undefined ? 'day' : body.weather;
           const windSpeed = clampWindSpeed(body.windSpeed,0);
@@ -709,11 +715,11 @@ export function createRideServer({page,assets,soundDir,iceServers=[{urls:'stun:s
           if (!WEATHERS.has(weather)) throw new RoomError('天气无效。',400);
           let code;
           do { code = Array.from(randomBytes(8),byte=>alphabet[byte%alphabet.length]).join(''); } while (rooms.has(code));
-          room = {code,matchId:identifier(),roundSerial:0,players:new Map(),format:body.format,route,
+          room = {code,matchId:identifier(),roundSerial:0,players:new Map(),format:body.format,route,installedMaps,
             budget:tuning190.normalizeBudget(body.budget),blind:body.blind===true,
             windMode:normalizeWindMode(body.windMode),windSeed:randomBytes(4).readUInt32LE(),
             vehicleRule,weather,windSpeed,windDir,tuningSeconds,collision,traffic,tuning:null,phase:'lobby',round:null,history:[],standing:[],winners:[],
-            ...(district?DISTRICT_CHASE_RULES.roomSettings:{})};
+            ...(scene && {districtScene:scene,districtRules:params,...params.roomSettings})};
         }
         if (req.destroyed && !req.complete) return;
         const player = addPlayer(room,body.name,body);
@@ -792,9 +798,10 @@ async function listenWithFallback(server,host,requestedPort,allowFallback) {
   }
 }
 
-const gameVersion = (page,assets) => /(?:FORZERO:\s*BUDGET[^<]*?|荔园环骑)\s+([0-9.]+)<\/title>/.exec(String(assets?.['/index.html']?.body??page))?.[1]??null;
+const gameVersion = (page, assets) => /(?:FORZERO:\s*BUDGET[^<]*?|荔园环骑)\s+([0-9.]+)<\/title>/
+  .exec(String(assets?.['/index.html']?.body ?? page))?.[1] ?? null;
 
-const desktopSaveVersions = ['2.6.5','2.6.4','2.6.3','2.6.2','2.6.1','2.6.0','2.5.7','2.5.6','2.5.5','2.5.4','2.5.3','2.5.2','2.5.1.1','2.5.1','2.5.0','2.4.0','2.3.4','2.3.3.1','2.3.3','2.3.2','2.3.1',
+const desktopSaveVersions = ['2.6.6fork-b7','2.6.6fork-b6','2.6.6fork-b5','2.6.6','2.6.5','2.6.4','2.6.3','2.6.2','2.6.1','2.6.0','2.5.7','2.5.6','2.5.5','2.5.4','2.5.3','2.5.2','2.5.1.1','2.5.1','2.5.0','2.4.0','2.3.4','2.3.3.1','2.3.3','2.3.2','2.3.1',
   '2.1.0','2.0.0','1.9.1.1','1.9.1','1.9.0','1.8.8','1.8.7','1.8.6','1.8.5','1.8.1'];
 const legacySaveVersions = ['1.8.0','1.7.0','1.6.6','1.6.5','1.6.4','1.6.3','1.6.2','1.6.1','1.6.0','1.5.0'];
 
@@ -821,7 +828,7 @@ async function appInstanceId(saveDir, htmlFile) {
 
 export function createAppShell({page,assets,soundDir,saveDir,instanceId=null,previousSaveFile,iceServers,turn,roomPort=8787,roomHost='0.0.0.0',allowPortFallback=true,idleMs=8000,bootTimeoutMs=60_000,onShutdown}={}) {
   const staticFiles = buildStaticFiles({page,assets,instanceId});
-  const version = gameVersion(page,assets);
+  const version = gameVersion(page, assets);
   const clients = new Set();
   let hostServer = null, hostPort = null, hostOp = Promise.resolve(), saveOp = Promise.resolve(), closing = false;
   let shutdownTimer = null, bootTimer = null;
@@ -971,7 +978,7 @@ export function createAppShell({page,assets,soundDir,saveDir,instanceId=null,pre
     res.end(JSON.stringify(data));
   };
   const hostInfo = ()=>({
-    app:'szu-litchi-loop',version,instanceId,
+    app:'szu-litchi-loop',version,buildVersion:version,instanceId,
     hosting:Boolean(hostServer),
     port:hostPort,
     localOrigin:hostPort?`http://127.0.0.1:${hostPort}`:null,
@@ -1135,7 +1142,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
     if (assets) {
       soundDir = fileURLToPath(new URL('./sound',import.meta.url));
       saveDir = fileURLToPath(new URL('./save',import.meta.url));
-      previousSaveFile = previousDesktopSaveFiles(import.meta.url,gameVersion(page,assets));
+      previousSaveFile = previousDesktopSaveFiles(import.meta.url, gameVersion(page, assets));
     } else {
       assets = await loadStaticAssets(new URL('../dist-v2/desktop/',import.meta.url)).catch(error=>{
         if (error.code==='ENOENT') {
@@ -1152,7 +1159,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
     {urls:process.env.RIDE_TURN_URLS.split(',').map(url=>url.trim()).filter(Boolean),secret:process.env.RIDE_TURN_SECRET} : undefined;
   const host = process.env.HOST ?? '0.0.0.0';
   const requestedPort = Number(process.env.PORT ?? 8787);
-  const version = gameVersion(page,assets);
+  const version = gameVersion(page, assets);
 
   if (process.argv.includes('--app')) {
     const appStartPort = Number(process.env.APP_PORT ?? 18787);

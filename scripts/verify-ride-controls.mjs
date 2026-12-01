@@ -1,0 +1,224 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const captureFrom = process.argv.find(argument => argument.startsWith('--capture-from='))?.slice(15);
+const sourceRevision = '031cf5e67e7337861dc9cef132e5f97cec796c70';
+if (captureFrom) {
+  const git = (...args) => execFileSync('git', args, { cwd: captureFrom, encoding: 'utf8' }).trim();
+  assert.equal(git('rev-parse', 'HEAD'), sourceRevision, 'Capture the published v2.6.6 source');
+  assert.equal(git('status', '--porcelain'), '', 'The v2.6.6 checkout must be clean');
+}
+const source = captureFrom ? pathToFileURL(path.resolve(captureFrom, 'src/')).href + '/' : new URL('../src/', import.meta.url);
+const game = await import(new URL('test-exports.js', source));
+const step = game.PHYSICS_STEP;
+const neutral = game.neutralDrive;
+const left = { ...neutral, left: true };
+const right = { ...neutral, right: true };
+const braking = { ...neutral, brake: true };
+const vehicles = ['bike', 'ebike', 'chair', 'trail'];
+const weatherIds = ['day', 'rain'];
+const round = value => Math.round(value * 1e7) / 1e7;
+const probeQueries = new Map();
+
+function makeRig(vehicle, weather, grade = 0) {
+  const campus = `ride-controls-probe-${grade}`;
+  if (!probeQueries.has(grade)) {
+    game.registerCampus(campus, {
+      rideElevation: x => x * grade,
+      riderGrade: () => grade,
+      safeToRide: () => true,
+      surfaceAt: () => true,
+    });
+    probeQueries.set(grade, game.createWorldQuery(campus));
+  }
+  const query = probeQueries.get(grade);
+  const rider = game.makeCyclist({ campus, spawn: [0, game.ROAD_Y, 0], heading: 0 }, undefined, vehicle, null, query);
+  return {
+    rider,
+    tick: input => game.moveCyclist(rider, input, step, false, null, null, [], query, { weather, collision: false }),
+  };
+}
+
+function turning(vehicle, weather, speed, fullTurn) {
+  const { rider, tick } = makeRig(vehicle, weather);
+  const samples = [];
+  for (let index = 0; index < 360; index++) {
+    rider.speed = speed;
+    tick(index < 240 ? fullTurn : index < 300 ? neutral : fullTurn === left ? right : left);
+    if ([0, 1, 11, 119, 239, 240, 251, 299, 300, 311, 359].includes(index)) {
+      samples.push([round(rider.steering), round(rider.heading), round(rider.lean)]);
+    }
+    if (index === 239) samples.push(round(speed / Math.abs(rider.yawRate)));
+  }
+  return samples;
+}
+
+function stopping(vehicle, weather, grade = 0) {
+  const { rider, tick } = makeRig(vehicle, weather, grade);
+  rider.speed = 9;
+  tick(braking);
+  const first = rider.speed;
+  let stopTick = 1;
+  while (rider.speed > .03 && stopTick < 600) {
+    tick(braking);
+    stopTick++;
+  }
+  const distance = rider.position[0];
+  const beforeHold = rider.position.slice();
+  for (let index = 0; index < 240; index++) tick(braking);
+  if (!captureFrom) assert.deepEqual(rider.position, beforeHold, vehicle + '/' + weather + ' holds all position axes');
+  return { first: round(first), stopTick, distance: round(distance), heldSpeed: round(rider.speed), heldDistance: round(rider.position[0] - beforeHold[0]) };
+}
+
+const matrix = Object.fromEntries(vehicles.flatMap(vehicle => weatherIds.map(weather => [
+  vehicle + '/' + weather,
+  {
+    lowTurn: turning(vehicle, weather, 4, right),
+    highTurn: turning(vehicle, weather, 11, right),
+    brake: stopping(vehicle, weather),
+    downhillBrake: stopping(vehicle, weather, -.07),
+  },
+])));
+
+if (captureFrom) {
+  console.log(JSON.stringify({ sourceRevision, matrix }, null, 2));
+} else {
+  const { createRideFeedback, rideAudioTargets } = await import('../src/ride/ride-feedback.js');
+  const baseline = JSON.parse(fs.readFileSync(new URL('fixtures/ride-controls-v2.6.6.json', import.meta.url)));
+  assert.equal(baseline.sourceRevision, sourceRevision);
+  for (const [key, actual] of Object.entries(matrix)) {
+    const former = baseline.matrix[key];
+    const [vehicle, weather] = key.split('/');
+    for (const [label, speed] of [['lowTurn', 4], ['highTurn', 11]]) {
+      assert.deepEqual(actual[label], former[label], key + ' fixed digital steering agrees with v2.6.6');
+      const mirrored = turning(vehicle, weather, speed, left);
+      assert.deepEqual(mirrored, actual[label].map(sample => Array.isArray(sample) ? sample.map(value => value === 0 ? 0 : -value) : sample));
+    }
+    for (const label of ['brake', 'downhillBrake']) {
+      assert.ok(actual[label].first < former[label].first, key + ' stronger initial bite');
+      assert.ok(actual[label].distance <= former[label].distance, key + ' stopping distance');
+      assert.ok(actual[label].distance > former[label].distance * .8, key + ' preserves the effective brake limit');
+      assert.equal(actual[label].heldSpeed, 0, key + ' remains stationary with brake held');
+      assert.equal(actual[label].heldDistance, 0, key + ' holds position with brake held');
+      assert.equal(former[label].heldSpeed, -2.18, key + ' captures former reverse behavior');
+    }
+    const roll = makeRig(vehicle, weather), tap = makeRig(vehicle, weather);
+    roll.rider.speed = tap.rider.speed = 4;
+    roll.tick(neutral);
+    tap.tick(braking);
+    assert.ok(tap.rider.speed < roll.rider.speed, key + ' tap decelerates on the first step');
+    const { rider, tick } = makeRig(vehicle, weather);
+    tick(neutral);
+    const start = rider.position.slice();
+    tick(braking);
+    tick(neutral);
+    assert.deepEqual([rider.position[0], rider.position[2], rider.speed], [start[0], start[2], 0], key + ' a stationary tap does not reverse');
+    for (let index = 0; index < 60; index++) tick(braking);
+    assert.ok(rider.speed < 0 && rider.position[0] < start[0], key + ' a separate sustained press reverses');
+  }
+  const telemetry = { speed: 8, steering: 0, surfaceKind: 'paved', vehicle: 'bike' };
+  const frame = createRideFeedback();
+  assert.ok(frame(telemetry, -1, 1 / 60, false).steering < 0, 'The handlebar turns in the first frame');
+  for (let index = 0; index < 60; index++) frame(telemetry, -1, 1 / 60, false);
+  let previous = frame(telemetry, -1, 1 / 60, false).steering, centerCrossings = 0;
+  for (let index = 0; index < 60; index++) {
+    const next = frame(telemetry, 1, 1 / 60, false).steering;
+    assert.ok(next > previous, 'A reversal moves toward the opposite side in its first frame');
+    centerCrossings += Number(previous < 0 && next >= 0);
+    previous = next;
+  }
+  assert.equal(centerCrossings, 1);
+  for (let index = 0; index < 30; index++) {
+    const next = frame(telemetry, 0, 1 / 60, false).steering;
+    assert.ok(next >= 0 && next < previous, 'Release centers without overshooting');
+    previous = next;
+  }
+  telemetry.brakeDeceleration = 5;
+  assert.ok(frame(telemetry, 0, 1 / 60, false).brakePitch > 0);
+  let pitch = frame(telemetry, 0, 1 / 60, false).brakePitch;
+  telemetry.brakeDeceleration = 0;
+  for (let index = 0; index < 30; index++) {
+    const next = frame(telemetry, 0, 1 / 60, false).brakePitch;
+    assert.ok(next >= 0 && next < pitch, 'Released brake pitch returns monotonically');
+    pitch = next;
+  }
+  const rolled = rideAudioTargets(telemetry);
+  assert.equal(rolled.surfaceGain, 0);
+  assert.ok(rolled.freewheelRate > 0);
+  assert.equal(rideAudioTargets({ ...telemetry, throttle: 1 }).freewheelRate, 0);
+  assert.equal(rideAudioTargets({ ...telemetry, speed: 0 }).freewheelRate, 0);
+  assert.equal(rideAudioTargets({ ...telemetry, brake: .24, slip: 0 }).slipGain, 0, 'Straight braking does not trigger a skid');
+  const gravelTargets = rideAudioTargets({ ...telemetry, surfaceKind: 'gravel' });
+  const grassTargets = rideAudioTargets({ ...telemetry, surfaceKind: 'grass' });
+  assert.ok(gravelTargets.surfaceGain > grassTargets.surfaceGain && grassTargets.surfaceGain > 0);
+  assert.ok(gravelTargets.surfaceFrequency > grassTargets.surfaceFrequency);
+  assert.ok(gravelTargets.grainDepth > 0 && grassTargets.grainDepth === 0);
+  assert.ok(rideAudioTargets({ ...telemetry, surfaceKind: 'gravel', speed: 9 }).grainRate > gravelTargets.grainRate);
+  assert.ok(rideAudioTargets({ ...telemetry, slip: .7 }).slipGain > rideAudioTargets({ ...telemetry, slip: .2 }).slipGain);
+  telemetry.surfaceKind = 'gravel';
+  assert.notEqual(frame(telemetry, 0, 1 / 60, false).vibration, 0);
+  assert.equal(frame(telemetry, 0, 1 / 60, true).vibration, 0, 'Reduced motion removes the frame vibration');
+
+  game.setActiveCampus('szu');
+  game.buildRidingScene('szu');
+  game.setPreferences({ weather: 'rain', windSpeed: 0, collision: false, traffic: 'off', soloBudget: '400' });
+  const event = game.coursesByCampus.szu.find(course => course.id === 'dujuan-climb');
+  const course = game.createWorldQuery('szu');
+  const bike = game.buildBike('stock', 'short', 'stock', 'stock', 'burst');
+  const launch = () => {
+    const trial = new game.TimeTrial(event, bike, 'bike', course);
+    assert.equal(game.soloBudget(trial).total, 400);
+    trial.start();
+    assert.equal(trial.rideEnvironment.weather, 'rain');
+    while (trial.phase === 'count') trial.step(neutral);
+    return trial;
+  };
+  const live = launch(), inputs = [], expected = [];
+  const snapshot = rider => [...rider.position, rider.speed, rider.heading, rider.lean, rider.slip];
+  let nearest = 0;
+  while (live.phase === 'race' && inputs.length < 120 * 90) {
+    const rider = live.rider, path = event.path;
+    let distance = Infinity;
+    for (let index = Math.max(0, nearest - 7), end = Math.min(path.rows.length, nearest + 76); index < end; index++) {
+      const [x, , z] = path.rows[index].p;
+      const deviation = (rider.position[0] - x) ** 2 + (rider.position[2] - z) ** 2;
+      if (deviation < distance) { distance = deviation; nearest = index; }
+    }
+    const progress = path.rows[nearest].distance;
+    const lookahead = game.clamp(1.7 + rider.speed * .29, 1.85, 5.8);
+    const forward = game.along(path, Math.min(event.length, progress + lookahead));
+    const target = game.subtract(forward, rider.position);
+    const delta = Math.atan2(target[2], target[0]) - rider.heading - rider.yawRate * .085;
+    const heading = Math.atan2(Math.sin(delta), Math.cos(delta));
+    const goal = Math.min(game.plannedSpeed(event, progress + .65), Math.abs(heading) > .75 ? 5.4 : Math.abs(heading) > .38 ? 7.9 : 10.8);
+    const input = { ...neutral, gas: rider.speed < goal - .06, brake: rider.speed > goal + .32, left: heading < -.025, right: heading > .025 };
+    inputs.push(input);
+    live.step(input);
+    expected.push(snapshot(live.rider));
+  }
+  assert.equal(live.phase, 'done', 'The rainy ¥400 Dujuan ride finishes through actual gates');
+  assert.ok(inputs.some(input => input.brake) && inputs.some(input => input.left) && inputs.some(input => input.right));
+  for (const [fps, sound, reducedMotion] of [[30, false, true], [60, true, false], [120, false, false]]) {
+    const trial = launch(), present = createRideFeedback(), actual = [];
+    const physicalStep = trial.step.bind(trial);
+    trial.step = input => {
+      physicalStep(input);
+      actual.push(snapshot(trial.rider));
+    };
+    let tick = 0;
+    while (trial.phase === 'race' && tick < inputs.length) {
+      trial.advance(1 / fps, () => inputs[tick++]);
+      const input = inputs[tick - 1];
+      present(trial.rider, Number(input.right) - Number(input.left), 1 / fps, reducedMotion);
+      if (sound) rideAudioTargets(trial.rider);
+    }
+    assert.deepEqual(actual, expected, fps + ' FPS: feedback settings do not affect any physical step');
+    assert.equal(trial.lastRun.time, live.lastRun.time);
+    assert.deepEqual(trial.splits, live.splits);
+  }
+  console.log('Ride controls match v2.6.6 steering in four vehicles and two weather conditions. Brake tap, limits, slope holds and separate reverse presses passed.');
+  console.log('Responsive feedback, skid/surface/freewheel targets and the rainy ¥400 Dujuan finish at 30/60/120 FPS passed.');
+}

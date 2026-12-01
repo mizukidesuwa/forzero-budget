@@ -15,11 +15,7 @@ export function resetStreetIndex() {
 
 export function indexRidingObstacles(region) {
   const buildings = new Map(), trees = new Map(), fixtures = new Map(), city = new Map();
-  const lots = region === 'shunde'
-    ? campusFixtures
-    : region === 'ucl'
-      ? (getCampusProvider('ucl')?.getBuildings?.() ?? [])
-      : [...(getCampusProvider('szu')?.getBuildings?.() ?? []), ...campusFixtures];
+  const lots = getCampusProvider(region)?.getBuildings?.() ?? campusFixtures;
   for (const lot of lots) {
     for (const part of lot.parts ?? [lot]) {
       indexFootprint(buildings, { lot, part }, part, part.obstacleMargin ?? OBSTACLE_MARGIN);

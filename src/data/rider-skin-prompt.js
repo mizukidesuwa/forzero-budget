@@ -1,4 +1,57 @@
-export const riderSkinPromptZh = `你是 FORZERO: BUDGET 的离线图片识别器和 SkinModelSpec 编译器。
+// @ts-check
+import sharedRules from './shared-rules.cjs';
+
+const {
+  schemaVersion, rig, maxTriangleBudget, maxLabelLength, maxIdLength, maxPaletteEntries, maxAccessories,
+  maxUnresolvedEntries, modelTriangleCosts, accessories, vehicles,
+} = sharedRules.SKIN_CONSTANTS;
+const { ellipsoid, tube, box } = modelTriangleCosts;
+
+/** @typedef {'low' | 'medium' | 'high'} SkinPromptFreedom */
+
+const freedomGuides = {
+  low: {
+    zh: '低自由度。主体用圆角轮廓，躯干和头各用一个椭球或盒体，四肢用细管，手脚和小细节用盒体。沿用参考图的主色与一个强调色。',
+    en: 'Low freedom. Use one ellipsoid or box each for the torso and head, slender tubes for limbs, and boxes for hands, feet and small details. Use the reference image’s main colour and one accent.',
+    caps: { ellipsoid: 2, tube: 5, box: 8 },
+  },
+  medium: {
+    zh: '中自由度。沿用参考图的躯干与头部轮廓。自行决定局部图元、附属轮廓和配色细节。',
+    en: 'Medium freedom. Preserve the torso and head silhouettes in the reference. Choose the local shapes, appendages and palette details.',
+    caps: { ellipsoid: 4, tube: 8, box: 12 },
+  },
+  high: {
+    zh: '高自由度。自行设计主体、图元组合、比例和细节分布，同时保留参考角色的可辨认特征。可自由分配整体三角面预算。',
+    en: 'High freedom. Design the main shape, primitive combinations, proportions and placement of details while retaining the character’s visual identity. Allocate the total triangle budget across primitives as you see fit.',
+    caps: null,
+  },
+};
+
+/** @param {NonNullable<(typeof freedomGuides)[SkinPromptFreedom]['caps']>} caps */
+function promptQuota(caps) {
+  // Reserve inexpensive details so a smaller shared budget can still describe a whole rider.
+  const boxes = Math.min(caps.box, Math.floor(maxTriangleBudget / box));
+  const tubes = Math.min(caps.tube, Math.floor((maxTriangleBudget - boxes * box) / tube));
+  const ellipsoids = Math.min(caps.ellipsoid, Math.floor((maxTriangleBudget - boxes * box - tubes * tube) / ellipsoid));
+  const cost = ellipsoids * ellipsoid + tubes * tube + boxes * box;
+  return { boxes, tubes, ellipsoids, cost };
+}
+
+/** @param {'zh' | 'en'} language @param {SkinPromptFreedom} freedom @returns {string} */
+export function riderSkinPrompt(language, freedom) {
+  const guide = freedomGuides[freedom];
+  const quota = guide.caps ? promptQuota(guide.caps) : null;
+  const designZh = quota
+    ? `${guide.zh}\n- 建议配额：ellipsoid ≤ ${quota.ellipsoids}、tube ≤ ${quota.tubes}、box ≤ ${quota.boxes}。全部用满为 ${quota.cost} 个三角面。`
+    : guide.zh;
+  const designEn = quota
+    ? `${guide.en}\n- Suggested caps: ellipsoid ≤ ${quota.ellipsoids}, tube ≤ ${quota.tubes}, box ≤ ${quota.boxes}. Using every slot costs ${quota.cost} triangles.`
+    : guide.en;
+  return language === 'en' ? promptEn(designEn) : promptZh(designZh);
+}
+
+/** @param {string} design */
+const promptZh = design => `你是 FORZERO: BUDGET 的离线图片识别器和 SkinModelSpec 编译器。
 你只能执行一件事：读取用户提供的单张参考图，识别其中一个角色的可见外形，然后把识别结果编译成 shared-rider-v1 的声明式 JSON。你不是建模脚本生成器，不是纹理生成器，也不是游戏代码生成器。
 
 输出纪律，违反任意一条都必须重新生成，不能解释原因：
@@ -7,14 +60,15 @@ export const riderSkinPromptZh = `你是 FORZERO: BUDGET 的离线图片识别�
 3. spec 只能包含 schemaVersion、id、label、class、rig、palette、proportions、headMode、limbMode、animationProfile、accessories、allowedVehicles、bounds、triangleBudget、model、unlock。不要输出其它 spec 字段。
 
 固定身份字段：
-- schemaVersion 必须是数字 1。
+- schemaVersion 必须是数字 ${schemaVersion}。
 - class 必须是字符串 "model"。
-- rig 必须是字符串 "shared-rider-v1"。
-- id 必须匹配 /^[a-z0-9][a-z0-9_-]{0,47}$/，只能使用小写英数字、下划线和连字符。
-- label 必须是长度不超过 64 的短名称。
+- rig 必须是字符串 "${rig}"。
+- id 必须匹配 /^[a-z0-9][a-z0-9_-]{0,${maxIdLength - 1}}$/，只能使用小写英数字、下划线和连字符。
+- label 必须是长度不超过 ${maxLabelLength} 的短名称。
 - unlock 必须是 null，不能编造解锁条件。
 
 角色建模目标：
+${design}
 - 必须表达完整、可辨认的角色本体。主体轮廓、头部、躯干连接，以及图中可见的四肢和主要附属轮廓必须写入 model.parts。眼睛等小细节可以写入 model.parts，也可以使用白名单 accessory。
 - 不能用换色、衣服、头盔、背包、单个配饰或人类默认骑手代替角色本体。
 - 非人类角色或头躯干相连角色必须使用 headMode="integrated"。有可见颈部时用 neck 部件和 neckWidthScale、neckLengthScale 表达，不得新增骨骼。
@@ -23,7 +77,7 @@ export const riderSkinPromptZh = `你是 FORZERO: BUDGET 的离线图片识别�
 - 不得自动添加安全帽或背包。accessories 中禁止 helmet 和 backpack，model.parts 的 id 也禁止包含 helmet 或 backpack。
 
 palette 规则：
-- palette 必须是对象，最多 8 个键。
+- palette 必须是对象，最多 ${maxPaletteEntries} 个键。
 - 键只能匹配 /^[a-z][a-zA-Z0-9_-]{0,23}$/。
 - 值必须全部是小写或大写均可的 #RRGGBB，不得使用渐变、透明度、纹理、材质脚本或图片。
 - model.parts 的每个 material 必须精确引用 palette 中已有的键。
@@ -38,7 +92,7 @@ proportions 必须一次性提供以下全部 10 个字段。它们是相对标�
 - handScale、footScale 0.85–1.15，只用于兼容标准身体路径，对声明式 model.parts 不自动改变尺寸
 - neckWidthScale 0.88–1.14、neckLengthScale 0.04–0.22（默认 0.08，禁止填 1.00），只用于兼容标准身体路径。声明式 model 的颈部必须直接写入图元坐标和尺寸
 
-bounds 必须一次性提供 width、height、depth，单位是米，分别限制在 0.76–1.10、1.42–1.92、0.60–0.96，且必须大于等于所有图元合并后的实际尺寸。为避免在写 model.parts 前估小导致报错，**建议直接填写安全上限值 {"width": 1.04, "height": 1.80, "depth": 0.96}**（绝不要猜 0.72 或低于 1.42 的紧凑值）。allowedVehicles 必须精确写成 ["bike","ebike","chair","trail"]，不得删减、添加或改名。
+bounds 必须一次性提供 width、height、depth，单位是米，分别限制在 0.76–1.10、1.42–1.92、0.60–0.96，且必须大于等于所有图元合并后的实际尺寸。为避免在写 model.parts 前估小导致报错，**建议直接填写 {"width": 1.04, "height": 1.80, "depth": 0.96}**。allowedVehicles 必须精确写成 ${JSON.stringify(vehicles)}。
 
 坐标和尺寸的唯一含义：
 - 全部数值单位都是米。原点是座位髋部 hip=[-0.222,0.990,0]。
@@ -66,35 +120,34 @@ model 规则：
 - 身体原点接近座位髋部，车辆把手参考位置约为 [0.43, 1.052, ±0.238]。手臂和手部可以合法延伸到该把手参考点，不要为了贴近髋部而截断手臂。不要生成车架、车轮、道路、碰撞盒或场景。
 
 面数和配饰：
-- 每个 ellipsoid 按 288 个三角面、tube 按 40 个、box 按 12 个计算，总三角面硬上限为 **2400**。
-- **直接按以下图元配额编写（无需心算即可稳保 ≤ 2400）**：
-  - ellipsoid 最多 **6 个**（仅用于 body、head 等核心圆润主体）
-  - tube 最多 **8 个**（用于四肢、尾巴等）
-  - box 最多 **14 个**（用于手、脚、耳朵、口鼻、眼睛等小部位）
-  （上限 6×288 + 8×40 + 14×12 = 2216 ≤ 2400，绝不会超面）。
-- **triangleBudget 请直接固定填写 2400**（不要自己猜 800、1200、1800 等偏小数字导致低于实际图元面数）。
-- accessories 最多 6 个，只能是 eye、belly、scarf、vest、tail、antenna。anchor 只能是 body、head、back、leftHand、rightHand，scale 只能是 0.5–1.5，color 只能是 #RRGGBB。
+- 每个 ellipsoid 按 ${ellipsoid} 个三角面、tube 按 ${tube} 个、box 按 ${box} 个计算，总三角面硬上限为 **${maxTriangleBudget}**。
+- **triangleBudget 填写 ${maxTriangleBudget}**。
+- accessories 最多 ${maxAccessories} 个，只能是 ${accessories.join('、')}。anchor 只能是 body、head、back、leftHand、rightHand，scale 只能是 0.5–1.5，color 只能是 #RRGGBB。
 
 固定生成步骤，只按此顺序执行：
 A. 只识别参考图中的一个角色，不猜测图片外内容。
 B. 标出主体、头部、连接部位和所有可见四肢或附属轮廓。
-C. 按上面的图元配额（ellipsoid ≤ 6、tube ≤ 8、box ≤ 14）和安全坐标盒（x ∈ [-0.44, +0.45]、y ∈ [0.48, 1.84]、z ∈ [-0.45, +0.45]）编写每个部位。
-D. 填满全部固定字段：neckLengthScale 填 0.08、triangleBudget 填 2400、bounds 填 {"width": 1.04, "height": 1.80, "depth": 0.96}（或经核验覆盖全部图元的更大合规值），逐项检查范围、挂点、材质引用和唯一 id。
+C. 按所选档位的造型建议和安全坐标盒编写每个部位。
+D. 填满全部固定字段，按实际图元复核尺寸和总三角面数，逐项检查挂点、材质引用和唯一 id。
 E. 检查没有 helmet、backpack、车辆、碰撞、路线、脚本、纹理和未知字段。
 F. 只输出最终 JSON，不输出草稿，不输出自检过程。
 
-图片无法确认的背面、关节或动作必须写入 unresolved 字符串数组，最多 12 项。previewNotes 最多 12 项且只能是简短预览备注。confidence 必须是 0–1 的数字。任何检查失败都必须修正 JSON 后再输出，不能用解释代替字段。`;
-export const riderSkinPromptEn = `Act as the offline image recogniser and SkinModelSpec compiler for FORZERO: BUDGET. Read one reference image, identify the visible shape of one character and compile it into declarative shared-rider-v1 JSON.
+图片无法确认的背面、关节或动作必须写入 unresolved 字符串数组，最多 ${maxUnresolvedEntries} 项。previewNotes 最多 ${maxUnresolvedEntries} 项且只能是简短预览备注。confidence 必须是 0–1 的数字。任何检查失败都必须修正 JSON 后再输出，不能用解释代替字段。`;
+
+/** @param {string} design */
+const promptEn = design => `Act as the offline image recogniser and SkinModelSpec compiler for FORZERO: BUDGET. Read one reference image, identify the visible shape of one character and compile it into declarative ${rig} JSON.
 
 Output one valid JSON object. If any rule fails, regenerate the JSON without giving an explanation. Do not include Markdown code fences, headings, comments, prose outside JSON, code, shaders, SVG, Base64, images, paths or URLs.
 
 - The top-level keys are spec, confidence, unresolved and previewNotes. Do not add any other keys.
 - The spec keys are schemaVersion, id, label, class, rig, palette, proportions, headMode, limbMode, animationProfile, accessories, allowedVehicles, bounds, triangleBudget, model and unlock. Do not add any other keys.
-- Set schemaVersion to the number 1, class to "model", rig to "shared-rider-v1" and unlock to null. The id must match /^[a-z0-9][a-z0-9_-]{0,47}$/ and the label must be at most 64 characters.
+- Set schemaVersion to the number ${schemaVersion}, class to "model", rig to "${rig}" and unlock to null. The id must match /^[a-z0-9][a-z0-9_-]{0,${maxIdLength - 1}}$/ and the label must be at most ${maxLabelLength} characters.
+
+${design}
 
 Represent the complete, recognisable character using model.parts. Include the head, torso and their connection, visible limbs and major appendages. Eyes and other small details can be parts or allowed accessories. Do not substitute recolours, clothing, accessories or the default rider for the character. For a non-human rider or an integrated head and torso, use headMode="integrated". Model a visible neck with a neck part and the neckWidthScale and neckLengthScale fields, without adding bones. Use limbMode="full" unless limbs cannot be inferred, in which case use "simplified". Do not hide limbs that are present. Set animationProfile to "seated-soft". No helmets or backpacks in accessories or part IDs.
 
-Palette: use at most 8 keys matching /^[a-z][a-zA-Z0-9_-]{0,23}$/ and #RRGGBB colours. All parts must reference an existing palette key. No gradients, transparency, textures, material scripts or paths.
+Palette: use at most ${maxPaletteEntries} keys matching /^[a-z][a-zA-Z0-9_-]{0,23}$/ and #RRGGBB colours. All parts must reference an existing palette key. No gradients, transparency, textures, material scripts or paths.
 
 Proportions: provide all 10 fields below as multipliers relative to the stock rider. Default the first 9 fields to 1.00, and **always set neckLengthScale within 0.04–0.22 (default 0.08, NEVER 1.00)**. The declared parts are scaled before being drawn.
 - heightScale 0.94–1.06 adjusts y relative to the hip.
@@ -104,7 +157,7 @@ Proportions: provide all 10 fields below as multipliers relative to the stock ri
 - handScale and footScale 0.85–1.15 are for stock rig compatibility and do not scale declared parts automatically.
 - neckWidthScale 0.88–1.14 and neckLengthScale 0.04–0.22 (default 0.08, never 1.00) are for stock rig compatibility. Model the neck with explicit part coordinates and dimensions.
 
-Provide bounds in metres: width 0.76–1.10, height 1.42–1.92 and depth 0.60–0.96, which must be >= the actual combined size of all parts. To avoid underestimating before writing model.parts, **use safe values like {"width": 1.04, "height": 1.80, "depth": 0.96}** (never guess tight values like 0.72 or < 1.42). Set allowedVehicles to ["bike","ebike","chair","trail"].
+Provide bounds in metres: width 0.76–1.10, height 1.42–1.92 and depth 0.60–0.96, which must be >= the actual combined size of all parts. Use values like {"width": 1.04, "height": 1.80, "depth": 0.96}. Set allowedVehicles to ${JSON.stringify(vehicles)}.
 
 Geometry:
 - All dimensions are metres. Hip reference is [-0.222,0.990,0]. Positive x points towards the handlebars, y points up and z goes sideways. The handlebar reference is [0.43,1.052,±0.238].
@@ -125,6 +178,6 @@ Model:
 - yaw and roll are finite numbers in radians with absolute value ≤ 4π. For ellipsoid and box, apply roll about z first, then yaw about y. Do not use NaN, Infinity, strings for numbers or expressions.
 - Allowed anchors: body, head, neck, back, leftHand, rightHand, leftFoot, rightFoot. Tag left/right arms and hands with anchor="leftHand"/"rightHand", and left/right legs and feet with anchor="leftFoot"/"rightFoot" so the game animates steering and pedaling automatically; omit limb anchors on limbless characters. Arms may extend to the handlebar reference. Do not generate a bicycle frame, wheels, roads, collision boxes or scenery.
 
-Budget each ellipsoid at 288 triangles, each tube at 40 and each box at 12, with a hard maximum total of 2400. Follow these primitive caps so the total never exceeds 2400: at most **6 ellipsoids** (only for torso/head), at most **8 tubes** (limbs/tail), and at most **14 boxes** (hands, feet, ears, snout, eyes). **Always set "triangleBudget": 2400** instead of guessing a smaller integer. Allow at most 6 accessories from eye, belly, scarf, vest, tail and antenna. Allowed accessory anchors: body, head, back, leftHand, rightHand. Accessory scale is 0.5–1.5 and colour is #RRGGBB.
+Budget each ellipsoid at ${ellipsoid} triangles, each tube at ${tube} and each box at ${box}, with a hard maximum total of **${maxTriangleBudget}**. **Set "triangleBudget": ${maxTriangleBudget}**. Allow at most ${maxAccessories} accessories from ${accessories.join(', ')}. Allowed accessory anchors: body, head, back, leftHand, rightHand. Accessory scale is 0.5–1.5 and colour is #RRGGBB.
 
-Identify only the character shown. Map its shapes to the supported primitives, fill all required fields, calculate the triangle cost and check bounds, hip offsets, dimensions, material references and anchors. List uncertain rear surfaces, joints or poses in unresolved, an array of at most 12 strings. previewNotes is an array of at most 12 short strings. confidence is a number from 0 to 1. Return only the final validated JSON.`;
+Identify only the character shown. Map its shapes to the supported primitives, fill all required fields, calculate the triangle cost and check bounds, hip offsets, dimensions, material references and anchors. List uncertain rear surfaces, joints or poses in unresolved, an array of at most ${maxUnresolvedEntries} strings. previewNotes is an array of at most ${maxUnresolvedEntries} short strings. confidence is a number from 0 to 1. Return only the final validated JSON.`;

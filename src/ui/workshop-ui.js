@@ -233,11 +233,14 @@ export function createWorkshopController({
 
   function installBikeParts() {
     if (race.rider.vehicle !== 'bike' || !race.setBike(buildBike(ui.bikeTyres.value, ui.bikeGears.value, ui.bikeBrakes.value, ui.bikeFrame.value, ui.bikeSprint.value))) return;
-    const { tyres, gears, brakes, frame, sprint } = race.bike;
-    try { getStorage()?.setItem(bikeKey, JSON.stringify({ tyres, gears, brakes, frame, sprint })); } catch {}
-    if (typeof scheduleLocalSave === 'function') scheduleLocalSave();
+    const room = getOnlineRoom();
+    if (!room) {
+      const { tyres, gears, brakes, frame, sprint } = race.bike;
+      try { getStorage()?.setItem(bikeKey, JSON.stringify({ tyres, gears, brakes, frame, sprint })); } catch {}
+      scheduleLocalSave();
+    }
     showBikeSetup();
-    if (typeof getOnlineRoom() !== 'undefined' && getOnlineRoom()?.state.phase === 'tuning') syncOnlineProfile();
+    if (room) syncOnlineProfile();
   }
 
   function installVehicleTuning(event) {
@@ -249,10 +252,12 @@ export function createWorkshopController({
     const next = Object.fromEntries(Array.from(poweredSlots, ([key, { select }]) => [key, select.value]));
     vehicleTunings[vehicle] = normalizeVehicleParts(vehicle, next);
     race.rider.tuning = buildVehicleTuning(vehicle, vehicleTunings[vehicle]);
-    storeVehicleTunings(vehicleTunings);
-    scheduleLocalSave();
+    if (!room) {
+      storeVehicleTunings(vehicleTunings);
+      scheduleLocalSave();
+    }
     showBikeSetup();
-    if (room?.state.phase === 'tuning') syncOnlineProfile();
+    if (room) syncOnlineProfile();
   }
 
   function importRiderSkinText(text) {

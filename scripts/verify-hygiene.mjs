@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { buildIdentity, stampBuildIdentity } from './build-manifest.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const require = createRequire(import.meta.url);
@@ -18,15 +19,16 @@ function walkFiles(dir, extensions, out = []) {
 
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
 const version = pkg.version;
+const build = buildIdentity(pkg);
 const buildSource = fs.readFileSync(path.join(ROOT, 'scripts', 'build.mjs'), 'utf8');
 const buildVersionMatch = buildSource.match(/const VERSION = '([^']+)';/);
 assert(buildVersionMatch && buildVersionMatch[1] === version, `scripts/build.mjs VERSION mismatch (${buildVersionMatch?.[1]} !== ${version})`);
 
 const indexHtml = fs.readFileSync(path.join(ROOT, 'src', 'index.html'), 'utf8');
-assert(indexHtml.split(version).length >= 3, `src/index.html missing ${version} version markers`);
+stampBuildIdentity(indexHtml, build, { labels: 2, file: 'src/index.html' });
 
 const onlineReadme = fs.readFileSync(path.join(ROOT, 'server', 'README.md'), 'utf8');
-assert(onlineReadme.split(version).length >= 3, `server/README.md missing ${version} version markers`);
+stampBuildIdentity(onlineReadme, build, { labels: 2, ids: 1, file: 'server/README.md' });
 
 const srcShared = require(path.join(ROOT, 'src', 'data', 'shared-rules.cjs'));
 const onlineShared = require(path.join(ROOT, 'server', 'shared-rules.cjs'));

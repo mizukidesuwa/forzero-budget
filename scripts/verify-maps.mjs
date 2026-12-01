@@ -4,11 +4,15 @@ import { readFileSync } from 'node:fs';
 import { alternateCamera } from '../src/data/interface.js';
 import { rideCamera } from '../src/render/ride-camera.js';
 import * as game from '../src/test-exports.js';
+import { mapDefinitions, supportsRouteSource } from '../src/data/maps.js';
+import { installHarbor } from './fixtures/harbor-map.mjs';
 
 const fixture = new URL('./fixtures/map-regression.json', import.meta.url);
-const campuses = ['szu', 'ucl', 'shunde'];
 const selected = process.argv.slice(2);
+if (selected.includes('harbor')) installHarbor();
+const campuses = mapDefinitions().map(map => map.id);
 const drive = { gas: true, brake: false, left: false, right: false, sprint: false };
+const registered = JSON.parse(readFileSync(new URL('./fixtures/map-registration.json', import.meta.url), 'utf8'));
 const terrainProbes = { szu: [32, 140, 4.9877], ucl: [0, 0, -.021], shunde: [0, 168, -.18] };
 
 function driveFrom(query, spawn, heading, exploring = false) {
@@ -36,13 +40,16 @@ function mapSnapshot(campus) {
   game.setActiveCampus(campus);
   game.buildRidingScene(campus);
   const query = game.createWorldQuery(campus);
-  const [gx, gz, height] = terrainProbes[campus];
+  const probe = terrainProbes[campus] ?? registered[campus]?.terrain;
+  assert.ok(probe, 'Missing rendered terrain probe: ' + campus);
+  const [gx, gz, height] = probe;
   assert.ok(Math.abs(query.terrainMeshHeight(gx, gz) - height) < 1e-8, campus + ' indexes its rendered ground');
   assertFirstPersonEyeHeight(campus);
   const routes = game.coursesByCampus[campus];
   const roads = campus === 'szu' ? [...game.roads, ...game.cityRoads.keys()]
     : campus === 'ucl' ? game.uclWays.map(way => way.path)
-      : [game.parkPath, game.pavilionWalk, game.mountainUp, game.mountainDown];
+      : campus === 'shunde' ? [game.parkPath, game.pavilionWalk, game.mountainUp, game.mountainDown]
+        : [...game.getCampusProvider(campus).getReplayPaths()];
   const collisionProbes = [];
   for (const path of roads) {
     for (let d = .21; d < path.length; d += 3.7) {
@@ -57,12 +64,12 @@ function mapSnapshot(campus) {
       }
     }
   }
-  const seed = campus === 'shunde' ? [] : ['326', 'W20261123'].map(code => {
+  const seed = !supportsRouteSource(campus, 'seed') ? [] : ['326', 'W20261123'].map(code => {
     const event = game.makeSeedCourse(game.readSeedCode(code, campus), campus);
     assert.ok(event, campus + ' seed ' + code);
     return [courseSnapshot(event), event.environment];
   });
-  const route = routes.find(event => event.id === { szu: 'ring', ucl: 'alleyway-slalom', shunde: 'qingyun-lake' }[campus]);
+  const route = routes.find(event => event.id === { szu: 'ring', ucl: 'alleyway-slalom' }[campus]) ?? routes[0];
   const { time, splits, samples } = route.benchmark;
   const ghost = JSON.parse(JSON.stringify(game.makeGhostFile(route, {
     vehicle: 'bike', time, splits, samples: [samples[0], samples[samples.length >> 1], samples.at(-1)],
@@ -330,12 +337,14 @@ function assertShundeCameraClearance() {
   }
 }
 
+const baseline = { ...JSON.parse(readFileSync(fixture, 'utf8')),
+  ...JSON.parse(readFileSync(new URL('./fixtures/map-registered-regression.json', import.meta.url), 'utf8')) };
 const results = Object.fromEntries((selected.length ? selected : campuses).map(campus => {
-  assert.ok(campuses.includes(campus), campus);
+  assert.ok(campuses.includes(campus), 'Unknown map: ' + campus);
+  assert.ok(baseline[campus], 'Missing map regression baseline: ' + campus);
   return [campus, mapSnapshot(campus)];
 }));
 
-const baseline = JSON.parse(readFileSync(fixture, 'utf8'));
 for (const [campus, actual] of Object.entries(results)) {
   assert.deepEqual(actual, baseline[campus], campus);
   game.setActiveCampus(campus);

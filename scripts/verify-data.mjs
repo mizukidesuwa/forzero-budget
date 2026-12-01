@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { englishText } from '../src/data/english-text.js';
+import { riderSkinPrompt } from '../src/data/rider-skin-prompt.js';
+import sharedRules from '../src/data/shared-rules.cjs';
 import * as game from '../src/test-exports.js';
 
 const require = createRequire(import.meta.url);
@@ -316,7 +318,7 @@ const baseSkin = {
   accessories: [],
   allowedVehicles: ['bike', 'ebike', 'chair', 'trail'],
   bounds: { width: 0.90, height: 1.60, depth: 0.80 },
-  triangleBudget: 2400,
+  triangleBudget: sharedRules.SKIN_CONSTANTS.maxTriangleBudget,
   model: {
     version: 1,
     parts: [
@@ -330,6 +332,40 @@ const baseSkin = {
 };
 const camelResult = game.validateSkinSpec(baseSkin);
 assert.equal(camelResult.valid, true, JSON.stringify(camelResult.errors));
+{
+  const { maxTriangleBudget, modelTriangleCosts } = sharedRules.SKIN_CONSTANTS;
+  const absoluteLimit = new RegExp(`\\*\\*${maxTriangleBudget}\\*\\*`);
+  for (const language of ['zh', 'en']) {
+    const [low, medium, high] = ['low', 'medium', 'high'].map(freedom => riderSkinPrompt(language, freedom));
+    assert.equal(new Set([low, medium, high]).size, 3);
+    for (const prompt of [low, medium, high]) assert.match(prompt, absoluteLimit);
+    const quota = /ellipsoid ≤ (\d+).*tube ≤ (\d+).*box ≤ (\d+)/;
+    for (const prompt of [low, medium]) {
+      const [, ellipsoids, tubes, boxes] = prompt.match(quota);
+      const cost = ellipsoids * modelTriangleCosts.ellipsoid + tubes * modelTriangleCosts.tube + boxes * modelTriangleCosts.box;
+      assert.ok(cost <= maxTriangleBudget);
+      assert.ok(prompt.includes(String(cost)), 'localized prompt describes the actual cost of its suggested quota');
+    }
+    assert.doesNotMatch(high, quota);
+  }
+  const details = [
+    { id: 'left_ear', primitive: 'ellipsoid', material: 'bodyMain', center: [0.03, 1.69, 0.13], size: [0.04, 0.08, 0.04] },
+    { id: 'right_ear', primitive: 'ellipsoid', material: 'bodyMain', center: [0.03, 1.69, -0.13], size: [0.04, 0.08, 0.04] },
+    { id: 'back_lobe', primitive: 'ellipsoid', material: 'bodyMain', center: [-0.30, 1.13, 0], size: [0.08, 0.12, 0.14] },
+  ];
+  for (const [freedom, parts] of [
+    ['low', []],
+    ['medium', details.slice(0, 2)],
+    ['high', details],
+    ['legacy', details],
+  ]) {
+    const spec = { ...baseSkin, id: `prompt-${freedom}`, model: { ...baseSkin.model, parts: [...baseSkin.model.parts, ...parts] } };
+    const imported = game.validateSkinProposal({ spec, confidence: 1, unresolved: [], previewNotes: [] });
+    assert.equal(imported.valid, true, JSON.stringify(imported.errors));
+    if (freedom === 'legacy') assert.equal(imported.proposal.spec.model.parts.filter(part => part.primitive === 'ellipsoid').length, 5);
+  }
+  assert.equal(game.validateSkinSpec({ ...baseSkin, triangleBudget: maxTriangleBudget + 1 }).valid, false);
+}
 for (const { valid, ...head } of [
   { primitive: 'ellipsoid', size: [0.20, 0.20, 0.20], yaw: 0, roll: 0.05, valid: true },
   { primitive: 'box', size: [0.44, 0.42, 0.40], yaw: 0.20, roll: 0.05, valid: true },

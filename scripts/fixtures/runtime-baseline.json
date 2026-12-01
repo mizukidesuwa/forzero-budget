@@ -3062,6 +3062,767 @@
         },
         "benchmarkTime": 184924.78,
         "stages": null
+      },
+      {
+        "id": "shunde2-lake",
+        "name": "栖霭湖环线",
+        "campus": "shunde2",
+        "length": 1896.8125,
+        "gatesCount": 11,
+        "gates": [
+          {
+            "index": 0,
+            "name": "雾楹门",
+            "distance": 0,
+            "half": 4,
+            "minCross": null,
+            "maxCross": null,
+            "rise": 0,
+            "p": [
+              0.034,
+              0.041,
+              -14.3
+            ]
+          },
+          {
+            "index": 1,
+            "name": "栖霭西堤弯",
+            "distance": 185.6779,
+            "half": 4,
+            "minCross": null,
+            "maxCross": null,
+            "rise": 0,
+            "p": [
+              -107.566,
+              0.041,
+              106.4635
+            ]
+          },
+          {
+            "index": 2,
+            "name": "栖霭西堤",
+            "distance": 378.9382,
+            "half": 4,
+            "minCross": null,
+            "maxCross": null,
+            "rise": 0,
+            "p": [
+              -77.6716,
+              0.041,
+              284.8261
+            ]
+          },
+          {
+            "index": 3,
+            "name": "燕弧湾口",
+            "distance": 598.9382,
+            "half": 4,
+            "minCross": null,
+            "maxCross": null,
+            "rise": 0,
+            "p": [
+              -79.0123,
+              0.041,
+              487.8203
+            ]
+          },
+          {
+            "index": 4,
+            "name": "叠岫绿廊",
+            "distance": 808.6079,
+            "half": 4,
+            "minCross": null,
+            "maxCross": null,
+            "rise": 0,
+            "p": [
+              121.9678,
+              0.041,
+              496.1258
+            ]
+          },
+          {
+            "index": 5,
+            "name": "琥苇湖滨",
+            "distance": 1028.6079,
+            "half": 4,
+            "minCross": null,
+            "maxCross": null,
+            "rise": 0,
+            "p": [
+              269.5599,
+              0.041,
+              356.9292
+            ]
+          },
+          {
+            "index": 6,
+            "name": "叠岫坡口",
+            "distance": 1213.2659,
+            "half": 4.2,
+            "minCross": null,
+            "maxCross": null,
+            "rise": 0,
+            "p": [
+              367.2074,
+              0.041,
+              225.4545
+            ]
+          },
+          {
+            "index": 7,
+            "name": "苇汐桥",
+            "distance": 1354.4659,
+            "half": 3.5,
+            "minCross": null,
+            "maxCross": null,
+            "rise": 0,
+            "p": [
+              399,
+              0.041,
+              89.8431
+            ]
+          },
+          {
+            "index": 8,
+            "name": "槿港引道",
+            "distance": 1618.7659,
+            "half": 4,
+            "minCross": null,
+            "maxCross": null,
+            "rise": 0,
+            "p": [
+              209.8208,
+              0.041,
+              13.2319
+            ]
+          },
+          {
+            "index": 9,
+            "name": "绀汀塔北麓",
+            "distance": 1791.7659,
+            "half": 4,
+            "minCross": null,
+            "maxCross": null,
+            "rise": 0,
+            "p": [
+              73.0458,
+              0.041,
+              -47.1
+            ]
+          },
+          {
+            "index": 10,
+            "name": "雾楹门冲线",
+            "distance": 1896.8125,
+            "half": 4,
+            "minCross": null,
+            "maxCross": null,
+            "rise": 0,
+            "p": [
+              0.034,
+              0.041,
+              -14.3
+            ]
+          }
+        ],
+        "medalTimes": {
+          "gold": 171010,
+          "silver": 197730,
+          "bronze": 229790
+        },
+        "benchmarkTime": 178134.62,
+        "stages": null
+      },
+      {
+        "id": "shunde2-climb",
+        "name": "叠岫岭登高赛",
+        "campus": "shunde2",
+        "length": 1659.0302,
+        "gatesCount": 9,
+        "gates": [
+          {
+            "index": 0,
+            "name": "苇汐桥",
+            "distance": 0,
+            "half": 3.5,
+            "minCross": null,
+            "maxCross": null,
+            "rise": 0,
+            "p": [
+              399,
+              0.041,
+              87.9964
+            ]
+          },
+          {
+            "index": 1,
+            "name": "叠岫坡口",
+            "distance": 145,
+            "half": 4.2,
+            "minCross": null,
+            "maxCross": null,
+            "rise": 0,
+            "p": [
+              367.99,
+              0.041,
+              227.688
+            ]
+          },
+          {
+            "index": 2,
+            "name": "叠岫一号折返",
+            "distance": 330,
+            "half": 4.5,
+            "minCross": null,
+            "maxCross": null,
+            "rise": 0,
+            "p": [
+              356.2771,
+              0.041,
+              363.941
+            ]
+          },
+          {
+            "index": 3,
+            "name": "栎影坡口",
+            "distance": 488,
+            "half": 4.5,
+            "minCross": null,
+            "maxCross": null,
+            "rise": 0,
+            "p": [
+              265.25,
+              0.041,
+              422.8456
+            ]
+          },
+          {
+            "index": 4,
+            "name": "栎影东林道",
+            "distance": 720,
+            "half": 4.5,
+            "minCross": null,
+            "maxCross": null,
+            "rise": 0,
+            "p": [
+              305.4519,
+              0.041,
+              504.1639
+            ]
+          },
+          {
+            "index": 5,
+            "name": "燕弧望湖弯",
+            "distance": 960,
+            "half": 4.5,
+            "minCross": null,
+            "maxCross": null,
+            "rise": 0,
+            "p": [
+              332.3723,
+              0.041,
+              697.4076
+            ]
+          },
+          {
+            "index": 6,
+            "name": "鹿回西盘道",
+            "distance": 1210,
+            "half": 4.5,
+            "minCross": null,
+            "maxCross": null,
+            "rise": 0,
+            "p": [
+              165.2153,
+              0.041,
+              635.1171
+            ]
+          },
+          {
+            "index": 7,
+            "name": "叠岫登顶口",
+            "distance": 1445,
+            "half": 4.5,
+            "minCross": null,
+            "maxCross": null,
+            "rise": 0,
+            "p": [
+              257.7687,
+              0.041,
+              426.8215
+            ]
+          },
+          {
+            "index": 8,
+            "name": "叠岫塔坪",
+            "distance": 1659.0302,
+            "half": 4.2,
+            "minCross": null,
+            "maxCross": null,
+            "rise": 0,
+            "p": [
+              285.3334,
+              0.041,
+              620.5183
+            ]
+          }
+        ],
+        "medalTimes": {
+          "gold": 157780,
+          "silver": 184070,
+          "bronze": 216940
+        },
+        "benchmarkTime": 164351.34,
+        "stages": null
+      },
+      {
+        "id": "shunde2-descent",
+        "name": "叠岫岭下行赛",
+        "campus": "shunde2",
+        "length": 1479.5082,
+        "gatesCount": 10,
+        "gates": [
+          {
+            "index": 0,
+            "name": "叠岫塔坪",
+            "distance": 0,
+            "half": 4.2,
+            "minCross": null,
+            "maxCross": null,
+            "rise": 0,
+            "p": [
+              285.3334,
+              0.041,
+              620.5183
+            ]
+          },
+          {
+            "index": 1,
+            "name": "叠岫西返道",
+            "distance": 185,
+            "half": 4.2,
+            "minCross": null,
+            "maxCross": null,
+            "rise": 0,
+            "p": [
+              154.6861,
+              0.041,
+              656.0186
+            ]
+          },
+          {
+            "index": 2,
+            "name": "栎影北返口",
+            "distance": 300,
+            "half": 4.5,
+            "minCross": null,
+            "maxCross": null,
+            "rise": 0,
+            "p": [
+              194.4576,
+              0.041,
+              552.0884
+            ]
+          },
+          {
+            "index": 3,
+            "name": "鹿回下行口",
+            "distance": 445,
+            "half": 4.5,
+            "minCross": null,
+            "maxCross": null,
+            "rise": 0,
+            "p": [
+              258.7083,
+              0.041,
+              425.5793
+            ]
+          },
+          {
+            "index": 4,
+            "name": "燕弧长弯",
+            "distance": 625,
+            "half": 4.5,
+            "minCross": null,
+            "maxCross": null,
+            "rise": 0,
+            "p": [
+              341.2599,
+              0.041,
+              358.4643
+            ]
+          },
+          {
+            "index": 5,
+            "name": "叠岫坡口",
+            "distance": 780,
+            "half": 4.2,
+            "minCross": null,
+            "maxCross": null,
+            "rise": 0,
+            "p": [
+              369.6352,
+              0.041,
+              241.051
+            ]
+          },
+          {
+            "index": 6,
+            "name": "苇汐桥",
+            "distance": 939,
+            "half": 3.5,
+            "minCross": null,
+            "maxCross": null,
+            "rise": 0,
+            "p": [
+              399,
+              0.041,
+              88.0047
+            ]
+          },
+          {
+            "index": 7,
+            "name": "槿港引道",
+            "distance": 1150,
+            "half": 4,
+            "minCross": null,
+            "maxCross": null,
+            "rise": 0,
+            "p": [
+              239.743,
+              0.041,
+              42.6086
+            ]
+          },
+          {
+            "index": 8,
+            "name": "绀汀塔北麓",
+            "distance": 1376,
+            "half": 4,
+            "minCross": null,
+            "maxCross": null,
+            "rise": 0,
+            "p": [
+              71.5075,
+              0.041,
+              -47.0994
+            ]
+          },
+          {
+            "index": 9,
+            "name": "雾楹门冲线",
+            "distance": 1479.5082,
+            "half": 4,
+            "minCross": null,
+            "maxCross": null,
+            "rise": 0,
+            "p": [
+              0.034,
+              0.041,
+              -14.3
+            ]
+          }
+        ],
+        "medalTimes": {
+          "gold": 134900,
+          "silver": 155970,
+          "bronze": 182670
+        },
+        "benchmarkTime": 140516.83,
+        "stages": null
+      },
+      {
+        "id": "shunde2-grand",
+        "name": "栖霭湖脊耐力赛",
+        "campus": "shunde2",
+        "length": 3250.6328,
+        "gatesCount": 19,
+        "gates": [
+          {
+            "index": 0,
+            "name": "雾楹门",
+            "distance": 0,
+            "half": 4,
+            "minCross": null,
+            "maxCross": null,
+            "rise": 0,
+            "p": [
+              0.034,
+              0.041,
+              -14.3
+            ]
+          },
+          {
+            "index": 1,
+            "name": "栖霭西堤弯",
+            "distance": 185.6779,
+            "half": 4,
+            "minCross": null,
+            "maxCross": null,
+            "rise": 0,
+            "p": [
+              -107.5654,
+              0.041,
+              106.4616
+            ]
+          },
+          {
+            "index": 2,
+            "name": "栖霭西堤",
+            "distance": 378.9382,
+            "half": 4,
+            "minCross": null,
+            "maxCross": null,
+            "rise": 0,
+            "p": [
+              -77.6723,
+              0.041,
+              284.8161
+            ]
+          },
+          {
+            "index": 3,
+            "name": "燕弧湾口",
+            "distance": 598.9382,
+            "half": 4,
+            "minCross": null,
+            "maxCross": null,
+            "rise": 0,
+            "p": [
+              -79.0136,
+              0.041,
+              487.8152
+            ]
+          },
+          {
+            "index": 4,
+            "name": "叠岫绿廊",
+            "distance": 808.6079,
+            "half": 4,
+            "minCross": null,
+            "maxCross": null,
+            "rise": 0,
+            "p": [
+              121.9665,
+              0.041,
+              496.1287
+            ]
+          },
+          {
+            "index": 5,
+            "name": "琥苇湖滨",
+            "distance": 1028.6079,
+            "half": 4,
+            "minCross": null,
+            "maxCross": null,
+            "rise": 0,
+            "p": [
+              269.5597,
+              0.041,
+              356.9299
+            ]
+          },
+          {
+            "index": 6,
+            "name": "叠岫坡口",
+            "distance": 1213.2659,
+            "half": 4.2,
+            "minCross": null,
+            "maxCross": null,
+            "rise": 0,
+            "p": [
+              366.9875,
+              0.041,
+              227.6594
+            ]
+          },
+          {
+            "index": 7,
+            "name": "叠岫一号折返",
+            "distance": 1393.7659,
+            "half": 4.5,
+            "minCross": null,
+            "maxCross": null,
+            "rise": 0,
+            "p": [
+              351.4427,
+              0.041,
+              362.0734
+            ]
+          },
+          {
+            "index": 8,
+            "name": "栎影岔口",
+            "distance": 1555.7659,
+            "half": 4.5,
+            "minCross": null,
+            "maxCross": null,
+            "rise": 0,
+            "p": [
+              264.6416,
+              0.041,
+              421.1442
+            ]
+          },
+          {
+            "index": 9,
+            "name": "叠岫塔坪",
+            "distance": 1769.5784,
+            "half": 4.2,
+            "minCross": null,
+            "maxCross": null,
+            "rise": 0,
+            "p": [
+              284.1832,
+              0.041,
+              619.5772
+            ]
+          },
+          {
+            "index": 10,
+            "name": "叠岫西返道",
+            "distance": 1953.5784,
+            "half": 4.2,
+            "minCross": null,
+            "maxCross": null,
+            "rise": 0,
+            "p": [
+              153.1589,
+              0.041,
+              658.0548
+            ]
+          },
+          {
+            "index": 11,
+            "name": "栎影北返口",
+            "distance": 2069.5784,
+            "half": 4.5,
+            "minCross": null,
+            "maxCross": null,
+            "rise": 0,
+            "p": [
+              194.8253,
+              0.041,
+              553.5903
+            ]
+          },
+          {
+            "index": 12,
+            "name": "鹿回下行口",
+            "distance": 2214.5784,
+            "half": 4.5,
+            "minCross": null,
+            "maxCross": null,
+            "rise": 0,
+            "p": [
+              257.6326,
+              0.041,
+              426.69
+            ]
+          },
+          {
+            "index": 13,
+            "name": "燕弧长弯",
+            "distance": 2393.5784,
+            "half": 4.5,
+            "minCross": null,
+            "maxCross": null,
+            "rise": 0,
+            "p": [
+              343.6578,
+              0.041,
+              359.3206
+            ]
+          },
+          {
+            "index": 14,
+            "name": "琥苇返程口",
+            "distance": 2548.5784,
+            "half": 4.2,
+            "minCross": null,
+            "maxCross": null,
+            "rise": 0,
+            "p": [
+              369.97,
+              0.041,
+              243.5751
+            ]
+          },
+          {
+            "index": 15,
+            "name": "苇汐桥",
+            "distance": 2708.0784,
+            "half": 3.5,
+            "minCross": null,
+            "maxCross": null,
+            "rise": 0,
+            "p": [
+              399,
+              0.041,
+              90.0509
+            ]
+          },
+          {
+            "index": 16,
+            "name": "槿港引道",
+            "distance": 2920.5784,
+            "half": 4,
+            "minCross": null,
+            "maxCross": null,
+            "rise": 0,
+            "p": [
+              239.7249,
+              0.041,
+              43.1544
+            ]
+          },
+          {
+            "index": 17,
+            "name": "绀汀塔北麓",
+            "distance": 3145.5784,
+            "half": 4,
+            "minCross": null,
+            "maxCross": null,
+            "rise": 0,
+            "p": [
+              73.0536,
+              0.041,
+              -47.1
+            ]
+          },
+          {
+            "index": 18,
+            "name": "雾楹门冲线",
+            "distance": 3250.6328,
+            "half": 4,
+            "minCross": null,
+            "maxCross": null,
+            "rise": 0,
+            "p": [
+              0.034,
+              0.041,
+              -14.3
+            ]
+          }
+        ],
+        "medalTimes": {
+          "gold": 297250,
+          "silver": 346800,
+          "bronze": 402530
+        },
+        "benchmarkTime": 309640.2,
+        "stages": [
+          {
+            "name": "栖霭湖至叠岫塔坪",
+            "from": 0,
+            "to": 1769.5784
+          },
+          {
+            "name": "叠岫塔坪至雾楹门",
+            "from": 1769.5784,
+            "to": 3250.6328
+          }
+        ]
       }
     ],
     "batchStats": {

@@ -1,9 +1,14 @@
 import { getPreferences, worldState } from '../core/state.js';
+import { randomSource } from '../core/math.js';
+import { knownSoundVolume, soundVolumeRange } from '../data/interface.js';
+import { rideFeedback } from '../data/ride-controls.js';
+import { rideAudioTargets } from '../ride/ride-feedback.js';
 
 export const CUSTOM_SOUND_KEYS = ['countdown', 'go', 'checkpoint', 'finish', 'bell', 'rejoin'];
 const customSoundMap = new Map();
 let customSoundReady = false;
 let toneContext = null;
+let soundOutput = null;
 let rideAudioEngine = null;
 let audioUnlockInstalled = false;
 
@@ -24,12 +29,25 @@ export function isSoundEnabled() {
   return getPreferences()?.sound !== false;
 }
 
+function soundLevel() {
+  return isSoundEnabled() ? knownSoundVolume(getPreferences()?.soundVolume) / soundVolumeRange.max : 0;
+}
+
+export function applySoundVolume() {
+  if (soundOutput) soundOutput.gain.setTargetAtTime(soundLevel(), toneContext.currentTime, 0.04);
+}
+
 function getToneContext(allowCreate = true) {
   try {
     if (!toneContext && allowCreate) {
       const Ctor = globalThis.AudioContext || globalThis.webkitAudioContext;
       if (!Ctor) return null;
-      toneContext = new Ctor();
+      const ctx = new Ctor();
+      const output = ctx.createGain();
+      output.gain.value = soundLevel();
+      output.connect(ctx.destination);
+      toneContext = ctx;
+      soundOutput = output;
     }
     if (toneContext?.state === 'suspended') void toneContext.resume().catch(() => {});
     return toneContext;
@@ -56,9 +74,10 @@ function ensureRideAudioEngine() {
     const len = Math.floor(rate * 2);
     const buffer = ctx.createBuffer(1, len, rate);
     const data = buffer.getChannelData(0);
+    const random = randomSource(rideFeedback.soundNoiseSeed);
     let last = 0;
     for (let i = 0; i < len; i++) {
-      const white = Math.random() * 2 - 1;
+      const white = random() * 2 - 1;
       last = (last + 0.04 * white) / 1.04;
       data[i] = white * 0.55 + last * 1.4;
     }
@@ -79,6 +98,15 @@ function ensureRideAudioEngine() {
     surfFilter.frequency.value = 320;
     const surfGain = ctx.createGain();
     surfGain.gain.value = 0;
+    const grains = ctx.createOscillator();
+    grains.type = 'triangle';
+    const grainDepth = ctx.createGain();
+    grainDepth.gain.value = 0;
+    const slipFilter = ctx.createBiquadFilter();
+    slipFilter.type = 'bandpass';
+    slipFilter.Q.value = 1.4;
+    const slipGain = ctx.createGain();
+    slipGain.gain.value = 0;
 
     const masterGain = ctx.createGain();
     masterGain.gain.value = isSoundEnabled() ? 0.55 : 0;
@@ -90,12 +118,19 @@ function ensureRideAudioEngine() {
     noise.connect(surfFilter);
     surfFilter.connect(surfGain);
     surfGain.connect(masterGain);
+    grains.connect(grainDepth);
+    grainDepth.connect(surfGain.gain);
 
-    masterGain.connect(ctx.destination);
+    noise.connect(slipFilter);
+    slipFilter.connect(slipGain);
+    slipGain.connect(masterGain);
+
+    masterGain.connect(soundOutput);
     noise.start();
+    grains.start();
 
     rideAudioEngine = {
-      ctx, noise, windFilter, windGain, surfFilter, surfGain, masterGain,
+      ctx, noise, windFilter, windGain, surfFilter, surfGain, grains, grainDepth, slipFilter, slipGain, masterGain,
       freehubPhase: 0, lastTickAt: 0,
     };
     return rideAudioEngine;
@@ -119,14 +154,6 @@ function playFreehubTick(ctx, destination, time) {
   } catch {}
 }
 
-export function setRideAudioMuted(muted) {
-  if (!rideAudioEngine) return;
-  try {
-    const t = rideAudioEngine.ctx.currentTime;
-    rideAudioEngine.masterGain.gain.setTargetAtTime(muted ? 0 : 0.55, t, 0.04);
-  } catch {}
-}
-
 export function updateRideAudio(rider, dt, active = true) {
   installAudioUnlock();
   const engine = ensureRideAudioEngine();
@@ -139,6 +166,9 @@ export function updateRideAudio(rider, dt, active = true) {
     if (!enabled) {
       engine.windGain.gain.setTargetAtTime(0, now, 0.05);
       engine.surfGain.gain.setTargetAtTime(0, now, 0.05);
+      engine.grainDepth.gain.setTargetAtTime(0, now, 0.05);
+      engine.slipGain.gain.setTargetAtTime(0, now, 0.05);
+      engine.freehubPhase = 0;
       return;
     }
     const spd = Math.abs(rider.speed ?? 0);
@@ -148,16 +178,16 @@ export function updateRideAudio(rider, dt, active = true) {
     engine.windFilter.frequency.setTargetAtTime(windFreq, now, 0.08);
     engine.windGain.gain.setTargetAtTime(windAmt * (1 + wake * .34), now, 0.08);
 
-    const braking = (rider.brake ?? 0) > 0.25 && spd > 2.2;
-    const offroad = !rider.paved && spd > 1.2;
-    const surfAmt = braking ? 0.075 * Math.min(1, spd / 12) : offroad ? 0.085 * Math.min(1, spd / 10) : 0;
-    const surfFreq = braking ? 920 : 280;
-    engine.surfFilter.frequency.setTargetAtTime(surfFreq, now, 0.06);
-    engine.surfGain.gain.setTargetAtTime(surfAmt, now, 0.06);
+    const { surfaceGain, surfaceFrequency, grainRate, grainDepth, slipGain, slipFrequency, freewheelRate } = rideAudioTargets(rider);
+    engine.surfFilter.frequency.setTargetAtTime(surfaceFrequency, now, .025);
+    engine.surfGain.gain.setTargetAtTime(surfaceGain, now, surfaceGain ? .025 : .055);
+    engine.grains.frequency.setTargetAtTime(grainRate, now, .025);
+    engine.grainDepth.gain.setTargetAtTime(grainDepth, now, surfaceGain ? .025 : .055);
+    engine.slipFilter.frequency.setTargetAtTime(slipFrequency, now, .055);
+    engine.slipGain.gain.setTargetAtTime(slipGain, now, .055);
 
-    if (rider.vehicle === 'bike' && spd > 2.8 && (rider.throttle ?? 0) < 0.08 && (rider.brake ?? 0) < 0.1) {
-      const rate = Math.min(16, 4 + spd * 0.72);
-      engine.freehubPhase += dt * rate;
+    if (freewheelRate) {
+      engine.freehubPhase += dt * freewheelRate;
       if (engine.freehubPhase >= 1 && now - engine.lastTickAt >= 0.045) {
         engine.freehubPhase %= 1;
         engine.lastTickAt = now;
@@ -210,7 +240,7 @@ export function playBuiltInTone(key) {
       gain.gain.linearRampToValueAtTime(peak, start + delay + 0.012);
       gain.gain.exponentialRampToValueAtTime(0.0001, start + delay + duration);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(soundOutput);
       osc.start(start + delay);
       osc.stop(start + delay + duration + 0.02);
     }
@@ -233,22 +263,40 @@ export async function initCustomSounds() {
       if (typeof url !== 'string' || !url.startsWith('/sound/')) continue;
       const audio = new Audio(url);
       audio.preload = 'auto';
-      customSoundMap.set(key, audio);
+      customSoundMap.set(key, { audio, gain: null });
     }
   } catch {}
 }
 
 export function playCustomSound(key) {
   if (!isSoundEnabled()) return false;
-  const base = customSoundMap.get(key);
-  if (!base) return playBuiltInTone(key);
+  const custom = customSoundMap.get(key);
+  if (!custom) return playBuiltInTone(key);
   try {
-    const clip = base.paused ? base : base.cloneNode();
+    const ctx = getToneContext(true);
+    if (!ctx) return false;
+    const useBase = custom.audio.paused;
+    const clip = useBase ? custom.audio : custom.audio.cloneNode();
     clip.currentTime = 0;
-    clip.volume = key === 'bell' ? 0.85 : 0.72;
-    void clip.play().catch(() => {});
+    let gain = useBase ? custom.gain : null;
+    if (!gain) {
+      gain = ctx.createGain();
+      gain.gain.value = key === 'bell' ? 0.85 : 0.72;
+      ctx.createMediaElementSource(clip).connect(gain);
+      gain.connect(soundOutput);
+      if (useBase) custom.gain = gain;
+      else {
+        const release = () => gain.disconnect();
+        clip.addEventListener('ended', release, { once: true });
+        clip.addEventListener('error', release, { once: true });
+      }
+    }
+    void clip.play().catch(() => {
+      if (!useBase) gain.disconnect();
+      playBuiltInTone(key);
+    });
     return true;
-  } catch { return false; }
+  } catch { return playBuiltInTone(key); }
 }
 
 worldState.hooks.playSound = playCustomSound;

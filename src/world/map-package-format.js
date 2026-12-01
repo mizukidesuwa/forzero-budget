@@ -1,0 +1,200 @@
+// @ts-check
+import { mapAssetCatalogVersion, mapAssetDefinitions, mapAuthoringLimits as limits, mapPackageFormat, mapPackageVersion, mapTerrainAppearance } from '../data/map-authoring.js';
+
+/** @typedef {import('../data/maps.cjs').MapBounds} Bounds */
+/** @typedef {[number, number]} Point */
+/** @typedef {{ id: string, halfWidth: number, surface: 'paved' | 'gravel', points: Point[] }} MapRoad */
+/** @typedef {{ road: string, start: number, end: number }} MapSection */
+/** @typedef {{ at: number, name: string, halfWidth: number }} MapGate */
+/** @typedef {{ id: string, name: string, description: string, sections: MapSection[], gates: MapGate[] }} MapCourse */
+/** @typedef {{ id: 'barrier', x: number, z: number, width: number, yaw: number, kind: 'works' | 'clearance', collides: boolean }} MapAsset */
+/** @typedef {{ point: Point, heading: number }} MapSpawn */
+/**
+ * @typedef {object} MapPackage
+ * @property {typeof mapPackageFormat} format
+ * @property {typeof mapPackageVersion} schemaVersion
+ * @property {typeof mapAssetCatalogVersion} assetVersion
+ * @property {string} id
+ * @property {string} mapRevision
+ * @property {string} name
+ * @property {string} station
+ * @property {Bounds} bounds
+ * @property {number} rotation
+ * @property {{columns: number, rows: number, heights: number[], color: string}} terrain
+ * @property {MapSpawn} spawn
+ * @property {MapSpawn[]} resetPoints
+ * @property {MapRoad[]} roads
+ * @property {MapCourse[]} courses
+ * @property {MapAsset[]} assets
+ */
+
+export class MapPackageError extends Error {
+  /** @param {string} path @param {string} reason */
+  constructor(path, reason) {
+    super(path + ': ' + reason);
+    this.name = 'MapPackageError';
+    this.path = path;
+  }
+}
+
+/** @param {string} path @param {string} reason @returns {never} */
+function fail(path, reason) {
+  throw new MapPackageError(path, reason);
+}
+
+/** @param {unknown} value @param {string} path @returns {Record<string, unknown>} */
+function object(value, path) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return fail(path, 'expected an object');
+  return /** @type {Record<string, unknown>} */ (value);
+}
+
+/** @param {unknown} value @param {string} path @param {number} min @param {number} max @returns {unknown[]} */
+function array(value, path, min, max) {
+  if (!Array.isArray(value) || value.length < min || value.length > max) return fail(path, 'expected ' + min + '–' + max + ' items');
+  return value;
+}
+
+/** @param {unknown} value @param {string} path @param {number} min @param {number} max */
+function number(value, path, min, max) {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) return fail(path, 'expected a number between ' + min + ' and ' + max);
+  return value;
+}
+
+/** @param {unknown} value @param {string} path @param {number} max */
+function label(value, path, max = limits.label) {
+  if (typeof value !== 'string' || !value.trim() || value.length > max || /[\u0000-\u001f\u007f-\u009f]/u.test(value)) return fail(path, 'invalid text');
+  return value.trim();
+}
+
+/** @param {unknown} value @param {string} path @param {RegExp} [pattern] @param {number} [max] */
+function identifier(value, path, pattern = /^[a-z][a-z0-9-]*$/, max = limits.id) {
+  const text = label(value, path, max);
+  if (!pattern.test(text)) return fail(path, 'invalid ID or revision');
+  return text;
+}
+
+/** @param {unknown} value @param {string} path @param {Bounds} bounds @returns {Point} */
+function point(value, path, bounds) {
+  const [x, z] = array(value, path, 2, 2);
+  return [number(x, path + '[0]', bounds.minX, bounds.maxX), number(z, path + '[1]', bounds.minZ, bounds.maxZ)];
+}
+
+/** @param {unknown} value @param {string} path @param {Bounds} bounds @returns {MapSpawn} */
+function spawn(value, path, bounds) {
+  const source = object(value, path);
+  return { point: point(source.point, path + '.point', bounds), heading: number(source.heading ?? 0, path + '.heading', -limits.maxAngle, limits.maxAngle) };
+}
+
+/** @param {unknown} value @param {number} index @param {Bounds} bounds @returns {MapAsset} */
+function asset(value, index, bounds) {
+  const path = 'assets[' + index + ']';
+  const source = object(value, path);
+  const id = source.id;
+  if (id !== 'barrier') return fail(path + '.id', 'unknown public asset ' + String(id).slice(0, limits.id));
+  const definition = mapAssetDefinitions[id].parameters;
+  const [x, z] = point([source.x, source.z], path + '.position', bounds);
+  const width = number(source.width, path + '.width', definition.width.min, definition.width.max);
+  const yaw = number(source.yaw ?? definition.yaw.default, path + '.yaw', definition.yaw.min, definition.yaw.max);
+  const kind = source.kind ?? definition.kind.default;
+  if (kind !== 'works' && kind !== 'clearance') return fail(path + '.kind', 'expected works or clearance');
+  const collides = source.collides ?? definition.collides.default;
+  if (typeof collides !== 'boolean') return fail(path + '.collides', 'expected a boolean');
+  return { id, x, z, width, yaw, kind, collides };
+}
+
+/** @param {unknown} value @param {number} index @param {Bounds} bounds @returns {MapRoad} */
+function road(value, index, bounds) {
+  const path = 'roads[' + index + ']';
+  const source = object(value, path);
+  const id = identifier(source.id, path + '.id');
+  const halfWidth = number(source.halfWidth, path + '.halfWidth', limits.minRoadHalfWidth, limits.maxRoadHalfWidth);
+  const surface = source.surface;
+  if (surface !== 'paved' && surface !== 'gravel') return fail(path + '.surface', 'expected paved or gravel');
+  const points = array(source.points, path + '.points', 2, limits.roadNodes).map((item, i) => point(item, path + '.points[' + i + ']', bounds));
+  for (let i = 1; i < points.length; i++) {
+    if (Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]) < limits.minRoadNodeSeparation) {
+      return fail(path + '.points[' + i + ']', 'adjacent road nodes need at least ' + limits.minRoadNodeSeparation + ' m separation');
+    }
+  }
+  return { id, halfWidth, surface, points };
+}
+
+/** @param {unknown} value @param {number} index @param {ReadonlySet<string>} roadIds @returns {MapCourse} */
+function course(value, index, roadIds) {
+  const path = 'courses[' + index + ']';
+  const source = object(value, path);
+  const id = identifier(source.id, path + '.id');
+  const name = label(source.name, path + '.name');
+  const description = source.description == null || source.description === '' ? '' : label(source.description, path + '.description', limits.description);
+  const sections = array(source.sections, path + '.sections', 1, limits.sections).map((item, i) => {
+    const at = path + '.sections[' + i + ']';
+    const section = object(item, at);
+    const road = identifier(section.road, at + '.road');
+    if (!roadIds.has(road)) return fail(at + '.road', 'unknown road ' + road);
+    const start = number(section.start ?? 0, at + '.start', 0, 1), end = number(section.end ?? 1, at + '.end', 0, 1);
+    if (start === end) return fail(at, 'road section has zero length');
+    return { road, start, end };
+  });
+  const gates = array(source.gates, path + '.gates', 2, limits.gates).map((item, i) => {
+    const atPath = path + '.gates[' + i + ']';
+    const gate = object(item, atPath);
+    return { at: number(gate.at, atPath + '.at', 0, 1), name: label(gate.name, atPath + '.name'),
+      halfWidth: number(gate.halfWidth ?? limits.defaultGateHalfWidth, atPath + '.halfWidth', limits.minGateHalfWidth, limits.maxGateHalfWidth) };
+  });
+  if (gates[0].at !== 0 || gates.at(-1)?.at !== 1 || gates.some((gate, i) => i > 0 && gate.at <= gates[i - 1].at)) {
+    return fail(path + '.gates', 'gates must increase from 0 to 1');
+  }
+  return { id, name, description, sections, gates };
+}
+
+/** @param {unknown} input @returns {MapPackage} */
+export function validateMapPackage(input) {
+  const data = object(input, 'map');
+  if (data.format !== mapPackageFormat || data.schemaVersion !== mapPackageVersion) {
+    return fail('schemaVersion', 'requires ' + mapPackageFormat + ' version ' + mapPackageVersion);
+  }
+  if (data.assetVersion !== mapAssetCatalogVersion) {
+    return fail('assetVersion', 'requires public asset catalogue version ' + mapAssetCatalogVersion);
+  }
+  const id = identifier(data.id, 'id');
+  const mapRevision = identifier(data.mapRevision, 'mapRevision', /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/, limits.revision);
+  const name = label(data.name, 'name');
+  const station = label(data.station, 'station');
+  const box = object(data.bounds, 'bounds');
+  const { mapCoordinate } = limits;
+  const bound = (/** @type {string} */ key) => number(box[key], 'bounds.' + key, -mapCoordinate, mapCoordinate);
+  const bounds = { minX: bound('minX'), maxX: bound('maxX'), minZ: bound('minZ'), maxZ: bound('maxZ') };
+  if (bounds.maxX - bounds.minX < limits.minMapSpan || bounds.maxZ - bounds.minZ < limits.minMapSpan) {
+    return fail('bounds', 'both axes need at least ' + limits.minMapSpan + ' m');
+  }
+  const rotation = number(data.rotation ?? 0, 'rotation', -limits.maxAngle, limits.maxAngle);
+  const ground = object(data.terrain, 'terrain');
+  const columns = number(ground.columns, 'terrain.columns', 2, limits.terrainGrid);
+  const rows = number(ground.rows, 'terrain.rows', 2, limits.terrainGrid);
+  if (!Number.isInteger(columns) || !Number.isInteger(rows)) return fail('terrain', 'grid sizes must be integers');
+  const heights = array(ground.heights, 'terrain.heights', columns * rows, columns * rows)
+    .map((value, i) => number(value, 'terrain.heights[' + i + ']', -limits.terrainHeight, limits.terrainHeight));
+  const color = label(ground.color ?? mapTerrainAppearance.ground, 'terrain.color', 7);
+  if (!/^#[0-9a-f]{6}$/i.test(color)) return fail('terrain.color', 'expected #RRGGBB');
+  const roads = array(data.roads, 'roads', 1, limits.roads).map((value, index) => road(value, index, bounds));
+  const roadIds = new Set(roads.map(road => road.id));
+  if (roadIds.size !== roads.length) return fail('roads', 'duplicate road ID');
+  const courses = array(data.courses, 'courses', 1, limits.courses).map((value, index) => course(value, index, roadIds));
+  if (new Set(courses.map(course => course.id)).size !== courses.length) return fail('courses', 'duplicate course ID');
+  const start = spawn(data.spawn, 'spawn', bounds);
+  const resetPoints = array(data.resetPoints ?? [], 'resetPoints', 0, limits.resetPoints).map((value, i) => spawn(value, 'resetPoints[' + i + ']', bounds));
+  const assets = array(data.assets ?? [], 'assets', 0, limits.assets).map((value, i) => asset(value, i, bounds));
+  return { format: mapPackageFormat, schemaVersion: mapPackageVersion, assetVersion: mapAssetCatalogVersion,
+    id, mapRevision, name, station, bounds, rotation, terrain: { columns, rows, heights, color }, spawn: start, resetPoints, roads, courses, assets };
+}
+
+/** @param {string} text @returns {MapPackage} */
+export function parseMapPackage(text) {
+  if (typeof text !== 'string' || text.length > limits.bytes || new TextEncoder().encode(text).length > limits.bytes) {
+    return fail('map', 'file exceeds ' + limits.bytes + ' bytes');
+  }
+  let input;
+  try { input = JSON.parse(text); }
+  catch { return fail('map', 'invalid JSON'); }
+  return validateMapPackage(input);
+}

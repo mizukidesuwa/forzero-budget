@@ -1,43 +1,22 @@
-import { getActiveCampus, getStorage, worldState } from '../core/state.js';
+import { getActiveCampus, worldState } from '../core/state.js';
+import { bindGameplayProfile, getGameplayProfileId } from '../core/gameplay-profiles.js';
 import { blindNavRules } from '../data/modes.js';
 import { cliffHazardAt, safeToRide, waterHazardAt } from '../world/query.js';
-import { courseVariantSuffix } from './course-variants.js';
+import { appendNightAttempt, defaultBlindProgress, nightAttemptFromResult, parseNightProgress } from './night-results.js';
 
 const ARROWS = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
 const DIRECTIONS = ['正前', '右前', '右侧', '右后', '正后', '左后', '左侧', '左前'];
 
-export function blindCourseKey(event, vehicle = 'bike', environmentKey = null) {
-  const base = event?.baseCourse ?? event;
-  const campus = event?.campus ?? getActiveCampus();
-  const course = `${campus}:${base?.id ?? 'route'}:${vehicle}` + courseVariantSuffix(event?.variant);
-  return environmentKey ? `${course}:${environmentKey}` : course;
-}
-
-export function defaultBlindProgress() {
-  return { clears: 0, bestByKey: {} };
-}
-
-export function readBlindProgress() {
+function readBlindProgress(storage) {
   try {
-    const raw = JSON.parse(getStorage()?.getItem(blindNavRules.storageKey));
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return defaultBlindProgress();
-    const bestByKey = {};
-    if (raw.bestByKey && typeof raw.bestByKey === 'object' && !Array.isArray(raw.bestByKey)) {
-      for (const [key, value] of Object.entries(raw.bestByKey)) {
-        if (typeof key === 'string' && Number.isFinite(value) && value > 0) bestByKey[key] = value;
-      }
-    }
-    return {
-      clears: Number.isInteger(raw.clears) && raw.clears >= 0 ? raw.clears : 0,
-      bestByKey,
-    };
+    return parseNightProgress(storage?.getItem(blindNavRules.storageKey)) ?? defaultBlindProgress();
   } catch {
     return defaultBlindProgress();
   }
 }
 
-export function saveBlindProgress(progress) {
-  try { getStorage()?.setItem(blindNavRules.storageKey, JSON.stringify(progress)); } catch {}
+function saveBlindProgress(progress, storage) {
+  try { storage?.setItem(blindNavRules.storageKey, JSON.stringify(progress)); } catch {}
   worldState.hooks.scheduleSave?.();
 }
 
@@ -53,6 +32,11 @@ export function relativeBearing(rider, targetPosition) {
 
 /** Pure state machine for Night Blind Run navigation modifier. */
 export function createBlindNav() {
+  const profiles = new Map();
+  function progressFor(profile) {
+    if (!profiles.has(profile.id)) profiles.set(profile.id, readBlindProgress(profile.storage));
+    return profiles.get(profile.id);
+  }
   return {
     enabled: false,
     active: false,
@@ -63,11 +47,11 @@ export function createBlindNav() {
     hazardLabel: '',
     hazardUntilMs: -Infinity,
     hazardCooldownUntilMs: -Infinity,
-    progress: readBlindProgress(),
+    get progress() { return progressFor(bindGameplayProfile()); },
 
-    refreshProgress() {
-      this.progress = readBlindProgress();
-      return this.progress;
+    refreshProgress(profileId = getGameplayProfileId()) {
+      profiles.delete(profileId);
+      return progressFor(bindGameplayProfile(profileId));
     },
 
     setEnabled(flag) {
@@ -178,15 +162,15 @@ export function createBlindNav() {
       return label;
     },
 
-    recordClear(event, vehicle, timeMs, unranked = false, environmentKey = null) {
-      if (unranked || !event || !(timeMs > 0)) return { clears: this.progress.clears, bestMs: null, isBest: false };
-      const key = blindCourseKey(event, vehicle, environmentKey);
-      const prev = this.progress.bestByKey[key];
-      const isBest = prev === undefined || timeMs < prev;
-      if (isBest) this.progress.bestByKey[key] = timeMs;
-      this.progress.clears += 1;
-      saveBlindProgress(this.progress);
-      return { clears: this.progress.clears, bestMs: this.progress.bestByKey[key], isBest };
+    /** @param {Parameters<typeof nightAttemptFromResult>[0]} result @param {Parameters<typeof nightAttemptFromResult>[1]} event */
+    recordClear(result, event, profile = bindGameplayProfile()) {
+      const progress = progressFor(profile);
+      const attempt = result.profileId === profile.id ? nightAttemptFromResult(result, event) : null;
+      if (!attempt) return { clears: progress.clears, bestMs: null, isBest: false };
+      const alreadyRecorded = Object.hasOwn(progress.attempts, result.attemptId);
+      const isBest = appendNightAttempt(progress, result.attemptId, attempt);
+      if (!alreadyRecorded) saveBlindProgress(progress, profile.storage);
+      return { clears: progress.clears, bestMs: progress.bestByKey[attempt.group] ?? null, isBest };
     },
   };
 }

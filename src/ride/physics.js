@@ -12,6 +12,7 @@ import { cityVehicles } from '../world/geometry.js';
 import { courseGround, createWorldQuery } from '../world/query.js';
 import { cachedTrafficPosition } from '../world/traffic.js';
 import { TYRE_RADIUS, WHEEL_TEETH_RATIO } from './models.js';
+import { applyBraking, steeringAxis, updateBrakePressure } from './control-state.js';
 import { crossesTerrainStep } from './terrain-transition.js';
 import { bicycleGravelSpeed, buildVehicleTuning, stockBike, wetBrakeScale, wetGripScale } from './vehicles.js';
 
@@ -22,7 +23,7 @@ import { poweredDefaults } from '../data/vehicles.js';
 export { vehicleSkills } from '../data/vehicle-skills.js';
 
 export function updateBicyclePosture(rider, input, grade, dt) {
-  const speed = rider.speed, turn = input.left || input.right;
+  const speed = rider.speed, turn = steeringAxis(input) !== 0;
   const braking = input.brake || rider.brake > .2;
   const stand = rider.sprinting && !braking && speed < 9.5 && (grade > .025 || speed < 6.2 || turn);
   const alreadyLow = rider.posture === 'tuck';
@@ -78,7 +79,7 @@ export function updateVehicleSkill(rider, input, dt) {
     updateRocketBoost(rider, input, held, dt);
   } else if (rider.vehicle === 'trail') {
     const skill = skillPhysics.trail;
-    const drifting = held && Boolean(input.left) !== Boolean(input.right) && speed >= skill.driftSpeed && !input.brake && rider.energy > skill.driftMinEnergy;
+    const drifting = held && steeringAxis(input) !== 0 && speed >= skill.driftSpeed && !input.brake && rider.energy > skill.driftMinEnergy;
     if (!held && rider.skillHeld && rider.driftTime >= skill.boostMinDriftTime && rider.energy > skill.boostEnergy) {
       rider.exitBoost = skill.boostTime * (skillTuning?.boostTime ?? 1);
       rider.energy -= skill.boostEnergy;
@@ -294,7 +295,8 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
   const p = rider.position;
   const { paved, vehicle } = rider, cycling = vehicle === 'bike';
   const bike = cycling ? rider.bike : (rider.tuning ?? buildVehicleTuning(vehicle));
-  const surfaceKind = campus === 'shunde' ? query.surfaceKindAt(p[0], p[2], exploring) : (paved ? 'paved' : 'grass');
+  const variedSurface = query.hasSurfaceKinds;
+  const surfaceKind = variedSurface ? query.surfaceKindAt(p[0], p[2], exploring) : (paved ? 'paved' : 'grass');
   const gravel = surfaceKind === 'gravel';
   const poweredOnGravel = gravel && !cycling;
   const { bicycleGravel, grass, paved: road, puddle: puddleRules } = surfacePhysics;
@@ -302,7 +304,7 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
   const { traction: windRules } = windPhysics;
   rider.surfaceKind = surfaceKind;
   rider.throttle = mix(rider.throttle, input.gas && !input.brake ? 1 : 0, 1 - Math.exp(-12.6 * dt));
-  rider.brake = mix(rider.brake, input.brake ? 1 : 0, 1 - Math.exp(-(input.brake ? 18.0 : 24.0) * dt));
+  updateBrakePressure(rider, input, dt);
 
   if (!input.sprint) rider.sprintLocked = false;
   rider.sprinting = cycling && (paved || gravel || bike.magicGrip) && !input.brake && input.sprint && !rider.sprintLocked && rider.speed > sprint.minSpeed && rider.energy > sprint.minEnergy;
@@ -352,15 +354,9 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
     (rider.drafting ? wakeTuning.drag : 1) * (1 - tuck * .36) * windDragScale + (rider.regenDrag ?? 0);
 
   if (input.brake) {
-    if (rider.speed > .03) {
-      rider.speed = Math.max(0, rider.speed - Math.max(0, rider.brake * 9.3 * (bike.brakePower ?? 1) * wetBrake * (poweredOnGravel ? bike.gravelBrake : 1) + drag + hillAcceleration) * dt);
-      rider.stationaryBrake = 0;
-    } else {
-      rider.stationaryBrake += dt;
-      if (rider.stationaryBrake > .18) rider.speed = Math.max(-2.18, rider.speed - rider.brake * 2.35 * dt);
-    }
+    const deceleration = rider.brake * 9.3 * (bike.brakePower ?? 1) * wetBrake * (poweredOnGravel ? bike.gravelBrake : 1) + drag + hillAcceleration;
+    applyBraking(rider, deceleration, dt);
   } else {
-    rider.stationaryBrake = 0;
     const fast = clamp((rider.speed / Math.max(1, limit) - .42) / .56, 0, 1);
     const gearing = mix(bike.force, bike.highForce ?? bike.force, fast);
     const groundForce = paved ? road.force : gravel ? (cycling ? bicycleGravel.force : bike.gravelForce) : cycling ? grass.bicycleForce : grass.poweredForce;
@@ -375,7 +371,7 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
   }
 
   const forward = rider.speed < -.04 ? -1 : 1, velocity = Math.abs(rider.speed);
-  const steer = Number(input.right) - Number(input.left);
+  const steer = steeringAxis(input);
   const speedFactor = clamp(velocity / 13.2, 0, 1);
   const trail = vehicle === 'trail';
   const steerScale = bike.steerScale ?? 1;
@@ -464,7 +460,7 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
     [x, z] = resolveVehicleCollisions(rider, x, z, p[1], trafficClock,
       (px, pz) => movementAt(px, pz) === 'clear', actors, query, environment?.collision);
   }
-  if (campus === 'shunde') {
+  if (variedSurface) {
     rider.surfaceKind = query.surfaceKindAt(x, z, exploring);
     rider.paved = rider.surfaceKind === 'paved';
   } else {
@@ -473,7 +469,8 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
   }
   const height = rider.paved ? ROAD_Y + .002 : -.006;
   const heightAfter = (x === targetX && z === targetZ ? targetSupport : supportAt(x, z)).height;
-  rider.position = [x, heightAfter + mix(p[1] - heightBefore, height, 1 - Math.exp(-13 * dt)), z];
+  const held = input.brake && rider.speed === 0 && x === p[0] && z === p[2];
+  rider.position = held ? p : [x, heightAfter + mix(p[1] - heightBefore, height, 1 - Math.exp(-13 * dt)), z];
   rider.travel += forward * Math.hypot(x - p[0], heightAfter - heightBefore, z - p[2]);
   return p;
 }

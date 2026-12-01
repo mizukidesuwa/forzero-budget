@@ -1,0 +1,40 @@
+{
+  "shunde2": {
+    "source": "2.6.6fork-b7 (79390d7)",
+    "terrain": [
+      0,
+      -14.3,
+      0.8560000000000001
+    ],
+    "shapeTriangles": [
+      7912,
+      61720,
+      0,
+      100564,
+      17360,
+      0,
+      58,
+      98959
+    ],
+    "meshCells": 1384
+  },
+  "harbor": {
+    "source": "Harbor map capability fixture, revision 1",
+    "terrain": [
+      50,
+      1,
+      0
+    ],
+    "shapeTriangles": [
+      0,
+      120,
+      0,
+      0,
+      542,
+      0,
+      0,
+      2
+    ],
+    "meshCells": 14
+  }
+}

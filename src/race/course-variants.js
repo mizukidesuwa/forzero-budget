@@ -44,7 +44,7 @@ export function deriveCourseVariant(event, { direction = 'forward', laps = 1 } =
   const variant = { direction: reverse ? 'reverse' : 'forward', laps: count };
   const suffix = [reverse && '反向', count > 1 && count + ' 圈'].filter(Boolean);
   const derived = makeCourse(base.id, [base.name, ...suffix].join(' · '), base.description, path, spec, path.length, {
-    absolute: true, campus: base.campus, cityAccess: base.cityAccess,
+    absolute: true, campus: base.campus, mapRevision: base.mapRevision, cityAccess: base.cityAccess,
     flyover: base.flyover, thresholds: base.thresholds, revision: base.revision,
   });
   derived.baseCourse = base;

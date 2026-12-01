@@ -1,28 +1,44 @@
 import { COUNTDOWN_TICKS, PHYSICS_STEP, REJOIN_MS, STEP_MS } from '../core/clock.js';
 import { clamp, mix } from '../core/math.js';
-import { getActiveCampus, getStorage, worldState } from '../core/state.js';
+import { getActiveCampus, worldState } from '../core/state.js';
+import { bindGameplayProfile, getGameplayProfileId } from '../core/gameplay-profiles.js';
+import { RIDE_RULES_REVISION } from '../data/ride-controls.js';
 import { MAX_REPLAY_SAMPLES, crossesGate, packPose, recordingRules, replayAt } from '../replay/ghost.js';
+import { replayFromTimedAttempt } from '../replay/timed-replay.js';
 import { soloBudget } from '../ride/budget.js';
 import { makeCyclist, moveCyclist } from '../ride/physics.js';
-import { bicycleAppearance, buildVehicleTuning, knownVehicle, stockBike, vehicleChoices } from '../ride/vehicles.js';
+import { tuning190 } from '../ride/tuning-rules.js';
+import { bicycleAppearance, buildBike, buildVehicleTuning, knownVehicle, stockBike, vehicleChoices } from '../ride/vehicles.js';
 import { activeWind, captureRideEnvironment } from '../world/environment.js';
 import { courseFrame, plannedSpeed } from '../world/geometry.js';
-import { courseGround, nearestSafeRoad, surfaceAt, surfaceKindAt } from '../world/query.js';
+import { courseGround, createWorldQuery, nearestSafeRoad, surfaceAt } from '../world/query.js';
+import { resolveMap } from '../world/registry.js';
+import { routeRefForCourse } from '../world/route-resolver.js';
 import { raceTrafficTime, stageRaceTraffic, trialTraffic } from '../world/traffic.js';
 import {
-  checkpointRecordKey, crossesRaceLine, guideProgressAt, loadBest, vehicleBenchmark,
+  checkpointRecordKey, courseMedalThresholds, crossesRaceLine, guideProgressAt, loadBest, personalResultHistory, vehicleBenchmark,
 } from './records.js';
 import { recordAiWin } from './ai-results.js';
 import { prepareRivals, rivalComparison, stepRivals } from './rivals.js';
 import { createRaceFeedbackStats, summarizeRaceFeedback } from './feedback.js';
 import { matchRecordedEnvironment, raceEnvironmentKey } from './environment-key.js';
+import { createGameplaySession } from './gameplay-session.js';
+import { courseLayoutFingerprint } from './route-layout.js';
+import { earnedMedal, mergeRaceMedals, validResultTiming } from './personal-results.js';
+
+/** @param {ReturnType<typeof captureRideEnvironment>} environment */
+function freezeLaunchEnvironment(environment) {
+  const wind = environment.wind;
+  return Object.freeze({ ...environment, wind: wind ? Object.freeze({ ...wind, vector: Object.freeze([...wind.vector]) }) : null });
+}
 
 export class TimeTrial {
   constructor(event, bike = stockBike, vehicle = 'bike', worldQuery = null) {
     this.bike = bike;
     this.vehicle = knownVehicle(vehicle);
     this.worldQuery = worldQuery;
-    this.sessionRecords = new Map();
+    this.online = false;
+    this.recordsByProfile = new Map();
     this.practiceBest = new Map();
     this.practice = null;
     this.nextGate = 0;
@@ -32,6 +48,9 @@ export class TimeTrial {
     this.freeHazardNotice = null;
     this.extraOpponents = [];
     this.previousRiderPose = null;
+    this.gameplay = createGameplaySession();
+    this.attemptId = null;
+    this.gameplay.register('time-trial', request => this.prepareTimedAttempt(request));
     this.select(event);
   }
 
@@ -76,6 +95,16 @@ export class TimeTrial {
   }
 
   get progressEstimate() { return this.routeAnchor; }
+  get sessionRecords() { return this.recordsForProfile(getGameplayProfileId()); }
+
+  recordsForProfile(profileId) {
+    let records = this.recordsByProfile.get(profileId);
+    if (!records) {
+      records = new Map();
+      this.recordsByProfile.set(profileId, records);
+    }
+    return records;
+  }
 
   get previewEnvironmentKey() {
     return raceEnvironmentKey(this.event, this.captureStartEnvironment());
@@ -105,42 +134,51 @@ export class TimeTrial {
   }
 
   /** @param {string} vehicle @param {string} environment */
-  setRecordContext(vehicle, environment) {
+  setRecordContext(vehicle, environment, profile = this.attemptProfile ?? bindGameplayProfile()) {
     const key = checkpointRecordKey(this.event, vehicle, environment);
     const { run, medals } = vehicleBenchmark(this.event, vehicle);
     this.recordEnvironment = environment;
     this.recordVehicle = vehicle;
+    this.recordProfileId = profile.id;
     this.recordRules = recordingRules(vehicle);
-    this.bestRun = this.sessionRecords.get(key) ?? loadBest(this.event, vehicle, environment);
+    this.bestRun = this.recordsForProfile(profile.id).get(key) ?? loadBest(this.event, vehicle, environment, profile.storage);
     this.best = this.bestRun?.time ?? null;
+    this.historicalBest = personalResultHistory(this.event, vehicle, environment, profile.storage)[0] ?? null;
     this.medalTimes = medals;
-    this.reference = (this.opponent?.environment === environment ? this.opponent : null) ?? this.bestRun ?? run;
+    this.reference = (this.opponent?.environment === environment ? this.opponent : null) ??
+      (this.bestRun?.samples?.length ? this.bestRun : run);
   }
 
   refreshPreviewRecords() {
     if (this.phase !== 'free' || this.rideEnvironment) return;
     const vehicle = this.entryVehicle;
     const environment = this.previewEnvironmentKey;
-    if (this.recordEnvironment !== environment || this.recordVehicle !== vehicle) this.setRecordContext(vehicle, environment);
+    if (this.recordProfileId !== getGameplayProfileId() || this.recordEnvironment !== environment || this.recordVehicle !== vehicle) {
+      this.setRecordContext(vehicle, environment);
+    }
   }
 
-  /** @param {Parameters<typeof captureRideEnvironment>[2]} options */
-  freezeEnvironment(options) {
-    this.rideEnvironment = this.captureStartEnvironment(options);
+  /** @param {ReturnType<typeof captureRideEnvironment>} environment */
+  freezeEnvironment(environment) {
+    this.rideEnvironment = environment;
     stageRaceTraffic(this, this.rideEnvironment);
     this.environmentKey = raceEnvironmentKey(this.event, this.rideEnvironment);
     this.setRecordContext(this.rider.vehicle, this.environmentKey);
   }
 
-  /** @param {ReadonlySet<string>} keys */
-  refreshRestoredRecords(keys) {
-    for (const key of keys) this.sessionRecords.delete(key);
+  /** @param {ReadonlySet<string>} keys @param {string} [profileId] */
+  refreshRestoredRecords(keys, profileId = getGameplayProfileId()) {
+    const records = this.recordsByProfile.get(profileId);
+    for (const key of keys) records?.delete(key);
+    if (this.recordProfileId !== profileId) return;
     const entry = this.phase === 'free' ? this.entryVehicle : this.rider.vehicle;
     const environment = this.environmentKey ?? this.previewEnvironmentKey;
+    const profile = bindGameplayProfile(profileId);
+    this.historicalBest = personalResultHistory(this.event, entry, environment, profile.storage)[0] ?? null;
     if (!keys.has(checkpointRecordKey(this.event, entry, environment))) return;
-    this.bestRun = loadBest(this.event, entry, environment);
+    this.bestRun = loadBest(this.event, entry, environment, profile.storage);
     this.best = this.bestRun?.time ?? null;
-    if (this.phase === 'free') this.setRecordContext(entry, environment);
+    if (this.phase === 'free') this.setRecordContext(entry, environment, profile);
   }
 
   setBike(bike) {
@@ -161,66 +199,113 @@ export class TimeTrial {
     return this.sector(stage.finishGate, stage.index ? stage.startGate : -1, stage.name);
   }
 
-  /** @param {number} fromGate @param {number} toGate @param {Parameters<typeof captureRideEnvironment>[2]} [options] */
-  startPractice(fromGate, toGate, options = {}) {
-    if (!this.checkStartEnvironment(options)) return false;
-    const budget = soloBudget(this);
-    if (budget.over) return false;
-    this.freeRide();
-    this.unranked = budget.illegal;
-    const gates = this.event.gates;
-    const startGate = gates[fromGate], endGate = gates[toGate];
-    const entry = this.entryVehicle;
-    const drive = entry === 'bike' ? this.bike : buildVehicleTuning(entry, worldState.vehicleTunings?.[entry]);
-    const entrySpeed = fromGate > 0 ? Math.min(drive.roadSpeed * .86, plannedSpeed(this.event, startGate.distance) * .80) : 0;
+  prepareTimedAttempt({ options, practice = null, mode = 'time-trial', snapshot = {}, profileId = getGameplayProfileId(),
+    launch = null, recordReplay = true, onStart, onTerminal, onRelease } = {}) {
+    this.startFailure = null;
+    const event = this.event;
+    const challenge = mode === 'challenge';
+    if (challenge && (!launch?.environment || !launch.parts || !Object.hasOwn(vehicleChoices, launch.vehicle) || practice || this.online)) return { reason: /** @type {const} */ ('invalid-challenge') };
+    const environment = challenge ? freezeLaunchEnvironment(launch.environment) : this.captureStartEnvironment(options);
+    const environmentKey = raceEnvironmentKey(event, environment);
+    if (!this.hasCompatibleOpponents(environmentKey)) {
+      this.startFailure = 'environment';
+      return { reason: /** @type {const} */ ('environment-mismatch') };
+    }
+    const build = challenge || practice ? null : worldState.hooks.onlineRoundBuild?.() ?? null;
+    const budget = challenge ? null : build ?? soloBudget(this);
+    if (budget?.over) return { reason: /** @type {const} */ ('budget-exceeded') };
+    const vehicle = challenge ? launch.vehicle : build?.vehicle ?? this.entryVehicle;
+    const challengeParts = challenge ? tuning190.sanitize(vehicle, launch.parts) : null;
+    if (challengeParts && (Object.keys(challengeParts).length !== Object.keys(launch.parts).length ||
+        Object.entries(challengeParts).some(([slot, part]) => launch.parts[slot] !== part) ||
+        tuning190.summarize(vehicle, challengeParts).illegal)) return { reason: /** @type {const} */ ('invalid-challenge') };
+    const bike = challengeParts && vehicle === 'bike'
+      ? buildBike(challengeParts.tyres, challengeParts.gears, challengeParts.brakes, challengeParts.frame, challengeParts.sprint)
+      : { ...(build?.bike ?? this.bike) };
+    const tuning = challengeParts && vehicle !== 'bike' ? buildVehicleTuning(vehicle, challengeParts) : build?.tuning;
+    const rider = makeCyclist(event, bike, vehicle, tuning, this.worldQuery);
+    const route = routeRefForCourse(event);
+    const layout = route?.route.layout ?? courseLayoutFingerprint(event);
+    const parts = tuning190.sanitize(vehicle, vehicle === 'bike' ? rider.bike : rider.tuning.parts);
+    const profile = bindGameplayProfile(profileId);
+    return {
+      profileId,
+      snapshot: {
+        ...snapshot, mapId: event.campus, mapRevision: route?.route.mapRevision ?? null, routeKey: route?.key ?? null,
+        layout, environmentKey, vehicle, parts, rulesRevision: RIDE_RULES_REVISION, routeRef: route?.route ?? null,
+      },
+      start: attempt => {
+        this.resetRide();
+        this.attemptId = attempt.attemptId;
+        this.attemptProfile = profile;
+        this.practice = null;
+        this.challengeRun = challenge;
+        this.recordReplay = recordReplay;
+        this.blindRun = mode === 'blind';
+        this.unranked = Boolean(budget?.illegal);
+        this.rider = rider;
+        this.countdownTicks = practice ? Math.round(COUNTDOWN_TICKS * .5) : COUNTDOWN_TICKS;
+        this.countdown = this.countdownTicks * PHYSICS_STEP;
+        this.phase = 'count';
+        if (practice) this.setupPractice(practice.fromGate, practice.toGate, environmentKey);
+        this.freezeEnvironment(environment);
+        if (!practice && !challenge) {
+          this.rivals = prepareRivals(this);
+          stepRivals(this, 0);
+        }
+        this.frames = recordReplay ? [packPose(0, rider)] : [];
+        this.replayInterval = this.recordRules.interval;
+        this.nextRecording = this.replayInterval;
+        onStart?.(attempt);
+      },
+      setPaused: this.online ? undefined : paused => { this.paused = paused; },
+      settle: onTerminal ? result => onTerminal(result, event, profile) : undefined,
+      release: onRelease,
+    };
+  }
+
+  setupPractice(fromGate, toGate, environmentKey) {
+    const startGate = this.event.gates[fromGate], endGate = this.event.gates[toGate];
+    const { rider } = this;
+    const drive = rider.tuning ?? rider.bike;
     const campus = this.worldQuery?.campus ?? getActiveCampus();
-    this.rider = makeCyclist(this.event, this.bike, entry, null, this.worldQuery);
     if (fromGate > 0) {
       const frame = courseFrame(this.event.path, startGate.distance);
-      this.rider.position = courseGround(this.event, frame.p, startGate.rise);
-      this.rider.heading = Math.atan2(frame.f[2], frame.f[0]);
-      this.rider.paved = this.worldQuery
-        ? this.worldQuery.surfaceAt(this.rider.position[0], this.rider.position[2], campus === 'szu')
-        : surfaceAt(this.rider.position[0], this.rider.position[2], campus === 'szu', campus);
+      rider.position = courseGround(this.event, frame.p, startGate.rise);
+      rider.heading = Math.atan2(frame.f[2], frame.f[0]);
+      rider.paved = this.worldQuery
+        ? this.worldQuery.surfaceAt(rider.position[0], rider.position[2], campus === 'szu')
+        : surfaceAt(rider.position[0], rider.position[2], campus === 'szu', campus);
     }
     this.nextGate = fromGate + 1;
     this.routeAnchor = startGate.distance;
-    this.phase = 'count';
-    this.countdownTicks = Math.round(COUNTDOWN_TICKS * .5);
-    this.countdown = this.countdownTicks * PHYSICS_STEP;
-    this.freezeEnvironment(options);
     this.practice = {
-      fromGate, toGate, entrySpeed,
-      key: `${checkpointRecordKey(this.event, entry, this.environmentKey)}:sector:${fromGate}-${toGate}`,
+      fromGate, toGate,
+      entrySpeed: fromGate > 0 ? Math.min(drive.roadSpeed * .86, plannedSpeed(this.event, startGate.distance) * .80) : 0,
+      key: `${this.attemptProfile.id}:${checkpointRecordKey(this.event, rider.vehicle, environmentKey)}:sector:${fromGate}-${toGate}`,
       name: `${startGate.name} → ${endGate.name}`,
     };
-    this.frames = [packPose(0, this.rider)];
-    this.replayInterval = this.recordRules.interval;
-    this.nextRecording = this.replayInterval;
+  }
+
+  /** @param {number} fromGate @param {number} toGate @param {Parameters<typeof captureRideEnvironment>[2]} [options] */
+  startPractice(fromGate, toGate, options = {}) {
+    if (!Number.isInteger(fromGate) || !Number.isInteger(toGate) || fromGate < 0 || toGate <= fromGate || toGate >= this.event.gates.length) return false;
+    if (!this.gameplay.request('time-trial', { options, practice: { fromGate, toGate } })) return false;
   }
 
   /** @param {Parameters<typeof captureRideEnvironment>[2]} [options] */
-  start(options = {}) {
-    if (!this.checkStartEnvironment(options)) return false;
-    const build = worldState.hooks.onlineRoundBuild?.() ?? null;
-    const budget = build ?? soloBudget(this);
-    if (budget.over) return false;
-    this.practice = null;
-    this.freeRide();
-    this.unranked = budget.illegal;
-    this.rider = makeCyclist(this.event, build?.bike ?? this.bike, build?.vehicle ?? this.entryVehicle, build?.tuning, this.worldQuery);
-    this.phase = 'count';
-    this.countdownTicks = COUNTDOWN_TICKS;
-    this.countdown = this.countdownTicks * PHYSICS_STEP;
-    this.freezeEnvironment(options);
-    this.rivals = prepareRivals(this);
-    stepRivals(this, 0);
-    this.frames = [packPose(0, this.rider)];
-    this.replayInterval = this.recordRules.interval;
-    this.nextRecording = this.replayInterval;
+  start(options = {}, context = {}) {
+    if (!this.gameplay.request('time-trial', { ...context, options })) return false;
   }
 
-  freeRide() {
+  freeRide(reason = 'free-ride') {
+    if (this.attemptId) this.gameplay.cancel(this.attemptId, reason);
+    this.resetRide();
+  }
+
+  resetRide() {
+    this.attemptId = null;
+    this.attemptProfile = null;
     this.unranked = false;
     this.rivals = [];
     this.rider.rivalPoses = [];
@@ -248,6 +333,8 @@ export class TimeTrial {
     this.rejoinReason = null;
     this.freeHazardNotice = null;
     this.lastRun = null;
+    this.challengeRun = false;
+    this.recordReplay = true;
     this.blindRun = false;
     this.blindResult = null;
     this.lastGatePass = null;
@@ -301,7 +388,7 @@ export class TimeTrial {
       worldState.hooks.playSound?.('checkpoint');
       return false;
     }
-    this.finishAt(split);
+    this.finishAt(split, this.attemptId);
     return true;
   }
 
@@ -374,6 +461,7 @@ export class TimeTrial {
   }
 
   saveReplayFrame(time) {
+    if (!this.recordReplay) return;
     const frame = packPose(time, this.rider);
     if (this.frames.at(-1)?.[0] === frame[0]) {
       this.frames[this.frames.length - 1] = frame;
@@ -386,8 +474,10 @@ export class TimeTrial {
     this.frames.push(frame);
   }
 
-  finishAt(time) {
-    if (this.phase === 'done') return;
+  finishAt(time, attemptId = this.attemptId) {
+    if (!attemptId) return null;
+    if (attemptId !== this.gameplay.active?.attemptId || attemptId !== this.attemptId) return this.gameplay.getResult(attemptId);
+    if ((this.phase !== 'count' && this.phase !== 'race') || !Number.isFinite(time) || time <= 0) return null;
     this.elapsed = time;
     this.phase = 'done';
     this.onGuide = false;
@@ -396,15 +486,39 @@ export class TimeTrial {
     this.lastRun = {
       time, vehicle: this.rider.vehicle, splits: this.splits.slice(), samples: this.frames, corners: this.cornerScores.slice(),
       trafficSeed: this.raceTraffic?.seed ?? null, environment: this.environmentKey ?? null,
-      unranked: Boolean(this.unranked || this.rivals?.length || this.blindRun),
+      unranked: Boolean(this.unranked || this.rivals?.length || this.blindRun || this.challengeRun),
       blind: Boolean(this.blindRun),
       feedback: summarizeRaceFeedback(this.feedbackStats, this.cornerScores, this.reference?.corners ?? []),
       ...(this.rider.vehicle === 'bike' && worldState.driverProfile ? { appearance: bicycleAppearance(worldState.driverProfile, this.rider.bike) } : {}),
     };
     worldState.hooks.playSound?.('finish');
+    const splitsMs = this.splits.slice();
+    const completion = this.practice ? 'practice' : 'full';
+    const illegal = Boolean(this.unranked);
+    const hasAi = Boolean(this.rivals?.length);
+    const ranked = !this.online && !illegal && !hasAi && completion === 'full';
+    const personalEligible = ranked && !this.blindRun && !this.challengeRun;
+    this.settleFinish(time, this.gameplay.active.snapshot, personalEligible);
+    const run = this.lastRun;
+    const local = !this.online;
+    const result = this.gameplay.finish(attemptId, 'completed', {
+      completion, timeMs: time, splitsMs, illegal, hasAi,
+      personalEligible,
+      nightEligible: ranked && this.blindRun,
+      challengeEligible: ranked && this.challengeRun,
+    });
+    if (run && local && result?.status === 'completed') {
+      const participant = { participantId: result.profileId, name: worldState.driverProfile?.name || 'Rider' };
+      const recording = { attemptId, frames: run.samples };
+      run.replayRecord = replayFromTimedAttempt(result, recording, participant, resolveMap);
+    }
+    return result;
+  }
+
+  settleFinish(time, launch, personalEligible) {
     if (this.rivals?.length) {
       this.lastRun.comparison = rivalComparison(this);
-      this.aiWinCount = recordAiWin(this);
+      if (!this.blindRun) this.aiWinCount = recordAiWin(this);
       return;
     }
     if (this.practice) {
@@ -415,14 +529,26 @@ export class TimeTrial {
       if (this.record) this.practiceBest.set(this.practice.key, time);
       return;
     }
-    if (this.online || this.unranked || this.blindRun || !this.environmentKey) return;
-    this.record = (this.best === null || time < this.best) && time <= this.recordRules.limit;
-    if (!this.record) return;
-    this.best = time;
-    this.bestRun = { ...this.lastRun, kind: '个人最佳影子' };
-    const key = checkpointRecordKey(this.event, this.rider.vehicle, this.environmentKey);
-    this.sessionRecords.set(key, this.bestRun);
-    try { getStorage()?.setItem(key, JSON.stringify(this.bestRun)); } catch {}
+    if (!personalEligible || !launch.routeRef || time > this.recordRules.limit ||
+        !validResultTiming(time, this.lastRun.splits, this.event.gates.length)) return;
+    const { attemptId, mapId, mapRevision, routeKey, routeRef, layout, environmentKey, vehicle, parts, rulesRevision, gameVersion } = launch;
+    const medalEnvironmentKey = raceEnvironmentKey(this.event);
+    this.lastRun.score = Object.freeze({
+      schemaVersion: 1, personalEligible: true, attemptId, mapId, mapRevision, routeKey, routeRef, layout, environmentKey, vehicle, parts, rulesRevision,
+      medalEnvironmentKey, ...(typeof gameVersion === 'string' ? { gameVersion } : {}),
+    });
+    const medal = environmentKey === medalEnvironmentKey
+      ? earnedMedal(attemptId, time, courseMedalThresholds(this.event, vehicle)) : null;
+    this.lastRun.medals = medal ? [medal] : [];
+    const medals = mergeRaceMedals(this.bestRun?.medals, this.lastRun.medals);
+    this.record = this.best === null || time < this.best;
+    if (!this.record && JSON.stringify(medals) === JSON.stringify(this.bestRun?.medals ?? [])) return;
+    const best = this.record ? this.lastRun : this.bestRun;
+    this.bestRun = { ...best, medals, kind: '个人最佳影子' };
+    this.best = best.time;
+    const key = checkpointRecordKey(this.event, vehicle, environmentKey, rulesRevision);
+    this.recordsForProfile(this.attemptProfile.id).set(key, this.bestRun);
+    try { this.attemptProfile.storage?.setItem(key, JSON.stringify(this.bestRun)); } catch {}
     worldState.hooks.scheduleSave?.();
   }
 
@@ -493,9 +619,9 @@ export class TimeTrial {
           this.rider.paved = this.worldQuery
             ? this.worldQuery.surfaceAt(spot.p[0], spot.p[2], exploring)
             : surfaceAt(spot.p[0], spot.p[2], exploring, campus);
-          this.rider.surfaceKind = campus === 'shunde'
-            ? (this.worldQuery ? this.worldQuery.surfaceKindAt(spot.p[0], spot.p[2], exploring) : surfaceKindAt(spot.p[0], spot.p[2], exploring, campus))
-            : (this.rider.paved ? 'paved' : 'grass');
+          const query = this.worldQuery ?? createWorldQuery(campus);
+          this.rider.surfaceKind = query.hasSurfaceKinds ? query.surfaceKindAt(spot.p[0], spot.p[2], exploring) :
+            (this.rider.paved ? 'paved' : 'grass');
           const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
           this.freeHazardNotice = { text: label + '，已强制遣返最近赛道', until: now + 2200 };
           worldState.hooks.playSound?.('rejoin');

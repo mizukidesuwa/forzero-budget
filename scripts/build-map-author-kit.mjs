@@ -1,0 +1,57 @@
+import { createHash } from 'node:crypto';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { mapAssetCatalogVersion, mapAssetDefinitions, mapAuthoringLimits, mapPackageFormat, mapPackageVersion } from '../src/data/map-authoring.js';
+import { buildIdentity } from './build-manifest.mjs';
+import { createDeterministicZip } from './deterministic-zip.mjs';
+
+const root = resolve(import.meta.dirname, '..');
+
+export async function makeMapAuthorKit(version) {
+  const assetCatalog = { version: mapAssetCatalogVersion, assets: mapAssetDefinitions };
+  const examplePerformanceBudget = JSON.parse(await readFile(join(root, 'scripts/fixtures/map-author-budget.json'), 'utf8'));
+  const kit = {
+    gameVersion: version, mapFormat: mapPackageFormat, mapFormatVersion: mapPackageVersion,
+    assetCatalogVersion: mapAssetCatalogVersion, limits: mapAuthoringLimits, examplePerformanceBudget,
+  };
+  const encode = data => JSON.stringify(data, null, 2) + '\n';
+  const catalogMarkdown = ['# FORZERO Public Map Assets', '', 'Game ' + version + ' · Asset catalog ' + mapAssetCatalogVersion, ''];
+  for (const [id, asset] of Object.entries(mapAssetDefinitions)) {
+    catalogMarkdown.push('## ' + id, '', asset.description, '', asset.collision, '',
+      '| Parameter | Type | Unit | Default | Allowed values |', '| --- | --- | --- | --- | --- |');
+    for (const [parameter, definition] of Object.entries(asset.parameters)) {
+      const choices = definition.values?.join(', ') ?? (definition.min !== undefined ? definition.min + ' to ' + definition.max : '—');
+      catalogMarkdown.push('| `' + parameter + '` | ' + definition.type + ' | ' + (definition.unit ?? '—') + ' | ' +
+        (definition.required ? 'Required' : String(definition.default)) + ' | ' + choices + ' |');
+    }
+    catalogMarkdown.push('', 'Emitter source in `' + asset.source + '`.', '');
+  }
+  const data = [
+    ['MAP-KIT.json', encode(kit)],
+    ['ASSETS.md', catalogMarkdown.join('\n')],
+    ['ASSETS.json', encode(assetCatalog)],
+    ['package.json', encode({ private: true, type: 'module' })],
+  ];
+  const sources = [
+    ['README.md', 'src/world/maps/UGC.md'],
+    ['harbor.json', 'scripts/fixtures/harbor-ugc.json'],
+    ['LICENSE', 'LICENSE'],
+    ['src/data/map-authoring.js', 'src/data/map-authoring.js'],
+    ...[...new Set(Object.values(mapAssetDefinitions).map(asset => asset.source))].map(path => [path, path]),
+  ];
+  for (const [name, file] of sources) data.push([name, await readFile(join(root, file))]);
+  const checked = data.map(([name, contents]) => ({ name, data: Buffer.from(contents) }));
+  return { filename: `forzero-map-author-kit-${version}.zip`, archive: createDeterministicZip(checked) };
+}
+
+if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
+  const pkg = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
+  const build = buildIdentity(pkg);
+  const outOption = process.argv.find(arg => arg.startsWith('--out='));
+  const outputDir = resolve(root, outOption ? outOption.slice('--out='.length) : 'dist-v2');
+  const { filename, archive } = await makeMapAuthorKit(build.id);
+  await mkdir(outputDir, { recursive: true });
+  await writeFile(join(outputDir, filename), archive);
+  console.log(filename + '  ' + createHash('sha256').update(archive).digest('hex'));
+}

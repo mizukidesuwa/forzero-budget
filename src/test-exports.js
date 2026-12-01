@@ -21,6 +21,7 @@ export * from './world/spatial-grid.js';
 export * from './world/maps/szu.js';
 export * from './world/maps/ucl.js';
 export * from './world/maps/shunde.js';
+export * from './world/maps/shunde2.js';
 export * from './world/seed-courses.js';
 export * from './world/route-builder.js';
 export * from './world/route-resolver.js';

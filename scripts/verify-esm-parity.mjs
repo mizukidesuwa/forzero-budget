@@ -4,18 +4,22 @@ import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import vm from 'node:vm';
+import { RIDE_RULES_REVISION } from '../src/data/ride-controls.js';
 
 const [captureArgument, ...extraArguments] = process.argv.slice(2);
 const captureFlag = '--capture-from=';
 const reference = captureArgument?.startsWith(captureFlag) && captureArgument.slice(captureFlag.length);
-if (extraArguments.length || (captureArgument && !reference)) {
-  throw Error('Usage: node scripts/verify-esm-parity.mjs [--capture-from=<published tag checkout>]');
+const captureCurrentPhysics = captureArgument === '--capture-current-physics';
+if (extraArguments.length || (captureArgument && !reference && !captureCurrentPhysics)) {
+  throw Error('Usage: node scripts/verify-esm-parity.mjs [--capture-from=<published tag checkout> | --capture-current-physics]');
 }
 
 const sourceRoot = reference ? resolve(reference) : fileURLToPath(new URL('..', import.meta.url));
 const captureRelease = reference ? readReleaseIdentity(sourceRoot) : null;
 const baselinePath = new URL('./fixtures/runtime-baseline.json', import.meta.url);
 const baseline = captureRelease ? null : JSON.parse(readFileSync(baselinePath, 'utf8'));
+const physicsPath = new URL('./fixtures/ride-controls-runtime-v1.json', import.meta.url);
+const physics = captureRelease || captureCurrentPhysics ? null : JSON.parse(readFileSync(physicsPath, 'utf8'));
 const game = await import(pathToFileURL(join(sourceRoot, 'src/test-exports.js')));
 const snapshots = {};
 
@@ -34,6 +38,15 @@ function compareSnapshot(name, value) {
     return;
   }
   assert.deepEqual(value, baseline.deterministic[name], name + ' mismatch vs v' + baseline.version);
+}
+
+function comparePhysicsSnapshot(name, value) {
+  if (captureRelease || captureCurrentPhysics) {
+    snapshots[name] = value;
+    return;
+  }
+  assert.equal(physics.rulesRevision, RIDE_RULES_REVISION);
+  assert.deepEqual(value, physics[name], name + ' mismatch vs ' + physics.rulesRevision);
 }
 
 const round = (n, d = 6) => (Number.isFinite(n) ? Number(n.toFixed(d)) : n);
@@ -245,7 +258,13 @@ for (const [camp, id, spr, sec] of lapCourses) {
   };
 }
 Math.random = savedMathRandom;
-compareSnapshot('laps', laps);
+if (baseline) {
+  const lapGates = runs => Object.fromEntries(Object.entries(runs).map(([id, lap]) => [
+    id, { phase: lap.phase, passed: lap.passed, medal: lap.medal, progress: lap.progress },
+  ]));
+  assert.deepEqual(lapGates(laps), lapGates(baseline.deterministic.laps), 'Brake revision preserves reference lap completion');
+}
+comparePhysicsSnapshot('laps', laps);
 
 // 4. Standalone Node 120 Hz physics trajectories using explicit createWorldQuery(campus)
 const stepInputs = (tick) => {
@@ -301,10 +320,22 @@ for (const veh of ['bike', 'trail', 'ebike', 'chair']) {
   }
 }
 
-compareSnapshot('trajectories', trajectories);
+if (baseline) {
+  const beforeBraking = runs => Object.fromEntries(Object.entries(runs).map(([vehicle, routes]) => [
+    vehicle, Object.fromEntries(Object.entries(routes).map(([route, { checkpoints }]) => [
+      route, checkpoints.filter(checkpoint => checkpoint.tick < 480),
+    ])),
+  ]));
+  assert.deepEqual(beforeBraking(trajectories), beforeBraking(baseline.deterministic.trajectories),
+    'Physics before the braking segment still agrees with the release snapshot');
+}
+comparePhysicsSnapshot('trajectories', trajectories);
 
 if (captureRelease) {
   console.log(JSON.stringify({ ...captureRelease, deterministic: snapshots }, null, 2));
+} else if (captureCurrentPhysics) {
+  console.log(JSON.stringify({ rulesRevision: RIDE_RULES_REVISION, ...snapshots }, null, 2));
 } else {
-  console.log('Runtime parity vs v' + baseline.version + ' (' + baseline.commit.slice(0, 7) + '): courses, terrain, fixed-route laps and four-vehicle trajectories passed.');
+  console.log('Runtime parity vs v' + baseline.version + ' (' + baseline.commit.slice(0, 7) +
+    '): courses, terrain and pre-braking trajectories passed. Fixed-route laps and full trajectories agree with ' + physics.rulesRevision + '.');
 }

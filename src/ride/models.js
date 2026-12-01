@@ -220,7 +220,8 @@ export function uploadPoweredRig(gpu, kind) {
 
 export function poweredPose(rig, root, rider, skinBody = null, armMesh = null) {
   const bodyMesh = skinBody ?? rig.body;
-  const bodyTransform = skinBody ? multiply(root, rig.skinTransform ?? vehicleSkinTransform(rig.kind)) : root;
+  const bodyRoot = rider.brakePitch ? multiply(root, placement(ORIGIN, 0, 0, -rider.brakePitch)) : root;
+  const bodyTransform = skinBody ? multiply(bodyRoot, rig.skinTransform ?? vehicleSkinTransform(rig.kind)) : bodyRoot;
   const items = [[rig.frame, root], [bodyMesh, bodyTransform]];
   if (skinBody && armMesh) items.push([armMesh, bodyTransform]);
   const angle = -.25 * rider.steering;
@@ -364,7 +365,8 @@ export function bicycleRigCache(gpu, capacity = 8) {
 export function bicycleBodyTransform(pose) {
   const hip = [-.222, .99, 0];
   return multiply(
-    placement(add(hip, [pose.tuck * .086 + pose.stand * .070, pose.bob + pose.stand * .125, 0]), 0, 0, -.26 * pose.tuck + .055 * pose.stand),
+    placement(add(hip, [pose.tuck * .086 + pose.stand * .070, pose.bob + pose.stand * .125, 0]), 0, 0,
+      -.26 * pose.tuck + .055 * pose.stand - (pose.brakePitch ?? 0)),
     placement(scale(hip, -1)),
   );
 }
@@ -552,9 +554,9 @@ export function movingParts(distance, steerTransform, grip = grips, rider) {
   const shape = new Shape();
   const spin = rider?.pedalPhase ?? (-distance / TYRE_RADIUS / WHEEL_TEETH_RATIO);
   const tuck = rider?.tuck ?? 0, stand = rider?.stand ?? 0;
+  const bob = .009 * Math.cos(spin * 2) + stand * .012 * Math.sin(spin);
+  const bodyPose = bicycleBodyTransform({ tuck, stand, bob, brakePitch: rider?.brakePitch });
   if (rider?.skin?.model?.parts?.length) {
-    const bob = .009 * Math.cos(spin * 2) + stand * .012 * Math.sin(spin);
-    const bodyPose = bicycleBodyTransform({ tuck, stand, bob });
     emitBicycleCranks(shape, spin);
     emitAnimatedSkinLimbs(shape, rider.skin, {
       bodyPose, steerTransform, grip, spin, mode: 'bike', crankRadius: CRANK_RADIUS,
@@ -566,8 +568,6 @@ export function movingParts(distance, steerTransform, grip = grips, rider) {
   const limbSkin = customSkin && rider.skin.headMode === 'integrated' ? palette.body ?? skin : skin;
   const limbSleeve = customSkin ? palette.body ?? sleeve : sleeve;
   const limbShorts = customSkin ? palette.belly ?? shorts : shorts;
-  const bob = .009 * Math.cos(spin * 2) + stand * .012 * Math.sin(spin);
-  const bodyPose = bicycleBodyTransform({ tuck, stand, bob });
   for (const side of [-1, 1]) {
     const a = spin + (side < 0 ? Math.PI : 0);
     const pedal = [CRANK[0] + CRANK_RADIUS * Math.cos(a), CRANK[1] + CRANK_RADIUS * Math.sin(a), side * .146];

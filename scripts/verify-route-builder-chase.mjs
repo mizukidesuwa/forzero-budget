@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { Readable, Writable } from 'node:stream';
 import { routeRules } from '../src/data/routes.js';
-import { districtChaseRules } from '../src/data/modes.js';
+import { districtChaseRules, districtScene } from '../src/data/modes.js';
 import { districtChaseContact, evaluateDistrictChase } from '../src/race/district-chase.js';
 import { encodeRouteCode, parseRouteCode } from '../src/race/route-code.js';
 import {
@@ -170,27 +170,29 @@ assert.equal(serverRouteRules.parseRouteCode(oversizedCode), null);
 
 // District markers are on rideable roads, and UCL cover blocks close-range sight.
 {
-  const query = createWorldQuery('ucl');
-  for (const {x,z} of [districtChaseRules.start,...districtChaseRules.zones]) {
+  const scene = districtScene();
+  const query = createWorldQuery(scene.mapId, scene.mapRevision);
+  const context = { scene, rules: districtChaseRules, query };
+  for (const {x,z} of [scene.start,...scene.zones]) {
     assert.equal(query.safeToRide(x,z),true);
     assert.equal(query.surfaceAt(x,z),true);
   }
-  assert.equal(districtChaseContact([30,.041,27],[30,.041,44]).visible,false);
-  assert.equal(districtChaseContact([120,.041,180],[120,.041,175]).visible,true);
-  assert.equal(districtChaseContact([120,.041,180],[120,.041,145]).visible,false);
+  assert.equal(districtChaseContact(context,[30,.041,27],[30,.041,44]).visible,false);
+  assert.equal(districtChaseContact(context,[120,.041,180],[120,.041,175]).visible,true);
+  assert.equal(districtChaseContact(context,[120,.041,180],[120,.041,145]).visible,false);
   const snap = {
     active:true,phase:'race',role:'hunter',hunterId:'h',caughtMap:{},isCaught:false,selfCaughtAt:null,
     totalRunners:1,caughtCount:0,remainingRunners:1,retiredIds:new Set(),countdownMs:0,elapsedMs:5000,
     remainingMs:80_000,headStartRemainingMs:0,hunterLocked:false,settledReason:null,
   };
   const remote = {id:'r',name:'Runner',position:[120,.041,175],heading:0};
-  const fresh = evaluateDistrictChase(snap,{id:'2',ms:4000},[120,.041,180],[remote]);
+  const fresh = evaluateDistrictChase(context,snap,{id:'2',ms:4000},[120,.041,180],[remote]);
   assert.equal(fresh.district.clueId,'2');
   assert.deepEqual(fresh.radarPings,[]);
   assert.equal(fresh.catchCandidate?.id,'r');
-  const expired = evaluateDistrictChase({...snap,elapsedMs:8000},{id:'2',ms:4000},[120,.041,180],[remote]);
+  const expired = evaluateDistrictChase(context,{...snap,elapsedMs:8000},{id:'2',ms:4000},[120,.041,180],[remote]);
   assert.equal(expired.district.clueId,null);
-  assert.equal(evaluateDistrictChase({...snap,hunterLocked:true},null,[120,.041,180],[remote]).catchCandidate,null);
+  assert.equal(evaluateDistrictChase(context,{...snap,hunterLocked:true},null,[120,.041,180],[remote]).catchCandidate,null);
 }
 
 // 3. Plan A: Online Chase Server + Client Visibility/Radar/Catch Logic

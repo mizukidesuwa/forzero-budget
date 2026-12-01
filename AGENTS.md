@@ -14,7 +14,7 @@
 
 ## 当前代码入口
 
-- src/ 是 2.x 生效源码。
+- src/ 保存当前生效源码。
 - src/data/ 保存玩法参数、价格、车辆、路面、赛事、车流和环境数据。
 - src/ride/ 保存物理、车辆和驾驶状态机。
 - src/race/ 保存赛事、AI、幽灵、赛道变体和成绩逻辑。
@@ -49,7 +49,7 @@
 
 ## 构建和验证
 
-- 修改 2.x 源码后运行 npm run build，再按改动面选择定向验证。
+- 修改生效源码后运行 npm run build，再按改动面选择定向验证。
 - 静态检查与类型门禁运行 `npm run lint` 与 `npm run typecheck`（`tsc -p jsconfig.json --noEmit`）。
 - `npm run verify:hygiene` 报告 `src/ui/app.js` 的行数。超过 1700 行时提示复核改动的职责边界，校验继续执行。
 - 数据、资产和地图改动优先运行 node scripts/verify-data.mjs、node scripts/verify-assets.mjs 和 node scripts/verify-maps.mjs [szu|ucl|shunde]。
@@ -63,8 +63,8 @@
 
 - 发行同步时跳过 save/、player-data.json、dist-v2/ 临时内容和旧链调试产物，不覆盖玩家存档。
 - 准备公开仓库上传包 `github-upload-<version>/` 时，必须拆分为互不混杂的两部分（优先直接执行 `npm run release:github`）：
-  - `github-upload-<version>/repo/`：仅保留推送到 GitHub 主干的纯净工程与文档（根目录 `.editorconfig`、`.gitattributes`、`.gitignore`、`AGENTS.md`、`CHANGELOG.md`、`CONTRIBUTING.md`、`FORZERO-ROUTE-SKIN-DESIGN.md`、`FORZERO-WORK-GUIDE.md`、`HISTORY.md`、`LICENSE`、`README.md`、`SECURITY.md`、`eslint.config.mjs`、`jsconfig.json`、`package.json`、`package-lock.json` 与 `.github/`、`src/`、`server/`、`scripts/`）；严格排除 1.x 归档大文件目录（`szu-litchi-dev/` 等）、构建分发包（`forzero-budget-*`、`*.zip`、`forzero-budget-mobile-*.html`、`szu-litchi-loop/dist/`、`dist-v2/`）、`node_modules/`、`legacy/`、`save/`、`player-data.json`、`.openai/`、`__pycache__/`、`chrome-*` 与临时调试产物，且须在 `repo/` 目录内通过 `node scripts/verify-hygiene.mjs` 与 `npm test`。
-  - `github-upload-<version>/release-assets/`：仅放挂到 GitHub Releases（`v<version>`）的玩家下载产物与校验清单（`forzero-budget-<version>.zip`、`forzero-budget-mobile-<version>.html`、`SHA256SUMS.txt`、`MANIFEST.json`、`RELEASE-NOTES.md`），确保压缩包不含 `save/` 或 `player-data.json`，并核对 SHA-256 与 `SHA256SUMS.txt` 一致。
+  - `github-upload-<version>/repo/`：仅保留推送到 GitHub 主干的纯净工程与文档（根目录 `.editorconfig`、`.gitattributes`、`.gitignore`、`AGENTS.md`、`CHANGELOG.md`、`CONTRIBUTING.md`、`FORZERO-3.0.0-PLAN.md`、`FORZERO-ROUTE-SKIN-DESIGN.md`、`FORZERO-WORK-GUIDE.md`、`HISTORY.md`、`LICENSE`、`README.md`、`SECURITY.md`、`eslint.config.mjs`、`jsconfig.json`、`package.json`、`package-lock.json` 与 `.github/`、`src/`、`server/`、`scripts/`）；严格排除 1.x 归档大文件目录（`szu-litchi-dev/` 等）、构建分发包（`forzero-budget-*`、`*.zip`、`forzero-budget-mobile-*.html`、`szu-litchi-loop/dist/`、`dist-v2/`）、`node_modules/`、`legacy/`、`save/`、`player-data.json`、`.openai/`、`__pycache__/`、`chrome-*` 与临时调试产物，且须在 `repo/` 目录内通过 `node scripts/verify-hygiene.mjs` 与 `npm test`。
+  - `github-upload-<version>/release-assets/`：仅放挂到 GitHub Releases（`v<version>`）的玩家下载产物与校验清单（`forzero-budget-<version>.zip`、`forzero-budget-windows-x64-<version>.zip`、`forzero-budget-mobile-<version>.html`、`forzero-map-author-kit-<version>.zip`、`SHA256SUMS.txt`、`MANIFEST.json`、`RELEASE-NOTES.md`），确保压缩包不含 `save/` 或 `player-data.json`，并核对 SHA-256 与 `SHA256SUMS.txt` 一致。
 - 升级版本号并生成上传包时，同步保持 `README.md` 顶部的「直接下载游玩（玩家入口）」指向 GitHub Releases（`v<version>`）。
 - 旧版 szu-litchi-dev/ride-update/build.py 仅用于明确要求的 1.x 历史交付复现。
 - 维护旧链时保留 rounds/drive-path.js，不在 ride-update/ 残留手机单文件、截图或调试脚本。阶段产物验收后清理失效的 dist-v2/ 临时内容。
@@ -83,6 +83,6 @@
 - 地图源码位于 `src/world/maps/shunde2.js`、`src/world/maps/shunde2/` 和 `src/data/shunde2-road.js`，虚构地名和双语文案集中在 `src/data/shunde2-places.js`。门楼、湖心雕塑、远景和双塔发射器位于 `src/world/assets/{park-gate,lake-sculpture,park-backdrop,pagodas}.js`，从资产索引导出。地图键为 `shunde2`，四条赛线沿用 `shunde2-loop-3:` 成绩前缀。原版 `shunde` 使用自己的地图和成绩键。
 - 核对世界注册、场景上传、碰撞与高程、碎石物理、风场、计时与闪送、导览与旅行、勋章与好友影子、中英文、联机和测试导出。联机和路线代码共用客户端与服务端的地图资料。栖霭湖山道使用固定赛道。
 - `scripts/fixtures/runtime-baseline.json` 的课程快照共 **24 条**。上游的 20 条来自 v2.6.0 的发布快照，另外 4 条来自 fork 的 b5 基线。同步后按目标版验证并记录合法差异。
-- `package.json` 的 `version` 对应上游版本，`forkBuild` 是本地交付号。每次交付代码或地图改动时递增 `forkBuild`，并用同一编号更新 CHANGELOG、迁移入口和补丁。桌面、手机、服务端说明和包名从构建参数生成。正式包遇到同号不同内容时提示升号，重跑同一构建时校验已有包。
+- 栖霭湖山道随主线正式版交付。开发阶段在独立分支记录阶段提交，整版验收后更新 `package.json`、锁文件、构建版本、CHANGELOG 和存档迁移入口，统一发行 3.0.0。桌面、手机、服务端说明和包名从同一正式版本生成。
 - 必需门禁包括 `npm run lint`、`npm run typecheck`、`npm run build` 和 `node scripts/verify-shunde2.mjs`。改动面较大时运行 `npm run verify:all`，并用 `node scripts/verify-four-player.mjs --shunde2` 验证新图联机。
 - 本地归档 `szu-litchi-dev/`、构建目录 `dist-v2/` 和玩家存档 `save/` 留在本机。

@@ -21,10 +21,16 @@ jobs:
       - name: Check version & tag match
         id: meta
         run: |
-          VERSION=$(node -e "console.log(require('./package.json').version)" | tr -d '\r')
+          VERSION=$(node --input-type=module <<'NODE' | tr -d '\r'
+          import { readFileSync } from 'node:fs';
+          import { buildIdentity } from './scripts/build-manifest.mjs';
+          const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
+          console.log(buildIdentity(pkg).id);
+          NODE
+          )
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          if [ "${{ github.ref_type }}" = "tag" ] && [ "${{ github.ref_name }}" != "v$VERSION" ]; then
-            echo "Tag ${{ github.ref_name }} does not match package.json version v$VERSION" >&2
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "$GITHUB_REF_NAME" != "v$VERSION" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match release v$VERSION" >&2
             exit 1
           fi
       - run: npm ci
@@ -67,6 +73,7 @@ jobs:
             "$STAGE_DIR/forzero-budget-windows-x64-$VERSION.zip"
             "$STAGE_DIR/forzero-budget-$VERSION.zip"
             "$STAGE_DIR/forzero-budget-mobile-$VERSION.html"
+            "$STAGE_DIR/forzero-map-author-kit-$VERSION.zip"
             "$STAGE_DIR/SHA256SUMS.txt"
             "$STAGE_DIR/MANIFEST.json"
           )

@@ -14,7 +14,7 @@ import { defaultRiderSkin } from '../src/data/rider-skins.js';
 import saveRules from '../src/data/shared-rules.cjs';
 import { getCourseVariant } from '../src/race/course-variants.js';
 import { makeGhostFile } from '../src/replay/ghost.js';
-import { buildCustomNetworkRoute, buildRidingScene, captureRideEnvironment, courseGround, coursesByCampus, createWorldQuery,
+import { blindNavRules, buildCustomNetworkRoute, buildRidingScene, captureRideEnvironment, courseGround, coursesByCampus, createWorldQuery,
   getPreferences, makeNetworkCourse, networkForCampus, raceEnvironmentKey, setActiveCampus, setPreferences } from '../src/test-exports.js';
 
 function roadHudSample(campus, courseId, gateName) {
@@ -47,8 +47,8 @@ function environmentGhost(event, run, profile, { windSpeed = 0, trafficSeed } = 
 
 const buildDir = resolve(process.env.FORZERO_BUILD_DIR ?? 'dist-v2');
 const desktop = resolve(process.env.FORZERO_RELEASE_DIR ?? join(buildDir,'desktop'));
-const pkgVersion = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
-const mobileEntry = process.env.FORZERO_MOBILE_HTML ? null : readBuildManifest(buildDir,pkgVersion).mobile;
+const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+const mobileEntry = process.env.FORZERO_MOBILE_HTML ? null : readBuildManifest(buildDir, pkg).mobile;
 const mobile = resolve(process.env.FORZERO_MOBILE_HTML || join(buildDir,mobileEntry.file));
 assert.ok(statSync(mobile,{throwIfNoEntry:false})?.isFile(), `Missing mobile build: ${mobile}`);
 if (mobileEntry) checkBuildFile(buildDir,mobileEntry);
@@ -89,6 +89,45 @@ try {
     }
   }
 
+  async function travelTo(campus) {
+    const attemptId = await evaluate(`(() => {
+      const { ui, race } = __FORZERO__;
+      ui.exitActivity.click();
+      ui.travel.click();
+      if (!ui.travelDialog.open) ui.travel.click();
+      ui.travelChoices.querySelector('[data-destination="' + ${JSON.stringify(campus)} + '"]').click();
+      return race.gameplay.active?.attemptId;
+    })()`);
+    assert.ok(attemptId, 'Travel control did not begin a gameplay attempt');
+    await wait(`__FORZERO__.activeCampus===${JSON.stringify(campus)} && !__FORZERO__.pendingCampus`, `Travel to ${campus} did not finish`);
+    assert.equal(await evaluate(`__FORZERO__.race.gameplay.getResult(${JSON.stringify(attemptId)})?.facts.mapId`),campus);
+  }
+
+  async function verifyShunde2Ui() {
+    await travelTo('shunde2');
+    assert.deepEqual(await evaluate("[...__FORZERO__.ui.coursePicker.options].map(option=>option.value)"),
+      ['shunde2-lake', 'shunde2-climb', 'shunde2-descent', 'shunde2-grand']);
+    assert.deepEqual(await evaluate("[...__FORZERO__.ui.coursePicker.options].map(option=>option.textContent)"),
+      ['Mistperch Lake Circuit', 'Layercrag Ridge Climb', 'Layercrag Ridge Downhill', 'Mistperch Lake and Ridge Endurance']);
+    assert.equal(await evaluate('__FORZERO__.ui.campusName.textContent'), 'South China · Mistperch Lake & Ridge Road');
+    assert.equal(await evaluate('__FORZERO__.ui.seedButton.hidden'), true);
+    await evaluate('__FORZERO__.ui.miniButton.click()');
+    assert.equal(await evaluate('__FORZERO__.ui.mapScreen.hidden'), false);
+    assert.equal(await evaluate('__FORZERO__.ui.mapTitle.textContent'), 'Mistperch Lake & Ridge Road Map');
+    assert.equal(await evaluate('__FORZERO__.ui.mapCourse.textContent'), 'Roads Around Mistperch Lake');
+    await evaluate(`(() => {
+      const { ui } = __FORZERO__;
+      ui.mapToggle.click();
+      ui.coursePicker.value = 'shunde2-climb';
+      ui.coursePicker.dispatchEvent(new Event('change'));
+      ui.raceMode.value = ui.raceMode.options[0].value;
+      ui.raceMode.dispatchEvent(new Event('change'));
+      ui.startTrial.click();
+    })()`);
+    await wait("__FORZERO__.race.event.id==='shunde2-climb' && ['count','race'].includes(__FORZERO__.race.phase)", 'Shunde2 climb did not start');
+    await evaluate('__FORZERO__.ui.exitActivity.click()');
+  }
+
   async function chooseLanguage(language) {
     await evaluate(`(()=>{const f=__FORZERO__;f.openSettings();f.ui.settingsLanguage.value=${JSON.stringify(language)};
       f.ui.settingsLanguage.dispatchEvent(new Event('change'));})()`);
@@ -99,6 +138,18 @@ try {
     await evaluate(`(()=>{const f=__FORZERO__;f.openSettings();for (const [control,value] of [[f.ui.settingsHudScale,${hud}],[f.ui.settingsTouchSize,${touch}]]) {
       control.value=value;control.dispatchEvent(new Event('input'));control.dispatchEvent(new Event('change'));
     } f.closeSettings()})()`);
+  }
+
+  async function verifyRideInterfaceCopy() {
+    const removedLabels = await evaluate(`(() => {
+      const main = document.querySelector('main');
+      const labels = [...main.querySelectorAll('[title], [aria-label]')].flatMap(element =>
+        [element.getAttribute('title'), element.getAttribute('aria-label')]);
+      labels.push(main.textContent, document.querySelector('meta[name="description"]').content);
+      return labels.flatMap(label => label?.match(/自由骑行|free ride/gi) ?? []);
+    })()`);
+    assert.deepEqual(removedLabels, [], 'The ride interface should not advertise a Free Ride mode');
+    assert.equal(await evaluate('__FORZERO__.ui.exitActivity.hidden'), true, 'An idle rider should not see an activity exit');
   }
 
   async function uploadGhost(ghost) {
@@ -115,6 +166,7 @@ try {
   await wait('globalThis.__FORZERO__?.ready===true', 'Game initialization timed out');
   await wait("__FORZERO__.ui.fpsCounter && !__FORZERO__.ui.fpsCounter.hidden && /^FPS [0-9]+$/.test(__FORZERO__.ui.fpsCounter.textContent)", 'FPS HUD did not update');
   assert.equal(await evaluate('document.documentElement.lang'), 'zh-CN');
+  await verifyRideInterfaceCopy();
   await evaluate(`(()=>{
     const f=__FORZERO__, driver='szu-litchi-driver-1', bike='szu-litchi-bike-1';
     const previous=[localStorage.getItem(driver),localStorage.getItem(bike)];
@@ -259,7 +311,7 @@ try {
       Object.assign(f.preferences,{windSpeed,windMode});
       if (f.race.phase!=='free') {
         f.closeSettings();
-        u.freeRide.click();
+        u.exitActivity.click();
       }
       if (!u.settingsDialog.open) u.bikeButton.click();
       if (initialEbike) {
@@ -331,12 +383,12 @@ try {
       r.step({gas:false,brake:false,left:false,right:false,sprint:false});
       f.updateHud();
       const racing=snapshot(), headwind=r.feedbackStats.headwindLoad;
-      u.freeRide.click();
+      u.exitActivity.click();
       u.startTrial.click();
       f.updateHud();
       return {initial,countdown,racing,headwind,next:snapshot()};
     } finally {
-      if(r.phase!=='free') u.freeRide.click();
+      if(r.phase!=='free') u.exitActivity.click();
       edit(settings);
       if(saved===null) localStorage.removeItem(f.PREF_KEY);
       else localStorage.setItem(f.PREF_KEY,saved);
@@ -370,7 +422,7 @@ try {
       const courierTitle=u.activityTitle.textContent;
       u.raceMode.value='solo';
       u.startTrial.click();
-      const countdown=state();
+      const countdown=state(), timedExit=u.exitActivity.textContent;
       const ticks=r.countdownTicks;
       for (let i=0;i<ticks;i++) r.step();
       updateHud();
@@ -388,10 +440,10 @@ try {
         both:visible(u.next)&&visible(u.routeWarning),sameRoute:next===u.next.textContent};
       u.recover.click();
       const rejoined={warning:u.routeWarning.textContent,both:visible(u.next)&&visible(u.routeWarning)};
-      u.freeRide.click();
+      u.exitActivity.click();
       u.raceMode.value='chase';
       u.startTrial.click();
-      const chase=state();
+      const chase=state(), chaseExit=u.exitActivity.textContent;
       const chaseTitle=u.activityTitle.textContent;
       u.pause.click();
       const paused=state();
@@ -399,8 +451,8 @@ try {
       const mapHidesCallout=!visible(u.callout)&&visible(u.mapScreen);
       u.mapToggle.click();
       const resumedCallout=state();
-      u.freeRide.click();
-      return {free,courier,courierTitle,countdown,missed,rejoined,chase,chaseTitle,paused,
+      u.exitActivity.click();
+      return {free,courier,courierTitle,countdown,timedExit,missed,rejoined,chase,chaseTitle,chaseExit,paused,
         mapHidesCallout,resumedCallout,after:state()};
     } finally {
       if (!u.mapScreen.hidden) u.mapToggle.click();
@@ -413,6 +465,8 @@ try {
   assert.deepEqual(hudModes.courier, {...emptyHud,activity:'courier'});
   assert.match(hudModes.courierTitle, /^闪送目标/);
   assert.deepEqual(hudModes.countdown, {...emptyHud,timing:true,callout:'count'});
+  assert.equal(hudModes.timedExit, '退出比赛');
+  assert.equal(hudModes.chaseExit, '退出追捕');
   assert.match(hudModes.missed.warning, /漏过检查点.*按 F/);
   assert.ok(hudModes.missed.flag && hudModes.missed.both && hudModes.missed.sameRoute,
     'Missed checkpoint warning must coexist with the unchanged route');
@@ -424,6 +478,84 @@ try {
   assert.ok(hudModes.mapHidesCallout, 'Map must hide the paused chase callout');
   assert.deepEqual(hudModes.resumedCallout, hudModes.paused, 'Closing the map restores the current callout');
   assert.deepEqual(hudModes.after, emptyHud, 'Returning to free ride clears the previous mode');
+  const budgetExchange = await evaluate(`(async () => {
+    const f = __FORZERO__, r = f.race, u = f.ui;
+    const key = 'szu-litchi-budget-challenges-v1';
+    const identity = 'szu-litchi-budget-participant-v1';
+    const recent = 'szu-litchi-budget-last-result-v1';
+    const keys = [key, identity, recent], previous = keys.map(name => localStorage.getItem(name));
+    const originalBike = r.bike, originalCourse = r.event.id;
+    const element = id => document.getElementById(id);
+    const archive = () => JSON.parse(localStorage.getItem(key));
+    const choose = (control, value) => { control.value = value; control.dispatchEvent(new Event('change')); };
+    const open = () => {
+      u.seedButton.click();
+      element('budgetChallengePanel').open = true;
+    };
+    function finish() {
+      while (r.phase === 'count') r.step();
+      for (const [index, gate] of r.event.gates.entries()) {
+        const at = offset => gate.p.map((axis, i) => axis + gate.f[i] * offset + (i === 1 ? (gate.rise ?? 0) : 0));
+        r.elapsed = 2000 + index * 5000;
+        r.rider.position = at(0.4);
+        r.recordCheckpoint(at(-0.4));
+      }
+      if (r.phase !== 'done') throw Error('Challenge checkpoint sequence did not finish');
+    }
+    try {
+      choose(u.coursePicker, 'dujuan-climb');
+      r.setBike({ ...r.bike, tyres: 'stock', gears: 'short', brakes: 'stock', frame: 'stock', sprint: 'burst' });
+      open();
+      choose(element('budgetChallengeWeather'), 'rain');
+      element('budgetChallengeIssue').click();
+      const entry = archive().entries[0];
+      element('budgetChallengeRecordReplay').checked = false;
+      element('budgetChallengeStart').click();
+      const initial = r.gameplay.active;
+      if (!initial) throw Error(element('budgetChallengeStatus').textContent);
+      const launched = [r.rideEnvironment.weather, r.rider.bike.gears, r.rider.bike.sprint];
+      finish();
+      f.updateHud();
+      const firstRun = r.lastRun;
+      const before = archive().entries[0].results[0];
+      u.settingsButton.click();
+      const resultExits = [u.exitActivity.textContent, u.settingsExit.textContent, u.settingsExit.hidden];
+      f.closeSettings();
+      u.exitActivity.click();
+      r.setBike({ ...r.bike, sprint: 'endurance' });
+      open();
+      element('budgetChallengeStart').click();
+      const retry = r.gameplay.active;
+      u.settingsButton.click();
+      const priorAvailable = !element('budgetChallengePauseResult').hidden;
+      f.closeSettings();
+      u.exitActivity.click();
+      const cancelled = r.gameplay.getResult(retry.attemptId).status;
+      const immutablePrior = JSON.stringify(archive().entries[0].results[0]) === JSON.stringify(before);
+      const originalBackup = await f.buildSaveSnapshot();
+      localStorage.removeItem(key);
+      await f.applySaveSnapshot(originalBackup, { preferIncoming: true });
+      await f.applySaveSnapshot(originalBackup, { preferIncoming: true });
+      return {
+        layout: entry.challenge.layout, launched, resultExits, before: before.snapshot.parts.sprint, archived: archive().entries[0].results.length,
+        splitCount: before.splitsMs.length, gateCount: r.event.gates.length, noTrack: firstRun.samples.length === 0,
+        retry: retry.attemptId !== initial.attemptId, cancelled, priorAvailable, immutablePrior,
+      };
+    } finally {
+      if (u.seedDialog.open) u.seedDialog.close();
+      if (r.phase !== 'free') u.exitActivity.click();
+      r.setBike(originalBike);
+      choose(u.coursePicker, originalCourse);
+      keys.forEach((name, index) => previous[index] === null ? localStorage.removeItem(name) : localStorage.setItem(name, previous[index]));
+      element('budgetChallengeRecordReplay').checked = true;
+    }
+  })()`);
+  assert.deepEqual(budgetExchange, {
+    layout:'10f1945d', launched:['rain','short','burst'], resultExits:['关闭成绩','关闭成绩',false], before:'burst', archived:1,
+    splitCount:budgetExchange.gateCount, gateCount:budgetExchange.gateCount, noTrack:true,
+    retry:true, cancelled:'cancelled', priorAvailable:true, immutablePrior:true,
+  });
+  console.log('Budget challenge workshop issue, rain launch, real checkpoint sequence, retry and duplicate backup restore passed.');
   console.log('Shared HUD passed mode switching, route warnings and paused chase map transitions.');
 
   await evaluate(`(()=>{
@@ -481,6 +613,7 @@ try {
   const originalCourse = await evaluate('__FORZERO__.race.event.name');
   const originalKey = await evaluate('__FORZERO__.checkpointRecordKey(__FORZERO__.race.event,__FORZERO__.race.rider.vehicle)');
   await chooseLanguage('en');
+  await verifyRideInterfaceCopy();
   assert.equal(await evaluate('__FORZERO__.ui.settingsTitle.textContent'), 'Settings');
   assert.equal(await evaluate("document.querySelector('label[for=settingsLanguage]').textContent"), 'Language');
   assert.equal(await evaluate('__FORZERO__.ui.startTrial.textContent'), 'Start Time Trial');
@@ -499,6 +632,37 @@ try {
     await f.applySaveSnapshot(save,{preferIncoming:true});
   })()`);
   assert.deepEqual(await evaluate('[__FORZERO__.preferences.hudScale,__FORZERO__.preferences.touchSize,__FORZERO__.preferences.cameraView]'), [115, 110, 'third']);
+  assert.deepEqual(await evaluate(`(async () => {
+    const f = __FORZERO__;
+    const selector = document.getElementById('riderSkinPromptFreedom');
+    const originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const copied = [];
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+      writeText: async text => { copied.push(text); }
+    } });
+    try {
+      for (const option of selector.options) {
+        selector.value = option.value;
+        f.ui.riderSkinPrompt.click();
+      }
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+        writeText: async () => { throw Error('Clipboard unavailable'); }
+      } });
+      selector.value = 'high';
+      f.ui.riderSkinPrompt.click();
+      await Promise.resolve();
+      return [
+        Array.from(selector.options, option => option.textContent),
+        new Set(copied).size,
+        copied.every((prompt, index) => prompt.includes(selector.options[index].textContent)),
+        f.ui.riderSkinImport.value === copied[2],
+      ];
+    } finally {
+      if (originalClipboard) Object.defineProperty(navigator, 'clipboard', originalClipboard);
+      else delete navigator.clipboard;
+      f.ui.riderSkinImport.value = '';
+    }
+  })()`), [['Low freedom', 'Medium freedom', 'High freedom'], 3, true, true]);
   await evaluate(`(()=>{
     const f=__FORZERO__, r=f.race;
     globalThis.finishBackupTrial = time => {
@@ -512,6 +676,7 @@ try {
     const key=f.checkpointRecordKey(r.event, r.rider.vehicle, r.environmentKey);
     const previous=JSON.parse(localStorage.getItem(key));
     const restored={...previous, time:100000, splits:previous.splits.map(t=>t*5/6),
+      score:{...previous.score,attemptId:'imported-faster-finish'},
       samples:previous.samples.map(([t,...pose])=>[t*5/6,...pose])};
     const backup={format:'litchi-save', version:1, storage:{
       [key]:JSON.stringify(restored), 'szu-litchi-bike-1':JSON.stringify({tyres:'traction'})
@@ -531,7 +696,7 @@ try {
     const f=__FORZERO__,r=f.race;
     return [r.record,JSON.parse(localStorage.getItem(f.checkpointRecordKey(r.event,r.rider.vehicle,r.environmentKey))).time,r.rider.bike.tyres];
   })()`), [false, 100000, 'stock']);
-  await evaluate('__FORZERO__.ui.freeRide.click()');
+  await evaluate('__FORZERO__.ui.exitActivity.click()');
   await wait("__FORZERO__.race.phase==='free' && __FORZERO__.race.rider.bike.tyres==='traction'", 'Restored tyres did not apply after returning to free ride');
   await evaluate(`(async()=>{
     const f=__FORZERO__,r=f.race;
@@ -544,7 +709,33 @@ try {
     delete globalThis.finishBackupTrial;
   })()`);
   await wait("__FORZERO__.race.phase==='count' && __FORZERO__.race.rider.bike.tyres==='race'", 'Restored tyres did not apply on direct restart');
-  await evaluate('__FORZERO__.ui.freeRide.click()');
+  await evaluate('__FORZERO__.ui.exitActivity.click()');
+  assert.equal(await evaluate(`(async () => {
+    const f = __FORZERO__, dialog = f.ui.settingsDialog;
+    f.openSettings('bike');
+    const previousClose = new Promise(resolve => dialog.addEventListener('close', resolve, { once: true }));
+    f.closeSettings();
+    f.openSettings('bike');
+    await previousClose;
+    f.closeSettings();
+    return dialog.open;
+  })()`), false, 'A queued close event must leave the reopened settings modal closable');
+  const generatedModels = JSON.parse(readFileSync(new URL('./fixtures/rider-skin-prompt-models.json', import.meta.url), 'utf8'));
+  await evaluate("__FORZERO__.openSettings('bike'); document.getElementById('riderSkinGroup').open=true");
+  for (const [tier, proposal] of Object.entries(generatedModels)) {
+    await evaluate(`(() => {
+      const { ui } = __FORZERO__;
+      const input = document.getElementById('riderSkinFileInput'), files = new DataTransfer();
+      files.items.add(new File([${JSON.stringify(JSON.stringify(proposal))}], ${JSON.stringify(tier + '.json')}, { type: 'application/json' }));
+      input.files = files.files;
+      input.dispatchEvent(new Event('change'));
+    })()`);
+    await wait(`JSON.parse(__FORZERO__.ui.riderSkinImport.value || 'null')?.spec.id === ${JSON.stringify(proposal.spec.id)}`,
+      'The ' + tier + ' reference-generated file did not load in the garage');
+    await evaluate("__FORZERO__.ui.riderSkinImportButton.click()");
+    assert.equal(await evaluate('__FORZERO__.ui.riderSkin.value'), proposal.spec.id, 'The ' + tier + ' reference-generated skin did not apply');
+  }
+  await evaluate('__FORZERO__.closeSettings()');
   const model = {
     ...defaultRiderSkin, id:'qa_save_skin', label:'Save QA', class:'model',
     headMode:'integrated', limbMode:'full', accessories:[],
@@ -572,7 +763,18 @@ try {
     return [embedded,restored];
   })()`), [['qa_save_skin',true],['qa_second_skin',2,true]]);
 
-  const expand = await evaluate('(()=>{const r=__FORZERO__.ui.expand.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()');
+  await rpc('Page.bringToFront', {}, sessionId);
+  const { x: expandX, y: expandY, target } = await evaluate(`(async () => {
+    const button = __FORZERO__.ui.expand;
+    button.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    const bounds = button.getBoundingClientRect();
+    const x = bounds.left + bounds.width / 2, y = bounds.top + bounds.height / 2;
+    const hit = document.elementFromPoint(x, y);
+    return { x, y, target: button.contains(hit) ? button.id : hit?.id || hit?.tagName || null };
+  })()`);
+  assert.equal(target, 'expand', 'Fullscreen button must be visible and receive the pointer');
+  const expand = { x: expandX, y: expandY };
   await rpc('Input.dispatchMouseEvent',{type:'mousePressed',...expand,button:'left',clickCount:1},sessionId);
   await rpc('Input.dispatchMouseEvent',{type:'mouseReleased',...expand,button:'left',clickCount:1},sessionId);
   await wait("document.fullscreenElement===__FORZERO__.stage||__FORZERO__.stage.classList.contains('expanded')", 'Stage did not go fullscreen');
@@ -643,14 +845,19 @@ try {
       await evaluate('__FORZERO__.ui.startTrial.click()');
       await wait("__FORZERO__.race.phase==='count'&&__FORZERO__.race.raceTraffic.seed==='2318273997'&&__FORZERO__.race.environmentKey===__FORZERO__.race.opponent.environment",
         'solo race did not use the recorded room formation');
-      await evaluate('__FORZERO__.ui.freeRide.click()');
+      await evaluate('__FORZERO__.ui.exitActivity.click()');
     }
     if (campus === 'ucl') {
       await evaluate("Object.assign(__FORZERO__.race.rider, { position: [-245, .043, -119], heading: 0 })");
       await wait('qaTrafficDraws > 0', 'UCL traffic instancing was not exercised');
       console.log('UCL traffic drew through WebGL instancing.');
     }
-    if (campus === 'shunde') continue;
+    if (campus === 'shunde') {
+      await verifyShunde2Ui();
+      await travelTo('shunde');
+      console.log('Shunde2 desktop travel, English map, course selector and start passed.');
+      continue;
+    }
     const weeklyCode = await evaluate('__FORZERO__.ui.seedButton.click();__FORZERO__.ui.weeklyCode.value');
     assert.match(weeklyCode, new RegExp(`^${campus[0].toUpperCase()}2-W\\d{8}$`));
     await evaluate('__FORZERO__.ui.weeklyPlay.click()');
@@ -658,7 +865,7 @@ try {
     assert.equal(await evaluate('__FORZERO__.race.opponent===null && Boolean(__FORZERO__.race.event.environment?.weather)'), true);
     await evaluate('__FORZERO__.ui.startTrial.click()');
     await wait("__FORZERO__.race.phase==='count'||__FORZERO__.race.phase==='race'", `${campus} weekly route did not start`);
-    await evaluate('__FORZERO__.ui.freeRide.click()');
+    await evaluate('__FORZERO__.ui.exitActivity.click()');
     await wait("__FORZERO__.race.phase==='free'", `${campus} failed to return to free ride`);
     console.log(campus, 'weekly route selected and started', weeklyCode);
 
@@ -689,7 +896,7 @@ try {
       await wait(`!__FORZERO__.ui.seedDialog.open && __FORZERO__.race.event.id===${JSON.stringify(event.id)}`, 'UCL long workshop code did not import');
       await evaluate('__FORZERO__.ui.startTrial.click()');
       await wait("__FORZERO__.race.phase==='count'||__FORZERO__.race.phase==='race'", 'UCL long workshop route did not start');
-      await evaluate('__FORZERO__.ui.freeRide.click()');
+      await evaluate('__FORZERO__.ui.exitActivity.click()');
     }
     const networkGhost = environmentGhost(event, { ...event.benchmark, vehicle: 'bike' }, { name: 'Workshop QA', paint: 'classic' });
     await uploadGhost(networkGhost);
@@ -730,7 +937,7 @@ try {
     f.closeSettings();u.startTrial.click();
     const guarded = r.phase==='count' && r.environmentKey===frozen && !u.notice.hidden && u.notice.textContent.includes('conditions differ');
     f.openSettings();u.settingsWindSpeed.value='0';u.settingsWindSpeed.dispatchEvent(new Event('change'));f.closeSettings();
-    u.freeRide.click();
+    u.exitActivity.click();
     return matched && guarded;
   })()`),'Matching wind must allow launch and a rejected restart must keep the current countdown');
   await evaluate(`(()=>{
@@ -757,6 +964,21 @@ try {
   assert.equal(await evaluate('__FORZERO__.ui.callTitle.textContent'), 'Time Trial Starting');
   await evaluate('(()=>{const f=__FORZERO__;f.race.splits=Array.from(f.race.reference.splits);f.race.nextGate=f.race.event.gates.length;f.race.finishAt(f.race.splits.at(-1));f.updateHud()})()');
   assert.equal(await evaluate('__FORZERO__.ui.callTitle.textContent'), 'Finished');
+  assert.deepEqual(await evaluate(`(() => {
+    const { race, ui } = __FORZERO__, record = race.lastRun.replayRecord;
+    ui.reviewMapButton.click();
+    return [record.matchId === race.attemptId, record.result.timeMs === race.lastRun.time,
+      record.result.splitsMs.length === race.lastRun.splits.length, record.segments[0].mapId === race.event.campus];
+  })()`), [true, true, true, true]);
+  await wait('!__FORZERO__.ui.mapReplay.hidden', 'Timed replay controls did not open after a race');
+  await evaluate(`(() => {
+    const selector = document.getElementById('replaySplit');
+    selector.selectedIndex = 2;
+    selector.dispatchEvent(new Event('change'));
+  })()`);
+  await wait('Number(__FORZERO__.ui.replayDetail.dataset.timeMs) === __FORZERO__.race.lastRun.splits[1]',
+    'Timed replay did not seek to the chosen original split time');
+  await evaluate('__FORZERO__.ui.mapToggle.click()');
   assert.equal(await evaluate('/[\\p{Script=Han}]/u.test(__FORZERO__.ui.raceReview.innerText)'), false);
   await chooseLanguage('zh-CN');
   await evaluate('__FORZERO__.closeSettings();__FORZERO__.updateHud()');
@@ -1052,7 +1274,7 @@ try {
       return f.checkpointRecordKey(r.event,r.entryVehicle,r.environmentKey);
     })()`);
     const retrying = "__FORZERO__.ui.saveStatus.textContent==='桌面存档写入失败，正在重试。'";
-    let first, second;
+    let first, second, reverse;
     try {
       await verifySaveHandoff(true);
       await verifySaveHandoff(false);
@@ -1079,27 +1301,32 @@ try {
       await waitForDiskBest(first,recordKey,90000);
 
       first.blockWrites = true;
-      await evaluate(`(async()=>{
+      const historyKey = await evaluate(`(async()=>{
         const f=__FORZERO__, backup=await f.buildSaveSnapshot(), key=${JSON.stringify(recordKey)};
         const record=JSON.parse(backup.storage[key]);
         const scale=110000/record.time;
         record.time=110000;
         record.splits=record.splits.map(t=>Math.min(record.time,t*scale));
         record.samples=record.samples.map(([t,...pose])=>[Math.min(record.time,t*scale),...pose]);
-        backup.storage[key]=JSON.stringify(record);
+        record.score={...record.score,rulesRevision:'2.6.6',attemptId:'imported-older-rules-finish'};
+        const historyKey=f.checkpointRecordKey(f.race.event,record.vehicle,record.environment,record.score.rulesRevision);
+        backup.storage[historyKey]=JSON.stringify(record);
         const upload=new DataTransfer();
         upload.items.add(new File([JSON.stringify(backup)],'desktop-save.json',{type:'application/json'}));
         f.ui.saveFile.files=upload.files;
         f.ui.saveFile.dispatchEvent(new Event('change'));
+        return historyKey;
       })()`);
-      await wait('__FORZERO__.race.best===110000','Explicit desktop import did not overwrite the best');
+      await wait('__FORZERO__.race.historicalBest?.run.time===110000','Explicit desktop import did not retain the older-rule best');
+      assert.equal(await evaluate('__FORZERO__.race.best'),90000,'The older rules cannot replace the current time');
       await wait(retrying,'The imported desktop save did not attempt a disk write');
       await openInstall(url,'Driver A');
       await wait(retrying,'Reload did not reattempt the imported desktop save');
-      assert.equal(await evaluate('__FORZERO__.race.best'),110000,'Reload lost the deliberate slower import');
+      assert.equal(await evaluate('__FORZERO__.race.best'),90000,'Reload retained neither the current best nor its eligibility');
+      assert.equal(await evaluate('__FORZERO__.race.historicalBest?.run.time'),110000,'Reload lost the historical time');
       assert.equal(JSON.parse((await loadSave(first)).storage[recordKey]).time,90000);
       first.blockWrites = false;
-      await waitForDiskBest(first,recordKey,110000);
+      await waitForDiskBest(first,historyKey,110000);
       const savedA = await loadSave(first);
       await first.shell.shutdown();
       await start(second.shell,port);
@@ -1125,13 +1352,44 @@ try {
           }},{preferIncoming:true});
         } finally { Storage.prototype.setItem=setItem; }
       })()`), /浏览器拒绝还原旧存档/);
-      await evaluate("dispatchEvent(new PageTransitionEvent('pagehide'))");
+      await evaluate(`(() => {
+        const request = fetch.bind(globalThis);
+        globalThis.qaSaveRequestsAfterRollback = [];
+        globalThis.fetch = (url, options) => {
+          if (options?.method === 'POST' && (url === '/app/save' || url === '/app/save/pending')) {
+            qaSaveRequestsAfterRollback.push(url);
+          }
+          return request(url, options);
+        };
+        dispatchEvent(new PageTransitionEvent('pagehide'));
+      })()`);
       await delay(600);
+      assert.deepEqual(await evaluate('qaSaveRequestsAfterRollback'), [],
+        'A failed rollback must disable both canonical and launcher pending saves');
       assert.deepEqual(await loadSave(second),savedB,'Failed rollback must also stop desktop autosave');
       assert.deepEqual(await evaluate('qaErrors'), [], 'desktop installation switch errors');
+      await second.shell.shutdown();
+      reverse = await makeInstall('Driver C');
+      await start(reverse.shell,port);
+      await openInstall(url,'Driver C');
+      await waitForAutosave(reverse,'Driver C');
+      for (const [key, time] of [[historyKey, 110000], [recordKey, 90000], [historyKey, 110000]]) {
+        const data = { format:'litchi-save', version:1, storage:{ [key]:savedA.storage[key] } };
+        await evaluate(`(()=>{
+          const input=__FORZERO__.ui.saveFile;
+          const upload=new DataTransfer();
+          upload.items.add(new File([${JSON.stringify(JSON.stringify(data))}],'personal-groups.json',{type:'application/json'}));
+          input.files=upload.files;
+          input.dispatchEvent(new Event('change'));
+        })()`);
+        await waitForDiskBest(reverse,key,time);
+      }
+      await openInstall(url,'Driver C');
+      await wait('__FORZERO__.race.best===90000 && __FORZERO__.race.historicalBest?.run.time===110000',
+        'Old-then-current restore lost an independently saved desktop group after relaunch');
       console.log('Desktop installs reused the same browser origin and kept their own drivers and friend archives on disk.');
     } finally {
-      await Promise.all([first?.shell.shutdown(),second?.shell.shutdown()]);
+      await Promise.all([first?.shell.shutdown(),second?.shell.shutdown(),reverse?.shell.shutdown()]);
       await rm(temp,{recursive:true,force:true});
     }
   }
@@ -1144,6 +1402,7 @@ try {
     await wait('globalThis.__FORZERO__?.ready===true && navigator.maxTouchPoints===2', 'Mobile build did not load');
     await chooseLanguage('en');
     await evaluate('__FORZERO__.closeSettings()');
+    await verifyRideInterfaceCopy();
     assert.equal(await evaluate("document.querySelector('[data-drive=gas]').textContent"), 'Accelerate');
     const mobileSlots = await evaluate(`(()=>{
       const f=__FORZERO__, u=f.ui;
@@ -1194,14 +1453,114 @@ try {
     assert.equal(await evaluate('getSelection().toString()'), '');
     await rpc('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }, sessionId);
     await wait("!document.querySelector('[data-drive=gas]').classList.contains('active')", 'Touch did not release');
+    async function verifyTouchSteering() {
+      const { steer, gas, width } = await evaluate(`(() => {
+        const center = action => {
+          const rect = document.querySelector('[data-drive=' + action + ']').getBoundingClientRect();
+          return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+        };
+        const recordSteeringTouch = event => {
+          const contact = Array.from(event.changedTouches).find(touch => touch.target.closest('[data-drive=left]'));
+          if (!contact) return;
+          globalThis.qaSteeringTouch = contact;
+          window.removeEventListener('touchstart', recordSteeringTouch, true);
+        };
+        window.addEventListener('touchstart', recordSteeringTouch, true);
+        return {
+          steer: center('left'), gas: center('gas'),
+          width: document.querySelector('.touch-steer').getBoundingClientRect().width,
+        };
+      })()`);
+      const touch = (type, touchPoints) => rpc('Input.dispatchTouchEvent', { type, touchPoints }, sessionId);
+      const both = offset => [{ ...steer, x: steer.x + offset, id: 11 }, { ...gas, id: 12 }];
+      await touch('touchStart', both(0));
+      await wait('__FORZERO__.updateDrive().steering===-1 && __FORZERO__.updateDrive().gas', 'Two-finger acceleration and full steering did not register');
+      await touch('touchMove', both(2));
+      assert.equal(await evaluate('__FORZERO__.updateDrive().steering'), -1, 'Small finger movement stays in the dead zone');
+      await touch('touchMove', both(width * .15));
+      await wait('__FORZERO__.updateDrive().steering > .25 && __FORZERO__.updateDrive().steering < .35', 'Touch did not enter proportional steering across center');
+      await touch('touchMove', both(width * .55));
+      await wait('__FORZERO__.updateDrive().steering === 1', 'Large drag does not reach full steering');
+      await touch('touchMove', both(0));
+      await wait('__FORZERO__.updateDrive().steering === 0 && __FORZERO__.updateDrive().gas', 'Returning to the touch origin did not center the steering');
+      await touch('touchMove', both(-width * .1));
+      await wait('__FORZERO__.updateDrive().steering < -.15 && __FORZERO__.updateDrive().steering > -.25', 'Crossing the origin did not reverse the steering');
+      await evaluate("window.dispatchEvent(new TouchEvent('touchcancel',{changedTouches:[globalThis.qaSteeringTouch]}))");
+      await wait('__FORZERO__.updateDrive().steering === 0 && __FORZERO__.updateDrive().gas', 'Steering cancellation did not retain the other finger');
+      await evaluate("window.dispatchEvent(new Event('blur'))");
+      await wait('__FORZERO__.updateDrive().steering === 0 && !__FORZERO__.updateDrive().gas', 'Losing focus did not clear both hands');
+      await touch('touchEnd', []);
+    }
+    async function verifyTouchRightToLeft() {
+      const { left, right, gas } = await evaluate(`(() => {
+        const center = action => {
+          const rect = document.querySelector('[data-drive=' + action + ']').getBoundingClientRect();
+          return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+        };
+        globalThis.qaIgnoreTouchPointerMove = event => {
+          if (event.pointerType === 'touch') event.stopImmediatePropagation();
+        };
+        window.addEventListener('pointermove', globalThis.qaIgnoreTouchPointerMove, true);
+        return { left: center('left'), right: center('right'), gas: center('gas') };
+      })()`);
+      const accelerator = { ...gas, id: 22 };
+      try {
+        await rpc('Input.dispatchTouchEvent', {type:'touchStart', touchPoints:[{...right,id:21}, accelerator]}, sessionId);
+        await wait('__FORZERO__.updateDrive().steering === 1 && __FORZERO__.updateDrive().gas', 'Right steering and acceleration did not start');
+        await delay(300);
+        await rpc('Input.dispatchTouchEvent', {type:'touchMove', touchPoints:[{...left,id:21}, accelerator]}, sessionId);
+        await wait('__FORZERO__.updateDrive().steering === -1 && __FORZERO__.updateDrive().gas',
+          'The same held touch must reverse at the left button without a touch pointermove');
+      } finally {
+        await evaluate("window.removeEventListener('pointermove', globalThis.qaIgnoreTouchPointerMove, true)");
+        await rpc('Input.dispatchTouchEvent', {type:'touchEnd', touchPoints:[]}, sessionId);
+      }
+      await wait('__FORZERO__.updateDrive().steering === 0 && !__FORZERO__.updateDrive().gas', 'Both touches did not release');
+    }
     await scaleHud(100, 100);
+    await verifyTouchRightToLeft();
     const normalHeight = await evaluate("document.querySelector('[data-drive=gas]').getBoundingClientRect().height");
     await scaleHud(50, 50);
     const smallHeight = await evaluate("document.querySelector('[data-drive=gas]').getBoundingClientRect().height");
     assert.ok(Math.abs(smallHeight / normalHeight - .5) < .03, 'Touch buttons did not shrink to 50%');
+    await verifyTouchSteering();
     await scaleHud(150, 150);
     const largeHeight = await evaluate("document.querySelector('[data-drive=gas]').getBoundingClientRect().height");
     assert.ok(Math.abs(largeHeight / normalHeight - 1.5) < .03, 'Touch buttons did not reach 150% height');
+    await verifyTouchSteering();
+    const brake = await evaluate(`(() => {
+      const rect = document.querySelector('[data-drive=brake]').getBoundingClientRect();
+      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, id: 14 };
+    })()`);
+    await rpc('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [brake] }, sessionId);
+    await wait('__FORZERO__.updateDrive().brake', 'Touch brake did not register');
+    const heldThroughPause = await evaluate(`(() => {
+      const f = __FORZERO__, r = f.race;
+      const initialPaused = r.paused;
+      r.rider.speed = 3;
+      for (let index = 0; index < 120; index++) r.step(f.updateDrive());
+      const before = r.rider.position.slice();
+      const stopped = r.rider.speed === 0;
+      f.ui.pause.click();
+      const paused = r.paused;
+      f.ui.pause.click();
+      const resumed = !r.paused;
+      for (let index = 0; index < 240; index++) r.step(f.updateDrive());
+      return { initialPaused, stopped, paused, resumed, held: f.updateDrive().brake,
+        speed: r.rider.speed, fixed: r.rider.position.every((value, i) => value === before[i]) };
+    })()`);
+    assert.deepEqual(heldThroughPause, { initialPaused: false, stopped: true, paused: true, resumed: true, held: true, speed: 0, fixed: true },
+      'A held touch brake should retain the stopped state after pause/resume');
+    await rpc('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }, sessionId);
+    await wait('!__FORZERO__.updateDrive().brake', 'Touch brake did not release');
+    await rpc('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [brake] }, sessionId);
+    await wait('__FORZERO__.updateDrive().brake', 'A separate touch brake press did not register');
+    assert.equal(await evaluate(`(() => {
+      const f = __FORZERO__, r = f.race;
+      for (let index = 0; index < 60; index++) r.step(f.updateDrive());
+      return r.rider.speed < 0;
+    })()`), true, 'A separate sustained touch press should reverse after braking to rest');
+    await rpc('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }, sessionId);
     assert.equal(await evaluate("getComputedStyle(document.querySelector('.speedometer')).scale"), '1.5');
     const previousMobileWind = await evaluate(`(()=>{
       const f=__FORZERO__, r=f.race;
@@ -1219,6 +1578,13 @@ try {
     for (const [width,height] of [[320,568],[390,844],[844,390],[568,320]]) {
       await rpc('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:2,mobile:true},sessionId);
       await wait(`innerWidth===${width}`, 'Mobile viewport did not resize');
+      if (width === 844) {
+        await verifyTouchRightToLeft();
+        await verifyTouchSteering();
+        await scaleHud(50, 50);
+        await verifyTouchSteering();
+        await scaleHud(150, 150);
+      }
       const fit = await evaluate(`(()=>{
         const f=__FORZERO__, u=f.ui, r=f.race, box=element=>element.getBoundingClientRect();
         const rider=r.rider, campus=f.activeCampus;
@@ -1282,13 +1648,42 @@ try {
         return { hint: ui.blindHint.textContent, bell: ui.touchBell.getBoundingClientRect().width > 0,
           tone:ui.blindHint.dataset.tone,timing:!ui.timing.hidden,objective:!ui.activityHud.hidden };
       } finally {
-        ui.freeRide.click();
+        ui.exitActivity.click();
         ui.raceMode.value = previousMode;
         updateHud();
       }
     })()`);
     assert.deepEqual(blindHint, { hint: 'Night Blind · Tap the bell for direction', bell: true,
       tone:'info',timing:true,objective:false });
+    const blindClears = await evaluate(`(() => {
+      const { ui, race, updateHud, courseGround } = __FORZERO__;
+      const key = ${JSON.stringify(blindNavRules.storageKey)};
+      const read = () => Number(JSON.parse(localStorage.getItem(key))?.clears ?? 0);
+      const initial = read();
+      ui.raceMode.value = 'blind';
+      ui.startTrial.click();
+      const attemptId = race.attemptId;
+      const gate = race.event.gates.at(-1);
+      const position = offset => courseGround(race.event,
+        [gate.p[0] + gate.f[0] * offset, gate.p[1], gate.p[2] + gate.f[2] * offset], gate.rise);
+      race.phase = 'race';
+      race.nextGate = race.event.gates.length - 1;
+      race.elapsed = 89000;
+      race.splits = race.reference.splits.slice(0, -1).map(time => time / race.reference.time * race.elapsed);
+      race.rider.position = position(0.25);
+      const crossed = race.recordCheckpoint(position(-0.25));
+      const beforeHud = read() - initial;
+      updateHud();
+      const afterOne = read() - initial;
+      for (let index = 1; index < 10; index++) updateHud();
+      const afterTen = read() - initial;
+      const result = race.gameplay.getResult(attemptId);
+      const rawMatches = race.blindResult?.bestMs === result?.facts.timeMs;
+      ui.exitActivity.click();
+      ui.raceMode.value = 'solo';
+      return { crossed, beforeHud, afterOne, afterTen, rawMatches };
+    })()`);
+    assert.deepEqual(blindClears, { crossed:true, beforeHud:1, afterOne:1, afterTen:1, rawMatches:true });
     const mobileCourier = await evaluate(`(()=>{
       const {ui,stage}=__FORZERO__;
       ui.courierButton.click();
@@ -1298,6 +1693,9 @@ try {
           card.top>=view.top && card.bottom<=view.bottom};
     })()`);
     assert.deepEqual(mobileCourier,{mode:'courier',timing:false,night:false,fits:true});
+    await evaluate('__FORZERO__.ui.courierButton.click()');
+    await verifyShunde2Ui();
+    console.log('Shunde2 mobile travel, English map, course selector and start passed.');
     assert.deepEqual(await evaluate('qaErrors'), [], 'mobile errors');
   }
   console.log('Desktop language persistence, race UI and mobile English touch controls passed.');

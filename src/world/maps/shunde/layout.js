@@ -1,4 +1,5 @@
-import { ROAD_Y, TAU } from '../../../core/math.js';
+import { TAU } from '../../../core/math.js';
+import { mapDefinition } from '../../../data/maps.js';
 import { indexStreets, street, travelTable } from '../../geometry.js';
 
 // Local metres. +x points east and +z south. Control points describe the compressed ride,
@@ -19,12 +20,10 @@ export const pavilionRim = Array.from({ length: 8 }, (_, i) => {
   const angle = i * TAU / 8;
   return [parkPavilion[0] + 6.3 * Math.cos(angle), parkPavilion[1] + 6.3 * Math.sin(angle)];
 });
-export const parkBounds = { minX: -162, maxX: 460, minZ: -56, maxZ: 306 };
+export const shundeCampusInfo = mapDefinition('shunde').display;
+export const parkBounds = shundeCampusInfo.bounds;
 export const parkHills = [[-255, 210, 69, 76, 30], [-222, 340, 79, 59, 45], [-73, 398, 95, 66, 32],
   [252, 263, 48, 52, 16], [520, 42, 37, 49, 14]];
-export const shundeCampusInfo = {
-  name: '佛山顺德 · 顺峰山公园', station: '牌坊广场', arrival: [10, ROAD_Y, 0], heading: Math.PI, bounds: parkBounds,
-};
 
 export const mountainUp = street([parkNodes[26], [148, 81], [166, 65], [194, 49], [224, 33], [252, 32],
   [281, 43], [312, 68], [331, 89], [327, 107], [306, 112], [279, 100], [260, 103], [258, 122],

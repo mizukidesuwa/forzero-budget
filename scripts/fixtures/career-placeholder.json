@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "id": "career-verification",
+  "version": "1.0.0",
+  "chapters": [
+    {
+      "id": "first-ride",
+      "entry": "intro",
+      "nodes": [
+        { "id": "intro", "type": "dialogue", "speaker": "A", "text": "占位对话一", "next": "reply" },
+        { "id": "reply", "type": "dialogue", "text": "占位对话二", "next": "choice" },
+        { "id": "choice", "type": "choice", "options": [
+          { "optionId": "a", "text": "A", "next": "left" },
+          { "optionId": "b", "text": "B", "next": "right" }
+        ] },
+        { "id": "left", "type": "dialogue", "text": "A", "next": "delivery" },
+        { "id": "right", "type": "dialogue", "text": "B", "next": "delivery" },
+        { "id": "delivery", "type": "activity", "action": "courier", "next": "climb",
+          "parameters": { "mapId": "szu", "mapRevision": "2.6.6", "landmarkId": "wenshan-lakeside" } },
+        { "id": "climb", "type": "activity", "action": "time-trial",
+          "parameters": { "mapId": "szu", "mapRevision": "2.6.6", "routeCode": "R1.szu.f.dujuan-climb.forward.1" },
+          "branches": [{ "status": "completed", "fact": "timeMs", "atMost": 90000, "next": "visit-ucl" }],
+          "fallback": "retry" },
+        { "id": "retry", "type": "dialogue", "text": "试骑重来", "next": "climb" },
+        { "id": "visit-ucl", "type": "activity", "action": "travel",
+          "parameters": { "mapId": "ucl", "mapRevision": "2.6.6" },
+          "branches": [{ "status": "completed", "next": "end" }], "fallback": "visit-ucl" },
+        { "id": "end", "type": "end", "rewards": [{ "id": "chapter", "scope": "chapter" }, { "id": "visit", "scope": "attempt" }] }
+      ]
+    }
+  ]
+}

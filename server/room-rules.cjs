@@ -8,7 +8,7 @@ const ROOM_ROUNDS = {bo1:1,bo3:3,league:5,random:3,triathlon:ALL_ROUND_VEHICLES.
 
 /** @typedef {'escaped' | 'caught' | 'timeout' | 'retired'} DistrictResult */
 /** @typedef {{phase: string, format: string, roster: import('./district-chase.cjs').Rider[], round: {
- *  chase: {hunterId: string, settledReason: DistrictResult | null}, results: import('./district-chase.cjs').DistrictResult[]
+ *  chase: import('./district-chase.cjs').DistrictChaseRound, results: import('./district-chase.cjs').DistrictResult[]
  * }}} DistrictRoundRoom */
 
 /** @param {{stream?: {destroyed?: boolean, writableEnded?: boolean} | null}} player */
@@ -117,7 +117,7 @@ function settle(room) {
   room.history.push(room.round);
   const leaders = tally(room);
   const count = room.history.length;
-  const remaining = ROOM_ROUNDS[room.format]-count;
+  const remaining = (room.districtRules?.rounds ?? ROOM_ROUNDS[room.format])-count;
   const byWins = room.standing.map(player=>player.wins).sort((a,b)=>b-a);
   const clinched = room.format==='bo3' && byWins[0]>byWins[1]+remaining;
   room.phase = (remaining===0 || clinched || room.players.size<2)?'done':'between';
@@ -137,6 +137,8 @@ function settle(room) {
 function settleDistrictRound(room, reason, winnerId, ms, retiredId = null) {
   if (room.phase !== 'race' || room.format !== DISTRICT_CHASE_RULES.format || !room.round?.chase) return false;
   const chase = room.round.chase;
+  if (reason === 'timeout') chase.events.push({ type: 'timeout', ms, actorId: winnerId });
+  if (reason === 'retired' && retiredId) chase.events.push({ type: 'retire', ms, actorId: retiredId });
   chase.settledReason = reason;
   room.round.results = districtChaseResults(room.roster,chase.hunterId,winnerId,ms,retiredId);
   settle(room);
@@ -179,6 +181,7 @@ function tagChaseRunner(room, hunterId, targetId, ms) {
   if (retiredSet.has(targetId) || retiredSet.has(hunterId)) return false;
   if (chase.caught[targetId] !== undefined) return false;
   chase.caught[targetId] = ms;
+  if (room.format === DISTRICT_CHASE_RULES.format) chase.events.push({ type: 'catch', ms, actorId: hunterId, targetId });
   const activeRunners = room.roster.filter(player => player.id !== chase.hunterId && !retiredSet.has(player.id));
   if (activeRunners.every(player => chase.caught[player.id] !== undefined)) {
     settleChaseRound(room, false);
@@ -250,9 +253,9 @@ function beginRoomRound(room,now) {
     ? players.map(({id,name})=>({id,name})) : room.roster;
   const isChase = isChaseFormat(room.format);
   const district = room.format === DISTRICT_CHASE_RULES.format;
-  const chaseRules = district ? DISTRICT_CHASE_RULES : ONLINE_CHASE_RULES;
+  const chaseRules = district ? room.districtRules : ONLINE_CHASE_RULES;
   const hunterId = nextChaseHunterId(room,roster);
-  if (!roomRosterOnline(room) || (district && players.length!==DISTRICT_CHASE_RULES.players) ||
+  if (!roomRosterOnline(room) || (district && players.length!==chaseRules.players) ||
       (isChase && (!hunterId || !roster.some(({id})=>id!==hunterId&&room.players.has(id))))) {
     return {kind:'connections',message:'等待骑手重连后再发车。'};
   }
@@ -280,7 +283,7 @@ function beginRoomRound(room,now) {
         durationMs: chaseRules.durationMs,
         caught: {},
         settledReason: null,
-        ...(district ? {trigger:null,exit:null} : {}),
+        ...(district ? {trigger:null,exit:null,events:[]} : {}),
       },
     } : {}),
     builds:Object.fromEntries(players.map(player=>[player.id,{

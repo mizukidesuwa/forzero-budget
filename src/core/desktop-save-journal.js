@@ -1,4 +1,5 @@
 // @ts-check
+import { gameplaySaveKeyOwner } from './gameplay-profiles.js';
 
 export const pendingDesktopSaveKey = 'forzero-pending-desktop-save';
 
@@ -20,6 +21,22 @@ export function extendDesktopSaveJournal(raw, keys) {
   const pending = pendingDesktopSaveKeys(raw);
   for (const key of keys) pending.add(key);
   return JSON.stringify({ revision: crypto.randomUUID(), keys: [...pending] });
+}
+
+/** @param {string | null} raw */
+export function pendingDesktopProfileBatch(raw) {
+  const all = pendingDesktopSaveKeys(raw);
+  const first = all.values().next().value;
+  if (!first) return [];
+  const profileId = gameplaySaveKeyOwner(first)?.profileId;
+  return [...all].filter(key => gameplaySaveKeyOwner(key)?.profileId === profileId);
+}
+
+/** @param {string | null} raw @param {readonly string[]} confirmed */
+export function confirmDesktopProfileBatch(raw, confirmed) {
+  const pending = pendingDesktopSaveKeys(raw);
+  for (const key of confirmed) pending.delete(key);
+  return extendDesktopSaveJournal(null, [...pending]);
 }
 
 /** @param {Record<string, string>} before @param {Record<string, string>} after */

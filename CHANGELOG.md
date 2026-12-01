@@ -2,6 +2,113 @@
 
 ## Unreleased
 
+## 3.0.0
+
+### 3.0.0 · 音效音量
+
+- 设置新增 0–100% 音效音量，统一调节骑行声、内置提示音和自定义提示音。静音开关可恢复原音量，触屏点按滑轨也会保存并在刷新后读回。关联 `src/ui/audio.js` 和 `src/ui/settings-dialog.js`。
+- 通过 `node scripts/verify-ride-audio.mjs`、lint、类型检查和发行构建。浏览器测得骑行声和内置及自定义车铃在 50% 时的 PCM 振幅均约为满音量的一半。验证采用既有骑行与地图基线。
+
+- 最终候选 `7cbc3a1` 通过浏览器、存档和音量回归。独立运行 `node scripts/verify-performance.mjs --repeat-maps --route --memory`，四轮切图均在现有预算内。栖霭湖山道的 JS 堆峰值约 623 MiB。
+
+### 3.0.0 · 手机触屏换向
+
+- 修复手机上按住方向键再横滑至另一侧时可能失去换向的问题。触控按同一触点跟随滑动，另一指可同时保持加速。关联 `src/ui/drive-input.js`。
+- `node scripts/verify-browser.mjs` 在横竖屏复验按住右转键滑至左转键、另一指保持加速、触控取消与刹停。通过 lint、类型检查、构建、Windows 发行构建和 `node scripts/verify-ride-controls.mjs`，验证采用既有骑行基线。
+
+### 3.0.0 · 发行候选验收
+
+- 候选源码 `1d949ab` 通过 `npm run lint`、`npm run typecheck`、`npm run build:release:win` 和 `npm run verify:all -- --skip-build` 的 33 项整版回归。地图、资产及运行时基线沿用。
+- `npm run release:github -- --skip-build` 的独立源码包通过 23 项检查，发行附件的 SHA-256 与 `SHA256SUMS.txt` 一致。用 `node scripts/verify-desktop-start.mjs --portable` 验证本地 Windows 便携包在空 `PATH` 下启动、迁移并隔离存档、创建联机房间。
+
+### 3.0.0 · 预算挑战校验
+
+- 工坊发车和成绩导入共用五槽配装校验，缺槽、未知配件、超预算和违禁件显示相同错误。没有调校过的电助力车按五槽原厂配件发车。关联 `src/ui/budget-challenge-ui.js` 与 `src/race/budget-challenge.js`。
+- 旧挑战缺少地图修订时指出所需地图 ID 和修订。档案保留原始用时、分段及各次尝试。
+- 通过 `node scripts/verify-budget-challenge.mjs`、`node scripts/verify-budget-browser.mjs`、lint、类型检查及发行构建。地图与运行时基线沿用。
+
+### 3.0.0 · 骑行界面
+
+- 移除骑行界面及相关提示中的「自由骑行」标签。比赛和追捕期间显示对应的退出操作，完赛后可关闭成绩。旅行、地图与闪送照常可用。关联 `src/index.html`、`src/ui/mode-hud.js`、`src/ui/app.js` 与 `src/ui/settings-dialog.js`。
+- 通过 lint、类型检查、构建、`node scripts/verify-browser.mjs`、`node scripts/verify-save.mjs`、`node scripts/verify-map-registration.mjs --browser` 和 `node scripts/verify-map-packages.mjs --browser`。地图与运行时基线沿用。
+
+### 3.0.0 开发记录 — 主线构建与地图作者套件
+
+- 版本统一为 3.0.0，沿用 `D:\forzero-shunde2-fork` 的栖霭湖山道、四条赛线和记录键，游戏内双语帮助列出四站直达。桌面启动器迁移旧 b7、b6、b5 安装存档，再读取 2.6.6 及更早的正式版。
+- 发行构建同时生成桌面、手机和地图作者套件，暂存清单分别校验三个文件。地图作者套件公开 JSON 格式、资产参数、围挡朝向与示例性能预算。通过 `npm run build:release`、`npm run release:stage -- --skip-build`、`node scripts/verify-desktop-start.mjs`、`node scripts/verify-release-staging.mjs`、`node scripts/verify-map-packages.mjs`、lint 和类型检查。24 条既有赛线基线沿用。
+- 独立作者仅根据 3.0.0 套件制作了 Alderwick Riverworks。`node scripts/verify-map-packages.mjs --browser` 用干净玩家环境验收导入、围挡、边界复位、漏门与全程过门。实测完赛 22866.36 毫秒，934 个三角面与 14 个网格分块，快渲染及 FXAA 的 SwiftShader 帧耗时 P95 为 121.0 毫秒。上坡驶出作者地图的边界时现在能正常复位。
+
+- ESLint 的 Windows 开发用传递依赖 `cross-spawn` 从 7.0.6 更新至 7.1.2。安装锁定依赖后，`npm audit` 与 lint 通过。
+
+### 3.0.0 · 旧影子与定点投递复盘
+
+- 友人成绩新增复盘入口。能核实地图修订和布局的影子使用对应地形高程与投影。缺图时仍可查看原始完赛时间与分段，重新装入对应地图即可恢复走线。新导出的影子随记录保存地图与规则修订。实时影子与复盘沿用同一套复位断点判定。关联 `src/replay/ghost-replay.js`、`src/replay/pose-jump.js`、`src/ui/friend-duel.js` 与 `src/ui/map-review.js`。
+- 导入已安装旧修订的影子时直接存入友人档案。友人赛按地图修订分组，只有匹配当前修订的影子可参赛。`node scripts/verify-map-packages.mjs --browser` 用发行版导入两个 Harbor 修订，实跑完赛并分别回看两份导出的影子。复验改变标题后沿用原包、缺图及重新装入、回看期间保留当前地图的围挡，以及返回内置图后的路线和碰撞。
+- 友人档案同时按玩法规则分组。声明旧版或未知规则的影子仍可回看原始分段，档案会显示分组原因。未声明规则的旧格式保留原有对战条件和单独分组。发行版浏览器用同一份 Harbor 完赛导出复验了当前、旧版、未知及缺省规则四种导入。
+- 发车区可选择定点投递，沿用剧情投递的玩法会话和原有闪送判定。完成后可按当前档案查看本次走线与「已送达」标记。关联 `src/ui/courier-activity.js`、`src/race/courier.js` 与 `src/replay/courier-replay.js`。
+- 复盘进度条用比例定位到原始用时。Chrome 回归确认拖至末端会显示当刻的送达标记，原始毫秒和分段数值保持一致。
+- 通过 `npm run lint`、`npm run typecheck`、`npm run build`、`node scripts/verify-legacy-replay.mjs`、`node scripts/verify-map-registration.mjs --browser`、`node scripts/verify-replay-record.mjs`、`node scripts/verify-career.mjs`、`node scripts/verify-deterministic-race.mjs` 和 `node scripts/verify-shunde2.mjs`。旧格式 0.500 米离地样本按旧地图还原为世界高程 5.452 米，当前地图仍为 9 米并保留围挡碰撞。浏览器验证独立和剧情投递的尝试编号及送达时刻。原运行时基线沿用。
+
+### 3.0.0 · 个人成绩与规则修订
+
+- 个人最佳按实际赛道布局、地图修订、车型、环境和规则分组。恢复时保留同组最好成绩与对应的原始分段，重复尝试或相互冲突的记录不会覆盖已确认成绩。旧档若无法复核，仍可在勋章面板查看原始用时和分段。相关逻辑位于 `src/race/personal-results.js`、`src/race/records.js` 与 `src/ui/save-sync.js`。
+- 夜骑结算使用实际发车快照的赛道布局、地图修订、车型、环境和规则。存档沿用旧版通关次数及最佳用时，按尝试编号合并新记录。通过 `node scripts/verify-chase-blind.mjs`、lint、类型检查和构建，运行时基线沿用。
+- 授牌时记录档位和原门槛。调整门槛后，既有勋章照原门槛展示，合法用时沿用同一成绩组。通过 `node scripts/verify-personal-results.mjs`、`node scripts/verify-deterministic-race.mjs`、`node scripts/verify-career.mjs`、`node scripts/verify-drafting-ai.mjs`、`node scripts/verify-save.mjs` 和 `node scripts/verify-shunde2.mjs`。原地图及运行时基线沿用。
+- 通过 `npm run lint`、`npm run typecheck`、`npm run build` 和 `npm test -- --skip-build` 的 21 项快速回归。
+- `node scripts/verify-map-packages.mjs --browser` 验证地图包更新后，同一路线的旧修订用时和分段仍可读，新修订使用独立的成绩组。旧存档最后一段早于完赛用时的原始记录也可继续查看。
+- `node scripts/verify-browser.mjs` 验证桌面安装先恢复新修订、先恢复旧修订和重复导入的存档，重开后仍同时保有两个成绩组。
+- 浏览器因配额限制无法回滚时，当前页面暂停正式存档和启动器待写文件的自动保存。用 `node scripts/verify-browser.mjs` 触发回滚失败及离页，核对两条写入路径都没有请求，桌面档案原样保留。通过 `node scripts/verify-save.mjs`，存档验证基线沿用。
+
+### 3.0.0 · 生涯运行与试演档案
+
+- 占位剧情包覆盖章节、对话、选择、结果分支和重复发通知。计时、定点闪送与旅行走同一玩法会话，节点推进及领奖凭据按原尝试编号持久化。正式和试演档案分别保存个人最佳、探索、夜骑与单人追捕成绩。
+- `node scripts/verify-career.mjs` 和 `node scripts/verify-career-browser.mjs` 覆盖章节续玩、门槛、实际投递与过门、跨图、两种待写顺序及启动器重启。启动校验失败时，剧情调用方可读取拒绝原因，且没有尝试编号。待推进的已提交结果随原包版本保留分支和奖励，显式节点映射可接续旧结算。浏览器用真实过门和定点投递验收试演档的个人最佳、勋章、探索与奖励，重启后核对原归属。原课程基线沿用。
+
+### 3.0.0 开发记录 — 地图登记与玩法会话
+
+- `src/data/maps.cjs`、`src/world/registry.js` 与路线解析按地图修订登记能力、重建路线并复算实际几何。Harbor 测试图从旅行进入，复制并导入固定 R1，再按顺序过门完赛。原有 24 条赛线快照及栖霭湖山道成绩键保留，另加地图登记与资产验收基线。通过 `node scripts/verify-map-registration.mjs`、`node scripts/verify-maps.mjs`、`node scripts/verify-shunde2.mjs`。
+- `src/race/gameplay-session.js` 与 `src/ui/ride-session.js` 按尝试编号提交一次终态。夜骑在 HUD 更新前写档，联机退出后恢复原配装、环境和操控，旅行成功以目的地加载完成为准。通过 `node scripts/verify-chase-blind.mjs`、`node scripts/verify-deterministic-race.mjs`、`node scripts/verify-browser.mjs` 及 `node scripts/verify-four-player.mjs --shunde2`。
+
+### 3.0.0 · 街区捉人复盘交换
+
+- 每端分别记录本机世界坐标与轮次首尾校时。服务端确认正常完成两轮后，双方通过可靠通道交换对应对局与轮次的走线。提前退房时只保留本机片段，没有收到终局的一端标为赛果未确认。房间中的录制开关在开局前控制本次采样，重开后可从房间对话框选择已收录的复盘。
+- 复盘保留原始本机采样时刻和校时误差。每轮分别检查证据、误差和缺口，证据不足的轨迹按本机时间查看，合计误差超出 100 毫秒时分开查看两条轨迹。关联 `src/replay/district-replay.js`、`src/online/district-replay-session.js` 和 `src/data/district-replay.js`。
+- 缺发令时刻的轮次仍可从本机时间轴回看。合计校时超出容差时显示误差数值与各骑手的轨迹入口。提前退房的复盘显示实际轮次的双方角色及已确认赛果，上一局的重复终局消息不会切断新局录制。使用 `node scripts/verify-four-player.mjs --network-only --district-clock` 对照双端开关录制时的两轮角色、触发和结算，并验证关闭录制后照常重开。用 `node scripts/verify-map-registration.mjs --browser` 和 `node scripts/verify-district-replay.mjs` 核对合计误差提示、缺发令时刻及退场。运行时基线沿用。
+- 双浏览器从首轮、换边和第二轮分别提前退场，逐场核对服务端的实际轮次数、角色、事件与成绩。本机都保有可用轨迹，双方未向彼此发送复盘包。通过 `node scripts/verify-four-player.mjs --network-only --district-clock`。
+- 追加 WebRTC 实测：拦住赛后走线交换再让一端退场，留在房间的一端仍可立即读取两轮确认赛果和本机走线。第二轮截去发令后 5 至 8 秒的单端样本，回看提示受影响骑手和时段，画布只显示另一位骑手并将缺口两侧的走线分开。通过 `node scripts/verify-four-player.mjs --network-only --district-clock --district-replay-edges`。
+- 通过 `npm run lint`、`npm run typecheck`、`npm run build`、`node scripts/verify-district-replay.mjs` 与 `node scripts/verify-four-player.mjs --network-only`。专项覆盖双轨 40＋60 / 40＋61 毫秒边界、第二轮 102000 毫秒标记、轨迹缺段、录制关闭、重开和提前退房。两端 Chrome 各自收到两人两轮走线，局域环境的单端校时估算均低于 1 毫秒，提早退房仅保留本机片段。原运行时基线沿用。
+- 通过 `node scripts/verify-four-player.mjs --network-only --district-clock`。注入不对称延迟和抖动后，首轮两条轨迹相对服务端事件的实测偏差为 1.45 和 7.35 毫秒，双轨相差 5.90 毫秒。第二轮一端主线程暂停 650 毫秒后改用本机时间，另一端仍与房间事件对齐，两轮照常结算并重开，叠加容差采用 100 毫秒。
+
+### 3.0.0 · 街区捉人场景与房间记录
+
+- 街区捉人的规则参数和 UCL 场景分别登记修订。出生点、区域和地图修订由场景提供，客户端用对应地图查询遮挡，房间按本局场景核对触发与撤离。两轮换边、先行时间、抓捕距离和积分沿用原规则。关联 `src/data/district-rules.cjs`、`src/data/district-scenes.cjs`、`src/race/district-chase.js` 与 `server/district-chase.cjs`。
+- 服务端逐轮确认触发、撤离、抓捕、超时与退场事件，并在结算时提供对局标识、实际轮次、角色和比分。提前退场只保留已发生的轮次。
+- 通过 `npm run lint`、`npm run typecheck`、`npm run build`、`node scripts/verify-district-chase.mjs`、`node scripts/verify-route-builder-chase.mjs`、`node server/verify.mjs`、`node scripts/verify-release-staging.mjs`、`node scripts/verify-shunde2.mjs` 和 `node scripts/verify-four-player.mjs --network-only`。新增 v2.6.6 两轮计分对照，原运行时基线沿用。专项验证了平移后的场景、指定修订遮挡以及首轮、轮间和第二轮退房。两个浏览器完成撤离、换边抓捕和重开。
+
+### 3.0.0 开发记录 — 好友预算挑战契约
+
+- `src/race/budget-challenge.js` 核对路线布局、环境、五槽配装、规则及原始分段。`src/ui/budget-challenge-ui.js` 接通工坊发单、异步成绩文件与重试，备份按同次尝试去重。浏览器已验证雨天杜鹃山发车、过门结算、关闭轨迹录制、重试时导出上一场和重复恢复。通过 `node scripts/verify-budget-challenge.mjs`、`npm run lint`、`npm run typecheck` 与 `npm run build`，基线沿用原值。
+- `node scripts/verify-budget-browser.mjs` 在两个独立档案以 ¥400 和 ¥340 配装实际完成雨天杜鹃山，双向交换、去重、备份并重启恢复。全程关闭复盘录制。旧影子在挑战工坊提示「预算未核实」，不兼容的成绩文件提示版本，均不改变挑战排行。
+- 挑战工坊先检查成绩文件的版本，再查找原挑战单。整档备份恢复遇到同一尝试的冲突时会显示尝试编号，原记录保留。两个场景均通过 `node scripts/verify-budget-browser.mjs`，存档回归和既有基线沿用。
+- 通用复盘从同次计时结果取得原始用时、分段和轨迹。`node scripts/verify-replay-record.mjs` 覆盖三名骑手、轨迹缺口、分段时间、缺地图与旧格式高度。
+
+### 3.0.0 开发记录 — 皮肤规格与准入
+
+- 车库可复制低、中、高三档中英文造型提示词。`src/data/rider-skin-prompt.js` 按共享面数上限与图元成本计算建议配额。联机准入和客户端导入沿用共同的模型上限，原有合规模型仍可导入。中档中文与高档英文提示词生成的橙衣骑手样例通过车库文件选择、导入并应用。
+- 通过 `npm run lint`、`npm run typecheck`、`npm run build`、`npm run verify:fast -- --skip-build`、`node scripts/verify-browser.mjs` 与 `node scripts/verify-shunde2.mjs`。另在隔离副本把面数上限调至 1200，核对六份提示词与双端模型在 1200、1201 的准入结果。正式上限仍为 2400，运行时和地图基线沿用原值。
+
+- 车库设置快速关闭再打开时，浏览器迟到的旧关闭事件不会让新面板失去关闭能力。发行构建的 Chrome 回归通过实际关闭事件及全屏按钮的指针操作检查。
+
+### 3.0.0 · 骑行输入与反馈
+
+- 键盘和触屏共用 120 Hz 转向轴。点按和长按沿用原转向上限，横拖可在起点两侧连续调节。轻点制动在首个物理步咬合，刹停后持续按住会保持原位。松开所有制动输入后，再长按可倒车。关联 `src/ui/drive-input.js`、`src/ride/control-state.js` 和 `src/ride/physics.js`。
+- 车把首帧响应输入，车身倾斜继续读取物理状态。新增制动姿态、碎石颗粒声与细振、独立擦胎声。减少动态效果时取消碎石细振，第一人称沿用原相机。关联 `src/ride/ride-feedback.js`、`src/ride/models.js` 和 `src/ui/audio.js`。
+- 驾驶修订为 `ride-controls-v1`。保留原运行时快照和精确的刹车前轨迹对拍。新增 v2.6.6 干湿路对照及当前修订的固定路线与完整轨迹快照。雨天杜鹃山 ¥400 配车按同一固定步输入在 30、60、120 FPS 完赛，逐步位置、朝向、速度与分段一致。
+- 通过 `npm run lint`、`npm run typecheck`、`npm run build`、`node scripts/verify-ride-controls.mjs`、`npm test -- --skip-build`、`node scripts/verify-shunde2.mjs`、`node scripts/verify-deterministic-race.mjs` 和 `node scripts/verify-browser.mjs`。Chrome 手机仿真覆盖横竖屏各自的紧凑和超大按钮、双指输入、手势取消、暂停恢复与另一次长按倒车。手机真机和可听路感验收待补。
+- `node scripts/verify-ride-audio.mjs` 在发布构建的 Chrome Web Audio 图中读取实际 PCM。顺峰山与栖霭湖山道的碎石声随物理接触进入和退出，草地信号可区分。飞轮随踩踏或停车消音，直线点刹的擦胎声道保持安静，湿弯擦胎声随滑移增强并在回正后衰减。静音可关闭输出，减少动态效果时第一人称的相机方向与位置一致。运行时基线沿用。
+
+## 栖霭湖山道接入记录
+
 ### 2.6.6fork · b7 — 外围连续试骑与版本整理
 
 - 从枫埠外堤路接出约 55 米长的枫檐联络道，顺接檐汀村道。松弦街南口移到环线与苇汐桥南引道的交会处，骑手可以沿环线方向直接进街。雾楹门北侧补铺弯内空地，让返程能用更大的半径转弯。

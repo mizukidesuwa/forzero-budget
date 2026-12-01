@@ -1,0 +1,112 @@
+{
+  "medium": {
+    "spec": {
+      "schemaVersion": 1,
+      "class": "model",
+      "rig": "shared-rider-v1",
+      "proportions": {
+        "heightScale": 1,
+        "bodyWidthScale": 1,
+        "bodyDepthScale": 1,
+        "headWidthScale": 1,
+        "headHeightScale": 1,
+        "limbRadiusScale": 1,
+        "handScale": 1,
+        "footScale": 1,
+        "neckWidthScale": 1,
+        "neckLengthScale": 0.08
+      },
+      "headMode": "separate",
+      "limbMode": "full",
+      "animationProfile": "seated-soft",
+      "accessories": [],
+      "allowedVehicles": ["bike", "ebike", "chair", "trail"],
+      "bounds": {"width": 1.04, "height": 1.8, "depth": 0.96},
+      "triangleBudget": 2400,
+      "unlock": null,
+      "palette": {"orange": "#bd6834", "skin": "#af7e58", "hair": "#2a241f", "teal": "#244241", "soles": "#e6e2d1"},
+      "id": "prompt-reference-medium",
+      "label": "橙衣骑手",
+      "model": {
+        "version": 1,
+        "parts": [
+          {"id": "body", "primitive": "ellipsoid", "material": "orange", "center": [-0.13, 1.17, 0], "size": [0.185, 0.255, 0.202], "anchor": "body"},
+          {"id": "head", "primitive": "ellipsoid", "material": "skin", "center": [0.025, 1.6, 0], "size": [0.132, 0.15, 0.123], "anchor": "head"},
+          {"id": "neck", "primitive": "tube", "material": "skin", "from": [-0.04, 1.385, 0], "to": [0.019, 1.48, 0], "radius": 0.061, "radius2": 0.054, "anchor": "neck"},
+          {"id": "hairline", "primitive": "box", "material": "hair", "center": [0.002, 1.734, 0], "size": [0.19, 0.084, 0.199], "anchor": "head"},
+          {"id": "shorts", "primitive": "box", "material": "teal", "center": [-0.102, 0.984, 0], "size": [0.22, 0.146, 0.32], "anchor": "body"},
+          {"id": "left_arm", "primitive": "tube", "material": "skin", "from": [-0.087, 1.312, 0.173], "to": [0.394, 1.054, 0.232], "radius": 0.053, "radius2": 0.032, "anchor": "leftHand"},
+          {"id": "left_sleeve", "primitive": "box", "material": "orange", "center": [-0.049, 1.3, 0.199], "size": [0.129, 0.13, 0.102], "anchor": "leftHand"},
+          {"id": "left_hand", "primitive": "box", "material": "skin", "center": [0.407, 1.052, 0.232], "size": [0.055, 0.061, 0.054], "anchor": "leftHand"},
+          {"id": "left_leg", "primitive": "tube", "material": "skin", "from": [-0.139, 0.957, 0.145], "to": [0.103, 0.563, 0.134], "radius": 0.065, "radius2": 0.043, "anchor": "leftFoot"},
+          {"id": "left_shoe", "primitive": "box", "material": "soles", "center": [0.119, 0.537, 0.134], "size": [0.176, 0.085, 0.102], "anchor": "leftFoot"},
+          {"id": "right_arm", "primitive": "tube", "material": "skin", "from": [-0.087, 1.312, -0.173], "to": [0.394, 1.054, -0.232], "radius": 0.053, "radius2": 0.032, "anchor": "rightHand"},
+          {"id": "right_sleeve", "primitive": "box", "material": "orange", "center": [-0.049, 1.3, -0.199], "size": [0.129, 0.13, 0.102], "anchor": "rightHand"},
+          {"id": "right_hand", "primitive": "box", "material": "skin", "center": [0.407, 1.052, -0.232], "size": [0.055, 0.061, 0.054], "anchor": "rightHand"},
+          {"id": "right_leg", "primitive": "tube", "material": "skin", "from": [-0.139, 0.957, -0.145], "to": [0.103, 0.563, -0.134], "radius": 0.065, "radius2": 0.043, "anchor": "rightFoot"},
+          {"id": "right_shoe", "primitive": "box", "material": "soles", "center": [0.119, 0.537, -0.134], "size": [0.176, 0.085, 0.102], "anchor": "rightFoot"}
+        ]
+      }
+    },
+    "confidence": 0.82,
+    "unresolved": ["Rear hairstyle and pedal-side shoe detail are hidden in the reference."],
+    "previewNotes": ["Round contours and short sleeves follow the reference."]
+  },
+  "high": {
+    "spec": {
+      "schemaVersion": 1,
+      "class": "model",
+      "rig": "shared-rider-v1",
+      "proportions": {
+        "heightScale": 1,
+        "bodyWidthScale": 1,
+        "bodyDepthScale": 1,
+        "headWidthScale": 1,
+        "headHeightScale": 1,
+        "limbRadiusScale": 1,
+        "handScale": 1,
+        "footScale": 1,
+        "neckWidthScale": 1,
+        "neckLengthScale": 0.08
+      },
+      "headMode": "separate",
+      "limbMode": "full",
+      "animationProfile": "seated-soft",
+      "accessories": [],
+      "allowedVehicles": ["bike", "ebike", "chair", "trail"],
+      "bounds": {"width": 1.04, "height": 1.8, "depth": 0.96},
+      "triangleBudget": 2400,
+      "unlock": null,
+      "palette": {"orange": "#bd6834", "skin": "#af7e58", "hair": "#2a241f", "teal": "#244241", "soles": "#e6e2d1"},
+      "id": "prompt-reference-high",
+      "label": "Amber and Teal",
+      "model": {
+        "version": 1,
+        "parts": [
+          {"id": "body", "primitive": "box", "material": "orange", "center": [-0.129, 1.185, 0], "size": [0.347, 0.46, 0.391], "anchor": "body"},
+          {"id": "head", "primitive": "ellipsoid", "material": "skin", "center": [0.033, 1.592, 0], "size": [0.128, 0.158, 0.122], "anchor": "head"},
+          {"id": "neck", "primitive": "tube", "material": "skin", "from": [-0.052, 1.358, 0], "to": [0.008, 1.457, 0], "radius": 0.06, "radius2": 0.05, "anchor": "neck"},
+          {"id": "hair", "primitive": "ellipsoid", "material": "hair", "center": [0.014, 1.711, 0], "size": [0.134, 0.091, 0.126], "anchor": "head"},
+          {"id": "front_lock", "primitive": "box", "material": "hair", "center": [0.129, 1.707, 0.034], "size": [0.055, 0.049, 0.133], "anchor": "head"},
+          {"id": "shorts", "primitive": "ellipsoid", "material": "teal", "center": [-0.146, 0.996, 0], "size": [0.154, 0.114, 0.17], "anchor": "body"},
+          {"id": "shirt_hem", "primitive": "box", "material": "orange", "center": [-0.126, 1.04, 0], "size": [0.337, 0.06, 0.348], "anchor": "body"},
+          {"id": "left_sleeve", "primitive": "tube", "material": "orange", "from": [-0.139, 1.33, 0.166], "to": [0.016, 1.266, 0.225], "radius": 0.083, "radius2": 0.068, "anchor": "leftHand"},
+          {"id": "left_arm", "primitive": "tube", "material": "skin", "from": [0.009, 1.265, 0.229], "to": [0.397, 1.058, 0.235], "radius": 0.055, "radius2": 0.031, "anchor": "leftHand"},
+          {"id": "left_hand", "primitive": "box", "material": "skin", "center": [0.408, 1.049, 0.235], "size": [0.056, 0.06, 0.057], "anchor": "leftHand"},
+          {"id": "left_shorts_leg", "primitive": "tube", "material": "teal", "from": [-0.133, 0.983, 0.12], "to": [0.013, 0.877, 0.144], "radius": 0.092, "radius2": 0.071, "anchor": "leftFoot"},
+          {"id": "left_calf", "primitive": "tube", "material": "skin", "from": [0.032, 0.891, 0.147], "to": [0.108, 0.56, 0.135], "radius": 0.064, "radius2": 0.041, "anchor": "leftFoot"},
+          {"id": "left_shoe", "primitive": "box", "material": "soles", "center": [0.137, 0.538, 0.14], "size": [0.172, 0.084, 0.108], "anchor": "leftFoot"},
+          {"id": "right_sleeve", "primitive": "tube", "material": "orange", "from": [-0.139, 1.33, -0.166], "to": [0.016, 1.266, -0.225], "radius": 0.083, "radius2": 0.068, "anchor": "rightHand"},
+          {"id": "right_arm", "primitive": "tube", "material": "skin", "from": [0.009, 1.265, -0.229], "to": [0.397, 1.058, -0.235], "radius": 0.055, "radius2": 0.031, "anchor": "rightHand"},
+          {"id": "right_hand", "primitive": "box", "material": "skin", "center": [0.408, 1.049, -0.235], "size": [0.056, 0.06, 0.057], "anchor": "rightHand"},
+          {"id": "right_shorts_leg", "primitive": "tube", "material": "teal", "from": [-0.133, 0.983, -0.12], "to": [0.013, 0.877, -0.144], "radius": 0.092, "radius2": 0.071, "anchor": "rightFoot"},
+          {"id": "right_calf", "primitive": "tube", "material": "skin", "from": [0.032, 0.891, -0.147], "to": [0.108, 0.56, -0.135], "radius": 0.064, "radius2": 0.041, "anchor": "rightFoot"},
+          {"id": "right_shoe", "primitive": "box", "material": "soles", "center": [0.137, 0.538, -0.14], "size": [0.172, 0.084, 0.108], "anchor": "rightFoot"}
+        ]
+      }
+    },
+    "confidence": 0.82,
+    "unresolved": ["Rear hairstyle and pedal-side shoe detail are hidden in the reference."],
+    "previewNotes": ["Layered hair and a straighter shirt preserve the front silhouette."]
+  }
+}

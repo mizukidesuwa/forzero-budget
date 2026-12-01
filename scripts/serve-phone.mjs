@@ -10,8 +10,8 @@ const override = process.env.FORZERO_MOBILE_HTML;
 let file;
 if (override) file = resolve(override);
 else {
-  const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
-  const { mobile } = readBuildManifest(buildDir, version);
+  const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+  const { mobile } = readBuildManifest(buildDir, pkg);
   checkBuildFile(buildDir, mobile);
   file = join(buildDir, mobile.file);
 }

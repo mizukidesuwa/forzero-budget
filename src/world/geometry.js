@@ -6,6 +6,7 @@ import {
 import { Shape } from '../core/shape.js';
 import { getActiveCampus } from '../core/state.js';
 import { getCampusProvider } from './registry.js';
+import { mapDefinition } from '../data/maps.js';
 import { emitStreetLamp } from './assets/lamps.js';
 import { emitParkBench } from './assets/street-furniture.js';
 import { emitDeciduous, emitPalm } from './assets/trees.js';
@@ -310,6 +311,7 @@ export function plannedSpeed(event, distance) {
   return mix(a.speeds[Math.floor(i)], a.speeds[Math.ceil(i)], i % 1);
 }
 
+/** @param {number} x @param {number} z @param {number} w @param {number} depth @param {number} [yaw] @param {number | null} [height] */
 export function campusFootprint(x, z, w, depth, yaw = 0, height = null) {
   return { x, z, w, depth, yaw, height, c: Math.cos(yaw), s: Math.sin(yaw) };
 }
@@ -450,24 +452,25 @@ export function trackBanner(gate, mesh, decals, total) {
   }
 }
 
-export function timingSpan(frame, cityAccess, fallback, minimum = 0, campus = 'szu') {
-  const provider = getCampusProvider(campus);
+export function timingSpan(frame, cityAccess, fallback, minimum = 0, campus = 'szu', mapRevision) {
+  const provider = getCampusProvider(campus, mapRevision);
   if (provider?.timingSpan) return provider.timingSpan(frame, cityAccess, fallback, minimum);
   return { half: Math.max(minimum, fallback + .34) };
 }
 
 export function makeCourse(id, name, description, path, spec, finish, options = {}) {
   const campus = options.campus ?? 'szu';
-  const szuProvider = getCampusProvider('szu');
+  const mapRevision = options.mapRevision ?? mapDefinition(campus)?.mapRevision;
+  const provider = getCampusProvider(campus, mapRevision);
   const labels = spec.map(([at, gateName, half], i) => {
     const distance = options.absolute ? at : at * finish;
     const frame = courseFrame(path, distance);
-    const rise = options.flyover ? (szuProvider?.deckRiseAt?.(frame.p) ?? 0) : 0;
+    const rise = options.flyover ? (provider?.deckRiseAt?.(frame.p) ?? 0) : 0;
     const span = rise > .4
-      ? { half: (szuProvider?.flyoverHalf ?? 0) - .12 }
+      ? { half: (provider?.flyoverHalf ?? 0) - .12 }
       : half
         ? { half }
-        : timingSpan(frame, options.cityAccess, path.width, 2.75, campus);
+        : timingSpan(frame, options.cityAccess, path.width, 2.75, campus, mapRevision);
     return { ...frame, ...span, rise, distance, name: gateName, index: i, number: i === 0 ? '起点' : i === spec.length - 1 ? '终点' : String(i).padStart(2, '0') };
   });
   const extent = path.rows.reduce((b, r) => {
@@ -482,9 +485,9 @@ export function makeCourse(id, name, description, path, spec, finish, options = 
     id, name, description, path, length: finish, gates: labels, extent, markerStep: 6.2, oldKey: options.oldKey ?? null,
     markers: Array.from({ length: Math.floor(finish / 6.2) + 1 }, (_, i) => {
       const distance = i * 6.2, p = along(path, distance);
-      return { distance, p, rise: options.flyover ? (szuProvider?.deckRiseAt?.(p) ?? 0) : 0 };
+      return { distance, p, rise: options.flyover ? (provider?.deckRiseAt?.(p) ?? 0) : 0 };
     }),
-    campus, flyover: options.flyover ?? false, revision: options.revision ?? 5,
+    campus, mapRevision, flyover: options.flyover ?? false, revision: options.revision ?? 5,
     plan: coursePlan(path, finish), heading: Math.atan2(first.f[2], first.f[0]), spawn: add(first.p, scale(first.f, -5.2)),
     thresholds: options.thresholds ?? [.93, 1.04, 1.22], cityAccess: options.cityAccess ?? false
   };

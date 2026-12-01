@@ -1,5 +1,4 @@
 // @ts-check
-import { districtChaseRules } from '../data/modes.js';
 import { relativeBearing } from '../race/blind-nav.js';
 import { message, translate } from './language.js';
 import { courierSummary } from './presentation-text.js';
@@ -27,6 +26,16 @@ import { courierSummary } from './presentation-text.js';
  * }} CourierState
  * @typedef {import('../race/online-chase.js').OnlineChasePeerEvaluation} OnlineChaseView
  */
+
+/**
+ * @param {string} racePhase
+ * @param {{active: boolean, isRunning: () => boolean}} chase
+ */
+export function localActivityExitLabel(racePhase, chase) {
+  if (chase.active) return chase.isRunning() ? '退出追捕' : '关闭成绩';
+  if (racePhase === 'done') return '关闭成绩';
+  return racePhase === 'free' ? '' : '退出比赛';
+}
 
 /** @param {number} ms */
 function secondsRemaining(ms) {
@@ -125,7 +134,7 @@ export function getOnlineChaseHud(view, timeLabel) {
     callout = {mode: 'count', title: translate('逃跑者先行中'), value: String(seconds), detail: translate('倒计时结束后自由追捕'), large: true};
   } else if (district) {
     title = isHunter ? hunterTitle : runnerTitle;
-    const zone = districtChaseRules.zones.find(zone=>zone.id===district.clueId);
+    const zone = district.zones.find(zone=>zone.id===district.clueId);
     const status = isHunter
       ? zone ? message`${translate(zone.name)}刚被触发`
         : translate(district.triggered ? '出口已开放 · 选路截击' : '留意路口 · 等待触发')

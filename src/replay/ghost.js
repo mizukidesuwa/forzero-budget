@@ -1,10 +1,14 @@
 import { desktopInstallId } from '../core/browser-storage.js';
-import { MAX_RUN_MS, REJOIN_MS, SAMPLE_MS } from '../core/clock.js';
+import { MAX_RUN_MS, SAMPLE_MS } from '../core/clock.js';
 import { clamp, dot, lerpPoint, mix, subtract } from '../core/math.js';
 import { getActiveCampus, worldState } from '../core/state.js';
+import { mapDefinition } from '../data/maps.js';
 import { recordRules } from '../data/race.js';
+import { LEGACY_RIDE_RULES_REVISION, RIDE_RULES_REVISION } from '../data/ride-controls.js';
 import { getCourseVariant } from '../race/course-variants.js';
 import { parseRouteCode } from '../race/route-code.js';
+import { courseLayoutFingerprint as ghostCourseKey } from '../race/route-layout.js';
+export { courseLayoutFingerprint as ghostCourseKey } from '../race/route-layout.js';
 import { courseVariantRules } from '../data/race.js';
 import { readSeedCode } from '../race/seed-code.js';
 import { knownRaceEnvironmentKey, legacyRaceEnvironmentKey } from '../race/environment-key.js';
@@ -14,8 +18,10 @@ import {
 } from '../ride/vehicles.js';
 import { normalizeSkinSpec, skinForProfile, skinSpecHash } from '../ride/rider-skin.js';
 import { onCampusGround, rideElevation } from '../world/query.js';
+import { getCampusProvider } from '../world/registry.js';
 import { resolveRouteRef, routeRefForCourse } from '../world/route-resolver.js';
 import { makeNetworkCourse, networkForCampus } from '../world/seed-courses.js';
+import { poseJump } from './pose-jump.js';
 
 export const GHOST_FORMAT = 'litchi-ghost';
 export const GHOST_VERSION = 1;
@@ -57,9 +63,7 @@ export function replayAt(record, time, campus = getActiveCampus()) {
   }
   const a = points[lo], b = points[hi];
   const f = clamp((t - a[0]) / Math.max(.00001, b[0] - a[0]), 0, 1);
-  const gap = Math.hypot(a[1] - b[1], a[3] - b[3]);
-  const jump = gap > Math.max(18, (b[0] - a[0]) * .05) || gap > 1 && b[0] - a[0] >= REJOIN_MS - .01 && a[6] === b[6];
-  const q = jump ? (f < 1 ? 0 : 1) : f;
+  const q = poseJump(a,b) ? (f < 1 ? 0 : 1) : f;
   const angle = Math.atan2(Math.sin(b[4] - a[4]), Math.cos(b[4] - a[4]));
   return {
     position: onCampusGround([mix(a[1], b[1], q), mix(a[2], b[2], q), mix(a[3], b[3], q)], campus),
@@ -67,13 +71,27 @@ export function replayAt(record, time, campus = getActiveCampus()) {
   };
 }
 
-export function validReplay(record, gateCount) {
+export function validReplayTiming(record, gateCount) {
   return record && Number.isFinite(record.time) && record.time > 0 && Number.isSafeInteger(Math.ceil(record.time)) &&
     gateCount >= 2 && Array.isArray(record.splits) && record.splits.length === gateCount &&
-    record.splits.every((time, i) => Number.isFinite(time) && time >= 0 && time <= record.time && (i === 0 || time > record.splits[i - 1])) &&
+    record.splits.every((time, i) => Number.isFinite(time) && time >= 0 && time <= record.time && (i === 0 || time > record.splits[i - 1]));
+}
+
+export function validReplay(record, gateCount) {
+  return validReplayTiming(record, gateCount) &&
     Array.isArray(record.samples) && record.samples.length >= 2 && record.samples.length <= MAX_REPLAY_SAMPLES &&
     record.samples.every((sample, i) => Array.isArray(sample) && sample.length === 8 && sample.every(Number.isFinite) &&
       sample[0] >= 0 && sample[0] <= record.time + 1 && (i === 0 || sample[0] > record.samples[i - 1][0]));
+}
+
+/** @param {any} run @param {import('../data/maps.cjs').MapBounds | undefined} bounds */
+export function validGhostRun(run, bounds) {
+  return Boolean(bounds && validReplay(run, run?.splits?.length) && run.samples[0][0]===0 &&
+    Math.abs(run.samples.at(-1)[0]-run.time)<=1 && Math.abs(run.splits.at(-1)-run.time)<=1 &&
+    run.samples.every(([,x,y,z,heading,speed,travel,steer])=>
+      x>=bounds.minX-10 && x<=bounds.maxX+10 && z>=bounds.minZ-10 && z<=bounds.maxZ+10 &&
+      Math.abs(y)<=40 && Math.abs(heading)<=Math.PI+.01 && Math.abs(speed)<=50 &&
+      Math.abs(travel)<=run.time*.05+10 && Math.abs(steer)<=1.01));
 }
 
 export function referenceCornerScores(event, record, vehicle = 'bike') {
@@ -106,19 +124,6 @@ export function validCornerScores(scores, count, total) {
       (score.duration === null || Number.isFinite(score.duration) && score.duration > 0 && score.duration <= total)));
 }
 
-export function ghostCourseKey(event) {
-  let hash = 2166136261;
-  const addNumber = value => { hash = Math.imul(hash ^ Math.round(value * 100), 16777619); };
-  addNumber(event.length);
-  addNumber(event.path.rows.length);
-  for (const { p: [x, , z] } of event.path.rows) { addNumber(x); addNumber(z); }
-  for (const gate of event.gates) {
-    for (const field of [gate.distance, gate.p[0], gate.p[2], gate.f[0], gate.f[2], gate.rise,
-      gate.minCross ?? -gate.half, gate.maxCross ?? gate.half]) addNumber(field);
-  }
-  return (hash >>> 0).toString(16).padStart(8, '0');
-}
-
 export function makeGhostFile(event, run, profile) {
   if (run?.unranked) throw new GhostFileError('这场成绩仅用于娱乐或独立结算，无法导出官方影子。');
   const appearance = run.appearance ?? (run.vehicle === 'bike' && profile.look ? bicycleAppearance(profile, run.bike) : null);
@@ -126,10 +131,14 @@ export function makeGhostFile(event, run, profile) {
   const environment = knownRaceEnvironmentKey(run.environment) ?? legacyRaceEnvironmentKey(event, { trafficSeed: run.trafficSeed });
   const routeCode = event.networkEdges?.length && routeRefForCourse(event, event.variant)?.code;
   if (event.networkEdges?.length && !routeCode) throw new GhostFileError('找不到影子文件指定的赛道或种子。');
+  const revision = run.replayRecord?.segments[0]?.mapRevision ?? run.score?.mapRevision;
+  const rulesRevision = run.replayRecord?.rulesRevision ?? run.score?.rulesRevision;
   return {
     format: GHOST_FORMAT, version: GHOST_VERSION,
     course: {
       campus: event.campus, id: event.id, seed: event.seed ?? null, layout: ghostCourseKey(event), environment,
+      ...(revision && { mapRevision: revision }),
+      ...(rulesRevision && { rulesRevision }),
       ...(event.variant && { variant: event.variant }),
       ...(routeCode && { routeCode }),
     },
@@ -149,30 +158,45 @@ export function makeGhostFile(event, run, profile) {
 
 export class GhostFileError extends Error {}
 
-export function readGhostFile(text, coursesMap = worldState.coursesByCampus, campusesMap = worldState.campuses) {
+export function parseGhostEnvelope(text) {
   let file;
   try { file = JSON.parse(text); }
   catch { throw new GhostFileError('文件内容无法读取，请选择游戏导出的影子文件。'); }
   if (file?.format !== GHOST_FORMAT) throw new GhostFileError('请选择 FORZERO: BUDGET（或荔园环骑）导出的影子文件。');
   if (file.version !== GHOST_VERSION) throw new GhostFileError('这个影子文件需要兼容的游戏版本。');
+  return file;
+}
+
+/** @param {string} text @param {Record<string,readonly {id:string}[]> | null} [coursesMap]
+ * @param {Record<string,{bounds?: import('../data/maps.cjs').MapBounds}> | null} [campusesMap]
+ */
+export function readGhostFile(text, coursesMap = worldState.coursesByCampus, campusesMap = worldState.campuses) {
+  const file = parseGhostEnvelope(text);
 
   const { course, rider, run } = file;
-  if (typeof course?.campus !== 'string' || !campusesMap || !Object.hasOwn(campusesMap, course.campus) ||
+  if (typeof course?.campus !== 'string' ||
       typeof course.id !== 'string' || typeof course.layout !== 'string' || !/^[0-9a-f]{8}$/.test(course.layout)) {
     throw new GhostFileError('影子文件里的地图信息不完整。');
   }
-  const { campus, id, seed, variant, routeCode } = course;
+  const { campus, id, seed, variant, routeCode, mapRevision } = course;
+  const historical = typeof mapRevision === 'string' && mapRevision !== mapDefinition(campus)?.mapRevision
+    ? mapDefinition(campus, mapRevision) : null;
+  if (!historical && (!campusesMap || !Object.hasOwn(campusesMap, campus))) {
+    throw new GhostFileError('影子文件里的地图信息不完整。');
+  }
   if (variant !== undefined && (seed !== null || !variant ||
       !['forward', 'reverse'].includes(variant.direction) || !courseVariantRules.laps.includes(variant.laps))) {
     throw new GhostFileError('影子文件的方向或圈数无效。');
   }
-  const network = routeCode === undefined ? null : parseRouteCode(routeCode);
+  const revision = historical?.mapRevision;
+  const courses = revision ? getCampusProvider(campus, revision)?.getCourses?.() : coursesMap?.[campus];
+  const network = routeCode === undefined ? null : parseRouteCode(routeCode, revision);
   const knownCourse = routeCode !== undefined
     ? network?.source === 'network' && network.campus === campus && seed === null &&
       network.variant.direction === (variant?.direction ?? 'forward') && network.variant.laps === (variant?.laps ?? 1)
     : seed === null
-    ? (coursesMap?.[campus] ?? []).some(event => event.id === id)
-    : campus !== 'shunde' && typeof seed === 'string' && seed.length <= 15 && readSeedCode(seed, campus) === seed && id === 'seed-' + seed;
+    ? (courses ?? []).some(event => event.id === id)
+    : typeof seed === 'string' && seed.length <= 15 && readSeedCode(seed, campus, revision) === seed && id === 'seed-' + seed;
   if (!knownCourse) throw new GhostFileError('找不到影子文件指定的赛道或种子。');
   if (typeof rider?.name !== 'string' || rider.name.length > 48 ||
       typeof rider.vehicle !== 'string' || !Object.hasOwn(vehicleChoices, rider.vehicle) || !vehicleChoices[rider.vehicle].race) {
@@ -181,22 +205,23 @@ export function readGhostFile(text, coursesMap = worldState.coursesByCampus, cam
   if (rider.skinSpec !== undefined && (!normalizeSkinSpec(rider.skinSpec) || rider.skinSpec.id !== rider.skinId || rider.skinSpec.class !== 'model')) {
     throw new GhostFileError('影子文件里的骑手皮肤模型无效。');
   }
-  const bounds = campusesMap[campus]?.bounds;
-  if (!bounds || !validReplay(run, run?.splits?.length) || run.samples[0][0] !== 0 ||
-      Math.abs(run.samples.at(-1)[0] - run.time) > 1 ||
-      Math.abs(run.splits.at(-1) - run.time) > 1 ||
-      !run.samples.every(([, x, y, z, heading, speed, travel, steer]) =>
-        x >= bounds.minX - 10 && x <= bounds.maxX + 10 && z >= bounds.minZ - 10 && z <= bounds.maxZ + 10 &&
-        Math.abs(y) <= 40 && Math.abs(heading) <= Math.PI + .01 && Math.abs(speed) <= 50 &&
-        Math.abs(travel) <= run.time * .05 + 10 && Math.abs(steer) <= 1.01)) {
+  if (!validGhostRun(run,historical?.display.bounds ?? campusesMap?.[campus]?.bounds)) {
     throw new GhostFileError('影子文件里的骑行轨迹或计时数据无效。');
   }
   return file;
 }
 
+/** @param {unknown} revision */
+export function friendGhostRulesIssue(revision) {
+  if (revision === undefined || revision === RIDE_RULES_REVISION) return '';
+  return revision === LEGACY_RIDE_RULES_REVISION ? '玩法规则已变更' : '规则未核实';
+}
+
 export function resolveFriendGhostCourse(course, gateCount) {
   if (!course || !Number.isInteger(gateCount)) return null;
   const { campus, id, seed, layout, routeCode } = course;
+  if (friendGhostRulesIssue(course.rulesRevision) ||
+      (course.mapRevision !== undefined && course.mapRevision !== mapDefinition(campus)?.mapRevision)) return null;
   let event;
   if (routeCode !== undefined) {
     const route = parseRouteCode(routeCode);

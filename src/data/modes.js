@@ -1,4 +1,5 @@
 import sharedRules from './shared-rules.cjs';
+import districtScenes from './district-scenes.cjs';
 
 export const launchModes = Object.freeze(['solo', 'team', 'duel', 'chase', 'blind']);
 
@@ -50,5 +51,6 @@ export const blindNavRules = Object.freeze({
 
 export const onlineChaseRules = sharedRules.ONLINE_CHASE_RULES;
 export const districtChaseRules = sharedRules.DISTRICT_CHASE_RULES;
-export const districtChaseZoneAt = sharedRules.districtChaseZoneAt;
+export const districtRules = sharedRules.districtRules;
+export const { UCL_DISTRICT_SCENE, districtScene, districtSceneReference, districtChaseZoneAt, registerDistrictScene } = districtScenes;
 export const isChaseFormat = sharedRules.isChaseFormat;

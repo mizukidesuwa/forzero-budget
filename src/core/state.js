@@ -8,8 +8,8 @@ export const worldState = {
   trafficSceneRevision: 0,
   coursesByCampus: null,
   campuses: null,
-  seedCourses: { szu: null, ucl: null },
-  customCourses: { szu: null, ucl: null, shunde: null },
+  seedCourses: Object.create(null),
+  customCourses: Object.create(null),
   preferences: {
     weather: 'day',
     traffic: 'sparse',
@@ -28,7 +28,7 @@ export const worldState = {
   hooks: {
     onWeatherChange: null,
     playSound: null,
-    scheduleSave: null,
+    scheduleSave: /** @type {(() => void) | null} */ (null),
     onlineDraftingAt: null,
     onlineRiderPoses: null,
     selectCourse: null,

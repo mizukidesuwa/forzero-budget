@@ -145,6 +145,8 @@ export function parkFirmSurface(x, z) {
 
 registerCampus('shunde', {
   buildScene: buildParkWorld,
+  getCourses: () => shundeCourses,
+  getReplayPaths: () => [parkPath, ...mountainRoads.map(road => road.path), pavilionWalk],
   parkPath,
   timingSpan: (frame) => ({ half: parkWidth(frame.p[0], frame.p[2]) - .24 }),
   safeToRide: (x, z, _exploring, skipHazard) => parkRideable(x, z, skipHazard),

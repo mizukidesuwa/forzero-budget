@@ -1,5 +1,4 @@
-import { readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { crc32 as nativeCrc32, deflateRawSync } from 'node:zlib';
 
 // ZIP32, UTF-8 filenames, fixed DOS date (1980-01-01), no variable metadata.
@@ -15,16 +14,13 @@ function crc32(data) {
   return (c ^ 0xffffffff) >>> 0;
 }
 
-export function writeDeterministicZip(path, base, specs) {
+export function createDeterministicZip(entries) {
   const local = [], central = [];
   let offset = 0;
-  const normalized = specs.map(spec => typeof spec === 'string'
-    ? { name: spec, data: null, source: join(base, ...spec.split('/')) }
-    : spec);
-  normalized.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-  for (const entry of normalized) {
+  const sorted = entries.toSorted((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  for (const entry of sorted) {
     const filename = Buffer.from(entry.name, 'utf8');
-    const data = entry.data ? (Buffer.isBuffer(entry.data) ? entry.data : Buffer.from(entry.data)) : readFileSync(entry.source);
+    const data = entry.data == null ? readFileSync(entry.source) : Buffer.from(entry.data);
     const level = data.length >= 2 * 1024 * 1024 ? 6 : 9;
     const compressed = deflateRawSync(data, { level });
     const crc = crc32(data);
@@ -48,7 +44,7 @@ export function writeDeterministicZip(path, base, specs) {
   const directory = Buffer.concat(central);
   const end = Buffer.alloc(22);
   end.writeUInt32LE(0x06054b50, 0);
-  end.writeUInt16LE(normalized.length, 8); end.writeUInt16LE(normalized.length, 10);
+  end.writeUInt16LE(sorted.length, 8); end.writeUInt16LE(sorted.length, 10);
   end.writeUInt32LE(directory.length, 12); end.writeUInt32LE(offset, 16);
-  writeFileSync(path, Buffer.concat([...local, directory, end]));
+  return Buffer.concat([...local, directory, end]);
 }

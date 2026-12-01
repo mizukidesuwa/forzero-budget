@@ -4,44 +4,50 @@ import { initCourseBenchmarks } from '../race/records.js';
 import { indexRidingObstacles, resetStreetIndex } from './collision-index.js';
 import { getCampusProvider } from './registry.js';
 import { clearWorldShapes, sceneLists } from './geometry.js';
-import { shundeCampusInfo, shundeCourses } from './maps/shunde.js';
-import { szuCampusInfo, szuCourses } from './maps/szu.js';
-import { londonCourses, uclCampusInfo } from './maps/ucl.js';
+import { mapDefinition, mapDefinitions } from '../data/maps.js';
+import './maps/shunde.js';
+import './maps/shunde2.js';
+import './maps/szu.js';
+import './maps/ucl.js';
 
-export const campuses = {
-  szu: szuCampusInfo,
-  ucl: uclCampusInfo,
-  shunde: shundeCampusInfo,
-};
-
-export const courses = szuCourses;
-
-export const coursesByCampus = {
-  szu: szuCourses,
-  ucl: londonCourses,
-  shunde: shundeCourses,
-};
-
-export const courseByCampus = Object.fromEntries(
-  Object.entries(coursesByCampus).map(([key, events]) => [key, events[0]]),
-);
+export const campuses = Object.create(null);
+export const coursesByCampus = Object.create(null);
+export const courseByCampus = Object.create(null);
 
 worldState.campuses = campuses;
 worldState.coursesByCampus = coursesByCampus;
 
-initCourseBenchmarks(szuCourses);
-initCourseBenchmarks([...londonCourses, ...shundeCourses]);
+export function refreshPlayableMaps() {
+  for (const map of mapDefinitions()) {
+    const provider = getCampusProvider(map.id);
+    if (!provider || coursesByCampus[map.id]?.[0]?.mapRevision === map.mapRevision) continue;
+    const fixed = provider.getCourses?.();
+    if (!provider.buildScene || !provider.safeToRide || !provider.surfaceAt || !provider.rideElevation ||
+        !fixed || fixed.map(course => course.id).join(',') !== map.fixedCourses.join(',')) {
+      throw new Error('Incomplete map provider: ' + map.id + '@' + map.mapRevision);
+    }
+    if ((map.workshop || map.seed) && !provider.timingSpan) throw new Error('Missing route timing geometry for ' + map.id);
+    const spawnPoints = provider.getSpawnPoints?.();
+    campuses[map.id] = spawnPoints ? { ...map.display, spawnPoints } : map.display;
+    coursesByCampus[map.id] = fixed;
+    courseByCampus[map.id] = fixed[0];
+    initCourseBenchmarks(fixed);
+  }
+}
+
+refreshPlayableMaps();
+export const courses = coursesByCampus.szu;
 
 export function buildRidingScene(campus, { legacyUclFence = false } = {}) {
   const provider = getCampusProvider(campus);
-  const buildScene = provider?.buildScene ?? getCampusProvider('szu').buildScene;
+  if (!provider?.buildScene) throw new Error('Missing map provider: ' + campus);
   worldState.trafficSceneRevision++;
   worldState.ridingObstacles = null;
   resetStreetIndex();
   clearWorldShapes();
   for (const items of sceneLists) items.length = 0;
-  withRandom(campus === 'ucl' ? 248091 : 30986, () => {
-    buildScene({ legacyUclFence });
+  withRandom(mapDefinition(campus)?.sceneSeed ?? 30986, () => {
+    provider.buildScene({ legacyUclFence });
     provider?.buildTraffic?.();
     worldState.ridingObstacles = indexRidingObstacles(campus);
   });

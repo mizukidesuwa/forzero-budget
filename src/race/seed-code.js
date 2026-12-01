@@ -1,20 +1,27 @@
 // @ts-check
 import { randomSource } from '../core/math.js';
+import { mapDefinition } from '../data/maps.js';
 
-export const seedVersion = 2;
+/** @param {string} campus */
+export function hasSeedCourses(campus) {
+  return Boolean(mapDefinition(campus)?.seed);
+}
 
 /**
  * Normalize a compact or prefixed seed string (`S2-...` / `U2-...`) for a campus.
  * @param {string} value
  * @param {string} [campus]
+ * @param {string | null} [mapRevision]
  * @returns {string | null}
  */
-export function readSeedCode(value, campus) {
+export function readSeedCode(value, campus = 'szu', mapRevision) {
+  const seed = mapDefinition(campus, mapRevision)?.seed;
+  if (!seed || typeof value !== 'string') return null;
   const code = value.trim().toUpperCase();
-  const parts = /^(?:([SU])(\d)-)?([A-Z0-9]{1,12})$/.exec(code);
+  const parts = /^(?:([A-Z])(\d)-)?([A-Z0-9]{1,12})$/.exec(code);
   if (!parts) return null;
   const [, region, version, token] = parts;
-  const prefix = campus === 'ucl' ? 'U' : 'S';
+  const { prefix, version: seedVersion } = seed;
   if (region && (region !== prefix || Number(version) !== seedVersion)) return null;
   return prefix + seedVersion + '-' + token;
 }

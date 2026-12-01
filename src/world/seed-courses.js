@@ -2,7 +2,9 @@ import { ROAD_Y, add, clamp, dot, mix, normalize, scale, subtract } from '../cor
 import { getActiveCampus, worldState } from '../core/state.js';
 import { routeRules } from '../data/routes.js';
 import { brakingCorners, makeBenchmark } from '../race/records.js';
-import { readSeedCode, seedRandom, seedVersion } from '../race/seed-code.js';
+import { readSeedCode, seedRandom } from '../race/seed-code.js';
+import { mapDefinition } from '../data/maps.js';
+import { getCampusProvider } from './registry.js';
 import { referenceCornerScores } from '../replay/ghost.js';
 import { canonicalRouteKey, routeHash } from '../race/route-key.js';
 import { weeklyEnvironment } from './environment.js';
@@ -194,18 +196,21 @@ export function shenzhenSeedRoads() {
   return network;
 }
 
-export const seedNetworks = { szu: shenzhenSeedRoads, ucl: londonSeedRoads };
+const seedNetworks = { shenzhen: shenzhenSeedRoads, london: londonSeedRoads };
 
-export function networkForCampus(campus) {
-  const buildNetwork = seedNetworks[campus];
+export function networkForCampus(campus, mapRevision) {
+  const map = mapDefinition(campus, mapRevision);
+  if (!map?.workshop) return null;
+  const buildNetwork = getCampusProvider(campus, map.mapRevision)?.buildNetwork ?? seedNetworks[map.seed?.generator];
   if (typeof buildNetwork !== 'function') return null;
   const network = buildNetwork();
   // Workshop routes use a longer limit than deterministic seed generation.
   network.maximum = routeRules.maxWorkshopLength;
+  network.revision = map.workshop.revision;
   return network;
 }
 
-export function makeNetworkCourse(route, network = networkForCampus(route?.campus)) {
+export function makeNetworkCourse(route, network = networkForCampus(route?.campus, route?.mapRevision)) {
   if (!route || !network || !Array.isArray(route.edges)) return null;
   const sections = [];
   for (const ref of route.edges) {
@@ -229,7 +234,7 @@ export function makeNetworkCourse(route, network = networkForCampus(route?.campu
   const id = `network-${routeHash(canonicalRouteKey(route))}`;
   const event = makeCourse(id, `道路路线 · ${startName} → ${finishName}`,
     `${startName} → ${finishName} · ${Math.round(path.length)} 米`, path, spec, path.length,
-    { absolute: true, campus: route.campus, cityAccess, thresholds: [.965, 1.11, 1.29] });
+    { absolute: true, campus: route.campus, mapRevision: route.mapRevision, cityAccess, thresholds: [.965, 1.11, 1.29] });
   event.networkRevision = route.networkRevision;
   event.networkEdges = route.edges.map(edge => ({ ...edge }));
   // Network edge order is the canonical forward path.  The resolver applies
@@ -243,7 +248,7 @@ export function makeNetworkCourse(route, network = networkForCampus(route?.campu
   if (route.campus === 'ucl') refineLondonRace(event);
   return event;
 }
-export const loadedSeedNetworks = new Map();
+const loadedSeedNetworks = new Map();
 
 export function viableSeedTrack(path, network, campus = getActiveCampus()) {
   if (path.length < network.minimum || path.length > network.maximum) return false;
@@ -339,12 +344,19 @@ export function straightGateDistance(path, target, minDist, maxDist) {
   return bestDist;
 }
 
-export function makeSeedCourse(code, campus) {
-  if (getActiveCampus() !== campus || readSeedCode(code, campus) !== code) return null;
-  if (!loadedSeedNetworks.has(campus)) loadedSeedNetworks.set(campus, seedNetworks[campus]());
-  const network = loadedSeedNetworks.get(campus);
+export function makeSeedCourse(code, campus, mapRevision) {
+  const map = mapDefinition(campus, mapRevision);
+  if (!map?.seed || readSeedCode(code, campus, map.mapRevision) !== code) return null;
+  const provider = getCampusProvider(campus, map.mapRevision);
+  if (provider?.makeSeedCourse) return provider.makeSeedCourse(code);
+  const current = mapDefinition(campus);
+  const buildNetwork = seedNetworks[map.seed.generator];
+  if (map !== current || !buildNetwork || getActiveCampus() !== campus) return null;
+  const key = campus + '@' + map.mapRevision;
+  if (!loadedSeedNetworks.has(key)) loadedSeedNetworks.set(key, buildNetwork());
+  const network = loadedSeedNetworks.get(key);
   let candidate = searchSeedTrack(network, seedRandom(code), campus);
-  const weekly = new RegExp('^[SU]' + seedVersion + '-W\\d{8}$').test(code);
+  const weekly = /^W\d{8}$/.test(code.split('-')[1]);
   if (weekly && !candidate) candidate = searchSeedTrack(network, seedRandom(readSeedCode('326', campus)), campus);
   if (!candidate) return null;
   const { path, route, starts, start, goal } = candidate;

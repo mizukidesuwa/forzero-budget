@@ -1,0 +1,507 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { inflateRawSync } from 'node:zlib';
+import { pathToFileURL } from 'node:url';
+import { createRideServer, loadStaticAssets } from '../server/server.mjs';
+import { mapAssetDefinitions } from '../src/data/map-authoring.js';
+import { mapDefinition } from '../src/data/maps.js';
+import { LEGACY_RIDE_RULES_REVISION, RIDE_RULES_REVISION } from '../src/data/ride-controls.js';
+import { replayFromArchivedGhost } from '../src/replay/ghost-replay.js';
+import { open as openReplay } from '../src/replay/replay-player.js';
+import {
+  buildRidingScene, checkpointRecordKey, coursesByCampus, createWorldQuery, meshCells, resolveMap, resolveRouteRef,
+  setActiveCampus, setStorage, worldShapes,
+} from '../src/test-exports.js';
+import { installMapPackage, installedMapPackagesKey, refreshInstalledMapRevisions, restoreInstalledMapPackages } from '../src/world/map-packages.js';
+import { buildIdentity } from './build-manifest.mjs';
+import { openTestBrowser } from './browser-runner.mjs';
+
+const root = resolve(import.meta.dirname, '..');
+const pkg = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8'));
+const build = buildIdentity(pkg);
+const filename = 'forzero-map-author-kit-' + build.id + '.zip';
+const buildKit = () => {
+  const result = spawnSync(process.execPath, ['scripts/build-map-author-kit.mjs'], { cwd: root, encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  return readFile(resolve(root, 'dist-v2', filename));
+};
+const archive = await buildKit();
+assert.deepEqual(await buildKit(), archive, 'author kits must be reproducible');
+const files = new Map();
+for (let at = 0; archive.readUInt32LE(at) === 0x04034b50;) {
+  const bytes = archive.readUInt32LE(at + 18);
+  const end = at + 30 + archive.readUInt16LE(at + 26);
+  const path = archive.toString('utf8', at + 30, end);
+  const inflated = inflateRawSync(archive.subarray(end, end + bytes));
+  assert.equal(inflated.length, archive.readUInt32LE(at + 22));
+  assert.ok(!files.has(path), 'duplicate ZIP member: ' + path);
+  files.set(path, inflated.toString('utf8'));
+  at = end + bytes;
+}
+assert.equal(JSON.parse(files.get('MAP-KIT.json')).gameVersion, build.id);
+assert.deepEqual(JSON.parse(files.get('ASSETS.json')).assets, mapAssetDefinitions);
+assert.match(files.get('ASSETS.md'), /collides/);
+assert.equal(files.get(mapAssetDefinitions.barrier.source), await readFile(resolve(root, mapAssetDefinitions.barrier.source), 'utf8'));
+
+const sample = JSON.parse(files.get('harbor.json'));
+const name = sample.name;
+const v2 = structuredClone(sample);
+v2.mapRevision = '2';
+v2.rotation = Math.PI / 2;
+v2.terrain.heights = v2.terrain.heights.map(height => height + 2);
+v2.assets[0].x = 205;
+const unknownAsset = structuredClone(sample);
+unknownAsset.assets[0].id = 'unknown-gate-model';
+const incompatible = { ...sample, schemaVersion: 99 };
+const conflicted = structuredClone(sample);
+conflicted.assets[0].width += 1;
+
+const saved = new Map();
+setStorage({ getItem: key => saved.get(key) ?? null, setItem: (key, value) => saved.set(key, value) });
+assert.throws(() => installMapPackage(JSON.stringify(unknownAsset)), /assets\[0\].id: unknown public asset unknown-gate-model/);
+assert.throws(() => installMapPackage(JSON.stringify(incompatible)), /requires forzero-map version 1/);
+assert.throws(() => installMapPackage(JSON.stringify({ ...sample, id: 'szu' })), /installed game map/);
+assert.equal(saved.size, 0);
+assert.equal(installMapPackage(files.get('harbor.json')).mapRevision, '1');
+const oldState = saved.get(installedMapPackagesKey);
+assert.throws(() => installMapPackage(JSON.stringify(conflicted)), /revision is already installed/);
+assert.equal(saved.get(installedMapPackagesKey), oldState);
+setActiveCampus('harbor');
+buildRidingScene('harbor');
+let query = createWorldQuery('harbor');
+assert.ok(query.buildingAt(190, 0));
+assert.equal(query.buildingAt(75, -8), null, 'visual barrier must not register a footprint');
+assert.equal(query.surfaceKindAt(224, 12), 'gravel');
+assert.equal(query.surfaceKindAt(80, 0), 'paved');
+assert.equal(query.rideElevation(50, 0), query.terrainMeshHeight(50, 0));
+assert.ok(query.cliffHazardAt(40, 23));
+const recovery = query.nearestSafeRoad(40, 23);
+assert.ok(query.safeToRide(recovery.p[0], recovery.p[2]));
+assert.ok(query.surfaceAt(recovery.p[0], recovery.p[2]));
+const triangles = worldShapes.reduce((sum, shape) => sum + shape.indices.length / 3, 0);
+const cells = meshCells({ Mesh: class {} }, worldShapes).length;
+const budget = JSON.parse(await readFile(new URL('./fixtures/map-author-budget.json', import.meta.url), 'utf8'));
+assert.deepEqual(JSON.parse(files.get('MAP-KIT.json')).examplePerformanceBudget, budget);
+assert.ok(triangles <= budget.maxTriangles, 'triangle budget for authored Harbor');
+assert.ok(cells <= budget.maxMeshCells, 'mesh budget for authored Harbor');
+const firstCourse = coursesByCampus.harbor[0];
+const key = checkpointRecordKey(firstCourse, 'bike');
+const oldView = resolveMap('harbor', '1');
+const oldHeight = query.rideElevation(50, 0);
+assert.equal(installMapPackage(JSON.stringify(v2)).deferred, true);
+assert.equal(mapDefinition('harbor').mapRevision, '1');
+assert.ok(query.buildingAt(190, 0));
+setActiveCampus('szu');
+refreshInstalledMapRevisions();
+assert.equal(mapDefinition('harbor').mapRevision, '2');
+assert.notEqual(checkpointRecordKey(coursesByCampus.harbor[0], 'bike'), key);
+restoreInstalledMapPackages();
+assert.equal(resolveRouteRef('R1.harbor.f.harbor-straight.forward.1', { mapRevision: '1' }).event, firstCourse);
+assert.equal(oldView.rideElevation(50, 0), oldHeight);
+setActiveCampus('harbor');
+buildRidingScene('harbor');
+query = createWorldQuery('harbor');
+assert.ok(!query.buildingAt(190, 0) && query.buildingAt(205, 0));
+assert.equal(query.rideElevation(50, 0), oldView.rideElevation(50, 0) + 2);
+assert.notDeepEqual(oldView.projection(360, 160).project([80, 0, 0]), resolveMap('harbor', '2').projection(360, 160).project([80, 0, 0]));
+console.log('Author kit and loaded map passed: ' + triangles + ' triangles, ' + cells + ' mesh cells, separate revisions and checked imports.');
+
+const handoffText = await readFile(new URL('./fixtures/riverworks-ugc.json', import.meta.url), 'utf8');
+const handoff = JSON.parse(handoffText);
+assert.equal(installMapPackage(handoffText).id, handoff.id);
+setActiveCampus(handoff.id);
+buildRidingScene(handoff.id);
+const handoffTriangles = worldShapes.reduce((sum, shape) => sum + shape.indices.length / 3, 0);
+const handoffCells = meshCells({ Mesh: class {} }, worldShapes).length;
+assert.ok(handoffTriangles <= budget.maxTriangles && handoffCells <= budget.maxMeshCells);
+assert.ok(createWorldQuery(handoff.id).buildingAt(24, 25));
+
+if (!process.argv.includes('--browser')) process.exit(0);
+const desktop = resolve(process.env.FORZERO_RELEASE_DIR ?? 'dist-v2/desktop');
+const site = await loadStaticAssets(pathToFileURL(resolve(desktop, 'index.html')));
+const originalPage = site['/index.html'].body.toString('utf8');
+const displayUpdate = originalPage.replace('<title>FORZERO: BUDGET', '<title>FORZERO: BUDGET · Map review');
+assert.notEqual(displayUpdate, originalPage, 'Display-only update must change the page title');
+site['/map-review-update.html'] = { ...site['/index.html'], body: Buffer.from(displayUpdate) };
+const server = createRideServer({ assets: site });
+server.listen(0, '127.0.0.1');
+await once(server, 'listening');
+let browser;
+try {
+  browser = await openTestBrowser();
+  const { rpc } = browser;
+  const { targetId } = await rpc('Target.createTarget', { url: 'about:blank' });
+  const { sessionId } = await rpc('Target.attachToTarget', { targetId, flatten: true });
+  await rpc('Page.enable', {}, sessionId);
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  await rpc('Page.navigate', { url: origin }, sessionId);
+  async function evaluate(expression) {
+    const result = await rpc('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, sessionId);
+    if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
+    return result.result.value;
+  }
+  async function wait(expression, detail, timeout = 30_000) {
+    const until = Date.now() + timeout;
+    while (!(await evaluate(expression))) {
+      assert.ok(Date.now() < until, detail);
+      await delay(100);
+    }
+  }
+  async function importPackage(pack, success, evidence) {
+    const json = typeof pack === 'string' ? pack : JSON.stringify(pack);
+    await evaluate(`(() => {
+      if (!__FORZERO__.ui.settingsDialog.open) __FORZERO__.openSettings();
+      const upload = new DataTransfer();
+      upload.items.add(new File([${JSON.stringify(json)}], 'map.json', {type:'application/json'}));
+      const input = document.querySelector('#mapPackageFile');
+      input.files = upload.files;
+      input.dispatchEvent(new Event('change'));
+    })()`);
+    await wait("!document.querySelector('#mapPackageImport').disabled", 'Map input did not settle');
+    const status = await evaluate("document.querySelector('#mapPackageStatus').textContent");
+    assert.match(status, success ? /已安装/ : /导入失败/);
+    if (evidence) assert.match(status, evidence);
+    await evaluate('__FORZERO__.closeSettings()');
+  }
+  async function travelTo(campus) {
+    await evaluate(`(() => {
+      const f = __FORZERO__;
+      f.ui.exitActivity.click();
+      f.arriveAtStation(); f.ui.travel.click();
+      f.ui.travelChoices.querySelector('[data-destination=${campus}]').click();
+    })()`);
+    await wait(`__FORZERO__.activeCampus==='${campus}' && !__FORZERO__.pendingCampus`, 'Travel failed: ' + campus);
+  }
+  async function key(type) {
+    return rpc('Input.dispatchKeyEvent', { type, key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38, nativeVirtualKeyCode: 38 }, sessionId);
+  }
+  async function finishHarbor() {
+    await evaluate(`(() => {
+      const { race, ui } = __FORZERO__;
+      const gas = { gas: true, brake: false, left: false, right: false, sprint: false };
+      ui.exitActivity.click();
+      ui.startTrial.click();
+      for (let tick = 0; tick < 120 * 60 && ['count', 'race'].includes(race.phase); tick++) race.step(gas);
+    })()`);
+    assert.equal(await evaluate('__FORZERO__.race.phase'), 'done', 'Harbor must complete the whole course through gameplay');
+  }
+  async function exportGhost(name) {
+    const ghost = await evaluate(`(async () => {
+      const create = URL.createObjectURL, click = HTMLAnchorElement.prototype.click;
+      let download;
+      URL.createObjectURL = blob => { download = blob; return create.call(URL, blob); };
+      HTMLAnchorElement.prototype.click = () => {};
+      try {
+        __FORZERO__.ui.friendExport.click();
+        return JSON.parse(await download.text());
+      } finally { URL.createObjectURL = create; HTMLAnchorElement.prototype.click = click; }
+    })()`);
+    return { ...ghost, rider: { ...ghost.rider, name } };
+  }
+  async function importGhost(ghost) {
+    await evaluate(`(() => {
+      const { ui } = __FORZERO__;
+      if (!ui.friendDialog.open) ui.friendButton.click();
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([${JSON.stringify(JSON.stringify(ghost))}], 'harbor-ghost.json'));
+      ui.friendFile.files = transfer.files;
+      ui.friendFile.dispatchEvent(new Event('change'));
+    })()`);
+    await wait('!__FORZERO__.ui.friendClose.disabled', 'Ghost import did not settle');
+  }
+  async function reviewGhost(ghost, revision, canRace) {
+    const rider = JSON.stringify(ghost.rider.name);
+    const score = `Array.from(document.querySelectorAll('.friend-score')).find(row => row.querySelector('.friend-score-name').textContent === ${rider})`;
+    await evaluate('if (!__FORZERO__.ui.friendDialog.open) __FORZERO__.ui.friendButton.click()');
+    await wait(`Boolean(${score})`, 'Imported ' + ghost.rider.name + ' could not be found in the archive');
+    assert.equal(await evaluate(`${score}.querySelector('.friend-play').disabled`), !canRace);
+    await evaluate(`(() => {
+      const map = __FORZERO__.ui.bigMap, ctx = map.getContext('2d'), arc = ctx.arc;
+      globalThis.qaRestoreArchiveCanvas = () => { ctx.arc = arc; };
+      ctx.arc = function (x, y, radius, ...tail) {
+        if (radius === 5) globalThis.qaArchiveDot = { x, y, width: map.clientWidth, height: map.clientHeight };
+        return arc.call(this, x, y, radius, ...tail);
+      };
+      ${score}.querySelector('.friend-replay').click();
+    })()`);
+    await wait('!__FORZERO__.ui.mapReplay.hidden && !__FORZERO__.ui.friendDialog.open', 'Archived ghost did not open the replay');
+    assert.deepEqual(await evaluate('Array.from(document.getElementById("replaySplit").options).slice(1).map(option => Number(option.value))'),
+      ghost.run.splits, 'Playback must preserve original unrounded splits');
+    if (revision) {
+      await wait(`globalThis.qaArchiveDot && __FORZERO__.ui.mapTitle.textContent.includes('修订 ${revision}')`,
+        'Archived ghost did not draw against Harbor revision ' + revision);
+      const dot = await evaluate('qaArchiveDot');
+      const view = resolveMap('harbor', revision);
+      const frame = openReplay(replayFromArchivedGhost(JSON.stringify(ghost), 'package-test'), resolveMap).seek(0);
+      const { x, y, z } = frame.positions[0].sample;
+      const [, , aboveGround] = ghost.run.samples[0];
+      assert.equal(y, Math.round((view.rideElevation(x, z) + aboveGround) * 1000) / 1000);
+      const [px, py] = view.projection(dot.width, dot.height, 18).project([x, y, z]);
+      assert.ok(Math.hypot(px - dot.x, py - dot.y) < .01, 'Replay must project the rider on the installed revision');
+    } else {
+      assert.match(await evaluate('__FORZERO__.ui.replayDetail.textContent'), /缺少地图 harbor 修订 1/);
+      assert.equal(await evaluate('typeof globalThis.qaArchiveDot'), 'undefined', 'An uninstalled revision cannot draw an archived rider');
+    }
+    await evaluate('__FORZERO__.ui.mapToggle.click(); qaRestoreArchiveCanvas(); delete globalThis.qaArchiveDot');
+  }
+  const probeBuiltIn = () => evaluate(`(() => {
+    const { race, ui, courseGround } = __FORZERO__;
+    const gas = { gas: true, brake: false, left: false, right: false, sprint: false };
+    const probe = (x, z, heading) => {
+      ui.exitActivity.click();
+      Object.assign(race.rider, { position: courseGround(race.event, [x, 0, z]), heading, speed: 0 });
+      for (let tick = 0; tick < 300; tick++) race.step(gas);
+      return [race.rider.position[2], race.rider.speed].map(value => Math.round(value * 1000) / 1000);
+    };
+    return { courses: Array.from(ui.coursePicker.options).map(option => option.value),
+      wall: probe(0, 15, -Math.PI / 2), open: probe(24, 19, Math.PI / 2) };
+  })()`);
+  await wait('globalThis.__FORZERO__?.ready', 'Player build did not initialize');
+  await evaluate("Object.assign(__FORZERO__.preferences,{resolution:'fast',aa:'fxaa'})");
+  const builtin = await probeBuiltIn();
+  assert.ok(builtin.wall[0] > 7 && builtin.wall[1] < 1 && builtin.open[0] > 25, 'Built-in collision probe must stop at the campus wall and cross the open lane');
+  await importPackage(files.get('harbor.json'), true);
+  await travelTo('harbor');
+  assert.equal(await evaluate('__FORZERO__.ui.campusName.textContent'), name);
+  await evaluate('__FORZERO__.ui.startTrial.click()');
+  await wait("__FORZERO__.race.phase==='race'", 'Harbor race did not start');
+  await evaluate(`(() => {
+    const f=__FORZERO__, r=f.race, first=r.event.gates[0], last=r.event.gates.at(-1);
+    r.rider.position=f.courseGround(r.event,[first.p[0]-.5,first.p[1],0]);
+    r.rider.speed=6;
+    window.qaFinishX=last.p[0];
+  })()`);
+  await key('rawKeyDown');
+  await wait('__FORZERO__.race.nextGate===1', 'The first gate did not register');
+  await key('keyUp');
+  await evaluate(`(() => {
+    const f=__FORZERO__, r=f.race, g=r.event.gates.at(-1);
+    r.rider.position=f.courseGround(r.event,[qaFinishX-1,g.p[1],0]);
+    r.rider.speed=8;
+  })()`);
+  await key('rawKeyDown');
+  await wait('__FORZERO__.race.missedGate', 'Skipping a gate did not prevent the finish');
+  await key('keyUp');
+  assert.equal(await evaluate('__FORZERO__.race.nextGate'), 1);
+  await evaluate('__FORZERO__.ui.exitActivity.click();__FORZERO__.ui.startTrial.click()');
+  await wait("__FORZERO__.race.phase==='race'", 'Harbor retry did not start');
+  await key('rawKeyDown');
+  await wait("__FORZERO__.race.phase==='done'", 'Harbor complete run failed', 45_000);
+  await key('keyUp');
+  const result = await evaluate(`(() => {
+    const f = __FORZERO__, r = f.race;
+    const key = f.checkpointRecordKey(r.event,r.rider.vehicle,r.environmentKey);
+    return { key, time: r.lastRun.time, splits: r.lastRun.splits };
+  })()`);
+  assert.equal(result.splits.length, 3);
+  assert.equal(result.splits.at(-1), result.time);
+  await evaluate('__FORZERO__.ui.exitActivity.click()');
+  await key('rawKeyDown');
+  await wait('__FORZERO__.race.rider.position[0] > 188 && Math.abs(__FORZERO__.race.rider.speed) < 1', 'The rider did not stop at the visible barrier');
+  const collisionX = await evaluate('__FORZERO__.race.rider.position[0]');
+  await delay(700);
+  const stoppedX = await evaluate('__FORZERO__.race.rider.position[0]');
+  await key('keyUp');
+  assert.ok(collisionX < 190 && stoppedX < 190 && stoppedX - collisionX < .25,
+    'The rider must remain before the visible barrier while accelerating: ' + stoppedX);
+  await evaluate(`(() => {
+    const f=__FORZERO__,r=f.race;
+    r.rider.position=f.courseGround(r.event,[40,0.041,21.8]);
+    r.rider.heading=Math.PI/2; r.rider.speed=8;
+  })()`);
+  await wait("Boolean(__FORZERO__.race.freeHazardNotice) && Math.abs(__FORZERO__.race.rider.position[2])<4", 'Boundary recovery did not return to a road');
+  const sampleFrame = () => evaluate(`new Promise(resolve => {
+    const gl=__FORZERO__.canvas.getContext('webgl2'), ext=gl.getExtension('WEBGL_debug_renderer_info');
+    const gpu=ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER);
+    const samples=[];let last;
+    function step(time) {
+      if(last!==undefined)samples.push(time-last);
+      last=time;
+      if(samples.length<80)requestAnimationFrame(step);
+      else resolve({gpu,p95:samples.sort((a,b)=>a-b)[75]});
+    }
+    requestAnimationFrame(step);
+  })`);
+  const frame = await sampleFrame();
+  const soft = /swiftshader|software|llvmpipe/i.test(frame.gpu);
+  assert.ok(frame.p95 < (soft ? budget.softwareP95Ms : budget.hardwareP95Ms), JSON.stringify(frame));
+  await rpc('Page.navigate', { url: origin + '/map-review-update.html' }, sessionId);
+  await wait("globalThis.__FORZERO__?.ready && document.title.includes('Map review')", 'Display-only build did not open');
+  await travelTo('harbor');
+  assert.equal(await evaluate('__FORZERO__.race.event.mapRevision'), '1');
+  assert.equal(await evaluate('__FORZERO__.race.best'), result.time);
+  await finishHarbor();
+  const oldGhost = await exportGhost('Harbor v1');
+  assert.equal(oldGhost.course.mapRevision, '1');
+  const oldBest = await evaluate(`JSON.parse(localStorage.getItem(${JSON.stringify(result.key)}))`);
+  assert.equal(oldBest.time, Math.min(result.time, oldGhost.run.time));
+  await importPackage(v2, true, /再次旅行/);
+  assert.equal(await evaluate('__FORZERO__.race.event.mapRevision'), '1');
+  await travelTo('szu');
+  await travelTo('harbor');
+  assert.equal(await evaluate('__FORZERO__.race.event.mapRevision'), '2');
+  assert.equal(await evaluate(`JSON.parse(localStorage.getItem(${JSON.stringify(result.key)})).time`), oldBest.time);
+  assert.equal(await evaluate('__FORZERO__.race.best'), null, 'Revised map scored against its archived predecessor');
+  assert.deepEqual(await evaluate('__FORZERO__.race.historicalBest.run.splits'), oldBest.splits);
+  assert.equal(await evaluate('__FORZERO__.race.historicalBest.reason'), '地图修订已变更');
+  const oldPage = await evaluate('performance.timeOrigin');
+  await rpc('Page.reload', {}, sessionId);
+  await wait('performance.timeOrigin !== ' + oldPage + ' && globalThis.__FORZERO__?.ready', 'Player build did not reload');
+  await travelTo('harbor');
+  assert.equal(await evaluate('__FORZERO__.race.event.mapRevision'), '2');
+  assert.equal(await evaluate('__FORZERO__.race.historicalBest.run.time'), oldBest.time);
+  const currentMapState = `JSON.stringify([__FORZERO__.race.event.mapRevision, __FORZERO__.race.historicalBest.run,
+    localStorage.getItem(${JSON.stringify(installedMapPackagesKey)})])`;
+  const beforeErrors = await evaluate(currentMapState);
+  await importPackage(unknownAsset, false, /unknown-gate-model/);
+  await importPackage(incompatible, false, /requires forzero-map version 1/);
+  await importPackage(conflicted, false, /revision is already installed/);
+  assert.equal(await evaluate(currentMapState), beforeErrors, 'Invalid imports must leave the active map, library and score intact');
+  await finishHarbor();
+  const currentGhost = await exportGhost('Harbor v2');
+  assert.equal(currentGhost.course.mapRevision, '2');
+  assert.equal(currentGhost.course.rulesRevision, RIDE_RULES_REVISION);
+  assert.equal(currentGhost.course.layout, oldGhost.course.layout, 'The imports must exercise a collision revision with unchanged route geometry');
+  assert.equal(currentGhost.course.environment, oldGhost.course.environment);
+  await evaluate('__FORZERO__.ui.exitActivity.click()');
+  await importGhost(currentGhost);
+  await reviewGhost(currentGhost, '2', true);
+  await evaluate('__FORZERO__.ui.exitActivity.click()');
+  for (const [revision, rider, expected] of [
+    [LEGACY_RIDE_RULES_REVISION, 'Earlier Play', /玩法规则已变更/],
+    ['future-ride', 'Future Play', /玩法规则未核实/],
+  ]) {
+    const ghost = { ...currentGhost, course: { ...currentGhost.course, rulesRevision: revision },
+      rider: { ...currentGhost.rider, name: rider } };
+    await importGhost(ghost);
+    assert.match(await evaluate('__FORZERO__.ui.friendStatus.textContent'), expected,
+      'A declared incompatible rules revision must archive even when map, layout and environment agree');
+    await reviewGhost(ghost, '2', false);
+  }
+  const legacyGhost = structuredClone(currentGhost);
+  legacyGhost.rider.name = 'Legacy Play';
+  delete legacyGhost.course.rulesRevision;
+  await importGhost(legacyGhost);
+  await reviewGhost(legacyGhost, '2', true);
+  await evaluate('__FORZERO__.ui.exitActivity.click(); __FORZERO__.ui.friendButton.click()');
+  await wait("document.querySelectorAll('.friend-score').length === 4", 'Four rules cohorts did not appear in the friend archive');
+  const friendHeadings = await evaluate(`Object.fromEntries(Array.from(document.querySelectorAll('.friend-score')).map(row => [
+    row.querySelector('.friend-score-name').textContent, row.closest('ol,ul').previousElementSibling.textContent,
+  ]))`);
+  assert.equal(new Set(Object.values(friendHeadings)).size, 4, 'Current, legacy, older and unknown rules must render separate groups');
+  assert.match(friendHeadings['Legacy Play'], /规则未核实/);
+  assert.match(friendHeadings['Earlier Play'], /玩法规则已变更.*2\.6\.6/);
+  assert.match(friendHeadings['Future Play'], /规则未核实.*future-ride/);
+  await evaluate('__FORZERO__.ui.friendClose.click()');
+  const liveBefore = await evaluate('(() => { const f=__FORZERO__; return [f.race.event.mapRevision, f.courseGround(f.race.event,[50,0,0])[1]]; })()');
+  await importGhost(oldGhost);
+  assert.match(await evaluate('__FORZERO__.ui.friendStatus.textContent'), /已存入档案/, 'An exported older installed revision must import into the friend archive');
+  await reviewGhost(oldGhost, '1', false);
+  const liveAfter = await evaluate('(() => { const f=__FORZERO__; return [f.race.event.mapRevision, f.courseGround(f.race.event,[50,0,0])[1]]; })()');
+  assert.deepEqual(liveAfter, liveBefore, 'Old replay must not change the live revision or terrain');
+  const revisedBarrier = await evaluate(`(() => {
+    const f = __FORZERO__, rider = f.race.rider;
+    Object.assign(rider, { position: f.courseGround(f.race.event, [186, 0, 0]), heading: 0, speed: 0 });
+    for (let tick = 0; tick < 600; tick++) f.race.step({gas:true, brake:false, left:false, right:false, sprint:false});
+    return [f.race.rider.position[0], f.race.rider.speed];
+  })()`);
+  assert.ok(revisedBarrier[0] > 203 && revisedBarrier[0] < 205 && revisedBarrier[1] < 1,
+    'The live Harbor 2 barrier must still be in place after opening the Harbor 1 replay');
+  const beforeMissing = await evaluate('performance.timeOrigin');
+  await evaluate(`(() => {
+    const key = ${JSON.stringify(installedMapPackagesKey)};
+    const packs = JSON.parse(localStorage.getItem(key));
+    localStorage.setItem(key, JSON.stringify(packs.filter(pack => pack.id !== 'harbor' || pack.mapRevision !== '1')));
+  })()`);
+  await rpc('Page.reload', {}, sessionId);
+  await wait(`performance.timeOrigin !== ${beforeMissing} && globalThis.__FORZERO__?.ready`, 'Only-current map profile did not reload');
+  await travelTo('harbor');
+  assert.equal(await evaluate('__FORZERO__.race.event.mapRevision'), '2');
+  await reviewGhost(oldGhost, null, false);
+  await importPackage(files.get('harbor.json'), true, /再次旅行/);
+  await reviewGhost(oldGhost, '1', false);
+  assert.deepEqual(await evaluate('(() => { const f=__FORZERO__; return [f.race.event.mapRevision, f.courseGround(f.race.event,[50,0,0])[1]]; })()'), liveBefore);
+  console.log('Player build imported, blocked at ' + collisionX.toFixed(2) + ' m, recovered, required all gates, timed ' +
+    result.time.toFixed(2) + ' ms, finished again after a display-only update, replayed both installed revisions, and measured ' +
+    frame.p95.toFixed(1) + ' ms frame p95 on ' + frame.gpu);
+
+  await importPackage(handoffText, true);
+  await travelTo(handoff.id);
+  assert.equal(await evaluate('__FORZERO__.ui.campusName.textContent'), handoff.name);
+  assert.equal(await evaluate('__FORZERO__.race.event.id'), 'tailrace-sprint');
+  const tested = await evaluate(`(() => {
+    const f = __FORZERO__, r = f.race, ui = f.ui;
+    const step = 1 / 120;
+    const accelerate = { gas: true, brake: false, left: false, right: false, sprint: false };
+    const gates = r.event.gates;
+    const start = () => {
+      ui.exitActivity.click();
+      ui.startTrial.click();
+      for (let i = 0; i < 1000 && r.phase === 'count'; i++) r.step();
+      if (r.phase !== 'race') throw Error('Alderwick timing did not start');
+    };
+    const pass = gate => {
+      r.rider.position = f.courseGround(r.event, gate.p.map((p, i) => p - 0.5 * gate.f[i]));
+      r.rider.heading = Math.atan2(gate.f[2], gate.f[0]);
+      r.rider.speed = 7;
+      for (let i = 0; i < 24 && r.phase === 'race'; i++) r.step(accelerate);
+    };
+    start();
+    pass(gates[0]);
+    pass(gates[2]);
+    pass(gates[3]);
+    const missBlocked = r.phase === 'race' && r.nextGate === 1 && r.missedGate;
+    start();
+    let nearest = 0;
+    for (let tick = 0; tick < 120 * 60 && r.phase === 'race'; tick++) {
+      const rider = r.rider, path = r.event.path;
+      let gap = Infinity;
+      for (let i = Math.max(0, nearest - 8); i < Math.min(path.rows.length, nearest + 65); i++) {
+        const p = path.rows[i].p, dist = Math.hypot(rider.position[0] - p[0], rider.position[2] - p[2]);
+        if (dist < gap) { nearest = i; gap = dist; }
+      }
+      const aim = f.along(path, path.rows[nearest].distance + f.clamp(2.5 + rider.speed * 0.22, 3, 5.4));
+      const delta = Math.atan2(aim[2] - rider.position[2], aim[0] - rider.position[0]) - rider.heading - rider.yawRate * 0.085;
+      const turn = Math.atan2(Math.sin(delta), Math.cos(delta));
+      r.advance(step, { ...accelerate, gas: rider.speed < 8, brake: rider.speed > 8.6, left: turn < -0.03, right: turn > 0.03 });
+    }
+    const finish = r.lastRun && { timeMs: r.lastRun.time, splits: r.lastRun.splits };
+    ui.exitActivity.click();
+    r.rider.position = f.courseGround(r.event, [24, 0, 7]);
+    r.rider.heading = Math.PI / 2;
+    for (let i = 0; i < 600; i++) r.step(accelerate);
+    const collision = { z: r.rider.position[2], speed: r.rider.speed };
+    r.rider.position = f.courseGround(r.event, [152, 0, 38]);
+    r.rider.heading = Math.atan2(1, 2);
+    r.rider.speed = 8;
+    for (let i = 0; i < 360 && !r.freeHazardNotice; i++) r.step(accelerate);
+    return { missBlocked, finish, collision, recovery: {
+      recovered: Boolean(r.freeHazardNotice), paved: r.rider.paved, position: r.rider.position,
+    } };
+  })()`);
+  assert.equal(tested.missBlocked, true, 'Alderwick may not finish without passing the second gate');
+  assert.equal(tested.finish?.splits.length, handoff.courses[0].gates.length, 'Alderwick must finish through gameplay physics');
+  assert.equal(tested.finish.splits.at(-1), tested.finish.timeMs);
+  assert.ok(tested.collision.z > 23 && tested.collision.z < 25 && tested.collision.speed < 1, JSON.stringify(tested.collision));
+  assert.equal(tested.recovery.recovered && tested.recovery.paved, true, JSON.stringify(tested.recovery));
+  const handoffFrame = await sampleFrame();
+  const handoffSoftware = /swiftshader|software|llvmpipe/i.test(handoffFrame.gpu);
+  assert.ok(handoffFrame.p95 < (handoffSoftware ? budget.softwareP95Ms : budget.hardwareP95Ms), JSON.stringify(handoffFrame));
+  const handoffPage = await evaluate('performance.timeOrigin');
+  await rpc('Page.reload', {}, sessionId);
+  await wait('performance.timeOrigin !== ' + handoffPage + ' && globalThis.__FORZERO__?.ready', 'Receiving player could not relaunch');
+  await travelTo(handoff.id);
+  assert.equal(await evaluate('__FORZERO__.race.event.mapRevision'), handoff.mapRevision);
+  await travelTo('szu');
+  assert.deepEqual(await probeBuiltIn(), builtin, 'Returning from the authored map must restore built-in routes and collision');
+  console.log('Independent author handoff passed: ' + handoff.name + ', ' + handoffTriangles + ' triangles, ' + handoffCells +
+    ' mesh cells, barrier at ' + tested.collision.z.toFixed(2) + ' m, timed ' + tested.finish.timeMs.toFixed(2) +
+    ' ms, recovered and reloaded, ' + handoffFrame.p95.toFixed(1) + ' ms P95 on ' + handoffFrame.gpu);
+} finally {
+  await browser?.close();
+  await new Promise(done => server.close(done));
+}

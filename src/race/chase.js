@@ -1,5 +1,6 @@
 import { ROAD_Y, clamp } from '../core/math.js';
-import { getActiveCampus, getStorage, worldState } from '../core/state.js';
+import { getActiveCampus, worldState } from '../core/state.js';
+import { bindGameplayProfile, getGameplayProfileId } from '../core/gameplay-profiles.js';
 import { chaseRules } from '../data/modes.js';
 import { replayAt } from '../replay/ghost.js';
 import { nearestSafeRoad, rideElevation } from '../world/query.js';
@@ -17,9 +18,9 @@ export function defaultChaseProgress() {
   return { wins: 0, attempts: 0, bestByKey: {} };
 }
 
-export function readChaseProgress() {
+export function readChaseProgress(storage = bindGameplayProfile().storage) {
   try {
-    const raw = JSON.parse(getStorage()?.getItem(chaseRules.storageKey));
+    const raw = JSON.parse(storage?.getItem(chaseRules.storageKey));
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return defaultChaseProgress();
     const bestByKey = {};
     if (raw.bestByKey && typeof raw.bestByKey === 'object' && !Array.isArray(raw.bestByKey)) {
@@ -37,8 +38,8 @@ export function readChaseProgress() {
   }
 }
 
-export function saveChaseProgress(progress) {
-  try { getStorage()?.setItem(chaseRules.storageKey, JSON.stringify(progress)); } catch {}
+export function saveChaseProgress(progress, storage = bindGameplayProfile().storage) {
+  try { storage?.setItem(chaseRules.storageKey, JSON.stringify(progress)); } catch {}
   worldState.hooks.scheduleSave?.();
 }
 
@@ -60,6 +61,11 @@ export function sampleChaseRunner(event, record, runnerElapsedMs, campus = event
 
 /** Pure state machine for solo Shadow Chase mode across all 3 open campuses. */
 export function createShadowChase() {
+  const profiles = new Map();
+  function progressFor(profile) {
+    if (!profiles.has(profile.id)) profiles.set(profile.id, readChaseProgress(profile.storage));
+    return profiles.get(profile.id);
+  }
   return {
     phase: 'idle',
     event: null,
@@ -84,7 +90,8 @@ export function createShadowChase() {
     isBest: false,
     bestMs: null,
     rejoinAtMs: -Infinity,
-    progress: readChaseProgress(),
+    profile: null,
+    get progress() { return progressFor(bindGameplayProfile()); },
 
     get active() {
       return this.phase !== 'idle';
@@ -94,9 +101,9 @@ export function createShadowChase() {
       return this.phase === 'headstart' || this.phase === 'active';
     },
 
-    refreshProgress() {
-      this.progress = readChaseProgress();
-      return this.progress;
+    refreshProgress(profileId = getGameplayProfileId()) {
+      profiles.delete(profileId);
+      return progressFor(bindGameplayProfile(profileId));
     },
 
     refreshPing(landmarkAt = null) {
@@ -117,6 +124,7 @@ export function createShadowChase() {
       landmarkAt = null, environmentKey = null,
     }) {
       if (!event || !reference?.samples?.length) return false;
+      this.profile = bindGameplayProfile();
       this.difficulty = knownAiDifficulty(difficulty);
       this.rules = chaseRules.difficulties[this.difficulty] ?? chaseRules.difficulties.standard;
       this.event = event;
@@ -137,7 +145,7 @@ export function createShadowChase() {
       this.visible = false;
       this.proximity = 'far';
       this.isBest = false;
-      this.bestMs = this.progress.bestByKey[chaseCourseKey(event, vehicle, environmentKey)] ?? null;
+      this.bestMs = progressFor(this.profile).bestByKey[chaseCourseKey(event, vehicle, environmentKey)] ?? null;
       this.rejoinAtMs = -Infinity;
       this.runnerPose = sampleChaseRunner(event, reference, this.runnerElapsedMs, campus);
       this.refreshPing(landmarkAt);
@@ -147,6 +155,7 @@ export function createShadowChase() {
 
     stop() {
       this.phase = 'idle';
+      this.profile = null;
       this.environmentKey = null;
       this.runnerPose = null;
       this.lastPing = null;
@@ -210,14 +219,16 @@ export function createShadowChase() {
       this.visible = true;
       playSound?.('catch');
       if (this.unranked) return;
+      const profile = this.profile ?? bindGameplayProfile();
+      const progress = progressFor(profile);
       const key = chaseCourseKey(this.event, this.vehicle, this.environmentKey);
-      const prev = this.progress.bestByKey[key];
+      const prev = progress.bestByKey[key];
       this.isBest = prev === undefined || this.elapsedMs < prev;
-      if (this.isBest) this.progress.bestByKey[key] = this.elapsedMs;
-      this.bestMs = this.progress.bestByKey[key];
-      this.progress.wins += 1;
-      this.progress.attempts += 1;
-      saveChaseProgress(this.progress);
+      if (this.isBest) progress.bestByKey[key] = this.elapsedMs;
+      this.bestMs = progress.bestByKey[key];
+      progress.wins += 1;
+      progress.attempts += 1;
+      saveChaseProgress(progress, profile.storage);
     },
 
     finishEscaped(playSound) {
@@ -226,8 +237,10 @@ export function createShadowChase() {
       this.visible = false;
       playSound?.('rejoin');
       if (this.unranked) return;
-      this.progress.attempts += 1;
-      saveChaseProgress(this.progress);
+      const profile = this.profile ?? bindGameplayProfile();
+      const progress = progressFor(profile);
+      progress.attempts += 1;
+      saveChaseProgress(progress, profile.storage);
     },
 
     rejoin(rider, query = null, playSound = null) {

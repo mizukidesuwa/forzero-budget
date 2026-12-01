@@ -1,17 +1,20 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import esbuild from 'esbuild';
-import { buildManifestName, describeBuildFile } from './build-manifest.mjs';
-import { writeDeterministicZip } from './deterministic-zip.mjs';
+import { buildIdentity, buildManifestName, describeBuildFile, mobileBuildFile, stampBuildIdentity } from './build-manifest.mjs';
+import { makeMapAuthorKit } from './build-map-author-kit.mjs';
+import { createDeterministicZip } from './deterministic-zip.mjs';
 
-export const VERSION = '2.6.6';
+export const VERSION = '3.0.0';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '..');
 const srcDir = join(root, 'src');
 const onlineDir = join(root, 'server');
+const build = buildIdentity(JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')));
+if (build.version !== VERSION) throw new Error('package.json and build version differ');
 
 const args = new Set(process.argv.slice(2));
 const release = args.has('--release');
@@ -20,13 +23,10 @@ const minify = release || args.has('--minify');
 const outArg = process.argv.find((a) => a.startsWith('--out='));
 const outBase = resolve(root, outArg ? outArg.slice('--out='.length) : 'dist-v2');
 const desktopDir = join(outBase, 'desktop');
-const soundDir = join(desktopDir, 'sound');
-const mobileFile = join(outBase, release ? `forzero-budget-mobile-${VERSION}.html` : 'forzero-budget-mobile.html');
+const mobileName = mobileBuildFile(build, release);
 
 const entryJs = join(srcDir, 'entry.js');
 const manifestFile = join(outBase, buildManifestName);
-mkdirSync(outBase, { recursive:true });
-writeFileSync(manifestFile, JSON.stringify({ version:VERSION, kind:'incomplete' }));
 
 function portableNodeInputs() {
   const nodeExe = process.env.FORZERO_NODE_EXE || (process.platform === 'win32' && process.arch === 'x64' ? process.execPath : '');
@@ -48,8 +48,6 @@ function portableNodeInputs() {
 
 const portableNode = release && bundleNode ? portableNodeInputs() : null;
 const t0 = performance.now();
-const packageVersion = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
-if (packageVersion !== VERSION) throw new Error('package.json and build version differ');
 if (esbuild.version !== '0.28.2') throw new Error(`Expected esbuild 0.28.2, found ${esbuild.version}`);
 
 // 1. Bundle client ESM entry via esbuild
@@ -74,8 +72,8 @@ const cssResult = await esbuild.build({
 const styleCss = cssResult.outputFiles[0].text;
 
 // 3. Assemble HTML (desktop split & mobile standalone)
-const htmlTpl = readFileSync(join(srcDir, 'index.html'), 'utf8').replace(/\r\n/g, '\n');
-if (htmlTpl.split(VERSION).length !== 3) throw new Error('Unexpected version markers in src/index.html');
+const readText = file => readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+const htmlTpl = stampBuildIdentity(readText(join(srcDir, 'index.html')), build, { labels: 2, file: 'src/index.html' });
 const desktopHtml = htmlTpl
   .replace('<!-- @style -->', () => '<link rel="stylesheet" href="style.css">')
   .replace('<!-- @script -->', () => '<script src="game.js"></script>');
@@ -84,14 +82,8 @@ const mobileHtml = htmlTpl
   .replace('<!-- @style -->', () => `<style>\n${styleCss.trimEnd()}\n</style>`)
   .replace('<!-- @script -->', () => `<script>\n${gameJs.trimEnd()}\n</script>`);
 
-// 4. Write outputs
-mkdirSync(desktopDir, { recursive: true });
-mkdirSync(soundDir, { recursive: true });
-
-writeFileSync(join(desktopDir, 'index.html'), desktopHtml, 'utf8');
-writeFileSync(join(desktopDir, 'style.css'), styleCss, 'utf8');
-writeFileSync(join(desktopDir, 'game.js'), gameJs, 'utf8');
-
+// 4. Collect outputs before checking whether this fork release already exists.
+const desktopFiles = new Map([['index.html', desktopHtml], ['style.css', styleCss], ['game.js', gameJs]]);
 const serverCopies = [
   ['server.mjs', 'server.mjs', '\n'],
   ['room-rules.cjs', 'room-rules.cjs', '\n'],
@@ -101,46 +93,51 @@ const serverCopies = [
   ['start-game.bat', '启动游戏.bat', '\r\n'],
 ];
 for (const [srcName, dstName, eol] of serverCopies) {
-  const txt = readFileSync(join(onlineDir, srcName), 'utf8').replace(/\r\n/g, '\n');
-  if (srcName === 'README.md' && txt.split(VERSION).length !== 4) throw new Error('Unexpected version markers in online/README.md');
-  writeFileSync(join(desktopDir, dstName), eol === '\r\n' ? txt.replace(/\n/g, '\r\n') : txt, 'utf8');
+  const source = readText(join(onlineDir, srcName));
+  const text = srcName === 'README.md' ? stampBuildIdentity(source, build, { labels: 2, ids: 1, file: 'server/README.md' }) : source;
+  desktopFiles.set(dstName, eol === '\r\n' ? text.replace(/\n/g, '\r\n') : text);
 }
-writeFileSync(join(desktopDir, 'tuning-190.cjs'), readFileSync(join(srcDir, 'data', 'tuning-190.cjs'), 'utf8').replace(/\r\n/g, '\n'), 'utf8');
-writeFileSync(join(desktopDir, 'shared-rules.cjs'), readFileSync(join(srcDir, 'data', 'shared-rules.cjs'), 'utf8').replace(/\r\n/g, '\n'), 'utf8');
-const soundReadme = readFileSync(join(onlineDir, 'sound-readme.txt'), 'utf8').replace(/\r\n/g, '\n').replace(/\n/g, '\r\n');
-writeFileSync(join(soundDir, 'README.txt'), soundReadme, 'utf8');
+for (const name of ['tuning-190.cjs', 'shared-rules.cjs', 'maps.cjs', 'district-rules.cjs', 'district-scenes.cjs']) {
+  desktopFiles.set(name, readText(join(srcDir, 'data', name)));
+}
+desktopFiles.set('sound/README.txt', readText(join(onlineDir, 'sound-readme.txt')).replace(/\n/g, '\r\n'));
 
-writeFileSync(mobileFile, mobileHtml, 'utf8');
-
-const mobile = describeBuildFile(outBase,basename(mobileFile));
-const artifacts = [];
+const releaseFiles = new Map();
 if (release) {
-  writeFileSync(join(desktopDir, 'LICENSE'), readFileSync(join(root, 'LICENSE'), 'utf8').replace(/\r\n/g, '\n'));
-  const zipFile = join(outBase, `forzero-budget-${VERSION}.zip`);
-  const entries = ['index.html', 'style.css', 'game.js', 'tuning-190.cjs', 'shared-rules.cjs', 'LICENSE',
-    'sound/README.txt', ...serverCopies.map(([, dstName]) => dstName)];
-  writeDeterministicZip(zipFile, desktopDir, entries);
-  const desktop = describeBuildFile(outBase,basename(zipFile));
-  artifacts.push(desktop,mobile);
-  console.log(`  desktop ZIP:        ${desktop.bytes} bytes`);
+  desktopFiles.set('LICENSE', readText(join(root, 'LICENSE')));
+  const entries = [...desktopFiles].map(([name, data]) => ({ name, data }));
   if (portableNode) {
-    const winZipFile = join(outBase, `forzero-budget-windows-x64-${VERSION}.zip`);
-    writeDeterministicZip(winZipFile, desktopDir, [
+    releaseFiles.set(`forzero-budget-windows-x64-${build.id}.zip`, createDeterministicZip([
       ...entries,
       { name: 'runtime/node.exe', source: portableNode.nodeExe },
       { name: 'runtime/NODE-LICENSE.txt', data: portableNode.license },
-    ]);
-    const windows = describeBuildFile(outBase,basename(winZipFile));
-    artifacts.unshift(windows);
-    console.log(`  windows portable:   ${windows.bytes} bytes`);
+    ]));
   }
+  releaseFiles.set(`forzero-budget-${build.id}.zip`, createDeterministicZip(entries));
+  releaseFiles.set(mobileName, Buffer.from(mobileHtml));
+  const kit = await makeMapAuthorKit(build.id);
+  releaseFiles.set(kit.filename, kit.archive);
 }
-writeFileSync(manifestFile, `${JSON.stringify({version:VERSION,kind:release?'release':'development',mobile,artifacts},null,2)}\n`);
+
+mkdirSync(outBase, { recursive: true });
+for (const [file, data] of releaseFiles) writeFileSync(join(outBase, file), data);
+
+const manifestVersion = { version: VERSION, buildId: build.id };
+writeFileSync(manifestFile, JSON.stringify({ ...manifestVersion, kind: 'incomplete' }));
+mkdirSync(join(desktopDir, 'sound'), { recursive: true });
+for (const [name, data] of desktopFiles) writeFileSync(join(desktopDir, name), data);
+if (!release) writeFileSync(join(outBase, mobileName), mobileHtml);
+
+const mobile = describeBuildFile(outBase, mobileName);
+const artifacts = [...releaseFiles.keys()].map(name => describeBuildFile(outBase, name));
+const manifest = { ...manifestVersion, kind: release ? 'release' : 'development', mobile, artifacts };
+writeFileSync(manifestFile, `${JSON.stringify(manifest, null, 2)}\n`);
+for (const {file, bytes} of artifacts) console.log(`  ${file}: ${bytes} bytes`);
 
 const elapsedMs = Math.round(performance.now() - t0);
 const sha = (s) => createHash('sha256').update(s, 'utf8').digest('hex').slice(0, 12);
 
-console.log(`Built ESM outputs (${minify ? 'minified' : 'standard'}) in ${elapsedMs} ms -> ${outBase}`);
+console.log(`Built ${build.label} (${minify ? 'minified' : 'standard'}) in ${elapsedMs} ms -> ${outBase}`);
 console.log(`  desktop/index.html: ${Buffer.byteLength(desktopHtml)} bytes (${sha(desktopHtml)})`);
 console.log(`  desktop/style.css:  ${Buffer.byteLength(styleCss)} bytes (${sha(styleCss)})`);
 console.log(`  desktop/game.js:    ${Buffer.byteLength(gameJs)} bytes (${sha(gameJs)})`);

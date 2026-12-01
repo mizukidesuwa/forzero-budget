@@ -5,7 +5,8 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { openTestBrowser } from './browser-runner.mjs';
-import { districtChaseRules } from '../src/data/modes.js';
+import { districtChaseRules, districtScene } from '../src/data/modes.js';
+import { districtReplayRules } from '../src/data/district-replay.js';
 import tuning190 from '../server/tuning-190.cjs';
 
 const { protocol } = tuning190;
@@ -15,6 +16,9 @@ const { protocol } = tuning190;
 // times are simulated API submissions.
 const drive = process.argv.includes('--drive');
 const networkOnly = process.argv.includes('--network-only');
+const shunde2 = process.argv.includes('--shunde2');
+const districtClock = process.argv.includes('--district-clock');
+const districtReplayEdges = process.argv.includes('--district-replay-edges');
 const desktop = resolve(process.env.FORZERO_RELEASE_DIR ??
   (existsSync('dist-v2/desktop/index.html') ? 'dist-v2/desktop' : '.'));
 const serverUrl = pathToFileURL(join(desktop, 'server.mjs')).href;
@@ -93,15 +97,41 @@ try {
   const code = await pages[0].evalPage('__FORZERO__.onlineRoom.state.code');
   assert.match(code, /^[A-Z0-9]{8}$/);
   await pages[1].evalPage(`(()=>{
-    const mode=__FORZERO__.ui.raceMode;
+    const {ui}=__FORZERO__;
+    const mode=ui.raceMode;
     mode.value='chase'; mode.dispatchEvent(new Event('change'));
-    if(mode.value!=='chase') throw Error('Failed to preselect Shadow Chase for participant 2');
+    ui.startTrial.click();
+    if(ui.activityHud.dataset.mode!=='shadow-chase') throw Error('Failed to launch Shadow Chase for participant 2');
+  })()`);
+  const nightAttempt = await pages[2].evalPage(`(()=>{
+    const {ui,race,openSettings,closeSettings}=__FORZERO__;
+    openSettings('bike');
+    ui.bikeGears.value='short';
+    ui.bikeGears.dispatchEvent(new Event('change'));
+    closeSettings();
+    ui.raceMode.value='blind';
+    ui.raceMode.dispatchEvent(new Event('change'));
+    ui.startTrial.click();
+    if(!race.blindRun || race.bike.gears!=='short') throw Error('Failed to launch a night ride in the original build');
+    return race.attemptId;
   })()`);
   for (const page of pages.slice(1)) {
     console.log(`[4/7] Joining participant ${pages.indexOf(page) + 1}/4...`);
     await page.evalPage(`(()=>{const u=__FORZERO__.ui;u.onlineButton.click();u.onlineCodeInput.value=${JSON.stringify(code)};u.onlineJoinForm.requestSubmit()})()`);
     await wait(page, '__FORZERO__.onlineRoom&&__FORZERO__.onlineRoom.course&&__FORZERO__.onlineRoom.clockReady', 'join room');
   }
+  assert.equal(await pages[1].evalPage('__FORZERO__.ui.activityHud.hidden'), true, 'Room entry kept the shadow-chase HUD');
+  assert.equal(await pages[2].evalPage(`__FORZERO__.race.gameplay.getResult(${JSON.stringify(nightAttempt)})?.status`), 'cancelled');
+  assert.equal(await pages[2].evalPage('__FORZERO__.ui.blindHint.hidden'), true);
+  await pages[2].evalPage(`(()=>{
+    const {ui,race,openSettings,closeSettings}=__FORZERO__;
+    ui.onlineClose.click();
+    openSettings('bike');
+    ui.bikeGears.value='long';
+    ui.bikeGears.dispatchEvent(new Event('change'));
+    if(race.bike.gears!=='long') throw Error('Failed to change the room tuning');
+    closeSettings();
+  })()`);
   console.log('[5/7] Waiting for 12 WebRTC channels (up to two minutes)...');
   for (const page of pages) {
     await wait(page, `(()=>{const r=__FORZERO__.onlineRoom;return r.state.protocol===${protocol} && r.state.players.length===4 && r.peers.size===3 &&
@@ -124,6 +154,19 @@ try {
   await wait(pages[0], `__FORZERO__.onlineRoom.state.players.find(p=>p.id===${JSON.stringify(reconnectId)})?.online===true`, 'participant online', 30_000);
   console.log('PASS: interrupted event stream reconnected under the same player identity');
   const [host, guest] = pages;
+  if (shunde2) {
+    await host.evalPage(`(() => {
+      const selector = __FORZERO__.ui.onlineLobbyCampus;
+      selector.value = 'shunde2';
+      selector.dispatchEvent(new Event('change'));
+    })()`);
+    for (const page of pages) {
+      await wait(page, "__FORZERO__.onlineRoom.state.route.code==='R1.shunde2.f.shunde2-lake.forward.1' && __FORZERO__.race.event.id==='shunde2-lake'",
+        'Shunde2 fixed course selected and loaded');
+    }
+    assert.equal(await host.evalPage('__FORZERO__.ui.onlineLobbySeed.hidden'), true);
+    console.log('PASS: Shunde2 lobby map and fixed course loaded on all four clients');
+  }
   const originalRoute = await host.evalPage('__FORZERO__.onlineRoom.state.route');
   const roomCommand = (page, body) => page.evalPage(`(()=>{
     const s=__FORZERO__.onlineRoom;
@@ -317,6 +360,8 @@ try {
   await Promise.all(pages.map(page=>page.evalPage('__FORZERO__.ui.onlineLeave.click()')));
   await wait(host, '!__FORZERO__.onlineRoom', 'host left the rematch');
   await wait(guest, '!__FORZERO__.onlineRoom', 'guest left the rematch');
+  await wait(pages[2], '!__FORZERO__.onlineRoom && __FORZERO__.race.phase===\'free\'', 'night rider left the rematch');
+  assert.equal(await pages[2].evalPage('__FORZERO__.race.bike.gears'), 'short', 'Room tuning replaced the original personal build');
   await host.evalPage(`(()=>{
     const u=__FORZERO__.ui;
     u.onlineButton.click();
@@ -356,14 +401,56 @@ try {
   }));
   console.log('PASS: the online chase round shows its localized activity and clears it on leaving');
 
-  await host.evalPage(`(()=>{
-    const u=__FORZERO__.ui;
-    u.onlineButton.click();u.onlineFormat.value=${JSON.stringify(districtChaseRules.format)};
-    u.onlineFormat.dispatchEvent(new Event('change'));u.onlineCreate.click();
-  })()`);
-  await wait(host, `__FORZERO__.onlineRoom?.state.format===${JSON.stringify(districtChaseRules.format)} && __FORZERO__.onlineRoom.clockReady`, 'create district room');
-  const districtCode = await host.evalPage('__FORZERO__.onlineRoom.state.code');
-  await guest.evalPage(`(()=>{const u=__FORZERO__.ui;u.onlineButton.click();u.onlineCodeInput.value=${JSON.stringify(districtCode)};u.onlineJoinForm.requestSubmit()})()`);
+  async function connectDistrictRoom() {
+    await host.evalPage(`(()=>{
+      const u=__FORZERO__.ui;
+      if (!u.onlineDialog.open) u.onlineButton.click();
+      u.onlineFormat.value=${JSON.stringify(districtChaseRules.format)};
+      u.onlineFormat.dispatchEvent(new Event('change'));u.onlineCreate.click();
+    })()`);
+    await wait(host, `__FORZERO__.onlineRoom?.state.format===${JSON.stringify(districtChaseRules.format)} && __FORZERO__.onlineRoom.clockReady`, 'create district room');
+    const roomCode = await host.evalPage('__FORZERO__.onlineRoom.state.code');
+    await guest.evalPage(`(()=>{
+      const u=__FORZERO__.ui;
+      if (!u.onlineDialog.open) u.onlineButton.click();
+      u.onlineCodeInput.value=${JSON.stringify(roomCode)};u.onlineJoinForm.requestSubmit();
+    })()`);
+  }
+  for (const page of [host,guest]) {
+    await page.evalPage(`(() => {
+      const send=RTCDataChannel.prototype.send;
+      globalThis.qaDistrictPackets=[];
+      RTCDataChannel.prototype.send=function(packet) {
+        if (this.label===${JSON.stringify(districtReplayRules.channel)} && typeof packet==='string') {
+          const message=JSON.parse(packet);
+          const {type,matchId,roundId}=message;
+          qaDistrictPackets.push({type,matchId,roundId});
+          const fault=globalThis.qaDistrictReplayFault;
+          if (type==='round' && matchId===fault?.matchId) {
+            if (fault.kind==='held') {
+              fault.heldRounds.push(roundId);
+              return;
+            }
+            if (roundId===fault.roundId) {
+              const {open,samples}=message.track;
+              const offset=open&&open.serverNow-(open.before+open.after)/2;
+              if (!Number.isFinite(offset)) throw Error('Missing real sender clock at the gap injection');
+              const start=fault.goAt-offset;
+              const delta=offset-fault.firstGoAt;
+              message.track.samples=samples.filter(([local])=>local<=start+5000||local>=start+8000);
+              fault.expectedGap=[
+                message.track.samples.findLast(([local])=>local<=start+5000)[0]+delta,
+                message.track.samples.find(([local])=>local>=start+8000)[0]+delta,
+              ];
+              packet=JSON.stringify(message);
+            }
+          }
+        }
+        return send.call(this,packet);
+      };
+    })()`);
+  }
+  await connectDistrictRoom();
 
   async function startDistrictRound(number) {
     for (const page of [host,guest]) {
@@ -379,12 +466,37 @@ try {
   const districtGoAt = '__FORZERO__.onlineRoom.state.round.goAt';
   const putRider = (page,x,z) => page.evalPage(`Object.assign(__FORZERO__.race.rider,{position:[${x},.041,${z}],speed:0})`);
 
+  if (districtClock) {
+    for (const [index,page] of [host,guest].entries()) {
+      await page.evalPage(`(() => {
+        const fetchOnline=window.fetch.bind(window);
+        const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+        const outbound=${JSON.stringify(index ? [18,37,28] : [5,12,30])};
+        const inbound=${JSON.stringify(index ? [2,12,4] : [1,3,7])};
+        let probe=0;
+        globalThis.qaDistrictClock=[];
+        window.fetch=async (input,options)=>{
+          if (!String(input).endsWith('/online/time')) return fetchOnline(input,options);
+          const index=probe++%3;
+          await delay(outbound[index]);
+          const before=performance.now();
+          const response=await fetchOnline(input,options);
+          const after=performance.now();
+          const {now}=await response.clone().json();
+          qaDistrictClock.push({serverNow:now,before,after});
+          await delay(inbound[index]);
+          return response;
+        };
+      })()`);
+    }
+  }
   await startDistrictRound(1);
+  const recordedMatchId = await host.evalPage('__FORZERO__.onlineRoom.state.matchId');
   assert.equal(await host.evalPage('__FORZERO__.onlineRoom.state.round.chase.hunterId===__FORZERO__.onlineRoom.id'),true);
   assert.match(await guest.evalPage('__FORZERO__.ui.activityTitle.textContent'),/^District Chase/);
   await putRider(guest,120,136);
   await wait(host,`${serverNow}>=${districtGoAt}+${districtChaseRules.headStartMs}`, 'first hunter unlocks');
-  const [trigger,,,eastExit] = districtChaseRules.zones;
+  const [trigger,,,eastExit] = districtScene().zones;
   await putRider(guest,trigger.x,trigger.z);
   await wait(host,`__FORZERO__.onlineRoom.state.round.chase.trigger?.id===${JSON.stringify(trigger.id)}`, 'district trigger reached');
   await wait(host,"__FORZERO__.ui.activityDetail.textContent.includes('Gordon Square 西北角')",'one-time trigger clue',4000);
@@ -404,18 +516,289 @@ try {
   await wait(host,"!__FORZERO__.ui.activityDetail.textContent.includes('Gordon Square 西北角')",'clue expires',6000);
   await putRider(guest,eastExit.x,eastExit.z);
   await wait(host,"__FORZERO__.onlineRoom.state.phase==='between' && __FORZERO__.onlineRoom.state.history[0].chase.exit.id==='B'", 'runner escapes from east exit');
+  for (const page of [host,guest]) {
+    assert.equal(await page.evalPage(`__FORZERO__.getDistrictReplayRecord(${JSON.stringify(recordedMatchId)})`),null,'Round one stays private while the room changes sides');
+  }
 
   await startDistrictRound(2);
   assert.equal(await guest.evalPage('__FORZERO__.onlineRoom.state.round.chase.hunterId===__FORZERO__.onlineRoom.id'),true);
   await putRider(host,120,166);
+  if (districtClock) {
+    await wait(guest,`${serverNow}>=${districtGoAt}+800`,'collect initial samples before freezing one browser');
+    await guest.evalPage(`(() => {
+      const resumeAt=performance.now()+650;
+      while (performance.now()<resumeAt) {}
+    })()`);
+  }
   await wait(guest,`${serverNow}>=${districtGoAt}+${districtChaseRules.headStartMs}`, 'roles swap and hunter unlocks');
   assert.equal(await guest.evalPage('__FORZERO__.ui.onlineTag0.hidden'),true);
   await putRider(guest,120,169);
   await wait(host,"__FORZERO__.onlineRoom.state.phase==='done' && __FORZERO__.onlineRoom.state.history[1].chase.settledReason==='caught'", 'six-meter district catch');
   assert.equal(await guest.evalPage('__FORZERO__.onlineRoom.state.winners.includes(__FORZERO__.onlineRoom.id)'),true);
-  await host.evalPage('__FORZERO__.ui.onlineStart.click()');
-  await wait(guest,"__FORZERO__.onlineRoom.state.phase==='lobby' && __FORZERO__.onlineRoom.state.history.length===0",'district rematch');
-  await Promise.all([host,guest].map(page=>page.evalPage('__FORZERO__.ui.onlineLeave.click()')));
+  const recorded = `__FORZERO__.getDistrictReplayRecord(${JSON.stringify(recordedMatchId)})`;
+  for (const page of [host,guest]) {
+    await wait(page,`${recorded}?.segments.length===2 && ${recorded}.segments.every(segment=>segment.tracks.length===2)`,'both District Replay tracks after terminal result');
+    const observation = await page.evalPage(`${recorded}.segments.map(s=>({
+      markers:s.markers.map(m=>m.type), alignment:s.overlayIssue,
+      samples:s.tracks.map(t=>t.samples.length), errors:s.tracks.map(t=>t.timing.errorMs), reasons:s.tracks.map(t=>t.timing.reason)
+    }))`);
+    assert.deepEqual(observation.map(round=>round.markers),[['trigger','escape'],['catch']]);
+    console.log('District replay browser clock and sample evidence:',JSON.stringify(observation));
+  }
+  if (districtClock) {
+    const basis = await host.evalPage(`(() => {
+      const state=__FORZERO__.onlineRoom.state;
+      const record=${recorded};
+      const first=state.history[0];
+      return {
+        firstGoAt:first.goAt, roundClock:first.chase.events[0].ms, trigger:record.segments[0].markers[0].tMs,
+        rounds:record.segments.map(segment=>({issue:segment.overlayIssue,tracks:segment.tracks.map(track=>({
+          id:track.participantId,basis:track.timeBasis,timing:track.timing
+        }))})),
+      };
+    })()`);
+    assert.equal(basis.trigger,basis.roundClock,'Replay marker retains server-relative time');
+    assert.equal(basis.rounds[0].issue,null,'Asymmetric latency and jitter remain inside the first-round tolerance');
+    const measured=await Promise.all([host,guest].map(async page=>{
+      const id=await page.evalPage('__FORZERO__.onlineRoom.id');
+      const track=basis.rounds[0].tracks.find(item=>item.id===id);
+      assert.equal(track.basis,'match');
+      return page.evalPage(`(() => {
+        const actual=${JSON.stringify(track.timing)};
+        const reference=window.qaDistrictClock.find(probe=>probe.serverNow===actual.open.serverNow &&
+          probe.before>=actual.open.before && probe.after<=actual.open.after);
+        if (!reference) throw Error('Independent transport sample not found');
+        const eventAt=${basis.firstGoAt + basis.trigger};
+        const localEvent=eventAt-(reference.serverNow-(reference.before+reference.after)/2);
+        return localEvent+actual.offset-${basis.firstGoAt};
+      })()`);
+    }));
+    const deviations=[Math.abs(measured[0]-basis.trigger),Math.abs(measured[1]-basis.trigger),Math.abs(measured[0]-measured[1])];
+    assert.ok(deviations.every(ms=>ms<=100),'Both tracks and server event align within 100 ms under injected delays: '+JSON.stringify(deviations));
+    assert.equal(basis.rounds[1].issue,'clock-not-aligned');
+    assert.ok(basis.rounds[1].tracks.some(track=>track.basis==='local' && track.timing.reason==='clock-interrupted'));
+    assert.ok(basis.rounds[1].tracks.some(track=>track.basis==='match'));
+    console.log('Injected clock latency/jitter and main-thread suspension passed. Host-to-event, guest-to-event and peer-to-peer deviations (ms):',deviations);
+  }
+  const outcome = `(() => {
+    const state=__FORZERO__.onlineRoom.state;
+    return {
+      winners:state.winners, standing:state.standing.map(({id,wins,points})=>({id,wins,points})),
+      rounds:state.history.map(({chase,results})=>({
+        hunter:chase.hunterId, reason:chase.settledReason,
+        events:chase.events.map(({type,actorId,zoneId})=>({type,actorId,zoneId})),
+        winners:results.filter(row=>row.won).map(row=>row.id),
+      })),
+    };
+  })()`;
+  const recordedOutcome = await host.evalPage(outcome);
+  async function reopenDistrict() {
+    await host.evalPage('__FORZERO__.ui.onlineStart.click()');
+    await Promise.all([host,guest].map(page=>wait(page,
+      "__FORZERO__.onlineRoom.state.phase==='lobby' && __FORZERO__.onlineRoom.state.history.length===0",'district rematch')));
+  }
+  async function setDistrictRecording(enabled) {
+    for (const page of [host,guest]) assert.equal(await page.evalPage(`(() => {
+      const toggle=document.getElementById('districtReplayRecording');
+      if (toggle.checked!==${enabled}) toggle.click();
+      return toggle.checked;
+    })()`),enabled,'District recording setting can change before a match');
+  }
+  await reopenDistrict();
+  assert.equal(await guest.evalPage(`${recorded}.segments.length`),2,'Previous replay remains available after reopening');
+
+  await setDistrictRecording(false);
+  await startDistrictRound(1);
+  const unrecorded = await host.evalPage('__FORZERO__.onlineRoom.state.matchId');
+  await putRider(guest,120,136);
+  await wait(host,`${serverNow}>=${districtGoAt}+${districtChaseRules.headStartMs}`,'first hunter unlocks without recording');
+  await putRider(guest,trigger.x,trigger.z);
+  await wait(host,`__FORZERO__.onlineRoom.state.round.chase.trigger?.id===${JSON.stringify(trigger.id)}`,'district trigger without recording');
+  await wait(host,"__FORZERO__.ui.activityDetail.textContent.includes('Gordon Square 西北角')",'clue appears without recording',4000);
+  await wait(host,"!__FORZERO__.ui.activityDetail.textContent.includes('Gordon Square 西北角')",'clue expires without recording',6000);
+  await putRider(guest,eastExit.x,eastExit.z);
+  await wait(host,"__FORZERO__.onlineRoom.state.phase==='between' && __FORZERO__.onlineRoom.state.history[0].chase.exit.id==='B'",'escape without recording');
+  await startDistrictRound(2);
+  await putRider(host,120,166);
+  await wait(guest,`${serverNow}>=${districtGoAt}+${districtChaseRules.headStartMs}`,'swapped roles unlock without recording');
+  await putRider(guest,120,169);
+  await Promise.all([host,guest].map(page=>wait(page,"__FORZERO__.onlineRoom.state.phase==='done'",'both rounds finish without recording')));
+  assert.deepEqual(await host.evalPage(outcome),recordedOutcome,'Recording changes neither authoritative events nor standings');
+  assert.deepEqual(await guest.evalPage(outcome),recordedOutcome);
+  for (const page of [host,guest]) {
+    const optionalRecord = `__FORZERO__.getDistrictReplayRecord(${JSON.stringify(unrecorded)})`;
+    await wait(page,`${optionalRecord}?.segments.length===2 && ${optionalRecord}.segments.every(segment=>
+      !segment.tracks.length && segment.missingTracks.every(track=>track.reason==='recording-disabled'))`,
+    'Both players retain their confirmed results without exchanging tracks');
+  }
+  await reopenDistrict();
+  await setDistrictRecording(true);
+  async function settleFirstDistrictRound() {
+    await putRider(guest,120,136);
+    await wait(host,`${serverNow}>=${districtGoAt}+${districtChaseRules.headStartMs}`,'district first-round head start');
+    await putRider(guest,trigger.x,trigger.z);
+    await wait(host,`__FORZERO__.onlineRoom.state.round.chase.trigger?.id===${JSON.stringify(trigger.id)}`, 'district first-round trigger');
+    await putRider(guest,eastExit.x,eastExit.z);
+    await Promise.all([host,guest].map(page=>wait(page,
+      "__FORZERO__.onlineRoom.state.phase==='between' && __FORZERO__.onlineRoom.state.history[0].chase.exit.id==='B'",
+      'district first-round escape')));
+  }
+
+  function districtReplay(matchId) {
+    return `__FORZERO__.getDistrictReplayRecord(${JSON.stringify(matchId)})`;
+  }
+
+  async function openDistrictReplay(page, matchId) {
+    await page.evalPage(`(() => {
+      const {ui}=__FORZERO__;
+      if (!ui.onlineDialog.open) ui.onlineButton.click();
+      document.getElementById('districtReplayList').value=${JSON.stringify(matchId)};
+      document.getElementById('districtReplayOpen').click();
+    })()`);
+  }
+
+  for (const departure of ['first round','between rounds','second round']) {
+    if (departure!=='first round') await connectDistrictRoom();
+    await startDistrictRound(1);
+    const matchId = await host.evalPage('__FORZERO__.onlineRoom.state.matchId');
+    const archived = districtReplay(matchId);
+    const riders = await Promise.all([host,guest].map(page=>page.evalPage('__FORZERO__.onlineRoom.id')));
+    if (departure!=='first round') {
+      await settleFirstDistrictRound();
+      for (const page of [host,guest]) {
+        assert.equal(await page.evalPage(archived),null,'Neither rider can view the first-round replay while switching roles');
+      }
+    }
+    if (departure==='second round') await startDistrictRound(2);
+    if (departure!=='between rounds') {
+      await Promise.all([host,guest].map(page=>wait(page,`${serverNow}>=${districtGoAt}+1000`,'both riders record before early departure')));
+    }
+    await guest.evalPage('__FORZERO__.ui.onlineLeave.click()');
+    await wait(host,`${archived}?.result.endReason==='retired'`,'remaining rider reads confirmed retirement');
+    await wait(guest,`${archived}?.result.status==='unconfirmed'`,'departing rider retains local unconfirmed replay');
+    const authoritative = await host.evalPage('__FORZERO__.onlineRoom.state.districtResult');
+    const expectedRounds = departure==='second round' ? 2 : 1;
+    assert.equal(authoritative.endReason,'retired');
+    assert.equal(authoritative.rounds.length,expectedRounds);
+    for (const [index,page] of [host,guest].entries()) {
+      const archive = await page.evalPage(archived);
+      assert.equal(archive.segments.length,expectedRounds);
+      assert.deepEqual(archive.segments.map(segment=>segment.tracks.map(track=>track.participantId)),
+        Array.from({length:expectedRounds},()=>[riders[index]]),'Early departure retains only the local rider and actual rounds');
+      assert.ok(archive.segments.every(segment=>segment.missingTracks.some(track=>track.participantId===riders[1-index] && track.reason==='early-finish')));
+      assert.equal(await page.evalPage(`qaDistrictPackets.filter(packet=>packet.matchId===${JSON.stringify(matchId)}).length`),0,
+        'Early retirement must not send ready or replay packets');
+      if (index===0) {
+        assert.deepEqual(archive.result.winners,authoritative.winners);
+        assert.deepEqual(archive.result.standing, authoritative.standing);
+        assert.deepEqual(archive.result.rounds.map(round=>round.results),authoritative.rounds.map(round=>round.results));
+        assert.deepEqual(archive.segments.map(segment=>Object.keys(segment.roles).find(id=>segment.roles[id]==='hunter')),
+          authoritative.rounds.map(round=>round.chase.hunterId));
+        assert.deepEqual(archive.segments.map(segment=>segment.markers.map(marker=>[marker.type,marker.tMs-segment.startMs])),
+          authoritative.rounds.map(round=>round.chase.events.map(event=>[event.type,event.ms])));
+      } else {
+        assert.equal(archive.result.status,'unconfirmed');
+        assert.ok(archive.segments.every(segment=>segment.tracks[0].timeBasis==='local'));
+      }
+    }
+    await openDistrictReplay(host,matchId);
+    await wait(host, `!__FORZERO__.ui.replayDetail.hidden && __FORZERO__.ui.replayDetail.textContent.includes('提前退房')`,
+      'retirement replay description');
+    const retirement = await host.evalPage(`(() => {
+      const record=${archived}, description=__FORZERO__.ui.replayDetail.textContent;
+      return {
+        roles:record.segments.every(round=>record.participants.every(person=>description.includes(
+          person.name+(round.roles[person.participantId]==='hunter'?' 捉人者':' 逃跑者')))),
+        hasFirstRound:description.includes('第 1 轮'),
+        hasSecondRound:description.includes('第 2 轮'),
+      };
+    })()`);
+    assert.deepEqual(retirement,{roles:true,hasFirstRound:true,hasSecondRound:expectedRounds===2});
+    await host.evalPage('__FORZERO__.ui.mapToggle.click(); __FORZERO__.ui.onlineLeave.click()');
+    console.log('PASS: both browsers preserved the correct local-only retirement replay',departure);
+  }
+  if (districtReplayEdges) {
+    for (const faultKind of ['held','gap']) {
+      await connectDistrictRoom();
+      await startDistrictRound(1);
+      const matchId = await host.evalPage('__FORZERO__.onlineRoom.state.matchId');
+      const firstGoAt = await host.evalPage(districtGoAt);
+      const archived = districtReplay(matchId);
+      await settleFirstDistrictRound();
+      await startDistrictRound(2);
+      const round = await host.evalPage('__FORZERO__.onlineRoom.state.round');
+      for (const page of faultKind==='held'?[host,guest]:[guest]) {
+        await page.evalPage(`globalThis.qaDistrictReplayFault=${JSON.stringify({
+          kind:faultKind,matchId,firstGoAt,roundId:round.id,goAt:round.goAt,heldRounds:[],
+        })}`);
+      }
+      await putRider(host,120,166);
+      await wait(guest,`${serverNow}>=${districtGoAt}+${faultKind==='held'?districtChaseRules.headStartMs:9200}`,
+        'finished recording the second round test interval');
+      await putRider(guest,120,169);
+      await Promise.all([host,guest].map(page=>wait(page,`${archived}?.result.endReason==='completed'`,
+        'normal confirmed finish in both browsers')));
+      assert.deepEqual(await host.evalPage(outcome),await guest.evalPage(outcome));
+      const guestId = await guest.evalPage('__FORZERO__.onlineRoom.id');
+      if (faultKind==='held') {
+        for (const page of [host,guest]) await wait(page,'qaDistrictReplayFault.heldRounds.length===2',
+          'both clients attempt the exchange events while packets are held');
+        const beforeLeave = await host.evalPage(archived);
+        await guest.evalPage('__FORZERO__.ui.onlineLeave.click()');
+        await wait(host,"__FORZERO__.onlineRoom.state.players.every(player=>player.id===__FORZERO__.onlineRoom.id || !player.online)",
+          'other rider leaves before sending either held track');
+        assert.deepEqual(await host.evalPage(archived),beforeLeave);
+        assert.ok(beforeLeave.segments.every(segment=>segment.tracks.length===1 &&
+          segment.missingTracks.some(track=>track.participantId===guestId && track.reason==='track-not-received')));
+        console.log('PASS: survivor could review both original rounds immediately when the other browser exited before exchange');
+        await host.evalPage('__FORZERO__.ui.onlineLeave.click()');
+        continue;
+      }
+
+      await wait(host,`${archived}.segments.every(segment=>segment.tracks.length===2)`,'both tracks received with the injected gap');
+      const expected = await guest.evalPage('qaDistrictReplayFault.expectedGap');
+      assert.ok(expected,'The outgoing second-round packet was cut before transmission');
+      const replay = await host.evalPage(archived);
+      const second = replay.segments[1], guestTrack = second.tracks.find(track=>track.participantId===guestId);
+      assert.equal(guestTrack.timeBasis,'match');
+      assert.deepEqual(guestTrack.gaps.find(gap=>gap.startMs===expected[0]),{startMs:expected[0],endMs:expected[1]});
+      const sampleInGap = second.startMs + 6500;
+      assert.ok(expected[0]<sampleInGap && sampleInGap<expected[1]);
+      if (networkOnly) await host.evalPage("__FORZERO__.stage.style.removeProperty('display')");
+      await host.evalPage(`(() => {
+        const ctx=__FORZERO__.ui.bigMap.getContext('2d');
+        const {setTransform,arc,stroke}=ctx;
+        ctx.setTransform=function(...args) {
+          globalThis.qaDistrictGapFrame={dots:0,strokes:{}};
+          return setTransform.call(this,...args);
+        };
+        ctx.arc=function(...args) { qaDistrictGapFrame.dots++; return arc.call(this,...args); };
+        ctx.stroke=function(...args) {
+          const color=ctx.strokeStyle;
+          qaDistrictGapFrame.strokes[color]=(qaDistrictGapFrame.strokes[color]??0)+1;
+          return stroke.call(this,...args);
+        };
+      })()`);
+      await openDistrictReplay(host,matchId);
+      const duration = second.endMs;
+      await host.evalPage(`(() => {
+        const seek=__FORZERO__.ui.replaySeek;
+        seek.value=String(${sampleInGap/duration});
+        seek.dispatchEvent(new Event('input'));
+      })()`);
+      const guestName = replay.participants.find(person=>person.participantId===guestId).name;
+      await wait(host,`__FORZERO__.ui.replayDetail.textContent.includes(${JSON.stringify(guestName+' 缺段')}) && qaDistrictGapFrame?.dots===1`,
+        'gap UI names the affected rider and draws only the other rider');
+      const guestColor = ['#ff8a50','#80dadd'][replay.participants.findIndex(person=>person.participantId===guestId)];
+      assert.ok(await host.evalPage(`qaDistrictGapFrame.strokes[${JSON.stringify(guestColor)}]>=2`),
+        'Each side of the missing interval is drawn as a separate trajectory');
+      await host.evalPage('__FORZERO__.ui.mapToggle.click()');
+      if (networkOnly) await host.evalPage("__FORZERO__.stage.style.setProperty('display','none','important')");
+      await guest.evalPage('__FORZERO__.ui.onlineLeave.click()');
+      await host.evalPage('__FORZERO__.ui.onlineLeave.click()');
+      console.log('PASS: a real second-round recording gap at 5 to 8 seconds stayed isolated in the browser replay');
+    }
+  }
   console.log('PASS: District Chase showed public targets and a temporary clue, accepted an escape, swapped roles, caught a nearby rider and reopened the room.');
 } finally {
   if (browser) await browser.close();

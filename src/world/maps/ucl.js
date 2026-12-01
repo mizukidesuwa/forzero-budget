@@ -2071,6 +2071,8 @@ function londonLantern(x, z) {
 
 registerCampus('ucl', {
   buildScene: ({ legacyUclFence }) => buildUclWorld(legacyUclFence),
+  getCourses: () => londonCourses,
+  getReplayPaths: () => londonRoads.values(),
   buildTraffic: () => buildLondonTraffic(cityVehicles),
   timingSpan: (frame, _c, fallback) => londonGateSpan(frame, fallback),
   safeToRide: (x, z) => canRideUcl(x, z),

@@ -1,11 +1,12 @@
 // @ts-check
+import { barrierDefaults } from '../../data/map-authoring.js';
 
 /**
  * Emit a striped works or clearance barrier with stabilized base blocks and optional footprint.
  * @param {{ x: number, z: number, width: number, yaw?: number, kind?: 'works' | 'clearance' | string }} spec
  * @param {{ scenery: { box: Function }, footprint?: ((x: number, z: number, width: number, depth: number, yaw: number, height: number) => void) | null }} sinks
  */
-export function emitBarrier({ x, z, width, yaw = 0, kind = 'works' }, { scenery, footprint = null }) {
+export function emitBarrier({ x, z, width, yaw = barrierDefaults.yaw, kind = barrierDefaults.kind }, { scenery, footprint = null }) {
   const low = kind === 'clearance';
   const depth = low ? .48 : .34;
   const height = low ? .58 : 1.02;

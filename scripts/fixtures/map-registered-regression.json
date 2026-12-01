@@ -1,0 +1,134 @@
+{
+  "shunde2": {
+    "digest": "51fbf101bd3b1470ec64a1e4aa5cd60f76c89c5e9f68588540f785ca62174e7e",
+    "routes": 4,
+    "roads": 15,
+    "probes": 7360,
+    "ghost": {
+      "format": "litchi-ghost",
+      "version": 1,
+      "course": {
+        "campus": "shunde2",
+        "id": "shunde2-lake",
+        "seed": null,
+        "layout": "7adda68c",
+        "environment": "env1|shunde2|shunde2-lake|forward:1|traffic=traffic:1:shunde2:shunde2-lake:forward:1:day:none|wind=none"
+      },
+      "rider": {
+        "name": "map-regressi",
+        "vehicle": "bike",
+        "paint": "classic"
+      },
+      "run": {
+        "time": 178134.6245286855,
+        "splits": [
+          1445.8459970838753,
+          19046.39444424285,
+          37277.10557399273,
+          56580.90628324953,
+          75350.12446396555,
+          94397.74351158494,
+          113023.15459898883,
+          125910.80929820413,
+          150709.90804012073,
+          167176.52478372309,
+          178134.6245286855
+        ],
+        "samples": [
+          [
+            0,
+            5.237,
+            0.041,
+            -15.205,
+            -3.1388,
+            0,
+            0,
+            -0.006
+          ],
+          [
+            89080,
+            244.346,
+            0.041,
+            412.984,
+            -0.9832,
+            11.55,
+            972.388,
+            -0.04
+          ],
+          [
+            178134.625,
+            0.034,
+            0.041,
+            -15.22,
+            3.1416,
+            0,
+            1902.012,
+            0
+          ]
+        ]
+      }
+    }
+  },
+  "harbor": {
+    "digest": "de7b45e0b75c61ed3255c425a0e68275a464f5098700b349449deaa556cc4417",
+    "routes": 1,
+    "roads": 1,
+    "probes": 265,
+    "ghost": {
+      "format": "litchi-ghost",
+      "version": 1,
+      "course": {
+        "campus": "harbor",
+        "id": "ring",
+        "seed": null,
+        "layout": "15d5301d",
+        "environment": "env1|harbor|ring|forward:1|traffic=traffic:1:harbor:ring:forward:1:day:none|wind=none"
+      },
+      "rider": {
+        "name": "map-regressi",
+        "vehicle": "bike",
+        "paint": "classic"
+      },
+      "run": {
+        "time": 13050.081696969648,
+        "splits": [
+          1445.8459970838753,
+          7335.7959826839915,
+          13050.081696969648
+        ],
+        "samples": [
+          [
+            0,
+            12.8,
+            0.041,
+            0.92,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            6528,
+            74.67,
+            0.041,
+            0.92,
+            0,
+            11.55,
+            61.87,
+            0
+          ],
+          [
+            13050.082,
+            150,
+            0.041,
+            0.92,
+            0,
+            0,
+            137.2,
+            0
+          ]
+        ]
+      }
+    }
+  }
+}

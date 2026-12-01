@@ -1,0 +1,192 @@
+{
+  "releaseRevision": "031cf5e67e7337861dc9cef132e5f97cec796c70",
+  "between": {
+    "phase": "between",
+    "nextHunter": "guest",
+    "rounds": [
+      {
+        "number": 1,
+        "hunter": "host",
+        "duration": 85000,
+        "headStart": 4000,
+        "trigger": {
+          "id": "1",
+          "ms": 1000
+        },
+        "exit": {
+          "id": "B",
+          "ms": 30000
+        },
+        "result": "escaped",
+        "caught": {},
+        "results": [
+          {
+            "player": "host",
+            "role": "hunter",
+            "ms": 30000,
+            "won": false,
+            "retired": false
+          },
+          {
+            "player": "guest",
+            "role": "runner",
+            "ms": 30000,
+            "won": true,
+            "retired": false
+          }
+        ]
+      }
+    ],
+    "standing": [
+      {
+        "player": "guest",
+        "wins": 1,
+        "points": 1,
+        "finishes": 1,
+        "time": 30000
+      },
+      {
+        "player": "host",
+        "wins": 0,
+        "points": 0,
+        "finishes": 0,
+        "time": 0
+      }
+    ],
+    "winners": []
+  },
+  "done": {
+    "phase": "done",
+    "nextHunter": null,
+    "rounds": [
+      {
+        "number": 1,
+        "hunter": "host",
+        "duration": 85000,
+        "headStart": 4000,
+        "trigger": {
+          "id": "1",
+          "ms": 1000
+        },
+        "exit": {
+          "id": "B",
+          "ms": 30000
+        },
+        "result": "escaped",
+        "caught": {},
+        "results": [
+          {
+            "player": "host",
+            "role": "hunter",
+            "ms": 30000,
+            "won": false,
+            "retired": false
+          },
+          {
+            "player": "guest",
+            "role": "runner",
+            "ms": 30000,
+            "won": true,
+            "retired": false
+          }
+        ]
+      },
+      {
+        "number": 2,
+        "hunter": "guest",
+        "duration": 85000,
+        "headStart": 4000,
+        "trigger": null,
+        "exit": null,
+        "result": "caught",
+        "caught": {
+          "host": 12340
+        },
+        "results": [
+          {
+            "player": "host",
+            "role": "runner",
+            "ms": 12340,
+            "won": false,
+            "retired": false
+          },
+          {
+            "player": "guest",
+            "role": "hunter",
+            "ms": 12340,
+            "won": true,
+            "retired": false
+          }
+        ]
+      }
+    ],
+    "standing": [
+      {
+        "player": "guest",
+        "wins": 2,
+        "points": 2,
+        "finishes": 2,
+        "time": 42340
+      },
+      {
+        "player": "host",
+        "wins": 0,
+        "points": 0,
+        "finishes": 0,
+        "time": 0
+      }
+    ],
+    "winners": [
+      "guest"
+    ]
+  },
+  "timeout": {
+    "phase": "between",
+    "nextHunter": "guest",
+    "rounds": [
+      {
+        "number": 1,
+        "hunter": "host",
+        "duration": 85000,
+        "headStart": 4000,
+        "trigger": null,
+        "exit": null,
+        "result": "timeout",
+        "caught": {},
+        "results": [
+          {
+            "player": "host",
+            "role": "hunter",
+            "ms": 85000,
+            "won": true,
+            "retired": false
+          },
+          {
+            "player": "guest",
+            "role": "runner",
+            "ms": 85000,
+            "won": false,
+            "retired": false
+          }
+        ]
+      }
+    ],
+    "standing": [
+      {
+        "player": "host",
+        "wins": 1,
+        "points": 1,
+        "finishes": 1,
+        "time": 85000
+      },
+      {
+        "player": "guest",
+        "wins": 0,
+        "points": 0,
+        "finishes": 0,
+        "time": 0
+      }
+    ],
+    "winners": []
+  }
+}

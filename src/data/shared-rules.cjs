@@ -1,5 +1,8 @@
 // @ts-check
 'use strict';
+const districtRuleCatalog = require('./district-rules.cjs');
+const districtSceneCatalog = require('./district-scenes.cjs');
+const { DISTRICT_CHASE_RULES } = districtRuleCatalog;
 
 const ONLINE_CHASE_RULES = Object.freeze({
   rounds: 3,
@@ -17,41 +20,6 @@ const ONLINE_CHASE_RULES = Object.freeze({
   halfSurviveMs: 60_000,
   halfSurvivePoints: 1,
 });
-
-const DISTRICT_CHASE_RULES = Object.freeze({
-  format: 'district-chase',
-  campus: 'ucl',
-  courseId: 'square-circuit',
-  players: 2,
-  rounds: 2,
-  headStartMs: 4000,
-  durationMs: 85_000,
-  clueMs: 3000,
-  revealDistance: 28,
-  catchDistance: 6,
-  catchHeight: 2.5,
-  sightHeight: 1.1,
-  sightStep: .7,
-  zoneRadius: 8,
-  start: Object.freeze({ x: 120, z: 180, heading: -Math.PI / 2 }),
-  roomSettings: Object.freeze({
-    vehicleRule: 'bike', weather: 'day', windSpeed: 0, windDir: 0, windMode: 'steady',
-    traffic: 'off', collision: false, tuningSeconds: 0, budget: 'open', blind: false,
-  }),
-  zones: Object.freeze([
-    Object.freeze({ id: '1', kind: 'trigger', name: 'Gordon Square 西北角', x: 120, z: 79 }),
-    Object.freeze({ id: '2', kind: 'trigger', name: 'Gordon Square 东北角', x: 213, z: 79 }),
-    Object.freeze({ id: 'A', kind: 'exit', name: 'Gower Place 西口', x: 1, z: -81 }),
-    Object.freeze({ id: 'B', kind: 'exit', name: 'Upper Woburn Place 东口', x: 335, z: -51 }),
-  ]),
-});
-
-/** @param {number} x @param {number} z @param {'trigger' | 'exit'} kind */
-function districtChaseZoneAt(x, z, kind) {
-  if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
-  return DISTRICT_CHASE_RULES.zones.find(zone => zone.kind === kind &&
-    Math.hypot(zone.x - x, zone.z - z) <= DISTRICT_CHASE_RULES.zoneRadius) ?? null;
-}
 
 /** @param {string} format */
 function isChaseFormat(format) {
@@ -71,11 +39,7 @@ const ROUTE_RULES = Object.freeze({
   maxNetworkRevisionLength: 40,
 });
 
-const CAMPUS_NETWORKS = Object.freeze({
-  szu: 'szu-network-v1',
-  ucl: 'ucl-network-v1',
-  shunde: 'shunde-network-v1',
-});
+const maps = require('./maps.cjs');
 
 const SKIN_CONSTANTS = Object.freeze({
   schemaVersion: 1,
@@ -250,11 +214,11 @@ function skinModelEnvelope(parts, proportions) {
 module.exports = {
   MAX_SAVE_BYTES: 10_000_000,
   ONLINE_CHASE_RULES,
-  DISTRICT_CHASE_RULES,
-  districtChaseZoneAt,
+  ...districtRuleCatalog,
+  ...districtSceneCatalog,
   isChaseFormat,
   ROUTE_RULES,
-  CAMPUS_NETWORKS,
+  ...maps,
   SKIN_CONSTANTS,
   skinModelEnvelope,
 };

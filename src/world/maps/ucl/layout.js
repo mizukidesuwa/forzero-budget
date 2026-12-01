@@ -1,23 +1,17 @@
-import { ROAD_Y } from '../../../core/math.js';
+import { mapDefinition } from '../../../data/maps.js';
 import { indexStreets, street } from '../../geometry.js';
 
 // Bloomsbury street grid, calibrated to the UCL Estates map and surveyed landmark positions.
 // Local x runs along the Georgian cross streets. Charts rotate it back to geographic north.
-const londonNorth=.56;
+const { display: uclCampusInfo, labels } = mapDefinition('ucl');
+const londonNorth = labels.rotation;
 function londonPoint(lat,lon) {
   const east=(lon+.13455)*69200, south=(51.52435-lat)*111250;
   const c=Math.cos(londonNorth),s=Math.sin(londonNorth);
   return [.80*(c*east-s*south),.80*(s*east+c*south)];
 }
 
-const uclBounds = { minX: -273, maxX: 453, minZ: -194, maxZ: 566 };
-const uclCampusInfo = {
-  name: '伦敦 · Bloomsbury',
-  station: 'UCL 旅行站',
-  arrival: [11, ROAD_Y, 0],
-  heading: 0,
-  bounds: uclBounds,
-};
+const uclBounds = uclCampusInfo.bounds;
 
 const junction={
   eustonGower:[6,-143], eustonGordon:[115,-150], eustonCourt:[-174,-131], eustonWoburn:[337,-126],

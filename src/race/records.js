@@ -2,7 +2,8 @@ import { ROAD_Y, add, clamp, cross, dot, lerpPoint, mix, scale } from '../core/m
 import { courseVariantSuffix } from './course-variants.js';
 import { knownRaceEnvironmentKey, raceEnvironmentKey } from './environment-key.js';
 import { Shape } from '../core/shape.js';
-import { getStorage, worldState } from '../core/state.js';
+import { worldState } from '../core/state.js';
+import { bindGameplayProfile } from '../core/gameplay-profiles.js';
 import {
   crossesGate, packPose, recordingRules, referenceCornerScores, validCornerScores, validReplay,
 } from '../replay/ghost.js';
@@ -17,33 +18,42 @@ import { courseGround, createWorldQuery, rideElevation, safeToRide, surfaceAt } 
 import {
   CORNER_SPEED_LIMIT, MEDAL_LABELS, MEDAL_RANKS, benchmarkRules, recordRules,
 } from '../data/race.js';
+import { mapDefinition } from '../data/maps.js';
+import { awardTier, personalConditions, personalGroupConditions, personalGroupStorageKey, readGroupedPersonalResult,
+  scoreDifference, validResultTiming } from './personal-results.js';
 
 export { CORNER_SPEED_LIMIT, MEDAL_LABELS, MEDAL_RANKS } from '../data/race.js';
 
 export function recordKey(event, vehicle = 'bike') {
-  const key = event.campus === 'shunde'
-    ? 'shunde-qingyun-1:' + event.id
-    : event.seed
-      ? 'seed-race:' + event.seed
-      : event.campus === 'ucl'
-        ? 'london-bloomsbury-2:' + event.id
-        : event.id === 'ring'
-          ? 'szu-yuehai-courses-4:ring'
-          : 'szu-yuehai-long-courses-' + (event.revision ?? 5) + ':' + event.id;
+  const prefix = mapDefinition(event.campus, event.mapRevision)?.recordPrefix;
+  const key = event.seed ? 'seed-race:' + event.seed :
+    prefix ? prefix + event.id :
+    event.campus === 'szu' ? (event.id === 'ring' ? 'szu-yuehai-courses-4:ring' :
+      'szu-yuehai-long-courses-' + (event.revision ?? 5) + ':' + event.id) :
+      event.campus + ':' + event.id;
   return key + (vehicle === 'bike' ? '' : ':' + vehicle) + courseVariantSuffix(event.variant);
 }
 
 const environmentRecordMarker = ':environment:';
 
-/** An omitted environment addresses the historical, unscoped archive. @param {string | null} [environment] */
-export function checkpointRecordKey(event, vehicle, environment = null) {
+/** @param {string | null} [environment] */
+export function legacyCheckpointRecordKey(event, vehicle, environment = null) {
   const courseKey = 'checkpoints:' + recordKey(event, vehicle);
   return environment === null ? courseKey : courseKey + environmentRecordMarker + encodeURIComponent(environment);
+}
+
+/** An omitted environment addresses the historical, unscoped archive. */
+export function checkpointRecordKey(event, vehicle, environment = null, rulesRevision) {
+  const base = legacyCheckpointRecordKey(event, vehicle);
+  const group = environment && personalConditions(event, vehicle, environment, rulesRevision);
+  return group ? personalGroupStorageKey(base, group) : legacyCheckpointRecordKey(event, vehicle, environment);
 }
 
 /** @param {string} key @returns {string | null} */
 export function checkpointRecordEnvironment(key) {
   if (!key.startsWith('checkpoints:')) return null;
+  const group = personalGroupConditions(key);
+  if (group) return knownRaceEnvironmentKey(group.environmentKey);
   const marker = key.lastIndexOf(environmentRecordMarker);
   if (marker < 0) return null;
   const encoded = key.slice(marker + environmentRecordMarker.length);
@@ -108,8 +118,8 @@ export function makeBenchmark(event, vehicle = 'bike', drive = null) {
   const tuning = drive ?? vehicleChoices[vehicle], cycling = vehicle === 'bike';
   const top = cycling ? (drive ? drive.roadSpeed * benchmarkRules.tunedBikeSpeedScale : benchmarkRules.stockBikeSpeed) : tuning.roadSpeed * benchmarkRules.poweredSpeedScale;
   const acceleration = cycling ? benchmarkRules.bikeAcceleration * (drive?.force ?? 1) : benchmarkRules.poweredAcceleration * tuning.force;
-  const shunde = event.campus === 'shunde';
   const query = createWorldQuery(event.campus);
+  const variedSurface = query.hasSurfaceKinds;
   const interval = recordingRules(vehicle).interval;
   const cornerPace = vehicle === 'trail' ? Math.sqrt(tuning.roadGrip / stockBike.roadGrip) : 1;
   let distance = -benchmarkRules.startOffset, speed = 0, time = 0, last = 0, gateIndex = 0;
@@ -125,12 +135,12 @@ export function makeBenchmark(event, vehicle = 'bike', drive = null) {
   };
   samples.push(pose(distance, speed, 0));
   while (distance < event.length) {
-    const sample = event.elevation || event.flyover || shunde ? courseFrame(path, distance + 1.2) : null;
-    const grade = shunde
+    const sample = event.elevation || event.flyover || variedSurface ? courseFrame(path, distance + 1.2) : null;
+    const grade = variedSurface
       ? (query.rideElevation(sample.p[0] + sample.f[0] * .5, sample.p[2] + sample.f[2] * .5) -
         query.rideElevation(sample.p[0] - sample.f[0] * .5, sample.p[2] - sample.f[2] * .5))
       : sample ? query.riderGrade(courseGround(event, sample.p), Math.atan2(sample.f[2], sample.f[0])) : 0;
-    const loose = shunde && !query.surfaceAt(sample.p[0], sample.p[2]);
+    const loose = variedSurface && !query.surfaceAt(sample.p[0], sample.p[2]);
     const surfaceTop = loose ? (cycling ? bicycleGravelSpeed(drive ?? stockBike) : tuning.gravelSpeed ?? Math.min(tuning.roadSpeed, tuning.grassSpeed * 1.18)) : top;
     const pace = Math.min(surfaceTop * (1 - clamp(grade * 1.45, 0, .23)), plannedSpeed(event, distance + 1.2) * .96 * cornerPace + .22);
     speed += clamp(pace - speed, -benchmarkRules.braking * dt, (acceleration - 9.81 * grade) * dt);
@@ -150,28 +160,64 @@ export function makeBenchmark(event, vehicle = 'bike', drive = null) {
 }
 
 /** @param {string | null} [environment] */
-export function readRecord(event, key, vehicle = 'bike', environment = null) {
+export function readRecord(event, key, vehicle = 'bike', environment = null, storage = bindGameplayProfile().storage) {
   try {
-    const raw = getStorage()?.getItem(key);
+    const raw = storage?.getItem(key);
     if (!raw || raw.length > recordRules.maxBytes) return null;
-    const r = JSON.parse(raw);
-    if (!validReplay(r, event.gates.length) || r.time <= recordRules.minTime || r.time > recordingRules(vehicle).limit) return null;
-    if (environment !== null && (r.environment !== environment || r.vehicle !== vehicle || r.unranked || r.blind)) return null;
+    const group = personalGroupConditions(key);
+    const score = group && readGroupedPersonalResult(raw, key, event);
+    const r = group ? score?.run : JSON.parse(raw);
+    if (!r || r.unranked || r.blind || score?.reason || !validResultTiming(r.time, r.splits, event.gates.length, group ? 0 : null) ||
+        r.time > recordingRules(vehicle).limit) return null;
+    if (environment !== null && (r.environment !== environment || r.vehicle !== vehicle)) return null;
+    if (!group && !validReplay(r, event.gates.length)) return null;
     const corners = validCornerScores(r.corners, event.corners.length, r.time)
-      ? r.corners : referenceCornerScores(event, r, vehicle);
-    return { ...r, corners, kind: '个人最佳影子' };
+      ? r.corners : r.samples?.length ? referenceCornerScores(event, r, vehicle) : [];
+    return { ...r, ...(score && { medals: score.medals }), corners, kind: '个人最佳影子' };
   } catch { return null; }
 }
 
 /** @param {string | null} [environment] */
-export function loadBest(event, vehicle = 'bike', environment = null) {
+export function loadBest(event, vehicle = 'bike', environment = null, storage = bindGameplayProfile().storage) {
   if (environment !== null) {
     if (!knownRaceEnvironmentKey(environment)) return null;
-    return readRecord(event, checkpointRecordKey(event, vehicle, environment), vehicle, environment);
+    const key = checkpointRecordKey(event, vehicle, environment);
+    return personalGroupConditions(key) ? readRecord(event, key, vehicle, environment, storage) : null;
   }
-  return readRecord(event, checkpointRecordKey(event, vehicle), vehicle) ??
-    readRecord(event, recordKey(event, vehicle), vehicle) ??
-    (vehicle === 'bike' && event.oldKey ? readRecord(event, event.oldKey) : null);
+  return readRecord(event, checkpointRecordKey(event, vehicle), vehicle, null, storage) ??
+    readRecord(event, recordKey(event, vehicle), vehicle, null, storage) ??
+    (vehicle === 'bike' && event.oldKey ? readRecord(event, event.oldKey, vehicle, null, storage) : null);
+}
+
+/** Read historical result metadata without promoting archived times into the active leaderboard. */
+export function personalResultHistory(event, vehicle, environment, storage = bindGameplayProfile().storage) {
+  if (!storage) return [];
+  const current = personalConditions(event, vehicle, environment);
+  const activeKey = checkpointRecordKey(event, vehicle, environment);
+  const base = legacyCheckpointRecordKey(event, vehicle);
+  const keys = storage.keys?.() ?? Array.from({ length: storage.length }, (_, index) => storage.key(index));
+  const rows = [];
+  for (const key of keys) {
+    if (!key || key === activeKey) continue;
+    const group = personalGroupConditions(key);
+    if (!group || group.mapId !== current?.mapId || group.routeKey !== current?.routeKey ||
+        group.environmentKey !== environment || group.vehicle !== vehicle) continue;
+    const result = readGroupedPersonalResult(storage.getItem(key), key, event);
+    if (result) rows.push({
+      ...result, reason: result.reason || (current && scoreDifference(group, current)) || '规则未核实',
+    });
+  }
+  for (const key of new Set([legacyCheckpointRecordKey(event, vehicle, environment), base, recordKey(event, vehicle),
+    ...(vehicle === 'bike' && event.oldKey ? [event.oldKey] : [])])) {
+    try {
+      const run = JSON.parse(storage.getItem(key));
+      if (run && !run.unranked && !run.blind && (!run.vehicle || run.vehicle === vehicle) &&
+          validResultTiming(run.time, run.splits, undefined, null) && run.time <= recordingRules(vehicle).limit) {
+        rows.push({ run, conditions: null, medals: [], reason: '规则未核实' });
+      }
+    } catch {}
+  }
+  return rows.sort((a, b) => a.run.time - b.run.time);
 }
 
 export function splitLabel(delta) {
@@ -211,12 +257,12 @@ export function authorMedalTime(event, vehicle = 'bike') {
 
 export function medalTier(event, ms, vehicle = 'bike') {
   if (!Number.isFinite(ms)) return '';
+  return awardTier(ms, courseMedalThresholds(event, vehicle));
+}
+
+export function courseMedalThresholds(event, vehicle = 'bike') {
   const { medals } = vehicleBenchmark(event, vehicle);
-  if (ms <= authorMedalTime(event, vehicle)) return 'author';
-  if (ms <= medals.gold) return 'gold';
-  if (ms <= medals.silver) return 'silver';
-  if (ms <= medals.bronze) return 'bronze';
-  return '';
+  return { author: authorMedalTime(event, vehicle), gold: medals.gold, silver: medals.silver, bronze: medals.bronze };
 }
 
 export function medalName(event, ms, vehicle = 'bike') {
@@ -224,32 +270,49 @@ export function medalName(event, ms, vehicle = 'bike') {
 }
 
 export function trialMedal(trial) {
-  return trial.unranked || trial.rivals?.length || trial.environmentKey !== raceEnvironmentKey(trial.event)
-    ? '' : medalName(trial.event, trial.elapsed, trial.rider.vehicle);
+  return MEDAL_LABELS[trial.lastRun?.medals?.[0]?.tier] ?? '';
 }
 
 export function bestCourseAchievement(event) {
   let bestTier = '';
   let bestBike = null;
   let primaryRun = null;
+  let primaryMedal = null;
+  let currentTime = null;
+  const history = [];
   const race = worldState.race;
   const environment = raceEnvironmentKey(event);
+  const displayEnvironment = race?.event.campus === event.campus && race.event.id === event.id &&
+    courseVariantSuffix(race.event.variant) === courseVariantSuffix(event.variant) ? race.recordEnvironment ?? environment : environment;
   for (const veh of ['bike', 'ebike', 'chair', 'trail']) {
     const key = checkpointRecordKey(event, veh, environment);
     const verified = race?.sessionRecords?.get(key) ?? loadBest(event, veh, environment);
-    const historical = loadBest(event, veh);
-    const verifiedTier = medalTier(event, verified?.time, veh);
-    const historicalTier = medalTier(event, historical?.time, veh);
+    const displayed = displayEnvironment === environment ? verified : loadBest(event, veh, displayEnvironment);
+    const related = personalResultHistory(event, veh, displayEnvironment);
+    history.push(...related.map(item => ({ ...item, vehicle: veh })));
+    if (displayed && (currentTime === null || displayed.time < currentTime)) currentTime = displayed.time;
+    const verifiedMedal = (verified?.medals ?? []).reduce((best, award) =>
+      MEDAL_RANKS[award.tier] > MEDAL_RANKS[best?.tier ?? ''] ? award : best, null);
+    const verifiedTier = verifiedMedal?.tier ?? '';
+    const earnedHistory = displayEnvironment === environment ? related : personalResultHistory(event, veh, environment);
+    const historicalMedal = earnedHistory.flatMap(item => item.medals.map(award => ({ run: item.run, award })))
+      .sort((a, b) => MEDAL_RANKS[b.award.tier] - MEDAL_RANKS[a.award.tier] || a.award.time - b.award.time)[0];
+    const historical = historicalMedal?.run ?? related[0]?.run;
+    const historicalTier = historicalMedal?.award.tier ?? '';
     const keepHistorical = MEDAL_RANKS[historicalTier] > MEDAL_RANKS[verifiedTier];
     const run = keepHistorical ? historical : verified ?? historical;
     if (!run) continue;
     if (veh === 'bike') bestBike = run;
     const tier = keepHistorical ? historicalTier : verifiedTier;
+    const receipt = keepHistorical ? historicalMedal?.award : verifiedMedal;
+    const previousThresholds = receipt && JSON.stringify(receipt.thresholds) !== JSON.stringify(courseMedalThresholds(event, veh));
     if (MEDAL_RANKS[tier] > MEDAL_RANKS[bestTier] || (!primaryRun && !bestTier)) {
       bestTier = tier;
       primaryRun = run;
+      primaryMedal = receipt ? { ...receipt, historical: keepHistorical || previousThresholds } : null;
     } else if (MEDAL_RANKS[tier] === MEDAL_RANKS[bestTier] && tier && primaryRun && run.time < primaryRun.time) {
       primaryRun = run;
+      primaryMedal = receipt ? { ...receipt, historical: keepHistorical || previousThresholds } : null;
     }
   }
   const displayRun = bestBike ?? primaryRun;
@@ -257,13 +320,16 @@ export function bestCourseAchievement(event) {
     tier: bestTier,
     label: MEDAL_LABELS[bestTier] ?? '',
     time: displayRun?.time ?? null,
+    currentTime,
+    medal: primaryMedal,
+    history: history.sort((a, b) => a.run.time - b.run.time),
     authorMs: authorMedalTime(event, 'bike'),
     goldMs: event.medalTimes.gold,
   };
 }
 
 export function courseMedalSummary(coursesMap = worldState.coursesByCampus) {
-  const rows = { szu: [], ucl: [], shunde: [] };
+  const rows = Object.fromEntries(Object.keys(coursesMap ?? {}).map(id => [id, []]));
   let total = 0, cleared = 0, bronzePlus = 0, silverPlus = 0, goldPlus = 0, authorCount = 0;
   for (const campus of Object.keys(rows)) {
     for (const event of coursesMap?.[campus] ?? []) {

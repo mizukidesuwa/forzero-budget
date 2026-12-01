@@ -15,7 +15,6 @@
   .medal-pill[data-tier="silver"] { border-color:#c8d8e6b8; background:#2d3944; color:#e6f0f8; }
   .medal-pill[data-tier="bronze"] { border-color:#d3956ab8; background:#3f291c; color:#f6cfb0; }
   .medal-go { min-height:34px; padding:0 11px; font-size:.78rem; white-space:nowrap; }
-  .friend-score { grid-template-columns:auto minmax(0,1fr) auto auto auto; }
   .friend-pick { width:18px; height:18px; accent-color:var(--lime); cursor:pointer; }
   .friend-multi-bar { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:10px; padding:8px 10px; border-radius:9px; background:#21382c; border:1px solid #9fd4ae45; }
   .friend-multi-bar span { font-size:.81rem; color:#d7ecdf; }

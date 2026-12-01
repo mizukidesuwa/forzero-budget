@@ -16,10 +16,10 @@ export function validateRouteRef(input, {
   if (!route) return fail('路线引用格式无效。');
   if (route.source !== 'network') return { valid: true, route, length: null, error: null };
 
-  const network = typeof networkFor === 'function' ? networkFor(route.campus) : networkFor?.[route.campus];
+  const network = typeof networkFor === 'function' ? networkFor(route.campus, route.mapRevision) : networkFor?.[route.campus];
   const revision = typeof expectedRevision === 'function'
-    ? expectedRevision(route.campus)
-    : expectedRevision ?? network?.revision ?? routeNetworkRevision(route.campus);
+    ? expectedRevision(route.campus, route.mapRevision)
+    : expectedRevision ?? network?.revision ?? routeNetworkRevision(route.campus, route.mapRevision);
   if (revision && route.networkRevision !== revision) return fail('道路网络版本不匹配。');
   if (!network || typeof network.edgeById !== 'function') return fail('本机没有这张道路网络。');
 

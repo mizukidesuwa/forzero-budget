@@ -1,6 +1,6 @@
 import { clamp } from './core/math.js';
 import { getActiveCampus, setActiveCampus } from './core/state.js';
-import { getOnlineRoom } from './online/client.js';
+import { getDistrictReplayRecord, getOnlineRoom } from './online/client.js';
 import { checkpointRecordKey } from './race/records.js';
 import { setActiveWeather } from './render/atmosphere.js';
 import { applySaveSnapshot, buildSaveSnapshot } from './ui/save-sync.js';
@@ -22,8 +22,11 @@ export function installDebugBridge(bridge) {
     stage: bridge.stage,
     openSettings: bridge.openSettings,
     closeSettings: bridge.closeSettings,
+    openCareerPackage: bridge.openCareerPackage,
     updateHud: bridge.updateHud,
     arriveAtStation: bridge.arriveAtStation,
+    getDistrictReplayRecord,
+    updateDrive: bridge.updateDrive,
     setActiveWeather,
     checkpointRecordKey,
     buildSaveSnapshot,

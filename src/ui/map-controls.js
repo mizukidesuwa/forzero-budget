@@ -5,6 +5,7 @@ import { getOnlineChaseView, getOnlineRoom } from '../online/client.js';
 import { getShowMapComparison, mapCache, renderCampusMap, setShowMapComparison } from './minimap.js';
 import { mapReplay } from '../replay/map-replay.js';
 import { londonPlaces } from '../world/maps/ucl.js';
+import { mapDefinition } from '../data/maps.js';
 import { buildingAt } from '../world/query.js';
 import { buildCustomNetworkRoute, nearestNetworkNode } from '../world/route-builder.js';
 import { resolveRouteRef } from '../world/route-resolver.js';
@@ -82,14 +83,14 @@ export function createMapControls({
 
   function refreshBuilderUi() {
     const campus = getActiveCampus();
-    const supported = !getOnlineRoom() && race.phase === 'free' && Boolean(networkForCampus(campus));
+    const supported = !mapReplay.external && !getOnlineRoom() && race.phase === 'free' && Boolean(networkForCampus(campus));
     if (ui.mapRouteBuild) {
       ui.mapRouteBuild.hidden = !supported;
       ui.mapRouteBuild.setAttribute('aria-pressed', String(builder.active));
       setText(ui.mapRouteBuild, builder.active ? '退出路线工坊' : '路线工坊');
     }
     if (ui.routeBuilderPanel) {
-      ui.routeBuilderPanel.hidden = !builder.active;
+      ui.routeBuilderPanel.hidden = !builder.active || Boolean(mapReplay.external);
     }
     if (!builder.active || !ui.routeBuilderPanel) return;
 
@@ -118,21 +119,27 @@ export function createMapControls({
     const zoomMap = getZoomMap();
     const mapOpen = getMapOpen();
     const district = districtMapActive();
-    if (district) ui.elevationPanel.hidden = true;
+    const archived = Boolean(mapReplay.external);
+    if (district || archived) ui.elevationPanel.hidden = true;
     else updateElevationMap();
-    const london = getActiveCampus() === 'ucl';
-    ui.mapCompare.hidden = district || !race.lastRun || builder.active;
+    const campus = getActiveCampus();
+    const { labels } = mapDefinition(campus);
+    ui.mapCompare.hidden = archived || district || !race.lastRun || builder.active;
     ui.mapCompare.setAttribute('aria-pressed', String(getShowMapComparison()));
-    ui.mapZoom.hidden = district;
+    ui.mapZoom.hidden = archived || district;
     ui.mapZoom.setAttribute('aria-pressed', String(zoomMap));
-    setText(ui.mapZoom, zoomMap ? (getActiveCampus() === 'shunde' ? '看全园' : london ? '看街区' : free ? '看校外' : '看全校') : '看赛道');
-    if (district) {
+    setText(ui.mapZoom, zoomMap ? (free ? labels.freeZoom ?? labels.zoom : labels.zoom) : '看赛道');
+    if (archived) {
+      ui.stationList.hidden = true;
+      ui.mapPlace.hidden = true;
+      setText(ui.mapCourse,'复盘');
+    } else if (district) {
       ui.stationList.hidden = true;
       setText(ui.mapCourse,'街区捉人');
     } else if (free) {
       ui.stationList.hidden = (!zoomMap && !mapOpen) || builder.active;
       if (mapOpen && !builder.active) renderMapStationExtras();
-      setText(ui.mapCourse, builder.active ? '地图点选建线' : zoomMap ? courseTitle(race.event) : getActiveCampus() === 'shunde' ? '顺峰山自由骑行' : london ? 'Bloomsbury 自由骑行' : '校内外道路');
+      setText(ui.mapCourse, builder.active ? '地图点选建线' : zoomMap ? courseTitle(race.event) : labels.free);
     }
     refreshBuilderUi();
   }
@@ -140,7 +147,11 @@ export function createMapControls({
   function openMap(show) {
     if (show && !getOnlineRoom() && worldState.hooks.isBlindHideBigMap?.() &&
         (race.phase === 'race' || race.phase === 'count' || ShadowChase.isRunning())) return;
-    if (!show && builder.active) resetBuilder(false);
+    if (!show) {
+      mapReplay.external = null;
+      if (builder.active) resetBuilder(false);
+      setText(ui.mapTitle,mapDefinition(getActiveCampus()).labels.title);
+    }
     setMapOpen(show);
     updateMapZoom();
     ui.sceneHud.hidden = show;
@@ -148,7 +159,7 @@ export function createMapControls({
     ui.mapToggle.setAttribute('aria-pressed', String(show));
     setText(ui.mapText, show ? (race.phase === 'done' || (ShadowChase.active && !ShadowChase.isRunning()) ? '返回结算' : '返回骑行') : '俯视地图');
     if (show) {
-      ui.stationList.hidden = builder.active || districtMapActive();
+      ui.stationList.hidden = Boolean(mapReplay.external) || builder.active || districtMapActive();
       if (!ui.stationList.hidden) renderMapStationExtras();
       redrawBigMap();
     } else {
@@ -156,11 +167,13 @@ export function createMapControls({
       ui.mapReplay.hidden = true;
       mapReplay.playing = false;
       mapReplay.lastDraw = null;
+      mapReplay.frame = null;
     }
     if (!show && !getReady()) ui.notice.hidden = false;
   }
 
   function updateMapPlace(event) {
+    if (mapReplay.external) return;
     const layout = mapCache.get(ui.bigMap);
     if (!layout || !getMapOpen()) return;
     const box = ui.bigMap.getBoundingClientRect();
@@ -191,6 +204,7 @@ export function createMapControls({
   }
 
   function handleMapClick(event) {
+    if (mapReplay.external) return;
     if (!builder.active || !builder.network) {
       updateMapPlace(event);
       return;

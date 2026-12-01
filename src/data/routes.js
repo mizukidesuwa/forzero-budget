@@ -1,23 +1,19 @@
+// @ts-check
 import sharedRules from './shared-rules.cjs';
+import { mapDefinition } from './maps.js';
 
-// Versioned limits for declarative route references.  The route encoder and
-// resolver consume this data so that input limits do not drift into UI code.
 export const routeRules = sharedRules.ROUTE_RULES;
-
-export const routeCampuses = Object.freeze({
-  szu: Object.freeze({ networkRevision: sharedRules.CAMPUS_NETWORKS.szu }),
-  ucl: Object.freeze({ networkRevision: sharedRules.CAMPUS_NETWORKS.ucl }),
-  shunde: Object.freeze({ networkRevision: sharedRules.CAMPUS_NETWORKS.shunde }),
-});
-
+/** @type {readonly import('./maps.cjs').RouteSource[]} */
 export const routeSources = Object.freeze(['fixed', 'seed', 'network']);
 export const routeDirections = Object.freeze(['forward', 'reverse']);
 
+/** @param {unknown} value */
 export function routeCampus(value) {
   const campus = String(value ?? '').trim().toLowerCase();
-  return Object.hasOwn(routeCampuses, campus) ? campus : null;
+  return mapDefinition(campus) ? campus : null;
 }
 
-export function routeNetworkRevision(campus) {
-  return routeCampuses[routeCampus(campus)]?.networkRevision ?? null;
+/** @param {string} campus @param {string | null} [mapRevision] */
+export function routeNetworkRevision(campus, mapRevision) {
+  return mapDefinition(campus, mapRevision)?.workshop?.revision ?? null;
 }

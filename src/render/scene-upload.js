@@ -24,7 +24,8 @@ export function courseDecor(gpu, event, stage) {
   const uclBanner = event.campus === 'ucl' ? getCampusProvider('ucl')?.gateBanner : null;
   for (const gate of event.gates) {
     if (gate.distance < from || gate.distance > to ||
-        ((event.id === 'qingyun-lake' || event.id === 'shunde-endurance') && gate.index === 0)) continue;
+        ((event.id === 'qingyun-lake' || event.id === 'shunde-endurance' ||
+          event.id === 'shunde2-lake' || event.id === 'shunde2-grand') && gate.index === 0)) continue;
     if (uclBanner) uclBanner(gate, arches, decals);
     else trackBanner(gate, arches, decals, event.gates.length);
   }
@@ -76,7 +77,7 @@ export function uploadRidingScene(gpu, campus) {
     mirrored: solid.concat(labels),
     ground: [new gpu.Mesh(terrain, 1), IDENTITY],
     hasWater: campus !== 'ucl',
-    waterBounds: campus === 'shunde' ? getCampusProvider('shunde')?.getReflectionBounds?.() : undefined,
+    waterBounds: getCampusProvider(campus)?.getReflectionBounds?.(),
   };
   gpu.bake(solid);
   clearWorldShapes();

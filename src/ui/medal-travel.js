@@ -1,7 +1,10 @@
 import { getActiveCampus } from '../core/state.js';
 import { getOnlineRoom } from '../online/client.js';
-import { courseMedalSummary, isPaintUnlocked } from '../race/records.js';
+import { MEDAL_LABELS, courseMedalSummary, isPaintUnlocked } from '../race/records.js';
+import { vehicleChoices } from '../ride/vehicles.js';
+import { mapDefinition } from '../data/maps.js';
 import { campuses } from '../world/scene-builder.js';
+import { refreshInstalledMapRevisions } from '../world/map-packages.js';
 import {
   courseTitle, message, setLanguageAttribute, setLabel as setText, setText as setRawText, translate,
 } from './language.js';
@@ -27,7 +30,7 @@ export function createMedalTravelController({
 }) {
   function renderMedalSection(listEl, items, canJump) {
     if (!listEl) return;
-    const nodes = items.map(({ event, tier, label, time, authorMs, goldMs }) => {
+    const nodes = items.map(({ event, tier, label, currentTime, medal, history, authorMs, goldMs }) => {
       const li = document.createElement('li');
       li.className = 'medal-item';
       const badge = document.createElement('span');
@@ -39,8 +42,36 @@ export function createMedalTravelController({
       const title = document.createElement('strong');
       title.textContent = courseTitle(event);
       const sub = document.createElement('small');
-      sub.textContent = message`最佳 ${time === null ? '—' : timeLabel(time)} · 紫 ${timeLabel(authorMs)} / 金 ${timeLabel(goldMs)}`;
+      sub.textContent = message`当前规则最佳 ${currentTime === null ? '—' : timeLabel(currentTime)} · 紫 ${timeLabel(authorMs)} / 金 ${timeLabel(goldMs)}`;
       info.append(title, sub);
+      if (medal?.historical) {
+        const prior = document.createElement('small');
+        prior.textContent = message`历史${translate(MEDAL_LABELS[medal.tier])} · 原门槛 ${timeLabel(medal.thresholds[medal.tier])}`;
+        info.append(prior);
+      }
+      if (history.length) {
+        const details = document.createElement('details');
+        const summary = document.createElement('summary');
+        summary.textContent = message`历史最佳 ${timeLabel(history[0].run.time)} · ${translate(history[0].reason)}`;
+        const list = document.createElement('ul');
+        for (const result of history) {
+          const { vehicle, run, reason, medals } = result;
+          const item = document.createElement('li');
+          const heading = document.createElement('strong');
+          heading.textContent = `${translate(vehicleChoices[vehicle].name)} · ${timeLabel(run.time)} · ${translate(reason)}`;
+          const splits = document.createElement('small');
+          splits.textContent = message`分段 ${run.splits.map(timeLabel).join(' / ')}`;
+          item.append(heading, splits);
+          for (const award of medals) {
+            const receipt = document.createElement('small');
+            receipt.textContent = message`历史${translate(MEDAL_LABELS[award.tier])} · 原门槛 ${timeLabel(award.thresholds[award.tier])}`;
+            item.append(receipt);
+          }
+          list.append(item);
+        }
+        details.append(summary, list);
+        info.append(details);
+      }
       const go = document.createElement('button');
       go.type = 'button';
       go.className = 'action medal-go';
@@ -76,6 +107,7 @@ export function createMedalTravelController({
     renderMedalSection(ui.medalListSzu, stats.rows.szu, canJump);
     renderMedalSection(ui.medalListUcl, stats.rows.ucl, canJump);
     renderMedalSection(document.getElementById('medalListPark'), stats.rows.shunde, canJump);
+    renderMedalSection(document.getElementById('medalListPark2'), stats.rows.shunde2, canJump);
   }
 
   function openMedalDialog() {
@@ -140,6 +172,7 @@ export function createMedalTravelController({
     if (!canTravel() || ui.travelDialog.open) return;
     clearInput();
     if (!atTravelPoint()) { arriveAtStation(); updateHud(); return; }
+    refreshInstalledMapRevisions();
     setText(ui.travelStation, campuses[getActiveCampus()].station);
     const choices = Object.entries(campuses).filter(([id]) => id !== getActiveCampus()).map(([id, site]) => {
       const button = document.createElement('button');
@@ -166,10 +199,12 @@ export function createMedalTravelController({
   }
 
   function updateCampusLabels() {
-    const info = campuses[getActiveCampus()];
-    stage.dataset.campus = getActiveCampus(); setText(ui.campusName, info.name);
-    setText(ui.miniButton.querySelector('span'), getActiveCampus() === 'shunde' ? '顺峰山导览' : getActiveCampus() === 'ucl' ? '街区小地图' : '校园小地图');
-    setText(ui.mapTitle, { szu: '校园俯视地图', ucl: 'Bloomsbury 地图', shunde: '顺峰山公园导览图' }[getActiveCampus()]);
+    const campus = getActiveCampus();
+    const info = campuses[campus];
+    stage.dataset.campus = campus; setText(ui.campusName, info.name);
+    const { labels } = mapDefinition(campus);
+    setText(ui.miniButton.querySelector('span'), labels.button);
+    setText(ui.mapTitle, labels.title);
     ui.szuReferences.hidden = getActiveCampus() !== 'szu';
     ui.uclReference.hidden = getActiveCampus() !== 'ucl';
     setLanguageAttribute(canvas, 'aria-label', message`${translate(info.name)}三维骑行地图`);

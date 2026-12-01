@@ -14,8 +14,9 @@
   .friend-ranking { margin:0; padding:0 4px 0 27px; }
   .friend-ranking li::marker { color:#c8dd9c; font:600 .8rem var(--mono); }
   .friend-ranking li+li { border-top:1px solid var(--line); }
-  .friend-score { display:grid; grid-template-columns:minmax(0,1fr) auto auto auto; align-items:center;
+  .friend-score { display:grid; grid-template-columns:auto minmax(0,1fr) auto auto; align-items:center;
     gap:7px; min-height:54px; padding:5px 0; }
+  .friend-score-actions { display:flex; gap:4px; }
   .friend-score-name { min-width:0; overflow-wrap:anywhere; font-size:.87rem; }
   .friend-score-time { color:#edfac9; font:600 .87rem var(--mono); white-space:nowrap; }
   .friend-score .action { min-height:36px; padding:0 9px; font-size:.77rem; white-space:nowrap; }
@@ -25,6 +26,7 @@
   @media (max-width:510px) {
     .friend-filters { grid-template-columns:1.28fr 1fr; }
     .friend-filters label:first-child { grid-column:1 / -1; }
-    .friend-score { gap:5px; }
+    .friend-score { grid-template-columns:auto minmax(0,1fr) auto; gap:5px; }
+    .friend-score-actions { grid-column:2 / -1; }
     .friend-score .action { min-height:40px; padding:0 6px; }
   }

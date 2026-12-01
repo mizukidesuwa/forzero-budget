@@ -66,3 +66,22 @@ export function emitTrailPost({ x, y, z, firm = true }, { masonry }) {
   masonry.box([x, y + .46, z], [.50, .92, .50], firm ? '#b6a88d' : '#7d6850');
   masonry.box([x, y + .96, z], [.56, .12, .56], '#d96b43');
 }
+
+/**
+ * Emit a bilingual roadside direction sign facing approaching riders.
+ * @param {{ x: number, y: number, z: number, yaw: number, title: string, subtitle: string }} spec
+ * @param {{ scenery: FurnitureBoxSink, namedSign: typeof import('../geometry.js').namedSign,
+ *   plate: typeof import('../geometry.js').plate }} sinks
+ */
+export function emitParkDirectionSign({ x, y, z, yaw, title, subtitle }, { scenery, namedSign, plate }) {
+  const width = 4.35, height = .85, top = 2.95;
+  const centerY = y + top - height / 2;
+  const dx = Math.cos(yaw), dz = -Math.sin(yaw);
+  for (const u of [-1.53, 1.53]) {
+    scenery.box([x + u * dx, y + 1.18, z + u * dz], [.12, 2.52, .12], '#657365', yaw);
+  }
+  scenery.box([x, centerY, z], [width + .12, height + .12, .11], '#d5d2a1', yaw);
+  const lift = .061;
+  plate(namedSign(title, subtitle, '#173d39', '#fff3d5'),
+    [x + Math.sin(yaw) * lift, centerY, z + Math.cos(yaw) * lift], width, height, yaw);
+}

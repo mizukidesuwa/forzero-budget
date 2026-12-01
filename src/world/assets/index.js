@@ -4,8 +4,12 @@ export { emitDeciduous, emitPalm, emitLowTree, emitMountainTree, emitGatePalm } 
 export { emitRailFence, emitStoneRail, emitIronGateRail, emitLowHedgeBorder, emitSlopedCourtRail } from './rail-fence.js';
 export { emitBarrier } from './barriers.js';
 export { emitStreetLamp, emitLondonLantern } from './lamps.js';
-export { emitParkBench, emitCourtyardBench, emitPlanter, emitTrailPost } from './street-furniture.js';
+export { emitParkBench, emitCourtyardBench, emitPlanter, emitTrailPost, emitParkDirectionSign } from './street-furniture.js';
 export { emitLondonTrafficVehicle, emitCityTrafficVehicle, emitParkShuttleVehicle } from './traffic-vehicles.js';
+export { emitLeapingCarp } from './lake-sculpture.js';
+export { emitPagoda, emitPagodaBase, pagodaPalettes } from './pagodas.js';
+export { emitParkBackdropBuilding, emitParkBackdropHill, emitParkBackdropHouse } from './park-backdrop.js';
+export { emitParkGate } from './park-gate.js';
 export {
   emitUclGardenDetails,
   emitUclUrbanInfill,

@@ -1,7 +1,7 @@
 import { clamp } from '../core/math.js';
 import { getStorage } from '../core/state.js';
-import { cameraViews } from '../data/interface.js';
-import { riderSkinPromptEn, riderSkinPromptZh } from '../data/rider-skin-prompt.js';
+import { cameraViews, knownSoundVolume, soundVolumeRange } from '../data/interface.js';
+import { riderSkinPrompt } from '../data/rider-skin-prompt.js';
 import { getOnlineRoom, showOnlineDialog, syncOnlineProfile } from '../online/client.js';
 import { BlindNav } from '../race/blind-nav.js';
 import { ShadowChase } from '../race/chase.js';
@@ -11,8 +11,9 @@ import { knownSkinId, skinForProfile, skinSpecHash } from '../ride/rider-skin.js
 import { bicyclePaints, knownPaint, riderName, storeDriverProfile, vehicleChoices } from '../ride/vehicles.js';
 import { knownWindMode } from '../world/environment.js';
 import { knownTraffic } from '../world/traffic.js';
-import { setRideAudioMuted } from './audio.js';
+import { applySoundVolume } from './audio.js';
 import { applyHudLayout, applyTouchLayout, installHudControls, showCameraMode } from './hud-controls.js';
+import { localActivityExitLabel } from './mode-hud.js';
 import {
   bindText, getLanguage, message, setLanguageAttribute, setLabel as setText, translate,
 } from './language.js';
@@ -37,6 +38,7 @@ export function createSettingsController({
   openMap,
   rebuildCourseHud,
   updateHud,
+  syncWeather,
   refreshBicycleModels,
   workshop,
 }) {
@@ -63,6 +65,13 @@ export function createSettingsController({
     applyTouchLayout(stage, ui, preferences.touchSize);
   }
 
+  function updateVolumeControl() {
+    const value = preferences.soundVolume;
+    ui.soundVolume.value = String(value);
+    ui.soundVolumeValue.value = `${value}%`;
+    applySoundVolume();
+  }
+
   function fillPreferences() {
     ui.settingsResolution.value = preferences.resolution;
     ui.settingsAA.value = preferences.aa;
@@ -71,6 +80,7 @@ export function createSettingsController({
     if (ui.settingsFps) ui.settingsFps.checked = preferences.fps !== false;
     ui.settingsWeather.value = knownWeather(preferences.weather);
     if (ui.settingsSound) ui.settingsSound.checked = preferences.sound !== false;
+    updateVolumeControl();
     applyTouchSize();
     applyHudScale();
     if (stage.dataset.cameraView !== preferences.cameraView) bumpCameraRevision();
@@ -84,15 +94,20 @@ export function createSettingsController({
     if (ui.settingsWindDir) ui.settingsWindDir.value = String(preferences.windDir ?? 0);
   }
 
-  function savePreferences() {
+  function storePreferences() {
     try { getStorage()?.setItem(prefKey, JSON.stringify(preferences)); } catch {}
+    scheduleLocalSave();
+  }
+
+  function savePreferences() {
+    storePreferences();
     bumpGraphicsRevision();
-    if (typeof scheduleLocalSave === 'function') scheduleLocalSave();
   }
 
   function saveEnvironmentPreferences() {
     savePreferences();
     race.refreshPreviewRecords();
+    syncWeather();
     updateHud();
   }
 
@@ -113,8 +128,9 @@ export function createSettingsController({
     const environmentLocked = Boolean(race.rideEnvironment) && (active || ShadowChase.isRunning());
     setText(ui.settingsContinue, active && !race.paused ? '继续比赛' : '返回骑行');
     ui.recover.hidden = race.phase !== 'race';
-    ui.settingsExit.hidden = race.phase === 'free';
-    setText(ui.settingsExit, active ? '退出比赛' : '返回自由骑行');
+    const exitLabel = getOnlineRoom() ? '' : localActivityExitLabel(race.phase, ShadowChase);
+    ui.settingsExit.hidden = !exitLabel;
+    if (exitLabel) setText(ui.settingsExit, exitLabel);
     ui.settingsUnfullscreen.hidden = !isFullscreen();
     setText(ui.settingsState, environmentLocked ? '比赛已暂停，环境设置将在下一场生效' : active ? '比赛已暂停，计时停止' : '');
     ui.settingsState.hidden = !active && !environmentLocked;
@@ -219,13 +235,15 @@ export function createSettingsController({
     ui.vehiclePicker.addEventListener('change', () => {
       const choice = ui.vehiclePicker.value;
       if (!race.setVehicle(choice)) { workshop.showBikeSetup(); return; }
-      driverProfile.vehicle = choice;
-      storeDriverProfile(driverProfile);
+      if (getOnlineRoom()) syncOnlineProfile();
+      else {
+        driverProfile.vehicle = choice;
+        storeDriverProfile(driverProfile);
+      }
       workshop.showBikeSetup();
       rebuildCourseHud();
       updateHud();
       updateSettingsActions();
-      if (typeof getOnlineRoom() !== 'undefined' && getOnlineRoom()?.state.phase === 'tuning') syncOnlineProfile();
     });
     ui.bikePaint.addEventListener('change', () => {
       if (race.rider.vehicle !== 'bike' || race.phase === 'race' || race.phase === 'count' || !isPaintUnlocked(ui.bikePaint.value, courseMedalSummary())) { workshop.showBikeSetup(); return; }
@@ -255,7 +273,8 @@ export function createSettingsController({
       if (typeof getOnlineRoom() !== 'undefined' && getOnlineRoom()?.state.phase === 'tuning') syncOnlineProfile();
     });
     ui.riderSkinPrompt.addEventListener('click', async () => {
-      const riderSkinPromptText = getLanguage() === 'en' ? riderSkinPromptEn : riderSkinPromptZh;
+      const freedom = document.getElementById('riderSkinPromptFreedom').value;
+      const riderSkinPromptText = riderSkinPrompt(getLanguage(), freedom);
       try {
         await navigator.clipboard.writeText(riderSkinPromptText);
         setText(ui.riderSkinStatus, '已复制 SkinModelSpec 提示词，请把参考图和提示词交给其他 AI。');
@@ -301,7 +320,8 @@ export function createSettingsController({
     ui.settingsUnfullscreen.addEventListener('click', leaveFullscreen);
     ui.settingsDialog.addEventListener('cancel', event => { event.preventDefault(); closeSettings(); });
     ui.settingsDialog.addEventListener('close', () => {
-      if (getSettingsOpen()) {
+      // A queued close event can arrive after the player has opened the dialog again.
+      if (!ui.settingsDialog.open && getSettingsOpen()) {
         setSettingsOpen(false); setPriorTimestamp(undefined); clearInput(); focusStage();
       }
     });
@@ -316,11 +336,22 @@ export function createSettingsController({
       if (!control) continue;
       control.addEventListener('change', () => {
         preferences[key] = control.checked;
-        if (key === 'sound' && typeof setRideAudioMuted === 'function') setRideAudioMuted(!control.checked);
+        if (key === 'sound') applySoundVolume();
         if (key === 'collision') saveEnvironmentPreferences();
         else savePreferences();
       });
     }
+    const { min, max, step } = soundVolumeRange;
+    Object.assign(ui.soundVolume, { min, max, step });
+    const saveVolume = () => {
+      const volume = knownSoundVolume(ui.soundVolume.valueAsNumber);
+      if (preferences.soundVolume === volume) return;
+      preferences.soundVolume = volume;
+      updateVolumeControl();
+      storePreferences();
+    };
+    ui.soundVolume.addEventListener('input', saveVolume);
+    ui.soundVolume.addEventListener('change', saveVolume);
     installHudControls(ui, preferences, applyHudScale, applyTouchSize, savePreferences);
     ui.settingsTraffic.addEventListener('change', () => {
       preferences.traffic = knownTraffic(ui.settingsTraffic.value);
