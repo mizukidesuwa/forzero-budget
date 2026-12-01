@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
+import { createAppShell, loadStaticAssets } from '../server/server.mjs';
 import { shunde2Road } from '../src/data/shunde2-road.js';
 import { rideCamera } from '../src/render/ride-camera.js';
 import {
@@ -52,8 +54,55 @@ function tapAudio() {
     return result;
   };
   const output = node => [...(edges.get(node) ?? [])][0];
+
+  function registerPcmMeter() {
+    class PcmMeter extends globalThis.AudioWorkletProcessor {
+      constructor({ processorOptions: { channels } }) {
+        super();
+        this.windows = Array.from({ length: channels }, () => new Float64Array(2048));
+        this.sums = new Float64Array(channels);
+        this.offset = 0;
+        this.port.onmessage = ({ data }) => {
+          this.measurement = { ...data, peaks: new Float64Array(channels) };
+        };
+      }
+
+      process(inputs, outputs) {
+        const length = outputs[0][0].length;
+        const windowSize = this.windows[0].length;
+        for (const [channel, window] of this.windows.entries()) {
+          const input = inputs[channel][0];
+          let sum = this.sums[channel];
+          for (let i = 0; i < length; i++) {
+            const offset = (this.offset + i) % windowSize;
+            const energy = (input?.[i] ?? 0) ** 2;
+            sum += energy - window[offset];
+            window[offset] = energy;
+          }
+          this.sums[channel] = sum;
+        }
+        this.offset = (this.offset + length) % windowSize;
+
+        const elapsed = globalThis.currentTime + length / globalThis.sampleRate;
+        const recording = this.measurement;
+        if (recording && elapsed >= recording.start) {
+          for (const [channel, sum] of this.sums.entries()) {
+            const rms = Math.sqrt(Math.max(0, sum) / windowSize);
+            recording.peaks[channel] = Math.max(recording.peaks[channel], rms);
+          }
+          if (elapsed >= recording.end) {
+            this.port.postMessage(recording.peaks);
+            this.measurement = null;
+          }
+        }
+        return true;
+      }
+    }
+    globalThis.registerProcessor('forzero-pcm-meter', PcmMeter);
+  }
+
   globalThis.rideAudioProbe = {
-    attach() {
+    async attach() {
       const nodes = [...edges.keys()];
       const surfaceFilter = nodes.find(node => node instanceof BiquadFilterNode && node.type === 'lowpass');
       const bandpasses = nodes.filter(node => node instanceof BiquadFilterNode && node.type === 'bandpass');
@@ -67,43 +116,38 @@ function tapAudio() {
       const silence = context.createGain();
       silence.gain.value = 0;
       connect.call(silence, context.destination);
-      const tap = source => {
-        const analyser = context.createAnalyser();
-        analyser.fftSize = 2048;
-        if (source) connect.call(source, analyser);
-        connect.call(analyser, silence);
-        return analyser;
-      };
-      freehub = tap();
+      const script = new globalThis.Blob([`(${registerPcmMeter.toString()})()`], { type: 'text/javascript' });
+      const url = globalThis.URL.createObjectURL(script);
+      try {
+        await context.audioWorklet.addModule(url);
+      } finally {
+        globalThis.URL.revokeObjectURL(url);
+      }
+      freehub = context.createGain();
       mixer = mixed;
-      this.channels = { surface: tap(surface), skid: tap(skid), freehub, mixed: tap(mixed), output: tap(master) };
+      const sources = Object.entries({ surface, skid, freehub, mixed, output: master });
+      this.names = sources.map(([name]) => name);
+      this.capture = new globalThis.AudioWorkletNode(context, 'forzero-pcm-meter', {
+        numberOfInputs: sources.length, channelCount: 1, channelCountMode: 'explicit', outputChannelCount: [1],
+        processorOptions: { channels: sources.length },
+      });
+      sources.forEach(([, source], index) => connect.call(source, this.capture, 0, index));
+      connect.call(this.capture, silence);
       return true;
     },
     async measure({ settle = 330, duration = 300 } = {}) {
-      if (settle) await new Promise(resolve => requestAnimationFrame(resolve));
-      const { context } = this.channels.output;
-      const cutoff = performance.now() + 12000;
-      const waitForSample = async () => {
-        if (performance.now() >= cutoff) throw Error('Web Audio clock stalled at ' + context.currentTime + 's');
-        await new Promise(resolve => setTimeout(resolve, 15));
-      };
-
-      // Browser and Web Audio clocks can diverge during shader compilation.
+      if (settle) await new Promise(resolve => globalThis.requestAnimationFrame(resolve));
+      const { context, port } = this.capture;
       const start = context.currentTime + settle / 1000;
-      while (context.currentTime < start) await waitForSample();
-      const channels = Object.entries(this.channels);
-      const peaks = Object.fromEntries(channels.map(([channel]) => [channel, 0]));
-      const samples = new Float32Array(channels[0][1].fftSize);
-      const end = context.currentTime + duration / 1000;
-      do {
-        for (const [channel, analyser] of channels) {
-          analyser.getFloatTimeDomainData(samples);
-          const rms = Math.sqrt(samples.reduce((sum, value) => sum + value * value, 0) / samples.length);
-          peaks[channel] = Math.max(peaks[channel], rms);
-        }
-        await waitForSample();
-      } while (context.currentTime < end);
-      return peaks;
+      return new Promise((resolve, reject) => {
+        const deadline = setTimeout(() => reject(Error('Web Audio clock stalled at ' + context.currentTime + 's')), 12000);
+        port.onmessage = ({ data }) => {
+          clearTimeout(deadline);
+          resolve(Object.fromEntries(this.names.map((name, index) => [name, data[index]])));
+        };
+        // Measure every PCM window on the audio thread, even during stalled video frames.
+        port.postMessage({ start, end: start + duration / 1000 });
+      });
     },
   };
 }
@@ -159,18 +203,25 @@ function installDriver(road) {
   };
 }
 
-// Relative to full-scale PCM at the analyser. This allows residual smoothing
+// Relative to full-scale PCM at the meter. This allows residual smoothing
 // noise while requiring an order-of-magnitude separation for active channels.
 const quiet = 0.0002;
 const audible = 0.002;
 const { rpc, close } = await openTestBrowser({ launchArgs: ['--mute-audio'] });
+let shell;
 try {
+  const desktop = resolve(process.env.FORZERO_RELEASE_DIR ?? 'dist-v2/desktop');
+  const assets = await loadStaticAssets(new URL('./', pathToFileURL(resolve(desktop, 'index.html'))));
+  shell = createAppShell({ assets, soundDir: resolve(desktop, 'sound'), bootTimeoutMs: 0, idleMs: 0 });
+  shell.server.listen(0, '127.0.0.1');
+  await once(shell.server, 'listening');
+  const origin = `http://127.0.0.1:${shell.server.address().port}`;
+
   const { targetId } = await rpc('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await rpc('Target.attachToTarget', { targetId, flatten: true });
   await rpc('Page.enable', {}, sessionId);
   await rpc('Page.addScriptToEvaluateOnNewDocument', { source: `(${tapAudio.toString()})()` }, sessionId);
-  const desktop = resolve(process.env.FORZERO_RELEASE_DIR ?? 'dist-v2/desktop');
-  const nav = await rpc('Page.navigate', { url: pathToFileURL(resolve(desktop, 'index.html')).href }, sessionId);
+  const nav = await rpc('Page.navigate', { url: origin }, sessionId);
   assert.ok(!nav.errorText, nav.errorText);
   async function evaluate(expression) {
     const result = await rpc('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, sessionId);
@@ -200,7 +251,7 @@ try {
   await rpc('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 }, sessionId);
   await rpc('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 }, sessionId);
   await wait('rideAudioProbe.attach()', 'Web Audio did not connect the rider mixer to its running output');
-  const measure = () => evaluate('rideAudioProbe.measure()');
+  const measure = (options = {}) => evaluate(`rideAudioProbe.measure(${JSON.stringify(options)})`);
   const measureBell = () => evaluate(`(() => {
     __FORZERO__.ui.touchBell.click();
     return rideAudioProbe.measure({ settle: 0, duration: 300 });
@@ -234,7 +285,7 @@ try {
 
   const start = await evaluate(`rideAudioDrive.begin(${JSON.stringify(roadFrame(from - 10))})`);
   assert.equal(start.surfaceKind, 'paved');
-  const paved = await measure();
+  const paved = await measure({ duration: 900 });
   assert.ok(paved.surface < quiet && paved.skid < quiet && paved.mixed > quiet * 3, JSON.stringify(paved));
   assert.ok(paved.freehub > audible, 'coasting must emit freewheel PCM ' + JSON.stringify(paved));
   const pedal = await evaluate('rideAudioDrive.step(24, { gas: true })');
@@ -338,5 +389,9 @@ try {
   }));
   console.log('Shunde and Shunde2 audio, freewheel, wet slip recovery, first-person horizon and saved output volume passed.');
 } finally {
-  await close();
+  try {
+    await close();
+  } finally {
+    await shell?.shutdown();
+  }
 }

@@ -164,6 +164,8 @@ async function measure({ version, profile, file }) {
       await delay(400);
       await gas(false);
       await delay(160);
+      // Wait for physics to consume the release when software frames run slowly.
+      await waitFor('globalThis.__FORZERO__.race.rider.throttle <= .9', 'accelerator release', 8000);
     }
     await waitFor('globalThis.playerAudit.finished', 'all frame samples', 105_000);
     const { intervals, inputs, travel, glError } = await evaluate('globalThis.playerAudit');

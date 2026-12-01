@@ -21,7 +21,7 @@ jobs:
         with:
           name: forzero-release-candidate
           github-token: ${{ github.token }}
-          run-id: '46656849313'
+          run-id: '46663099768'
           path: dist-v2
       - name: Check candidate source and browser
         run: |
@@ -31,7 +31,8 @@ jobs:
           CHROME=$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)
           test -x "$CHROME"
           echo "CHROME_PATH=$CHROME" >> "$GITHUB_ENV"
-      - run: npm run verify:e2e -- --skip-build --e2e-group=performance
+      - run: node scripts/verify-ride-audio.mjs
+      - run: node scripts/verify-player-performance.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
