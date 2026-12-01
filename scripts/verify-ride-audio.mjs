@@ -80,7 +80,7 @@ function tapAudio() {
       return true;
     },
     async measure({ settle = 330, duration = 300 } = {}) {
-      if (settle) await new Promise(resolve => requestAnimationFrame(resolve));
+      if (settle) await new Promise(resolve => globalThis.requestAnimationFrame(resolve));
       const { context } = this.channels.output;
       const cutoff = performance.now() + 12000;
       const waitForSample = async () => {
