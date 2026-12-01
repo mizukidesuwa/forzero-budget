@@ -6,10 +6,10 @@ import { checkBuildFile, describeBuildFile, readSourceCommit } from './build-man
 
 const directory = process.argv[2];
 const repository = process.env.GITHUB_REPOSITORY;
-const tag = process.env.GITHUB_REF_NAME;
+const tag = process.env.FORZERO_RELEASE_TAG ?? (process.env.GITHUB_REF_TYPE === 'tag' ? process.env.GITHUB_REF_NAME : null);
 const token = process.env.GH_TOKEN;
 assert.ok(directory && /^[\w.-]+\/[\w.-]+$/.test(repository ?? '') && token &&
-  process.env.GITHUB_REF_TYPE === 'tag' && /^v\d+\.\d+\.\d+$/.test(tag ?? ''), 'Expected a tagged GitHub Actions release');
+  /^v\d+\.\d+\.\d+$/.test(tag ?? ''), 'Expected a tagged GitHub Actions release');
 const api = 'https://api.github.com/repos/' + repository;
 const manifest = JSON.parse(readFileSync(join(directory, 'MANIFEST.json'), 'utf8'));
 assert.equal(tag, 'v' + manifest.version);

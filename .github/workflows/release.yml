@@ -2,6 +2,10 @@ name: Build & Publish Release
 
 on:
   workflow_call:
+    inputs:
+      release_tag:
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -16,12 +20,16 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.release_tag }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - name: Check version & tag match
         id: meta
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           VERSION=$(node --input-type=module <<'NODE' | tr -d '\r'
           import { readFileSync } from 'node:fs';
@@ -32,8 +40,8 @@ jobs:
           )
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "FORZERO_SOURCE_COMMIT=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
-          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "$GITHUB_REF_NAME" != "v$VERSION" ]; then
-            echo "Tag $GITHUB_REF_NAME does not match release v$VERSION" >&2
+          if [ "$RELEASE_TAG" != "v$VERSION" ]; then
+            echo "Tag $RELEASE_TAG does not match release v$VERSION" >&2
             exit 1
           fi
       - run: npm ci
@@ -79,8 +87,16 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [browser, activities, multiplayer, performance]
+    env:
+      FORZERO_BROWSER_RPC_TIMEOUT_MS: '120000'
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -90,14 +106,23 @@ jobs:
         with:
           name: forzero-release-candidate
           path: dist-v2
+      - name: Confirm that the tested build and runtime source match the release tag
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          TAGGED_COMMIT=$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")
+          test "$TAGGED_COMMIT" = "$(node -p 'require("./dist-v2/build-manifest.json").sourceCommit')"
+          git diff --exit-code "$TAGGED_COMMIT" HEAD -- src server package.json package-lock.json
       - name: Locate Chrome or Chromium binary
         run: |
           CHROME=$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser)
           test -x "$CHROME"
           echo "CHROME_PATH=$CHROME" >> "$GITHUB_ENV"
-      - run: npm run verify:e2e -- --skip-build
+      - run: npm run verify:e2e -- --skip-build --e2e-group="$SUITE"
+        env:
+          SUITE: ${{ matrix.suite }}
       - uses: actions/upload-artifact@v4
-        if: ${{ always() }}
+        if: ${{ always() && matrix.suite == 'performance' }}
         with:
           name: forzero-release-performance
           path: dist-v2/*perf*.verify.json
@@ -106,7 +131,6 @@ jobs:
 
   publish:
     needs: [build, release-e2e]
-    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -122,5 +146,6 @@ jobs:
       - name: Publish the verified release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FORZERO_RELEASE_TAG: ${{ inputs.release_tag }}
           VERSION: ${{ needs.build.outputs.version }}
         run: node scripts/publish-release.mjs "dist-v2/release/v$VERSION"

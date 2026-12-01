@@ -6,6 +6,7 @@ const args = new Set(process.argv.slice(2));
 const fastOnly = args.has('--fast');
 const e2eOnly = args.has('--e2e');
 const skipBuild = args.has('--skip-build');
+const e2eGroup = [...args].find(value => value.startsWith('--e2e-group='))?.slice('--e2e-group='.length);
 
 const FAST_CHECKS = [
   ['hygiene', ['scripts/verify-hygiene.mjs']],
@@ -38,19 +39,31 @@ const EXTRA_CHECKS = [
   ['map-assets-perf', ['scripts/verify-map-assets-perf.mjs']],
 ];
 
-const E2E_CHECKS = [
-  ['browser', ['scripts/verify-browser.mjs']],
-  ['budget-browser', ['scripts/verify-budget-browser.mjs']],
-  ['harbor-browser', ['scripts/verify-map-registration.mjs', '--browser']],
-  ['career-browser', ['scripts/verify-career-browser.mjs']],
-  ['map-package-browser', ['scripts/verify-map-packages.mjs', '--browser']],
-  ['four-player', ['scripts/verify-four-player.mjs']],
-  ['ride-audio', ['scripts/verify-ride-audio.mjs']],
-  ['player-performance', ['scripts/verify-player-performance.mjs']],
-  ['performance', ['scripts/verify-performance.mjs', '--repeat-maps', '--route', '--memory'], {
-    FORZERO_PERF_OUTPUT: path.join(ROOT, 'dist-v2', 'hardware-perf.verify.json'),
-  }],
-];
+const E2E_GROUPS = {
+  browser: [
+    ['browser', ['scripts/verify-browser.mjs']],
+  ],
+  activities: [
+    ['budget-browser', ['scripts/verify-budget-browser.mjs']],
+    ['harbor-browser', ['scripts/verify-map-registration.mjs', '--browser']],
+    ['career-browser', ['scripts/verify-career-browser.mjs']],
+    ['map-package-browser', ['scripts/verify-map-packages.mjs', '--browser']],
+  ],
+  multiplayer: [
+    ['four-player', ['scripts/verify-four-player.mjs']],
+  ],
+  performance: [
+    ['ride-audio', ['scripts/verify-ride-audio.mjs']],
+    ['player-performance', ['scripts/verify-player-performance.mjs']],
+    ['performance', ['scripts/verify-performance.mjs', '--repeat-maps', '--route', '--memory'], {
+      FORZERO_PERF_OUTPUT: path.join(ROOT, 'dist-v2', 'hardware-perf.verify.json'),
+    }],
+  ],
+};
+if (e2eGroup !== undefined && (!e2eOnly || fastOnly || !Object.hasOwn(E2E_GROUPS, e2eGroup))) {
+  throw Error('Use --e2e-group with --e2e and choose browser, activities, multiplayer or performance');
+}
+const E2E_CHECKS = e2eGroup === undefined ? Object.values(E2E_GROUPS).flat() : E2E_GROUPS[e2eGroup];
 
 function runStep(label, nodeArgs, extraEnv) {
   const started = Date.now();
