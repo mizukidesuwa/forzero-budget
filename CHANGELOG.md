@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 音频验收使用浏览器的无声输出设备，以 Web Audio 时钟采样实际 PCM。使用已打包的桌面版运行音频检查，核对路面、打滑、棘轮声、车铃和音量持久化。关联 `scripts/verify-ride-audio.mjs`。
 - 发行验收按浏览器、玩法、联机与性能并行执行。云端联机持续渲染房主画面，并验证四端通信、重赛和房主地图。云端 CDP 请求使用独立的 120 秒上限，验收仍读取实际赛果、存档和性能指标。CI 支持从主分支对已存在的标签重新验收，核对标签提交与候选产物，并验证运行时代码一致。关联 `.github/workflows/`、`scripts/browser-runner.mjs` 和 `scripts/verify-all.mjs`。
 
 ## 3.0.1
