@@ -75,3 +75,14 @@
 - 完成代码修改并通过验证后，在 CHANGELOG.md 顶部的 Unreleased 或当前版本条目记录改动、核心路径、验证命令以及是否更新基线。
 - 新增源码目录、玩法模块或验证脚本时，同步更新 FORZERO-WORK-GUIDE.md 的索引。
 - 记录结论和实际验证，不写失败日志、临时调试过程或大段命令输出。
+
+## 栖霭湖山道同步
+
+华南的栖霭湖山道在 `v2.6.6`（`031cf5e`）基线上接入。同步时保留地图及其挂接。
+
+- 地图源码位于 `src/world/maps/shunde2.js`、`src/world/maps/shunde2/` 和 `src/data/shunde2-road.js`，虚构地名和双语文案集中在 `src/data/shunde2-places.js`。门楼、湖心雕塑、远景和双塔发射器位于 `src/world/assets/{park-gate,lake-sculpture,park-backdrop,pagodas}.js`，从资产索引导出。地图键为 `shunde2`，四条赛线沿用 `shunde2-loop-3:` 成绩前缀。原版 `shunde` 使用自己的地图和成绩键。
+- 核对世界注册、场景上传、碰撞与高程、碎石物理、风场、计时与闪送、导览与旅行、勋章与好友影子、中英文、联机和测试导出。联机和路线代码共用客户端与服务端的地图资料。栖霭湖山道使用固定赛道。
+- `scripts/fixtures/runtime-baseline.json` 的课程快照共 **24 条**。上游的 20 条来自 v2.6.0 的发布快照，另外 4 条来自 fork 的 b5 基线。同步后按目标版验证并记录合法差异。
+- `package.json` 的 `version` 对应上游版本，`forkBuild` 是本地交付号。每次交付代码或地图改动时递增 `forkBuild`，并用同一编号更新 CHANGELOG、迁移入口和补丁。桌面、手机、服务端说明和包名从构建参数生成。正式包遇到同号不同内容时提示升号，重跑同一构建时校验已有包。
+- 必需门禁包括 `npm run lint`、`npm run typecheck`、`npm run build` 和 `node scripts/verify-shunde2.mjs`。改动面较大时运行 `npm run verify:all`，并用 `node scripts/verify-four-player.mjs --shunde2` 验证新图联机。
+- 本地归档 `szu-litchi-dev/`、构建目录 `dist-v2/` 和玩家存档 `save/` 留在本机。

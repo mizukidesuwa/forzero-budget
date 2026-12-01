@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | `src/entry.js`、`src/debug-bridge.js`、`src/test-exports.js` | `src/ride/`、`src/world/`、`src/data/`、`scripts/lib/drive-path.js` | `npm test`、`node scripts/verify-esm-parity.mjs` |
 | `src/ui/language.js`、`src/ui/presentation-text.js`、`src/data/english-text.js` | 设置语言选择、界面词条和动态文案。翻译应用于界面与俯视地图文字。路线身份、记录键及场景招牌沿用原数据 | `npm run verify:hygiene`、`node scripts/verify-browser.mjs`、`node scripts/verify-four-player.mjs --drive` |
-| `src/ui/app.js`、`friend-duel.js`、`medal-travel.js`、`workshop-ui.js`、`settings-dialog.js` | 主舞台、模块装配与帧循环调度、友人对战弹窗、勋章/三站旅行与海拔图、车库/预算/皮肤导入 UI、二级设置面板 | `npm run build`、`npm run verify:hygiene`、`node scripts/verify-browser.mjs` |
+| `src/ui/app.js`、`friend-duel.js`、`medal-travel.js`、`workshop-ui.js`、`settings-dialog.js` | 主舞台、模块装配与帧循环调度、友人对战弹窗、勋章/站点旅行与海拔图、车库/预算/皮肤导入 UI、二级设置面板 | `npm run build`、`npm run verify:hygiene`、`node scripts/verify-browser.mjs` |
 | `src/data/interface.js`、`src/ui/hud-controls.js`、`src/render/ride-camera.js` | 共用驾驶仪表（车速、路况、坡度、抓地、技能与状态）、HUD / 触屏按钮缩放、全屏视角控制与三档镜头 | `node scripts/verify-browser.mjs`、`node scripts/verify-save.mjs` |
 | `src/ui/scene-hud.js`、`src/ui/race-hud.js`、`src/ui/mode-hud.js`、`src/styles/hud-compact.css` | 骑行时的计时与任务、导航与警告、阶段提示共用布局与渲染入口。玩法模块提供显示状态 | `node scripts/verify-browser.mjs`、`node scripts/verify-four-player.mjs` |
 | `src/data/vehicles.js`、`parts.js`、`surfaces.js` | `src/ride/vehicles.js`、`physics.js` 组装四车型五槽调校。动力车技能槽只作用于原车技能，火箭沿用独立短爆发 | `node scripts/verify-data.mjs`、`node scripts/verify-browser.mjs` |
@@ -29,13 +29,15 @@
 | `src/data/tuning-190.cjs`、`server/tuning-190.cjs` | 客户端及 `server/` 房间服务 | `node scripts/verify-data.mjs`、`node server/verify.mjs` |
 | `src/world/assets/`（`index.js`、`trees.js`、`rail-fence.js`、`street-furniture.js`、`lamps.js`、`barriers.js`、`traffic-vehicles.js`、`campus-v220.js`）、`src/world/maps/ucl/gardens.js` 的 `extraGardenFences` | 统一纯函数小件/街具/车辆/精修资产库（除 `campus-v220.js` 外均已启用 `// @ts-check` + JSDoc），供 `geometry.js` 与三图复用 | `npm run typecheck`、`node scripts/verify-assets.mjs` |
 | `src/world/maps/{szu,ucl,shunde}/` 中的 `courses.js` 检查点与地图数据 | `src/world/query.js`、`src/world/scene-builder.js` | `node scripts/verify-maps.mjs [szu|ucl|shunde]` |
+| `src/world/maps/shunde2.js`、`src/world/maps/shunde2/`、`src/data/shunde2-road.js`、`src/data/shunde2-places.js` | 栖霭湖山道的地图注册、四条赛道、外围街道和桥头接路、虚构地名、碎石和小地图 | `node scripts/verify-shunde2.mjs`、`node scripts/verify-browser.mjs` |
+| `src/world/assets/{park-gate,lake-sculpture,park-backdrop,pagodas}.js` | 栖霭湖山道的门楼、湖心雕塑、远山、沿街低层建筑和双塔，由资产索引导出 | `node scripts/verify-assets.mjs`、`npm run verify:map-assets-perf` |
 | `src/data/modes.js`、`src/race/chase.js`、`src/race/online-chase.js`、`src/race/blind-nav.js`、`src/ui/mode-hud.js` | 单人影子追捕、联机捉人与夜骑盲区规则常量、纯状态机与 HUD 渲染（`online-chase.js` 已启用 `// @ts-check` + JSDoc 契约） | `npm run typecheck`、`node scripts/verify-route-builder-chase.mjs`、`node scripts/verify-chase-blind.mjs`、`node scripts/verify-esm-parity.mjs`、`node scripts/verify-browser.mjs` |
 | `src/data/shared-rules.cjs`、`src/race/district-chase.js`、`server/district-chase.cjs`、`src/online/client.js` | UCL 街区捉人的固定房规与区域、对手遮挡和触发提示、两轮换边及计分 | `npm run typecheck`、`node server/verify.mjs`、`node scripts/verify-route-builder-chase.mjs`、`node scripts/verify-four-player.mjs` |
 | `jsconfig.json`、`eslint.config.mjs`、`scripts/build.mjs`、`scripts/verify-hygiene.mjs`、`scripts/verify-all.mjs`、`scripts/stage-release.mjs` | 渐进式 JSDoc `@ts-check` 类型门禁、ESLint AST 检查（`no-undef` 等）、esbuild 0.28.2、`metafile` 体积汇报、静态门禁、分层验收编排、校验暂存与 GitHub 分包上传（`--github`） | `npm run lint`、`npm run typecheck`、`npm test`、`npm run verify:e2e`、`npm run verify:all`、`npm run build:release`、`npm run release:stage`、`npm run release:github` |
 | `server/server.mjs`、`server/room-rules.cjs`、`server/route-rules.cjs`、`src/online/client.js` | 桌面实例和存档迁移、联机发车前复核参赛者与轮次身份、房规与 canonical 路线 profile | `node scripts/verify-save.mjs`、`node scripts/verify-desktop-start.mjs`、`node server/verify.mjs`、`node scripts/verify-four-player.mjs` |
 | `src/core/browser-storage.js`、`src/core/desktop-save-journal.js`、`src/ui/save-sync.js`、`server/server.mjs`、`src/race/time-trial.js`、`src/replay/ghost.js` | 桌面安装的存档隔离、启动器在 `save/player-data.pending.json` 持久化待写个人进度、跨端口与浏览器恢复、磁盘修订核对、个人最佳与影子布局校验 | `node scripts/verify-save.mjs`、`node scripts/verify-browser.mjs`、`node scripts/verify-chase-blind.mjs`、`node scripts/verify-route-builder-chase.mjs` |
 | `src/race/launch-options.js`、`src/race/race-review.js`、`src/ui/app.js` | 单机与房间发车选项、完赛复盘赛段和单练结果 | `npm run typecheck`、`node scripts/verify-browser.mjs`、`node scripts/verify-four-player.mjs --network-only` |
-| `scripts/build-manifest.mjs`、`scripts/stage-release.mjs`、`scripts/verify-release-staging.mjs` | 本次构建的手机文件和发行附件清单、暂存校验与 GitHub 导出保护 | `npm test`、`node scripts/verify-release-staging.mjs` |
+| `scripts/build-manifest.mjs`、`scripts/stage-release.mjs`、`scripts/verify-release-staging.mjs` | fork 构建标识、手机和桌面附件清单、暂存校验与 GitHub 导出保护 | `npm test`、`node scripts/verify-release-staging.mjs` |
 
 `npm run verify:hygiene` 的摘要包含 `src/ui/app.js` 行数。超过 1700 行时会提示审阅职责边界，随后继续校验。
 
@@ -45,13 +47,25 @@
 
 - Windows 便携版构建需要同一个官方 Node.js 22 Windows x64 归档内的 `node.exe` 和完整的 `LICENSE`。将 `FORZERO_NODE_EXE` 指向解压后的二进制，再执行 `npm run build:release:win`。构建器默认从二进制同目录读取 `LICENSE`，也可通过 `FORZERO_NODE_LICENSE` 指定该归档里的许可文件。
 - 性能检查默认只测当前构建，报告写入 `dist-v2/hardware-perf.verify.json`。当前预算为硬件渲染 p95 120 ms、软件渲染 p95 250 ms、JS 堆峰值 640 MiB 和浏览器进程内存峰值 3 GiB。需要历史硬件对比时，再给 `scripts/verify-performance.mjs` 传入 `--baseline=<目录>`。目录内需有历史桌面版的 `index.html`。
-- `npm run build:release` 生成轻量 `dist-v2/desktop/`、`dist-v2/forzero-budget-2.6.6.zip` 和 `dist-v2/forzero-budget-mobile-2.6.6.html`。执行 `npm run build:release:win`（或 `-- --bundle-node`）额外生成内置便携 `runtime/node.exe` 的 Windows 免安装版 **`dist-v2/forzero-budget-windows-x64-2.6.6.zip`**。
-- `npm run release:stage` 将可分发归档和校验清单（`SHA256SUMS.txt`、`MANIFEST.json`、`RELEASE-NOTES.md`）暂存到 `dist-v2/release/v2.6.6/`。`npm run release:github` 按 `AGENTS.md` 生成拆分式上传目录 `github-upload-2.6.6/repo/`（纯净源码树）与 `github-upload-2.6.6/release-assets/`（发行附件与 `RELEASE-NOTES.md`）。
+- `npm run build:release` 生成 `dist-v2/desktop/`、`forzero-budget-<构建标识>.zip` 和 `forzero-budget-mobile-<构建标识>.html`。fork 的构建标识形如 `2.6.6fork-b7`，由 `package.json` 的 `version` 和 `forkBuild` 组成。`npm run build` 的开发版手机文件末尾带 `-dev`。执行 `npm run build:release:win` 可额外生成内置 `runtime/node.exe` 的 `forzero-budget-windows-x64-<构建标识>.zip`。
+- `npm run release:stage` 将归档和校验清单暂存到 `dist-v2/release/v<构建标识>/`。`npm run release:github` 按 `AGENTS.md` 生成 `github-upload-<构建标识>/repo/` 和 `release-assets/`。
 - GitHub 导出先校验候选源码，再在隔离副本中运行 `npm ci` 和 `npm test`。验证通过后才替换旧导出，测试生成的依赖和构建文件留在隔离目录。
-- `.github/workflows/ci.yml` 在 `main` 推送、PR 和 `v*` 标签上运行 Windows 和 Ubuntu 校验及 Chrome 桌面、手机和四客户端联机验收。通过后，`main` 可部署 Pages，版本标签可进入 Release。Release 在 Windows 上按本次构建清单暂存附件，解压并用包内 Node.js 验收启动，再上传附件。
+- `.github/workflows/ci.yml` 在 `main` 推送、PR 和 `v*` 标签上运行 Windows 和 Ubuntu 校验及 Chrome 桌面、手机和四客户端联机验收。通过后，`main` 可部署 Pages，`v<构建标识>` 标签可进入 Release。Release 在 Windows 上按本次构建清单暂存附件，解压并用包内 Node.js 验收启动，再上传附件。
 - `dist-v2/build-manifest.json` 指定本次构建的手机 HTML 和发行附件及其校验值。浏览器验收 `node scripts/verify-browser.mjs` 和手机预览 `node scripts/serve-phone.mjs` 从该清单选择手机文件。手动指定其他构建时使用 `FORZERO_BUILD_DIR`，或通过 `FORZERO_MOBILE_HTML` 提供明确文件。
-- 本地 `szu-litchi-dev/` 已移除；公开 GitHub 仓库与发行产物不再携带历史 1.x 构建链。
+- fork 工作区的 `szu-litchi-dev/` 是本地历史归档，发行产物沿用上游 2.x 构建链。
 - 2.6.6 桌面版优先读取同级轻量版或 Windows 免安装版目录中的 `2.6.5` 存档，再依次尝试 `2.6.4`、`2.6.3`、`2.6.2`、`2.6.1`、`2.6.0`、`2.5.7`、`2.5.6`、`2.5.5`、`2.5.4`、`2.5.3`、`2.5.2`、`2.5.1.1`、`2.5.1`、`2.5.0`、`2.4.0`、`2.3.4` 及前序存档。手机单文件可通过游戏设置导出和导入备份。
+
+### 栖霭湖山道迁移与验证
+
+栖霭湖山道在上游 `v2.6.6`（`031cf5e`）上接入。版本历史见 [CHANGELOG.md](CHANGELOG.md)。合并到其他基线时，按以下项目验收地图接入。
+
+1. 在独立检出固定目标上游标签和提交，先运行目标版构建与 `node scripts/verify-maps.mjs shunde`。在地图提供者中登记 `buildScene`，由 `emitTerrain()` 输出山体和路基，并用专项验收核对共享地形查询和切图。
+2. 固定赛道 `shunde2-lake`、`shunde2-climb`、`shunde2-descent`、`shunde2-grand` 通过两端的 `R1` 路线校验。接入点在 `src/data/shared-rules.cjs`、`src/race/route-code.js`、`server/route-rules.cjs` 与 `src/online/client.js`。
+3. 将 4 条新图快照与目标版的课程快照一起验证。赛线路面一致时保留 `shunde2-loop-3:`。运行 `node scripts/verify-shunde2.mjs` 与 `node scripts/verify-esm-parity.mjs`，并核对原版 `shunde` 地图及成绩键。
+4. 验证桌面与手机的旅行、导览和发车，运行 `node scripts/verify-four-player.mjs --shunde2` 检查联机选图与发车。原版和新图的固定赛线都可以从各自的发车区进入。
+5. 半山碎石位于参考里程 2459 至 2599 m。西岸 U 形旧步道与北岸苇园径也使用碎石。道路网格与 `surfaceKindAt` 共用覆盖数据。鳞影戏潮雕塑的 `x`、`z` 取底座中心，`y` 取水面基准，`yaw` 为弧度，`size` 为统一缩放。
+6. 外围支路的节点在 `src/data/shunde2-road.js`，街区导览标注和民居尺寸在 `src/world/maps/shunde2/details.js`。合并后沿两端接入点来回试骑西岸枫埠里、南侧檐汀村和东侧松弦里，核对碎石支路、民居碰撞和切图后地形恢复。
+7. 从雾楹门驶入枫埠街，沿枫埠外堤路、枫檐联络道进入檐汀村，由村东口回到环线。经南桥头穿过松弦里，沿苇汐桥和苇汐回湾骑回雾楹门。晴雨两种天气各走一遍，检查路牌能否在入弯前辨认，以及松弦里南口和雾楹门返程弯的铺装。
 
 ### 2.3.1 归档路径
 

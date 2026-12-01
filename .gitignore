@@ -20,6 +20,8 @@ player-data.json.tmp
 
 # Temporary QA / browser / transfer / benchmark artifacts
 dist-v2/
+github-upload-*/
+local-migration/
 *.tmp
 .transfer-*/
 szu-litchi-dev/chrome-*/

@@ -2,6 +2,49 @@
 
 ## Unreleased
 
+### 2.6.6fork · b7 — 外围连续试骑与版本整理
+
+- 从枫埠外堤路接出约 55 米长的枫檐联络道，顺接檐汀村道。松弦街南口移到环线与苇汐桥南引道的交会处，骑手可以沿环线方向直接进街。雾楹门北侧补铺弯内空地，让返程能用更大的半径转弯。
+- 在三个街区和桥头设置九块双语方向牌，标出进街、回环线和回雾楹门的方向。路网与路牌坐标见 `src/data/shunde2-road.js`，牌面使用 `src/world/assets/street-furniture.js` 的共用资产。
+- 在 `package.json` 登记 fork 构建号。`scripts/build.mjs` 从同一构建号生成游戏显示、桌面和手机文件名、构建清单与服务端说明。正式打包校验已有同号文件，防止同一编号指向两个版本。桌面启动器优先寻找同级较早的 fork 存档。
+- 在 Chrome 用游戏物理按「雾楹门、枫埠里、檐汀村、松弦里、苇汐桥、雾楹门」行程连续骑行，晴天和雨天各约 2.1 公里。两圈均无碰撞、驶离铺装路面或复位。
+- 通过 `npm run lint`、`npm run typecheck`、`npm run build`、`npm run build:release` 和 `node scripts/verify-shunde2.mjs`。专项新增联络道和南口的进出角度检查、标牌位置检查和雾楹门内弯双向试骑。四条固定赛线及快照基线沿用原值。
+- `node scripts/verify-release-staging.mjs` 验证了过期构建清单拒绝暂存及 b7 发行说明的版本范围。`node scripts/verify-desktop-start.mjs` 验证了启动器显示 b7，并优先读取同级 b6 存档。
+- GitHub Release 的标签检查和附件路径使用同一构建标识。PR 源码检出与发行附件分开暂存。
+
+### 2.6.6fork · b6 — 栖霭湖山道外围路网
+
+- 西岸扩出枫埠里，南侧建檐汀村，东侧坡脚建松弦里。新增七条沥青和碎石支路，合计约 1.2 公里，全部通过两端的接点回到环线。支路和接点在 `src/data/shunde2-road.js`，路网沿用原有铺装、复位和导览查询。
+- 可骑入的民居街区按实际墙体范围登记碰撞，房屋之间的空地保持开放。街区和绿化摆放见 `src/world/maps/shunde2/details.js`，地名和导览标签提供中英文。
+- 在 Chrome 中先检查旧版西、南、东侧空地及山腰回接，再用游戏物理沿七条新路双向骑行，经过每条路入口及出口。反向试骑使用雨天。固定赛线和运行时基线沿用原快照。
+- 通过 `npm run lint`、`npm run typecheck`、`npm run build`、`npm run build:release`、`node scripts/verify-shunde2.mjs` 和 `npm run verify:all -- --skip-build` 的 18 项检查。专项覆盖民居碰撞、全部支路双向通行和四车型试骑坡脚路段。通过 `node scripts/verify-four-player.mjs --shunde2`。
+
+### 华南 · 栖霭湖山道
+
+- 扩充苇汐桥两岸及东北、东西与南侧外围的林带、灌木、街边树列、休憩点和低层屋顶。外围景物沿道路与水岸布置，新增低层民居发射器位于 `src/world/assets/park-backdrop.js`，摆放数据位于 `src/world/maps/shunde2/details.js`。
+- 苇汐桥北端修顺高程、桥栏和路缘，接入苇汐回湾、苇汐林荫街与栖霭苇园径。林荫街和园径各自接回原湖岸路网，路面覆盖、碰撞高程、复位和导览共用道路数据。关联 `src/data/shunde2-road.js` 与 `src/world/maps/shunde2.js`。
+- 顶栏和旅行目的地显示「华南 · 栖霭湖山道」。四条赛线、检查点、站名、地图地标和闪送目的地使用独立的虚构名称，并提供英文。名称集中在 `src/data/shunde2-places.js`。已发现的旧闪送地标读入时映射到新名称，固定赛道沿用原布局指纹、`R1` 路线码和成绩键。
+- `scripts/fixtures/runtime-baseline.json` 的四条 fork 快照仅更新赛线、检查点和赛段名称。核对原版 20 条赛线与四条 fork 赛线的长度、检查点坐标、基准配速及勋章门槛。
+- 回切栖霭湖山道时复用已生成的道路和地形网格，共用碰撞索引从恢复的三角形建立。通过 `node scripts/verify-performance.mjs --repeat-maps --route --memory` 四轮性能验收。
+- 通过 `npm run lint`、`npm run typecheck`、`npm run build` 与 `npm run build:release`。Chrome 桌面发行版在雨天从北桥头直行进林荫街，并沿苇汐回湾转入湖岸路。
+- 通过 `node scripts/verify-shunde2.mjs`、`npm test -- --skip-build`、`npm run verify:map-assets-perf`、`node scripts/verify-browser.mjs` 和 `node scripts/verify-four-player.mjs --shunde2`。专项覆盖四车型双向骑行、切图后地形恢复、双语名称和旧闪送发现记录。打包版验证桌面与手机的地图名、旅行和发车，以及四客户端的选图、发车与位置同步。
+
+### 顺峰湖山公路骑行修复
+
+- 修平盘山折返一号内侧的路基，两段柏油路之间按实际高程过渡，修复接缝穿模与骑行卡住的问题。路基铺设和高度查询见 `src/world/maps/shunde2.js` 与 `src/data/shunde2-road.js`，内侧护栏缩短约 12 米以开放草地通道。
+- 南侧草坡可越野通行，悬崖保护按实际落差触发。平滑湖岸距离的远近切换，消除草地上的隐形台阶。
+- 在地图外围和山脚补上远景树群、低丘与东侧低层街区。`src/world/maps/shunde2/details.js` 定义摆放参数，远景使用纯视觉网格。
+- 通过 `node scripts/verify-shunde2.mjs`，覆盖四车型双向穿过折返弯和跨过原草坡阻挡位置、护栏碰撞与实际落崖复位。通过 `npm run lint`、`npm run typecheck`、`npm run build`、`npm run build:release` 和 `npm run verify:all -- --skip-build` 的 18 项检查。四轮地图跑线达到帧耗时与内存预算，沿用 24 条运行时课程基线和原版地图及资产快照。
+- Chrome 中使用桌面发行版的键盘输入，从反馈位置双向骑过折返弯，并沿南侧草坡上行越过原阻挡点。`node scripts/verify-four-player.mjs --shunde2` 通过新图四人选图、发车、位置与进度同步。
+
+### 上游同步记录
+
+- 本地 fork 同步至上游 `v2.6.6`（`031cf5e`），界面显示 `2.6.6fork · b5`。保留新版的桌面存档迁移、路线工坊和 UCL 街区捉人。
+- 顺峰湖山公路在 `src/world/maps/shunde2.js` 注册 `buildScene`，用 `emitTerrain()` 将山体和路基交给新版共享地形索引。桥面与赛线沿用原骑行标高，碰撞和镜头可查询实绘地形。
+- 与 2.6.5 fork 逐项对比，八组网格哈希以及四条赛线的布局指纹、检查点、`R1` 路线码和 `shunde2-loop-3:` 成绩键均一致。24 条课程快照及上游原版地图和资产基线沿用现有值。
+- 通过 `npm run lint`、`npm run typecheck`、`npm run build`、`npm run build:release`、`node scripts/verify-shunde2.mjs` 和 `npm run verify:all -- --skip-build` 的 18 项检查。专项验证实绘地形采样和切图隔离，Chrome 验证桌面与手机发车及四张地图的性能。
+- 通过 `node scripts/verify-four-player.mjs --shunde2`。四客户端选择顺峰湖山公路的青云湖环线，同房发车并同步位置与进度。
+
 ## 2.6.6 — 共享地形碰撞、第一人称与 UCL 街区捉人
 
 - 深大、UCL 和顺峰山统一登记 `buildScene`，用 `emitTerrain()` 绘制实体地形。场景构建时按实际三角形建立共享索引，供车辆碰撞和镜头避让读取。顺峰山的分块山体也走同一入口。新图可直接用网格提供骑行标高。关联 `src/world/geometry.js`、`src/world/scene-builder.js`、`src/world/collision-index.js`、`src/world/mesh-surface.js` 与 `src/world/query.js`，接入示例见 `src/world/maps/README.md`。
@@ -23,6 +66,15 @@
 
 - 桌面版从 2.6.5 升级时，优先迁移同版本的匹配包型存档。两种 2.6.5 存档都损坏时继续尝试 2.6.4。关联 `server/server.mjs`、`scripts/verify-save.mjs` 与 `scripts/verify-desktop-start.mjs`。
 - 通过 `npm run lint`、`npm run typecheck`、`npm run build:release`、`node scripts/verify-save.mjs` 与 `node scripts/verify-desktop-start.mjs`，核对了轻量版和 Windows 免安装版的存档继承顺序与损坏回退。
+
+## 2.6.5fork · b5 — 顺峰湖山公路同步至 2.6.5
+
+- 从上游 `v2.6.5`（`1f57d95`）更新本地 fork，界面显示 `2.6.5fork · b5`。桌面启动器识别带 fork 后缀的标题，并按上游 2.6.5 的版本号查找和迁移存档。
+- 将 `src/world/maps/shunde2.js` 及其路网、四条赛线、碎石、护栏、牌坊、双鲤和远景挂接到新版。桌面与手机可经旅行进入新图，并使用导览、勋章和计时。原版顺峰山公园独立提供。
+- 客户端和服务端接受新图的固定赛道代码和联机路线。新图保留 `shunde2-loop-3:` 成绩前缀，并接入上游按环境记录的成绩与影子规则。核心路径为 `src/data/shared-rules.cjs`、`src/race/route-code.js`、`src/race/records.js`、`src/online/client.js` 和 `server/route-rules.cjs`。
+- `scripts/fixtures/runtime-baseline.json` 在上游 20 条课程快照后追加 b5 的 4 条课程，共 24 条。运行时对拍逐项吻合，原版地图和资产基线与上游一致。
+- 通过 `npm run lint`、`npm run typecheck`、`npm run build`、`npm run build:release`、`node scripts/verify-shunde2.mjs` 和 `npm run verify:all -- --skip-build` 的 18 项检查。Chrome 验证桌面与手机的旅行、导览和发车，以及四张地图的循环切换、帧时延和内存。
+- 通过 `node scripts/verify-four-player.mjs --shunde2`。四客户端在同一房间选择顺峰湖山公路的青云湖环线，完成发车与位置同步。
 
 ## 2.6.5 — 桌面存档跨端口与浏览器恢复
 
@@ -130,6 +182,53 @@
 - **修复源码目录直接启动 `server/server.mjs` 的遗留路径报错**：[server/server.mjs](server/server.mjs) 找不到同级 `index.html` 时的回退构建路径由已移除的 `../ride-update/release/` 修正为 `../dist-v2/desktop/`，并在缺失构建产物时给出明确的中英文 `npm run build` 提示；`previousSaveFile` 新增同级 `forzero-budget-2.5.1/save/player-data.json` 优先迁移并向后兼容 `2.5.0` 及前序版本。
 - **细化 `Failed to fetch` 双语联机错误提示**：[src/online/client.js](src/online/client.js) 为 `onlineRequest` 补充 HTTPS/HTTP 混合内容拦截提示、请求超时提示、本机应用壳连接失败提示（提示通过 `启动游戏.bat` 重启并放行 `127.0.0.1` 代理/防火墙）、远端房主不可达提示及 GitHub Pages / 静态站点无法直接开房的引导文案；同步在 [src/data/english-text.js](src/data/english-text.js) 补全全部 5 条新增提示的完整英文翻译，并在 [scripts/verify-data.mjs](scripts/verify-data.mjs) 增加双语断言覆盖。
 - **版本升级至 `2.5.1.1`**：同步更新 `package.json`、`package-lock.json`、`scripts/build.mjs`、`src/index.html`、`server/README.md`、`README.md`、`FORZERO-WORK-GUIDE.md` 与 `scripts/verify-save.mjs`；通过 `npm run typecheck`、`npm run lint`、`npm run build:release`、`npm run verify:fast -- --skip-build`、`node scripts/verify-browser.mjs`、`node scripts/verify-four-player.mjs` 与导出仓库独立校验。
+
+## 2.5.1-b5 — 远景与山路防护
+
+- 北岸和东北补上街区建筑，西、南、东侧补远山。街区与山丘由 `src/world/assets/park-backdrop.js` 的标准资产生成，放在可骑行区外。
+- 湖心双鲤整体放大约 66%，最高点约 21 米。南岸雨天视角仍可辨认双鲤和倒影。
+- 从半山外缘补齐至太平塔登顶路和西返下坡。护栏带连续碰撞，陡坡附近越过开放路肩会触发遣返。塔前观景入口保持通行。布置和规则分别见 `src/world/maps/shunde2/details.js` 和 `src/data/shunde2-road.js`。
+- 四条赛线与 b4 一致，沿用 `shunde2-loop-3:` 成绩键。新版挂接步骤见 `FORZERO-WORK-GUIDE.md`。
+- 通过 `npm run lint`、`npm run typecheck`、`npm run build`、`npm run build:release` 和 `node scripts/verify-shunde2.mjs`。专项验收覆盖九处高速护栏碰撞、开放路肩遣返和山顶入口。
+- 通过 `node scripts/verify-assets.mjs`、`node scripts/verify-maps.mjs`、`node scripts/verify-esm-parity.mjs`、`npm run verify:map-assets-perf` 和 `node scripts/verify-browser.mjs`。24 条赛线及原版地图基线吻合。新图有 236,852 个静态三角面，建筑和景观资产生成 1,109 个网格分块。
+
+## 2.5.1-b4 — 双鲤跃水与混合路面
+
+- **清理道路衔接**：将约 345 米的重合山脚绿道收进主路，移除南岸断头铺装和塔前回钩，修顺东岸短折返。岔口的道路面按轮廓合并，地形沿路缘裁切并封边，薄路基填住斜坡接缝。道路渲染与骑行路面判定共用覆盖数据。
+- **加入碎石与湖岸景观**：太平山爬坡赛约 800–940 米使用碎石，西岸 U 形步道也改为碎石。南岸和桥头用低灌木、岩石和长椅组织观景位置。双鲤跃水从岸边可见，在小地图标出位置。
+- **标准资产和快速迁移**：`src/world/assets/lake-sculpture.js` 统一生成双鲤、支撑和石台，在资产索引导出 `emitLeapingCarp`。`shunde2Map` 统一提供地图资料、赛道、构建和小地图。迁移清单见 `FORZERO-WORK-GUIDE.md`。
+- **赛道基线**：重新生成 24 条快照中的四条 fork 赛道。原版顺峰山通过既有回归。b4 成绩使用 `shunde2-loop-3:`。
+- 通过 `npm run lint`、`npm run typecheck`、`npm run build:release`、`node scripts/verify-shunde2.mjs`、`node scripts/verify-assets.mjs`、`node scripts/verify-maps.mjs shunde`、`node scripts/verify-esm-parity.mjs` 和 `npm run verify:map-assets-perf`。浏览器复核雨天岔口、碎石 HUD 和南岸雕像视角。
+
+## 2.5.1-b3 — 顺峰湖山公路
+
+- 新图以「顺峰湖山公路」独立显示，保留 `shunde2` 注册键。原版顺峰山公园继续独立发车。
+- **西岸与山边公路**：牌坊至西岸用两段连续弧线接顺，原 U 形路保留为步道。沿途以现有树木、岩石和长椅组成观景点，山边落坡侧加贴地护栏。
+- **成绩与迁移**：四条 fork 赛道以 `shunde2-loop-2:` 重新计时，旧成绩停用。两条走西岸的赛线各缩短约 60 m，对应更新 24 条课程快照中的两条。地图布局与布置数据集中在 `src/world/maps/shunde2/`，迁移顺序记录在 `FORZERO-WORK-GUIDE.md`。
+- 通过 `npm run lint`、`npm run typecheck`、`npm run build:release`、`node scripts/verify-shunde2.mjs`、`node scripts/verify-esm-parity.mjs`、`npm run verify:map-assets-perf` 和桌面及手机浏览器验收。发行包使用 `-b3` 后缀。
+
+### b3 前的局部精修
+
+- **顺峰山重制版局部精修**：复用现有栏杆和长椅，沿半山环线内侧护肩加连续碰撞，封住半山入口至东坡林道的切草线。疏开西岸和半山观景处的树冠，补齐西岸地形。主路宽度变化改为渐变，拱桥两端用渐宽铺装接入主路。
+- 主要改动在 `src/data/map-assets.js`、`src/world/maps/shunde2.js` 和 `scripts/verify-shunde2.mjs`。通过 `npm run lint`、`npm run typecheck`、`npm run build`、`node scripts/verify-shunde2.mjs`、`npm run verify:map-assets-perf` 和 `node scripts/verify-esm-parity.mjs`。24 条赛道通过现有基线。
+
+## 2.5.1fork（构建 2）— 路面闪烁修复
+
+- **修复顺峰山环湖步道与山路的路面闪烁**：山脚步道 `park2FootPath` 与环湖主路 `park2Path` 东段完全重合（344.8 m、高差 0），两套 ribbon 共面重叠导致 z-fighting。路面绘制改为单带逐顶点法线（`normalize(cross(tangent, side))`，按 ±1 站中心差分切向并做朝向连续化），弯道按曲率半径把半宽夹到 `0.95R`；新增同路径（index 差 ≥40 且中点距 <1.5 m）与跨路径（中点距 <1.1 m）重复段去重，重合步道合并为一条路面。
+- **地形路堑封顶收窄到走廊混合分支**：`park2GroundHeight` 的 `cap()` 只压低 blend 高度，走廊内仍返回道路自身高程，避免相邻道路把路面压低（`verify-shunde2` 第 3 项 deck 误差回落到 0.05 m 内）；拱桥桥头补 `park2BridgeNear` 跳过地形格，桥面不再被 5 m 网格顶出。
+- **构建线命名**：产物改为 `forzero-budget-2.5.1-b2.zip` 与 `forzero-budget-mobile-2.5.1-b2.html`，界面版本保持 `2.5.1fork`，存档与联机协议不变。
+- 通过 `npm run lint`、`npm run typecheck`、`npm run verify:hygiene`、`node scripts/verify-shunde2.mjs`、`npm run build`、`npm run build:release`、`npm run verify:all`。
+
+## 2.5.1fork — 与上游 2.5.1 接轨（保留顺峰山重制）
+
+- **同步上游 2.5.1 全树**：接入 `server/` 目录迁移、`src/world/assets/` 资产库归拢（`trees`/`rail-fence`/`street-furniture`/`traffic-vehicles`/`barriers`/`lamps`/`campus-v220` 统一从 `index.js` 导出）、ESLint AST 门禁（`npm run lint`）、`npm run typecheck`、`verify-hygiene`、双平台 CI 与无头浏览器 E2E；`szu-litchi-dev/` 仅本地保留作 1.9.1.1 对拍。
+- **重新移植顺峰山（重制版）**：[src/world/maps/shunde2.js](src/world/maps/shunde2.js)、[src/world/maps/shunde2/layout.js](src/world/maps/shunde2/layout.js)、[src/world/maps/shunde2/courses.js](src/world/maps/shunde2/courses.js)、[src/world/assets/park-gate.js](src/world/assets/park-gate.js)（补入资产索引）、[scripts/verify-shunde2.mjs](scripts/verify-shunde2.mjs)，并恢复 4 条赛道、10 个闪送地标、英文映射，以及 `scene-builder`/`scene-upload`/`minimap`/`app`/`map-controls`/`medal-travel`/`courier`/`records`/`physics`/`environment`/`collision-index`/`online client` 中的 shunde2 分支。
+- **环境改用新资产包**：山体植被改用上游 [src/world/assets/trees.js](src/world/assets/trees.js) 的 `emitMountainTree`/`emitLowTree`（广场疏林同时使用），保留岩壁配色分带、环湖行道树、盘山近景林带与路堑碎石；顺峰山场景 42,784 → 约 27 万三角面、树木 0 → 2,326 个碰撞点。
+- **性能修复**：为 `corridorBranches` 增加按道路格预存候选线段的窗口缓存（`corridorWindow`），模块导入从 11.8 s 降到 1.2 s，浏览器四开联机验收不再触发 20 s evaluate 超时；`hits` 排序补 `distance` 次级键保证基准可复现。
+- **基线更新**：`scripts/fixtures/runtime-baseline.json` 的课程快照由 20 条扩到 24 条（新增 4 条 shunde2 赛道及门位/奖牌/基准时间），其余静态批次、树木与碰撞探针哈希保持不变；版本显示为 `2.5.1fork`，构建产物文件名仍按 `2.5.1`（存档与协议不变）。
+- **Agent 约束同步**：[AGENTS.md](AGENTS.md) 与上游 2.5.1 逐字一致，并新增「本地增量与上游同步（fork 专属）」章节，固化顺峰山源码/挂接钩子/24 条课程基线/`2.5.1fork` 版本标识/必需门禁/本地保留目录，供后续从上游拉取新版本时逐项重挂。
+- **资产与类型契约**：[src/world/assets/park-gate.js](src/world/assets/park-gate.js) 与 [src/world/maps/shunde2/courses.js](src/world/maps/shunde2/courses.js) 启用 `// @ts-check` 并补齐 JSDoc，牌坊匾额改为顶点色石框（移除未使用的 `signCanvas` 死路径），`npm run typecheck` 保持通过。
+- 通过 `npm run build`、`npm run build:release`、`node scripts/verify-shunde2.mjs`、`npm run lint`、`npm run typecheck`、`npm run verify:hygiene`、`npm run verify:all`（含 `verify-240`/`verify-250`/`verify-save`/`verify-four-player`/`verify-browser`/联机协议/ESM 对拍）、`npm run verify:map-assets-perf`。
 
 ## 2.5.1 — AST 静态检查、`server/` 目录迁移与工程治理
 
