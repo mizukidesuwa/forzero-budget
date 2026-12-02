@@ -1,0 +1,1490 @@
+{
+  "low": {
+    "spec": {
+      "schemaVersion": 1,
+      "id": "quarry-surveyor",
+      "label": "采石场测量机器人",
+      "class": "model",
+      "rig": "shared-rider-v1",
+      "palette": {
+        "armor": "#E8E6DF",
+        "visor": "#263A3B",
+        "amber": "#F2A52B",
+        "teal": "#087C78",
+        "boot": "#343A3B"
+      },
+      "proportions": {
+        "heightScale": 1,
+        "bodyWidthScale": 1,
+        "bodyDepthScale": 1,
+        "headWidthScale": 1,
+        "headHeightScale": 1,
+        "limbRadiusScale": 1,
+        "handScale": 1,
+        "footScale": 1,
+        "neckWidthScale": 1,
+        "neckLengthScale": 0.08
+      },
+      "headMode": "integrated",
+      "limbMode": "full",
+      "animationProfile": "seated-soft",
+      "accessories": [],
+      "allowedVehicles": [
+        "bike",
+        "ebike",
+        "chair",
+        "trail"
+      ],
+      "bounds": {
+        "width": 1.04,
+        "height": 1.8,
+        "depth": 0.96
+      },
+      "triangleBudget": 2400,
+      "model": {
+        "version": 1,
+        "parts": [
+          {
+            "id": "body",
+            "primitive": "ellipsoid",
+            "material": "teal",
+            "center": [
+              -0.1,
+              1.18,
+              0
+            ],
+            "size": [
+              0.22,
+              0.28,
+              0.2
+            ]
+          },
+          {
+            "id": "head",
+            "primitive": "bevel-box",
+            "material": "armor",
+            "center": [
+              0.04,
+              1.59,
+              0
+            ],
+            "size": [
+              0.34,
+              0.32,
+              0.32
+            ]
+          },
+          {
+            "id": "visor",
+            "primitive": "box",
+            "material": "visor",
+            "center": [
+              0.215,
+              1.6,
+              0
+            ],
+            "size": [
+              0.024,
+              0.2,
+              0.24
+            ]
+          },
+          {
+            "id": "eye-left",
+            "primitive": "box",
+            "material": "amber",
+            "center": [
+              0.231,
+              1.625,
+              -0.062
+            ],
+            "size": [
+              0.015,
+              0.045,
+              0.034
+            ]
+          },
+          {
+            "id": "eye-right",
+            "primitive": "box",
+            "material": "amber",
+            "center": [
+              0.231,
+              1.625,
+              0.062
+            ],
+            "size": [
+              0.015,
+              0.045,
+              0.034
+            ]
+          },
+          {
+            "id": "shoulder-left",
+            "primitive": "bevel-box",
+            "material": "amber",
+            "center": [
+              -0.08,
+              1.3,
+              -0.22
+            ],
+            "size": [
+              0.13,
+              0.12,
+              0.12
+            ]
+          },
+          {
+            "id": "shoulder-right",
+            "primitive": "bevel-box",
+            "material": "amber",
+            "center": [
+              -0.08,
+              1.3,
+              0.22
+            ],
+            "size": [
+              0.13,
+              0.12,
+              0.12
+            ]
+          },
+          {
+            "id": "arm-left-upper",
+            "primitive": "tube",
+            "material": "armor",
+            "from": [
+              -0.08,
+              1.3,
+              -0.28
+            ],
+            "to": [
+              0.05,
+              1.2,
+              -0.29
+            ],
+            "radius": 0.05,
+            "anchor": "leftHand"
+          },
+          {
+            "id": "arm-left-lower",
+            "primitive": "tube",
+            "material": "armor",
+            "from": [
+              0.05,
+              1.2,
+              -0.29
+            ],
+            "to": [
+              0.39,
+              1.055,
+              -0.238
+            ],
+            "radius": 0.04,
+            "anchor": "leftHand"
+          },
+          {
+            "id": "arm-right-upper",
+            "primitive": "tube",
+            "material": "armor",
+            "from": [
+              -0.08,
+              1.3,
+              0.28
+            ],
+            "to": [
+              0.05,
+              1.2,
+              0.29
+            ],
+            "radius": 0.05,
+            "anchor": "rightHand"
+          },
+          {
+            "id": "arm-right-lower",
+            "primitive": "tube",
+            "material": "armor",
+            "from": [
+              0.05,
+              1.2,
+              0.29
+            ],
+            "to": [
+              0.39,
+              1.055,
+              0.238
+            ],
+            "radius": 0.04,
+            "anchor": "rightHand"
+          },
+          {
+            "id": "leg-left-upper",
+            "primitive": "tube",
+            "material": "teal",
+            "from": [
+              -0.12,
+              1.02,
+              -0.12
+            ],
+            "to": [
+              -0.02,
+              0.83,
+              -0.15
+            ],
+            "radius": 0.06,
+            "anchor": "leftFoot"
+          },
+          {
+            "id": "leg-left-lower",
+            "primitive": "tube",
+            "material": "teal",
+            "from": [
+              -0.02,
+              0.83,
+              -0.15
+            ],
+            "to": [
+              0,
+              0.67,
+              -0.16
+            ],
+            "radius": 0.05,
+            "anchor": "leftFoot"
+          },
+          {
+            "id": "leg-right-upper",
+            "primitive": "tube",
+            "material": "teal",
+            "from": [
+              -0.12,
+              1.02,
+              0.12
+            ],
+            "to": [
+              -0.02,
+              0.83,
+              0.15
+            ],
+            "radius": 0.06,
+            "anchor": "rightFoot"
+          },
+          {
+            "id": "leg-right-lower",
+            "primitive": "tube",
+            "material": "teal",
+            "from": [
+              -0.02,
+              0.83,
+              0.15
+            ],
+            "to": [
+              0,
+              0.67,
+              0.16
+            ],
+            "radius": 0.05,
+            "anchor": "rightFoot"
+          },
+          {
+            "id": "boot-left",
+            "primitive": "box",
+            "material": "boot",
+            "center": [
+              0.1,
+              0.625,
+              -0.16
+            ],
+            "size": [
+              0.2,
+              0.12,
+              0.13
+            ],
+            "anchor": "leftFoot"
+          },
+          {
+            "id": "boot-right",
+            "primitive": "box",
+            "material": "boot",
+            "center": [
+              0.1,
+              0.625,
+              0.16
+            ],
+            "size": [
+              0.2,
+              0.12,
+              0.13
+            ],
+            "anchor": "rightFoot"
+          },
+          {
+            "id": "hand-left",
+            "primitive": "box",
+            "material": "armor",
+            "center": [
+              0.38,
+              1.055,
+              -0.238
+            ],
+            "size": [
+              0.07,
+              0.065,
+              0.065
+            ],
+            "anchor": "leftHand"
+          },
+          {
+            "id": "hand-right",
+            "primitive": "box",
+            "material": "armor",
+            "center": [
+              0.38,
+              1.055,
+              0.238
+            ],
+            "size": [
+              0.07,
+              0.065,
+              0.065
+            ],
+            "anchor": "rightHand"
+          }
+        ]
+      },
+      "unlock": null
+    },
+    "confidence": 0.92,
+    "unresolved": [
+      "坐姿中的下肢弯曲姿态需由动态挂点呈现"
+    ],
+    "previewNotes": [
+      "装甲白倒角头壳、深色面窗与琥珀感应眼"
+    ]
+  },
+  "medium": {
+    "spec": {
+      "schemaVersion": 1,
+      "class": "model",
+      "rig": "shared-rider-v1",
+      "animationProfile": "seated-soft",
+      "allowedVehicles": [
+        "bike",
+        "ebike",
+        "chair",
+        "trail"
+      ],
+      "triangleBudget": 2400,
+      "unlock": null,
+      "id": "quarry-survey-robot-medium-revised",
+      "label": "采石场测量机器人",
+      "palette": {
+        "armorWhite": "#EFF0E8",
+        "sensorGlass": "#152027",
+        "amber": "#FFC14F",
+        "tealShell": "#174E55",
+        "deepTeal": "#123F44",
+        "orange": "#DD6428",
+        "charcoal": "#282B2F",
+        "jointSteel": "#647176"
+      },
+      "proportions": {
+        "heightScale": 1,
+        "bodyWidthScale": 1,
+        "bodyDepthScale": 1,
+        "headWidthScale": 1,
+        "headHeightScale": 1,
+        "limbRadiusScale": 1,
+        "handScale": 1,
+        "footScale": 1,
+        "neckWidthScale": 1,
+        "neckLengthScale": 0.08
+      },
+      "headMode": "integrated",
+      "limbMode": "full",
+      "accessories": [],
+      "bounds": {
+        "width": 1.04,
+        "height": 1.8,
+        "depth": 0.96
+      },
+      "model": {
+        "version": 1,
+        "parts": [
+          {
+            "id": "body",
+            "primitive": "bevel-box",
+            "material": "tealShell",
+            "center": [
+              -0.131,
+              1.222,
+              0
+            ],
+            "size": [
+              0.325,
+              0.436,
+              0.346
+            ],
+            "anchor": "body",
+            "roll": -0.13
+          },
+          {
+            "id": "waist",
+            "primitive": "box",
+            "material": "deepTeal",
+            "center": [
+              -0.169,
+              1.016,
+              0
+            ],
+            "size": [
+              0.259,
+              0.133,
+              0.243
+            ],
+            "anchor": "body",
+            "roll": -0.13
+          },
+          {
+            "id": "neck",
+            "primitive": "ellipsoid",
+            "material": "jointSteel",
+            "center": [
+              -0.031,
+              1.45,
+              0
+            ],
+            "size": [
+              0.062,
+              0.069,
+              0.072
+            ],
+            "anchor": "neck"
+          },
+          {
+            "id": "head",
+            "primitive": "bevel-box",
+            "material": "armorWhite",
+            "center": [
+              0.026,
+              1.641,
+              0
+            ],
+            "size": [
+              0.32,
+              0.31,
+              0.356
+            ],
+            "anchor": "head"
+          },
+          {
+            "id": "head_face_window",
+            "primitive": "box",
+            "material": "sensorGlass",
+            "center": [
+              0.186,
+              1.642,
+              0
+            ],
+            "size": [
+              0.024,
+              0.143,
+              0.275
+            ],
+            "anchor": "head"
+          },
+          {
+            "id": "left_eye",
+            "primitive": "box",
+            "material": "amber",
+            "center": [
+              0.202,
+              1.643,
+              -0.073
+            ],
+            "size": [
+              0.011,
+              0.041,
+              0.047
+            ],
+            "anchor": "head"
+          },
+          {
+            "id": "left_shoulder_guard",
+            "primitive": "bevel-box",
+            "material": "orange",
+            "center": [
+              -0.053,
+              1.35,
+              -0.208
+            ],
+            "size": [
+              0.183,
+              0.118,
+              0.158
+            ],
+            "anchor": "leftHand",
+            "roll": -0.2
+          },
+          {
+            "id": "left_upper_arm",
+            "primitive": "tube",
+            "material": "deepTeal",
+            "from": [
+              -0.063,
+              1.331,
+              -0.174
+            ],
+            "to": [
+              0.11,
+              1.147,
+              -0.292
+            ],
+            "radius": 0.068,
+            "radius2": 0.052,
+            "anchor": "leftHand"
+          },
+          {
+            "id": "left_elbow",
+            "primitive": "ellipsoid",
+            "material": "jointSteel",
+            "center": [
+              0.11,
+              1.147,
+              -0.292
+            ],
+            "size": [
+              0.053,
+              0.052,
+              0.056
+            ],
+            "anchor": "leftHand"
+          },
+          {
+            "id": "left_forearm",
+            "primitive": "tube",
+            "material": "jointSteel",
+            "from": [
+              0.11,
+              1.147,
+              -0.292
+            ],
+            "to": [
+              0.386,
+              1.068,
+              -0.24
+            ],
+            "radius": 0.053,
+            "radius2": 0.039,
+            "anchor": "leftHand"
+          },
+          {
+            "id": "left_glove",
+            "primitive": "box",
+            "material": "charcoal",
+            "center": [
+              0.413,
+              1.052,
+              -0.238
+            ],
+            "size": [
+              0.058,
+              0.061,
+              0.076
+            ],
+            "anchor": "leftHand"
+          },
+          {
+            "id": "left_thigh",
+            "primitive": "tube",
+            "material": "tealShell",
+            "from": [
+              -0.186,
+              0.986,
+              -0.122
+            ],
+            "to": [
+              0.126,
+              0.81,
+              -0.164
+            ],
+            "radius": 0.087,
+            "radius2": 0.061,
+            "anchor": "leftFoot"
+          },
+          {
+            "id": "left_shin",
+            "primitive": "tube",
+            "material": "jointSteel",
+            "from": [
+              0.126,
+              0.81,
+              -0.164
+            ],
+            "to": [
+              0.088,
+              0.574,
+              -0.154
+            ],
+            "radius": 0.061,
+            "radius2": 0.045,
+            "anchor": "leftFoot"
+          },
+          {
+            "id": "left_kneepad",
+            "primitive": "box",
+            "material": "deepTeal",
+            "center": [
+              0.171,
+              0.811,
+              -0.164
+            ],
+            "size": [
+              0.05,
+              0.085,
+              0.098
+            ],
+            "anchor": "leftFoot"
+          },
+          {
+            "id": "left_boot_cuff",
+            "primitive": "box",
+            "material": "charcoal",
+            "center": [
+              0.087,
+              0.564,
+              -0.154
+            ],
+            "size": [
+              0.121,
+              0.129,
+              0.129
+            ],
+            "anchor": "leftFoot"
+          },
+          {
+            "id": "left_boot_toe",
+            "primitive": "bevel-box",
+            "material": "charcoal",
+            "center": [
+              0.16,
+              0.536,
+              -0.154
+            ],
+            "size": [
+              0.192,
+              0.107,
+              0.139
+            ],
+            "anchor": "leftFoot"
+          },
+          {
+            "id": "right_eye",
+            "primitive": "box",
+            "material": "amber",
+            "center": [
+              0.202,
+              1.643,
+              0.073
+            ],
+            "size": [
+              0.011,
+              0.041,
+              0.047
+            ],
+            "anchor": "head"
+          },
+          {
+            "id": "right_shoulder_guard",
+            "primitive": "bevel-box",
+            "material": "orange",
+            "center": [
+              -0.053,
+              1.35,
+              0.208
+            ],
+            "size": [
+              0.183,
+              0.118,
+              0.158
+            ],
+            "anchor": "rightHand",
+            "roll": -0.2
+          },
+          {
+            "id": "right_upper_arm",
+            "primitive": "tube",
+            "material": "deepTeal",
+            "from": [
+              -0.063,
+              1.331,
+              0.174
+            ],
+            "to": [
+              0.11,
+              1.147,
+              0.292
+            ],
+            "radius": 0.068,
+            "radius2": 0.052,
+            "anchor": "rightHand"
+          },
+          {
+            "id": "right_elbow",
+            "primitive": "ellipsoid",
+            "material": "jointSteel",
+            "center": [
+              0.11,
+              1.147,
+              0.292
+            ],
+            "size": [
+              0.053,
+              0.052,
+              0.056
+            ],
+            "anchor": "rightHand"
+          },
+          {
+            "id": "right_forearm",
+            "primitive": "tube",
+            "material": "jointSteel",
+            "from": [
+              0.11,
+              1.147,
+              0.292
+            ],
+            "to": [
+              0.386,
+              1.068,
+              0.24
+            ],
+            "radius": 0.053,
+            "radius2": 0.039,
+            "anchor": "rightHand"
+          },
+          {
+            "id": "right_glove",
+            "primitive": "box",
+            "material": "charcoal",
+            "center": [
+              0.413,
+              1.052,
+              0.238
+            ],
+            "size": [
+              0.058,
+              0.061,
+              0.076
+            ],
+            "anchor": "rightHand"
+          },
+          {
+            "id": "right_thigh",
+            "primitive": "tube",
+            "material": "tealShell",
+            "from": [
+              -0.186,
+              0.986,
+              0.122
+            ],
+            "to": [
+              0.126,
+              0.81,
+              0.164
+            ],
+            "radius": 0.087,
+            "radius2": 0.061,
+            "anchor": "rightFoot"
+          },
+          {
+            "id": "right_shin",
+            "primitive": "tube",
+            "material": "jointSteel",
+            "from": [
+              0.126,
+              0.81,
+              0.164
+            ],
+            "to": [
+              0.088,
+              0.574,
+              0.154
+            ],
+            "radius": 0.061,
+            "radius2": 0.045,
+            "anchor": "rightFoot"
+          },
+          {
+            "id": "right_kneepad",
+            "primitive": "box",
+            "material": "deepTeal",
+            "center": [
+              0.171,
+              0.811,
+              0.164
+            ],
+            "size": [
+              0.05,
+              0.085,
+              0.098
+            ],
+            "anchor": "rightFoot"
+          },
+          {
+            "id": "right_boot_cuff",
+            "primitive": "box",
+            "material": "charcoal",
+            "center": [
+              0.087,
+              0.564,
+              0.154
+            ],
+            "size": [
+              0.121,
+              0.129,
+              0.129
+            ],
+            "anchor": "rightFoot"
+          },
+          {
+            "id": "right_boot_toe",
+            "primitive": "bevel-box",
+            "material": "charcoal",
+            "center": [
+              0.16,
+              0.536,
+              0.154
+            ],
+            "size": [
+              0.192,
+              0.107,
+              0.139
+            ],
+            "anchor": "rightFoot"
+          }
+        ]
+      }
+    },
+    "confidence": 0.91,
+    "unresolved": [
+      "简报未描述背壳的表面细节和内部机械结构。"
+    ],
+    "previewNotes": [
+      "白色全边倒角头壳带深色面窗及两枚琥珀感应眼。",
+      "深青色收腰装甲、橙色倒角护肩和炭灰前伸靴尖。"
+    ]
+  },
+  "high": {
+    "spec": {
+      "schemaVersion": 1,
+      "id": "quarry-datum-high",
+      "label": "岩准 · 采石场测量机器人",
+      "class": "model",
+      "rig": "shared-rider-v1",
+      "palette": {
+        "ivory": "#e8e9df",
+        "glass": "#162a2d",
+        "amber": "#ffc359",
+        "teal": "#145457",
+        "orange": "#ed7833",
+        "graphite": "#303b3e",
+        "boot": "#454a4d",
+        "alloy": "#93a4a4"
+      },
+      "proportions": {
+        "heightScale": 1,
+        "bodyWidthScale": 1,
+        "bodyDepthScale": 1,
+        "headWidthScale": 1,
+        "headHeightScale": 1,
+        "limbRadiusScale": 1,
+        "handScale": 1,
+        "footScale": 1,
+        "neckWidthScale": 1,
+        "neckLengthScale": 0.08
+      },
+      "headMode": "integrated",
+      "limbMode": "full",
+      "animationProfile": "seated-soft",
+      "accessories": [],
+      "allowedVehicles": [
+        "bike",
+        "ebike",
+        "chair",
+        "trail"
+      ],
+      "bounds": {
+        "width": 1.04,
+        "height": 1.8,
+        "depth": 0.96
+      },
+      "triangleBudget": 2400,
+      "model": {
+        "version": 1,
+        "parts": [
+          {
+            "id": "body",
+            "primitive": "bevel-box",
+            "material": "teal",
+            "anchor": "body",
+            "center": [
+              -0.098,
+              1.253,
+              0
+            ],
+            "size": [
+              0.31,
+              0.42,
+              0.314
+            ],
+            "roll": -0.3
+          },
+          {
+            "id": "waist-coupler",
+            "primitive": "tube",
+            "material": "graphite",
+            "anchor": "body",
+            "from": [
+              -0.181,
+              1.012,
+              0
+            ],
+            "to": [
+              -0.158,
+              1.095,
+              0
+            ],
+            "radius": 0.093,
+            "radius2": 0.107
+          },
+          {
+            "id": "hip-casting",
+            "primitive": "bevel-box",
+            "material": "teal",
+            "anchor": "body",
+            "center": [
+              -0.206,
+              1.001,
+              0
+            ],
+            "size": [
+              0.205,
+              0.118,
+              0.283
+            ],
+            "roll": -0.08
+          },
+          {
+            "id": "neck",
+            "primitive": "tube",
+            "material": "graphite",
+            "anchor": "neck",
+            "from": [
+              -0.032,
+              1.437,
+              0
+            ],
+            "to": [
+              0.042,
+              1.532,
+              0
+            ],
+            "radius": 0.074,
+            "radius2": 0.064
+          },
+          {
+            "id": "head",
+            "primitive": "bevel-box",
+            "material": "ivory",
+            "anchor": "head",
+            "center": [
+              0.049,
+              1.638,
+              0
+            ],
+            "size": [
+              0.286,
+              0.251,
+              0.368
+            ]
+          },
+          {
+            "id": "face-glass",
+            "primitive": "bevel-box",
+            "material": "glass",
+            "anchor": "head",
+            "center": [
+              0.192,
+              1.647,
+              0
+            ],
+            "size": [
+              0.033,
+              0.155,
+              0.311
+            ]
+          },
+          {
+            "id": "survey-sight",
+            "primitive": "bevel-box",
+            "material": "ivory",
+            "anchor": "head",
+            "center": [
+              0.048,
+              1.775,
+              0
+            ],
+            "size": [
+              0.112,
+              0.036,
+              0.095
+            ]
+          },
+          {
+            "id": "sight-aperture",
+            "primitive": "bevel-box",
+            "material": "glass",
+            "anchor": "head",
+            "center": [
+              0.104,
+              1.776,
+              0
+            ],
+            "size": [
+              0.008,
+              0.016,
+              0.052
+            ]
+          },
+          {
+            "id": "left-eye",
+            "primitive": "ellipsoid",
+            "material": "amber",
+            "anchor": "head",
+            "center": [
+              0.207,
+              1.649,
+              -0.086
+            ],
+            "size": [
+              0.018,
+              0.031,
+              0.031
+            ]
+          },
+          {
+            "id": "left-shoulder",
+            "primitive": "bevel-box",
+            "material": "orange",
+            "anchor": "leftHand",
+            "center": [
+              -0.011,
+              1.383,
+              -0.169
+            ],
+            "size": [
+              0.198,
+              0.124,
+              0.124
+            ],
+            "roll": -0.18
+          },
+          {
+            "id": "left-upper-arm",
+            "primitive": "tube",
+            "material": "graphite",
+            "anchor": "leftHand",
+            "from": [
+              0.012,
+              1.352,
+              -0.179
+            ],
+            "to": [
+              0.135,
+              1.155,
+              -0.224
+            ],
+            "radius": 0.055,
+            "radius2": 0.044
+          },
+          {
+            "id": "left-elbow-pin",
+            "primitive": "tube",
+            "material": "alloy",
+            "anchor": "leftHand",
+            "from": [
+              0.135,
+              1.155,
+              -0.187
+            ],
+            "to": [
+              0.135,
+              1.155,
+              -0.26
+            ],
+            "radius": 0.049,
+            "radius2": 0.049
+          },
+          {
+            "id": "left-forearm",
+            "primitive": "tube",
+            "material": "teal",
+            "anchor": "leftHand",
+            "from": [
+              0.135,
+              1.155,
+              -0.224
+            ],
+            "to": [
+              0.35,
+              1.077,
+              -0.233
+            ],
+            "radius": 0.064,
+            "radius2": 0.043
+          },
+          {
+            "id": "left-gripper",
+            "primitive": "bevel-box",
+            "material": "graphite",
+            "anchor": "leftHand",
+            "center": [
+              0.383,
+              1.064,
+              -0.235
+            ],
+            "size": [
+              0.094,
+              0.066,
+              0.068
+            ],
+            "roll": -0.18
+          },
+          {
+            "id": "left-thigh",
+            "primitive": "tube",
+            "material": "teal",
+            "anchor": "leftFoot",
+            "from": [
+              -0.18,
+              1.006,
+              -0.106
+            ],
+            "to": [
+              0.063,
+              0.837,
+              -0.139
+            ],
+            "radius": 0.073,
+            "radius2": 0.056
+          },
+          {
+            "id": "left-knee-pin",
+            "primitive": "tube",
+            "material": "alloy",
+            "anchor": "leftFoot",
+            "from": [
+              0.063,
+              0.837,
+              -0.091
+            ],
+            "to": [
+              0.063,
+              0.837,
+              -0.188
+            ],
+            "radius": 0.055,
+            "radius2": 0.055
+          },
+          {
+            "id": "left-shin",
+            "primitive": "tube",
+            "material": "graphite",
+            "anchor": "leftFoot",
+            "from": [
+              0.063,
+              0.837,
+              -0.139
+            ],
+            "to": [
+              -0.071,
+              0.592,
+              -0.134
+            ],
+            "radius": 0.054,
+            "radius2": 0.04
+          },
+          {
+            "id": "left-ankle-cuff",
+            "primitive": "bevel-box",
+            "material": "boot",
+            "anchor": "leftFoot",
+            "center": [
+              -0.067,
+              0.605,
+              -0.134
+            ],
+            "size": [
+              0.112,
+              0.099,
+              0.108
+            ],
+            "roll": 0.07
+          },
+          {
+            "id": "left-boot",
+            "primitive": "bevel-box",
+            "material": "boot",
+            "anchor": "leftFoot",
+            "center": [
+              -0.018,
+              0.556,
+              -0.134
+            ],
+            "size": [
+              0.198,
+              0.093,
+              0.115
+            ],
+            "roll": 0.035
+          },
+          {
+            "id": "left-toe-sole",
+            "primitive": "bevel-box",
+            "material": "graphite",
+            "anchor": "leftFoot",
+            "center": [
+              -0.001,
+              0.526,
+              -0.134
+            ],
+            "size": [
+              0.2,
+              0.033,
+              0.121
+            ],
+            "roll": 0.047
+          },
+          {
+            "id": "right-eye",
+            "primitive": "ellipsoid",
+            "material": "amber",
+            "anchor": "head",
+            "center": [
+              0.207,
+              1.649,
+              0.086
+            ],
+            "size": [
+              0.018,
+              0.031,
+              0.031
+            ]
+          },
+          {
+            "id": "right-shoulder",
+            "primitive": "bevel-box",
+            "material": "orange",
+            "anchor": "rightHand",
+            "center": [
+              -0.011,
+              1.383,
+              0.169
+            ],
+            "size": [
+              0.198,
+              0.124,
+              0.124
+            ],
+            "roll": -0.18
+          },
+          {
+            "id": "right-upper-arm",
+            "primitive": "tube",
+            "material": "graphite",
+            "anchor": "rightHand",
+            "from": [
+              0.012,
+              1.352,
+              0.179
+            ],
+            "to": [
+              0.135,
+              1.155,
+              0.224
+            ],
+            "radius": 0.055,
+            "radius2": 0.044
+          },
+          {
+            "id": "right-elbow-pin",
+            "primitive": "tube",
+            "material": "alloy",
+            "anchor": "rightHand",
+            "from": [
+              0.135,
+              1.155,
+              0.187
+            ],
+            "to": [
+              0.135,
+              1.155,
+              0.26
+            ],
+            "radius": 0.049,
+            "radius2": 0.049
+          },
+          {
+            "id": "right-forearm",
+            "primitive": "tube",
+            "material": "teal",
+            "anchor": "rightHand",
+            "from": [
+              0.135,
+              1.155,
+              0.224
+            ],
+            "to": [
+              0.35,
+              1.077,
+              0.233
+            ],
+            "radius": 0.064,
+            "radius2": 0.043
+          },
+          {
+            "id": "right-gripper",
+            "primitive": "bevel-box",
+            "material": "graphite",
+            "anchor": "rightHand",
+            "center": [
+              0.383,
+              1.064,
+              0.235
+            ],
+            "size": [
+              0.094,
+              0.066,
+              0.068
+            ],
+            "roll": -0.18
+          },
+          {
+            "id": "right-thigh",
+            "primitive": "tube",
+            "material": "teal",
+            "anchor": "rightFoot",
+            "from": [
+              -0.18,
+              1.006,
+              0.106
+            ],
+            "to": [
+              0.063,
+              0.837,
+              0.139
+            ],
+            "radius": 0.073,
+            "radius2": 0.056
+          },
+          {
+            "id": "right-knee-pin",
+            "primitive": "tube",
+            "material": "alloy",
+            "anchor": "rightFoot",
+            "from": [
+              0.063,
+              0.837,
+              0.091
+            ],
+            "to": [
+              0.063,
+              0.837,
+              0.188
+            ],
+            "radius": 0.055,
+            "radius2": 0.055
+          },
+          {
+            "id": "right-shin",
+            "primitive": "tube",
+            "material": "graphite",
+            "anchor": "rightFoot",
+            "from": [
+              0.063,
+              0.837,
+              0.139
+            ],
+            "to": [
+              -0.071,
+              0.592,
+              0.134
+            ],
+            "radius": 0.054,
+            "radius2": 0.04
+          },
+          {
+            "id": "right-ankle-cuff",
+            "primitive": "bevel-box",
+            "material": "boot",
+            "anchor": "rightFoot",
+            "center": [
+              -0.067,
+              0.605,
+              0.134
+            ],
+            "size": [
+              0.112,
+              0.099,
+              0.108
+            ],
+            "roll": 0.07
+          },
+          {
+            "id": "right-boot",
+            "primitive": "bevel-box",
+            "material": "boot",
+            "anchor": "rightFoot",
+            "center": [
+              -0.018,
+              0.556,
+              0.134
+            ],
+            "size": [
+              0.198,
+              0.093,
+              0.115
+            ],
+            "roll": 0.035
+          },
+          {
+            "id": "right-toe-sole",
+            "primitive": "bevel-box",
+            "material": "graphite",
+            "anchor": "rightFoot",
+            "center": [
+              -0.001,
+              0.526,
+              0.134
+            ],
+            "size": [
+              0.2,
+              0.033,
+              0.121
+            ],
+            "roll": 0.047
+          }
+        ]
+      },
+      "unlock": null
+    },
+    "confidence": 0.91,
+    "unresolved": [
+      "简报没有说明背面构造和关节内部机械结构。"
+    ],
+    "previewNotes": [
+      "头顶布置小型测量瞄准窗，白色轮廓从侧面可见。",
+      "深青胸甲下露出窄腰联轴器，肘膝外侧可见银灰销轴。"
+    ]
+  }
+}

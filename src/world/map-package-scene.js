@@ -1,7 +1,7 @@
 // @ts-check
 import { clamp, ROAD_Y } from '../core/math.js';
 import { mapAuthoringLimits as limits, mapColliderMargin, mapTerrainAppearance } from '../data/map-authoring.js';
-import { emitBarrier } from './assets/index.js';
+import { emitBarrier, emitParkBench, emitQuarryBlock, emitStreetLamp } from './assets/index.js';
 import {
   along, campusFootprint, closeToBlock, emitTerrain, indexStreets, joinTrack,
   makeCourse, nearestPathSpot, ribbon, road, scenery, street, streetCell, streetGapSquared,
@@ -9,8 +9,20 @@ import {
 import { MapPackageError } from './map-package-format.js';
 
 /** @typedef {import('./map-package-format.js').MapPackage} MapPackage */
+/** @typedef {import('./map-package-format.js').MapAsset} MapAsset */
 /** @typedef {import('./map-package-format.js').MapSpawn} MapSpawn */
 /** @typedef {ReturnType<typeof street>} RoadPath */
+/** @typedef {{scenery: Pick<typeof scenery, 'box' | 'quad' | 'tube'>, footprint?: (x: number, z: number, width: number, depth: number, yaw: number, height: number) => void}} MapAssetSinks */
+
+/** @param {MapAsset} spec @param {MapAssetSinks} sinks */
+function emitMapAsset(spec, sinks) {
+  switch (spec.id) {
+    case 'barrier': return emitBarrier(spec, sinks);
+    case 'quarry-block': return emitQuarryBlock(spec, sinks);
+    case 'park-bench': return emitParkBench(spec, sinks);
+    case 'street-lamp': return emitStreetLamp({ ...spec, direction: [Math.cos(spec.yaw), 0, -Math.sin(spec.yaw)] }, sinks);
+  }
+}
 
 /** @param {MapPackage} pack */
 export function createMapPackageScene(pack) {
@@ -48,8 +60,8 @@ export function createMapPackageScene(pack) {
   const footprints = [];
   for (const { spec, y } of assetsAtHeight) {
     if (!spec.collides) continue;
-    emitBarrier(spec, {
-      scenery: { box() {} },
+    emitMapAsset(spec, {
+      scenery: { box() {}, quad() {}, tube() {} },
       footprint: (x, z, w, depth, yaw, top) => footprints.push(campusFootprint(x, z, w, depth, yaw, y + top)),
     });
   }
@@ -140,12 +152,17 @@ export function createMapPackageScene(pack) {
     };
     for (const lane of lanes) ribbon(roadSurface, lane.path, -lane.halfWidth, lane.halfWidth, ROAD_Y,
       mapTerrainAppearance[lane.surface], 0, lane.path.length);
-    for (const { spec, y } of assetsAtHeight) emitBarrier(spec, {
-      scenery: {
-        /** @param {number[]} center @param {number[]} size @param {string} color @param {number} yaw */
-        box([x, base, z], size, color, yaw) { scenery.box([x, y + base, z], size, color, yaw); },
-      },
-    });
+    for (const { spec, y } of assetsAtHeight) {
+      /** @param {number[]} p */
+      const lift = ([x, base, z]) => [x, y + base, z];
+      emitMapAsset(spec, {
+        scenery: {
+          box(center, size, color, yaw) { scenery.box(lift(center), size, color, yaw); },
+          quad(a, b, c, d, color, normal) { scenery.quad(lift(a), lift(b), lift(c), lift(d), color, normal); },
+          tube(a, b, r1, r2, color, sides, capped) { scenery.tube(lift(a), lift(b), r1, r2, color, sides, capped); },
+        },
+      });
+    }
   }
 
   return {

@@ -243,7 +243,7 @@ szu-litchi-dev/online/server.mjs
 | `bounds.height` | 1.42–1.92 米 | 限制最终高度外包络 |
 | `bounds.depth` | 0.60–0.96 米 | 限制最终前后外包络 |
 
-坐标单位是米，原点是座位髋部 `[-0.222, 0.990, 0]`，`x` 正方向朝车把，`y` 向上，`z` 表示左右方向。`ellipsoid` 的 `size` 是三个半径，`box` 的 `size` 是完整长宽高，`tube` 的 `from`、`to` 是端点而 `radius` 是实际半径。`body` 中心必须位于 `x=-0.35–0.15、y=1.05–1.30、z=-0.10–0.10`，`head` 中心必须位于 `x=-0.05–0.20、y=1.45–1.72、z=-0.10–0.10`。body/head 只能使用 ellipsoid 或 box，且分别遵守提示词中的每轴尺寸范围。缩放后的所有图元合并外包络还必须满足 `depth 0.45–0.96`、`height 1.08–1.90`、`width 0.40–1.10`，body 最大跨度为 `0.26–0.78`，head 最大跨度为 `0.18–0.56`，并且完全落在 `bounds` 内。客户端导入和联机服务端都会重新计算这些值，不能通过把 `bounds` 填大来绕过限制。`handScale`、`footScale`、`neckWidthScale`、`neckLengthScale` 对声明式 `model.parts` 不会自动改变图元，必须直接填写对应部位的坐标和尺寸。
+坐标单位是米。座位髋部的参考点为 `[-0.222, 0.990, 0]`。正 X 朝车把，Y 向上，负 Z 为左，正 Z 为右。`ellipsoid` 的 `size` 是三个半径，`box` 和 `bevel-box` 的 `size` 是完整长宽高，`tube` 的 `from`、`to` 是端点而 `radius` 是实际半径。`body` 中心必须位于 `x=-0.35–0.15、y=1.05–1.30、z=-0.10–0.10`，`head` 中心必须位于 `x=-0.05–0.20、y=1.45–1.72、z=-0.10–0.10`。`body` 和 `head` 可用 `ellipsoid`、`box` 或 `bevel-box`，并遵守提示词中的每轴尺寸范围。缩放后的所有图元合并外包络还必须满足 `depth 0.45–0.96`、`height 1.08–1.90`、`width 0.40–1.10`，body 最大跨度为 `0.26–0.78`，head 最大跨度为 `0.18–0.56`，并且完全落在 `bounds` 内。客户端和联机服务端都会重新计算这些值。声明式模型的手、脚和颈部使用图元本身的坐标和尺寸。
 生成器还必须模拟客户端导入和联机服务端的同一套髋部偏移检查。缩放后合并外包络相对 hip 的 x 最大绝对偏移不得超过 `max(bounds.depth × 0.72, 0.76)` 米，y 最大绝对偏移不得超过 `bounds.height × 0.75` 米，z 最大绝对值不得超过 `bounds.width × 0.72` 米。手部可以到达车把参考点 `[0.43, 1.052, ±0.238]`，但不能因此突破这组三轴偏移限制。任意一项失败都应重新生成 JSON。客户端和服务端使用同一数值规则，任一端失败都会拒绝模型。
 
 ### 4.5 皮肤类型和复杂度
@@ -357,28 +357,29 @@ bounds 必须一次性提供 width、height、depth，单位是米，分别限�
 model 规则：
 - model.version 必须是数字 1。
 - model.parts 必须是 2–32 个对象，必须有且只能有一个 id="body" 和一个 id="head"。body 表示主体质量，head 表示头部质量，不能把它们省略或改名。
-- primitive 只能是 ellipsoid、tube、box。
+- primitive 可用 `ellipsoid`、`tube`、`box` 和 `bevel-box`。倒角盒适合硬壳、护板和靴尖。
 - 每个图元必须有唯一小写 id、primitive、material。id 必须匹配 /^[a-z][a-z0-9_-]{0,31}$/，不得重复，且不得包含 helmet 或 backpack。
-- ellipsoid 和 box 只能使用 center、size、可选 anchor、yaw、roll。tube 只能使用 from、to、radius、可选 radius2、anchor、yaw、roll。禁止使用其它字段。
+- ellipsoid、box 和 bevel-box 使用 center、size 及可选 anchor、yaw、roll。tube 使用 from、to、radius 及可选 radius2、anchor、yaw、roll。
 - center、size、from、to 都必须是恰好三个数字的数组。所有局部坐标每轴必须在 -2.5–2.5，ellipsoid 半径和 box 尺寸每轴必须在 0.004–1.2，radius 和 radius2 必须在 0.004–0.45。实际生成尺寸还必须满足上面的部位推荐范围和最终外包络范围。
 - yaw、roll 使用弧度，必须是有限数字，绝对值不能超过 4π。ellipsoid 和 box 先绕 z 轴旋转 roll，再绕 y 轴旋转 yaw。不得使用 NaN、Infinity、字符串数字或数学表达式。
 - anchor 只能是 body、head、neck、back、leftHand、rightHand、leftFoot、rightFoot。身体部件应挂到合理挂点，不能发明新挂点。
 - 身体原点接近座位髋部，车辆把手参考位置约为 [0.43, 1.052, ±0.238]。手臂和手部可以合法延伸到该把手参考点，不要为了贴近髋部而截断手臂。不要生成车架、车轮、道路、碰撞盒或场景。
 
 面数和配饰：
-- 每个 ellipsoid 按 288 个三角面、tube 按 40 个、box 按 12 个计算，总三角面硬上限为 **2400**。
+- 每个 ellipsoid 按 288 个三角面、tube 按 40 个、box 按 12 个、bevel-box 按 44 个计算。总三角面硬上限为 **2400**，最多 32 个图元。
 - **直接按以下图元配额编写（无需心算即可稳保 ≤ 2400）**：
   - `ellipsoid` 最多 **6 个**（仅用于 `body`、`head` 等核心圆润主体）
   - `tube` 最多 **8 个**（用于四肢、尾巴等）
   - `box` 最多 **14 个**（用于手、脚、耳朵、口鼻、眼睛等小部位）
-  （上限 `6×288 + 8×40 + 14×12 = 2216 ≤ 2400`，绝不会超面）。
+  - `bevel-box` 最多 **4 个**（用于头壳、护板和鞋尖）
+  （合计 `6×288 + 8×40 + 14×12 + 4×44 = 2392` 面）。
 - **`triangleBudget` 请直接固定填写 `2400`**（不要自己猜 `800`、`1200`、`1800` 等偏小数字导致低于实际图元面数）。
 - accessories 最多 6 个，只能是 eye、belly、scarf、vest、tail、antenna。anchor 只能是 body、head、back、leftHand、rightHand，scale 只能是 0.5–1.5，color 只能是 #RRGGBB。
 
 固定生成步骤，只按此顺序执行：
 A. 只识别参考图中的一个角色，不猜测图片外内容。
 B. 标出主体、头部、连接部位和所有可见四肢或附属轮廓。
-C. 按上面的图元配额（`ellipsoid ≤ 6`、`tube ≤ 8`、`box ≤ 14`）和安全坐标盒（`x ∈ [-0.44, +0.45]`、`y ∈ [0.48, 1.84]`、`z ∈ [-0.45, +0.45]`）编写每个部位。
+C. 按所选档位的建议配额和安全坐标盒（`x ∈ [-0.44, +0.45]`、`y ∈ [0.48, 1.84]`、`z ∈ [-0.45, +0.45]`）编写每个部位。
 D. 填满全部固定字段：`neckLengthScale` 填 `0.08`、`triangleBudget` 填 `2400`、`bounds` 填 `{"width": 1.04, "height": 1.80, "depth": 0.96}`（或经核验覆盖全部图元的更大合规值），逐项检查范围、挂点、材质引用和唯一 id。
 E. 检查没有 helmet、backpack、车辆、碰撞、路线、脚本、纹理和未知字段。
 F. 只输出最终 JSON，不输出草稿，不输出自检过程。

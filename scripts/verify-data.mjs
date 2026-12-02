@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { Shape } from '../src/core/shape.js';
 import { englishText } from '../src/data/english-text.js';
 import { riderSkinPrompt } from '../src/data/rider-skin-prompt.js';
 import sharedRules from '../src/data/shared-rules.cjs';
+import { emitAnimatedSkinLimbs } from '../src/ride/skin-animation.js';
 import * as game from '../src/test-exports.js';
 
 const require = createRequire(import.meta.url);
@@ -339,11 +342,13 @@ assert.equal(camelResult.valid, true, JSON.stringify(camelResult.errors));
     const [low, medium, high] = ['low', 'medium', 'high'].map(freedom => riderSkinPrompt(language, freedom));
     assert.equal(new Set([low, medium, high]).size, 3);
     for (const prompt of [low, medium, high]) assert.match(prompt, absoluteLimit);
-    const quota = /ellipsoid ≤ (\d+).*tube ≤ (\d+).*box ≤ (\d+)/;
+    const quota = /ellipsoid ≤ (\d+).*tube ≤ (\d+)[,、] *box ≤ (\d+)[,、] *bevel-box ≤ (\d+)/;
     for (const prompt of [low, medium]) {
-      const [, ellipsoids, tubes, boxes] = prompt.match(quota);
-      const cost = ellipsoids * modelTriangleCosts.ellipsoid + tubes * modelTriangleCosts.tube + boxes * modelTriangleCosts.box;
+      const [, ellipsoids, tubes, boxes, bevels] = prompt.match(quota).map(Number);
+      const cost = ellipsoids * modelTriangleCosts.ellipsoid + tubes * modelTriangleCosts.tube +
+        boxes * modelTriangleCosts.box + bevels * modelTriangleCosts['bevel-box'];
       assert.ok(cost <= maxTriangleBudget);
+      assert.ok(ellipsoids + tubes + boxes + bevels <= 32);
       assert.ok(prompt.includes(String(cost)), 'localized prompt describes the actual cost of its suggested quota');
     }
     assert.doesNotMatch(high, quota);
@@ -370,6 +375,7 @@ for (const { valid, ...head } of [
   { primitive: 'ellipsoid', size: [0.20, 0.20, 0.20], yaw: 0, roll: 0.05, valid: true },
   { primitive: 'box', size: [0.44, 0.42, 0.40], yaw: 0.20, roll: 0.05, valid: true },
   { primitive: 'box', size: [0.44, 0.42, 0.40], yaw: 0.20, roll: Math.PI / 4, valid: false },
+  { primitive: 'bevel-box', size: [0.40, 0.40, 0.38], yaw: 0.20, roll: 0.05, valid: true },
 ]) {
   const result = game.validateSkinSpec({
     ...baseSkin,
@@ -380,6 +386,13 @@ for (const { valid, ...head } of [
   });
   assert.equal(result.valid, valid, JSON.stringify(result.errors));
   if (!valid) assert.deepEqual(result.errors, ['model.parts.head: 头部尺寸过大或过小']);
+  if (head.primitive === 'bevel-box') {
+    const triangles = result.spec.model.parts.reduce((sum, part) => sum + sharedRules.SKIN_CONSTANTS.modelTriangleCosts[part.primitive], 0);
+    const mesh = game.makeRiderSkinBody(result.spec);
+    assert.equal(mesh.indices.length / 3, triangles, 'The budget must count actual bevel-box faces');
+    assert.ok(mesh.vertices.every(Number.isFinite));
+    assert.equal(game.validateSkinSpec({ ...result.spec, triangleBudget: triangles - 1 }).valid, false);
+  }
 }
 const taperedExceeded = {
   ...baseSkin,
@@ -493,6 +506,32 @@ const poseSteered = game.movingParts(0, steerLeft, game.grips, { pedalPhase: 0, 
 assert.ok(poseA.shape.vertices.length > 0 && poseA.shape.vertices.every(Number.isFinite));
 assert.notDeepEqual(poseA.shape.vertices, poseB.shape.vertices, 'Custom bike legs/cranks must animate with pedalPhase');
 assert.notDeepEqual(poseA.shape.vertices, poseSteered.shape.vertices, 'Custom bike arms must respond to steering');
+const quarryModels = JSON.parse(readFileSync(new URL('./fixtures/rider-skin-quarry-models.json', import.meta.url), 'utf8'));
+assert.deepEqual(Object.keys(quarryModels), ['low', 'medium', 'high']);
+for (const [tier, proposal] of Object.entries(quarryModels)) {
+  const result = game.validateSkinProposal(proposal);
+  assert.ok(result.valid, tier + ': ' + JSON.stringify(result.errors));
+  const { spec } = result.proposal;
+  const head = spec.model.parts.find(part => part.id === 'head');
+  assert.equal(head.primitive, 'bevel-box', tier);
+  const { modelTriangleCosts } = sharedRules.SKIN_CONSTANTS;
+  const total = spec.model.parts.reduce((sum, part) => sum + modelTriangleCosts[part.primitive], 0);
+  const fullMesh = game.makeRiderSkinBody(spec);
+  assert.equal(fullMesh.indices.length / 3, total, tier);
+  const { armParts, legParts } = game.analyzeSkinLimbs(spec);
+  assert.ok([armParts.left, armParts.right, legParts.left, legParts.right].every(parts => parts.length > 1), tier);
+  const limbs = (spin, steerTransform) => {
+    const shape = new Shape();
+    emitAnimatedSkinLimbs(shape, spec, { spin, steerTransform, grip: game.grips, bodyPose: null });
+    return shape;
+  };
+  const neutral = limbs(0, game.IDENTITY);
+  const staticMesh = game.makeRiderSkinBody(spec, { excludeLimbs: 'all' });
+  assert.equal((staticMesh.indices.length + neutral.indices.length) / 3, total, tier);
+  assert.ok(neutral.vertices.every(Number.isFinite), tier);
+  assert.notDeepEqual(neutral.vertices, limbs(Math.PI / 2, game.IDENTITY).vertices, tier + ' must pedal');
+  assert.notDeepEqual(neutral.vertices, limbs(0, steerLeft).vertices, tier + ' must steer');
+}
 const limblessBikePose = game.movingParts(0, game.IDENTITY, game.grips, { pedalPhase: 0, tuck: 0, stand: 0, skin: limblessSpec });
 assert.ok(limblessBikePose.shape.vertices.length > 0, 'Limbless skin on bike must still render bicycle cranks/pedals');
 const fakeEbike = { kind: 'ebike', pivot: [0.46, 0.61, 0], grip: [0.398, 1.038, 0.25], steering: true, skinTransform: game.vehicleSkinTransform('ebike') };

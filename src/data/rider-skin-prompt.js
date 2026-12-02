@@ -5,24 +5,28 @@ const {
   schemaVersion, rig, maxTriangleBudget, maxLabelLength, maxIdLength, maxPaletteEntries, maxAccessories,
   maxUnresolvedEntries, modelTriangleCosts, accessories, vehicles,
 } = sharedRules.SKIN_CONSTANTS;
-const { ellipsoid, tube, box } = modelTriangleCosts;
+const { ellipsoid, tube, box, 'bevel-box': bevelBox } = modelTriangleCosts;
+const fixedFields = JSON.stringify({
+  schemaVersion, class: 'model', rig, animationProfile: 'seated-soft', allowedVehicles: vehicles,
+  triangleBudget: maxTriangleBudget, unlock: null,
+});
 
 /** @typedef {'low' | 'medium' | 'high'} SkinPromptFreedom */
 
 const freedomGuides = {
   low: {
-    zh: '低自由度。主体用圆角轮廓，躯干和头各用一个椭球或盒体，四肢用细管，手脚和小细节用盒体。沿用参考图的主色与一个强调色。',
-    en: 'Low freedom. Use one ellipsoid or box each for the torso and head, slender tubes for limbs, and boxes for hands, feet and small details. Use the reference image’s main colour and one accent.',
-    caps: { ellipsoid: 2, tube: 5, box: 8 },
+    zh: '低自由度。每个主体用一个大图元，矩形头壳可直接用倒角盒。可见的每条手臂或腿各用两段相接的细管。优先用小盒保留脸部明暗、标志色和清晰的脚尖，重复装饰可以省略。',
+    en: 'Low freedom. Use one large primitive for each core mass and a bevel-box for a rounded rectangular shell. Give each visible arm or leg two joined tubes. Reserve small boxes for face contrast, signature accents and readable toes. Omit repeated decoration first.',
+    caps: { ellipsoid: 2, tube: 8, box: 10, bevelBox: 3 },
   },
   medium: {
-    zh: '中自由度。沿用参考图的躯干与头部轮廓。自行决定局部图元、附属轮廓和配色细节。',
-    en: 'Medium freedom. Preserve the torso and head silhouettes in the reference. Choose the local shapes, appendages and palette details.',
-    caps: { ellipsoid: 4, tube: 8, box: 12 },
+    zh: '中自由度。先做可辨认的头和躯干轮廓，再用两段管连接肘膝。用倒角盒做头壳、护板或靴尖，让颜色分块和轮廓服务于角色。建议配额可在总面数和 32 个图元内互换。',
+    en: 'Medium freedom. Establish a recognisable head and torso silhouette, then connect elbows and knees with paired tubes. Use bevel-boxes for shells, armour or boot toes and use the reference’s distinctive colour blocks. Trade suggested slots within the overall triangle and 32-part limits.',
+    caps: { ellipsoid: 6, tube: 8, box: 14, bevelBox: 4 },
   },
   high: {
-    zh: '高自由度。自行设计主体、图元组合、比例和细节分布，同时保留参考角色的可辨认特征。可自由分配整体三角面预算。',
-    en: 'High freedom. Design the main shape, primitive combinations, proportions and placement of details while retaining the character’s visual identity. Allocate the total triangle budget across primitives as you see fit.',
+    zh: '高自由度。自主组合比例和图元。优先把面数花在剪影和关键表面，从正面和侧面都应认得角色。在添加小件前给可见关节和主要附属轮廓预留图元。',
+    en: 'High freedom. Design proportions and combine primitives freely. Spend triangles on the silhouette and signature surfaces so the character reads from the front and the side. Reserve parts for visible joints and major appendages before adding small details.',
     caps: null,
   },
 };
@@ -32,9 +36,11 @@ function promptQuota(caps) {
   // Reserve inexpensive details so a smaller shared budget can still describe a whole rider.
   const boxes = Math.min(caps.box, Math.floor(maxTriangleBudget / box));
   const tubes = Math.min(caps.tube, Math.floor((maxTriangleBudget - boxes * box) / tube));
-  const ellipsoids = Math.min(caps.ellipsoid, Math.floor((maxTriangleBudget - boxes * box - tubes * tube) / ellipsoid));
-  const cost = ellipsoids * ellipsoid + tubes * tube + boxes * box;
-  return { boxes, tubes, ellipsoids, cost };
+  const details = boxes * box + tubes * tube;
+  const bevelBoxes = Math.min(caps.bevelBox, Math.floor((maxTriangleBudget - details) / bevelBox));
+  const ellipsoids = Math.min(caps.ellipsoid, Math.floor((maxTriangleBudget - details - bevelBoxes * bevelBox) / ellipsoid));
+  const cost = ellipsoids * ellipsoid + bevelBoxes * bevelBox + details;
+  return { boxes, tubes, ellipsoids, bevelBoxes, cost };
 }
 
 /** @param {'zh' | 'en'} language @param {SkinPromptFreedom} freedom @returns {string} */
@@ -42,10 +48,10 @@ export function riderSkinPrompt(language, freedom) {
   const guide = freedomGuides[freedom];
   const quota = guide.caps ? promptQuota(guide.caps) : null;
   const designZh = quota
-    ? `${guide.zh}\n- 建议配额：ellipsoid ≤ ${quota.ellipsoids}、tube ≤ ${quota.tubes}、box ≤ ${quota.boxes}。全部用满为 ${quota.cost} 个三角面。`
+    ? `${guide.zh}\n- 建议配额为 ellipsoid ≤ ${quota.ellipsoids}、tube ≤ ${quota.tubes}、box ≤ ${quota.boxes}、bevel-box ≤ ${quota.bevelBoxes}。全部用满为 ${quota.cost} 个三角面。`
     : guide.zh;
   const designEn = quota
-    ? `${guide.en}\n- Suggested caps: ellipsoid ≤ ${quota.ellipsoids}, tube ≤ ${quota.tubes}, box ≤ ${quota.boxes}. Using every slot costs ${quota.cost} triangles.`
+    ? `${guide.en}\n- Suggested caps are ellipsoid ≤ ${quota.ellipsoids}, tube ≤ ${quota.tubes}, box ≤ ${quota.boxes}, bevel-box ≤ ${quota.bevelBoxes}. Using every slot costs ${quota.cost} triangles.`
     : guide.en;
   return language === 'en' ? promptEn(designEn) : promptZh(designZh);
 }
@@ -60,6 +66,7 @@ const promptZh = design => `你是 FORZERO: BUDGET 的离线图片识别器和 S
 3. spec 只能包含 schemaVersion、id、label、class、rig、palette、proportions、headMode、limbMode、animationProfile、accessories、allowedVehicles、bounds、triangleBudget、model、unlock。不要输出其它 spec 字段。
 
 固定身份字段：
+- 先把这组字段逐字写进 spec，再填写角色内容。${fixedFields}
 - schemaVersion 必须是数字 ${schemaVersion}。
 - class 必须是字符串 "model"。
 - rig 必须是字符串 "${rig}"。
@@ -95,7 +102,7 @@ proportions 必须一次性提供以下全部 10 个字段。它们是相对标�
 bounds 必须一次性提供 width、height、depth，单位是米，分别限制在 0.76–1.10、1.42–1.92、0.60–0.96，且必须大于等于所有图元合并后的实际尺寸。为避免在写 model.parts 前估小导致报错，**建议直接填写 {"width": 1.04, "height": 1.80, "depth": 0.96}**。allowedVehicles 必须精确写成 ${JSON.stringify(vehicles)}。
 
 坐标和尺寸的唯一含义：
-- 全部数值单位都是米。原点是座位髋部 hip=[-0.222,0.990,0]。
+- 全部数值单位都是米。座位髋部参考点是 hip=[-0.222,0.990,0]。坐标直接使用车身基准，避免重复叠加髋部偏移。
 - x 正方向朝车把，y 正方向向上，z 正方向朝骑手一侧，左右使用 ±z。车把参考点约为 [0.43,1.052,±0.238]。
 - center 是图元中心。ellipsoid 的 size 是三个半径，不是直径；box 的 size 是完整长宽高，不是半尺寸；tube 的 from/to 是两端点，radius 和 radius2 是实际半径。
 - body 中心必须落在 x=-0.35–0.15、y=1.05–1.30、z=-0.10–0.10。body 使用 ellipsoid 时每轴半径必须为 x=0.15–0.27、y=0.21–0.35、z=0.14–0.29，使用 box 时每轴完整尺寸必须为 x=0.30–0.54、y=0.42–0.70、z=0.28–0.58。
@@ -111,16 +118,17 @@ bounds 必须一次性提供 width、height、depth，单位是米，分别限�
 model 规则：
 - model.version 必须是数字 1。
 - model.parts 必须是 2–32 个对象，必须有且只能有一个 id="body" 和一个 id="head"。body 表示主体质量，head 表示头部质量，不能把它们省略或改名。
-- primitive 只能是 ellipsoid、tube、box。
+- primitive 可以是 ellipsoid、tube、box、bevel-box。bevel-box 是全边倒角盒，size 与 box 一样使用完整长宽高，尤其适合头壳、护板和靴子。
 - 每个图元必须有唯一小写 id、primitive、material。id 必须匹配 /^[a-z][a-z0-9_-]{0,31}$/，不得重复，且不得包含 helmet 或 backpack。
-- ellipsoid 和 box 只能使用 center、size、可选 anchor、yaw、roll。tube 只能使用 from、to、radius、可选 radius2、anchor、yaw、roll。禁止使用其它字段。
+- ellipsoid、box 和 bevel-box 使用 center、size 及可选 anchor、yaw、roll。tube 使用 from、to、radius 及可选 radius2、anchor、yaw、roll。
 - center、size、from、to 都必须是恰好三个数字的数组。所有局部坐标每轴必须在 -2.5–2.5，ellipsoid 半径和 box 尺寸每轴必须在 0.004–1.2，radius 和 radius2 必须在 0.004–0.45。实际生成尺寸还必须满足上面的部位推荐范围和最终外包络范围。
 - yaw、roll 使用弧度，必须是有限数字，绝对值不能超过 4π。ellipsoid 和 box 先绕 z 轴旋转 roll，再绕 y 轴旋转 yaw。不得使用 NaN、Infinity、字符串数字或数学表达式。
 - anchor 只能是 body、head、neck、back、leftHand、rightHand、leftFoot、rightFoot。身体部件应挂到合理挂点，不能发明新挂点。左右手臂与手部部件请优先标 anchor="leftHand"/"rightHand"，左右腿与脚部部件请优先标 anchor="leftFoot"/"rightFoot"，游戏会自动联动车把转向与踩踏动画；无四肢角色可不标这些挂点，不会强行拉伸。
+- 静态正脸朝 +X，左侧肢体用负 Z，右侧用正 Z。同一侧的肩甲、手套或靴尖沿用对应肢体的挂点。相邻关节端点接齐，面罩、眼睛和外壳留出少量层次以避免面重叠闪烁。
 - 身体原点接近座位髋部，车辆把手参考位置约为 [0.43, 1.052, ±0.238]。手臂和手部可以合法延伸到该把手参考点，不要为了贴近髋部而截断手臂。不要生成车架、车轮、道路、碰撞盒或场景。
 
 面数和配饰：
-- 每个 ellipsoid 按 ${ellipsoid} 个三角面、tube 按 ${tube} 个、box 按 ${box} 个计算，总三角面硬上限为 **${maxTriangleBudget}**。
+- 每个 ellipsoid 按 ${ellipsoid} 个三角面、tube 按 ${tube} 个、box 按 ${box} 个、bevel-box 按 ${bevelBox} 个计算。总三角面硬上限为 **${maxTriangleBudget}**。
 - **triangleBudget 填写 ${maxTriangleBudget}**。
 - accessories 最多 ${maxAccessories} 个，只能是 ${accessories.join('、')}。anchor 只能是 body、head、back、leftHand、rightHand，scale 只能是 0.5–1.5，color 只能是 #RRGGBB。
 
@@ -142,6 +150,7 @@ Output one valid JSON object. If any rule fails, regenerate the JSON without giv
 - The top-level keys are spec, confidence, unresolved and previewNotes. Do not add any other keys.
 - The spec keys are schemaVersion, id, label, class, rig, palette, proportions, headMode, limbMode, animationProfile, accessories, allowedVehicles, bounds, triangleBudget, model and unlock. Do not add any other keys.
 - Set schemaVersion to the number ${schemaVersion}, class to "model", rig to "${rig}" and unlock to null. The id must match /^[a-z0-9][a-z0-9_-]{0,${maxIdLength - 1}}$/ and the label must be at most ${maxLabelLength} characters.
+- Copy these fixed fields into spec before filling in the character. ${fixedFields}
 
 ${design}
 
@@ -160,7 +169,7 @@ Proportions: provide all 10 fields below as multipliers relative to the stock ri
 Provide bounds in metres: width 0.76–1.10, height 1.42–1.92 and depth 0.60–0.96, which must be >= the actual combined size of all parts. Use values like {"width": 1.04, "height": 1.80, "depth": 0.96}. Set allowedVehicles to ${JSON.stringify(vehicles)}.
 
 Geometry:
-- All dimensions are metres. Hip reference is [-0.222,0.990,0]. Positive x points towards the handlebars, y points up and z goes sideways. The handlebar reference is [0.43,1.052,±0.238].
+- All dimensions are metres in the vehicle coordinate system. The hip reference is [-0.222,0.990,0]. Positive X points forward, Y points up, negative Z is left and positive Z is right. The handlebar reference is [0.43,1.052,±0.238].
 - The body centre must lie within x −0.35 to 0.15, y 1.05 to 1.30 and z −0.10 to 0.10. Body ellipsoid radii must be x 0.15–0.27, y 0.21–0.35 and z 0.14–0.29. Body box dimensions must be x 0.30–0.54, y 0.42–0.70 and z 0.28–0.58.
 - The head centre must lie within x −0.05 to 0.20, y 1.45 to 1.72 and z −0.10 to 0.10. Head ellipsoid radii must be 0.11–0.22 on each axis. Head box dimensions must be 0.22–0.44 on each axis.
 - After scaling and rotation, the longest side of the head's axis-aligned bounding box may be at most 0.56 m. With default multipliers, a round head with size=[0.20,0.20,0.20] and roll=0.05 still spans 0.40 m.
@@ -172,12 +181,13 @@ Geometry:
 
 Model:
 - Set model.version to 1. Provide 2–32 objects in model.parts, with exactly one id="body" for the torso and one id="head" for the head.
-- Each part needs a unique lowercase id, a primitive and a material. IDs must match /^[a-z][a-z0-9_-]{0,31}$/ and cannot contain helmet or backpack. Supported primitives: ellipsoid, tube and box.
-- Ellipsoid and box use center and size, plus optional anchor, yaw and roll. Tube uses the endpoints from and to and radius, plus optional radius2, anchor, yaw and roll. Do not add other fields.
+- Each part needs a unique lowercase id, a primitive and a material. IDs must match /^[a-z][a-z0-9_-]{0,31}$/ and cannot contain helmet or backpack. Use ellipsoid, tube, box or bevel-box. A bevel-box has chamfered edges and the same full dimensions as a box.
+- Ellipsoid, box and bevel-box use center and size, plus optional anchor, yaw and roll. Tube uses the endpoints from and to and radius, plus optional radius2, anchor, yaw and roll.
 - center, size, from and to each contain exactly three numbers. Local coordinates range from −2.5 to 2.5. Ellipsoid size is three radii. Box size is three full dimensions. Each radius or dimension is 0.004–1.2. Tube radius and radius2 are 0.004–0.45. Apply the narrower body, head and combined limits above.
 - yaw and roll are finite numbers in radians with absolute value ≤ 4π. For ellipsoid and box, apply roll about z first, then yaw about y. Do not use NaN, Infinity, strings for numbers or expressions.
 - Allowed anchors: body, head, neck, back, leftHand, rightHand, leftFoot, rightFoot. Tag left/right arms and hands with anchor="leftHand"/"rightHand", and left/right legs and feet with anchor="leftFoot"/"rightFoot" so the game animates steering and pedaling automatically; omit limb anchors on limbless characters. Arms may extend to the handlebar reference. Do not generate a bicycle frame, wheels, roads, collision boxes or scenery.
+- Point the face towards +X. Attach armour, gloves and toe caps to the same anchor as the limb carrying them. Join adjacent endpoints at joints and leave a slight separation between overlapping visor and eye surfaces to avoid flicker.
 
-Budget each ellipsoid at ${ellipsoid} triangles, each tube at ${tube} and each box at ${box}, with a hard maximum total of **${maxTriangleBudget}**. **Set "triangleBudget": ${maxTriangleBudget}**. Allow at most ${maxAccessories} accessories from ${accessories.join(', ')}. Allowed accessory anchors: body, head, back, leftHand, rightHand. Accessory scale is 0.5–1.5 and colour is #RRGGBB.
+Budget each ellipsoid at ${ellipsoid} triangles, tube at ${tube}, box at ${box} and bevel-box at ${bevelBox}. The hard maximum total is **${maxTriangleBudget}**. **Set "triangleBudget": ${maxTriangleBudget}**. Allow at most ${maxAccessories} accessories from ${accessories.join(', ')}. Allowed accessory anchors are body, head, back, leftHand and rightHand. Accessory scale is 0.5–1.5 and colour is #RRGGBB.
 
 Identify only the character shown. Map its shapes to the supported primitives, fill all required fields, calculate the triangle cost and check bounds, hip offsets, dimensions, material references and anchors. List uncertain rear surfaces, joints or poses in unresolved, an array of at most ${maxUnresolvedEntries} strings. previewNotes is an array of at most ${maxUnresolvedEntries} short strings. confidence is a number from 0 to 1. Return only the final validated JSON.`;

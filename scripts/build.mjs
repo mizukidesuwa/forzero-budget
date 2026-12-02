@@ -3,11 +3,11 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import esbuild from 'esbuild';
-import { buildIdentity, buildManifestName, describeBuildFile, mobileBuildFile, readSourceCommit, stampBuildIdentity } from './build-manifest.mjs';
+import { buildIdentity, buildManifestName, describeBuildFile, mobileBuildFile, readSourceCommit, releaseMapDirectory, releaseMapPacks, stampBuildIdentity } from './build-manifest.mjs';
 import { makeMapAuthorKit } from './build-map-author-kit.mjs';
 import { createDeterministicZip } from './deterministic-zip.mjs';
 
-export const VERSION = '3.0.1';
+export const VERSION = '3.0.2';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '..');
@@ -117,6 +117,7 @@ if (release) {
   releaseFiles.set(mobileName, Buffer.from(mobileHtml));
   const kit = await makeMapAuthorKit(build.id);
   releaseFiles.set(kit.filename, kit.archive);
+  for (const file of releaseMapPacks) releaseFiles.set(file, readFileSync(join(root, releaseMapDirectory, file)));
 }
 
 mkdirSync(outBase, { recursive: true });

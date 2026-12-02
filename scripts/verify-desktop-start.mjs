@@ -109,12 +109,15 @@ try {
     seedSave(olderPortable,olderSave),
     seedSave(second,{...independent,friends:archive}),
   ]);
-  const expectedSave = snapshot('Previous 3.0.0 Windows');
-  const priorRelease = join(temp, 'forzero-budget-windows-x64-3.0.0');
+  const expectedSave = snapshot('Previous 3.0.1 Windows');
+  const priorRelease = join(temp, 'forzero-budget-windows-x64-3.0.1');
+  const previousSave = snapshot('Previous 3.0.0 Windows');
+  const previousRelease = join(temp, 'forzero-budget-windows-x64-3.0.0');
   const priorMistperch = join(temp, 'forzero-budget-windows-x64-2.6.6fork-b7');
   const mistperchSave = snapshot('Previous Mistperch Windows');
   await Promise.all([
     seedSave(priorRelease, expectedSave),
+    seedSave(previousRelease, previousSave),
     seedSave(priorMistperch, mistperchSave),
     seedSave(join(temp, 'forzero-budget-2.6.6fork-b7'), snapshot('Previous Mistperch light')),
     seedSave(join(temp, 'forzero-budget-windows-x64-2.6.6'), snapshot('Previous standard Windows')),
@@ -125,6 +128,7 @@ try {
   assert.equal(firstStatus.buildVersion,label);
   assert.deepEqual((await (await request(base+1,'/app/save')).json()).data,expectedSave);
   assert.deepEqual(JSON.parse(await readFile(join(priorRelease,'save','player-data.json'),'utf8')),expectedSave);
+  assert.deepEqual(JSON.parse(await readFile(join(previousRelease,'save','player-data.json'),'utf8')),previousSave);
   assert.deepEqual(JSON.parse(await readFile(join(priorMistperch,'save','player-data.json'),'utf8')),mistperchSave);
   assert.deepEqual(JSON.parse(await readFile(join(priorPortable,'save','player-data.json'),'utf8')),oldPortable);
   assert.deepEqual(JSON.parse(await readFile(join(priorLight,'save','player-data.json'),'utf8')),oldLight);

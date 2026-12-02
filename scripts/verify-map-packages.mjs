@@ -17,7 +17,7 @@ import {
   setActiveCampus, setStorage, worldShapes,
 } from '../src/test-exports.js';
 import { installMapPackage, installedMapPackagesKey, refreshInstalledMapRevisions, restoreInstalledMapPackages } from '../src/world/map-packages.js';
-import { buildIdentity } from './build-manifest.mjs';
+import { buildIdentity, releaseMapDirectory } from './build-manifest.mjs';
 import { openTestBrowser } from './browser-runner.mjs';
 
 const root = resolve(import.meta.dirname, '..');
@@ -45,7 +45,10 @@ for (let at = 0; archive.readUInt32LE(at) === 0x04034b50;) {
 assert.equal(JSON.parse(files.get('MAP-KIT.json')).gameVersion, build.id);
 assert.deepEqual(JSON.parse(files.get('ASSETS.json')).assets, mapAssetDefinitions);
 assert.match(files.get('ASSETS.md'), /collides/);
-assert.equal(files.get(mapAssetDefinitions.barrier.source), await readFile(resolve(root, mapAssetDefinitions.barrier.source), 'utf8'));
+for (const { source } of Object.values(mapAssetDefinitions)) {
+  assert.equal(files.get(source), await readFile(resolve(root, source), 'utf8'));
+}
+assert.equal(files.get('src/core/math.js'), await readFile(resolve(root, 'src/core/math.js'), 'utf8'));
 
 const sample = JSON.parse(files.get('harbor.json'));
 const name = sample.name;
@@ -137,7 +140,54 @@ const handoffCells = meshCells({ Mesh: class {} }, worldShapes).length;
 assert.ok(handoffTriangles <= budget.maxTriangles && handoffCells <= budget.maxMeshCells);
 assert.ok(createWorldQuery(handoff.id).buildingAt(24, 25));
 
+const quarryFile = 'grey-ridge-quarry.json';
+const quarryText = files.get(quarryFile);
+assert.equal(quarryText, await readFile(resolve(root, releaseMapDirectory, quarryFile), 'utf8'));
+const quarry = JSON.parse(quarryText);
+assert.throws(() => installMapPackage(JSON.stringify({ ...quarry, assetVersion: 1 })), /quarry-block requires public asset catalogue version 2/);
+const invalidBlock = { ...quarry.assets[0], height: -2 };
+assert.throws(() => installMapPackage(JSON.stringify({ ...quarry, assets: [invalidBlock] })), /assets\[0\]\.height/);
+assert.equal(installMapPackage(quarryText).id, quarry.id);
+setActiveCampus(quarry.id);
+buildRidingScene(quarry.id);
+const quarryQuery = createWorldQuery(quarry.id);
+const solidBlock = quarry.assets.find(item => item.id === 'quarry-block' && item.collides);
+const visualBlock = quarry.assets.find(item => item.id === 'quarry-block' && !item.collides);
+assert.ok(quarryQuery.buildingAt(solidBlock.x, solidBlock.z), 'Solid quarry block must register a footprint');
+assert.equal(quarryQuery.buildingAt(visualBlock.x, visualBlock.z), null, 'Decorative quarry block must have no footprint');
+for (const id of ['park-bench', 'street-lamp']) {
+  const prop = quarry.assets.find(item => item.id === id);
+  assert.equal(quarryQuery.buildingAt(prop.x, prop.z), null, id + ' is decorative');
+  assert.throws(() => installMapPackage(JSON.stringify({ ...quarry, assets: [{ ...prop, collides: true }] })), /expected false for decorative asset/);
+}
+const [quarryLoop, quarryDescent] = coursesByCampus[quarry.id];
+assert.deepEqual(quarryLoop.gates[0].p, quarryLoop.gates.at(-1).p, 'Quarry loop must close at the timing line');
+assert.ok(Math.abs(quarryDescent.length - 450) < 1);
+assert.ok(quarryDescent.path.rows.every(({ p: [x, , z] }) => quarryQuery.surfaceKindAt(x, z) === 'gravel'));
+const quarryTriangles = worldShapes.reduce((sum, shape) => sum + shape.indices.length / 3, 0);
+const quarryCells = meshCells({ Mesh: class {} }, worldShapes).length;
+assert.ok(quarryTriangles <= 9500 && quarryCells <= 300, JSON.stringify({ quarryTriangles, quarryCells }));
+console.log('Grey Ridge Quarry passed catalogue, both layouts, collision and geometry budgets: ' + quarryTriangles +
+  ' triangles, ' + quarryCells + ' mesh cells.');
+
 if (!process.argv.includes('--browser')) process.exit(0);
+
+function followCourse({ race, along, clamp }, maxSeconds) {
+  let nearest = 0;
+  for (let tick = 0; tick < 120 * maxSeconds && race.phase === 'race'; tick++) {
+    const { rider, event: { path } } = race;
+    let gap = Infinity;
+    for (let i = Math.max(0, nearest - 8); i < Math.min(path.rows.length, nearest + 65); i++) {
+      const p = path.rows[i].p, distance = Math.hypot(rider.position[0] - p[0], rider.position[2] - p[2]);
+      if (distance < gap) { nearest = i; gap = distance; }
+    }
+    const aim = along(path, path.rows[nearest].distance + clamp(2.5 + rider.speed * 0.22, 3, 5.4));
+    const delta = Math.atan2(aim[2] - rider.position[2], aim[0] - rider.position[0]) - rider.heading - rider.yawRate * 0.085;
+    const turn = Math.atan2(Math.sin(delta), Math.cos(delta));
+    race.advance(1 / 120, { gas: rider.speed < 8, brake: rider.speed > 8.6, left: turn < -0.03, right: turn > 0.03, sprint: false });
+  }
+}
+
 const desktop = resolve(process.env.FORZERO_RELEASE_DIR ?? 'dist-v2/desktop');
 const site = await loadStaticAssets(pathToFileURL(resolve(desktop, 'index.html')));
 const originalPage = site['/index.html'].body.toString('utf8');
@@ -452,7 +502,6 @@ try {
   assert.equal(await evaluate('__FORZERO__.race.event.id'), 'tailrace-sprint');
   const tested = await evaluate(`(() => {
     const f = __FORZERO__, r = f.race, ui = f.ui;
-    const step = 1 / 120;
     const accelerate = { gas: true, brake: false, left: false, right: false, sprint: false };
     const gates = r.event.gates;
     const start = () => {
@@ -473,19 +522,7 @@ try {
     pass(gates[3]);
     const missBlocked = r.phase === 'race' && r.nextGate === 1 && r.missedGate;
     start();
-    let nearest = 0;
-    for (let tick = 0; tick < 120 * 60 && r.phase === 'race'; tick++) {
-      const rider = r.rider, path = r.event.path;
-      let gap = Infinity;
-      for (let i = Math.max(0, nearest - 8); i < Math.min(path.rows.length, nearest + 65); i++) {
-        const p = path.rows[i].p, dist = Math.hypot(rider.position[0] - p[0], rider.position[2] - p[2]);
-        if (dist < gap) { nearest = i; gap = dist; }
-      }
-      const aim = f.along(path, path.rows[nearest].distance + f.clamp(2.5 + rider.speed * 0.22, 3, 5.4));
-      const delta = Math.atan2(aim[2] - rider.position[2], aim[0] - rider.position[0]) - rider.heading - rider.yawRate * 0.085;
-      const turn = Math.atan2(Math.sin(delta), Math.cos(delta));
-      r.advance(step, { ...accelerate, gas: rider.speed < 8, brake: rider.speed > 8.6, left: turn < -0.03, right: turn > 0.03 });
-    }
+    (${followCourse})(f, 60);
     const finish = r.lastRun && { timeMs: r.lastRun.time, splits: r.lastRun.splits };
     ui.exitActivity.click();
     r.rider.position = f.courseGround(r.event, [24, 0, 7]);
@@ -518,6 +555,33 @@ try {
   console.log('Independent author handoff passed: ' + handoff.name + ', ' + handoffTriangles + ' triangles, ' + handoffCells +
     ' mesh cells, barrier at ' + tested.collision.z.toFixed(2) + ' m, timed ' + tested.finish.timeMs.toFixed(2) +
     ' ms, recovered and reloaded, ' + handoffFrame.p95.toFixed(1) + ' ms P95 on ' + handoffFrame.gpu);
+
+  await importPackage(quarryText, true);
+  await travelTo(quarry.id);
+  assert.equal(await evaluate('__FORZERO__.ui.campusName.textContent'), quarry.name);
+  for (const course of quarry.courses) {
+    const run = await evaluate(`(() => {
+      const f = __FORZERO__, { race, ui } = f;
+      ui.exitActivity.click();
+      ui.coursePicker.value = ${JSON.stringify(course.id)};
+      ui.coursePicker.dispatchEvent(new Event('change'));
+      ui.startTrial.click();
+      for (let i = 0; i < 1000 && race.phase === 'count'; i++) race.step();
+      (${followCourse})(f, 420);
+      return { id: race.event.id, phase: race.phase, nextGate: race.nextGate, position: race.rider.position,
+        timeMs: race.lastRun?.time, splits: race.lastRun?.splits };
+    })()`);
+    assert.equal(run.id, course.id);
+    assert.equal(run.phase, 'done', JSON.stringify(run));
+    assert.equal(run.splits.length, course.gates.length);
+    assert.equal(run.splits.at(-1), run.timeMs);
+    console.log('Grey Ridge Quarry ' + run.id + ' finished with ' + run.splits.length + ' gates in ' + run.timeMs.toFixed(2) + ' ms.');
+  }
+  await evaluate('__FORZERO__.ui.exitActivity.click()');
+  const quarryFrame = await sampleFrame();
+  const quarrySoftware = /swiftshader|software|llvmpipe/i.test(quarryFrame.gpu);
+  assert.ok(quarryFrame.p95 < (quarrySoftware ? budget.softwareP95Ms : budget.hardwareP95Ms), JSON.stringify(quarryFrame));
+  console.log('Grey Ridge Quarry frame p95: ' + quarryFrame.p95.toFixed(1) + ' ms on ' + quarryFrame.gpu + '.');
 } finally {
   await browser?.close();
   await new Promise(done => server.close(done));
