@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { mapAssetCatalogVersion, mapAssetDefinitions, mapAuthoringLimits, mapPackageFormat, mapPackageVersion } from '../src/data/map-authoring.js';
-import { buildIdentity } from './build-manifest.mjs';
+import { buildIdentity, releaseMapDirectory, releaseMapPacks } from './build-manifest.mjs';
 import { createDeterministicZip } from './deterministic-zip.mjs';
 
 const root = resolve(import.meta.dirname, '..');
@@ -19,6 +19,7 @@ export async function makeMapAuthorKit(version) {
   const catalogMarkdown = ['# FORZERO Public Map Assets', '', 'Game ' + version + ' · Asset catalog ' + mapAssetCatalogVersion, ''];
   for (const [id, asset] of Object.entries(mapAssetDefinitions)) {
     catalogMarkdown.push('## ' + id, '', asset.description, '', asset.collision, '',
+      'Available from asset catalogue version ' + asset.since + '.', '',
       '| Parameter | Type | Unit | Default | Allowed values |', '| --- | --- | --- | --- | --- |');
     for (const [parameter, definition] of Object.entries(asset.parameters)) {
       const choices = definition.values?.join(', ') ?? (definition.min !== undefined ? definition.min + ' to ' + definition.max : '—');
@@ -36,7 +37,9 @@ export async function makeMapAuthorKit(version) {
   const sources = [
     ['README.md', 'src/world/maps/UGC.md'],
     ['harbor.json', 'scripts/fixtures/harbor-ugc.json'],
+    ...releaseMapPacks.map(file => [file, join(releaseMapDirectory, file)]),
     ['LICENSE', 'LICENSE'],
+    ['src/core/math.js', 'src/core/math.js'],
     ['src/data/map-authoring.js', 'src/data/map-authoring.js'],
     ...[...new Set(Object.values(mapAssetDefinitions).map(asset => asset.source))].map(path => [path, path]),
   ];

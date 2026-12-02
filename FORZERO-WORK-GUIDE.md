@@ -21,10 +21,11 @@
 | `src/data/shared-rules.cjs`、`server/shared-rules.cjs` | 联机捉人、路线规则/路网快照与皮肤限制单源真源（双端复用） | `npm run lint`、`node scripts/verify-data.mjs`、`node server/verify.mjs` |
 | `src/data/maps.cjs`、`src/world/registry.js`、`src/world/scene-builder.js`、`src/data/courier-sites.js` | 双端共用地图目录、修订绑定的底图与高程、稳定闪送地标和旧发现进度映射 | `node scripts/verify-map-registration.mjs --browser`、`node scripts/verify-maps.mjs harbor`、`node scripts/verify-map-assets-perf.mjs --harbor` |
 | `src/data/map-authoring.js`、`src/world/map-package-format.js`、`src/world/map-package-scene.js`、`src/world/map-packages.js` | 地图内容包、公开资产目录、同修订保存与恢复、导入后的旅行和骑行 | `node scripts/build-map-author-kit.mjs`、`node scripts/verify-map-packages.mjs --browser` |
+| `src/world/maps/packs/`、`src/world/assets/quarry-block.js` | 灰岭采石场独立 JSON、可复用切石料块和地图作者套件内容 | `node scripts/verify-map-packages.mjs --browser`、`node scripts/verify-release-staging.mjs` |
 | `src/data/routes.js`、`src/race/seed-code.js`、`src/race/route-code.js`、`src/race/route-key.js`、`src/race/route-validation.js` | 版本化 fixed/seed/network RouteRef、R1 编码、网络 revision/边链校验、canonical key、路线几何指纹和环境键（`seed-code`/`route-code`/`route-key` 已启用 `// @ts-check` + JSDoc 契约） | `npm run typecheck`、`node scripts/verify-data.mjs`、路线编码回环和网络重建探针 |
 | `src/world/route-resolver.js`、`src/world/route-builder.js`、`src/world/seed-courses.js`、`src/ui/map-controls.js`、`src/ui/seed-dialog.js`、`src/ui/app.js` | fixed/seed/network `R1...` 路线导入、地图点选道路建线、道路边路线重建、方向/圈数变体和联机身份 | `npm run build`、`node scripts/verify-route-builder-chase.mjs`、`node scripts/verify-browser.mjs` |
 | `src/data/rider-skins.js`、`src/ride/rider-skin.js`、`src/ride/models.js` | shared-rider-v1 SkinModelSpec、AI JSON/ModelFile 导入、比例/挂点/图元白名单、完整非人类模型发射（`rider-skin.js` 已启用 `// @ts-check` + JSDoc 契约） | `npm run typecheck`、`node scripts/verify-data.mjs`、SkinModelSpec 导入和网格探针 |
-| `src/data/rider-skin-prompt.js`、`src/ui/settings-dialog.js`、`src/data/shared-rules.cjs` | 车库内三档中英文生成提示词。提示词配额由共享图元成本和面数上限生成，导入和联机准入使用同一上限 | `node scripts/verify-data.mjs`、`node scripts/verify-browser.mjs`、`node server/verify.mjs` |
+| `src/data/rider-skin-prompt.js`、`src/ui/settings-dialog.js`、`src/data/shared-rules.cjs`、`src/core/shape.js` | 三档双语提示词、倒角盒网格、导入与联机共用的图元成本和面数上限 | `node scripts/verify-data.mjs`、`node scripts/verify-browser.mjs`、`node server/verify.mjs` |
 | `src/ride/vehicles.js`、`src/ride/models.js`、`src/ride/skin-animation.js`、`src/data/vehicles.js`、`src/replay/ghost.js`、`src/online/client.js`、`server/server.mjs` | 独立骑手皮肤缓存、动态四肢踩踏/转向联动（`skin-animation.js` 已启用 `// @ts-check` + JSDoc）、四载具座椅挂点适配、本地/Ghost/联机 profile 与规范哈希 | `npm run typecheck`、`node scripts/verify-data.mjs`、`node scripts/verify-save.mjs`、`node scripts/verify-four-player.mjs --drive`、`node server/verify.mjs` |
 | `src/world/traffic.js`、`src/render/traffic.js`、`src/ride/physics.js` | 按物理时间复用车流姿态，渲染点与碰撞姿态隔离 | `node scripts/verify-maps.mjs`、`node scripts/verify-esm-parity.mjs` |
 | `src/world/ride-environment.js`、`src/world/environment.js`、`src/race/environment-key.js`、`src/race/time-trial.js`、`src/race/records.js` | 发车时冻结天气、风场、交通和碰撞。好友影子可在匹配设置下复现房间车流与阵风种子，成绩按完整环境标识比较。旧环境元数据按档案处理 | `node scripts/verify-deterministic-race.mjs`、`node scripts/verify-browser.mjs`、`node scripts/verify-save.mjs` |
@@ -59,21 +60,21 @@
 
 > 历史交付与早期架构见 [HISTORY.md](HISTORY.md)；版本流水见 [CHANGELOG.md](CHANGELOG.md)；1.8.6 车流见本地归档 `szu-litchi-dev/ride-update/1.8.6-traffic.md`。巨型 `perf-*.json`、截图与旧包已归档至 `D:\szubikeGPT-archive\`。
 
-## 1. 3.0.1 构建产物与本地版
+## 1. 3.0.2 构建产物与本地版
 
 - Windows 便携版构建需要同一个官方 Node.js 22 Windows x64 归档内的 `node.exe` 和完整的 `LICENSE`。将 `FORZERO_NODE_EXE` 指向解压后的二进制，再执行 `npm run build:release:win`。构建器默认从二进制同目录读取 `LICENSE`，也可通过 `FORZERO_NODE_LICENSE` 指定该归档里的许可文件。
 - 性能检查默认只测当前构建，报告写入 `dist-v2/hardware-perf.verify.json`。当前预算为硬件渲染 p95 120 ms、软件渲染 p95 250 ms、JS 堆峰值 640 MiB 和浏览器进程内存峰值 3 GiB。切图报告还记录加载阶段观测到的 JS 堆峰值、场景稳定后的低水位与 P99。历史硬件对比可传 `--baseline=<目录>`，目录需含旧版桌面 `index.html`。对比 3.0.0 这类包含四张内置地图的版本时加 `--baseline-current-maps`。
 - 玩家性能目标先以 Windows 10/11、AMD Radeon 610M 级硬件 WebGL、Chrome、1280×720、快渲染及 FXAA 为参照，在雨天栖霭湖山道以 60 Hz 预算统计。帧间隔 P95 ≤ 18.67 ms、P99 ≤ 35.33 ms，超过一帧预算加 2 ms 的比例 ≤ 5%，超过两帧预算加 2 ms 的比例 ≤ 1%。输入到物理响应和首次 WebGL 提交的 P95 分别 ≤ 50 ms 与 66.67 ms。
 - Windows 上执行 `node scripts/verify-player-performance.mjs --hardware --desktop-only --require-target`，避免和其他负载同时运行。可加 `--baseline=<目录>` 进行同显卡对比。报告位于 `dist-v2/player-performance.verify.json`。
 - 托管 CI 使用 Chrome 软件渲染检查键盘、手机布局及触屏输入，并保留性能报告。手机真机按同地图、天气和画质采集性能轨迹，记录具体机型、浏览器、刷新率和屏幕分辨率。端到端输入延迟需在设备上采样。
-- `npm run build:release` 生成 `dist-v2/desktop/`、桌面 ZIP、手机离线 HTML 和地图作者套件。附件文件名由 `package.json` 的正式版本号生成。`npm run build` 的开发版手机文件为 `forzero-budget-mobile.html`。执行 `npm run build:release:win` 可生成内置 `runtime/node.exe` 的 Windows ZIP。
+- `npm run build:release` 生成 `dist-v2/desktop/`、桌面 ZIP、手机离线 HTML、地图作者套件和独立地图包 `grey-ridge-quarry.json`。游戏和套件文件名使用 `package.json` 的正式版本号。`npm run build` 的开发版手机文件为 `forzero-budget-mobile.html`。执行 `npm run build:release:win` 可生成内置 `runtime/node.exe` 的 Windows ZIP。
 - `npm run release:stage` 将归档和校验清单暂存到 `dist-v2/release/v<构建标识>/`。`npm run release:github` 按 `AGENTS.md` 生成 `github-upload-<构建标识>/repo/` 和 `release-assets/`。
 - GitHub 导出先校验候选源码，再在隔离副本中运行 `npm ci` 和 `npm test`。验证通过后才替换旧导出，测试生成的依赖和构建文件留在隔离目录。
 - `.github/workflows/ci.yml` 在 `main` 推送、PR 和 `v*` 标签上运行 Windows 和 Ubuntu 校验及 Chrome 桌面、手机和四客户端联机验收。通过后，`main` 可部署 Pages，`v<构建标识>` 标签可进入 Release。Release 在 Windows 上暂存并验收便携包，Ubuntu 对同一份候选执行 `verify:e2e`，然后校验版本、提交和附件 SHA-256 并发布。PR 通过 `Required checks` 状态检查后可合入 `main`。
 - 发行浏览器验收可用 `npm run verify:e2e -- --skip-build --e2e-group=<组>` 运行其中一组。`browser`、`activities`、`multiplayer` 和 `performance` 四组须全部通过。已有标签的发布补验可在 `main` 手动运行 CI 并传入 `release_tag`。验收校对标签指向的源码提交、候选清单和本轮运行时代码。
 - `dist-v2/build-manifest.json` 指定本次构建的手机 HTML 和发行附件及其校验值。浏览器验收 `node scripts/verify-browser.mjs` 和手机预览 `node scripts/serve-phone.mjs` 从该清单选择手机文件。手动指定其他构建时使用 `FORZERO_BUILD_DIR`，或通过 `FORZERO_MOBILE_HTML` 提供明确文件。
 - fork 工作区的 `szu-litchi-dev/` 是本地历史归档，发行产物沿用上游 2.x 构建链。
-- 3.0.1 桌面版依次查找同级目录里的 3.0.0、栖霭湖山道 b7、b6、b5，以及 2.6.6 与更早的正式版存档。手机单文件通过游戏设置导出和导入备份。
+- 3.0.2 桌面版依次查找同级目录里的 3.0.1、3.0.0、栖霭湖山道 b7、b6、b5，以及 2.6.6 与更早的正式版存档。手机单文件通过游戏设置导出和导入备份。
 
 ### 栖霭湖山道迁移与验证
 

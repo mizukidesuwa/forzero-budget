@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { buildIdentity, checkBuildFile, readBuildManifest } from './build-manifest.mjs';
+import { buildIdentity, checkBuildFile, readBuildManifest, releaseMapPacks } from './build-manifest.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const argv = process.argv.slice(2);
@@ -57,6 +57,7 @@ const requiredReleaseFiles = [
   `forzero-budget-${version}.zip`,
   `forzero-budget-mobile-${version}.html`,
   `forzero-map-author-kit-${version}.zip`,
+  ...releaseMapPacks,
 ];
 const winZipFile = `forzero-budget-windows-x64-${version}.zip`;
 const build = readBuildManifest(buildDir,pkg);
@@ -154,6 +155,7 @@ function buildReleaseNotes(checksumLines) {
     `- **桌面轻量版（需自备 Node.js 22+）**：下载 \`forzero-budget-${version}.zip\`，解压后双击 **\`启动游戏.bat\`**（支持本地自动存档与局域网 P2P 好友联机；也可直接用浏览器打开 \`index.html\`）。`,
     `- **手机离线单文件版**：下载 \`forzero-budget-mobile-${version}.html\`，直接用手机浏览器打开即可离线游玩。`,
     `- **地图作者套件**：下载 \`forzero-map-author-kit-${version}.zip\`，其中包含地图格式指南、公开资产目录、源码和可导入示例。`,
+    ...releaseMapPacks.map(file => `- **可导入地图包**。下载 \`${file}\`，在游戏的「设置 → 地图内容包」中导入，再从旅行站进图。`),
     '',
     `## v${version} 主要更新`,
     '',

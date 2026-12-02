@@ -1,5 +1,5 @@
 // @ts-check
-import { mapAssetCatalogVersion, mapAssetDefinitions, mapAuthoringLimits as limits, mapPackageFormat, mapPackageVersion, mapTerrainAppearance } from '../data/map-authoring.js';
+import { legacyMapAssetCatalogVersion, mapAssetCatalogVersion, mapAssetDefinitions, mapAuthoringLimits as limits, mapPackageFormat, mapPackageVersion, mapTerrainAppearance } from '../data/map-authoring.js';
 
 /** @typedef {import('../data/maps.cjs').MapBounds} Bounds */
 /** @typedef {[number, number]} Point */
@@ -7,13 +7,16 @@ import { mapAssetCatalogVersion, mapAssetDefinitions, mapAuthoringLimits as limi
 /** @typedef {{ road: string, start: number, end: number }} MapSection */
 /** @typedef {{ at: number, name: string, halfWidth: number }} MapGate */
 /** @typedef {{ id: string, name: string, description: string, sections: MapSection[], gates: MapGate[] }} MapCourse */
-/** @typedef {{ id: 'barrier', x: number, z: number, width: number, yaw: number, kind: 'works' | 'clearance', collides: boolean }} MapAsset */
+/** @typedef {typeof legacyMapAssetCatalogVersion | typeof mapAssetCatalogVersion} AssetVersion */
+/** @typedef {{ x: number, z: number, yaw: number }} AssetPlacement */
+/** @typedef {AssetPlacement & { width: number, collides: boolean }} SolidAssetPlacement */
+/** @typedef {(SolidAssetPlacement & ({ id: 'barrier', kind: 'works' | 'clearance' } | { id: 'quarry-block', depth: number, height: number })) | (AssetPlacement & { id: 'park-bench' | 'street-lamp', collides: false })} MapAsset */
 /** @typedef {{ point: Point, heading: number }} MapSpawn */
 /**
  * @typedef {object} MapPackage
  * @property {typeof mapPackageFormat} format
  * @property {typeof mapPackageVersion} schemaVersion
- * @property {typeof mapAssetCatalogVersion} assetVersion
+ * @property {AssetVersion} assetVersion
  * @property {string} id
  * @property {string} mapRevision
  * @property {string} name
@@ -85,20 +88,34 @@ function spawn(value, path, bounds) {
   return { point: point(source.point, path + '.point', bounds), heading: number(source.heading ?? 0, path + '.heading', -limits.maxAngle, limits.maxAngle) };
 }
 
-/** @param {unknown} value @param {number} index @param {Bounds} bounds @returns {MapAsset} */
-function asset(value, index, bounds) {
+/** @param {unknown} value @param {number} index @param {Bounds} bounds @param {AssetVersion} version @returns {MapAsset} */
+function asset(value, index, bounds, version) {
   const path = 'assets[' + index + ']';
   const source = object(value, path);
   const id = source.id;
-  if (id !== 'barrier') return fail(path + '.id', 'unknown public asset ' + String(id).slice(0, limits.id));
-  const definition = mapAssetDefinitions[id].parameters;
+  if (id !== 'barrier' && id !== 'quarry-block' && id !== 'park-bench' && id !== 'street-lamp') {
+    return fail(path + '.id', 'unknown public asset ' + String(id).slice(0, limits.id));
+  }
+  const { since, parameters } = mapAssetDefinitions[id];
+  if (version < since) return fail(path + '.id', id + ' requires public asset catalogue version ' + since);
   const [x, z] = point([source.x, source.z], path + '.position', bounds);
-  const width = number(source.width, path + '.width', definition.width.min, definition.width.max);
-  const yaw = number(source.yaw ?? definition.yaw.default, path + '.yaw', definition.yaw.min, definition.yaw.max);
-  const kind = source.kind ?? definition.kind.default;
-  if (kind !== 'works' && kind !== 'clearance') return fail(path + '.kind', 'expected works or clearance');
-  const collides = source.collides ?? definition.collides.default;
+  const yaw = number(source.yaw ?? parameters.yaw.default, path + '.yaw', parameters.yaw.min, parameters.yaw.max);
+  if (id === 'park-bench' || id === 'street-lamp') {
+    if (source.collides != null && source.collides !== false) return fail(path + '.collides', 'expected false for decorative asset');
+    return { id, x, z, yaw, collides: false };
+  }
+  const { width: widthRule, collides: collisionRule } = mapAssetDefinitions[id].parameters;
+  const width = number(source.width, path + '.width', widthRule.min, widthRule.max);
+  const collides = source.collides ?? collisionRule.default;
   if (typeof collides !== 'boolean') return fail(path + '.collides', 'expected a boolean');
+  if (id === 'quarry-block') {
+    const { depth, height } = mapAssetDefinitions[id].parameters;
+    return { id, x, z, width, yaw, collides,
+      depth: number(source.depth, path + '.depth', depth.min, depth.max),
+      height: number(source.height, path + '.height', height.min, height.max) };
+  }
+  const kind = source.kind ?? mapAssetDefinitions.barrier.parameters.kind.default;
+  if (kind !== 'works' && kind !== 'clearance') return fail(path + '.kind', 'expected works or clearance');
   return { id, x, z, width, yaw, kind, collides };
 }
 
@@ -153,8 +170,9 @@ export function validateMapPackage(input) {
   if (data.format !== mapPackageFormat || data.schemaVersion !== mapPackageVersion) {
     return fail('schemaVersion', 'requires ' + mapPackageFormat + ' version ' + mapPackageVersion);
   }
-  if (data.assetVersion !== mapAssetCatalogVersion) {
-    return fail('assetVersion', 'requires public asset catalogue version ' + mapAssetCatalogVersion);
+  const assetVersion = data.assetVersion;
+  if (assetVersion !== legacyMapAssetCatalogVersion && assetVersion !== mapAssetCatalogVersion) {
+    return fail('assetVersion', 'requires public asset catalogue version ' + legacyMapAssetCatalogVersion + ' or ' + mapAssetCatalogVersion);
   }
   const id = identifier(data.id, 'id');
   const mapRevision = identifier(data.mapRevision, 'mapRevision', /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/, limits.revision);
@@ -183,8 +201,8 @@ export function validateMapPackage(input) {
   if (new Set(courses.map(course => course.id)).size !== courses.length) return fail('courses', 'duplicate course ID');
   const start = spawn(data.spawn, 'spawn', bounds);
   const resetPoints = array(data.resetPoints ?? [], 'resetPoints', 0, limits.resetPoints).map((value, i) => spawn(value, 'resetPoints[' + i + ']', bounds));
-  const assets = array(data.assets ?? [], 'assets', 0, limits.assets).map((value, i) => asset(value, i, bounds));
-  return { format: mapPackageFormat, schemaVersion: mapPackageVersion, assetVersion: mapAssetCatalogVersion,
+  const assets = array(data.assets ?? [], 'assets', 0, limits.assets).map((value, i) => asset(value, i, bounds, assetVersion));
+  return { format: mapPackageFormat, schemaVersion: mapPackageVersion, assetVersion,
     id, mapRevision, name, station, bounds, rotation, terrain: { columns, rows, heights, color }, spawn: start, resetPoints, roads, courses, assets };
 }
 

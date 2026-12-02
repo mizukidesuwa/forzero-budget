@@ -1,4 +1,4 @@
-import { TAU, UP, add, cross, length, normalize, placement, rgb, scale, subtract, transform } from './math.js';
+import { TAU, UP, add, cross, dot, length, normalize, placement, rgb, scale, subtract, transform } from './math.js';
 
 export class Shape {
   constructor() {
@@ -39,6 +39,46 @@ export class Shape {
     ];
     for (const [a, b, c, d, normal] of faces) {
       this.quad(p[a], p[b], p[c], p[d], color, transform(m, normal, 0));
+    }
+  }
+
+  beveledBox(center, dimensions, color, bevelFraction, yaw = 0, roll = 0) {
+    const half = scale(dimensions, .5);
+    const bevel = Math.min(...dimensions) * bevelFraction;
+    const inner = half.map(value => value - bevel);
+    const pose = placement(center, 0, yaw, roll);
+    const axes = [0, 1, 2], signs = [-1, 1];
+    const corner = (direction, face) => direction.map((sign, axis) => sign * (axis === face ? half[axis] : inner[axis]));
+    const emit = face => {
+      const [a, b, c] = face;
+      let normal = normalize(cross(subtract(b, a), subtract(c, a)));
+      if (dot(a, normal) < 0) {
+        face.reverse();
+        normal = scale(normal, -1);
+      }
+      const [p, q, r, s] = face.map(point => transform(pose, point));
+      const direction = transform(pose, normal, 0);
+      if (s) this.quad(p, q, r, s, color, direction);
+      else this.triangle(p, q, r, color, direction);
+    };
+    for (const axis of axes) {
+      const a = (axis + 1) % 3, b = (axis + 2) % 3;
+      const point = (along, first, second, face) => {
+        const direction = [];
+        direction[axis] = along;
+        direction[a] = first;
+        direction[b] = second;
+        return corner(direction, face);
+      };
+      for (const sign of signs) {
+        emit([point(sign, -1, -1, axis), point(sign, 1, -1, axis), point(sign, 1, 1, axis), point(sign, -1, 1, axis)]);
+      }
+      for (const u of signs) for (const v of signs) {
+        emit([point(-1, u, v, a), point(1, u, v, a), point(1, u, v, b), point(-1, u, v, b)]);
+      }
+    }
+    for (const x of signs) for (const y of signs) for (const z of signs) {
+      emit(axes.map(face => corner([x, y, z], face)));
     }
   }
 

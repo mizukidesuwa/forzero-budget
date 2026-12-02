@@ -2,8 +2,14 @@
 
 ## Unreleased
 
+## 3.0.2
+
+- 新增可直接导入的「灰岭采石场」地图包。采石场环线约 1.64 公里，高差 35 米，铺装爬坡接两道碎石发夹弯。另有 450 米全碎石下坡短计时。Release 提供独立 JSON 下载，地图作者套件也包含同一份地图。关联 `src/world/maps/packs/grey-ridge-quarry.json`。
+- 公开资产目录 2 新增切石料块 `quarry-block`、木长椅 `park-bench` 和弯臂路灯 `street-lamp`。切石料块宽、深、高、朝向和碰撞可调。长椅和路灯可旋转并随地形放置。地图包继续读取目录 1。桌面版优先迁移同级 3.0.1 存档。关联 `src/data/map-authoring.js`、`src/world/assets/quarry-block.js`、`src/world/map-package-format.js` 和 `server/server.mjs`。
+- 自定义骑手模型新增 44 面的 `bevel-box` 倒角盒。低档提示给完整四肢预留管件，中档恢复 2.6.6 的椭球、管和盒体建议数量，高档可自由分配图元。三档提示明确车型、左右轴、面部朝向和可动部件挂点。导入和联机继续共用 2,400 面预算及外包络校验。关联 `src/data/rider-skin-prompt.js`、`src/data/shared-rules.cjs`、`src/ride/skin-animation.js` 和 `src/core/shape.js`。
 - 音频验收使用浏览器的无声输出设备，以 Web Audio 时钟采样实际 PCM。使用已打包的桌面版运行音频检查，核对路面、打滑、棘轮声、车铃和音量持久化。关联 `scripts/verify-ride-audio.mjs`。
 - 发行验收按浏览器、玩法、联机与性能并行执行。云端联机持续渲染房主画面，并验证四端通信、重赛和房主地图。云端 CDP 请求使用独立的 120 秒上限，验收仍读取实际赛果、存档和性能指标。CI 支持从主分支对已存在的标签重新验收，核对标签提交与候选产物，并验证运行时代码一致。关联 `.github/workflows/`、`scripts/browser-runner.mjs` 和 `scripts/verify-all.mjs`。
+- 通过 `npm run lint`、`npm run typecheck`、`npm run build`、`npm run build:release:win`、`node scripts/verify-data.mjs`、`node scripts/verify-map-packages.mjs`、`node scripts/verify-browser.mjs`、`node scripts/verify-shunde2.mjs` 与 `node server/verify.mjs` 的检查。Windows 便携包通过空 PATH 下的启动、3.0.1 存档迁移和建房。沿用内置地图、资产和运行时基线。
 
 ## 3.0.1
 

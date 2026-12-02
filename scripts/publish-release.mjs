@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { checkBuildFile, describeBuildFile, readSourceCommit } from './build-manifest.mjs';
+import { checkBuildFile, describeBuildFile, readSourceCommit, releaseMapPacks } from './build-manifest.mjs';
 
 const directory = process.argv[2];
 const repository = process.env.GITHUB_REPOSITORY;
@@ -25,6 +25,7 @@ const expectedFiles = [
   `forzero-budget-windows-x64-${manifest.version}.zip`,
   `forzero-budget-mobile-${manifest.version}.html`,
   `forzero-map-author-kit-${manifest.version}.zip`,
+  ...releaseMapPacks,
 ];
 assert.deepEqual(manifest.artifacts.map(({ file }) => file).sort(), expectedFiles.sort());
 const artifacts = manifest.artifacts.map(item => checkBuildFile(directory, item));

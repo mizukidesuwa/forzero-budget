@@ -24,6 +24,10 @@ node --input-type=module -e "import * as assets from './src/world/assets/index.j
 
 栖霭湖山道的门楼发射器接收 `masonry` 和 `campusFixtures`，由后者登记石柱碰撞。湖心雕塑和塔体使用 `masonry`，远山和民居使用 `scenery`。可骑入的街区按民居的实际墙体范围登记碰撞，庭院与街巷保持通行。外围植被由地图用独立种子摆放，再传入树木发射器。 [门楼](../assets/park-gate.js) · [湖心雕塑](../assets/lake-sculpture.js) · [双塔](../assets/pagodas.js) · [远景与民居](../assets/park-backdrop.js)
 
+切石料块由 `emitQuarryBlock()` 输出倒角网格，经 `scenery.quad` 接收，并可通过 `footprint` 登记同尺寸、同朝向的碰撞。公开地图包通过资产目录 2 的 `quarry-block` 使用它，游戏将几何和碰撞抬到放置点的地面高程。 [切石料块](../assets/quarry-block.js) · [地图包指南](UGC.md)
+
+目录 2 的 `park-bench` 和 `street-lamp` 复用 `emitParkBench()` 与 `emitStreetLamp()`。可将地图包的弧度朝向转为路灯方向后交给发射器。两者经随地形抬升的 `scenery` 输出视觉几何。 [长椅](../assets/street-furniture.js) · [路灯](../assets/lamps.js)
+
 ## 2. 接入场景和自由骑行
 
 | 接入位置 | 新地图提供的内容 |

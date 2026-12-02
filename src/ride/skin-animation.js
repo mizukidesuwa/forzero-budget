@@ -1,5 +1,6 @@
 // @ts-check
 import { add, clamp, lerpPoint, subtract, transform } from '../core/math.js';
+import { skinBoxBevelFraction } from '../data/rider-skins.js';
 
 /**
  * @typedef {'leftHand' | 'rightHand' | 'leftFoot' | 'rightFoot'} SkinLimbRole
@@ -8,7 +9,7 @@ import { add, clamp, lerpPoint, subtract, transform } from '../core/math.js';
  * @typedef {import('./rider-skin.js').SkinModelPrimitive} SkinModelPrimitive
  * @typedef {{
  *   id: string,
- *   primitive: 'ellipsoid' | 'tube' | 'box',
+ *   primitive: 'ellipsoid' | 'tube' | 'box' | 'bevel-box',
  *   material: string,
  *   color: string,
  *   anchor: string | null,
@@ -204,6 +205,8 @@ function emitPartGeometry(mesh, part, center, from, to, yaw = part.yaw, roll = p
     mesh.ellipsoid(center ?? part.center, part.size, part.color, 16, 10, roll, yaw);
   } else if (part.primitive === 'box') {
     mesh.box(center ?? part.center, part.size, part.color, yaw, roll);
+  } else if (part.primitive === 'bevel-box') {
+    mesh.beveledBox(center ?? part.center, part.size, part.color, skinBoxBevelFraction, yaw, roll);
   } else if (part.primitive === 'tube') {
     mesh.tube(from ?? part.from, to ?? part.to, part.radius, part.radius2, part.color, 10);
   }

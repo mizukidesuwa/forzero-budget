@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildManifestName, describeBuildFile } from './build-manifest.mjs';
+import { buildManifestName, describeBuildFile, releaseMapPacks } from './build-manifest.mjs';
 
 const sandbox = mkdtempSync(join(tmpdir(), 'forzero-release-stage-'));
 const root = join(sandbox, 'project');
@@ -19,6 +19,7 @@ const desktopZip = `forzero-budget-${version}.zip`;
 const mobileHtml = `forzero-budget-mobile-${version}.html`;
 const authorKit = `forzero-map-author-kit-${version}.zip`;
 const windowsZip = `forzero-budget-windows-x64-${version}.zip`;
+const standardFiles = [desktopZip, mobileHtml, authorKit, ...releaseMapPacks];
 const stage = (target, ...args) => spawnSync(process.execPath,[stageScript,'--out',target,...args],{encoding:'utf8'});
 
 try {
@@ -36,11 +37,11 @@ try {
   write('scripts/verify-hygiene.mjs', '');
   for (const file of ['index.html', 'style.css', 'game.js', 'server.mjs', 'shared-rules.cjs', 'maps.cjs', 'room-rules.cjs', 'district-chase.cjs', 'district-rules.cjs', 'district-scenes.cjs',
     'route-rules.cjs', 'tuning-190.cjs', 'README.md', '启动游戏.bat', 'LICENSE']) write(`dist-v2/desktop/${file}`);
-  for (const file of [desktopZip,mobileHtml,authorKit,windowsZip]) write(`dist-v2/${file}`);
+  for (const file of [...standardFiles, windowsZip]) write(`dist-v2/${file}`);
   const retainPortable = join(sandbox,'staged');
   const buildManifest = portable => ({
     version,kind:'release',mobile:describeBuildFile(buildDir,mobileHtml),
-    artifacts:(portable?[windowsZip,desktopZip,mobileHtml,authorKit]:[desktopZip,mobileHtml,authorKit]).map(file=>describeBuildFile(buildDir,file)),
+    artifacts:(portable ? [windowsZip, ...standardFiles] : standardFiles).map(file => describeBuildFile(buildDir, file)),
   });
   write(`dist-v2/${buildManifestName}`,JSON.stringify(buildManifest(true)));
   const portable = stage(retainPortable,'--skip-build');
@@ -52,7 +53,7 @@ try {
   assert.ok(existsSync(join(buildDir,windowsZip)));
   assert.equal(existsSync(join(retainPortable,windowsZip)),false);
   assert.deepEqual(JSON.parse(readFileSync(join(retainPortable,'MANIFEST.json'),'utf8')).artifacts.map(entry=>entry.file),
-    [desktopZip,mobileHtml,authorKit]);
+    standardFiles);
   write(`dist-v2/${desktopZip}`,'mismatched file');
   const mismatch = stage(join(sandbox,'mismatch'),'--skip-build');
   assert.notEqual(mismatch.status,0);
@@ -115,6 +116,7 @@ try {
   const nextVersion = '0.0.2';
   const nextFiles = [
     `forzero-budget-${nextVersion}.zip`, `forzero-budget-mobile-${nextVersion}.html`, `forzero-map-author-kit-${nextVersion}.zip`,
+    ...releaseMapPacks,
   ];
   const nextOut = join(sandbox, 'next-stage');
   write('package.json',JSON.stringify({...metadata, version: nextVersion}));
@@ -135,7 +137,7 @@ try {
   const notes = readFileSync(join(nextOut,'RELEASE-NOTES.md'),'utf8');
   assert.match(notes,/Current changes\./);
   assert.doesNotMatch(notes,/Previous changes\./);
-  console.log('Release staging preserves versioned player files and author kit, rejects stale manifests and unsafe destinations, and preserves intact exports.');
+  console.log('Release staging verified player builds, the author kit, map downloads, and safe repeatable exports.');
 } finally {
   rmSync(sandbox, { recursive: true, force: true });
 }

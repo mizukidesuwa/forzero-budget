@@ -51,7 +51,7 @@ const SKIN_CONSTANTS = Object.freeze({
   maxPaletteEntries: 8,
   maxUnresolvedEntries: 12,
   maxSpecBytes: 50_000,
-  modelTriangleCosts: Object.freeze({ ellipsoid: 288, tube: 40, box: 12 }),
+  modelTriangleCosts: Object.freeze({ ellipsoid: 288, tube: 40, box: 12, 'bevel-box': 44 }),
   classes: Object.freeze(['palette', 'accessory', 'model']),
   headModes: Object.freeze(['separate', 'integrated']),
   limbModes: Object.freeze(['full', 'simplified', 'hidden']),
@@ -117,7 +117,7 @@ const SKIN_CONSTANTS = Object.freeze({
 });
 
 /**
- * @typedef {'ellipsoid' | 'tube' | 'box'} SkinPrimitiveKind
+ * @typedef {'ellipsoid' | 'tube' | 'box' | 'bevel-box'} SkinPrimitiveKind
  * @typedef {object} SkinModelPrimitive
  * @property {string} id
  * @property {SkinPrimitiveKind} primitive
@@ -135,7 +135,7 @@ const SKIN_CONSTANTS = Object.freeze({
  */
 
 /**
- * @param {'ellipsoid' | 'box'} primitive
+ * @param {'ellipsoid' | 'box' | 'bevel-box'} primitive
  * @param {number[]} scaledSize
  * @param {number} yaw
  * @param {number} roll

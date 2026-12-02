@@ -4,11 +4,13 @@
 
 套件对应的游戏版本、地图格式和资产目录版本见 `MAP-KIT.json`。公开资产、参数、默认值和碰撞行为见 `ASSETS.md` 与供工具读取的 `ASSETS.json`。包内的资产发射器源码采用游戏同版本的实现。地图内容包只保存数据。导入后可以自由骑行和单机计时。
 
+`grey-ridge-quarry.json` 是灰岭采石场的完整地图包。用 FORZERO 3.0.2 或支持资产目录 2 的版本导入后，从旅行站选择「装车坪站」。发车区可选采石场环线和碎石下坡短计时。
+
 ## 文件结构
 
 | 字段 | 填写方式 |
 | --- | --- |
-| `format`、`schemaVersion`、`assetVersion` | 使用 `forzero-map` 和套件声明的两个格式版本。 |
+| `format`、`schemaVersion`、`assetVersion` | 使用 `forzero-map` 和套件声明的格式版本。目录 1 中的围挡仍可在目录 2 的游戏中使用。使用切石料块的地图声明 `assetVersion: 2`。 |
 | `id`、`mapRevision` | 地图 ID 用小写字母开头，可含小写字母、数字和连字符。修订可用字母、数字、点、下划线和连字符。使用具有辨识度的 ID，内置地图 ID 已占用。 |
 | `name`、`station` | 地图和旅行站显示名。 |
 | `bounds`、`rotation` | 四个边界 `minX`、`maxX`、`minZ`、`maxZ` 用米。地图右方是 +X，下方是 +Z。可选 `rotation` 用弧度，默认 0。 |
@@ -17,7 +19,15 @@
 | `roads` | 每条道路含唯一 `id`、以米计的 `halfWidth`、`surface`（`paved` 或 `gravel`）和按顺序排列的 `points`（`[x,z]`）。路外地面按草地处理。道路沿地面高程铺设。相邻道路需要同点连接，弯曲段应留出边界和路肩。 |
 | `courses` | 固定路线有 `id`、`name`、可选 `description` 和一组有序 `sections`。`sections` 引用 `road`，用 0 至 1 的 `start`、`end` 表示道路里程比例。省略时沿整条路，反向时可以从较大的比例骑向较小的比例。各段终点和下段起点须在 0.5 m 内相接。 |
 | `courses[].gates` | 沿组装后的赛道排列。`at` 表示路线里程比例。第一道门是 0，终点门是 1，中间至少隔 5 m。`name` 是门的显示名，`halfWidth` 默认 3 m。发车位置在起点之前，须留有可骑空间。 |
-| `assets` | 每条放置记录提供公开资产 `id` 及目录所列参数。围挡的 `width` 用米、`yaw` 用弧度。零朝向时宽度沿 X，正朝向把 +X 端转向 −Z。`collides: true` 登记与模型同位置、朝向的足迹。可将围挡横过 7 m 宽的路，开到面前验证碰撞，再保持同一位置把 `collides` 改为 false 以验证视觉放置。 |
+| `assets` | 每条放置记录提供公开资产 `id` 及目录所列参数。宽度、深度和高度用米，`yaw` 用弧度。零朝向时宽度沿 X，正朝向把 +X 端转向 −Z。`collides: true` 登记与模型同位置、朝向的足迹。可用 `barrier` 封闭施工路段，用 `quarry-block` 布置石料堆或划出路肩。 |
+
+切石料块也可放入其他地图包。以下示例给一块宽 3.2 米、深 1.4 米、高 0.9 米的石料开启碰撞。
+
+```json
+{ "id": "quarry-block", "x": 12, "z": 24, "width": 3.2, "depth": 1.4, "height": 0.9, "yaw": 0, "collides": true }
+```
+
+目录 2 也提供木质长椅 `park-bench` 和弯臂路灯 `street-lamp`。两者用 `x`、`z` 与 `yaw` 定位，随地形抬升，适合站台和休息区的装饰。
 
 ## 交付与复验
 

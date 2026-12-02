@@ -721,8 +721,9 @@ try {
     return dialog.open;
   })()`), false, 'A queued close event must leave the reopened settings modal closable');
   const generatedModels = JSON.parse(readFileSync(new URL('./fixtures/rider-skin-prompt-models.json', import.meta.url), 'utf8'));
+  const quarryModels = JSON.parse(readFileSync(new URL('./fixtures/rider-skin-quarry-models.json', import.meta.url), 'utf8'));
   await evaluate("__FORZERO__.openSettings('bike'); document.getElementById('riderSkinGroup').open=true");
-  for (const [tier, proposal] of Object.entries(generatedModels)) {
+  for (const [tier, proposal] of [...Object.entries(generatedModels), ...Object.entries(quarryModels)]) {
     await evaluate(`(() => {
       const { ui } = __FORZERO__;
       const input = document.getElementById('riderSkinFileInput'), files = new DataTransfer();

@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const buildManifestName = 'build-manifest.json';
+export const releaseMapPacks = Object.freeze(['grey-ridge-quarry.json']);
+export const releaseMapDirectory = 'src/world/maps/packs';
 const versionToken = '{{FORZERO_BUILD_VERSION}}';
 const idToken = '{{FORZERO_BUILD_ID}}';
 

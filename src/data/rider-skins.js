@@ -27,6 +27,7 @@ export const skinProportionRules = skinSpec.proportionRules;
 export const skinBoundsRules = skinSpec.boundsRules;
 
 export const skinGeometryRules = skinSpec.geometryRules;
+export const skinBoxBevelFraction = .16;
 
 export const defaultRiderSkin = Object.freeze({
   schemaVersion: riderSkinRules.schemaVersion,

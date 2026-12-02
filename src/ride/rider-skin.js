@@ -210,7 +210,7 @@ const ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,47}$/;
 const ACCESSORY_ANCHORS = new Set(['body', 'head', 'back', 'leftHand', 'rightHand']);
 const PROP_KEYS = Object.keys(skinProportionRules);
 const BOUNDS_KEYS = Object.keys(skinBoundsRules);
-const MODEL_PRIMITIVES = new Set(['ellipsoid', 'tube', 'box']);
+const MODEL_PRIMITIVES = new Set(Object.keys(riderSkinRules.modelTriangleCosts));
 const MODEL_MATERIAL = /^[a-z][a-zA-Z0-9_-]{0,23}$/;
 const MODEL_ANCHORS = new Set(['body', 'head', 'neck', 'back', 'leftHand', 'rightHand', 'leftFoot', 'rightFoot']);
 const FORBIDDEN_MODEL_PART = /helmet|backpack/i;
@@ -432,7 +432,7 @@ function validateModelEnvelope(model, proportions, bounds, errors) {
   for (const [id, part] of coreParts) {
     if (!part) continue;
     if (part.primitive === 'tube') {
-      errors.push(error(`model.parts.${id}`, '主体和头部必须使用 ellipsoid 或 box 图元'));
+      errors.push(error(`model.parts.${id}`, '主体和头部必须使用 ellipsoid、box 或 bevel-box 图元'));
       continue;
     }
     const rule = rules[`${id}${part.primitive === 'ellipsoid' ? 'Ellipsoid' : 'Box'}`];
