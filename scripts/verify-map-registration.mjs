@@ -333,10 +333,13 @@ try {
   const result = await evaluate('({ time: __FORZERO__.race.lastRun.time, splits: __FORZERO__.race.lastRun.splits })');
   assert.equal(result.splits.length, 3);
   assert.equal(result.splits.at(-1), result.time);
-  const renderer = await evaluate("(()=>{const gl=__FORZERO__.canvas.getContext('webgl2');const ext=gl.getExtension('WEBGL_debug_renderer_info');return ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER)})()");
-  const budget = /swiftshader|software|llvmpipe/i.test(renderer) ? 250 : 120;
-  const p95 = await evaluate("new Promise(resolve => { const samples=[]; let previous=performance.now(); const step=now=>{samples.push(now-previous);previous=now;if(samples.length<60)requestAnimationFrame(step);else resolve(samples.slice(1).sort((a,b)=>a-b).at(55))};requestAnimationFrame(step) })");
-  assert.ok(p95 <= budget, 'Harbor browser frame p95 exceeded ' + budget + ' ms budget: ' + p95);
+  if (process.env.FORZERO_BROWSER_FUNCTIONAL_ONLY !== '1') {
+    const renderer = await evaluate("(()=>{const gl=__FORZERO__.canvas.getContext('webgl2');const ext=gl.getExtension('WEBGL_debug_renderer_info');return ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER)})()");
+    const budget = /swiftshader|software|llvmpipe/i.test(renderer) ? 250 : 120;
+    const p95 = await evaluate("new Promise(resolve => { const samples=[]; let previous=performance.now(); const step=now=>{samples.push(now-previous);previous=now;if(samples.length<60)requestAnimationFrame(step);else resolve(samples.slice(1).sort((a,b)=>a-b).at(55))};requestAnimationFrame(step) })");
+    assert.ok(p95 <= budget, 'Harbor browser frame p95 exceeded ' + budget + ' ms budget: ' + p95);
+    console.log('Harbor frame p95: ' + p95.toFixed(1) + ' ms on ' + renderer + '.');
+  }
   const oldTime=4000.123;
   const oldGhost=makeGhostFile(harbor.course,{time:oldTime,splits:[500.015,2200.546,oldTime],vehicle:'bike',
     score:{mapRevision:harbor.course.mapRevision,rulesRevision:'2.6.6'},samples:[
@@ -380,7 +383,7 @@ try {
   assert.equal(await evaluate('qaReplay().height'),5.452);
   assert.equal(await evaluate('qaReplay().activeRevision'), '2');
   console.log('Browser friend history kept current terrain and restored the old revision. Standalone and career fixed deliveries shared the replay marker.');
-  console.log('Harbor browser travel, projection, R1 import and timed finish (' + Math.round(result.time) + ' ms), p95 ' + p95.toFixed(1) + ' ms passed.');
+  console.log('Harbor browser travel, projection, R1 import and timed finish (' + Math.round(result.time) + ' ms) passed.');
 } finally {
   await close();
   await new Promise(done => browserApp.server.close(done));

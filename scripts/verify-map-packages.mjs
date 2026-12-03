@@ -343,22 +343,28 @@ try {
   const builtin = await probeBuiltIn();
   assert.ok(builtin.wall[0] > 7 && builtin.wall[1] < 1 && builtin.open[0] > 25, 'Built-in collision probe must stop at the campus wall and cross the open lane');
   const benchmarkGraphics = { resolution: budget.quality.resolution, aa: budget.quality.antiAliasing };
-  const sampleFrame = () => evaluate(`new Promise(resolve => {
-    const game = __FORZERO__;
-    Object.assign(game.preferences, ${JSON.stringify(benchmarkGraphics)});
-    const gl=game.canvas.getContext('webgl2'), ext=gl.getExtension('WEBGL_debug_renderer_info');
-    const gpu=ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER);
-    const samples=[];let last, warmup = 12;
-    function step(time) {
-      if(warmup > 0) warmup--;
-      else if(last!==undefined)samples.push(time-last);
-      last=time;
-      if(samples.length<80)requestAnimationFrame(step);
-      else resolve({gpu,p95:samples.sort((a,b)=>a-b)[75],canvas:[game.canvas.width, game.canvas.height],
-        resolution:game.preferences.resolution,aa:game.preferences.aa});
-    }
-    requestAnimationFrame(step);
-  })`);
+  const checkFrameBudget = async label => {
+    if (process.env.FORZERO_BROWSER_FUNCTIONAL_ONLY === '1') return;
+    const frame = await evaluate(`new Promise(resolve => {
+      const game = __FORZERO__;
+      Object.assign(game.preferences, ${JSON.stringify(benchmarkGraphics)});
+      const gl=game.canvas.getContext('webgl2'), ext=gl.getExtension('WEBGL_debug_renderer_info');
+      const gpu=ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER);
+      const samples=[];let last, warmup = 12;
+      function step(time) {
+        if(warmup > 0) warmup--;
+        else if(last!==undefined)samples.push(time-last);
+        last=time;
+        if(samples.length<80)requestAnimationFrame(step);
+        else resolve({gpu,p95:samples.sort((a,b)=>a-b)[75],canvas:[game.canvas.width, game.canvas.height],
+          resolution:game.preferences.resolution,aa:game.preferences.aa});
+      }
+      requestAnimationFrame(step);
+    })`);
+    const software = /swiftshader|software|llvmpipe/i.test(frame.gpu);
+    assert.ok(frame.p95 < (software ? budget.softwareP95Ms : budget.hardwareP95Ms), JSON.stringify(frame));
+    console.log(label + ' frame p95: ' + frame.p95.toFixed(1) + ' ms on ' + frame.gpu + '.');
+  };
 
   if (browserCase === undefined || browserCase === 'contract') {
     await importPackage(files.get('harbor.json'), true);
@@ -411,9 +417,7 @@ try {
       r.rider.heading=Math.PI/2; r.rider.speed=8;
     })()`);
     await wait("Boolean(__FORZERO__.race.freeHazardNotice) && Math.abs(__FORZERO__.race.rider.position[2])<4", 'Boundary recovery did not return to a road');
-    const frame = await sampleFrame();
-    const soft = /swiftshader|software|llvmpipe/i.test(frame.gpu);
-    assert.ok(frame.p95 < (soft ? budget.softwareP95Ms : budget.hardwareP95Ms), JSON.stringify(frame));
+    await checkFrameBudget(name);
     await rpc('Page.navigate', { url: origin + '/map-review-update.html' }, sessionId);
     await wait("globalThis.__FORZERO__?.ready && document.title.includes('Map review')", 'Display-only build did not open');
     await travelTo('harbor');
@@ -511,8 +515,7 @@ try {
     await reviewGhost(oldGhost, '1', false);
     assert.deepEqual(await evaluate('(() => { const f=__FORZERO__; return [f.race.event.mapRevision, f.courseGround(f.race.event,[50,0,0])[1]]; })()'), liveBefore);
     console.log('Player build imported, blocked at ' + collisionX.toFixed(2) + ' m, recovered, required all gates, timed ' +
-      result.time.toFixed(2) + ' ms, finished again after a display-only update, replayed both installed revisions, and measured ' +
-      frame.p95.toFixed(1) + ' ms frame p95 on ' + frame.gpu);
+      result.time.toFixed(2) + ' ms, finished again after a display-only update, and replayed both installed revisions.');
   }
 
   if (browserCase === undefined || browserCase === 'handoff') {
@@ -562,9 +565,7 @@ try {
     assert.equal(tested.finish.splits.at(-1), tested.finish.timeMs);
     assert.ok(tested.collision.z > 23 && tested.collision.z < 25 && tested.collision.speed < 1, JSON.stringify(tested.collision));
     assert.equal(tested.recovery.recovered && tested.recovery.paved, true, JSON.stringify(tested.recovery));
-    const handoffFrame = await sampleFrame();
-    const handoffSoftware = /swiftshader|software|llvmpipe/i.test(handoffFrame.gpu);
-    assert.ok(handoffFrame.p95 < (handoffSoftware ? budget.softwareP95Ms : budget.hardwareP95Ms), JSON.stringify(handoffFrame));
+    await checkFrameBudget(handoff.name);
     const handoffPage = await evaluate('performance.timeOrigin');
     await rpc('Page.reload', {}, sessionId);
     await wait('performance.timeOrigin !== ' + handoffPage + ' && globalThis.__FORZERO__?.ready', 'Receiving player could not relaunch');
@@ -574,7 +575,7 @@ try {
     assert.deepEqual(await probeBuiltIn(), builtin, 'Returning from the authored map must restore built-in routes and collision');
     console.log('Independent author handoff passed: ' + handoff.name + ', ' + handoffTriangles + ' triangles, ' + handoffCells +
       ' mesh cells, barrier at ' + tested.collision.z.toFixed(2) + ' m, timed ' + tested.finish.timeMs.toFixed(2) +
-      ' ms, recovered and reloaded, ' + handoffFrame.p95.toFixed(1) + ' ms P95 on ' + handoffFrame.gpu);
+      ' ms, recovered and reloaded.');
   }
 
   if (browserCase === undefined || browserCase === 'quarry') {
@@ -600,10 +601,7 @@ try {
       console.log('Grey Ridge Quarry ' + run.id + ' finished with ' + run.splits.length + ' gates in ' + run.timeMs.toFixed(2) + ' ms.');
     }
     await evaluate('__FORZERO__.ui.exitActivity.click()');
-    const quarryFrame = await sampleFrame();
-    const quarrySoftware = /swiftshader|software|llvmpipe/i.test(quarryFrame.gpu);
-    assert.ok(quarryFrame.p95 < (quarrySoftware ? budget.softwareP95Ms : budget.hardwareP95Ms), JSON.stringify(quarryFrame));
-    console.log('Grey Ridge Quarry frame p95: ' + quarryFrame.p95.toFixed(1) + ' ms on ' + quarryFrame.gpu + '.');
+    await checkFrameBudget(quarry.name);
   }
 
   if (browserCase === 'published') {
