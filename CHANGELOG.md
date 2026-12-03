@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 发行音频验收在本机回环服务上通过 AudioWorklet 连续采集棘轮声的 PCM。采样窗口跨越实际渲染帧，继续核对踩踏和停车时的静音。使用 `node scripts/verify-ride-audio.mjs` 验证。关联 `scripts/verify-ride-audio.mjs`。
+
 ## 3.0.2
 
 - 新增可直接导入的「灰岭采石场」地图包。采石场环线约 1.64 公里，高差 35 米，铺装爬坡接两道碎石发夹弯。另有 450 米全碎石下坡短计时。Release 提供独立 JSON 下载，地图作者套件也包含同一份地图。关联 `src/world/maps/packs/grey-ridge-quarry.json`。

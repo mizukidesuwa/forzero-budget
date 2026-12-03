@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
+import { createRideServer, loadStaticAssets } from '../server/server.mjs';
 import { shunde2Road } from '../src/data/shunde2-road.js';
 import { rideCamera } from '../src/render/ride-camera.js';
 import {
@@ -38,6 +40,43 @@ function tapAudio() {
       }
     };
   }
+
+  // Freehub ticks last about 20 ms. Latch their exact PCM on the audio
+  // thread while SwiftShader can occupy the browser thread for several ticks.
+  function registerFreehubMeter() {
+    class FreehubMeter extends globalThis.AudioWorkletProcessor {
+      constructor() {
+        super();
+        this.window = new Float32Array(2048);
+        this.port.onmessage = ({ data }) => {
+          if (data === 'start') {
+            this.window.fill(0);
+            this.offset = this.power = this.frames = this.peak = 0;
+          }
+          this.active = data === 'start';
+          this.port.postMessage(this.peak);
+        };
+      }
+      process([input], [output]) {
+        if (!this.active) return true;
+        const signal = input[0], count = output[0].length;
+        for (let i = 0; i < count; i++) {
+          const square = (signal?.[i] ?? 0) ** 2;
+          this.power -= this.window[this.offset];
+          this.window[this.offset] = square;
+          this.power += this.window[this.offset];
+          this.offset = (this.offset + 1) % this.window.length;
+        }
+        this.frames += count;
+        if (this.frames >= this.window.length) {
+          this.peak = Math.max(this.peak, Math.sqrt(Math.max(0, this.power) / this.window.length));
+        }
+        return true;
+      }
+    }
+    globalThis.registerProcessor('forzero-freehub-meter', FreehubMeter);
+  }
+
   const connect = AudioNode.prototype.connect;
   const edges = new Map();
   let mixer, freehub;
@@ -53,7 +92,7 @@ function tapAudio() {
   };
   const output = node => [...(edges.get(node) ?? [])][0];
   globalThis.rideAudioProbe = {
-    attach() {
+    async attach() {
       const nodes = [...edges.keys()];
       const surfaceFilter = nodes.find(node => node instanceof BiquadFilterNode && node.type === 'lowpass');
       const bandpasses = nodes.filter(node => node instanceof BiquadFilterNode && node.type === 'bandpass');
@@ -74,19 +113,28 @@ function tapAudio() {
         connect.call(analyser, silence);
         return analyser;
       };
-      freehub = tap();
+      const moduleUrl = URL.createObjectURL(new Blob([`(${registerFreehubMeter.toString()})()`], { type: 'text/javascript' }));
+      try { await context.audioWorklet.addModule(moduleUrl); }
+      finally { URL.revokeObjectURL(moduleUrl); }
+      freehub = new globalThis.AudioWorkletNode(context, 'forzero-freehub-meter', { channelCount: 1, outputChannelCount: [1] });
+      connect.call(freehub, silence);
       mixer = mixed;
-      this.channels = { surface: tap(surface), skid: tap(skid), freehub, mixed: tap(mixed), output: tap(master) };
+      this.channels = { surface: tap(surface), skid: tap(skid), mixed: tap(mixed), output: tap(master) };
       return true;
     },
-    async measure({ settle = 330, duration = 300 } = {}) {
+    async measure({ settle = 330, duration = 300, minFrames = 0 } = {}) {
       if (settle) await new Promise(resolve => globalThis.requestAnimationFrame(resolve));
       const { context } = this.channels.output;
-      const cutoff = performance.now() + 12000;
+      const cutoff = performance.now() + 20000;
       const waitForSample = async () => {
         if (performance.now() >= cutoff) throw Error('Web Audio clock stalled at ' + context.currentTime + 's');
         await new Promise(resolve => setTimeout(resolve, 15));
       };
+      const meter = command => new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => reject(Error('Freehub PCM meter did not answer ' + command)), 5000);
+        freehub.port.onmessage = ({ data }) => { clearTimeout(timeout); resolve(data); };
+        freehub.port.postMessage(command);
+      });
 
       // Browser and Web Audio clocks can diverge during shader compilation.
       const start = context.currentTime + settle / 1000;
@@ -94,6 +142,12 @@ function tapAudio() {
       const channels = Object.entries(this.channels);
       const peaks = Object.fromEntries(channels.map(([channel]) => [channel, 0]));
       const samples = new Float32Array(channels[0][1].fftSize);
+      await meter('start');
+      // The game schedules ticks on render updates. Give it time to emit
+      // several under load, then read the latched PCM rather than a snapshot.
+      let observedFrames = 0;
+      const nextFrame = () => { if (++observedFrames < minFrames) globalThis.requestAnimationFrame(nextFrame); };
+      if (minFrames) globalThis.requestAnimationFrame(nextFrame);
       const end = context.currentTime + duration / 1000;
       do {
         for (const [channel, analyser] of channels) {
@@ -102,7 +156,8 @@ function tapAudio() {
           peaks[channel] = Math.max(peaks[channel], rms);
         }
         await waitForSample();
-      } while (context.currentTime < end);
+      } while (context.currentTime < end || observedFrames < minFrames);
+      peaks.freehub = await meter('stop');
       return peaks;
     },
   };
@@ -163,14 +218,20 @@ function installDriver(road) {
 // noise while requiring an order-of-magnitude separation for active channels.
 const quiet = 0.0002;
 const audible = 0.002;
-const { rpc, close } = await openTestBrowser({ launchArgs: ['--mute-audio'] });
+const desktop = resolve(process.env.FORZERO_RELEASE_DIR ?? 'dist-v2/desktop');
+const assets = await loadStaticAssets(pathToFileURL(resolve(desktop, 'index.html')));
+const server = createRideServer({ assets });
+server.listen(0, '127.0.0.1');
+await once(server, 'listening');
+let browser;
 try {
+  browser = await openTestBrowser({ launchArgs: ['--mute-audio'] });
+  const { rpc } = browser;
   const { targetId } = await rpc('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await rpc('Target.attachToTarget', { targetId, flatten: true });
   await rpc('Page.enable', {}, sessionId);
   await rpc('Page.addScriptToEvaluateOnNewDocument', { source: `(${tapAudio.toString()})()` }, sessionId);
-  const desktop = resolve(process.env.FORZERO_RELEASE_DIR ?? 'dist-v2/desktop');
-  const nav = await rpc('Page.navigate', { url: pathToFileURL(resolve(desktop, 'index.html')).href }, sessionId);
+  const nav = await rpc('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port }, sessionId);
   assert.ok(!nav.errorText, nav.errorText);
   async function evaluate(expression) {
     const result = await rpc('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, sessionId);
@@ -200,7 +261,7 @@ try {
   await rpc('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 }, sessionId);
   await rpc('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 }, sessionId);
   await wait('rideAudioProbe.attach()', 'Web Audio did not connect the rider mixer to its running output');
-  const measure = () => evaluate('rideAudioProbe.measure()');
+  const measure = (options = {}) => evaluate(`rideAudioProbe.measure(${JSON.stringify(options)})`);
   const measureBell = () => evaluate(`(() => {
     __FORZERO__.ui.touchBell.click();
     return rideAudioProbe.measure({ settle: 0, duration: 300 });
@@ -234,7 +295,7 @@ try {
 
   const start = await evaluate(`rideAudioDrive.begin(${JSON.stringify(roadFrame(from - 10))})`);
   assert.equal(start.surfaceKind, 'paved');
-  const paved = await measure();
+  const paved = await measure({ minFrames: 12 });
   assert.ok(paved.surface < quiet && paved.skid < quiet && paved.mixed > quiet * 3, JSON.stringify(paved));
   assert.ok(paved.freehub > audible, 'coasting must emit freewheel PCM ' + JSON.stringify(paved));
   const pedal = await evaluate('rideAudioDrive.step(24, { gas: true })');
@@ -338,5 +399,6 @@ try {
   }));
   console.log('Shunde and Shunde2 audio, freewheel, wet slip recovery, first-person horizon and saved output volume passed.');
 } finally {
-  await close();
+  await browser?.close();
+  await new Promise(resolve => server.close(resolve));
 }
