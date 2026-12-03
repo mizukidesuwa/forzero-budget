@@ -4,118 +4,118 @@
     "libraries": {
       "phase": "done",
       "passed": 9,
-      "elapsed": 56595,
+      "elapsed": 56395,
       "medal": "金牌",
-      "deviation": 5.829086,
+      "deviation": 5.725081,
       "progress": 617.974834,
       "position": [
-        -46.061676,
+        -46.054875,
         0.043,
-        -20.029097
+        -20.029899
       ]
     },
     "ring": {
       "phase": "done",
       "passed": 9,
-      "elapsed": 86721,
+      "elapsed": 86634,
       "medal": "金牌",
-      "deviation": 0.786063,
+      "deviation": 0.791255,
       "progress": 1043.10858,
       "position": [
-        -84.539345,
+        -84.581015,
         0.043,
-        192.992908
+        193.007685
       ]
     },
     "dujuan-climb": {
       "phase": "done",
       "passed": 8,
-      "elapsed": 23127,
+      "elapsed": 23104,
       "medal": "金牌",
-      "deviation": 0.669957,
+      "deviation": 0.703171,
       "progress": 263.750502,
       "position": [
-        33.11439,
-        4.994072,
-        144.008384
+        33.080022,
+        4.994786,
+        143.991558
       ]
     },
     "canghai-tech": {
       "phase": "done",
       "passed": 12,
-      "elapsed": 113334,
+      "elapsed": 112866,
       "medal": "金牌",
-      "deviation": 4.520424,
+      "deviation": 4.416135,
       "progress": 1290.323786,
       "position": [
-        129.932483,
+        130.012805,
         0.043,
-        -171.094845
+        -171.034175
       ]
     },
     "quad-sprint": {
       "phase": "done",
       "passed": 6,
-      "elapsed": 55118,
+      "elapsed": 55058,
       "medal": "金牌",
-      "deviation": 0.691996,
+      "deviation": 0.723307,
       "progress": 638.411609,
       "position": [
-        258.768825,
+        258.775275,
         0.043,
-        298.609761
+        298.538456
       ]
     },
     "square-circuit": {
       "phase": "done",
       "passed": 9,
-      "elapsed": 103065,
+      "elapsed": 102752,
       "medal": "金牌",
-      "deviation": 5.131062,
+      "deviation": 5.136426,
       "progress": 1169.241924,
       "position": [
-        164.028096,
+        164.023645,
         0.043,
-        180.872216
+        180.816795
       ]
     },
     "qingyun-lake": {
       "phase": "done",
       "passed": 7,
-      "elapsed": 88735,
+      "elapsed": 88706,
       "medal": "金牌",
-      "deviation": 1.031669,
+      "deviation": 1.035173,
       "progress": 1072.742465,
       "position": [
-        -0.07344,
+        -0.022731,
         0.043,
-        0.009935
+        -0.010125
       ]
     },
     "shenbu-climb": {
       "phase": "done",
       "passed": 7,
-      "elapsed": 50649,
+      "elapsed": 50534,
       "medal": "金牌",
-      "deviation": 0.471897,
+      "deviation": 0.481695,
       "progress": 516.041905,
       "position": [
-        421.537341,
+        421.612985,
         34.043,
-        106.042735
+        106.017491
       ]
     },
     "shenbu-descent": {
       "phase": "done",
       "passed": 7,
-      "elapsed": 43263,
+      "elapsed": 43429,
       "medal": "金牌",
-      "deviation": 0.918692,
+      "deviation": 0.410883,
       "progress": 498.331525,
       "position": [
-        64.714235,
+        64.715117,
         0.043,
-        8.775481
+        8.786879
       ]
     }
   },
@@ -160,15 +160,15 @@
           {
             "tick": 359,
             "pos": [
-              -94.827005,
+              -95.14418,
               0.043,
-              23.927234
+              24.016535
             ],
-            "speed": 10.94979,
-            "heading": -2.193672,
+            "speed": 11.270337,
+            "heading": -2.264375,
             "energy": 0.845046,
-            "travel": 20.89559,
-            "slip": 0.697987,
+            "travel": 20.956588,
+            "slip": 0.721132,
             "paved": true,
             "gravel": false,
             "puddle": false,
@@ -177,15 +177,15 @@
           {
             "tick": 479,
             "pos": [
-              -100.64271,
+              -101.083322,
               0.043,
-              12.891965
+              14.909507
             ],
-            "speed": 13.391176,
-            "heading": -1.803848,
-            "energy": 0.652046,
-            "travel": 33.498436,
-            "slip": 0.934195,
+            "speed": 0.023882,
+            "heading": -1.764684,
+            "energy": 0.686722,
+            "travel": 31.92487,
+            "slip": 0.271986,
             "paved": true,
             "gravel": false,
             "puddle": false,
@@ -194,15 +194,15 @@
           {
             "tick": 599,
             "pos": [
-              -101.886804,
+              -101.007621,
               0.043,
-              4.39646
+              15.709736
             ],
-            "speed": 4.058736,
-            "heading": -1.714746,
-            "energy": 0.704046,
-            "travel": 42.092188,
-            "slip": 0.000206,
+            "speed": -1.933565,
+            "heading": -1.665029,
+            "energy": 0.738722,
+            "travel": 31.122014,
+            "slip": 0.00005,
             "paved": true,
             "gravel": false,
             "puddle": false,
@@ -249,15 +249,15 @@
           {
             "tick": 359,
             "pos": [
-              161.768616,
-              0.035362,
-              62.534868
+              161.459321,
+              0.02893,
+              62.413858
             ],
-            "speed": 9.797302,
-            "heading": -1.362445,
-            "energy": 0.843513,
-            "travel": 21.410621,
-            "slip": 0.898257,
+            "speed": 10.163883,
+            "heading": -1.430382,
+            "energy": 0.843088,
+            "travel": 21.415952,
+            "slip": 0.917696,
             "paved": false,
             "gravel": false,
             "puddle": false,
@@ -266,15 +266,15 @@
           {
             "tick": 479,
             "pos": [
-              164.360524,
-              0.232244,
-              56.198651
+              163.802448,
+              0.126172,
+              55.422002
             ],
-            "speed": 5.825424,
-            "heading": -0.719571,
-            "energy": 0.878513,
-            "travel": 28.418482,
-            "slip": 0.477208,
+            "speed": 6.299484,
+            "heading": -0.778592,
+            "energy": 0.878088,
+            "travel": 28.964931,
+            "slip": 0.55802,
             "paved": false,
             "gravel": false,
             "puddle": false,
@@ -283,15 +283,15 @@
           {
             "tick": 599,
             "pos": [
-              165.710522,
-              0.313322,
-              55.222948
+              165.346406,
+              0.141728,
+              54.166676
             ],
             "speed": 0,
-            "heading": -0.58956,
-            "energy": 0.913513,
-            "travel": 30.087617,
-            "slip": 0.000095,
+            "heading": -0.649557,
+            "energy": 0.913088,
+            "travel": 30.956363,
+            "slip": 0.000113,
             "paved": false,
             "gravel": false,
             "puddle": false,
@@ -340,15 +340,15 @@
           {
             "tick": 359,
             "pos": [
-              -95.803146,
+              -96.0985,
               0.043,
-              20.699751
+              20.653084
             ],
-            "speed": 14.572364,
-            "heading": -2.211004,
+            "speed": 15.027897,
+            "heading": -2.253575,
             "energy": 1,
-            "travel": 24.389377,
-            "slip": 0.595478,
+            "travel": 24.568642,
+            "slip": 0.633026,
             "paved": true,
             "gravel": false,
             "puddle": false,
@@ -357,15 +357,15 @@
           {
             "tick": 479,
             "pos": [
-              -101.84446,
+              -101.720202,
               0.043,
-              7.845251
+              7.762347
             ],
-            "speed": 13.961484,
-            "heading": -1.727121,
+            "speed": 14.106781,
+            "heading": -1.686316,
             "energy": 0.76,
-            "travel": 39.002303,
-            "slip": 0.939978,
+            "travel": 39.234687,
+            "slip": 0.944182,
             "paved": true,
             "gravel": false,
             "puddle": false,
@@ -374,15 +374,15 @@
           {
             "tick": 599,
             "pos": [
-              -102.485327,
+              -101.92597,
               0.043,
-              -1.468111
+              -1.718202
             ],
-            "speed": 4.776859,
-            "heading": -1.625823,
+            "speed": 4.923345,
+            "heading": -1.578279,
             "energy": 0.68,
-            "travel": 48.340487,
-            "slip": 0.000185,
+            "travel": 48.720608,
+            "slip": 0.000186,
             "paved": true,
             "gravel": false,
             "puddle": false,
@@ -429,15 +429,15 @@
           {
             "tick": 359,
             "pos": [
-              163.101403,
-              0.104968,
-              59.829825
+              162.942878,
+              0.10612,
+              59.531591
             ],
-            "speed": 12.672954,
-            "heading": -1.434571,
+            "speed": 13.502093,
+            "heading": -1.473678,
             "energy": 1,
-            "travel": 24.551317,
-            "slip": 0.447878,
+            "travel": 24.787363,
+            "slip": 0.497967,
             "paved": false,
             "gravel": false,
             "puddle": false,
@@ -446,15 +446,15 @@
           {
             "tick": 479,
             "pos": [
-              167.148017,
+              166.789578,
               -0.006,
-              50.289115
+              49.354727
             ],
-            "speed": 10.165778,
-            "heading": -0.59675,
+            "speed": 10.417063,
+            "heading": -0.607211,
             "energy": 0.76,
-            "travel": 35.375934,
-            "slip": 0.606438,
+            "travel": 36.169894,
+            "slip": 0.621715,
             "paved": false,
             "gravel": false,
             "puddle": false,
@@ -463,15 +463,15 @@
           {
             "tick": 599,
             "pos": [
-              171.696922,
+              171.531293,
               -0.006,
-              47.902622
+              46.825022
             ],
-            "speed": 0.072604,
-            "heading": -0.461589,
+            "speed": 0.300822,
+            "heading": -0.468518,
             "energy": 0.68,
-            "travel": 40.515847,
-            "slip": 0.000114,
+            "travel": 41.547443,
+            "slip": 0.000117,
             "paved": false,
             "gravel": false,
             "puddle": false,
@@ -520,15 +520,15 @@
           {
             "tick": 359,
             "pos": [
-              -94.857784,
+              -94.907012,
               0.043,
-              29.699573
+              29.752309
             ],
-            "speed": 6.455564,
-            "heading": -2.780221,
+            "speed": 6.465615,
+            "heading": -2.809738,
             "energy": 0.73,
-            "travel": 15.74292,
-            "slip": 0.13871,
+            "travel": 15.74482,
+            "slip": 0.139536,
             "paved": true,
             "gravel": false,
             "puddle": false,
@@ -537,15 +537,15 @@
           {
             "tick": 479,
             "pos": [
-              -100.413444,
+              -100.43021,
               0.043,
-              26.114831
+              26.114519
             ],
-            "speed": 0.036899,
-            "heading": -1.962583,
+            "speed": 0.112481,
+            "heading": -1.926745,
             "energy": 0.31,
-            "travel": 22.582889,
-            "slip": 0.134573,
+            "travel": 22.624616,
+            "slip": 0.144242,
             "paved": true,
             "gravel": false,
             "puddle": false,
@@ -554,15 +554,15 @@
           {
             "tick": 599,
             "pos": [
-              -100.413444,
+              -100.43021,
               0.043,
-              26.114831
+              26.114519
             ],
             "speed": 0,
-            "heading": -1.851105,
+            "heading": -1.812388,
             "energy": 0.46,
-            "travel": 22.582889,
-            "slip": 0.000025,
+            "travel": 22.624616,
+            "slip": 0.000027,
             "paved": true,
             "gravel": false,
             "puddle": false,
@@ -609,15 +609,15 @@
           {
             "tick": 359,
             "pos": [
-              157.612503,
-              0.037969,
-              66.548314
+              157.524849,
+              0.033455,
+              66.552353
             ],
-            "speed": 6.373732,
-            "heading": -1.960909,
+            "speed": 6.35243,
+            "heading": -1.995247,
             "energy": 0.73,
-            "travel": 16.251164,
-            "slip": 0.138011,
+            "travel": 16.249119,
+            "slip": 0.152893,
             "paved": false,
             "gravel": false,
             "puddle": false,
@@ -626,15 +626,15 @@
           {
             "tick": 479,
             "pos": [
-              156.901491,
-              -0.005906,
-              60.772349
+              156.693846,
+              -0.005978,
+              60.638104
             ],
-            "speed": 6.120049,
-            "heading": -1.144409,
+            "speed": 6.258218,
+            "heading": -1.129433,
             "energy": 0.31,
-            "travel": 22.329303,
-            "slip": 0.318629,
+            "travel": 22.517493,
+            "slip": 0.336221,
             "paved": false,
             "gravel": false,
             "puddle": false,
@@ -643,15 +643,15 @@
           {
             "tick": 599,
             "pos": [
-              157.75984,
-              -0.002082,
-              59.304379
+              157.616204,
+              -0.003236,
+              59.123043
             ],
             "speed": 0,
-            "heading": -1.002075,
-            "energy": 0.539333,
-            "travel": 24.031277,
-            "slip": 0.000062,
+            "heading": -0.984468,
+            "energy": 0.54075,
+            "travel": 24.29281,
+            "slip": 0.000066,
             "paved": false,
             "gravel": false,
             "puddle": false,
@@ -700,15 +700,15 @@
           {
             "tick": 359,
             "pos": [
-              -94.763396,
+              -94.995774,
               0.043,
-              26.955897
+              27.091856
             ],
-            "speed": 9.545984,
-            "heading": -2.280603,
+            "speed": 9.551543,
+            "heading": -2.353354,
             "energy": 0.78,
-            "travel": 17.936737,
-            "slip": 0.628139,
+            "travel": 17.934884,
+            "slip": 0.628248,
             "paved": true,
             "gravel": false,
             "puddle": false,
@@ -717,15 +717,15 @@
           {
             "tick": 479,
             "pos": [
-              -99.232295,
+              -99.416346,
               0.043,
-              18.694456
+              19.161789
             ],
-            "speed": 9.757946,
-            "heading": -1.695793,
+            "speed": 9.798559,
+            "heading": -1.701867,
             "energy": 0.44,
-            "travel": 27.527494,
-            "slip": 0.649443,
+            "travel": 27.385757,
+            "slip": 0.640576,
             "paved": true,
             "gravel": false,
             "puddle": false,
@@ -734,15 +734,15 @@
           {
             "tick": 599,
             "pos": [
-              -99.405167,
+              -99.590417,
               0.043,
-              13.236163
+              13.659308
             ],
-            "speed": 1.076366,
-            "heading": -1.58438,
+            "speed": 1.120304,
+            "heading": -1.583686,
             "energy": 0.56,
-            "travel": 32.990807,
-            "slip": 0.000133,
+            "travel": 32.893513,
+            "slip": 0.000131,
             "paved": true,
             "gravel": false,
             "puddle": false,
@@ -789,15 +789,15 @@
           {
             "tick": 359,
             "pos": [
-              159.574995,
-              0.022507,
-              64.755702
+              159.296061,
+              0.012482,
+              64.690872
             ],
-            "speed": 9.018109,
-            "heading": -1.464088,
+            "speed": 9.135504,
+            "heading": -1.537191,
             "energy": 0.78,
-            "travel": 18.370857,
-            "slip": 0.688213,
+            "travel": 18.353187,
+            "slip": 0.736599,
             "paved": false,
             "gravel": false,
             "puddle": false,
@@ -806,15 +806,15 @@
           {
             "tick": 479,
             "pos": [
-              161.785768,
-              0.081043,
-              59.086648
+              161.058499,
+              0.069319,
+              58.187011
             ],
-            "speed": 5.720584,
-            "heading": -0.679494,
+            "speed": 5.81663,
+            "heading": -0.747975,
             "energy": 0.44,
-            "travel": 24.681222,
-            "slip": 0.693364,
+            "travel": 25.32593,
+            "slip": 0.703948,
             "paved": false,
             "gravel": false,
             "puddle": false,
@@ -823,15 +823,15 @@
           {
             "tick": 599,
             "pos": [
-              163.090512,
-              0.136198,
-              58.249588
+              162.350927,
+              0.11634,
+              57.240619
             ],
             "speed": 0,
-            "heading": -0.522201,
+            "heading": -0.582988,
             "energy": 0.56,
-            "travel": 26.234224,
-            "slip": 0.00014,
+            "travel": 26.930554,
+            "slip": 0.000143,
             "paved": false,
             "gravel": false,
             "puddle": false,

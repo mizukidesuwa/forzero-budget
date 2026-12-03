@@ -141,7 +141,7 @@ const ui = Object.fromEntries([
   'onlineTuningTime','onlineCollision','settingsTuneBar','settingsTuneText','settingsTuneReady','settingsTuneSkip',
   'onlineInvite','onlineReady','onlineStart','onlineStatus','onlineLatency','onlineRank','onlineBike','onlineHostHint','onlineDistrictHelp','onlineDistrictRow','onlineDistrictScene',
   'onlineTag0','onlineTag1','onlineTag2','draftPill','weatherOverlay','settingsWeather','settingsWindSpeed','settingsWindDir','onlineWindSpeed','onlineWindDir','onlineLobbyWindSpeed','onlineLobbyWindDir','mapCompare','reviewMapButton','practiceExit',
-  'onlineBudget','onlineBlind','onlineWindMode','onlineLobbyBudget','onlineLobbyBlind','onlineLobbyWindMode','budgetPicker','budgetReadout','budgetHighlight','budgetNotice','soloRulesStatus','raceMode','aiOptions','aiDifficulty','aiWins','courseVariants','courseDirection','courseLaps','mapReplay','replayPlay','replaySpeed','replaySeek','replayDetail','settingsWindMode','puddleStatus','bikePresets','bikePresetName','bikeSprintSpeed','bikeGravel','bikeStyles','bikeAbility','bikePosture',
+  'onlineBudget','onlineBlind','onlineWindMode','onlineLobbyBudget','onlineLobbyBlind','onlineLobbyWindMode','budgetPicker','budgetReadout','budgetHighlight','budgetNotice','soloRulesStatus','raceMode','aiOptions','aiDifficulty','aiCount','aiWins','courseVariants','courseDirection','courseLaps','mapReplay','replayPlay','replaySpeed','replaySeek','replayDetail','settingsWindMode','puddleStatus','bikePresets','bikePresetName','bikeSprintSpeed','bikeGravel','bikeStyles','bikeAbility','bikePosture',
   'bikeFrame','frameNote','bikeSprint','sprintNote','motorTuning','vehSlots',
   'vehTopSpeed','vehGravel','vehGrass','vehAbility','saveExport','saveImport','saveFile','saveStatus',
   'liveDelta','windPill','activityHud','activityTitle','activityDetail','courierTag','courierButton',
@@ -531,7 +531,7 @@ function beginOnlineChaseRound(district) {
 function startTrial() {
   if (!ready||getOnlineRoom()||pendingCampus||race.event.campus!==getActiveCampus()) return;
   if (race.practice) { startSectorPractice(race.practice.fromGate, race.practice.toGate); return; }
-  beginTrial({ mode: ui.raceMode?.value, difficulty: ui.aiDifficulty?.value });
+  beginTrial({ mode: ui.raceMode?.value, difficulty: ui.aiDifficulty?.value, aiCount: ui.aiCount?.value });
 }
 
 function startBudgetChallenge(context) {
@@ -553,7 +553,7 @@ export function beginTrial(selection = { mode: ui.raceMode?.value, difficulty: u
 }
 
 function beginTrialWithReason(selection) {
-  const { launchMode, raceMode, aiDifficulty, blind } = raceLaunchOptions(selection);
+  const { launchMode, raceMode, aiDifficulty, aiCount, blind } = raceLaunchOptions(selection);
   if (launchMode === 'blind-random' && race.phase === 'free' && !getOnlineRoom() && !race.opponent) {
     const campus = getActiveCampus();
     const next = randomNightCourse(campus, race.event);
@@ -579,6 +579,7 @@ function beginTrialWithReason(selection) {
   clearInput();
   race.raceMode = raceMode;
   race.aiDifficulty = aiDifficulty;
+  race.aiCount = aiCount;
   const attempt = race.gameplay.requestWithReason('time-trial', {
     ...rideSession.timedContext(blind ? 'blind' : launchMode), options: environmentOptions, profileId: selection.profileId,
   }, { beforeStart: selection.beforeStart });

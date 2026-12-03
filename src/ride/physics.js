@@ -2,7 +2,7 @@ import {
   CITY_ASPHALT, ROAD_Y, TAU, clamp, headingVector, mix, scale,
 } from '../core/math.js';
 import { flyoverClearance, trafficRules } from '../data/traffic.js';
-import { draftingRules } from '../data/race.js';
+import { draftingRules, rivalRules } from '../data/race.js';
 import { advanceDraft, findWake } from './drafting.js';
 import { applyRivalContactImpulse, rivalYieldsContact } from '../race/rivals.js';
 import { capturePhysicsStep, sampleOnlineRiders, selectedVehicleParts, vehicleCollisionEnabled } from './live-physics-context.js';
@@ -139,7 +139,7 @@ export function makeCyclist(event, bike = stockBike, vehicle = 'bike', tuning = 
   return {
     bike, tuning: activeTuning, vehicle, position, heading: event.heading, speed: 0, steering: 0, travel: 0, paved: true,
     energy: 1, sprinting: false, sprintLocked: false, throttle: 0, brake: 0, yawRate: 0, lean: 0, slip: 0,
-    stationaryBrake: 0, surfaceKind: 'paved', hazard: null, drafting: false,
+    stationaryBrake: 0, surfaceKind: 'paved', hazard: null, drafting: false, offroadTime: 0,
   };
 }
 
@@ -184,10 +184,10 @@ export function resolveVehicleCollisions(rider, x, z, y, trafficClock, mayRide, 
     return [x, z, true];
   };
 
-  const applyPenalty = (key, map, frontLoad, frontalScale) => {
+  const applyPenalty = (key, map, frontLoad, frontalScale, sideScale = rules.sideSpeedScale) => {
     const until = map.get(key) ?? -Infinity;
     if (timeline < state.globalUntil || timeline < until) return;
-    const scale = frontLoad < rules.sideImpactThreshold ? rules.sideSpeedScale : frontalScale;
+    const scale = frontLoad < rules.sideImpactThreshold ? sideScale : frontalScale;
     rider.speed = Math.sign(rider.speed) * Math.abs(rider.speed) * scale;
     state.globalUntil = timeline + rules.globalRecoveryMs;
     map.set(key, timeline + rules.sameVehicleImmunityMs);
@@ -244,14 +244,18 @@ export function resolveVehicleCollisions(rider, x, z, y, trafficClock, mayRide, 
       const dx = x - pp[0], dz = z - pp[2], d = Math.hypot(dx, dz), minD = r + riderCollisionRadius(pose.vehicle);
       if (d < minD) {
         const ux = d > .001 ? dx / d : Math.cos(rider.heading + Math.PI / 2), uz = d > .001 ? dz / d : Math.sin(rider.heading + Math.PI / 2);
-        const push = (minD - d) * .68 + rules.pushOut, nx = x + ux * push, nz = z + uz * push;
+        const pushScale = pose.rival ? rivalRules.contact.playerPushScale : .68;
+        const pushOut = pose.rival ? rules.pushOut * .5 : rules.pushOut;
+        const push = (minD - d) * pushScale + pushOut, nx = x + ux * push, nz = z + uz * push;
         [x, z, blocked] = resolvePoint(nx, nz, (px, pz) => Math.hypot(px - pp[0], pz - pp[2]) < minD);
         const frontLoad = Math.abs(Math.cos(rider.heading) * ux + Math.sin(rider.heading) * uz);
         const key = pose.id ?? pose.playerId ?? 'rider';
-        applyPenalty(key, state.riderUntil, frontLoad, rules.riderSpeedScale);
         if (pose.rival) {
+          applyPenalty(key, state.riderUntil, frontLoad, rivalRules.contact.playerFrontSpeedScale, rivalRules.contact.playerSideSpeedScale);
           const sideDir = pose.side ? Math.sign((pp[0] - x) * pose.side[0] + (pp[2] - z) * pose.side[2]) || 1 : 1;
           applyRivalContactImpulse(pose, sideDir, frontLoad, timeline);
+        } else {
+          applyPenalty(key, state.riderUntil, frontLoad, rules.riderSpeedScale);
         }
         hit = true;
         break;
@@ -342,9 +346,15 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
   if (slingshot && !wasBoosting) playSound?.('slingshot');
   const wakeTuning = draftingRules.vehicles[vehicle] ?? draftingRules.vehicles.bike;
   const hillAcceleration = grade * 9.81;
+  const grassShoulder = surfacePhysics.grassShoulder;
+  rider.offroadTime = paved || gravel
+    ? Math.max(0, (rider.offroadTime ?? 0) - dt * grassShoulder.recoveryRate)
+    : Math.min(2, (rider.offroadTime ?? 0) + dt);
+  const grassFactor = mix(grassShoulder.minPenalty, 1, clamp(rider.offroadTime / grassShoulder.graceSeconds, 0, 1));
+  const grassLimit = mix(bike.roadSpeed, bike.grassSpeed, grassFactor);
   const gravelBase = cycling ? bicycleGravelSpeed(bike) : bike.gravelSpeed;
   const gravelSprint = Math.min(bike.sprintSpeed, gravelBase * bicycleGravel.sprintSpeedScale);
-  const flatLimit = paved ? (rider.sprinting ? bike.sprintSpeed : bike.roadSpeed) : gravel ? (rider.sprinting ? gravelSprint : gravelBase) : bike.grassSpeed;
+  const flatLimit = paved ? (rider.sprinting ? bike.sprintSpeed : bike.roadSpeed) : gravel ? (rider.sprinting ? gravelSprint : gravelBase) : grassLimit;
   const topSpeedEffect = 1 - clamp(grade * 1.25, 0, .22) + ((paved || gravel) && cycling ? clamp(-grade * (paved ? .92 : .55), 0, paved ? .12 : .07) : 0);
   const windAlong = wind ? Math.cos(rider.heading) * wind.vector[0] + Math.sin(rider.heading) * wind.vector[1] : 0;
   rider.downwindDescent = grade < -.025 && windAlong > .25;
@@ -353,7 +363,8 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
   const limit = (bike.magicGrip && !paved ? Math.max(flatLimit, bike.roadSpeed) : flatLimit) *
     (topSpeedEffect + tuck * clamp(-grade * .27, 0, .032)) * (slingshot ? wakeTuning.burstLimit : rider.drafting ? wakeTuning.draftLimit : 1) * windSpeedScale * (rider.skillLimit ?? 1);
   const gravelDrag = cycling ? mix(bike.rolling, bike.grassRolling, bicycleGravel.rollingBlend) : bike.gravelRolling;
-  const drag = (.48 + Math.abs(rider.speed) * .047) * (paved ? bike.rolling : gravel ? gravelDrag : bike.grassRolling ?? poweredDefaults.grassRolling) *
+  const grassDrag = mix(bike.rolling, bike.grassRolling ?? poweredDefaults.grassRolling, grassFactor);
+  const drag = (.48 + Math.abs(rider.speed) * .047) * (paved ? bike.rolling : gravel ? gravelDrag : grassDrag) *
     (rider.drafting ? wakeTuning.drag : 1) * (1 - tuck * .36) * windDragScale + (rider.regenDrag ?? 0);
 
   if (input.brake) {
@@ -369,7 +380,8 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
       gearing * (rider.skillForce ?? 1) * pedalPulse + (slingshot ? rider.throttle * wakeTuning.thrust : 0);
     const gravelSlowdown = cycling ? mix(bicycleGravel.slowdownMin, bicycleGravel.slowdownMax,
       clamp((bike.grassSlowdown - bicycleGravel.grassSlowdownMin) / bicycleGravel.grassSlowdownRange, 0, 1)) : bike.gravelSlowdown;
-    if (rider.speed > limit) rider.speed = Math.max(limit, rider.speed - dt * (paved ? road.overspeedSlowdown : gravel ? gravelSlowdown : bike.grassSlowdown ?? poweredDefaults.grassSlowdown));
+    const grassSlowdown = (bike.grassSlowdown ?? poweredDefaults.grassSlowdown) * grassFactor;
+    if (rider.speed > limit) rider.speed = Math.max(limit, rider.speed - dt * (paved ? road.overspeedSlowdown : gravel ? gravelSlowdown : grassSlowdown));
     else if (rider.speed >= 0 && grade !== 0) rider.speed = clamp(rider.speed + dt * (force - drag - hillAcceleration), 0, limit);
     else if (force > drag) rider.speed = Math.min(limit, rider.speed + dt * (force - drag));
     else rider.speed = Math.sign(rider.speed) * Math.max(0, Math.abs(rider.speed) - (drag - force) * dt);

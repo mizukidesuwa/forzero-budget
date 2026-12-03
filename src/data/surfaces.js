@@ -6,6 +6,7 @@ export const weatherTraction = {
 export const surfacePhysics = {
   paved: { force: 5.28, overspeedSlowdown: 3.75 },
   grass: { bicycleForce: 4.08, poweredForce: 3.40 },
+  grassShoulder: Object.freeze({ graceSeconds: .42, minPenalty: .25, recoveryRate: 2.5 }),
   bicycleGravel: {
     speedFromGrass: 1.32, sprintSpeedScale: 1.14,
     rollingBlend: .36, gripBlend: .40, force: 4.82,

@@ -4,13 +4,20 @@
 
 - 帧时、玩家输入延迟和浏览器运行内存改由本机或真机验收。发行计划的 `localPerformance` 列出本机检查。托管 CI 保留浏览器功能、静态几何预算、桌面启动和发行附件校验。Harbor 浏览器任务用 `npm ci` 安装锁定的 `esbuild`。地图浏览器的帧时检查及预算在本机照常执行，沿用现有基线。通过 `npm run lint`、`npm run typecheck`、`node scripts/verify-ci-scope.mjs` 和功能模式下的 `node scripts/verify-all.mjs --skip-build --checks=harbor-browser,map-package-browser`。
 
+## 3.1.2
+
+- **操控与草坪路肩平衡（方案 A + D）**：适度回调 `corneringPhysics` 倾角跨零变线阻尼与满舵推头（`flipYawRateScale: 0.72`、`saturationStart: 0.90`、`understeerSlope: 0.14`、`overLimitScrub: 2.1`），在保持 3.1.0 真实入弯挑战的同时提高连弯稳定性；新增草坪路肩 `0.42 s` 渐进缓冲（`surfacePhysics.grassShoulder`，初触草缘只受 `25%` 惩罚，持续踩草再进入满额减速）并将电自/轮椅默认草坪减速由 `8.85` 调优至 `5.20`。关联 `src/data/{ride-controls,surfaces,vehicles}.js`、`src/ride/physics.js` 与 `scripts/fixtures/ride-controls-runtime-v2.json`。
+- **AI 难度、改装收益与窄道超车（方案 B + C）**：新增发车区 **「对手数量」**（`1 / 2 / 3 名对手`）选择；重校三档 AI 节奏（标准 `1.04`、强劲 `0.965`、紫牌 `0.90`），减少起步领先距离并引入目标时间防超跑封顶，修正「改车越快 AI 越强」的反向缩放（改为 40% 部分跟随）；窄道禁用横向封线、玩家靠近 `3.5 m` 内时 AI 主动微让行，侧碰改为 AI 承受更明显横向退让与掉速而玩家仅受轻度干扰，并防止 AI 在闭环终点撞上停在起点的空闲玩家车辆。关联 `src/data/race.js`、`src/race/{rivals,launch-options,time-trial}.js`、`src/ride/physics.js`、`src/index.html`、`src/ui/{app,race-options}.js` 与 `src/data/english-text.js`。
+- **版本与迁移升级**：版本号升级至 `3.1.2`，桌面启动器优先迁移同级 `3.1.1` 存档，随后回退至 `3.1.0`、`3.0.2` 及更早版本。关联 `package.json`、`package-lock.json`、`scripts/build.mjs`、`server/server.mjs`、`scripts/verify-desktop-start.mjs` 与 `README.md`。
+- **版本验收**：沿用并刷新 `scripts/fixtures/ride-controls-runtime-v2.json`（保留 v2.6.0 直线基线与全部 9 条自动跑圈金牌），实测通过 `npm run lint`、`npm run typecheck`、`npm run build:release`、`npm run release:stage -- --skip-build` 及全部核心离线/Node 验证（`verify-esm-parity`、`verify-ride-controls`、`verify-drafting-ai`、`verify-deterministic-race`、`verify-terrain-transition`、`verify-shunde2`、`verify-data`、`verify-maps`、`verify-map-packages`、`verify-personal-results`、`verify-save`、`verify-desktop-start`、`verify-release-staging`、`verify-ci-scope` 与 `server/verify.mjs`；按要求跳过无显卡在线/托管浏览器测试；本机 `D:\nodejs` 缺少 `LICENSE` 未捆绑 Windows 便携版）。
+
 ## 3.1.1
 
 - **完赛结算、旧版记录与 AI 胜负文案修正**：移除完赛弹窗末尾的旧版成绩与「规则未核实」标签，仅展示本版本当次成绩刷新状态；奖牌弹窗旧版历史记录改以「旧版最佳 / 旧版记录 / 旧版物理 / 旧版地图 / 旧版赛道」呈现（内部档案校验契约保持不变）。修复 AI 竞速中玩家夺冠仍误显为「AI 夺冠」的问题，改为「战胜 AI · 累计 N 胜」/「战胜 AI」/「AI 赛独立成绩」。关联 `src/ui/{race-hud,medal-travel}.js` 与 `src/data/english-text.js`。
 - **第三人称动态视角幅度下调与默认关闭**：大幅收敛第三人称随动倾角与拉扯幅度（`maxRoll: 0.75°`、`apexOffset: 0.85 m`、`maxElasticOffset: 0.30 m`、`motionResponse: 5.5`），并在设置中新增默认关闭的「动态视角随动」开关（防晕眩）。关联 `src/data/interface.js`、`src/render/ride-camera.js`、`src/index.html`、`src/ui/{app,settings-dialog}.js`。
 - **合规环境与历史旧存档奖牌颁发规则调整**：所有合规（非违禁改装）的单人单圈正向计时赛，无论天气、车流密度、碰撞箱或风场组合，只要达成对应时间门槛均授予并统计奖牌；`bestCourseAchievement` 同步汇总当前物理修订下各合规环境的最好成绩与奖牌，并为旧版无收据存档按成绩时间补全应得奖牌显示，违禁配件与篡改收据仍严格拦截。关联 `src/race/{time-trial,personal-results,records}.js` 与 `scripts/verify-personal-results.mjs`。
-- **停用无显卡托管浏览器检查与版本升级**：从 GitHub Actions PR / Release 工作流移除依赖无显卡托管运行器的浏览器 E2E 作业（`.github/workflows/{ci,release}.yml`），保留源码 lint/typecheck/Node 校验与 Windows 打包烟测。版本号升级至 `3.1.1`，桌面版优先迁移同级 `3.1.0` 存档，再回退至 `3.0.2` 及更早版本。关联 `package.json`、`package-lock.json`、`scripts/build.mjs`、`server/server.mjs`、`scripts/verify-desktop-start.mjs` 与 `README.md`。
-- **版本验收**：沿用既定静态/Node 验证基线，实测通过 `npm run lint`、`npm run typecheck`、`npm run build:release`、`npm run release:stage -- --skip-build`，以及 `verify-ci-scope`、`verify-personal-results`、`verify-drafting-ai`、`verify-ride-controls`、`verify-data`、`verify-maps`、`verify-map-packages`、`verify-save`、`verify-desktop-start`、`verify-release-staging` 与 `server/verify.mjs`（按要求跳过无显卡在线/托管浏览器测试；本机 `D:\nodejs` 缺少 `LICENSE` 未捆绑 Windows 便携版）。
+- **停用无显卡托管浏览器检查与版本升级**：从 GitHub Actions PR / Release 工作流移除依赖无显卡托管运行器的浏览器 E2E 作业（`.github/workflows/{ci,release}.yml`）并同步 `scripts/verify-hygiene.mjs`。版本号升级至 `3.1.1`，桌面版优先迁移同级 `3.1.0` 存档，再回退至 `3.0.2` 及更早版本。关联 `package.json`、`package-lock.json`、`scripts/build.mjs`、`server/server.mjs`、`scripts/verify-desktop-start.mjs` 与 `README.md`。
+- **版本验收**：通过 `npm run lint`、`npm run typecheck`、`npm run build:release`、`npm run release:stage -- --skip-build`，以及 `verify-ci-scope`、`verify-personal-results`、`verify-drafting-ai`、`verify-ride-controls`、`verify-data`、`verify-maps`、`verify-map-packages`、`verify-save`、`verify-desktop-start`、`verify-release-staging` 与 `server/verify.mjs`（按要求跳过无显卡在线/托管浏览器测试）。
 
 ## 3.1.0
 

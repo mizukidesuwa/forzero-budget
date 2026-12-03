@@ -7,7 +7,7 @@ import { buildIdentity, buildManifestName, describeBuildFile, mobileBuildFile, r
 import { makeMapAuthorKit } from './build-map-author-kit.mjs';
 import { createDeterministicZip } from './deterministic-zip.mjs';
 
-export const VERSION = '3.1.1';
+export const VERSION = '3.1.2';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '..');

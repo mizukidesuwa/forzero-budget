@@ -19,10 +19,16 @@ export { rivalDrivers, rivalStartProtection } from '../data/race.js';
 /** @typedef {'aggressive' | 'drafter' | 'steady'} RivalStyle */
 /** @typedef {{ position: number[], heading: number, speed: number }} RidePose */
 /** @typedef {RidePose & { id: string, name: string, vehicle: Vehicle, progress: number, travel: number, steering: number, nominalSpeed: number, side: number[], skill: string, style?: RivalStyle, contactShake?: number, rival?: boolean, startProtected?: boolean }} RivalPose */
-/** @typedef {{ name: string, paint: string, lane: number, style?: RivalStyle, apexBias?: number, defendGain?: number, skillAffinity?: number, id: string, vehicle: Vehicle, clock: number, place: number, nextGate: number, splits: number[], samples: number[][], run: ReturnType<typeof rivalPaceProfile>, target: number, reaction: number, gridLead: number, behavior: typeof rivalRules.behavior.standard, lineBias: number, progress: number, lanePosition: number, apexOffset: number, contactOffset: number, lateralVel: number, speedOffset: number, contactShake: number, contactUntil: number, prevAhead: boolean, wasInCorner: boolean, skillBoostUntil: number, skillBoostRate: number, skillBoostName: string, skillCooldownUntil: number, pose: RivalPose | null, finished: number | null, draft: ReturnType<typeof advanceDraft> | null }} Rival */
+/** @typedef {{ name: string, paint: string, lane: number, style?: RivalStyle, apexBias?: number, defendGain?: number, skillAffinity?: number, id: string, vehicle: Vehicle, difficulty: AiDifficulty, clock: number, place: number, nextGate: number, splits: number[], samples: number[][], run: ReturnType<typeof rivalPaceProfile>, target: number, reaction: number, gridLead: number, behavior: typeof rivalRules.behavior.standard, lineBias: number, progress: number, lanePosition: number, apexOffset: number, contactOffset: number, lateralVel: number, speedOffset: number, contactShake: number, contactUntil: number, prevAhead: boolean, wasInCorner: boolean, skillBoostUntil: number, skillBoostRate: number, skillBoostName: string, skillCooldownUntil: number, pose: RivalPose | null, finished: number | null, draft: ReturnType<typeof advanceDraft> | null }} Rival */
 
 /** @param {unknown} value */
 export const knownRaceMode = value => value === 'team' || value === 'duel' ? value : 'solo';
+
+/** @param {unknown} value */
+export const knownAiCount = value => {
+  const count = Math.round(Number(value));
+  return count === 1 || count === 2 ? count : 3;
+};
 
 /** @param {unknown} value @returns {AiDifficulty} */
 export const knownAiDifficulty = value => typeof value === 'string' && Object.hasOwn(rivalRules.difficulty, value)
@@ -48,7 +54,7 @@ function rivalBuildPace(event, rider, reference) {
     stockRuns.set(vehicle, stockTime);
   }
   const run = makeBenchmark(event, vehicle, drive, true);
-  return { run, ratio: run.time / stockTime };
+  return { run, ratio: clamp(mix(1, run.time / stockTime, .40), .955, 1.05) };
 }
 
 /** @param {RidePose} rider @param {RidePose[]} others */
@@ -70,17 +76,20 @@ export function prepareRivals(trial) {
   const { run: pace, ratio } = rivalBuildPace(event, rider, run);
   const referenceTime = medals.gold * difficulty * ratio;
   const targetTime = difficultyName === 'personal' ? Math.min(referenceTime, trial.best ?? Infinity) : referenceTime;
-  const roster = mode === 'duel' ? [{ ...rivalDrivers[0], ...rivalRules.duel }] : rivalDrivers;
+  const roster = mode === 'duel' ? [{ ...rivalDrivers[0], ...rivalRules.duel }] : rivalDrivers.slice(0, knownAiCount(trial.aiCount));
+  const roadHalf = (event.path?.width ?? 6.5) * .5;
+  const maxLane = clamp(roadHalf - 1.35, .45, 1.25);
   return roster.map((driver, i) => {
     const reaction = rivalRules.reaction + i * rivalRules.reactionSpacing;
     const target = targetTime * driver.target;
+    const initialLane = clamp(driver.lane, -maxLane, maxLane);
     return {
-      ...driver, id: 'rival-' + i, vehicle, clock: 0, place: i, nextGate: 0, splits: [], samples: [],
+      ...driver, id: 'rival-' + i, vehicle, difficulty: difficultyName, clock: 0, place: i, nextGate: 0, splits: [], samples: [],
       style: /** @type {RivalStyle} */ (driver.style ?? 'steady'),
       run: rivalPaceProfile(event, pace, vehicle, target - reaction * 1000, behaviorName, i),
       target, reaction, gridLead: mode === 'duel' ? rivalRules.duelLead : rivalRules.gridLead[i],
       behavior, lineBias: behavior.laneBias * (i % 2 ? -1 : 1),
-      progress: -benchmarkRules.startOffset, lanePosition: driver.lane, apexOffset: 0,
+      progress: -benchmarkRules.startOffset, lane: initialLane, lanePosition: initialLane, apexOffset: 0,
       contactOffset: 0, lateralVel: 0, speedOffset: 0, contactShake: 0, contactUntil: -Infinity,
       prevAhead: false, wasInCorner: false, skillBoostUntil: -Infinity, skillBoostRate: 1,
       skillBoostName: '', skillCooldownUntil: -Infinity,
@@ -199,11 +208,14 @@ export function stepRivals(trial, dt) {
       }
       const others = poses.filter((_, j) => i !== j);
       const turn = Math.min(1, Math.abs(old.steering));
+      const roadHalf = (trial.event.path?.width ?? 6.5) * .5;
+      const maxLane = clamp(roadHalf - 1.35, .45, 1.25);
+      const apexLimit = Math.min(rivalRules.apexMaxOffset, maxLane * .65);
       const lookStep = replayAt(actor.run, Math.min(actor.run.time, actor.clock + rivalRules.apexLookAheadMs), trial.event.campus);
       const futureSteer = lookStep?.steering ?? old.steering;
       const apexBias = actor.apexBias ?? .7;
       const apexTarget = Math.abs(old.steering) >= .07
-        ? clamp(old.steering * rivalRules.apexTurnGain * apexBias, -rivalRules.apexMaxOffset, rivalRules.apexMaxOffset)
+        ? clamp(old.steering * rivalRules.apexTurnGain * apexBias, -apexLimit, apexLimit)
         : Math.abs(futureSteer) >= .14
           ? -Math.sign(futureSteer) * rivalRules.apexEntrySwing * apexBias
           : 0;
@@ -211,17 +223,19 @@ export function stepRivals(trial, dt) {
 
       const crowded = others.some(other => other && Math.abs(other.progress - old.progress) < 2.2 &&
         Math.hypot(other.position[0] - old.position[0], other.position[2] - old.position[2]) < 1.15);
-      const player = rivalPlayerAhead(old, trial.rider);
+      const player = trial.nextGate === 0 && old.progress > 30 ? null : rivalPlayerAhead(old, trial.rider);
       const behind = player ? null : rivalPlayerBehind(old, trial.rider);
       const wake = findWake(old, [trial.rider, ...others], actor.draft?.wake?.id);
       actor.draft = advanceDraft(actor.draft, wake, activeTime, true);
       const slingshotCut = actor.draft.charge === 1 || actor.draft.burst > 0
         ? (actor.place % 2 ? -1 : 1) * rivalRules.slingshotCutOffset : 0;
-      const defendShift = behind && (actor.defendGain ?? 0) > .35
-        ? clamp(behind.side, -1, 1) * (actor.defendGain ?? 0) * rivalRules.defendMaxShift : 0;
-      const passOffset = player ? (player.side >= 0 ? -1.5 : 1.5)
-        : slingshotCut || defendShift || (crowded ? (actor.place % 2 ? -.55 : .55) : 0);
-      const desired = clamp(actor.lane + passOffset, -1.65, 1.65) * (1 - turn * .38);
+      const canDefend = behind && actor.difficulty !== 'standard' && roadHalf >= rivalRules.defendMinRoadHalf &&
+        behind.gap >= rivalRules.defendMinGap && (actor.defendGain ?? 0) > .35;
+      const defendShift = canDefend ? clamp(behind.side, -1, 1) * (actor.defendGain ?? 0) * rivalRules.defendMaxShift : 0;
+      const yieldShift = behind && behind.gap < rivalRules.defendMinGap ? (behind.side >= 0 ? -1 : 1) * rivalRules.yieldSideShift : 0;
+      const passOffset = player ? (player.side >= 0 ? -Math.min(1.5, maxLane) : Math.min(1.5, maxLane))
+        : slingshotCut || defendShift || yieldShift || (crowded ? (actor.place % 2 ? -.45 : .45) : 0);
+      const desired = clamp(actor.lane + passOffset, -maxLane, maxLane) * (1 - turn * .35);
       actor.lanePosition = mix(actor.lanePosition, desired, 1 - Math.exp(-3.4 * dt));
 
       const inCorner = Math.abs(old.steering) >= rivalRules.maximumCurve;
@@ -236,7 +250,7 @@ export function stepRivals(trial, dt) {
           actor.skillBoostRate = rivalRules.tactics.finalSprintRate;
           actor.skillBoostName = actor.run.skill;
           actor.skillCooldownUntil = elapsedMs + rivalRules.tactics.cooldownMs;
-        } else if (playerJustPassed && (actor.skillAffinity ?? 1) >= .95) {
+        } else if (actor.difficulty !== 'standard' && playerJustPassed && (actor.skillAffinity ?? 1) >= .95) {
           actor.skillBoostUntil = elapsedMs + rivalRules.tactics.counterDurationMs;
           actor.skillBoostRate = rivalRules.tactics.counterRate;
           actor.skillBoostName = actor.run.skill;
@@ -256,8 +270,9 @@ export function stepRivals(trial, dt) {
       const followGain = actor.behavior?.followGain ?? rivalRules.followGain;
       const followSpeed = Math.max(0, trial.rider.speed) + Math.max(0, (player?.gap ?? 0) - rivalRules.followGap) * followGain;
       const wakeTuning = draftingRules.vehicles[actor.vehicle];
-      const maxRate = (actor.draft.burst > 0 ? wakeTuning.burstLimit : wake?.inside ? wakeTuning.draftLimit : 1) *
-        (actor.skillBoostRate ?? 1) * Math.max(.55, 1 + (actor.speedOffset ?? 0));
+      const rawBoost = (actor.draft.burst > 0 ? wakeTuning.burstLimit : wake?.inside ? wakeTuning.draftLimit : 1) * (actor.skillBoostRate ?? 1);
+      const boost = actor.clock > elapsedMs + rivalRules.tactics.scheduleLeadMarginMs ? 1 + (rawBoost - 1) * .25 : rawBoost;
+      const maxRate = boost * Math.max(.55, 1 + (actor.speedOffset ?? 0));
       const rate = player ? Math.min(maxRate, followSpeed / Math.max(1, old.speed)) : maxRate;
       actor.clock = Math.min(actor.run.time, actor.clock + activeTime * 1000 * rate);
     }

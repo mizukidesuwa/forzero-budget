@@ -16,7 +16,7 @@ export const vehicleSkinMounts = Object.freeze({
 });
 
 export const poweredDefaults = {
-  grassRolling: 2.85, grassSlowdown: 8.85, brakeTurnLoss: .145,
+  grassRolling: 2.85, grassSlowdown: 5.20, brakeTurnLoss: .145,
 };
 
 export const vehicleChoices = {

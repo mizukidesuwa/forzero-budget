@@ -50,6 +50,7 @@ export class TimeTrial {
     this.extraOpponents = [];
     this.raceMode = 'solo';
     this.aiDifficulty = 'standard';
+    this.aiCount = 3;
     /** @type {ReturnType<typeof prepareRivals>} */
     this.rivals = [];
     this.previousRiderPose = null;
