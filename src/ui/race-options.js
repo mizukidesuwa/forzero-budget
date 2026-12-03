@@ -22,6 +22,7 @@ export function updateRaceOptions(ui, race, locked) {
   const mode = knownLaunchMode(ui.raceMode.value);
   ui.aiOptions.hidden = readOnly || mode === 'solo' || mode === 'blind' || mode === 'blind-random';
   if (!ui.aiOptions.hidden) {
+    if (ui.aiCount) ui.aiCount.hidden = mode !== 'team';
     for (const option of ui.aiDifficulty.options) {
       option.hidden = option.disabled = mode === 'chase' && (option.value === 'elite' || option.value === 'personal');
     }
@@ -45,4 +46,5 @@ export function installRaceOptions(ui, race, selectCourse, refresh) {
   ui.courseLaps.addEventListener('change', selectVariant);
   ui.raceMode.addEventListener('change', refresh);
   ui.aiDifficulty.addEventListener('change', refresh);
+  ui.aiCount?.addEventListener('change', refresh);
 }

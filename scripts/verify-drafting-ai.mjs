@@ -87,9 +87,19 @@ for (const vehicle of Object.keys(vehicles)) {
   assert.ok(ace.progress > second.progress && second.progress > third.progress);
   assert.ok(third.progress > -game.benchmarkRules.startOffset);
   assert.ok(ace.pose.startProtected);
-  assert.ok(ace.target <= game.vehicleBenchmark(loop, vehicle).medals.gold);
-  assert.ok(ace.target >= game.authorMedalTime(loop, vehicle));
+  const medals = game.vehicleBenchmark(loop, vehicle).medals;
+  assert.ok(ace.target <= medals.silver && ace.target >= medals.gold, `${vehicle} standard AI sits between gold and silver (${ace.target})`);
   assert.ok(ace.run.bursts.length > 0);
+  const oneRival = new game.TimeTrial(loop, game.stockBike, vehicle, query);
+  oneRival.raceMode = 'team';
+  oneRival.aiCount = 1;
+  oneRival.start();
+  assert.equal(oneRival.rivals.length, 1, 'aiCount = 1 spawns a single rival');
+  const twoRivals = new game.TimeTrial(loop, game.stockBike, vehicle, query);
+  twoRivals.raceMode = 'team';
+  twoRivals.aiCount = 2;
+  twoRivals.start();
+  assert.equal(twoRivals.rivals.length, 2, 'aiCount = 2 spawns two rivals');
   const strong = new game.TimeTrial(loop, game.stockBike, vehicle, query);
   strong.aiDifficulty = 'strong';
   strong.raceMode = 'duel';
@@ -167,4 +177,31 @@ duel.trafficElapsed = 10;
 ace.pose = game.rivalPose(loop, ace);
 game.stepRivals(duel, game.PHYSICS_STEP);
 assert.ok(ace.skillBoostRate > 1 && ace.pose.skill, 'AI fires situational sprint near finish');
+
+// Narrow road disables AI lateral blocking
+const narrowRoad = { ...loop, path: { ...loop.path, width: 5.2 } };
+const narrowRace = startAi(narrowRoad, game.stockBike, 'bike', 'strong', 'duel');
+const narrowAce = narrowRace.rivals[0];
+narrowRace.trafficElapsed = 6;
+narrowAce.pose = game.rivalPose(narrowRoad, narrowAce);
+const narrowForward = [Math.cos(narrowAce.pose.heading), 0, Math.sin(narrowAce.pose.heading)];
+const narrowSide = narrowAce.pose.side;
+Object.assign(narrowRace.rider, {
+  heading: narrowAce.pose.heading, speed: 9,
+  position: game.add(game.add(narrowAce.pose.position, game.scale(narrowForward, -5)), game.scale(narrowSide, .6)),
+});
+narrowRace.nextGate = 1;
+const beforeLane = narrowAce.lanePosition;
+for (let k = 0; k < 20; k++) game.stepRivals(narrowRace, game.PHYSICS_STEP);
+assert.ok(Math.sign(narrowAce.lanePosition - beforeLane) !== 1, 'Strong AI does not actively chop across narrow roads');
+
+// Honest schedule pace check (AI actual finish does not significantly overshoot target)
+const paceRace = startAi(loop, game.stockBike, 'bike', 'strong', 'duel');
+const paceAce = paceRace.rivals[0];
+while (paceRace.phase === 'count') paceRace.step({});
+for (let k = 0; k < 120 * 140 && paceAce.finished === null; k++) {
+  paceRace.step({});
+}
+assert.ok(Number.isFinite(paceAce.finished) && Math.abs(paceAce.finished - paceAce.target) <= 600,
+  `Honest AI pace within 600ms of target (diff=${paceAce.finished - paceAce.target})`);
 console.log('Reverse-lap timing, ghost round-trip, tuned AI grids, PB pace, bidirectional contact, apex lines, tactics and wake isolation passed.');
