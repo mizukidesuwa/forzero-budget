@@ -614,11 +614,10 @@
 
 ## 1.8.1 · 发布前品牌与工程整理
 - **品牌与标识更新**：
-  - 正式英文名定为 **FORZERO: BUDGET**，中文名定为 **有限竞速：零预算**，英文宣传语 `AAA Ambition. Zero Budget. Two Wheels.`，中文宣传语 `3A 级野心，零预算，两只轮子。`；保留「荔园环骑」作为深圳大学地图与对应赛事名称。
+  - 正式英文名定为 **FORZERO: BUDGET**，中文名定为 **有限竞速：零预算**
   - 接入纯代码原创 SVG Logo（`FORZERO: BUDGET` 深黑竞速风格）至顶栏、主菜单自由骑行面板、WebGL 加载界面（`#bootLoader`）及 SVG Favicon。
 - **玩家默认名与商标合规**：
   - 新玩家默认名称与空名称回退统一为小写 `player`（前端 `DEFAULT_RIDER_NAME` 与联机服务端 `normalizeName` 同步），清除源码中硬编码的开发者个人名称，同时完整保留已有玩家本地存档及已导出 `.ghost.json` 影子中的原始名称。
-  - 场景内商业商标改写为近似非侵权名称（`Lidl` → `Laodl`、`Tesco Express` → `Lesgo Express`、`Boots` → `Root`、`腾讯大厦` → `Southizzahut 大厦` 等），保留 UCL、深圳大学与顺峰山公共地标名称。
 - **工程与许可整理**：
   - 根目录新增 `LICENSE`（PolyForm Noncommercial License 1.0.0 原文与 `Required Notice`）、`README.md`、`CHANGELOG.md`、`.gitignore`，同步更新开发交接文档并清理示例 IP。
   - 当前 1.8.1 发行目录与交付文件更名为 `forzero-budget-1.8.1/`、`forzero-budget-mobile-1.8.1.html` 与 `FORZERO-WORK-GUIDE.md`（保留内部构建目录及历史版本目录名以兼容测试与旧存档迁移）。
