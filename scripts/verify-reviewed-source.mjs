@@ -35,10 +35,10 @@ assert.equal(git('rev-parse', 'FETCH_HEAD'), reviewed, 'The merged PR head chang
 assert.equal(git('rev-parse', `${source}^{tree}`), git('rev-parse', `${reviewed}^{tree}`),
   'The merged source differs from the reviewed tree');
 
-const query = new URLSearchParams({ event: 'pull_request', status: 'success', head_sha: reviewed, per_page: '100' });
+const query = new URLSearchParams({ event: 'pull_request', head_sha: reviewed, per_page: '100' });
 const { workflow_runs: runs } = await get(`actions/workflows/ci.yml/runs?${query}`);
 for (const run of runs) {
-  if (run.head_sha !== reviewed || run.conclusion !== 'success') continue;
+  if (run.head_sha !== reviewed || run.event !== 'pull_request' || run.status !== 'completed' || run.conclusion !== 'success') continue;
   const { jobs } = await get(`actions/runs/${run.id}/jobs?per_page=100`);
   if (jobs.some(job => job.name === 'Required checks' && job.conclusion === 'success')) {
     console.log(`Reused Required checks from PR #${pull.number} for ${source}.`);
