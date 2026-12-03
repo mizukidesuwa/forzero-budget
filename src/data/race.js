@@ -43,7 +43,8 @@ export const draftingRules = {
 
 export const rivalRules = {
   duel: { name: '街头劲敌', lane: 1.25, target: 1, style: 'aggressive', apexBias: .85, defendGain: .78, skillAffinity: 1.0 },
-  gridLead: [2.2, 1.3, .55], duelLead: .55, reaction: .16, reactionSpacing: .08,
+  gridLead: [.9, .5, .15], duelLead: .25, reaction: .16, reactionSpacing: .08,
+  launchDistance: 24,
   difficulty: { standard: 1.04, strong: .965, elite: recordRules.authorScale, personal: recordRules.authorScale },
   behavior: {
     standard: {
@@ -88,6 +89,7 @@ export const rivalRules = {
     cooldownMs: 360,
   }),
   tactics: Object.freeze({
+    minStartSeconds: 5.0,
     finalSprintMeters: 180,
     exitStraightSteer: .06,
     exitBoostRate: 1.035,

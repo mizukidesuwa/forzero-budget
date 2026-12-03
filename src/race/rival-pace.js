@@ -8,9 +8,18 @@ export function rivalPaceProfile(event, run, vehicle, targetMs, difficulty = 'st
   const samples = [run.samples[0].slice()];
   const bursts = [];
   let clock = 0;
+  let launchIndex = 0;
+  let launchClock = 0;
   for (let i = 1; i < run.samples.length; i++) {
     const sample = run.samples[i], previous = run.samples[i - 1];
     const [time, x, y, z, heading, speed, travel, steering] = sample;
+    if (travel <= rules.launchDistance) {
+      clock += time - previous[0];
+      launchIndex = i;
+      launchClock = clock;
+      samples.push([clock, ...sample.slice(1)]);
+      continue;
+    }
     const progress = travel - benchmarkRules.startOffset;
     const grade = query.riderGrade([x, y, z], heading);
     const window = progress % rules.skillPeriod;
@@ -31,11 +40,14 @@ export function rivalPaceProfile(event, run, vehicle, targetMs, difficulty = 'st
       else bursts.push({ start: samples[i - 1][0], end: clock });
     }
   }
-  const scale = targetMs / clock;
-  for (const sample of samples) sample[0] *= scale;
+  const postClock = Math.max(1, clock - launchClock);
+  const postTarget = Math.max(postClock * .65, targetMs - launchClock);
+  const scale = postTarget / postClock;
+  const remap = t => t <= launchClock ? t : launchClock + (t - launchClock) * scale;
+  for (let i = launchIndex + 1; i < samples.length; i++) samples[i][0] = remap(samples[i][0]);
   for (const burst of bursts) {
-    burst.start *= scale;
-    burst.end *= scale;
+    burst.start = remap(burst.start);
+    burst.end = remap(burst.end);
   }
-  return { time: targetMs, samples, bursts, skill: skill.name };
+  return { time: samples.at(-1)[0], samples, bursts, skill: skill.name };
 }

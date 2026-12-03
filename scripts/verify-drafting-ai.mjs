@@ -130,7 +130,12 @@ const elite = startAi(loop, game.stockBike, 'bike', 'elite');
 assert.ok(Math.abs(elite.rivals[0].target - game.authorMedalTime(loop)) <= 10);
 assert.ok(elite.rivals[2].target / elite.rivals[0].target < 1.07, 'The field remains close');
 const tuned = startAi(loop, game.buildBike('race', 'long', 'stock', 'aero'), 'bike', 'elite');
-assert.ok(tuned.rivals[0].target < elite.rivals[0].target, 'Faster bicycle tuning raises the AI pace');
+assert.equal(tuned.rivals[0].target, elite.rivals[0].target, 'AI target stays fixed regardless of player garage tuning');
+while (elite.phase === 'count') elite.step({});
+for (let k = 0; k < 240; k++) elite.step({ gas: true });
+assert.ok(elite.rivals[0].progress - (elite.rider.travel - game.benchmarkRules.startOffset) < 4,
+  'Elite AI launches wheel-to-wheel without rocketing away in the first 2 seconds');
+assert.equal(elite.rivals[0].pose.skill, '', 'Elite AI does not fire an instant start-line sprint');
 const personal = startAi(reverse, game.stockBike, 'chair', 'personal', 'duel');
 assert.equal(personal.best, trial.lastRun.time);
 assert.equal(personal.rivals[0].target, personal.best, 'PB difficulty matches a faster compatible personal best');
