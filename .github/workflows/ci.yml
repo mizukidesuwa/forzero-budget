@@ -22,6 +22,7 @@ concurrency:
 
 jobs:
   verify:
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && !inputs.release_tag)
     strategy:
       fail-fast: false
       matrix:
@@ -43,9 +44,13 @@ jobs:
       - run: npm run verify:map-assets-perf
 
   browser-e2e:
-    needs: verify
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && !inputs.release_tag)
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [browser, multiplayer]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -63,12 +68,14 @@ jobs:
           fi
           echo "Using browser: $CHROME"
           echo "CHROME_PATH=$CHROME" >> "$GITHUB_ENV"
-      - run: node scripts/verify-browser.mjs
-      - run: node scripts/verify-four-player.mjs --network-only
+      - if: matrix.check == 'browser'
+        run: node scripts/verify-browser.mjs
+      - if: matrix.check == 'multiplayer'
+        run: node scripts/verify-four-player.mjs --network-only
 
   acceptance:
     name: Required checks
-    if: ${{ always() }}
+    if: ${{ always() && (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && !inputs.release_tag)) }}
     needs: [verify, browser-e2e]
     runs-on: ubuntu-latest
     steps:
@@ -79,7 +86,9 @@ jobs:
         run: test "$VERIFY" = success && test "$BROWSER" = success
 
   pages:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && !inputs.release_tag
+    if: |
+      !cancelled() && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.release_tag && needs.acceptance.result == 'success'))
     needs: acceptance
     permissions:
       contents: read
@@ -91,7 +100,6 @@ jobs:
     if: |
       (github.ref_type == 'tag' && startsWith(github.ref_name, 'v')) ||
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.release_tag != '')
-    needs: acceptance
     permissions:
       contents: write
     uses: ./.github/workflows/release.yml

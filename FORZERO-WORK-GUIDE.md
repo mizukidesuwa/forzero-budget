@@ -70,8 +70,9 @@
 - `npm run build:release` 生成 `dist-v2/desktop/`、桌面 ZIP、手机离线 HTML、地图作者套件和独立地图包 `grey-ridge-quarry.json`。游戏和套件文件名使用 `package.json` 的正式版本号。`npm run build` 的开发版手机文件为 `forzero-budget-mobile.html`。执行 `npm run build:release:win` 可生成内置 `runtime/node.exe` 的 Windows ZIP。
 - `npm run release:stage` 将归档和校验清单暂存到 `dist-v2/release/v<构建标识>/`。`npm run release:github` 按 `AGENTS.md` 生成 `github-upload-<构建标识>/repo/` 和 `release-assets/`。
 - GitHub 导出先校验候选源码，再在隔离副本中运行 `npm ci` 和 `npm test`。验证通过后才替换旧导出，测试生成的依赖和构建文件留在隔离目录。
-- `.github/workflows/ci.yml` 在 `main` 推送、PR 和 `v*` 标签上运行 Windows 和 Ubuntu 校验及 Chrome 桌面、手机和四客户端联机验收。通过后，`main` 可部署 Pages，`v<构建标识>` 标签可进入 Release。Release 在 Windows 上暂存并验收便携包，Ubuntu 对同一份候选执行 `verify:e2e`，然后校验版本、提交和附件 SHA-256 并发布。PR 通过 `Required checks` 状态检查后可合入 `main`。
-- 发行浏览器验收可用 `npm run verify:e2e -- --skip-build --e2e-group=<组>` 运行其中一组。`browser`、`activities`、`multiplayer` 和 `performance` 四组须全部通过。已有标签的发布补验可在 `main` 手动运行 CI 并传入 `release_tag`。验收校对标签指向的源码提交、候选清单和本轮运行时代码。
+- PR 并行运行 Windows、Ubuntu 基础检查与 Chrome 桌面、手机和四端联机验收。`Required checks` 通过后可合入受保护的 `main`，合并触发 Pages 构建和部署。
+- `v<构建标识>` 标签指向受保护 `main` 上的提交。GitHub 构建一次发行包并验证两个桌面 ZIP 的启动。九个浏览器及性能专项并行下载同一份产物，校对源码提交、版本和附件 SHA-256 后发布。可以在原运行中选择 GitHub 的「Re-run failed jobs」，复用同一份包和已通过的结果。
+- 已有标签的发布补验可在 `main` 手动运行 CI 并传入 `release_tag`。本地可用 `npm run verify:e2e -- --skip-build --e2e-check=map-package-browser` 跑单项，或用 `--e2e-group=<组>` 跑浏览器、玩法、联机或性能组。
 - `dist-v2/build-manifest.json` 指定本次构建的手机 HTML 和发行附件及其校验值。浏览器验收 `node scripts/verify-browser.mjs` 和手机预览 `node scripts/serve-phone.mjs` 从该清单选择手机文件。手动指定其他构建时使用 `FORZERO_BUILD_DIR`，或通过 `FORZERO_MOBILE_HTML` 提供明确文件。
 - fork 工作区的 `szu-litchi-dev/` 是本地历史归档，发行产物沿用上游 2.x 构建链。
 - 3.0.2 桌面版依次查找同级目录里的 3.0.1、3.0.0、栖霭湖山道 b7、b6、b5，以及 2.6.6 与更早的正式版存档。手机单文件通过游戏设置导出和导入备份。
