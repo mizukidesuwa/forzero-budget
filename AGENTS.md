@@ -49,7 +49,8 @@
 
 ## 构建和验证
 
-- 修改生效源码后运行 npm run build，再按改动面选择定向验证。
+- 按 Git 实际差异选择验收。仅文档、工作流或版本标识变化时，做对应的静态检查。独立地图 JSON 走地图包检查，共享地图资产再补地图、资源和资产性能检查。修改生效源码后运行 `npm run build`，再按改动面选择定向验证。
+- `npm test`、`npm run verify:all` 用于整版回归。复用同一源码树上已通过的检查，单项失败复验该项。
 - 静态检查与类型门禁运行 `npm run lint` 与 `npm run typecheck`（`tsc -p jsconfig.json --noEmit`）。
 - `npm run verify:hygiene` 报告 `src/ui/app.js` 的行数。超过 1700 行时提示复核改动的职责边界，校验继续执行。
 - 数据、资产和地图改动优先运行 node scripts/verify-data.mjs、node scripts/verify-assets.mjs 和 node scripts/verify-maps.mjs [szu|ucl|shunde]。
@@ -57,7 +58,7 @@
 - 日常运行时回归读取 `scripts/fixtures/runtime-baseline.json` 中 v2.6.0 发布源码生成的固定快照。`npm test` 与 `npm run verify:all` 均执行 ESM 对拍。刷新基线时，从当时最近一次正式发布标签的干净检出采集快照，审阅差异并在更新日志记录原因。
 - 浏览器、存档、联机和性能改动按需运行 node scripts/verify-browser.mjs、node scripts/verify-save.mjs、node server/verify.mjs、node scripts/verify-four-player.mjs 和 node scripts/verify-performance.mjs。
 - 地图资产改动还要运行 npm run verify:map-assets-perf，并检查 scripts/fixtures/map-assets-2.1.2.json、scripts/fixtures/map-regression.json 与硬件性能基线。
-- 发行前运行 `npm run lint`、`npm run typecheck` 与 `npm run build:release`。版本以 package.json、scripts/build.mjs 和 src/index.html 的一致状态为准。
+- 正式发行保留 `npm run build:release`、发行归档校验和桌面启动。生效源码的静态检查与类型检查可复用已通过的 PR 结果。标签与包的版本以 package.json、scripts/build.mjs 和 src/index.html 的一致状态为准。
 
 ## 发行和存档
 
