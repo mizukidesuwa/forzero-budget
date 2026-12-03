@@ -1,24 +1,50 @@
 import assert from 'node:assert/strict';
-import { checkScope, selectBrowserChecks } from './ci-scope.mjs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { planVerification } from './ci-scope.mjs';
+import { checks } from './verification-catalog.mjs';
+import { verificationModules } from './verification-modules.mjs';
 
-const scopes = (files, changed = {}, options) =>
-  checkScope(files, file => changed[file] ?? [null, null], options);
+const root = resolve(import.meta.dirname, '..');
+const ids = plan => [...plan.node, ...plan.browser, ...plan.windows].sort();
+const filePlan = (files, inputs = {}, options) => planVerification(files, file => inputs[file] ?? [null, null], options);
+const planned = (files, expected, options) => {
+  const plan = filePlan(files, {}, options);
+  assert.equal(plan.full, false, files.join(', '));
+  assert.deepEqual(ids(plan), expected.sort(), files.join(', '));
+  return plan;
+};
 
-assert.equal(scopes([]), 'repository');
-assert.equal(scopes(['README.md', '.github/workflows/release.yml', 'scripts/verify-hygiene.mjs']), 'repository');
-assert.equal(scopes(['src/world/maps/packs/grey-ridge-quarry.json', 'CHANGELOG.md']), 'map-packs');
-assert.equal(scopes(['scripts/verify-map-packages.mjs']), 'map-packs');
-assert.equal(scopes(['src/world/maps/packs/new.json', 'src/world/assets/quarry-block.js']), 'map-assets');
-assert.equal(scopes(['src/world/maps/packs/new.json', 'src/ride/physics.js']), 'runtime');
-assert.equal(scopes(['src/world/maps/packs/unexpected.js']), 'runtime');
-assert.equal(scopes(['server/server.mjs']), 'runtime');
-assert.equal(scopes(['.gitattributes']), 'runtime');
-assert.equal(scopes(['scripts/verify-ride-audio.mjs']), 'repository');
-assert.deepEqual(selectBrowserChecks(['scripts/verify-ride-audio.mjs'], 'repository'), ['ride-audio']);
-assert.deepEqual(selectBrowserChecks(['scripts/verify-four-player.mjs'], 'runtime'), ['browser', 'multiplayer']);
-assert.deepEqual(selectBrowserChecks(['README.md'], 'repository'), []);
-assert.deepEqual(selectBrowserChecks(['scripts/verify-player-performance.mjs'], 'map-packs'), ['player-performance']);
-assert.equal(scopes(['scripts/verify-ride-audio.mjs'], {}, { publishedBase: true }), 'repository');
+planned(['README.md', '.github/workflows/release.yml', 'scripts/verify-ci-scope.mjs'], []);
+assert.equal(planned(['eslint.config.mjs'], []).lint, true);
+planned(['src/ui/audio.js'], ['ride-audio']);
+planned(['scripts/verify-ride-audio.mjs'], ['ride-audio']);
+planned(['src/ride/skin-animation.js', 'scripts/fixtures/rider-skin-quarry-models.json'], ['rider-skins']);
+planned(['src/world/maps/shunde2/layout.js'], ['maps-shunde2']);
+planned(['src/world/maps/packs/grey-ridge-quarry.json'], ['map-packages']);
+assert.equal(planned(['src/world/maps/packs/new-map.json'], ['map-packages']).build, false);
+planned(['src/world/maps/packs/new-map.json'], ['map-published-browser'], { release: true });
+planned(['src/world/maps/packs/grey-ridge-quarry.json'], ['map-quarry-browser'], { release: true });
+planned(['src/world/maps/packs/grey-ridge-quarry.json', 'src/ui/audio.js'], ['map-packages', 'ride-audio']);
+planned(['server/route-rules.cjs'], ['online', 'multiplayer-network']);
+planned(['src/ui/save-sync.js'], ['personal-results', 'save', 'desktop-start']);
+planned(['src/ride/physics.js'], ['terrain-transition', 'ride-controls', 'deterministic-race', 'runtime-parity']);
+planned(['src/ui/audio.js', 'scripts/verify-map-packages.mjs'], [], { release: true });
+planned(['src/ride/physics.js'], ['player-performance'], { release: true });
+planned(['server/route-rules.cjs'], ['multiplayer-host'], { release: true });
+planned(['src/ui/settings-dialog.js', 'src/ui/app.js'], ['browser', 'deterministic-race', 'multiplayer-network', 'save']);
+assert.equal(planned(['src/world/assets/quarry-block.js'], ['assets', 'maps', 'maps-shunde2', 'map-assets-perf', 'map-packages']).lint, true);
+
+for (const file of ['src/future-module/new-contract.js', 'scripts/build.mjs']) {
+  const fallback = filePlan([file]);
+  assert.deepEqual(fallback.unknown, [file]);
+  assert.equal(fallback.full, true);
+  assert.ok(fallback.node.includes('runtime-parity') && fallback.browser.includes('browser'));
+}
+const full = filePlan([], {}, { full: true, release: true });
+assert.equal(full.full, true);
+assert.equal(full.browser.length, 9);
 
 const versionFiles = ['package.json', 'package-lock.json', 'scripts/build.mjs', 'server/server.mjs'];
 const compatible = {
@@ -33,19 +59,37 @@ const compatible = {
     "const desktopSaveVersions = ['3.0.2','3.0.1','3.0.0'];\nconst flag = true;",
   ],
 };
-assert.equal(scopes(versionFiles, compatible), 'repository');
-
+assert.deepEqual(ids(filePlan(versionFiles, compatible)), []);
+assert.deepEqual(ids(filePlan(versionFiles, compatible, { release: true })), []);
 for (const file of versionFiles) {
   const [before, after] = compatible[file];
-  const changedAfter = file.endsWith('.json') ? after.replace('"1.0.0"', '"2.0.0"').replace('"test":"a"', '"test":"b"') :
+  const changed = file.endsWith('.json') ? after.replace('"1.0.0"', '"2.0.0"').replace('"test":"a"', '"test":"b"') :
     after.replace('flag = true', 'flag = false');
-  assert.equal(scopes(versionFiles, { ...compatible, [file]: [before, changedAfter] }), 'runtime', file);
-  assert.equal(scopes(versionFiles, { ...compatible, [file]: [before, null] }), 'runtime', file + ' removed');
+  assert.ok(ids(filePlan(versionFiles, { ...compatible, [file]: [before, changed] })).length > 0, file);
+  assert.ok(ids(filePlan(versionFiles, { ...compatible, [file]: [before, null] })).length > 0, file + ' removed');
 }
 
 const manifest = 'scripts/build-manifest.mjs';
 const mapList = "export const releaseMapPacks = Object.freeze(['grey-ridge-quarry.json']);";
 const expanded = "export const releaseMapPacks = Object.freeze(['grey-ridge-quarry.json', 'new-map.json']);";
-assert.equal(scopes([manifest], { [manifest]: [mapList, expanded] }), 'map-packs');
-assert.equal(scopes([manifest], { [manifest]: [mapList, expanded + '\notherChange();'] }), 'runtime');
-console.log('Verified CI scope for repository, standalone packs, shared assets, version updates, and runtime changes.');
+assert.deepEqual(ids(filePlan([manifest], { [manifest]: [mapList, expanded] })), ['map-packages']);
+assert.deepEqual(ids(filePlan([manifest], { [manifest]: [mapList, expanded] }, { release: true })), ['map-published-browser']);
+assert.ok(ids(filePlan([manifest], { [manifest]: [mapList, expanded + '\notherChange();'] })).includes('release-staging'));
+
+for (const { name, source, release, windows } of verificationModules) {
+  for (const id of [...source, ...release, ...windows]) assert.ok(Object.hasOwn(checks, id), name + ': ' + id);
+  for (const id of release) assert.ok(checks[id].browser, name + ' release checks must consume the release build');
+}
+for (const [id, check] of Object.entries(checks)) assert.ok(existsSync(resolve(root, check.args[0])), id + ' has no entry point');
+const runner = ['scripts/verify-all.mjs', '--skip-build', '--dry-run'];
+const dryRun = (...options) => JSON.parse(execFileSync(process.execPath, [...runner, ...options], { cwd: root, encoding: 'utf8' }));
+assert.deepEqual(dryRun('--check=ride-audio').map(step => step.id), ['ride-audio']);
+assert.deepEqual(dryRun('--module=skins').map(step => step.id), ['rider-skins']);
+assert.equal(dryRun('--fast').length, 22);
+assert.equal(dryRun('--e2e').length, 9);
+assert.equal(dryRun().length, 34);
+assert.deepEqual(dryRun('--e2e', '--e2e-check=four-player')[0].args, checks['multiplayer-host'].args);
+for (const option of ['--check=invalid', '--module=invalid', '--cehck=ride-audio']) {
+  assert.notEqual(spawnSync(process.execPath, [...runner, option], { cwd: root }).status, 0);
+}
+console.log('Verification module ownership, changed-file plans, release boundaries, and legacy entry points passed.');

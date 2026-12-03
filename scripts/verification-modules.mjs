@@ -1,0 +1,76 @@
+// @ts-check
+
+/**
+ * @typedef {{ name: string, paths: RegExp, source: string[], release: string[], windows: string[] }} VerifyModule
+ */
+
+/**
+ * @param {string} name @param {RegExp} paths @param {string[]} source
+ * @param {string[]} [release] @param {string[]} [windows] @returns {VerifyModule}
+ */
+function module(name, paths, source, release = [], windows = []) {
+  return { name, paths, source, release, windows };
+}
+
+// Match boundaries that have their own checks. Shared contracts deliberately match each affected boundary.
+export const verificationModules = [
+  module('map-packs', /^src\/world\/maps\/packs\/[^/]+\.json$/, ['map-packages']),
+  module('published-maps', /^src\/world\/maps\/packs\/(?!grey-ridge-quarry\.json$)[^/]+\.json$/, [], ['map-published-browser']),
+  module('grey-ridge', /^src\/world\/maps\/packs\/grey-ridge-quarry\.json$/, [], ['map-quarry-browser']),
+  module('map-import', /^(?:src\/world\/map-package[^/]*\.js|src\/ui\/map-package-controls\.js|scripts\/build-map-author-kit\.mjs)$/,
+    ['map-packages'], ['map-contract-browser', 'map-handoff-browser', 'map-quarry-browser']),
+  module('map-assets', /^(?:src\/world\/assets\/|src\/data\/map-(?:assets|authoring)\.js$)/,
+    ['assets', 'maps', 'maps-shunde2', 'map-assets-perf', 'map-packages'], ['map-handoff-browser', 'map-quarry-browser']),
+  module('szu', /^src\/world\/maps\/szu(?:\/|\.js$)/, ['maps-szu', 'route-builder-chase']),
+  module('ucl', /^src\/world\/maps\/ucl(?:\/|\.js$)/, ['maps-ucl']),
+  module('shunde', /^src\/world\/maps\/shunde(?:\/|\.js$)/, ['maps-shunde']),
+  module('shunde2', /^(?:src\/world\/maps\/shunde2(?:\/|\.js$)|src\/data\/shunde2-(?:places|road)\.js$)/, ['maps-shunde2']),
+  module('world', /^(?:src\/world\/(?:collision-index|geometry|mesh-surface|query|registry|scene-builder|spatial-grid)\.js|src\/data\/maps\.(?:cjs|js))$/,
+    ['maps', 'maps-shunde2', 'map-registration', 'map-packages', 'runtime-parity'], ['harbor-browser', 'map-contract-browser']),
+  module('routes', /^(?:src\/world\/(?:route-(?:builder|resolver)|seed-courses)\.js|src\/race\/(?:route-[^/]+|seed-code|course-variants)\.js|src\/data\/routes\.js|src\/ui\/(?:seed-dialog|map-controls|race-options)\.js)$/,
+    ['route-builder-chase', 'map-registration'], ['harbor-browser']),
+  module('controls', /^(?:src\/ride\/control-state\.js|src\/data\/ride-controls\.js|src\/ui\/drive-input\.js)$/,
+    ['ride-controls', 'runtime-parity', 'browser-startup'], ['player-performance']),
+  module('physics', /^(?:src\/ride\/(?:physics|terrain-transition|live-physics-context)\.js|src\/world\/surfaces\.js|src\/data\/surfaces\.js)$/,
+    ['ride-controls', 'terrain-transition', 'deterministic-race', 'runtime-parity'], ['player-performance']),
+  module('environment', /^(?:src\/world\/(?:environment|ride-environment|weather|traffic)\.js|src\/data\/(?:environment|weather|traffic)\.js|src\/race\/environment-key\.js|src\/ui\/ride-location\.js)$/,
+    ['terrain-transition', 'deterministic-race', 'runtime-parity'], ['browser-startup']),
+  module('drafting', /^(?:src\/ride\/drafting\.js|src\/race\/(?:rivals|rival-pace|ai-results)\.js|src\/ui\/draft-hud\.js)$/,
+    ['drafting-ai', 'deterministic-race']),
+  module('tuning', /^(?:src\/data\/(?:parts|vehicles|vehicle-skills|tuning-190)\.[^/]+|src\/ride\/(?:vehicles|budget|tuning-rules)\.js|server\/tuning-190\.cjs)$/,
+    ['data-rules', 'budget-challenge', 'online'], ['budget-browser']),
+  module('skins', /^(?:src\/data\/rider-skin[s-][^/]*\.js|src\/ride\/(?:rider-skin|skin-animation|models)\.js)$/, ['rider-skins']),
+  module('audio', /^src\/(?:ui\/audio|ride\/ride-feedback|race\/feedback)\.js$/, ['ride-audio']),
+  module('budget', /^(?:src\/race\/budget-challenge(?:-archive)?|src\/ui\/budget-challenge-ui)\.js$/,
+    ['budget-challenge'], ['budget-browser']),
+  module('career', /^(?:src\/race\/(?:career-[^/]+|courier|story-package)|src\/data\/(?:career-actions|courier-sites)|src\/ui\/(?:career-runtime|courier-activity))\.js$/,
+    ['career'], ['career-browser']),
+  module('chase', /^(?:src\/race\/(?:chase|blind-nav|night-results)|src\/data\/modes)\.js$/,
+    ['chase-blind', 'route-builder-chase', 'district-chase'], ['browser-startup']),
+  module('district', /^(?:src\/(?:race\/district-chase|replay\/district-replay|online\/district-replay-session|data\/district-(?:rules|scenes|replay))\.[^/]+|server\/district-chase\.cjs)$/,
+    ['district-chase', 'district-replay', 'online'], ['multiplayer-host']),
+  module('racing', /^(?:src\/race\/(?:gameplay-session|launch-options|race-review|score-group|time-trial)|src\/ui\/ride-session|src\/data\/race)\.js$/,
+    ['deterministic-race', 'personal-results', 'chase-blind'], ['multiplayer-host']),
+  module('records', /^src\/(?:race\/(?:records|personal-results)|ui\/(?:medal-travel|friend-duel))\.js$/,
+    ['personal-results', 'replay-record'], ['browser-startup']),
+  module('replay', /^(?:src\/replay\/|src\/data\/legacy-ghosts\.js$|src\/ui\/map-review\.js$)/,
+    ['replay-record', 'legacy-replay', 'personal-results'], ['map-contract-browser']),
+  module('saves', /^(?:src\/core\/(?:browser-storage|desktop-save-journal|gameplay-profiles)|src\/ui\/save-sync)\.js$/,
+    ['save', 'personal-results'], ['browser-startup'], ['desktop-start']),
+  module('online', /^(?:src\/online\/|src\/race\/online-chase\.js$|server\/(?:server\.mjs|room-rules\.cjs|route-rules\.cjs)$)/,
+    ['online', 'multiplayer-network'], ['multiplayer-host']),
+  module('shared-rules', /^(?:src\/data|server)\/shared-rules\.cjs$/,
+    ['data-rules', 'rider-skins', 'budget-challenge', 'save', 'online', 'route-builder-chase', 'district-chase'], ['multiplayer-host']),
+  module('desktop', /^(?:server\/(?:server\.mjs|start-game\.bat)|src\/online\/desktop-host\.js)$/,
+    ['save', 'release-staging'], [], ['desktop-start']),
+  module('graphics', /^(?:src\/render\/|src\/core\/(?:canvas|shape)\.js$)/,
+    ['assets', 'rider-skins', 'browser-startup'], ['player-performance', 'performance']),
+  module('interface', /^(?:src\/styles\/|src\/ui\/(?:hud-controls|language|minimap|mode-hud|presentation-text|race-hud|scene-hud|settings-dialog|workshop-ui)\.js$|src\/data\/(?:english-text|interface)\.js$)/,
+    ['browser-startup']),
+  module('app', /^(?:src\/(?:index\.html|entry\.js|debug-bridge\.js|ui\/app\.js|core\/state\.js))$/,
+    ['browser', 'deterministic-race', 'save', 'multiplayer-network'], ['player-performance', 'performance']),
+  module('core', /^src\/core\/(?:clock|math)\.js$/, ['runtime-parity', 'deterministic-race', 'ride-controls', 'replay-record', 'maps', 'drafting-ai'], ['player-performance']),
+  module('fixture-api', /^src\/test-exports\.js$/, ['runtime-parity', 'data-rules', 'map-packages', 'replay-record']),
+  module('packaging', /^scripts\/(?:publish-release|stage-release|build-manifest|deterministic-zip)\.mjs$/,
+    ['release-staging', 'map-packages'], [], ['desktop-start']),
+];

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 按模块编排本地、PR 与发行验收。检查目录和源码边界共用，局部改动可直接运行单项，Windows 检查仅在相关模块变化时执行，PR 浏览器任务共用一次构建。皮肤断言支持独立运行，地图包浏览器场景可分别检查导入契约、作者交接、灰岭实跑和已发布地图入口。使用计划回归、ESLint、类型检查、actionlint、独立皮肤和浏览器验收验证。玩法、地图及性能基线沿用。关联 scripts/verification-catalog.mjs、scripts/verification-modules.mjs、scripts/verify-all.mjs 和 .github/workflows/。
+
 - PR 和 Release 根据 Git 差异选择检查。文档、配置和版本标识保留静态检查，独立地图包走格式、导入和制图包检查，共享地图资产另跑地图与资产性能，浏览器验收脚本单独修改时跑对应专项。正式发行使用可验证的上一发布版本为基线，保留打包、桌面启动和附件校验。执行 `node scripts/verify-ci-scope.mjs`、`node scripts/verify-hygiene.mjs`、`node scripts/verify-map-packages.mjs` 与 actionlint。玩法、地图和性能基线沿用。合并后直接核对 GitHub 运行记录与所选检查的结果，使用 `node scripts/verify-reviewed-source.mjs` 验证。关联 `.github/workflows/`、`scripts/ci-scope.mjs`、`scripts/verify-reviewed-source.mjs` 与 `scripts/verify-map-packages.mjs`。
 
 - 发行音频验收在本机回环服务上通过 AudioWorklet 连续采集棘轮声的 PCM。采样窗口跨越实际渲染帧，继续核对踩踏和停车时的静音。使用 `node scripts/verify-ride-audio.mjs` 验证。关联 `scripts/verify-ride-audio.mjs`。

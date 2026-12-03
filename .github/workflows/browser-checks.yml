@@ -1,0 +1,60 @@
+name: Verify Browser Build
+
+on:
+  workflow_call:
+    inputs:
+      checks:
+        type: string
+        required: true
+      artifact:
+        type: string
+        required: true
+      release_tag:
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ contains(fromJSON('["performance","player-performance","multiplayer-host"]'), matrix.check) && 40 || 15 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        check: ${{ fromJSON(inputs.checks) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: ${{ inputs.release_tag && '0' || '1' }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact }}
+          path: dist-v2
+      - name: Confirm that the tested build and runtime source match the release tag
+        if: inputs.release_tag != ''
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          TAGGED_COMMIT=$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")
+          test "$TAGGED_COMMIT" = "$(node -p 'require("./dist-v2/build-manifest.json").sourceCommit')"
+          git diff --exit-code "$TAGGED_COMMIT" HEAD -- src server package.json package-lock.json
+      - name: Locate Chrome or Chromium binary
+        run: |
+          CHROME=$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser)
+          test -x "$CHROME"
+          echo "CHROME_PATH=$CHROME" >> "$GITHUB_ENV"
+      - run: node scripts/verify-all.mjs --skip-build --check="$CHECK"
+        env:
+          CHECK: ${{ matrix.check }}
+          FORZERO_BROWSER_RPC_TIMEOUT_MS: ${{ (inputs.release_tag != '' || startsWith(matrix.check, 'map-')) && '120000' || '20000' }}
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && (matrix.check == 'performance' || matrix.check == 'player-performance') }}
+        with:
+          name: forzero-${{ matrix.check }}-report
+          path: dist-v2/*perf*.verify.json
+          if-no-files-found: ignore
+          overwrite: true

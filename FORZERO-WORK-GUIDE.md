@@ -70,9 +70,11 @@
 - `npm run build:release` 生成 `dist-v2/desktop/`、桌面 ZIP、手机离线 HTML、地图作者套件和独立地图包 `grey-ridge-quarry.json`。游戏和套件文件名使用 `package.json` 的正式版本号。`npm run build` 的开发版手机文件为 `forzero-budget-mobile.html`。执行 `npm run build:release:win` 可生成内置 `runtime/node.exe` 的 Windows ZIP。
 - `npm run release:stage` 将归档和校验清单暂存到 `dist-v2/release/v<构建标识>/`。`npm run release:github` 按 `AGENTS.md` 生成 `github-upload-<构建标识>/repo/` 和 `release-assets/`。
 - GitHub 导出先校验候选源码，再在隔离副本中运行 `npm ci` 和 `npm test`。验证通过后才替换旧导出，测试生成的依赖和构建文件留在隔离目录。
-- `scripts/ci-scope.mjs` 根据 Git 差异选验收。文档、工作流和版本标识走静态检查，独立地图包走格式、导入和制图包检查，共享地图资产加地图与资产性能检查。修改独立浏览器验收脚本时跑该专项。涉及运行时代码或未知文件时走双平台和浏览器回归。`node scripts/verify-ci-scope.mjs` 核对分流规则。`scripts/verify-reviewed-source.mjs` 核对合并 PR、源码树哈希和 `Required checks` 的成功记录，供 Pages 与发行复用。
-- `v<构建标识>` 标签指向受保护 `main` 上的提交。发行与最近正式发布且已确认提交的版本对比。仅发布资料或版本标识变化走打包、两种桌面启动和附件校验，地图包或资产更新增加地图浏览器专项，运行时代码变化和缺少可用基线时执行九项。各专项共用一次正式构建，可用「Re-run failed jobs」复用已通过的结果。
-- 已有标签的发布补验可在 `main` 手动运行 CI 并传入 `release_tag`。本地可用 `npm run verify:e2e -- --skip-build --e2e-check=map-package-browser` 跑单项，或用 `--e2e-group=<组>` 跑浏览器、玩法、联机或性能组。
+- scripts/verification-catalog.mjs 列出检查入口与构建要求。scripts/verification-modules.mjs 将源码边界映射到源码检查、Windows 检查和正式产物上的浏览器检查，共享文件由受影响模块的检查并集覆盖。
+- 本地用 `node scripts/ci-scope.mjs --base=origin/main` 查看当前工作树的检查计划。用 `npm run verify:all -- --list` 查入口，`--module=<模块>` 直接验模块，`--check=<检查>` 复现单项；`--dry-run` 展示命令，`--skip-build` 复用已有构建。npm test、verify:e2e 和 verify:all 整套入口继续可用。
+- PR 按差异做静态、源码和 Windows 专项。各 Chrome 检查从同一次构建下载产物，独立执行并汇总为 Required checks。`scripts/verify-reviewed-source.mjs` 核对合并源码树和通过记录，供 Pages 与发行复用。
+- v<构建标识> 标签与最近可核对的正式发布提交比较，针对差异选择发行产物验收。正式发行仍做两种桌面 ZIP 启动及附件校验。跨模块公共输入、未登记路径或缺少可核对基线时，计划中会显示扩大范围的原因。可以用 Re-run failed jobs 仅复验失败任务。
+- 地图包浏览器验收可分别选 map-contract-browser、map-handoff-browser、map-quarry-browser 或 map-published-browser。已有标签的补验可在 main 手动运行 CI 并传入 `release_tag`。
 - `dist-v2/build-manifest.json` 指定本次构建的手机 HTML 和发行附件及其校验值。浏览器验收 `node scripts/verify-browser.mjs` 和手机预览 `node scripts/serve-phone.mjs` 从该清单选择手机文件。手动指定其他构建时使用 `FORZERO_BUILD_DIR`，或通过 `FORZERO_MOBILE_HTML` 提供明确文件。
 - fork 工作区的 `szu-litchi-dev/` 是本地历史归档，发行产物沿用上游 2.x 构建链。
 - 3.0.2 桌面版依次查找同级目录里的 3.0.1、3.0.0、栖霭湖山道 b7、b6、b5，以及 2.6.6 与更早的正式版存档。手机单文件通过游戏设置导出和导入备份。

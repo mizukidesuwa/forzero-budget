@@ -25,8 +25,11 @@ jobs:
     if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && !inputs.release_tag)
     runs-on: ubuntu-latest
     outputs:
-      scope: ${{ steps.select.outputs.scope }}
+      node: ${{ steps.select.outputs.node }}
       browser: ${{ steps.select.outputs.browser }}
+      windows: ${{ steps.select.outputs.windows }}
+      lint: ${{ steps.select.outputs.lint }}
+      build: ${{ steps.select.outputs.build }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -39,36 +42,43 @@ jobs:
       - run: node scripts/verify-ci-scope.mjs
       - run: node scripts/verify-hygiene.mjs
 
-  map-content:
+  source:
     needs: scope
-    if: needs.scope.outputs.scope == 'map-packs' || needs.scope.outputs.scope == 'map-assets'
+    if: needs.scope.outputs.lint == 'true' || needs.scope.outputs.build == 'true' || needs.scope.outputs.node != '[]'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: ${{ needs.scope.outputs.scope == 'map-assets' && 'npm' || '' }}
-      - run: node scripts/verify-map-packages.mjs
-      - if: needs.scope.outputs.scope == 'map-assets'
+          cache: ${{ (needs.scope.outputs.lint == 'true' || needs.scope.outputs.build == 'true') && 'npm' || '' }}
+      - if: needs.scope.outputs.lint == 'true' || needs.scope.outputs.build == 'true'
+        run: npm ci
+      - if: needs.scope.outputs.lint == 'true'
         run: |
-          npm ci
-          npm run lint
+          npm run lint:ast
           npm run typecheck
-          npm run build
-          node scripts/verify-data.mjs
-          node scripts/verify-assets.mjs
-          node scripts/verify-maps.mjs
-          npm run verify:map-assets-perf
+      - if: needs.scope.outputs.build == 'true'
+        run: npm run build
+      - if: needs.scope.outputs.node != '[]'
+        run: node scripts/verify-all.mjs --skip-build --checks="$CHECKS"
+        env:
+          CHECKS: ${{ join(fromJSON(needs.scope.outputs.node), ',') }}
+      - uses: actions/upload-artifact@v4
+        if: needs.scope.outputs.browser != '[]'
+        with:
+          name: forzero-pr-build
+          if-no-files-found: error
+          overwrite: true
+          path: |
+            dist-v2/desktop/
+            dist-v2/build-manifest.json
+            dist-v2/forzero-budget-mobile.html
 
-  verify:
+  windows:
     needs: scope
-    if: needs.scope.outputs.scope == 'runtime'
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    if: needs.scope.outputs.windows != '[]'
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -76,53 +86,22 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run lint
-      - run: npm run typecheck
-      - run: npm run build
-      - run: npm test -- --skip-build
-      - run: node scripts/verify-drafting-ai.mjs
-      - run: node scripts/verify-deterministic-race.mjs
-      - run: npm run verify:map-assets-perf
+      - run: node scripts/verify-all.mjs --checks="$env:CHECKS"
+        env:
+          CHECKS: ${{ join(fromJSON(needs.scope.outputs.windows), ',') }}
 
   browser-e2e:
-    needs: scope
+    needs: [scope, source]
     if: needs.scope.outputs.browser != '[]'
-    runs-on: ubuntu-latest
-    timeout-minutes: ${{ (matrix.check == 'browser' || matrix.check == 'multiplayer') && 10 || 40 }}
-    strategy:
-      fail-fast: false
-      matrix:
-        check: ${{ fromJSON(needs.scope.outputs.browser) }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm run build
-      - name: Locate Chrome or Chromium binary
-        run: |
-          CHROME=$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser || true)
-          if [ -z "$CHROME" ]; then
-            echo "Chrome/Chromium binary not found on runner" >&2
-            exit 1
-          fi
-          echo "Using browser: $CHROME"
-          echo "CHROME_PATH=$CHROME" >> "$GITHUB_ENV"
-      - if: matrix.check == 'browser'
-        run: node scripts/verify-browser.mjs
-      - if: matrix.check == 'multiplayer'
-        run: node scripts/verify-four-player.mjs --network-only
-      - if: matrix.check != 'browser' && matrix.check != 'multiplayer'
-        run: npm run verify:e2e -- --skip-build --e2e-check="$CHECK"
-        env:
-          CHECK: ${{ matrix.check }}
+    uses: ./.github/workflows/browser-checks.yml
+    with:
+      checks: ${{ needs.scope.outputs.browser }}
+      artifact: forzero-pr-build
 
   acceptance:
     name: Required checks
     if: ${{ always() }}
-    needs: [scope, map-content, verify, browser-e2e]
+    needs: [scope, source, windows, browser-e2e]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -133,24 +112,24 @@ jobs:
         if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && !inputs.release_tag)
         env:
           PLAN: ${{ needs.scope.result }}
-          SCOPE: ${{ needs.scope.outputs.scope }}
-          MAP: ${{ needs.map-content.result }}
-          VERIFY: ${{ needs.verify.result }}
+          SOURCE: ${{ needs.source.result }}
+          SOURCE_SELECTED: ${{ needs.scope.outputs.lint == 'true' || needs.scope.outputs.build == 'true' || needs.scope.outputs.node != '[]' }}
+          WINDOWS: ${{ needs.windows.result }}
+          WINDOWS_SELECTED: ${{ needs.scope.outputs.windows != '[]' }}
           BROWSER: ${{ needs.browser-e2e.result }}
           BROWSER_SELECTED: ${{ needs.scope.outputs.browser != '[]' }}
         run: |
           test "$PLAN" = success
-          if [ "$BROWSER_SELECTED" = true ]; then
-            test "$BROWSER" = success
-          else
-            test "$BROWSER" = skipped
-          fi
-          case "$SCOPE" in
-            repository) test "$MAP:$VERIFY" = skipped:skipped ;;
-            map-packs|map-assets) test "$MAP:$VERIFY" = success:skipped ;;
-            runtime) test "$MAP:$VERIFY:$BROWSER" = skipped:success:success ;;
-            *) exit 1 ;;
-          esac
+          require_result() {
+            if [ "$1" = true ]; then
+              test "$2" = success
+            else
+              test "$2" = skipped
+            fi
+          }
+          require_result "$SOURCE_SELECTED" "$SOURCE"
+          require_result "$WINDOWS_SELECTED" "$WINDOWS"
+          require_result "$BROWSER_SELECTED" "$BROWSER"
       - uses: actions/checkout@v4
         if: github.event_name == 'push' || inputs.release_tag
         with:

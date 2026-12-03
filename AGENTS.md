@@ -49,8 +49,9 @@
 
 ## 构建和验证
 
-- 按 Git 实际差异选择验收。仅文档、工作流或版本标识变化时，做对应的静态检查。独立地图 JSON 走地图包检查，共享地图资产再补地图、资源和资产性能检查。修改生效源码后运行 `npm run build`，再按改动面选择定向验证。
-- `npm test`、`npm run verify:all` 用于整版回归。复用同一源码树上已通过的检查，单项失败复验该项。
+- 按交付物和实际差异划定验收。独立地图包优先使用现有导入格式和标准资产，验本包的导入、资产引用和约定赛线的实际完赛。仅文档、工作流或版本标识变化时，做对应静态检查。
+- 模块与检查的对应关系由 scripts/verification-modules.mjs 和 scripts/verification-catalog.mjs 维护。改一个模块时，验其行为、受影响的调用入口与共享契约。修改生效源码后运行 npm run build。可用 npm run verify:all -- --module=<模块> 或 --check=<检查> 直达模块或单项。共享构建链或影响无法界定时才扩大到整版回归。
+- 复用受测输入和验证条件一致的通过记录。失败先复现和定位，修复后复验失败项及实际受影响的检查。以导入、完赛、协议、预算等可核对的结果记录验收。
 - 静态检查与类型门禁运行 `npm run lint` 与 `npm run typecheck`（`tsc -p jsconfig.json --noEmit`）。
 - `npm run verify:hygiene` 报告 `src/ui/app.js` 的行数。超过 1700 行时提示复核改动的职责边界，校验继续执行。
 - 数据、资产和地图改动优先运行 node scripts/verify-data.mjs、node scripts/verify-assets.mjs 和 node scripts/verify-maps.mjs [szu|ucl|shunde]。
