@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { englishText } from '../src/data/english-text.js';
+import { corneringPhysics } from '../src/data/ride-controls.js';
 import * as game from '../src/test-exports.js';
 import { verifyRiderSkins } from './verify-rider-skins.mjs';
 
@@ -106,7 +107,13 @@ try {
       game.PHYSICS_STEP, false, null, null, [], query);
     assert.equal(rider.inPuddle, true);
     const wet = game.mix(game.weatherTraction.rain.gripScale, 1, part.wetMitigate);
-    const grip = bike.roadGrip * wet * (1 - bike.brakeTurnLoss * rider.brake) * game.surfacePhysics.puddle.gripScale;
+    const trailSpan = rider.brake > corneringPhysics.trailBrakeMin && rider.brake <= corneringPhysics.trailBrakeMax
+      ? (rider.brake <= corneringPhysics.trailBrakePeak
+        ? (rider.brake - corneringPhysics.trailBrakeMin) / (corneringPhysics.trailBrakePeak - corneringPhysics.trailBrakeMin)
+        : (corneringPhysics.trailBrakeMax - rider.brake) / (corneringPhysics.trailBrakeMax - corneringPhysics.trailBrakePeak))
+      : 0;
+    const trailGripBoost = 1 + Math.max(0, Math.min(1, trailSpan)) * corneringPhysics.trailTurnInBonus;
+    const grip = bike.roadGrip * wet * trailGripBoost * (1 - bike.brakeTurnLoss * rider.brake) * game.surfacePhysics.puddle.gripScale;
     assert.equal(rider.gripLoad, Math.abs(rider.yawRate) * rider.speed / grip);
     return grip;
   };

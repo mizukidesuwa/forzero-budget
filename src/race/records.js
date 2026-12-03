@@ -113,7 +113,7 @@ export function brakingPaint(event, from = 0, to = event.length) {
   return line;
 }
 
-export function makeBenchmark(event, vehicle = 'bike', drive = null) {
+export function makeBenchmark(event, vehicle = 'bike', drive = null, useBuildPace = false) {
   const samples = [], splits = [], dt = benchmarkRules.step, path = event.path;
   const tuning = drive ?? vehicleChoices[vehicle], cycling = vehicle === 'bike';
   const top = cycling ? (drive ? drive.roadSpeed * benchmarkRules.tunedBikeSpeedScale : benchmarkRules.stockBikeSpeed) : tuning.roadSpeed * benchmarkRules.poweredSpeedScale;
@@ -121,7 +121,8 @@ export function makeBenchmark(event, vehicle = 'bike', drive = null) {
   const query = createWorldQuery(event.campus, event.mapRevision);
   const variedSurface = query.hasSurfaceKinds;
   const interval = recordingRules(vehicle).interval;
-  const cornerPace = vehicle === 'trail' ? Math.sqrt(tuning.roadGrip / stockBike.roadGrip) : 1;
+  const cornerPace = useBuildPace ? tuning.cornerPace : vehicle === 'trail' ? Math.sqrt(tuning.roadGrip / stockBike.roadGrip) : 1;
+  const braking = benchmarkRules.braking * (useBuildPace ? tuning.brakePower : 1);
   let distance = -benchmarkRules.startOffset, speed = 0, time = 0, last = 0, gateIndex = 0;
   const pose = (at, velocity, t) => {
     const f = courseFrame(path, Math.max(0, at));
@@ -143,7 +144,7 @@ export function makeBenchmark(event, vehicle = 'bike', drive = null) {
     const loose = variedSurface && !query.surfaceAt(sample.p[0], sample.p[2]);
     const surfaceTop = loose ? (cycling ? bicycleGravelSpeed(drive ?? stockBike) : tuning.gravelSpeed ?? Math.min(tuning.roadSpeed, tuning.grassSpeed * 1.18)) : top;
     const pace = Math.min(surfaceTop * (1 - clamp(grade * 1.45, 0, .23)), plannedSpeed(event, distance + 1.2) * .96 * cornerPace + .22);
-    speed += clamp(pace - speed, -benchmarkRules.braking * dt, (acceleration - 9.81 * grade) * dt);
+    speed += clamp(pace - speed, -braking * dt, (acceleration - 9.81 * grade) * dt);
     const next = distance + speed * dt;
     while (event.gates[gateIndex] && event.gates[gateIndex].distance <= next) {
       const f = clamp((event.gates[gateIndex].distance - distance) / Math.max(.00001, next - distance), 0, 1);

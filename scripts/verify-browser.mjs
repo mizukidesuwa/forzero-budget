@@ -164,6 +164,115 @@ try {
   }
 
   await wait('globalThis.__FORZERO__?.ready===true', 'Game initialization timed out');
+  const nightGuidance = await evaluate(`(async () => {
+    const { ui, race, preferences, courseGround, updateHud } = __FORZERO__;
+    const saved = preferences.brakeLine;
+    const mode = ui.raceMode.value;
+    async function sample(mode) {
+      ui.raceMode.value = mode;
+      ui.startTrial.click();
+      try {
+        race.phase = 'race';
+        race.nextGate = 1;
+        const gate = race.event.gates[1];
+        const corner = race.event.corners[0];
+        race.onGuide = true;
+        race.routeAnchor = (corner.approach + corner.holdUntil) / 2;
+        race.rider.heading = Math.atan2(gate.f[2], gate.f[0]);
+        race.rider.position = courseGround(race.event, [gate.p[0] - gate.f[0] * 26, gate.p[1],
+          gate.p[2] - gate.f[2] * 26], gate.rise);
+        race.rider.speed = 40;
+        updateHud();
+        const advice = !ui.brakeHint.hidden;
+        const route = !ui.next.hidden;
+        race.rider.speed = 0;
+        race.paused = true;
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        return { advice, route, tag: !ui.gateTag.hidden };
+      } finally { ui.exitActivity.click(); }
+    }
+    try {
+      preferences.brakeLine = true;
+      return { solo: await sample('solo'), blind: await sample('blind') };
+    } finally {
+      preferences.brakeLine = saved;
+      ui.raceMode.value = mode;
+      updateHud();
+    }
+  })()`);
+  assert.deepEqual(nightGuidance, {
+    solo: { advice: true, route: true, tag: true },
+    blind: { advice: false, route: false, tag: false },
+  });
+  console.log('Night checkpoint and coaching visibility passed in the packaged browser.');
+  const rivalDifficulties = await evaluate(`(() => {
+    const { ui, race, updateHud } = __FORZERO__;
+    const initial = [ui.raceMode.value, ui.aiDifficulty.value];
+    try {
+      ui.raceMode.value = 'team';
+      updateHud();
+      ui.aiDifficulty.value = 'elite';
+      ui.startTrial.click();
+      const eliteStarted = race.aiDifficulty === 'elite' && race.rivals.length === 3;
+      ui.exitActivity.click();
+      ui.raceMode.value = 'chase';
+      updateHud();
+      const chaseUsesStandard = ui.aiDifficulty.value === 'standard';
+      const chaseOptions = Array.from(ui.aiDifficulty.options).filter(option => !option.disabled).map(option => option.value);
+      return { eliteStarted, chaseUsesStandard, chaseOptions };
+    } finally {
+      ui.raceMode.value = initial[0];
+      ui.aiDifficulty.value = initial[1];
+      updateHud();
+    }
+  })()`);
+  assert.deepEqual(rivalDifficulties, { eliteStarted: true, chaseUsesStandard: true, chaseOptions: ['standard', 'strong'] });
+  const generatedNight = await evaluate(`(() => {
+    const { ui, race, updateHud } = __FORZERO__;
+    const originalCourse = ui.coursePicker.value;
+    const originalMode = ui.raceMode.value;
+    try {
+      ui.raceMode.value = 'blind-random';
+      ui.startTrial.click();
+      const first = race.event.seed;
+      const night = race.blindRun && race.rideEnvironment.weather === 'night';
+      ui.startTrial.click();
+      const retry = race.event.seed === first;
+      ui.exitActivity.click();
+      ui.startTrial.click();
+      return { first: Boolean(first), night, retry, newRoute: Boolean(race.event.seed && race.event.seed !== first) };
+    } finally {
+      ui.exitActivity.click();
+      ui.coursePicker.value = originalCourse;
+      ui.coursePicker.dispatchEvent(new Event('change'));
+      ui.raceMode.value = originalMode;
+      updateHud();
+    }
+  })()`);
+  assert.deepEqual(generatedNight, { first: true, night: true, retry: true, newRoute: true });
+  await rpc('Emulation.setFocusEmulationEnabled', { enabled: true }, sessionId);
+  const padInput = await evaluate(`(async () => {
+    const { race, updateDrive, updateHud } = __FORZERO__;
+    const buttons = Array.from({ length: 8 }, () => ({ pressed: false, value: 0 }));
+    buttons[6].value = .25;
+    buttons[7].value = .5;
+    const read = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(updateDrive()))));
+    Object.defineProperty(navigator, 'getGamepads', { configurable: true,
+      value: () => [{ mapping: 'standard', axes: [.56], buttons }] });
+    try {
+      const engaged = await read();
+      delete navigator.getGamepads;
+      const released = await read();
+      return [Math.round(engaged.steering * 100), engaged.gasPressure, engaged.brakePressure,
+        released.steering, released.gas, released.brake];
+    } finally {
+      delete navigator.getGamepads;
+      race.abandon();
+      updateHud();
+    }
+  })()`);
+  await rpc('Emulation.setFocusEmulationEnabled', { enabled: false }, sessionId);
+  assert.deepEqual(padInput, [50, .5, .25, 0, false, false], 'Standard gamepad axes, analog triggers and disconnect');
   await wait("__FORZERO__.ui.fpsCounter && !__FORZERO__.ui.fpsCounter.hidden && /^FPS [0-9]+$/.test(__FORZERO__.ui.fpsCounter.textContent)", 'FPS HUD did not update');
   assert.equal(await evaluate('document.documentElement.lang'), 'zh-CN');
   await verifyRideInterfaceCopy();

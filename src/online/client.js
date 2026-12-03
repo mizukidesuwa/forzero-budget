@@ -2,7 +2,7 @@ import { COUNTDOWN_TICKS, STEP_MS } from '../core/clock.js';
 import { add, clamp, mix } from '../core/math.js';
 import { desktopInstallId } from '../core/browser-storage.js';
 import { getActiveCampus, getPreferences, getStorage, worldState } from '../core/state.js';
-import { districtChaseRules, districtChaseZoneAt, districtRules, districtScene, UCL_DISTRICT_SCENE } from '../data/modes.js';
+import { districtChaseRules, districtChaseZoneAt, districtRules, districtScene, districtScenes, districtSceneReference, UCL_DISTRICT_SCENE } from '../data/modes.js';
 import { districtReplayRules } from '../data/district-replay.js';
 import { createDistrictReplaySession } from './district-replay-session.js';
 import { hasSeedCourses, readSeedCode } from '../race/seed-code.js';
@@ -28,7 +28,7 @@ import { courseTitle, message, translate } from '../ui/language.js';
 import { onlineNoticeLabel } from '../ui/presentation-text.js';
 import { nearestCourierLandmark } from '../race/courier.js';
 import {
-  evaluateOnlineChasePeers, isOnlineChaseRoom, onlineChaseNextHunterId, onlineChaseSnapshot,
+  advanceOnlineChaseLock, evaluateOnlineChasePeers, isOnlineChaseRoom, onlineChaseNextHunterId, onlineChaseSnapshot,
 } from '../race/online-chase.js';
 import { createDesktopHostLeases } from './desktop-host.js';
 
@@ -277,7 +277,7 @@ function onlineRiderPoses(now) {
     // Derive the cache key from the validated model received in the profile.
     // A stale or malformed advertised hash must never select an old rig.
     riders.push({id,name:info?.name??'',paint:knownPaint(info?.paint),vehicle,
-      ...remoteProfile, skin: remoteSkin, skinSpecHash: skinSpecHash(remoteSkin), ...pose});
+      ...remoteProfile, skin: remoteSkin, skinSpecHash: skinSpecHash(remoteSkin), ...pose, poseAt:last.at});
   }
   return riders;
 }
@@ -736,6 +736,7 @@ function renderOnline() {
     worldState.ui.onlineHostControls.hidden = true;
     const district = worldState.ui.onlineFormat.value===districtChaseRules.format;
     worldState.ui.onlineDistrictHelp.hidden = !district;
+    if (worldState.ui.onlineDistrictRow) worldState.ui.onlineDistrictRow.hidden = !district;
     for (const row of worldState.ui.onlineSetup.querySelectorAll('.online-rules-row')) row.hidden = district;
     if (worldState.ui.onlineFormat.value === 'triathlon') {
       worldState.ui.onlineVehicleRule.value = 'bike';
@@ -1114,9 +1115,13 @@ async function joinOnline(code) {
     const format = worldState.ui.onlineFormat.value;
     const district = format===districtChaseRules.format;
     let routeEvent = event;
-    if (!code && district) {
-      const scene = districtScene(UCL_DISTRICT_SCENE);
-      routeEvent = coursesByCampus[scene.mapId].find(course=>course.id===scene.courseId);
+    const chosenSceneId = worldState.ui.onlineDistrictScene?.value;
+    const selectedDistrictScene = district
+      ? (districtScenes().find(scene => scene.sceneId === chosenSceneId) ?? districtScene(UCL_DISTRICT_SCENE))
+      : null;
+    const selectedDistrictRef = selectedDistrictScene ? districtSceneReference(selectedDistrictScene) : UCL_DISTRICT_SCENE;
+    if (!code && district && selectedDistrictScene) {
+      routeEvent = coursesByCampus[selectedDistrictScene.mapId].find(course=>course.id===selectedDistrictScene.courseId);
     } else if (!code && format==='random') {
       if (!hasSeedCourses(event.campus)) {
         const list = coursesByCampus[event.campus];
@@ -1136,7 +1141,7 @@ async function joinOnline(code) {
       windDir:Math.max(0,Math.min(7,Math.round(Number(worldState.ui.onlineWindDir?.value??0)||0))),
       tuningSeconds:Math.max(0,Math.min(180,Math.round(Number(worldState.ui.onlineTuningTime?.value??30)||0))),
       collision:worldState.ui.onlineCollision?.value==='on',traffic:worldState.ui.onlineTraffic.value,
-      ...(district && {districtScene:UCL_DISTRICT_SCENE,...districtChaseRules.roomSettings}),
+      ...(district && {districtScene:selectedDistrictRef,...districtChaseRules.roomSettings}),
       route:onlineRoutePayload(routeEvent),
     };
     const {id,token,room,iceServers} = await onlineRequest(origin+ONLINE_API,{...entry,...details});
@@ -1230,11 +1235,14 @@ function getOnlineChaseView(now = performance.now()) {
   const session = onlineRoom;
   if (!session || !isOnlineChaseRoom(session) || session.state.phase!=='race' || !worldState.race?.rider) return null;
   if (!session.chasePingCache) session.chasePingCache = { lastAt: -Infinity, byId: new Map() };
-  return evaluateOnlineChasePeers(session, worldState.race.rider.position, onlineRiderPoses(now), now, {
+  const view = evaluateOnlineChasePeers(session, worldState.race.rider.position, onlineRiderPoses(now), now, {
     landmarkAt: nearestCourierLandmark,
     pingCache: session.chasePingCache,
     district: session.district,
+    query: worldState.race.worldQuery,
   });
+  view.lockMs = view.catchCandidate && session.chaseLock?.id === view.catchCandidate.id ? session.chaseLock.heldMs : 0;
+  return view;
 }
 
 function reachDistrictZone(session,snap,roundCommand,now) {
@@ -1280,6 +1288,7 @@ function tickOnline(now) {
     session.reported = false;
     session.retired = false;
     session.tagSent = new Set();
+    session.chaseLock = null;
     session.districtZone = null;
     session.chasePingCache = { lastAt: -Infinity, byId: new Map() };
     if (isOnlineChaseRoom(session)) app.beginOnlineChaseRound(session.district);
@@ -1301,8 +1310,9 @@ function tickOnline(now) {
     const view = getOnlineChaseView(now);
     const snap = view?.snap;
     if (view?.district) reachDistrictZone(session,snap,roundCommand,now);
-    if (snap?.role==='hunter' && snap.phase==='race' && !snap.hunterLocked && view?.catchCandidate) {
-      const cand = view.catchCandidate;
+    const cand = snap?.role==='hunter' && snap.phase==='race' && !snap.hunterLocked && snap.remainingMs>0 ? view?.catchCandidate : null;
+    session.chaseLock = advanceOnlineChaseLock(session.chaseLock, cand ?? null, now);
+    if (cand && session.chaseLock?.ready) {
       if (!session.tagSent?.has(cand.id)) {
         session.tagSent ??= new Set();
         session.tagSent.add(cand.id);
@@ -1484,9 +1494,25 @@ export function getOnlineAppMode() {
 worldState.hooks.onlineRiderPoses = onlineRiderPoses;
 worldState.hooks.onlineRoundBuild = onlineRoundBuild;
 
+async function triggerOnlineChaseCloak() {
+  const session = onlineRoom;
+  if (!session || session.state.format !== 'chase' || session.state.phase !== 'race') return false;
+  const snap = getOnlineChaseSnapshot();
+  const round = session.state.round;
+  if (!round || !snap?.active || snap.phase !== 'race' || snap.role !== 'runner' || snap.isCaught || snap.cloakCooldownMs > 0) {
+    return false;
+  }
+  try {
+    await onlineCommand(session, { action: 'chase-cloak', round: round.number, roundId: round.id });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export {
   getDistrictReplayRecord,
   onlineRiderPoses, onlineRaceRank, onlineRoundBuild, syncOnlineProfile,
   showOnlineDialog, findOnlineCourse, setOnlineCourse, leaveOnline, tickOnline, initOnline,
-  renderOnline, updateOnlineTuningBanner, getOnlineChaseSnapshot, getOnlineChaseView,
+  renderOnline, updateOnlineTuningBanner, getOnlineChaseSnapshot, getOnlineChaseView, triggerOnlineChaseCloak,
 };

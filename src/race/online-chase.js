@@ -1,17 +1,19 @@
 // @ts-check
 import { clamp } from '../core/math.js';
 import { districtChaseRules, isChaseFormat, onlineChaseRules } from '../data/modes.js';
+import { createWorldQuery } from '../world/query.js';
+import { chaseContact } from './chase-contact.js';
 import { evaluateDistrictChase } from './district-chase.js';
 
 /**
  * @typedef {'hunter' | 'runner'} OnlineChaseRole
  * @typedef {'far' | 'near' | 'locked'} OnlineChaseProximity
- * @typedef {{ id: string, name: string, position: number[], heading: number, speed?: number }} OnlineChaseRemoteRider
+ * @typedef {{ id: string, name: string, position: number[], heading: number, speed?: number, poseAt?: number }} OnlineChaseRemoteRider
  * @typedef {{ id: string, name: string, position: number[], heading: number, speed: number, atMs: number, landmark: string | null }} OnlineChaseCachedPing
  * @typedef {OnlineChaseCachedPing & { ageMs: number, fadeMs: number, role: OnlineChaseRole }} OnlineChaseRadarPing
  * @typedef {{ lastAt?: number, byId?: Map<string, OnlineChaseCachedPing> }} OnlineChasePingCache
  * @typedef {{ landmarkAt?: ((campus: string, x: number, z: number) => string | null) | null, pingCache?: OnlineChasePingCache | null,
- *   district?: import('./district-chase.js').DistrictChaseContext | null }} OnlineChaseEvalOptions
+ *   query?: import('./chase-contact.js').SightQuery, district?: import('./district-chase.js').DistrictChaseContext | null }} OnlineChaseEvalOptions
  * @typedef {{
  *   active: false,
  *   phase: string,
@@ -35,6 +37,8 @@ import { evaluateDistrictChase } from './district-chase.js';
  *   remainingMs: number,
  *   headStartRemainingMs: number,
  *   hunterLocked: boolean,
+ *   cloakActiveMs: number,
+ *   cloakCooldownMs: number,
  *   settledReason: string | null,
  * }} OnlineChaseActiveSnapshot
  * @typedef {OnlineChaseInactiveSnapshot | OnlineChaseActiveSnapshot} OnlineChaseSnapshot
@@ -46,9 +50,23 @@ import { evaluateDistrictChase } from './district-chase.js';
  *   proximity: OnlineChaseProximity,
  *   nearestDistance: number,
  *   catchCandidate: { id: string, name: string, distance: number } | null,
+ *   lockMs?: number,
  *   district?: import('./district-chase.js').DistrictChaseView,
  * }} OnlineChasePeerEvaluation
+ * @typedef {{id: string, at: number, heldMs: number}} ChaseLock
  */
+
+/** @param {ChaseLock | null} previous @param {OnlineChasePeerEvaluation['catchCandidate']} candidate @param {number} now */
+export function advanceOnlineChaseLock(previous, candidate, now) {
+  if (!candidate) return null;
+  const delta = previous?.id === candidate.id ? now - previous.at : Infinity;
+  const continuous = previous && delta >= 0 && delta <= onlineChaseRules.lockSampleGapMs;
+  const heldMs = continuous ? previous.heldMs + delta : 0;
+  return {
+    id: candidate.id, at: now, heldMs,
+    ready: candidate.distance <= onlineChaseRules.immediateCatchDistance || heldMs >= onlineChaseRules.lockDurationMs,
+  };
+}
 
 /**
  * Return true when the active online session is configured for 1vN Chase format.
@@ -114,6 +132,9 @@ export function onlineChaseSnapshot(session, now = performance.now()) {
   const retiredIds = new Set(results.filter(result => result.retired || result.ms === null).map(result => result.id));
   const remainingRunners = runners.filter(id => !retiredIds.has(id) && caughtMap[id] === undefined).length;
   const caughtCount = Object.keys(caughtMap).length;
+  const selfCloak = role === 'runner' && state.format === 'chase' ? chase.cloaks?.[session.id] ?? null : null;
+  const cloakActiveMs = selfCloak ? Math.max(0, selfCloak.until - serverNow) : 0;
+  const cloakCooldownMs = selfCloak ? Math.max(0, selfCloak.readyAt - serverNow) : 0;
   return {
     active: true,
     phase: countdownMs > 0 ? 'count' : 'race',
@@ -131,6 +152,8 @@ export function onlineChaseSnapshot(session, now = performance.now()) {
     remainingMs,
     headStartRemainingMs,
     hunterLocked: countdownMs === 0 && role === 'hunter' && headStartRemainingMs > 0,
+    cloakActiveMs,
+    cloakCooldownMs,
     settledReason: chase.settledReason ?? null,
   };
 }
@@ -149,10 +172,12 @@ export function evaluateOnlineChasePeers(session, selfPos, remoteRiders, now, {
   landmarkAt = null,
   pingCache = null,
   district = null,
+  query,
 } = {}) {
   const snap = onlineChaseSnapshot(session, now);
+  const peers = remoteRiders?.filter(remote => remote.poseAt === undefined || now - remote.poseAt <= onlineChaseRules.freshPoseMs);
   if (snap?.active && session.state.format===districtChaseRules.format) {
-    return district ? evaluateDistrictChase(district,snap,session.state.round.chase.trigger,selfPos,remoteRiders)
+    return district ? evaluateDistrictChase(district,snap,session.state.round.chase.trigger,selfPos,peers)
       : {snap,visibleRiders:[],radarPings:[],proximity:'far',nearestDistance:Infinity,catchCandidate:null};
   }
   if (!snap?.active || !selfPos) {
@@ -167,6 +192,9 @@ export function evaluateOnlineChasePeers(session, selfPos, remoteRiders, now, {
   }
 
   const campus = session.course?.campus ?? session.state.route?.campus ?? 'szu';
+  const serverNow = now + (session.serverOffset ?? 0);
+  const cloaks = session.state.round?.chase?.cloaks ?? {};
+  const catchSight = { ...onlineChaseRules, revealDistance: onlineChaseRules.catchDistance };
   const caughtMap = snap.caughtMap;
   /** @type {OnlineChaseVisibleRider[]} */
   const visibleRiders = [];
@@ -181,10 +209,9 @@ export function evaluateOnlineChasePeers(session, selfPos, remoteRiders, now, {
     pingCache.byId = new Map();
   }
 
-  for (const remote of remoteRiders ?? []) {
+  for (const remote of peers ?? []) {
     if (snap.retiredIds.has(remote.id)) continue;
     const dx = remote.position[0] - selfPos[0];
-    const dy = Math.abs(remote.position[1] - selfPos[1]);
     const dz = remote.position[2] - selfPos[2];
     const dist = Math.hypot(dx, dz);
 
@@ -200,13 +227,15 @@ export function evaluateOnlineChasePeers(session, selfPos, remoteRiders, now, {
           tagLabel: `${remote.name} · ${Math.round(dist)}m`,
         });
       }
-      if (!snap.hunterLocked && dist <= onlineChaseRules.catchDistance && dy <= onlineChaseRules.catchHeight) {
+      if (!snap.hunterLocked && dist <= onlineChaseRules.catchDistance &&
+          chaseContact(selfPos, remote.position, catchSight, query ??= createWorldQuery(campus, session.course?.mapRevision)).visible) {
         if (!catchCandidate || dist < catchCandidate.distance) {
           catchCandidate = { id: remote.id, name: remote.name, distance: dist };
         }
       }
       let ping = pingCache?.byId?.get(remote.id);
-      if (!ping && pingDue && pingCache?.byId) {
+      const cloaked = (cloaks[remote.id]?.until ?? -Infinity) > serverNow;
+      if (!ping && pingDue && pingCache?.byId && !cloaked) {
         ping = {
           id: remote.id,
           name: remote.name,
@@ -218,7 +247,7 @@ export function evaluateOnlineChasePeers(session, selfPos, remoteRiders, now, {
         };
         pingCache.byId.set(remote.id, ping);
       }
-      if (ping || inReveal) {
+      if ((ping && !cloaked) || inReveal) {
         const src = inReveal ? {
           id: remote.id,
           name: remote.name,

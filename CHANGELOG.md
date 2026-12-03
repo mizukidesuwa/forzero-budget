@@ -2,13 +2,16 @@
 
 ## Unreleased
 
-- 按模块编排本地、PR 与发行验收。检查目录和源码边界共用，局部改动可直接运行单项，Windows 检查仅在相关模块变化时执行，PR 浏览器任务共用一次构建。皮肤断言支持独立运行，地图包浏览器场景可分别检查导入契约、作者交接、灰岭实跑和已发布地图入口。使用计划回归、ESLint、类型检查、actionlint、独立皮肤和浏览器验收验证。玩法、地图及性能基线沿用。关联 scripts/verification-catalog.mjs、scripts/verification-modules.mjs、scripts/verify-all.mjs 和 .github/workflows/。
+## 3.1.0
 
-- PR 和 Release 根据 Git 差异选择检查。文档、配置和版本标识保留静态检查，独立地图包走格式、导入和制图包检查，共享地图资产另跑地图与资产性能，浏览器验收脚本单独修改时跑对应专项。正式发行使用可验证的上一发布版本为基线，保留打包、桌面启动和附件校验。执行 `node scripts/verify-ci-scope.mjs`、`node scripts/verify-hygiene.mjs`、`node scripts/verify-map-packages.mjs` 与 actionlint。玩法、地图和性能基线沿用。合并后直接核对 GitHub 运行记录与所选检查的结果，使用 `node scripts/verify-reviewed-source.mjs` 验证。关联 `.github/workflows/`、`scripts/ci-scope.mjs`、`scripts/verify-reviewed-source.mjs` 与 `scripts/verify-map-packages.mjs`。
-
-- 发行音频验收在本机回环服务上通过 AudioWorklet 连续采集棘轮声的 PCM。采样窗口跨越实际渲染帧，继续核对踩踏和停车时的静音。使用 `node scripts/verify-ride-audio.mjs` 验证。关联 `scripts/verify-ride-audio.mjs`。
-- 地图包性能验收应用预算声明的快渲染与 FXAA，预热后采样 80 帧，并记录实际画布尺寸和画质。关联 `scripts/verify-map-packages.mjs`。
-- PR 保留并行的双平台校验、浏览器和四端联机检查。Pages 与 Release 核对同一源码树对应的已合入 PR 和 Required checks，通过后部署页面或构建一次正式包。正式包验收两个桌面 ZIP 启动和九个可单独重试的发行专项。关联 `.github/workflows/ci.yml`、`.github/workflows/release.yml`、`scripts/verify-reviewed-source.mjs` 与 `scripts/verify-all.mjs`。
+- **核心过弯与沿墙物理（`ride-controls-v2`）**：新增倾角跨零翻身阻尼、渐进抓地饱和与超限推头阻力、循迹刹车重心转移（低倾角轻刹助入弯、高倾角重刹增滑移）、摇车踩踏脉动及边界轴向/法线切向沿墙滑动与垂直撞壁立即停刹（`deadStopImpact` / `deadStopScale`）；更新物理修订号至 `ride-controls-v2` 并保留 `2.6.6` 与 `ride-controls-v1` 的历史成绩/影子/挑战兼容识别。同步审阅并刷新物理对拍夹具至 `scripts/fixtures/ride-controls-runtime-v2.json`（保留 `v2.6.0` 课程、地形、9 条自动跑圈金牌与纯直线段 `tick < 240` 基线）。关联 `src/data/ride-controls.js`、`src/ride/physics.js`、`src/race/personal-results.js`、`src/replay/ghost.js`、`src/ui/budget-challenge-ui.js` 和 `scripts/verify-esm-parity.mjs`。
+- **AI 竞速手感重做**：新增三车差异化性格（`aggressive` / `drafter` / `steady`）、非发车保护期双向碰撞冲量与车身晃动、外-内-外 Apex 走线、AI 尾流切出弹弓与单边防守走线，以及出弯回正/被超反击/末段冲刺情境技能。关联 `src/data/race.js`、`src/race/rivals.js`、`src/ride/physics.js` 和 `src/ui/app.js`。
+- **夜骑盲区重构**：统一隐藏 96 m 检查点浮标、领路影子和刹车提示，改为近距离车灯反光条；接入深大与 UCL 随机夜线；按铃新增 3D 扩散声呐环、目标方向反光路桩与原生 Web Audio `StereoPannerNode` 立体声方位回声；新增入弯前 `48 m` 自动拉力路书（含碎石/下坡提示与同弯去重）及动态车灯光锥；调整夜骑与非计时 HUD 布局。关联 `src/data/modes.js`、`src/race/blind-nav.js`、`src/render/scene-upload.js`、`src/ui/audio.js`、`src/ui/mode-hud.js`、`src/ui/app.js` 和 `src/world/seed-courses.js`。
+- **立体捉人（单人动态逃逸 + 联机反制 + 多图街区捉人）**：单人影子追捕按金牌、紫牌或个人最佳配速运行，深大/UCL 接入路网动态逃逸 AI（`src/race/chase-evade.js`）；所有追捕模式收紧抓捕半径并统一检查建筑视线遮挡与近身锁定读条，并将联机连续锁定采样容差调整为 `freshPoseMs: 650` / `lockSampleGapMs: 450` 以兼容低帧率渲染场景；联机 1 追 N 逃跑者新增 `4.5 s` / `22 s` 冷却的「静默滑行」反制（按 `B`/`H` 或触屏按键屏蔽周期雷达 Ping）；1v1 街区捉人扩图至深大粤海（`szu-district-chase`）与栖霭湖山道（`shunde2-district-chase`），并在联机建房界面提供街区场景选择器（默认 `ucl-district-chase`）。关联 `src/race/{chase,chase-evade,chase-contact,online-chase,district-chase}.js`、`src/data/{shared-rules,district-scenes}.cjs`、`server/{room-rules.cjs,server.mjs}`、`src/index.html` 与 `src/online/client.js`。
+- **自由闪送多单与损耗**：自由校园闪送支持同时生成 3 处不重复地标任意顺序送达并实时补单，大小地图同步标注全部待送点与序号，新增碰撞（`−3 s`）与重颠簸（`−1.5 s`）损耗惩罚与冷却；定点投递与生涯复盘契约保持不变。关联 `src/data/courier-sites.js`、`src/race/courier.js`、`src/ui/{minimap,mode-hud,presentation-text,app}.js`。
+- **版本与归档迁移**：版本号升级至 `3.1.0`，桌面版优先迁移同级 `3.0.2` 存档，再依次回退至 `3.0.1`、`3.0.0` 及更早版本；补充标准/便携构建与发行归档编排。关联 `package.json`、`package-lock.json`、`scripts/build.mjs`、`server/server.mjs` 和 `scripts/verify-desktop-start.mjs`。
+- **输入、反馈与 CI 编排**：接入键盘两段转向、原生标准手柄（左摇杆/扳机/震动）、第三人称镜头随动、两段抓地胎噪、三款动力车型专属合成音与路面微冲击；按模块编排本地/PR/Release 验收、AudioWorklet PCM 棘轮校验及地图包性能采样。关联 `src/ui/drive-input.js`、`src/ride/{control-state,ride-feedback}.js`、`src/render/ride-camera.js`、`scripts/verification-*.mjs` 与 `.github/workflows/`。
+- **版本验收**：通过 `npm run lint`、`npm run typecheck`、`npm run build:release`、`npm run release:stage -- --skip-build`，以及全量 `verify-all` 静态/地图/资产/对拍/音效/浏览器/性能检查与 `node scripts/verify-four-player.mjs`（含 `--shunde2`）联机全流程验收（更新并复核 `scripts/fixtures/ride-controls-runtime-v2.json`；本机因 `D:\nodejs` 缺少 `LICENSE` 未捆绑 Windows 便携压缩包）。
 
 ## 3.0.2
 

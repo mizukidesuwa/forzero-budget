@@ -50,6 +50,7 @@ export * from './race/rival-pace.js';
 export * from './race/ai-results.js';
 export * from './race/courier.js';
 export * from './race/chase.js';
+export * from './race/chase-evade.js';
 export * from './race/online-chase.js';
 export * from './race/blind-nav.js';
 export * from './race/feedback.js';

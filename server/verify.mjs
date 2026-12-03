@@ -252,6 +252,12 @@ try {
   assert.deepEqual(twoRiderChase.round.results,[]);
 
   const caughtAt = twoRiderChase.round.chase.headStartMs + 1000;
+  time = twoRiderChase.round.goAt + 500;
+  await command(rotatingHunter,'chase-cloak',{round:twoRiderChase.round.number},403);
+  await command(stableRunner,'chase-cloak',{round:twoRiderChase.round.number});
+  const cloakedState = rotatingHunter.stream.state();
+  assert.ok(cloakedState.round.chase.cloaks[stableRunner.id]?.until > time);
+  await command(stableRunner,'chase-cloak',{round:twoRiderChase.round.number},409);
   time = twoRiderChase.round.goAt + caughtAt;
   await command(rotatingHunter,'tag',{round:twoRiderChase.round.number,targetId:stableRunner.id,ms:caughtAt - 1000});
   const firstChase = rotatingHunter.stream.state();

@@ -1,6 +1,6 @@
 import { bindGameplayProfile } from '../core/gameplay-profiles.js';
 import { getActiveCampus, worldState } from '../core/state.js';
-import { LEGACY_RIDE_RULES_REVISION, RIDE_RULES_REVISION } from '../data/ride-controls.js';
+import { RIDE_RULES_REVISION, isKnownRideRulesRevision } from '../data/ride-controls.js';
 import { challengeIdForResult, issueBudgetChallenge, readBudgetChallenge, readChallengeResult, resultFromBudgetAttempt, verifyChallengeParts } from '../race/budget-challenge.js';
 import { BUDGET_CHALLENGE_KEY, mergeChallengeArchives, readChallengeArchive, reviewChallengeEntry } from '../race/budget-challenge-archive.js';
 import { raceEnvironmentKey } from '../race/environment-key.js';
@@ -20,7 +20,7 @@ const dependencies = {
   resolveRoute: (route, options) => resolveRouteRef(route, {
     coursesByCampus, makeSeedCourse, networkFor: networkForCampus, makeNetworkCourse, ...options,
   }),
-  rulesFor: revision => revision === LEGACY_RIDE_RULES_REVISION || revision === RIDE_RULES_REVISION ? tuning190 : null,
+  rulesFor: revision => isKnownRideRulesRevision(revision) ? tuning190 : null,
 };
 
 function newId() {

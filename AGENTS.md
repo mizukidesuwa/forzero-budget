@@ -54,7 +54,7 @@
 - 复用受测输入和验证条件一致的通过记录。失败先复现和定位，修复后复验失败项及实际受影响的检查。以导入、完赛、协议、预算等可核对的结果记录验收。
 - 静态检查与类型门禁运行 `npm run lint` 与 `npm run typecheck`（`tsc -p jsconfig.json --noEmit`）。
 - `npm run verify:hygiene` 报告 `src/ui/app.js` 的行数。超过 1700 行时提示复核改动的职责边界，校验继续执行。
-- 数据、资产和地图改动优先运行 node scripts/verify-data.mjs、node scripts/verify-assets.mjs 和 node scripts/verify-maps.mjs [szu|ucl|shunde]。
+- 数据变更用 `node scripts/verify-data.mjs`，共享资产用 `node scripts/verify-assets.mjs`，内置地图用 `node scripts/verify-maps.mjs [szu|ucl|shunde]` 选择受影响的地图。独立地图包使用 `node scripts/verify-map-packages.mjs` 的格式与导入校验，并按本包的赛线验证实跑结果。
 - 物理、竞速和确定性改动按需运行 `node scripts/verify-drafting-ai.mjs`、`node scripts/verify-deterministic-race.mjs` 和 `node scripts/verify-esm-parity.mjs`。
 - 日常运行时回归读取 `scripts/fixtures/runtime-baseline.json` 中 v2.6.0 发布源码生成的固定快照。`npm test` 与 `npm run verify:all` 均执行 ESM 对拍。刷新基线时，从当时最近一次正式发布标签的干净检出采集快照，审阅差异并在更新日志记录原因。
 - 浏览器、存档、联机和性能改动按需运行 node scripts/verify-browser.mjs、node scripts/verify-save.mjs、node server/verify.mjs、node scripts/verify-four-player.mjs 和 node scripts/verify-performance.mjs。

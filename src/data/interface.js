@@ -22,6 +22,15 @@ export const alternateCamera = Object.freeze({
   // Lens height above the rider position in world meters.
   first: { eye: { bike: 1.78, ebike: 1.72, trail: 1.82, chair: 1.42 }, forward: .18, look: 14, near: .20 },
   second: { forward: 6, side: .7, height: 2.65, lookHeight: 1.30 },
+  third: Object.freeze({
+    apexOffset: 2.15,
+    apexSteeringWeight: .36,
+    apexSpeed: 9,
+    maxRoll: 2 * Math.PI / 180,
+    maxElasticOffset: .75,
+    elasticAcceleration: 5,
+    motionResponse: 8,
+  }),
   terrainClearance: .12,
 });
 

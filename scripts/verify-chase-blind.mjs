@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import { getCourseVariant } from '../src/race/course-variants.js';
 import { createDesktopHostLeases } from '../src/online/desktop-host.js';
-import { BlindNav } from '../src/race/blind-nav.js';
+import { BlindNav, nightBellTarget } from '../src/race/blind-nav.js';
 import { ShadowChase } from '../src/race/chase.js';
 import { LEGACY_RIDE_RULES_REVISION } from '../src/data/ride-controls.js';
 import { scoreGroupKey } from '../src/race/score-group.js';
+import { createNightCheckpointReflector } from '../src/render/scene-upload.js';
+import { randomNightCourse } from '../src/world/seed-courses.js';
+import { seedRandom } from '../src/race/seed-code.js';
 import { createRideSession, loadTravelDestination } from '../src/ui/ride-session.js';
 import { applySaveSnapshot, buildSaveSnapshot } from '../src/ui/save-sync.js';
 import {
@@ -50,8 +53,6 @@ assert.equal(knownLaunchMode('chase'), 'chase');
 assert.equal(knownLaunchMode('blind'), 'blind');
 assert.equal(knownLaunchMode('turf-war'), 'solo');
 assert.equal(knownLaunchMode(null), 'solo');
-assert.ok(chaseRules.difficulties.standard.paceScale < 0.75, 'Standard runner must be slower than chaser');
-assert.ok(chaseRules.difficulties.strong.paceScale < 0.85, 'Strong runner must still give chaser pace advantage');
 
 setActiveCampus('szu');
 buildRidingScene('szu');
@@ -90,6 +91,7 @@ assert.ok(p2pCourse, 'Expected at least one SZU point-to-point course');
 }
 
 const p2pBenchmark = vehicleBenchmark(p2pCourse, 'bike').run;
+const p2pMedals = vehicleBenchmark(p2pCourse, 'bike').medals;
 if (loopCourse.campus !== 'szu') {
   setActiveCampus(loopCourse.campus);
   buildRidingScene(loopCourse.campus);
@@ -100,7 +102,21 @@ buildRidingScene('szu');
 assert.ok(p2pBenchmark?.samples?.length > 2, 'Point-to-point benchmark should have samples');
 assert.ok(loopBenchmark?.samples?.length > 2, 'Loop benchmark should have samples');
 
-// 1. ShadowChase lifecycle: headstart -> active -> ping -> flyover check -> catch -> storage isolation
+{
+  const random = seedRandom('night test');
+  const first = randomNightCourse('szu', null, random);
+  const second = randomNightCourse('szu', first, random);
+  assert.ok(first?.seed && second?.seed, 'Two playable seed courses');
+  assert.notDeepEqual(first.gates.map(gate => gate.p), second.gates.map(gate => gate.p), 'A new seed changes the route');
+  const gate = { distance: 50, p: [50, 0, 0], name: 'QA checkpoint' };
+  const bend = { entry: { distance: 15, p: [15, 0, 0], f: [1, 0, 0] }, exit: { f: [0, 0, 1] } };
+  const race = { phase: 'race', nextGate: 1, progressEstimate: 0, onGuide: true,
+    event: { gates: [null, gate], corners: [bend] } };
+  assert.deepEqual(nightBellTarget(race), { position: bend.entry.p, label: '右急弯' });
+  assert.deepEqual(nightBellTarget({ ...race, onGuide: false }), { position: gate.p, label: gate.name });
+}
+
+// 1. Shadow Chase lifecycle, observed sightings, continuous lock and ranked storage isolation
 {
   backing.clear();
   const chase = createShadowChase();
@@ -112,6 +128,7 @@ assert.ok(loopBenchmark?.samples?.length > 2, 'Loop benchmark should have sample
     vehicle: 'bike',
     difficulty: 'standard',
     reference: p2pBenchmark,
+    targetMs: p2pMedals.gold,
     runnerProfile: { name: 'Benchmark Runner', vehicle: 'bike' },
     unranked: false,
     campus: 'szu',
@@ -123,10 +140,11 @@ assert.ok(loopBenchmark?.samples?.length > 2, 'Loop benchmark should have sample
   assert.equal(chase.active, true);
   assert.equal(chase.headStartTotalSec, chaseRules.difficulties.standard.countdownSec);
   assert.ok(chase.runnerElapsedMs > 0 && chase.runnerElapsedMs <= p2pBenchmark.time * 0.28 + 1, 'Runner must spawn ahead on the course');
-  assert.ok(chase.lastPing?.position?.length === 3, 'Initial ping should exist');
+  assert.equal(chase.paceScale, p2pBenchmark.time / p2pMedals.gold, 'The runner advances at the selected reference pace');
+  assert.equal(chase.lastPing, null, 'No radar location before a sighting');
   const overlay = chase.mapOverlay();
   assert.equal(overlay?.hideCourse, true);
-  assert.ok(overlay?.chasePing, 'Overlay should expose chasePing');
+  assert.equal(overlay?.chasePing, null, 'The map hides the course and has no unobserved ping');
 
   const rider = {
     position: [p2pCourse.gates[0].p[0] + 1000, p2pCourse.gates[0].p[1], p2pCourse.gates[0].p[2] + 1000],
@@ -144,51 +162,46 @@ assert.ok(loopBenchmark?.samples?.length > 2, 'Loop benchmark should have sample
   assert.ok(sounds.includes('go'), 'Transition out of headstart must emit go sound');
   assert.ok(sounds.includes('countdown'), 'Headstart seconds must emit countdown sound');
 
-  const pingAtBefore = chase.lastPing.atMs;
+  const sample = (distance, { height = 0, blocked = false } = {}) => {
+    const dt = .05;
+    const next = sampleChaseRunner(p2pCourse, p2pBenchmark, chase.runnerElapsedMs + dt * 1000 * chase.paceScale);
+    rider.position = [next.position[0] + distance, next.position[1] + height, next.position[2]];
+    return chase.tick(dt, rider, { playSound, landmarkAt: nearestCourierLandmark, query: { buildingAt: () => blocked } });
+  };
   sounds.length = 0;
-  chase.tick(chaseRules.difficulties.standard.pingIntervalMs / 1000 + 0.05, rider, {
-    playSound,
-    landmarkAt: nearestCourierLandmark,
-  });
+  chase.tick(4, rider, { playSound, landmarkAt: nearestCourierLandmark });
   assert.equal(chase.phase, 'active');
-  assert.ok(sounds.includes('ping'), 'Ping interval should trigger ping sound');
-  assert.ok(chase.lastPing.atMs > pingAtBefore, 'Ping timestamp should advance');
+  assert.equal(chase.lastPing, null, 'Waiting does not reveal the hidden runner');
 
   // Far away -> invisible & proximity 'far'
   assert.equal(chase.visible, false);
   assert.equal(chase.proximity, 'far');
   assert.equal(chase.visibleGhostPose(), null);
 
-  // Within terrorDistance but outside revealDistance -> invisible & proximity 'near'
-  rider.position = [
-    chase.runnerPose.position[0] + (chaseRules.difficulties.standard.revealDistance + chaseRules.difficulties.standard.terrorDistance) * 0.5,
-    chase.runnerPose.position[1],
-    chase.runnerPose.position[2],
-  ];
-  chase.tick(0.05, rider, { playSound, landmarkAt: nearestCourierLandmark });
-  assert.equal(chase.visible, false);
-  assert.equal(chase.proximity, 'near');
-
-  // Within revealDistance -> visible & locked, and within catchDistance horizontally but too high vertically -> NO catch
-  rider.position = [
-    chase.runnerPose.position[0] + 2,
-    chase.runnerPose.position[1] + chaseRules.difficulties.standard.catchHeight + 1.5,
-    chase.runnerPose.position[2],
-  ];
-  chase.tick(0.05, rider, { playSound, landmarkAt: nearestCourierLandmark });
+  sample(12);
   assert.equal(chase.visible, true);
   assert.equal(chase.proximity, 'locked');
   assert.ok(chase.visibleGhostPose(), 'Visible ghost pose should be emitted within revealDistance');
+  const sighting = chase.lastPing;
+  assert.ok(sighting?.position?.length === 3);
+  sample(2, { height: chaseRules.catchHeight + 1.5 });
+  assert.equal(chase.visible, false);
   assert.equal(chase.phase, 'active', 'Flyover vertical gap exceeding catchHeight must not trigger catch');
+  assert.deepEqual(chase.mapOverlay().chasePing.position, sighting.position, 'Map retains last sight instead of tracking through the deck');
 
-  // Close within both catchDistance and catchHeight -> caught
-  rider.position = [
-    chase.runnerPose.position[0] + 1,
-    chase.runnerPose.position[1] + 0.5,
-    chase.runnerPose.position[2],
-  ];
+  sample(.6, { blocked: true });
+  assert.equal(chase.visible, false);
+  assert.equal(chase.phase, 'active', 'Even immediate contact cannot catch through a wall');
+  assert.equal(chase.lastPing, sighting);
+
+  sample(2);
+  assert.ok(chase.lockMs > 0);
+  assert.equal(chase.phase, 'active', 'A single close frame does not catch the runner');
+  sample(2, { blocked: true });
+  assert.equal(chase.lockMs, 0, 'Occlusion resets the continuous lock');
+
   sounds.length = 0;
-  chase.tick(0.05, rider, { playSound, landmarkAt: nearestCourierLandmark });
+  for (let i = 0; i < chaseRules.lockDurationMs / 50; i++) sample(2);
   assert.equal(chase.phase, 'caught');
   assert.ok(sounds.includes('catch'));
   assert.equal(chase.progress.wins, 1);
@@ -209,8 +222,7 @@ assert.ok(loopBenchmark?.samples?.length > 2, 'Loop benchmark should have sample
     campus: 'szu',
   });
   for (let i = 0; i < chase.headStartTotalSec; i += 1) chase.tick(1.0, rider);
-  rider.position = [...chase.runnerPose.position];
-  chase.tick(0.05, rider);
+  sample(.4);
   assert.equal(chase.phase, 'caught');
   assert.equal(chase.progress.wins, prevWins);
   assert.equal(chase.progress.attempts, prevAttempts);
@@ -245,13 +257,32 @@ assert.ok(loopBenchmark?.samples?.length > 2, 'Loop benchmark should have sample
   assert.equal(farRider.speed, 0);
 
   // Advance beyond escape time
-  const jumpSec = (p2pBenchmark.time / 1000) / chaseRules.difficulties.strong.paceScale + 2;
+  const jumpSec = (p2pBenchmark.time / 1000) / chase.paceScale + 2;
   farRider.position = [5000, 0, 5000];
   chase.tick(jumpSec, farRider, { playSound: key => sounds.push(key) });
   assert.equal(chase.phase, 'escaped');
 }
 
 // 3. BlindNav weather save/restore, visibility flags, bell cooldown, hazard detection, storage isolation
+{
+  class TestMesh {
+    constructor(shape) { assert.ok(shape.indices.length > 0); }
+  }
+  const reflector = createNightCheckpointReflector({ Mesh: TestMesh });
+  const gate = { p: [0, 0, 0], f: [1, 0, 0], rise: 4 };
+  const race = {
+    phase: 'race', nextGate: 0, event: { gates: [gate] },
+    worldQuery: { courseGround: (_event, [x, y, z], rise) => [x, y + 2 + rise, z] },
+  };
+  const head = { pos: [-9, 6.9, 0], dir: [1, 0, 0] };
+  const visible = reflector(race, head);
+  assert.ok(visible, 'A nearby illuminated checkpoint has a reflector');
+  assert.ok(visible[1][13] > 6, 'Reflector follows the road elevation and deck rise');
+  assert.equal(reflector(race, { ...head, pos: [-20, 6.9, 0] }), null, 'Outside range');
+  assert.equal(reflector(race, { ...head, dir: [0, 0, 1] }), null, 'Outside beam');
+  assert.equal(reflector(race, { ...head, pos: [-9, 1, 0] }), null, 'On a lower road deck');
+  assert.equal(reflector({ ...race, phase: 'done' }, head), null, 'After finish');
+}
 {
   backing.clear();
   setActiveWeather('rain');
@@ -534,6 +565,67 @@ assert.ok(loopBenchmark?.samples?.length > 2, 'Loop benchmark should have sample
   assert.equal(BlindNav.progress.clears,3);
   assert.deepEqual(Object.values(ShadowChase.progress.bestByKey),[94_894,188_164,104_650]);
   assert.deepEqual(Object.values(BlindNav.progress.bestByKey),[94_894,188_164,104_650]);
+}
+
+// Stereo pan, 3D sonar ring lifecycle, and auto roadbook deduplication
+{
+  const blind = createBlindNav();
+  blind.setEnabled(true);
+  blind.enter('day', setActiveWeather);
+  const rider = { position: [0, 0, 0], heading: 0, speed: 9, steering: 0 };
+  const rightEcho = blind.triggerBell(1000, rider, { position: [0, 0, 40], label: '右' });
+  assert.equal(rightEcho.triggered, true);
+  assert.ok(rightEcho.pan > .9, 'Target to the right produces positive stereo pan');
+  assert.ok(blind.sonarState(1400)?.ringActive && blind.sonarState(1400)?.beaconActive);
+  assert.ok(!blind.sonarState(1000 + blindNavRules.sonarDurationMs)?.ringActive);
+  assert.ok(!blind.sonarState(1000 + Math.max(blindNavRules.sonarDurationMs, blindNavRules.sonarBeaconMs) + 1));
+
+  const leftEcho = blind.triggerBell(1000 + blindNavRules.bellCooldownMs + 5, rider, { position: [0, 0, -40], label: '左' });
+  assert.ok(leftEcho.pan < -.9, 'Target to the left produces negative stereo pan');
+
+  const bendCourse = loopCourse.corners.find(c => {
+    const [ax, , az] = c.entry.f, [bx, , bz] = c.exit.f;
+    return Math.abs(Math.atan2(ax * bz - az * bx, ax * bx + az * bz)) >= blindNavRules.roadbookTurnFloor;
+  });
+  assert.ok(bendCourse);
+  const mockRace = {
+    phase: 'race', onGuide: true, nextGate: 1,
+    progressEstimate: Math.max(0, bendCourse.entry.distance - 20),
+    event: loopCourse, worldQuery: szuQuery,
+  };
+  const note = blind.updateRoadbook(5000, mockRace, szuQuery);
+  assert.ok(note && note.distance <= blindNavRules.roadbookAheadMeters, 'Auto roadbook announces upcoming bend');
+  assert.equal(blind.updateRoadbook(5100, mockRace, szuQuery), null, 'Auto roadbook deduplicates same corner');
+  blind.leave(setActiveWeather);
+}
+
+// Dynamic road-network evader for SZU / UCL solo Shadow Chase
+{
+  const { networkForCampus } = await import('../src/world/seed-courses.js');
+  const net = networkForCampus('szu');
+  assert.ok(net);
+  const chase = createShadowChase();
+  assert.equal(chase.start({
+    event: loopCourse, vehicle: 'bike', difficulty: 'strong',
+    reference: loopCourse.benchmark, targetMs: 60_000, campus: 'szu', network: net, seed: 42,
+  }), true);
+  for (let i = 0; i < 36; i++) chase.tick(.1, { position: [0, 0, 0], heading: 0, speed: 0 }, {});
+  assert.equal(chase.phase, 'active');
+  const farPos = chase.runnerPose.position.slice();
+  const prevDist = Math.hypot(farPos[0], farPos[2]);
+  for (let i = 0; i < 40; i++) chase.tick(.25, { position: farPos, heading: 0, speed: 8 }, {});
+  const nextPos = chase.runnerPose.position;
+  assert.ok(Math.hypot(nextPos[0] - farPos[0], nextPos[2] - farPos[2]) > 20, 'Network evader moves away from approaching hunter');
+  assert.ok(prevDist >= 0);
+
+  // Catch at close unobstructed distance
+  const closeRider = { position: [...nextPos], heading: 0, speed: 8 };
+  for (let i = 0; i < 15 && chase.phase === 'active'; i++) {
+    closeRider.position = [...chase.runnerPose.position];
+    chase.tick(.1, closeRider, {});
+  }
+  assert.equal(chase.phase, 'caught');
+  chase.stop();
 }
 
 console.log('Shadow Chase and Blind Nav passed, including per-variant records and backup restoration.');

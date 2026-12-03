@@ -697,9 +697,16 @@ export function renderCampusMap(element,race,compact,focused=false,overlay=null)
     for (const rider of (worldState.hooks.onlineRiderPoses ?? (() => []))(performance.now())) mapPin(ctx,layout.project,rider,compact,true);
   }
   if(!worldState.onlineRoom&&CampusCourier.active&&CampusCourier.target&&CampusCourier.campus===getActiveCampus()&&race.phase==='free') {
-    const [cx,cy]=layout.project(CampusCourier.target.p);
-    ctx.beginPath();ctx.arc(cx,cy,compact?4.5:9,0,TAU);
-    ctx.fillStyle='#67f2bf';ctx.strokeStyle='#15392d';ctx.lineWidth=2;ctx.fill();ctx.stroke();
+    for (const [idx, order] of CampusCourier.activeOrders().entries()) {
+      const primary = order.id === CampusCourier.target.id;
+      const [cx,cy]=layout.project(order.p);
+      ctx.beginPath();ctx.arc(cx,cy,primary?(compact?4.5:9):(compact?3.2:6.5),0,TAU);
+      ctx.fillStyle=primary?'#67f2bf':'#67f2bf99';ctx.strokeStyle='#15392d';ctx.lineWidth=primary?2:1.4;ctx.fill();ctx.stroke();
+      if (!compact && !primary) {
+        ctx.fillStyle='#15392d';ctx.font='700 9px "Microsoft YaHei","PingFang SC",sans-serif';
+        ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(String(idx+1),cx,cy+.3);
+      }
+    }
   }
   const pings = overlay?.chasePings ?? (overlay?.chasePing ? [overlay.chasePing] : []);
   for (const ping of pings) {

@@ -63,3 +63,11 @@ export function courierProgressId(mapId, value, sites = COURIER_SITE_SPECS[mapId
   return sites.find(site => site.id === value || site.name === oldName)?.id ?? value;
 }
 export const courierRulesRevision = 'courier-delivery-v1';
+export const courierMultiOrderRules = Object.freeze({
+  maxActiveOrders: 3,
+  collisionPenaltySec: 3,
+  joltThreshold: .78,
+  joltPenaltySec: 1.5,
+  penaltyCooldownMs: 1800,
+  streakBonusSec: 6,
+});

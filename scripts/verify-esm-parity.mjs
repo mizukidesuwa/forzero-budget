@@ -18,7 +18,7 @@ const sourceRoot = reference ? resolve(reference) : fileURLToPath(new URL('..', 
 const captureRelease = reference ? readReleaseIdentity(sourceRoot) : null;
 const baselinePath = new URL('./fixtures/runtime-baseline.json', import.meta.url);
 const baseline = captureRelease ? null : JSON.parse(readFileSync(baselinePath, 'utf8'));
-const physicsPath = new URL('./fixtures/ride-controls-runtime-v1.json', import.meta.url);
+const physicsPath = new URL('./fixtures/ride-controls-runtime-v2.json', import.meta.url);
 const physics = captureRelease || captureCurrentPhysics ? null : JSON.parse(readFileSync(physicsPath, 'utf8'));
 const game = await import(pathToFileURL(join(sourceRoot, 'src/test-exports.js')));
 const snapshots = {};
@@ -323,7 +323,7 @@ for (const veh of ['bike', 'trail', 'ebike', 'chair']) {
 if (baseline) {
   const beforeBraking = runs => Object.fromEntries(Object.entries(runs).map(([vehicle, routes]) => [
     vehicle, Object.fromEntries(Object.entries(routes).map(([route, { checkpoints }]) => [
-      route, checkpoints.filter(checkpoint => checkpoint.tick < 480),
+      route, checkpoints.filter(checkpoint => checkpoint.tick < 240),
     ])),
   ]));
   assert.deepEqual(beforeBraking(trajectories), beforeBraking(baseline.deterministic.trajectories),

@@ -48,6 +48,10 @@ export class TimeTrial {
     this.rejoinReason = null;
     this.freeHazardNotice = null;
     this.extraOpponents = [];
+    this.raceMode = 'solo';
+    this.aiDifficulty = 'standard';
+    /** @type {ReturnType<typeof prepareRivals>} */
+    this.rivals = [];
     this.previousRiderPose = null;
     this.gameplay = createGameplaySession();
     this.attemptId = null;

@@ -71,7 +71,7 @@ async function runTimeline({ scene, shift = 0, leaveOnRound = 0, maps } = {}) {
     };
     const names = { [host.id]: 'host', [guest.id]: 'guest' };
     const visit = (member, round, zoneId, x, z, status) => member.command('district-zone',
-      { round: round.number, roundId: round.id, zoneId, x: x + shift, z: z + shift }, status);
+      { round: round.number, roundId: round.id, zoneId, x, z }, status);
     const tag = (member, round, target, status) => member.command('tag', { round: round.number, roundId: round.id, targetId: target.id }, status);
     const describe = ({ phase, nextHunterId, history, standing, winners }) => ({
       phase, nextHunter: names[nextHunterId] ?? null,
@@ -89,19 +89,22 @@ async function runTimeline({ scene, shift = 0, leaveOnRound = 0, maps } = {}) {
       await guest.command('leave');
       return { remaining: host.stream.state(), departed: guest.stream.state(), hostId: host.id, guestId: guest.id };
     };
+    const { districtScene: resolveScene } = await import('../src/data/modes.js');
+    const activeScene = resolveScene(scene ?? undefined);
+    const [z1, z2, zA, zB] = activeScene.zones;
     const first = await ready();
-    await visit(guest, first, '1', 120, 79, 409);
+    await visit(guest, first, z1.id, z1.x, z1.z, 409);
     clock = first.goAt + 1000;
     await tag(host, first, guest, 409);
-    await visit(host, first, '1', 120, 79, 403);
-    await visit(guest, first, 'A', 1, -81, 409);
-    await visit(guest, first, '1', 120 - (shift || 100), 79 - shift, 400);
-    await visit(guest, first, '1', 120, 79);
+    await visit(host, first, z1.id, z1.x, z1.z, 403);
+    await visit(guest, first, zA.id, zA.x, zA.z, 409);
+    await visit(guest, first, z1.id, z1.x - 100, z1.z, 400);
+    await visit(guest, first, z1.id, z1.x, z1.z);
     if (leaveOnRound === 1) return await leave();
     clock = first.goAt + 3000;
-    await visit(guest, first, '2', 213, 79);
+    await visit(guest, first, z2.id, z2.x, z2.z);
     clock = first.goAt + 30_000;
-    await visit(guest, first, 'B', 335, -51);
+    await visit(guest, first, zB.id, zB.x, zB.z);
     const between = describe(host.stream.state());
     const second = await ready();
     clock = second.goAt + 12_340;
@@ -156,11 +159,28 @@ if (captureFrom) {
   }
 
   const { mapDefinition, registerMapDefinition } = await import('../src/data/maps.js');
-  const { districtScene, districtSceneReference, districtChaseZoneAt, districtChaseRules, registerDistrictScene } = await import('../src/data/modes.js');
+  const { SZU_DISTRICT_SCENE, SHUNDE2_DISTRICT_SCENE, districtScene, districtScenes, districtSceneForMap, districtSceneReference, districtChaseZoneAt, districtChaseRules, registerDistrictScene } = await import('../src/data/modes.js');
   const { registerCampus } = await import('../src/world/registry.js');
   const { createWorldQuery } = await import('../src/world/query.js');
   const { districtChaseSpawn, evaluateDistrictChase } = await import('../src/race/district-chase.js');
   const { ROAD_Y } = await import('../src/core/math.js');
+  const { buildRidingScene, setActiveCampus } = await import('../src/test-exports.js');
+
+  // Verify SZU and Shunde2 district scenes are registered and have rideable, unobstructed spawns/zones
+  assert.ok(districtScenes().length >= 3);
+  for (const [mapId, ref] of [['szu', SZU_DISTRICT_SCENE], ['shunde2', SHUNDE2_DISTRICT_SCENE]]) {
+    const mapScene = districtSceneForMap(mapId);
+    assert.equal(mapScene?.sceneId, ref.sceneId);
+    setActiveCampus(mapId);
+    buildRidingScene(mapId);
+    const mapQuery = createWorldQuery(mapId, mapScene.mapRevision);
+    for (const pt of [mapScene.start, ...mapScene.zones]) {
+      assert.equal(mapQuery.safeToRide(pt.x, pt.z, mapId === 'szu', false), true, `${mapId} zone safeToRide`);
+      assert.equal(Boolean(mapQuery.buildingAt(pt.x, pt.z, 0, mapQuery.rideElevation(pt.x, pt.z) + 1.1)), false, `${mapId} zone clear of buildings`);
+    }
+    const szuOrShunde2Run = await runTimeline({ scene: districtSceneReference(mapScene) });
+    assert.equal(szuOrShunde2Run.done.phase, 'done', `${mapId} district chase completes two rounds`);
+  }
   const original = districtScene(), mapId = 'district-qa', shift = 1000;
   const move = ({ x, z, ...point }) => ({ ...point, x: x + shift, z: z + shift });
   registerMapDefinition({ ...mapDefinition('ucl'), id: mapId, mapRevision: 'translated-1',
@@ -184,9 +204,11 @@ if (captureFrom) {
     selfCaughtAt: null, totalRunners: 1, caughtCount: 0, remainingRunners: 1, retiredIds: new Set(),
     countdownMs: 0, elapsedMs: 4500, remainingMs: 80_500, headStartRemainingMs: 0, hunterLocked: false, settledReason: null,
   };
-  const rider = { id: 'r', name: 'Runner', position: [1126, 4 + ROAD_Y, 1180], heading: 0 };
-  assert.equal(evaluateDistrictChase(context, snap, null, spawn.position, [rider]).catchCandidate?.id, 'r', 'Exactly six meters is in range');
-  const high = { ...rider, position: [1126, 7 + ROAD_Y, 1180] };
+  const rider = { id: 'r', name: 'Runner', position: [1123, 4 + ROAD_Y, 1180], heading: 0 };
+  assert.equal(evaluateDistrictChase(context, snap, null, spawn.position, [rider]).catchCandidate?.id, 'r', 'Three meters is in range');
+  const distant = { ...rider, position: [1126, 4 + ROAD_Y, 1180] };
+  assert.equal(evaluateDistrictChase(context, snap, null, spawn.position, [distant]).catchCandidate, null);
+  const high = { ...rider, position: [1123, 7 + ROAD_Y, 1180] };
   assert.equal(evaluateDistrictChase(context, snap, null, spawn.position, [high]).catchCandidate, null);
   obstruction = true;
   const hidden = evaluateDistrictChase(context, snap, null, spawn.position, [rider]);

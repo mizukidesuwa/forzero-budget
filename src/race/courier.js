@@ -2,7 +2,7 @@ import { ROAD_Y, TAU, randomSource } from '../core/math.js';
 import { Shape } from '../core/shape.js';
 import { getActiveCampus, worldState } from '../core/state.js';
 import { bindGameplayProfile, getGameplayProfileId } from '../core/gameplay-profiles.js';
-import { COURIER_SITE_SPECS, courierProgressId } from '../data/courier-sites.js';
+import { COURIER_SITE_SPECS, courierMultiOrderRules, courierProgressId } from '../data/courier-sites.js';
 import { mapDefinitions } from '../data/maps.js';
 import { stockBike } from '../ride/vehicles.js';
 import { getCampusProvider } from '../world/registry.js';
@@ -99,16 +99,55 @@ export const CampusCourier = {
   active: false,
   campus: 'szu',
   target: null,
+  orders: [],
   remaining: 0,
   deliveries: 0,
   streak: 0,
   lastLegDist: 0,
+  lastCollisionCount: 0,
+  penaltyCooldownUntil: 0,
   summaryText: '',
   summaryUntil: 0,
   sessionSeed: null,
   randomFn: null,
   get progress() { return explorerProgressFor(bindGameplayProfile()); },
   set progress(value) { explorerProfiles.set(getGameplayProfileId(), value); },
+
+  activeOrders() {
+    if (!this.active) return [];
+    if (this.fixedTarget) return this.target ? [this.target] : [];
+    return this.orders.length ? this.orders : (this.target ? [this.target] : []);
+  },
+
+  nearestOrder(pos, orders = this.orders) {
+    if (!orders?.length || !pos) return orders?.[0] ?? null;
+    let best = orders[0], bestD2 = Infinity;
+    for (const order of orders) {
+      const dx = order.p[0] - pos[0], dz = order.p[2] - pos[2], d2 = dx * dx + dz * dz;
+      if (d2 < bestD2) { bestD2 = d2; best = order; }
+    }
+    this.lastLegDist = Math.sqrt(bestD2);
+    return best;
+  },
+
+  pickBatch(campus, pos, count, excludeIds = [], randomFn = this.randomFn) {
+    const sites = courierLandmarks(campus);
+    if (!sites.length) return [];
+    const excluded = new Set(excludeIds);
+    const batch = [];
+    while (batch.length < count && excluded.size < sites.length) {
+      const candidatePool = sites.filter(site => !excluded.has(site.id));
+      if (!candidatePool.length) break;
+      const fallbackSeed = `${this.sessionSeed ?? campus}:${Math.round(pos[0] * 10)}:${Math.round(pos[2] * 10)}:${batch.length}:${[...excluded].join(',')}`;
+      const progress = this.profile ? explorerProgressFor(this.profile) : this.progress;
+      const picked = pickCourierTarget(candidatePool, pos, progress.discovered[campus] ?? [], null,
+        randomFn ?? randomSource(courierSeedFor(campus, fallbackSeed)));
+      if (!picked || excluded.has(picked.id)) break;
+      excluded.add(picked.id);
+      batch.push(picked);
+    }
+    return batch;
+  },
 
   refreshProgress(profileId = getGameplayProfileId()) {
     explorerProfiles.delete(profileId);
@@ -136,11 +175,11 @@ export const CampusCourier = {
     return picked;
   },
 
-  allowance(rider) {
+  allowance(rider, target = this.target) {
     const drive = rider?.vehicle === 'bike' ? rider.bike : rider?.tuning;
     const cruise = Math.max(3.6, (drive?.roadSpeed ?? stockBike.roadSpeed) * .65);
     const detour = this.campus === 'shunde' || this.campus === 'shunde2' ? 2.1 : 1.75;
-    const climb = Math.max(0, this.target.p[1] - (rider?.position?.[1] ?? 0));
+    const climb = Math.max(0, (target?.p?.[1] ?? 0) - (rider?.position?.[1] ?? 0));
     return Math.ceil(Math.max(18, this.lastLegDist / cruise * (detour - Math.min(.15, this.streak * .015)) + climb * .55 + 12));
   },
 
@@ -160,11 +199,13 @@ export const CampusCourier = {
     this.sessionSeed = `${eventSeed}:${Math.round(pos[0] * 10)}:${Math.round(pos[2] * 10)}`;
     this.randomFn = randomSource(courierSeedFor(campus, this.sessionSeed));
     this.profile = profile;
-    const picked = target ?? this.pickTarget(campus, pos, null, this.randomFn);
+    const orders = target ? [target] : this.pickBatch(campus, pos, courierMultiOrderRules.maxActiveOrders, [], this.randomFn);
+    const picked = target ?? this.nearestOrder(pos, orders);
     if (!picked) return false;
     if (target) this.lastLegDist = Math.hypot(target.p[0] - pos[0], target.p[2] - pos[2]);
     this.active = true;
     this.campus = campus;
+    this.orders = orders;
     this.target = picked;
     this.fixedTarget = target?.id ?? null;
     this.report = report;
@@ -172,7 +213,9 @@ export const CampusCourier = {
     this.elapsedMs = 0;
     this.deliveries = 0;
     this.streak = 0;
-    this.remaining = this.allowance(rider);
+    this.lastCollisionCount = rider?.collisionCount ?? 0;
+    this.penaltyCooldownUntil = 0;
+    this.remaining = this.allowance(rider, picked);
     this.summaryText = '';
     this.summaryUntil = 0;
     this.record?.(0,pos);
@@ -190,7 +233,10 @@ export const CampusCourier = {
     }
     this.active = false;
     this.target = null;
+    this.orders = [];
     this.remaining = 0;
+    this.lastCollisionCount = 0;
+    this.penaltyCooldownUntil = 0;
     this.randomFn = null;
     this.profile = null;
     this.fixedTarget = null;
@@ -209,31 +255,64 @@ export const CampusCourier = {
     }
     this.elapsedMs += dt * 1000;
     this.remaining = Math.max(0, this.remaining - dt);
-    const dist = Math.hypot(rider.position[0] - this.target.p[0], rider.position[2] - this.target.p[2]);
-    if (dist <= 7.8 && Math.abs(rider.position[1] - this.target.p[1]) < 3) {
+
+    if (!this.fixedTarget) {
+      const collisions = rider?.collisionCount ?? 0;
+      const collided = collisions > this.lastCollisionCount;
+      this.lastCollisionCount = collisions;
+      const jolted = (rider?.contactImpulse ?? 0) >= courierMultiOrderRules.joltThreshold;
+      if ((collided || jolted) && this.elapsedMs >= this.penaltyCooldownUntil) {
+        const penalty = collided ? courierMultiOrderRules.collisionPenaltySec : courierMultiOrderRules.joltPenaltySec;
+        this.remaining = Math.max(0, this.remaining - penalty);
+        this.penaltyCooldownUntil = this.elapsedMs + courierMultiOrderRules.penaltyCooldownMs;
+        this.summaryText = collided ? `碰撞损耗 −${penalty}s` : `重颠簸损耗 −${penalty}s`;
+        this.summaryUntil = now + 2000;
+        worldState.hooks.playSound?.('hazard');
+      }
+    }
+
+    const activeList = this.activeOrders();
+    const delivered = activeList.find(order =>
+      Math.hypot(rider.position[0] - order.p[0], rider.position[2] - order.p[2]) <= 7.8 &&
+      Math.abs(rider.position[1] - order.p[1]) < 3);
+    if (delivered) {
       this.deliveries++;
       this.streak++;
       const progress = explorerProgressFor(this.profile);
       progress.totalDeliveries++;
       if (this.streak > progress.bestStreak) progress.bestStreak = this.streak;
       const list = progress.discovered[campus] ?? (progress.discovered[campus] = []);
-      if (!list.includes(this.target.id)) list.push(this.target.id);
+      if (!list.includes(delivered.id)) list.push(delivered.id);
       this.saveProgress(this.profile);
-      this.summaryText = `已送达 ${this.target.name}`;
+      this.summaryText = `已送达 ${delivered.name}`;
       this.summaryUntil = now + 2200;
       worldState.hooks.playSound?.('checkpoint');
       if (this.fixedTarget) {
         this.record?.(this.elapsedMs,rider.position,true);
-        const facts = { landmarkId: this.target.id, timeMs: this.elapsedMs, mapId: campus };
+        const facts = { landmarkId: delivered.id, timeMs: this.elapsedMs, mapId: campus };
         const report = this.report;
         this.report = null;
         this.stop(false, now);
         report?.('completed', facts);
         return;
       }
-      this.target = this.pickTarget(campus, rider.position, this.target.id);
-      if (this.target) this.remaining = this.allowance(rider);
+      this.orders = this.orders.filter(order => order.id !== delivered.id);
+      const needed = courierMultiOrderRules.maxActiveOrders - this.orders.length;
+      if (needed > 0) {
+        const exclude = [delivered.id, ...this.orders.map(order => order.id)];
+        this.orders.push(...this.pickBatch(campus, rider.position, needed, exclude));
+      }
+      if (!this.orders.length) {
+        this.orders = this.pickBatch(campus, rider.position, courierMultiOrderRules.maxActiveOrders, [delivered.id]);
+      }
+      this.target = this.nearestOrder(rider.position);
+      if (this.target) {
+        this.remaining = Math.max(this.remaining + courierMultiOrderRules.streakBonusSec, this.allowance(rider, this.target));
+      }
       return;
+    }
+    if (!this.fixedTarget && this.orders.length > 1) {
+      this.target = this.nearestOrder(rider.position);
     }
     this.record?.(this.elapsedMs,rider.position);
     if (this.remaining <= 0) {

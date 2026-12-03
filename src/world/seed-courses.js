@@ -1,5 +1,6 @@
 import { ROAD_Y, add, clamp, dot, mix, normalize, scale, subtract } from '../core/math.js';
 import { getActiveCampus, worldState } from '../core/state.js';
+import { blindNavRules } from '../data/modes.js';
 import { routeRules } from '../data/routes.js';
 import { brakingCorners, makeBenchmark } from '../race/records.js';
 import { readSeedCode, seedRandom } from '../race/seed-code.js';
@@ -342,6 +343,19 @@ export function straightGateDistance(path, target, minDist, maxDist) {
     if (score > bestScore) { bestScore = score; bestDist = d; }
   }
   return bestDist;
+}
+
+export function randomNightCourse(campus, previous = null, random = Math.random) {
+  for (let attempt = 0; attempt < blindNavRules.seedAttempts; attempt++) {
+    const code = readSeedCode('N' + Math.floor(random() * 2 ** 32).toString(36), campus);
+    if (!code) return null;
+    if (code === previous?.seed) continue;
+    const event = makeSeedCourse(code, campus);
+    if (!event) continue;
+    if (!previous || event.length !== previous.length || event.gates.some((gate, i) =>
+      gate.p.some((value, j) => value !== previous.gates[i]?.p[j]))) return event;
+  }
+  return null;
 }
 
 export function makeSeedCourse(code, campus, mapRevision) {

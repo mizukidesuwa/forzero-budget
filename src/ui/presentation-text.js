@@ -29,6 +29,10 @@ export function feedbackLabel(source) {
 export function courierSummary(source) {
   const delivery = /^已送达 (.+)$/.exec(source);
   if (delivery) return message`已送达 ${translate(delivery[1])}`;
+  const collisionLoss = /^碰撞损耗 −([0-9.]+)s$/.exec(source);
+  if (collisionLoss) return message`碰撞损耗 −${collisionLoss[1]}s`;
+  const joltLoss = /^重颠簸损耗 −([0-9.]+)s$/.exec(source);
+  if (joltLoss) return message`重颠簸损耗 −${joltLoss[1]}s`;
   const result = /^闪送结束 · 完成 (\d+) 单 · 最高连单 (\d+)（探索 (\d+)\/(\d+)）$/.exec(source);
   return result ? message`闪送结束 · 完成 ${result[1]} 单 · 最高连单 ${result[2]}（探索 ${result[3]}/${result[4]}）` : source;
 }

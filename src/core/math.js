@@ -93,10 +93,12 @@ export function transform(m, p, w = 1) {
   ];
 }
 
-export function viewAt(eye, target) {
+export function viewAt(eye, target, roll = 0) {
   const back = normalize(subtract(eye, target));
-  const right = normalize(cross(UP, back));
-  const up = cross(back, right);
+  const levelRight = normalize(cross(UP, back));
+  const levelUp = cross(back, levelRight);
+  const right = roll ? add(scale(levelRight, Math.cos(roll)), scale(levelUp, Math.sin(roll))) : levelRight;
+  const up = roll ? cross(back, right) : levelUp;
   return {
     back, right, up,
     matrix: new Float32Array([
