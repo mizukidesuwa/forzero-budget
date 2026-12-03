@@ -1,0 +1,844 @@
+{
+  "rulesRevision": "ride-controls-v2",
+  "laps": {
+    "libraries": {
+      "phase": "done",
+      "passed": 9,
+      "elapsed": 56595,
+      "medal": "金牌",
+      "deviation": 5.829086,
+      "progress": 617.974834,
+      "position": [
+        -46.061676,
+        0.043,
+        -20.029097
+      ]
+    },
+    "ring": {
+      "phase": "done",
+      "passed": 9,
+      "elapsed": 86721,
+      "medal": "金牌",
+      "deviation": 0.786063,
+      "progress": 1043.10858,
+      "position": [
+        -84.539345,
+        0.043,
+        192.992908
+      ]
+    },
+    "dujuan-climb": {
+      "phase": "done",
+      "passed": 8,
+      "elapsed": 23127,
+      "medal": "金牌",
+      "deviation": 0.669957,
+      "progress": 263.750502,
+      "position": [
+        33.11439,
+        4.994072,
+        144.008384
+      ]
+    },
+    "canghai-tech": {
+      "phase": "done",
+      "passed": 12,
+      "elapsed": 113334,
+      "medal": "金牌",
+      "deviation": 4.520424,
+      "progress": 1290.323786,
+      "position": [
+        129.932483,
+        0.043,
+        -171.094845
+      ]
+    },
+    "quad-sprint": {
+      "phase": "done",
+      "passed": 6,
+      "elapsed": 55118,
+      "medal": "金牌",
+      "deviation": 0.691996,
+      "progress": 638.411609,
+      "position": [
+        258.768825,
+        0.043,
+        298.609761
+      ]
+    },
+    "square-circuit": {
+      "phase": "done",
+      "passed": 9,
+      "elapsed": 103065,
+      "medal": "金牌",
+      "deviation": 5.131062,
+      "progress": 1169.241924,
+      "position": [
+        164.028096,
+        0.043,
+        180.872216
+      ]
+    },
+    "qingyun-lake": {
+      "phase": "done",
+      "passed": 7,
+      "elapsed": 88735,
+      "medal": "金牌",
+      "deviation": 1.031669,
+      "progress": 1072.742465,
+      "position": [
+        -0.07344,
+        0.043,
+        0.009935
+      ]
+    },
+    "shenbu-climb": {
+      "phase": "done",
+      "passed": 7,
+      "elapsed": 50649,
+      "medal": "金牌",
+      "deviation": 0.471897,
+      "progress": 516.041905,
+      "position": [
+        421.537341,
+        34.043,
+        106.042735
+      ]
+    },
+    "shenbu-descent": {
+      "phase": "done",
+      "passed": 7,
+      "elapsed": 43263,
+      "medal": "金牌",
+      "deviation": 0.918692,
+      "progress": 498.331525,
+      "position": [
+        64.714235,
+        0.043,
+        8.775481
+      ]
+    }
+  },
+  "trajectories": {
+    "bike": {
+      "ring": {
+        "checkpoints": [
+          {
+            "tick": 119,
+            "pos": [
+              -92.073959,
+              0.043,
+              42.197184
+            ],
+            "speed": 4.270012,
+            "heading": -1.547668,
+            "energy": 1,
+            "travel": 2.00196,
+            "slip": 0,
+            "paved": true,
+            "gravel": false,
+            "puddle": false,
+            "skill": ""
+          },
+          {
+            "tick": 239,
+            "pos": [
+              -91.891139,
+              0.043,
+              34.294033
+            ],
+            "speed": 11.310263,
+            "heading": -1.547668,
+            "energy": 0.793046,
+            "travel": 9.907226,
+            "slip": 0,
+            "paved": true,
+            "gravel": false,
+            "puddle": false,
+            "skill": ""
+          },
+          {
+            "tick": 359,
+            "pos": [
+              -94.827005,
+              0.043,
+              23.927234
+            ],
+            "speed": 10.94979,
+            "heading": -2.193672,
+            "energy": 0.845046,
+            "travel": 20.89559,
+            "slip": 0.697987,
+            "paved": true,
+            "gravel": false,
+            "puddle": false,
+            "skill": ""
+          },
+          {
+            "tick": 479,
+            "pos": [
+              -100.64271,
+              0.043,
+              12.891965
+            ],
+            "speed": 13.391176,
+            "heading": -1.803848,
+            "energy": 0.652046,
+            "travel": 33.498436,
+            "slip": 0.934195,
+            "paved": true,
+            "gravel": false,
+            "puddle": false,
+            "skill": ""
+          },
+          {
+            "tick": 599,
+            "pos": [
+              -101.886804,
+              0.043,
+              4.39646
+            ],
+            "speed": 4.058736,
+            "heading": -1.714746,
+            "energy": 0.704046,
+            "travel": 42.092188,
+            "slip": 0.000206,
+            "paved": true,
+            "gravel": false,
+            "puddle": false,
+            "skill": ""
+          }
+        ]
+      },
+      "shenbu-climb": {
+        "checkpoints": [
+          {
+            "tick": 119,
+            "pos": [
+              150.360036,
+              0.043,
+              77.738933
+            ],
+            "speed": 4.331757,
+            "heading": -0.766145,
+            "energy": 1,
+            "travel": 2.034389,
+            "slip": 0,
+            "paved": true,
+            "gravel": false,
+            "puddle": false,
+            "skill": ""
+          },
+          {
+            "tick": 239,
+            "pos": [
+              156.14085,
+              0.043,
+              72.176543
+            ],
+            "speed": 11.499977,
+            "heading": -0.766145,
+            "energy": 0.793496,
+            "travel": 10.056732,
+            "slip": 0,
+            "paved": true,
+            "gravel": false,
+            "puddle": false,
+            "skill": ""
+          },
+          {
+            "tick": 359,
+            "pos": [
+              161.768616,
+              0.035362,
+              62.534868
+            ],
+            "speed": 9.797302,
+            "heading": -1.362445,
+            "energy": 0.843513,
+            "travel": 21.410621,
+            "slip": 0.898257,
+            "paved": false,
+            "gravel": false,
+            "puddle": false,
+            "skill": ""
+          },
+          {
+            "tick": 479,
+            "pos": [
+              164.360524,
+              0.232244,
+              56.198651
+            ],
+            "speed": 5.825424,
+            "heading": -0.719571,
+            "energy": 0.878513,
+            "travel": 28.418482,
+            "slip": 0.477208,
+            "paved": false,
+            "gravel": false,
+            "puddle": false,
+            "skill": ""
+          },
+          {
+            "tick": 599,
+            "pos": [
+              165.710522,
+              0.313322,
+              55.222948
+            ],
+            "speed": 0,
+            "heading": -0.58956,
+            "energy": 0.913513,
+            "travel": 30.087617,
+            "slip": 0.000095,
+            "paved": false,
+            "gravel": false,
+            "puddle": false,
+            "skill": ""
+          }
+        ]
+      }
+    },
+    "trail": {
+      "ring": {
+        "checkpoints": [
+          {
+            "tick": 119,
+            "pos": [
+              -92.059471,
+              0.043,
+              41.570869
+            ],
+            "speed": 5.593118,
+            "heading": -1.547668,
+            "energy": 1,
+            "travel": 2.628443,
+            "slip": 0,
+            "paved": true,
+            "gravel": false,
+            "puddle": false,
+            "skill": ""
+          },
+          {
+            "tick": 239,
+            "pos": [
+              -91.862779,
+              0.043,
+              33.068038
+            ],
+            "speed": 11.298753,
+            "heading": -1.547668,
+            "energy": 1,
+            "travel": 11.133549,
+            "slip": 0,
+            "paved": true,
+            "gravel": false,
+            "puddle": false,
+            "skill": ""
+          },
+          {
+            "tick": 359,
+            "pos": [
+              -95.803146,
+              0.043,
+              20.699751
+            ],
+            "speed": 14.572364,
+            "heading": -2.211004,
+            "energy": 1,
+            "travel": 24.389377,
+            "slip": 0.595478,
+            "paved": true,
+            "gravel": false,
+            "puddle": false,
+            "skill": ""
+          },
+          {
+            "tick": 479,
+            "pos": [
+              -101.84446,
+              0.043,
+              7.845251
+            ],
+            "speed": 13.961484,
+            "heading": -1.727121,
+            "energy": 0.76,
+            "travel": 39.002303,
+            "slip": 0.939978,
+            "paved": true,
+            "gravel": false,
+            "puddle": false,
+            "skill": "手刹甩尾"
+          },
+          {
+            "tick": 599,
+            "pos": [
+              -102.485327,
+              0.043,
+              -1.468111
+            ],
+            "speed": 4.776859,
+            "heading": -1.625823,
+            "energy": 0.68,
+            "travel": 48.340487,
+            "slip": 0.000185,
+            "paved": true,
+            "gravel": false,
+            "puddle": false,
+            "skill": "出弯牵引"
+          }
+        ]
+      },
+      "shenbu-climb": {
+        "checkpoints": [
+          {
+            "tick": 119,
+            "pos": [
+              150.812768,
+              0.043,
+              77.303307
+            ],
+            "speed": 5.659419,
+            "heading": -0.766145,
+            "energy": 1,
+            "travel": 2.662669,
+            "slip": 0,
+            "paved": true,
+            "gravel": false,
+            "puddle": false,
+            "skill": ""
+          },
+          {
+            "tick": 239,
+            "pos": [
+              157.042155,
+              0.043,
+              71.309293
+            ],
+            "speed": 11.529148,
+            "heading": -0.766145,
+            "energy": 1,
+            "travel": 11.307521,
+            "slip": 0,
+            "paved": true,
+            "gravel": false,
+            "puddle": false,
+            "skill": ""
+          },
+          {
+            "tick": 359,
+            "pos": [
+              163.101403,
+              0.104968,
+              59.829825
+            ],
+            "speed": 12.672954,
+            "heading": -1.434571,
+            "energy": 1,
+            "travel": 24.551317,
+            "slip": 0.447878,
+            "paved": false,
+            "gravel": false,
+            "puddle": false,
+            "skill": ""
+          },
+          {
+            "tick": 479,
+            "pos": [
+              167.148017,
+              -0.006,
+              50.289115
+            ],
+            "speed": 10.165778,
+            "heading": -0.59675,
+            "energy": 0.76,
+            "travel": 35.375934,
+            "slip": 0.606438,
+            "paved": false,
+            "gravel": false,
+            "puddle": false,
+            "skill": "手刹甩尾"
+          },
+          {
+            "tick": 599,
+            "pos": [
+              171.696922,
+              -0.006,
+              47.902622
+            ],
+            "speed": 0.072604,
+            "heading": -0.461589,
+            "energy": 0.68,
+            "travel": 40.515847,
+            "slip": 0.000114,
+            "paved": false,
+            "gravel": false,
+            "puddle": false,
+            "skill": "出弯牵引"
+          }
+        ]
+      }
+    },
+    "ebike": {
+      "ring": {
+        "checkpoints": [
+          {
+            "tick": 119,
+            "pos": [
+              -92.070052,
+              0.043,
+              42.028271
+            ],
+            "speed": 4.62733,
+            "heading": -1.547668,
+            "energy": 1,
+            "travel": 2.170919,
+            "slip": 0,
+            "paved": true,
+            "gravel": false,
+            "puddle": false,
+            "skill": ""
+          },
+          {
+            "tick": 239,
+            "pos": [
+              -91.909494,
+              0.043,
+              35.087505
+            ],
+            "speed": 7.740671,
+            "heading": -1.547668,
+            "energy": 0.58,
+            "travel": 9.113542,
+            "slip": 0,
+            "paved": true,
+            "gravel": false,
+            "puddle": false,
+            "skill": "超频"
+          },
+          {
+            "tick": 359,
+            "pos": [
+              -94.857784,
+              0.043,
+              29.699573
+            ],
+            "speed": 6.455564,
+            "heading": -2.780221,
+            "energy": 0.73,
+            "travel": 15.74292,
+            "slip": 0.13871,
+            "paved": true,
+            "gravel": false,
+            "puddle": false,
+            "skill": ""
+          },
+          {
+            "tick": 479,
+            "pos": [
+              -100.413444,
+              0.043,
+              26.114831
+            ],
+            "speed": 0.036899,
+            "heading": -1.962583,
+            "energy": 0.31,
+            "travel": 22.582889,
+            "slip": 0.134573,
+            "paved": true,
+            "gravel": false,
+            "puddle": false,
+            "skill": "超频"
+          },
+          {
+            "tick": 599,
+            "pos": [
+              -100.413444,
+              0.043,
+              26.114831
+            ],
+            "speed": 0,
+            "heading": -1.851105,
+            "energy": 0.46,
+            "travel": 22.582889,
+            "slip": 0.000025,
+            "paved": true,
+            "gravel": false,
+            "puddle": false,
+            "skill": ""
+          }
+        ]
+      },
+      "shenbu-climb": {
+        "checkpoints": [
+          {
+            "tick": 119,
+            "pos": [
+              150.483021,
+              0.043,
+              77.620595
+            ],
+            "speed": 4.692453,
+            "heading": -0.766145,
+            "energy": 1,
+            "travel": 2.205062,
+            "slip": 0,
+            "paved": true,
+            "gravel": false,
+            "puddle": false,
+            "skill": ""
+          },
+          {
+            "tick": 239,
+            "pos": [
+              155.65977,
+              0.043,
+              72.639446
+            ],
+            "speed": 8.18172,
+            "heading": -0.766145,
+            "energy": 0.58,
+            "travel": 9.389112,
+            "slip": 0,
+            "paved": true,
+            "gravel": false,
+            "puddle": false,
+            "skill": "超频"
+          },
+          {
+            "tick": 359,
+            "pos": [
+              157.612503,
+              0.037969,
+              66.548314
+            ],
+            "speed": 6.373732,
+            "heading": -1.960909,
+            "energy": 0.73,
+            "travel": 16.251164,
+            "slip": 0.138011,
+            "paved": false,
+            "gravel": false,
+            "puddle": false,
+            "skill": ""
+          },
+          {
+            "tick": 479,
+            "pos": [
+              156.901491,
+              -0.005906,
+              60.772349
+            ],
+            "speed": 6.120049,
+            "heading": -1.144409,
+            "energy": 0.31,
+            "travel": 22.329303,
+            "slip": 0.318629,
+            "paved": false,
+            "gravel": false,
+            "puddle": false,
+            "skill": "超频"
+          },
+          {
+            "tick": 599,
+            "pos": [
+              157.75984,
+              -0.002082,
+              59.304379
+            ],
+            "speed": 0,
+            "heading": -1.002075,
+            "energy": 0.539333,
+            "travel": 24.031277,
+            "slip": 0.000062,
+            "paved": false,
+            "gravel": false,
+            "puddle": false,
+            "skill": ""
+          }
+        ]
+      }
+    },
+    "chair": {
+      "ring": {
+        "checkpoints": [
+          {
+            "tick": 119,
+            "pos": [
+              -92.076436,
+              0.043,
+              42.304274
+            ],
+            "speed": 4.043958,
+            "heading": -1.547668,
+            "energy": 1,
+            "travel": 1.894842,
+            "slip": 0,
+            "paved": true,
+            "gravel": false,
+            "puddle": false,
+            "skill": ""
+          },
+          {
+            "tick": 239,
+            "pos": [
+              -91.920452,
+              0.043,
+              35.561212
+            ],
+            "speed": 8.997501,
+            "heading": -1.547668,
+            "energy": 0.66,
+            "travel": 8.639708,
+            "slip": 0,
+            "paved": true,
+            "gravel": false,
+            "puddle": false,
+            "skill": "双电机爆发"
+          },
+          {
+            "tick": 359,
+            "pos": [
+              -94.763396,
+              0.043,
+              26.955897
+            ],
+            "speed": 9.545984,
+            "heading": -2.280603,
+            "energy": 0.78,
+            "travel": 17.936737,
+            "slip": 0.628139,
+            "paved": true,
+            "gravel": false,
+            "puddle": false,
+            "skill": ""
+          },
+          {
+            "tick": 479,
+            "pos": [
+              -99.232295,
+              0.043,
+              18.694456
+            ],
+            "speed": 9.757946,
+            "heading": -1.695793,
+            "energy": 0.44,
+            "travel": 27.527494,
+            "slip": 0.649443,
+            "paved": true,
+            "gravel": false,
+            "puddle": false,
+            "skill": "双电机爆发"
+          },
+          {
+            "tick": 599,
+            "pos": [
+              -99.405167,
+              0.043,
+              13.236163
+            ],
+            "speed": 1.076366,
+            "heading": -1.58438,
+            "energy": 0.56,
+            "travel": 32.990807,
+            "slip": 0.000133,
+            "paved": true,
+            "gravel": false,
+            "puddle": false,
+            "skill": ""
+          }
+        ]
+      },
+      "shenbu-climb": {
+        "checkpoints": [
+          {
+            "tick": 119,
+            "pos": [
+              150.283793,
+              0.043,
+              77.812295
+            ],
+            "speed": 4.108383,
+            "heading": -0.766145,
+            "energy": 1,
+            "travel": 1.928582,
+            "slip": 0,
+            "paved": true,
+            "gravel": false,
+            "puddle": false,
+            "skill": ""
+          },
+          {
+            "tick": 239,
+            "pos": [
+              155.22139,
+              0.043,
+              73.061261
+            ],
+            "speed": 9.174663,
+            "heading": -0.766145,
+            "energy": 0.66,
+            "travel": 8.780749,
+            "slip": 0,
+            "paved": true,
+            "gravel": false,
+            "puddle": false,
+            "skill": "双电机爆发"
+          },
+          {
+            "tick": 359,
+            "pos": [
+              159.574995,
+              0.022507,
+              64.755702
+            ],
+            "speed": 9.018109,
+            "heading": -1.464088,
+            "energy": 0.78,
+            "travel": 18.370857,
+            "slip": 0.688213,
+            "paved": false,
+            "gravel": false,
+            "puddle": false,
+            "skill": ""
+          },
+          {
+            "tick": 479,
+            "pos": [
+              161.785768,
+              0.081043,
+              59.086648
+            ],
+            "speed": 5.720584,
+            "heading": -0.679494,
+            "energy": 0.44,
+            "travel": 24.681222,
+            "slip": 0.693364,
+            "paved": false,
+            "gravel": false,
+            "puddle": false,
+            "skill": "双电机爆发"
+          },
+          {
+            "tick": 599,
+            "pos": [
+              163.090512,
+              0.136198,
+              58.249588
+            ],
+            "speed": 0,
+            "heading": -0.522201,
+            "energy": 0.56,
+            "travel": 26.234224,
+            "slip": 0.00014,
+            "paved": false,
+            "gravel": false,
+            "puddle": false,
+            "skill": ""
+          }
+        ]
+      }
+    }
+  }
+}

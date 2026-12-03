@@ -1,4 +1,5 @@
 // @ts-check
+import { chaseRules, onlineChaseRules } from '../data/modes.js';
 import { relativeBearing } from '../race/blind-nav.js';
 import { message, translate } from './language.js';
 import { courierSummary } from './presentation-text.js';
@@ -11,16 +12,18 @@ import { courierSummary } from './presentation-text.js';
  * @typedef {{
  *   active: boolean, phase: string, headStartRemainingMs: number, elapsedMs: number,
  *   lastPing: {atMs: number, landmark?: string | null} | null,
- *   distance: number, visible: boolean, proximity: string, rejoinAtMs: number,
+ *   lockMs: number, visible: boolean, rejoinAtMs: number,
  *   unranked: boolean, isBest: boolean, bestMs: number | null, progress: {wins: number},
  * }} ShadowChaseState
  * @typedef {{
  *   active: boolean, bellPulseUntilMs: number,
  *   bellTarget: {arrow: string, label: string, distance?: number | null, name?: string | null} | null,
+ *   roadbookUntilMs?: number, roadbook?: {distance: number, turn: string, surface?: string} | null,
  *   hazardUntilMs: number, hazardLabel: string,
  * }} BlindState
  * @typedef {{
  *   active: boolean, target: {p: number[], name: string, district: string} | null,
+ *   activeOrders?: () => readonly {id: string, p: readonly number[], name: string, district: string}[],
  *   remaining: number, streak: number, summaryText: string, summaryUntil: number,
  *   discoveredCount: (campus: string) => number,
  * }} CourierState
@@ -67,13 +70,16 @@ export function getChaseHud(chase, timeLabel, paused = false) {
     detail = message`还有 ${seconds} 秒出发追捕`;
     callout = {mode: 'count', title: translate('逃跑者先行中'), value: String(seconds), detail: translate('延迟结束后自由拦截'), large: true};
   } else if (chase.phase === 'active') {
-    const pingAge = chase.lastPing ? Math.floor(Math.max(0, chase.elapsedMs - chase.lastPing.atMs) / 1000) : 0;
-    const spot = translate(chase.lastPing?.landmark || '未知路段');
-    const near = chase.proximity === 'near';
-    const status = chase.visible ? message`目标已现形 · ${Math.round(chase.distance)}m`
-      : near ? message`雷达逼近 · 约 ${approximateDistance(chase.distance)}m`
-        : message`最后扫描 · ${spot}（${pingAge}s 前）`;
-    title = chase.visible ? '影子追捕 · 视野锁定' : near ? '影子追捕 · 目标逼近' : '影子追捕';
+    const age = chase.lastPing ? chase.elapsedMs - chase.lastPing.atMs : Infinity;
+    const lockPercent = Math.min(100, Math.floor(100 * chase.lockMs / chaseRules.lockDurationMs));
+    let status = translate('寻找逃跑影子');
+    if (chase.visible) {
+      status = chase.lockMs > 0 ? message`锁定 ${lockPercent}%` : translate('目标已现形');
+    } else if (age < chaseRules.pingFadeMs) {
+      const spot = translate(chase.lastPing?.landmark || '未知路段');
+      status = message`最后目击 · ${spot}（${Math.floor(age / 1000)}s 前）`;
+    }
+    title = '影子追捕';
     detail = `${elapsed} · ${status}`;
   } else if (chase.phase === 'caught') {
     const record = chase.unranked ? translate('娱乐改装 · 本场不计榜')
@@ -153,8 +159,15 @@ export function getOnlineChaseHud(view, timeLabel) {
     const alert = view.proximity === 'locked' ? translate('危险逼近！')
       : view.proximity === 'near' ? message`捉人者接近 · 约 ${approximateDistance(view.nearestDistance)}m`
         : translate('保持隐蔽转移');
+    const cloak = snap.cloakActiveMs > 0 ? message`静默滑行 ${Math.ceil(snap.cloakActiveMs / 1000)}s`
+      : snap.cloakCooldownMs > 0 ? message`静默冷却 ${Math.ceil(snap.cloakCooldownMs / 1000)}s`
+        : translate('B/H 静默滑行');
     title = '联机捉人 · 逃跑者';
-    detail = `${remaining} · ${message`存活 ${snap.remainingRunners}/${snap.totalRunners}`} · ${alert}`;
+    detail = `${remaining} · ${message`存活 ${snap.remainingRunners}/${snap.totalRunners}`} · ${alert} · ${cloak}`;
+  }
+  if ((view.lockMs ?? 0) > 0) {
+    const percent = Math.min(100, Math.floor(100 * (view.lockMs ?? 0) / onlineChaseRules.lockDurationMs));
+    detail += ' · ' + message`锁定 ${percent}%`;
   }
   return {activity: {mode: 'online-chase', title: translate(title), detail}, warning: '', callout};
 }
@@ -177,6 +190,10 @@ export function getBlindHud(blind, nowMs, online, touch) {
   if (nowMs < blind.hazardUntilMs && blind.hazardLabel) {
     return {text: message`注意 · ${translate(blind.hazardLabel)}`, tone: 'warning'};
   }
+  if (nowMs < (blind.roadbookUntilMs ?? -Infinity) && blind.roadbook) {
+    const surface = blind.roadbook.surface ? ` · ${translate(blind.roadbook.surface)}` : '';
+    return {text: message`路书 · 前 ${blind.roadbook.distance}m ${translate(blind.roadbook.turn)}${surface}`, tone: 'info'};
+  }
   return {text: translate(touch ? '夜骑盲区 · 点按摇铃听方位' : '夜骑盲区 · 按 B/H 摇铃听方位'), tone: 'info'};
 }
 
@@ -194,11 +211,13 @@ export function getCourierHud(courier, rider, campus, nowMs) {
     const bearing = relativeBearing(rider, p);
     if (!bearing) return null;
     const { arrow, distance } = bearing;
+    const orderCount = courier.activeOrders?.().length ?? 1;
+    const ordersTag = orderCount > 1 ? ` · ${message`待送 ${orderCount} 单`}` : '';
     const flash = showSummary ? ' · ' + courierSummary(courier.summaryText) : '';
     return {
       mode: 'courier',
       title: message`闪送目标 · ${translate(name)}（${translate(district)}）`,
-      detail: message`余 ${Math.ceil(courier.remaining)}s · ${arrow} ${distance}m · 连单 ${courier.streak} · 探索 ${courier.discoveredCount(campus)}/10${flash}`,
+      detail: message`余 ${Math.ceil(courier.remaining)}s · ${arrow} ${distance}m · 连单 ${courier.streak} · 探索 ${courier.discoveredCount(campus)}/10${ordersTag}${flash}`,
     };
   }
   return showSummary ? {mode: 'courier', title: translate('校园闪送'), detail: courierSummary(courier.summaryText)} : null;

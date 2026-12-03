@@ -283,7 +283,7 @@ function beginRoomRound(room,now) {
         durationMs: chaseRules.durationMs,
         caught: {},
         settledReason: null,
-        ...(district ? {trigger:null,exit:null,events:[]} : {}),
+        ...(district ? {trigger:null,exit:null,events:[]} : {cloaks:{}}),
       },
     } : {}),
     builds:Object.fromEntries(players.map(player=>[player.id,{

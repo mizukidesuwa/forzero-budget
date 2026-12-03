@@ -107,4 +107,64 @@ for (const vehicle of Object.keys(vehicles)) {
     `${vehicle} AI results must not enter the environment-scoped personal bests`);
   assert.equal(game.trialMedal(team), '');
 }
-console.log('Reverse three-lap timing and ghost round-trip, all AI grids and difficulties, and legal win isolation passed.');
+
+function startAi(event, bike, vehicle, difficulty, mode = 'team') {
+  const trial = new game.TimeTrial(event, bike, vehicle, query);
+  trial.aiDifficulty = difficulty;
+  trial.raceMode = mode;
+  assert.notEqual(trial.start(), false);
+  return trial;
+}
+
+const elite = startAi(loop, game.stockBike, 'bike', 'elite');
+assert.ok(Math.abs(elite.rivals[0].target - game.authorMedalTime(loop)) <= 10);
+assert.ok(elite.rivals[2].target / elite.rivals[0].target < 1.07, 'The field remains close');
+const tuned = startAi(loop, game.buildBike('race', 'long', 'stock', 'aero'), 'bike', 'elite');
+assert.ok(tuned.rivals[0].target < elite.rivals[0].target, 'Faster bicycle tuning raises the AI pace');
+const personal = startAi(reverse, game.stockBike, 'chair', 'personal', 'duel');
+assert.equal(personal.best, trial.lastRun.time);
+assert.equal(personal.rivals[0].target, personal.best, 'PB difficulty matches a faster compatible personal best');
+const noBest = startAi(loop, game.stockBike, 'bike', 'personal');
+assert.equal(noBest.rivals[0].target, elite.rivals[0].target, 'Without a PB, the target is the elite pace');
+
+const duel = startAi(loop, game.stockBike, 'bike', 'strong', 'duel');
+const ace = duel.rivals[0];
+duel.trafficElapsed = 8;
+ace.pose.speed = 7;
+const forward = [Math.cos(ace.pose.heading), 0, Math.sin(ace.pose.heading)];
+Object.assign(duel.rider, {
+  heading: ace.pose.heading, speed: 8,
+  position: game.add(ace.pose.position, game.scale(forward, 7)),
+});
+const previousClock = ace.clock;
+game.stepRivals(duel, game.PHYSICS_STEP);
+assert.ok(ace.draft.charge > 0, 'AI recognizes the player wake');
+assert.ok(ace.clock - previousClock > game.PHYSICS_STEP * 1000, 'Riding in the wake raises the AI pace');
+
+// Bidirectional contact impulse & smooth recovery
+assert.equal(game.rivalYieldsContact(ace.pose, duel.rider, ace.pose.position[0], ace.pose.position[2]), false, 'Post-start contact is bidirectional');
+assert.equal(game.applyRivalContactImpulse(duel.rivals, ace.id, 1, .4, 8000), true);
+assert.ok(ace.lateralVel > 0 && ace.speedOffset < 0 && ace.contactShake === 1);
+for (let k = 0; k < 20; k++) game.stepRivals(duel, game.PHYSICS_STEP);
+assert.ok(Math.abs(ace.contactOffset) > 0 && ace.contactShake < 1, 'Contact displaces AI laterally and shakes');
+for (let k = 0; k < 240; k++) game.stepRivals(duel, game.PHYSICS_STEP);
+assert.ok(Math.abs(ace.contactOffset) < .05 && Math.abs(ace.speedOffset) < .01, 'AI recovers smoothly back onto racing line');
+
+// Apex line & situational final-sprint skill
+const cornerIdx = ace.run.samples.findIndex(sample => Math.abs(sample[7]) >= .22);
+assert.ok(cornerIdx > 0);
+ace.clock = ace.run.samples[cornerIdx][0];
+ace.pose = game.rivalPose(loop, ace);
+ace.pose.steering = ace.run.samples[cornerIdx][7];
+ace.apexOffset = 0;
+for (let k = 0; k < 30; k++) game.stepRivals(duel, game.PHYSICS_STEP);
+assert.equal(Math.sign(ace.apexOffset), Math.sign(ace.pose.steering), 'AI leans toward corner apex');
+
+ace.clock = Math.max(0, ace.run.time - 2000);
+ace.skillCooldownUntil = -Infinity;
+duel.elapsed = 70000;
+duel.trafficElapsed = 10;
+ace.pose = game.rivalPose(loop, ace);
+game.stepRivals(duel, game.PHYSICS_STEP);
+assert.ok(ace.skillBoostRate > 1 && ace.pose.skill, 'AI fires situational sprint near finish');
+console.log('Reverse-lap timing, ghost round-trip, tuned AI grids, PB pace, bidirectional contact, apex lines, tactics and wake isolation passed.');

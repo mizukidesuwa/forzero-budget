@@ -87,13 +87,20 @@ if (captureFrom) {
   console.log(JSON.stringify({ sourceRevision, matrix }, null, 2));
 } else {
   const { createRideFeedback, rideAudioTargets } = await import('../src/ride/ride-feedback.js');
+  const { rampKeyboardSteering } = await import('../src/ride/control-state.js');
+  const { keyboardSteering } = await import('../src/data/ride-controls.js');
   const baseline = JSON.parse(fs.readFileSync(new URL('fixtures/ride-controls-v2.6.6.json', import.meta.url)));
   assert.equal(baseline.sourceRevision, sourceRevision);
   for (const [key, actual] of Object.entries(matrix)) {
     const former = baseline.matrix[key];
     const [vehicle, weather] = key.split('/');
     for (const [label, speed] of [['lowTurn', 4], ['highTurn', 11]]) {
-      assert.deepEqual(actual[label], former[label], key + ' fixed digital steering agrees with v2.6.6');
+      assert.equal(actual[label][0][0], former[label][0][0], key + ' initial steering rate preserved');
+      const radius = actual[label][5], formerRadius = former[label][5];
+      assert.ok(Number.isFinite(radius) && radius >= formerRadius - 1e-6, key + ' steady turn respects grip cap');
+      if (label === 'highTurn' && vehicle !== 'chair') {
+        assert.ok(Math.abs(actual[label][10][2]) <= Math.abs(former[label][10][2]) + .05, key + ' flip inertia transitions across zero lean');
+      }
       const mirrored = turning(vehicle, weather, speed, left);
       assert.deepEqual(mirrored, actual[label].map(sample => Array.isArray(sample) ? sample.map(value => value === 0 ? 0 : -value) : sample));
     }
@@ -120,6 +127,24 @@ if (captureFrom) {
     assert.ok(rider.speed < 0 && rider.position[0] < start[0], key + ' a separate sustained press reverses');
   }
   const telemetry = { speed: 8, steering: 0, surfaceKind: 'paved', vehicle: 'bike' };
+  assert.equal(rampKeyboardSteering(1, 0), 0);
+  assert.equal(rampKeyboardSteering(-1, keyboardSteering.precisionMs), -keyboardSteering.precisionSteer);
+  assert.equal(rampKeyboardSteering(1, keyboardSteering.fullSteerMs), 1);
+  const halfBrake = makeRig('bike', 'day'), fullBrake = makeRig('bike', 'day');
+  halfBrake.rider.speed = fullBrake.rider.speed = 9;
+  halfBrake.tick({ brake: true, brakePressure: .5 });
+  fullBrake.tick(braking);
+  assert.equal(halfBrake.rider.brake, fullBrake.rider.brake * .5);
+  const halfGas = makeRig('bike', 'day'), fullGas = makeRig('bike', 'day');
+  halfGas.tick({ gas: true, gasPressure: .5 });
+  fullGas.tick({ gas: true });
+  assert.equal(halfGas.rider.throttle, fullGas.rider.throttle * .5);
+  const loaded = rideAudioTargets({ ...telemetry, gripLoad: .86 });
+  const sliding = rideAudioTargets({ ...telemetry, gripLoad: 1, slip: .8 });
+  assert.ok(loaded.slipGain > 0 && sliding.slipFrequency > loaded.slipFrequency, 'Tire load builds before audible skidding');
+  assert.ok(rideAudioTargets({ ...telemetry, contactImpulse: .7 }).thump > 0);
+  const motorWaves = new Set(['ebike', 'chair', 'trail'].map(vehicle => rideAudioTargets({ ...telemetry, vehicle, throttle: .5 }).motor.wave));
+  assert.equal(motorWaves.size, 3);
   const frame = createRideFeedback();
   assert.ok(frame(telemetry, -1, 1 / 60, false).steering < 0, 'The handlebar turns in the first frame');
   for (let index = 0; index < 60; index++) frame(telemetry, -1, 1 / 60, false);
@@ -219,6 +244,33 @@ if (captureFrom) {
     assert.equal(trial.lastRun.time, live.lastRun.time);
     assert.deepEqual(trial.splits, live.splits);
   }
-  console.log('Ride controls match v2.6.6 steering in four vehicles and two weather conditions. Brake tap, limits, slope holds and separate reverse presses passed.');
+  // Trail braking vs high-lean heavy braking, plus 45-deg tangential wall slide
+  const wallCampus = 'wall-slide-probe';
+  game.registerCampus(wallCampus, {
+    rideElevation: () => 0,
+    riderGrade: () => 0,
+    safeToRide: (x, z) => x + z <= 12,
+    surfaceAt: () => true,
+  });
+  const wallQuery = game.createWorldQuery(wallCampus);
+  const trailRig = game.makeCyclist({ campus: wallCampus, spawn: [0, game.ROAD_Y, 0], heading: 0 }, undefined, 'bike', null, wallQuery);
+  const heavyRig = game.makeCyclist({ campus: wallCampus, spawn: [0, game.ROAD_Y, 0], heading: 0 }, undefined, 'bike', null, wallQuery);
+  trailRig.speed = heavyRig.speed = 11;
+  trailRig.lean = .04;
+  heavyRig.lean = .32;
+  for (let i = 0; i < 15; i++) {
+    game.moveCyclist(trailRig, { ...neutral, brake: true, brakePressure: .28, right: true }, step, false, null, null, [], wallQuery, { weather: 'day', collision: false });
+    game.moveCyclist(heavyRig, { ...neutral, brake: true, brakePressure: .95, right: true }, step, false, null, null, [], wallQuery, { weather: 'day', collision: false });
+  }
+  assert.ok(trailRig.yawRate > heavyRig.yawRate && trailRig.slip < heavyRig.slip, 'Light trail braking turns in cleaner than heavy braking at high lean');
+
+  const slideRider = game.makeCyclist({ campus: wallCampus, spawn: [5.5, game.ROAD_Y, 5.5], heading: 0 }, undefined, 'bike', null, wallQuery);
+  slideRider.speed = 10;
+  for (let i = 0; i < 60; i++) {
+    game.moveCyclist(slideRider, { ...neutral, gas: true }, step, false, null, null, [], wallQuery, { weather: 'day', collision: false });
+  }
+  assert.ok(slideRider.speed > 5 && slideRider.position[0] > 6.5 && slideRider.position[2] < 5.0, '45-deg wall scrape slides tangentially without dead-stopping');
+
+  console.log('Ride controls v2 steering symmetry, flip inertia, trail braking, wall slide, brake taps, slope holds and reverse passed.');
   console.log('Responsive feedback, skid/surface/freewheel targets and the rainy ¥400 Dujuan finish at 30/60/120 FPS passed.');
 }

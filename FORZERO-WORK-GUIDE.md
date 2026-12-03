@@ -14,7 +14,7 @@
 | `src/ui/language.js`、`src/ui/presentation-text.js`、`src/data/english-text.js` | 设置语言选择、界面词条和动态文案。翻译应用于界面与俯视地图文字。路线身份、记录键及场景招牌沿用原数据 | `npm run verify:hygiene`、`node scripts/verify-browser.mjs`、`node scripts/verify-four-player.mjs --drive` |
 | `src/ui/app.js`、`friend-duel.js`、`medal-travel.js`、`workshop-ui.js`、`settings-dialog.js` | 主舞台、模块装配与帧循环调度、友人对战弹窗、勋章/站点旅行与海拔图、车库/预算/皮肤导入 UI、二级设置面板 | `npm run build`、`npm run verify:hygiene`、`node scripts/verify-browser.mjs` |
 | `src/data/interface.js`、`src/ui/hud-controls.js`、`src/render/ride-camera.js` | 共用驾驶仪表（车速、路况、坡度、抓地、技能与状态）、HUD / 触屏按钮缩放、全屏视角控制与三档镜头 | `node scripts/verify-browser.mjs`、`node scripts/verify-save.mjs` |
-| `src/ui/drive-input.js`、`src/ride/control-state.js`、`src/data/ride-controls.js` | 键盘和触屏共用 120 Hz 转向轴与刹停、倒车状态。驾驶规则修订为 `ride-controls-v1` | `node scripts/verify-ride-controls.mjs`、`node scripts/verify-browser.mjs` |
+| `src/ui/drive-input.js`、`src/ride/control-state.js`、`src/data/ride-controls.js` | 键盘两段转向、原生标准手柄与触屏 120 Hz 转向轴、过弯物理（倾角惯性/渐进滑移/循迹刹车）及切向擦墙。驾驶规则修订为 `ride-controls-v2` | `node scripts/verify-ride-controls.mjs`、`node scripts/verify-browser.mjs` |
 | `src/ride/ride-feedback.js`、`src/ride/models.js`、`src/ui/audio.js` | 车辆与骑手姿态、路面细振、路面声和擦胎声读取骑行状态 | `node scripts/verify-ride-controls.mjs`、`node scripts/verify-ride-audio.mjs` |
 | `src/ui/scene-hud.js`、`src/ui/race-hud.js`、`src/ui/mode-hud.js`、`src/styles/hud-compact.css` | 骑行时的计时与任务、导航与警告、阶段提示共用布局与渲染入口。玩法模块提供显示状态 | `node scripts/verify-browser.mjs`、`node scripts/verify-four-player.mjs` |
 | `src/data/vehicles.js`、`parts.js`、`surfaces.js` | `src/ride/vehicles.js`、`physics.js` 组装四车型五槽调校。动力车技能槽只作用于原车技能，火箭沿用独立短爆发 | `node scripts/verify-data.mjs`、`node scripts/verify-browser.mjs` |
@@ -37,7 +37,7 @@
 | `src/world/maps/{szu,ucl,shunde}/` 中的 `courses.js` 检查点与地图数据 | `src/world/query.js`、`src/world/scene-builder.js` | `node scripts/verify-maps.mjs [szu|ucl|shunde]` |
 | `src/world/maps/shunde2.js`、`src/world/maps/shunde2/`、`src/data/shunde2-road.js`、`src/data/shunde2-places.js` | 栖霭湖山道的地图注册、四条赛道、外围街道和桥头接路、虚构地名、碎石和小地图 | `node scripts/verify-shunde2.mjs`、`node scripts/verify-browser.mjs` |
 | `src/world/assets/{park-gate,lake-sculpture,park-backdrop,pagodas}.js` | 栖霭湖山道的门楼、湖心雕塑、远山、沿街低层建筑和双塔，由资产索引导出 | `node scripts/verify-assets.mjs`、`npm run verify:map-assets-perf` |
-| `src/data/modes.js`、`src/race/chase.js`、`src/race/online-chase.js`、`src/race/blind-nav.js`、`src/ui/mode-hud.js` | 单人影子追捕、联机捉人与夜骑盲区规则常量、纯状态机与 HUD 渲染（`online-chase.js` 已启用 `// @ts-check` + JSDoc 契约） | `npm run typecheck`、`node scripts/verify-route-builder-chase.mjs`、`node scripts/verify-chase-blind.mjs`、`node scripts/verify-esm-parity.mjs`、`node scripts/verify-browser.mjs` |
+| `src/data/modes.js`、`src/race/chase.js`、`src/race/chase-evade.js`、`src/race/chase-contact.js`、`src/race/online-chase.js`、`src/race/blind-nav.js`、`src/ui/mode-hud.js` | 单人路网动态逃逸与影子追捕、联机 1 追 N（「静默滑行」反制）与多图街区捉人、夜骑盲区（近距反光条、3D 声呐脉冲、立体声回声与自动拉力路书）。 | `npm run typecheck`、`node scripts/verify-route-builder-chase.mjs`、`node scripts/verify-chase-blind.mjs`、`node scripts/verify-esm-parity.mjs`、`node scripts/verify-browser.mjs` |
 | `src/data/district-rules.cjs`、`src/data/district-scenes.cjs`、`src/race/district-chase.js`、`server/district-chase.cjs`、`src/online/client.js` | 街区捉人按版本选择规则与场景，指定地图修订提供出生点标高与遮挡查询。房间确认各轮角色、事件、用时与终局。 | `node scripts/verify-district-chase.mjs`、`node server/verify.mjs`、`node scripts/verify-four-player.mjs --network-only` |
 | `src/data/district-replay.js`、`src/replay/district-replay.js`、`src/online/district-replay-session.js` | 街区捉人按对局和轮次采集本机位置及首尾校时，双方确认正常终局后交换走线，交给共用播放器。 | `node scripts/verify-district-replay.mjs`、`node scripts/verify-four-player.mjs --network-only --district-clock` |
 | `src/replay/ghost-replay.js`、`src/ui/friend-duel.js`、`src/ui/map-review.js` | 友人档案按原地图修订回放。旧格式按发布版布局复核，缺少地图修订时展示原始用时和分段。 | `node scripts/verify-legacy-replay.mjs`、`node scripts/verify-map-registration.mjs --browser` |
@@ -60,7 +60,7 @@
 
 > 历史交付与早期架构见 [HISTORY.md](HISTORY.md)；版本流水见 [CHANGELOG.md](CHANGELOG.md)；1.8.6 车流见本地归档 `szu-litchi-dev/ride-update/1.8.6-traffic.md`。巨型 `perf-*.json`、截图与旧包已归档至 `D:\szubikeGPT-archive\`。
 
-## 1. 3.0.2 构建产物与本地版
+## 1. 3.1.0 构建产物与本地版
 
 - Windows 便携版构建需要同一个官方 Node.js 22 Windows x64 归档内的 `node.exe` 和完整的 `LICENSE`。将 `FORZERO_NODE_EXE` 指向解压后的二进制，再执行 `npm run build:release:win`。构建器默认从二进制同目录读取 `LICENSE`，也可通过 `FORZERO_NODE_LICENSE` 指定该归档里的许可文件。
 - 性能检查默认只测当前构建，报告写入 `dist-v2/hardware-perf.verify.json`。当前预算为硬件渲染 p95 120 ms、软件渲染 p95 250 ms、JS 堆峰值 640 MiB 和浏览器进程内存峰值 3 GiB。切图报告还记录加载阶段观测到的 JS 堆峰值、场景稳定后的低水位与 P99。历史硬件对比可传 `--baseline=<目录>`，目录需含旧版桌面 `index.html`。对比 3.0.0 这类包含四张内置地图的版本时加 `--baseline-current-maps`。
@@ -77,7 +77,7 @@
 - 地图包浏览器验收可分别选 map-contract-browser、map-handoff-browser、map-quarry-browser 或 map-published-browser。已有标签的补验可在 main 手动运行 CI 并传入 `release_tag`。
 - `dist-v2/build-manifest.json` 指定本次构建的手机 HTML 和发行附件及其校验值。浏览器验收 `node scripts/verify-browser.mjs` 和手机预览 `node scripts/serve-phone.mjs` 从该清单选择手机文件。手动指定其他构建时使用 `FORZERO_BUILD_DIR`，或通过 `FORZERO_MOBILE_HTML` 提供明确文件。
 - fork 工作区的 `szu-litchi-dev/` 是本地历史归档，发行产物沿用上游 2.x 构建链。
-- 3.0.2 桌面版依次查找同级目录里的 3.0.1、3.0.0、栖霭湖山道 b7、b6、b5，以及 2.6.6 与更早的正式版存档。手机单文件通过游戏设置导出和导入备份。
+- 3.1.0 桌面版依次查找同级目录里的 3.0.2、3.0.1、3.0.0、栖霭湖山道 b7、b6、b5，以及 2.6.6 与更早的正式版存档。手机单文件通过游戏设置导出和导入备份。
 
 ### 栖霭湖山道迁移与验证
 
@@ -155,7 +155,7 @@ node szu-litchi-dev/online/verify.mjs                        # 联机服务端 A
 
 - 使用 `npm run build` 生成开发构建，用 `npm run build:release` 生成发行构建。依赖缺失时运行 `npm ci`。
 - `node scripts/verify-esm-parity.mjs` 使用 `scripts/fixtures/runtime-baseline.json` 中公开 v2.6.0 发布源码生成的固定快照。`npm test` 和 `npm run verify:all` 均执行这项检查。
-- 驾驶验收用 `scripts/fixtures/ride-controls-v2.6.6.json` 对比 v2.6.6 的转向与制动。ESM 对拍保留原地形、路线和刹车前轨迹快照，使用 `scripts/fixtures/ride-controls-runtime-v1.json` 核对新版制动后的轨迹和固定赛道用时。可用 `node scripts/verify-esm-parity.mjs --capture-current-physics` 输出当前规则的对照值，审阅差异后再写入夹具。
+- 驾驶验收用 `scripts/fixtures/ride-controls-v2.6.6.json` 对照 v2.6.6 转向与制动基准。ESM 对拍保留原地形、路线和纯直线加速段（`tick < 240`）轨迹快照，使用 `scripts/fixtures/ride-controls-runtime-v2.json` 核对 `ride-controls-v2` 转向、制动、擦墙轨迹和 9 条固定赛道用时。可用 `node scripts/verify-esm-parity.mjs --capture-current-physics` 输出当前规则的对照值，审阅差异后再写入夹具。
 - 下次刷新基线时，使用当时最近一次正式发布标签的干净 Git 检出，通过 `node scripts/verify-esm-parity.mjs --capture-from=<检出目录>` 输出 JSON。与仓库中的快照比对并审阅差异后，再更新基线与更新日志。
 - 2.1.2 地图资产与性能基线的入口见下方地图资产章节。
 

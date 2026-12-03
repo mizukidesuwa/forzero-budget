@@ -4,7 +4,7 @@ import { clamp, dot, lerpPoint, mix, subtract } from '../core/math.js';
 import { getActiveCampus, worldState } from '../core/state.js';
 import { mapDefinition } from '../data/maps.js';
 import { recordRules } from '../data/race.js';
-import { LEGACY_RIDE_RULES_REVISION, RIDE_RULES_REVISION } from '../data/ride-controls.js';
+import { RIDE_RULES_REVISION, isLegacyRideRulesRevision } from '../data/ride-controls.js';
 import { getCourseVariant } from '../race/course-variants.js';
 import { parseRouteCode } from '../race/route-code.js';
 import { courseLayoutFingerprint as ghostCourseKey } from '../race/route-layout.js';
@@ -214,7 +214,7 @@ export function readGhostFile(text, coursesMap = worldState.coursesByCampus, cam
 /** @param {unknown} revision */
 export function friendGhostRulesIssue(revision) {
   if (revision === undefined || revision === RIDE_RULES_REVISION) return '';
-  return revision === LEGACY_RIDE_RULES_REVISION ? '玩法规则已变更' : '规则未核实';
+  return isLegacyRideRulesRevision(revision) ? '玩法规则已变更' : '规则未核实';
 }
 
 export function resolveFriendGhostCourse(course, gateCount) {

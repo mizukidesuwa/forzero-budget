@@ -2,6 +2,8 @@
 import { trialMedal } from '../race/records.js';
 import { aiRank } from '../race/rivals.js';
 import { activeStage } from '../race/race-review.js';
+import { vehicleChoices } from '../ride/vehicles.js';
+import { plannedSpeed } from '../world/geometry.js';
 import { checkpointLabel, message, translate } from './language.js';
 import { gapTone, signedSeconds } from './presentation-text.js';
 
@@ -9,13 +11,13 @@ import { gapTone, signedSeconds } from './presentation-text.js';
 /** @typedef {import('./scene-hud.js').HudCheckpoint} HudCheckpoint */
 /** @typedef {import('./scene-hud.js').HudCallout} HudCallout */
 
-/** @param {TimeTrial} race @param {{timed: boolean, freeRiding: boolean, now: number, touch: boolean}} context */
-export function describeRaceNavigation(race, { timed, freeRiding, now, touch }) {
+/** @param {TimeTrial} race @param {{timed: boolean, freeRiding: boolean, now: number, touch: boolean, hideRoute?: boolean}} context */
+export function describeRaceNavigation(race, { timed, freeRiding, now, touch, hideRoute = false }) {
   let route = '', mapHint = '', warning = '';
   if (timed) {
     const event = race.event;
     const gate = event.gates[race.nextGate];
-    if (gate) {
+    if (gate && !hideRoute) {
       const leg = activeStage(event, race.nextGate);
       const label = gate.index === 0 ? '起点' : gate.index === event.gates.length - 1 ? '终点' : '下一站';
       mapHint = checkpointLabel(leg?.name ?? label) + ' · ' + checkpointLabel(gate.name);
@@ -30,13 +32,29 @@ export function describeRaceNavigation(race, { timed, freeRiding, now, touch }) 
       warning = race.rejoinReason ? message`${translate(race.rejoinReason)}，已强制遣返赛道 · 加 2 秒` : translate('已回到赛道 · 加 2 秒');
     } else if (race.phase === 'race' && gate && race.missedGate) {
       const number = translate(gate.number);
-      warning = touch ? message`漏过检查点 ${number} · 在设置中返回赛道` :
+      warning = touch ? message`漏过检查点 ${number} · 在设置中返回赛道` : hideRoute ? message`漏过检查点 ${number} · 按 F 回到赛道` :
         message`漏过检查点 ${number}（${checkpointLabel(gate.name)}）· 按 F 回到赛道`;
     }
   } else if (freeRiding && race.freeHazardNotice && now < race.freeHazardNotice.until) {
     warning = translate(race.freeHazardNotice.text);
   }
   return { route, mapHint, warning };
+}
+
+/** @param {TimeTrial} race @param {boolean} enabled */
+export function describeBrakeAdvice(race, enabled) {
+  if (!enabled || race.phase !== 'race' || race.paused || !race.onGuide || race.nextGate <= 0) return '';
+  const { event, rider, progressEstimate } = race;
+  /** @type {{ approach: number, holdUntil: number, entry: { distance: number } }[]} */
+  const corners = event.corners;
+  const corner = corners.find(c => progressEstimate >= c.approach && progressEstimate < c.holdUntil);
+  if (!corner) return '';
+  const vehicle = /** @type {keyof typeof vehicleChoices} */ (rider.vehicle);
+  const drive = vehicle === 'bike' ? race.bike : (rider.tuning ?? vehicleChoices[vehicle]);
+  const advised = Math.min(drive.roadSpeed, plannedSpeed(event, progressEstimate + 4.7) * (drive.cornerPace ?? 1));
+  if (rider.speed < advised + .45) return '';
+  const action = progressEstimate < corner.entry.distance ? '收力' : '刹车';
+  return message`${translate(action)} · 建议 ${Math.round(advised * 3.6)} km/h`;
 }
 
 /** @param {TimeTrial} race @param {boolean} timed @returns {{checkpoint: HudCheckpoint | null, checkpointPulse: boolean}} */

@@ -5,12 +5,12 @@ import { getActiveCampus, getStorage, setPreferences, worldState } from '../core
 import { getGameplayProfileId } from '../core/gameplay-profiles.js';
 import { CampusCourier, makeCourierBeaconShape, nearestCourierLandmark } from '../race/courier.js';
 import { ShadowChase } from '../race/chase.js';
-import { BlindNav } from '../race/blind-nav.js';
+import { BlindNav, nightBellTarget } from '../race/blind-nav.js';
 import { blindNavRules, knownLaunchMode } from '../data/modes.js';
 import { districtChaseSpawn } from '../race/district-chase.js';
 import { raceLaunchOptions } from '../race/launch-options.js';
 import { activeStage, raceReviewRows } from '../race/race-review.js';
-import { liveDeltaMs, vehicleBenchmark } from '../race/records.js';
+import { authorMedalTime, liveDeltaMs, vehicleBenchmark } from '../race/records.js';
 import { aiRank } from '../race/rivals.js';
 import { hasSeedCourses } from '../race/seed-code.js';
 import { TimeTrial } from '../race/time-trial.js';
@@ -18,7 +18,7 @@ import { currentWeather, drawRainOverlay } from '../render/atmosphere.js';
 import { knownWeather, rideWeather } from '../data/weather.js';
 import { setActiveWeather, subscribeWeather } from '../world/weather.js';
 import { rideCamera } from '../render/ride-camera.js';
-import { courseDecor, disposeRidingScene, uploadRidingScene } from '../render/scene-upload.js';
+import { courseDecor, createNightCheckpointReflector, createNightSonarVisuals, disposeRidingScene, uploadRidingScene } from '../render/scene-upload.js';
 import { renderer } from '../render/webgl-renderer.js';
 import { GhostFileError, loadFriendGhost } from '../replay/ghost.js';
 import { soloBudget } from '../ride/budget.js';
@@ -33,25 +33,24 @@ import {
   readDriverProfile, savedBike, savedVehicleTunings, stockBike, vehicleChoices,
 } from '../ride/vehicles.js';
 import { knownWindMode, rainPuddleShape, windEffectLabel } from '../world/environment.js';
-import { plannedSpeed } from '../world/geometry.js';
 import { mapDefinition } from '../data/maps.js';
 import { getCampusProvider } from '../world/registry.js';
 import { courseGround, riderGrade } from '../world/query.js';
 import { getRideLocation } from './ride-location.js';
 import { buildRidingScene, courseByCampus, courses, coursesByCampus } from '../world/scene-builder.js';
-import { availableCourses } from '../world/seed-courses.js';
+import { availableCourses, networkForCampus, randomNightCourse } from '../world/seed-courses.js';
 import { knownTraffic, raceTrafficTime, trialTraffic } from '../world/traffic.js';
 import { prepareTraffic } from '../render/traffic.js';
 import {
   bindOnlineApp, findOnlineCourse, getOnlineAppMode, getOnlineChaseSnapshot, getOnlineChaseView, getOnlineRoom, initOnline,
-  onlineRaceRank, onlineRiderPoses, renderOnline, tickOnline,
+  onlineRaceRank, onlineRiderPoses, renderOnline, tickOnline, triggerOnlineChaseCloak,
 } from '../online/client.js';
 import { draftRenderSpan } from '../ride/drafting.js';
 import { interfaceScale, knownCameraView, knownHudScale, knownSoundVolume, knownTouchSize, soundVolumeRange } from '../data/interface.js';
 import { skinForProfile, skinAllowedOnVehicle } from '../ride/rider-skin.js';
 import { installRaceOptions, updateRaceOptions } from './race-options.js';
 import { getBlindHud, getChaseHud, getCourierHud, getOnlineChaseHud, localActivityExitLabel } from './mode-hud.js';
-import { describeCheckpoint, describeRaceCallout, describeRaceNavigation } from './race-hud.js';
+import { describeBrakeAdvice, describeCheckpoint, describeRaceCallout, describeRaceNavigation } from './race-hud.js';
 import { createSceneHud } from './scene-hud.js';
 import { createSeedDialogController } from './seed-dialog.js';
 import { installBudgetChallenges } from './budget-challenge-ui.js';
@@ -64,7 +63,7 @@ import { createSettingsController } from './settings-dialog.js';
 import { createRideSession, loadTravelDestination } from './ride-session.js';
 import { createCareerRuntime } from './career-runtime.js';
 import { createCourierControls, registerCourierActivity } from './courier-activity.js';
-import { initCustomSounds, playCustomSound, updateRideAudio } from './audio.js';
+import { initCustomSounds, playCustomSound, playSonarEcho, updateRideAudio } from './audio.js';
 import { renderCampusMap, setShowMapComparison } from './minimap.js';
 import { applyPendingSaveVehicle, bindSaveUi } from './save-sync.js';
 import { createDrivingHud, observeStageControls, showCameraMode } from './hud-controls.js';
@@ -139,7 +138,7 @@ const ui = Object.fromEntries([
   'onlineJoin','onlineClose','onlineLeave','onlineTitle','onlineCode','onlinePlayers','onlineStanding','onlineRounds',
   'onlineHostControls','onlineLobbyCampus','onlineLobbyCourse','onlineLobbySeed','onlineLobbyVehicle','onlineLobbyWeather','onlineLobbyTuning','onlineLobbyCollision','onlineTuningBanner','onlineGarage',
   'onlineTuningTime','onlineCollision','settingsTuneBar','settingsTuneText','settingsTuneReady','settingsTuneSkip',
-  'onlineInvite','onlineReady','onlineStart','onlineStatus','onlineLatency','onlineRank','onlineBike','onlineHostHint','onlineDistrictHelp',
+  'onlineInvite','onlineReady','onlineStart','onlineStatus','onlineLatency','onlineRank','onlineBike','onlineHostHint','onlineDistrictHelp','onlineDistrictRow','onlineDistrictScene',
   'onlineTag0','onlineTag1','onlineTag2','draftPill','weatherOverlay','settingsWeather','settingsWindSpeed','settingsWindDir','onlineWindSpeed','onlineWindDir','onlineLobbyWindSpeed','onlineLobbyWindDir','mapCompare','reviewMapButton','practiceExit',
   'onlineBudget','onlineBlind','onlineWindMode','onlineLobbyBudget','onlineLobbyBlind','onlineLobbyWindMode','budgetPicker','budgetReadout','budgetHighlight','budgetNotice','soloRulesStatus','raceMode','aiOptions','aiDifficulty','aiWins','courseVariants','courseDirection','courseLaps','mapReplay','replayPlay','replaySpeed','replaySeek','replayDetail','settingsWindMode','puddleStatus','bikePresets','bikePresetName','bikeSprintSpeed','bikeGravel','bikeStyles','bikeAbility','bikePosture',
   'bikeFrame','frameNote','bikeSprint','sprintNote','motorTuning','vehSlots',
@@ -251,19 +250,12 @@ function rebuildCourseHud() {
   if (typeof renderMapStationExtras === 'function') renderMapStationExtras();
 }
 
-function updateCoach() {
+function updateCoach(hideBrakeLine) {
   const running = race.phase === 'race' && !race.paused && race.onGuide;
   const track = race.event;
-  const progress = running && preferences.brakeLine && race.nextGate > 0 ? race.progressEstimate : -1;
-  const corner = track.corners.find(c => progress >= c.approach && progress < c.holdUntil);
-  const drive=race.rider.vehicle==='bike'?race.bike:(race.rider.tuning??vehicleChoices[race.rider.vehicle]);
-  const advised=corner?Math.min(drive.roadSpeed,plannedSpeed(track,progress+4.7)*(drive.cornerPace??1)):
-    drive.sprintSpeed??drive.roadSpeed;
-  ui.brakeHint.hidden = !corner || race.rider.speed < advised + .45;
-  if (!ui.brakeHint.hidden) {
-    const action = progress < corner.entry.distance ? '收力' : '刹车';
-    setRawText(ui.brakeHint, message`${translate(action)} · 建议 ${Math.round(advised * 3.6)} km/h`);
-  }
+  const advice = describeBrakeAdvice(race, preferences.brakeLine && !hideBrakeLine);
+  ui.brakeHint.hidden = !advice;
+  if (advice) setRawText(ui.brakeHint, advice);
 
   const stageIndex=track.stages?.findIndex(stage=>race.nextGate<=stage.finishGate);
   const completed=track.stages?.[stageIndex<0?track.stages.length-1:stageIndex-1];
@@ -406,7 +398,7 @@ export function updateHud() {
     setText(ui.mapCourse,trial ? courseTitle(event) : '校内外道路');
 
     updateMapZoom();
-    setText(ui.startTrial,chasing?(ShadowChase.isRunning()?'重新追捕':'再追一次'):race.phase==='done'?'再跑一次':trial?'重新开始':launchMode==='chase'?'开始追捕':launchMode==='blind'?'开始夜骑盲区':opponent?'开始对战':event.stages?'开始耐力赛':'开始计时赛');
+    setText(ui.startTrial,chasing?(ShadowChase.isRunning()?'重新追捕':'再追一次'):race.phase==='done'?'再跑一次':trial?'重新开始':launchMode==='chase'?'开始追捕':(launchMode==='blind'||launchMode==='blind-random')?'开始夜骑盲区':opponent?'开始对战':event.stages?'开始耐力赛':'开始计时赛');
     setText(ui.pause,race.paused ? '继续' : '暂停');
     ui.pause.setAttribute('aria-pressed',String(race.paused));
     previousPhase = race.phase;
@@ -437,7 +429,8 @@ export function updateHud() {
     grade: gradeAt(rider.position, rider.heading),
     wind: windEffectLabel(race, translate),
   });
-  updateCoach();
+  const { hideRoute, hideBrakeLine } = BlindNav.visibility();
+  updateCoach(hideBrakeLine);
   const clock = timeLabel(race.elapsed);
   setText(ui.clock,clock);
   setText(ui.mapClock,district ? timeLabel(onlineChaseView.snap.remainingMs) : trial ? clock : '');
@@ -461,7 +454,7 @@ export function updateHud() {
     translate(online?'联机竞速':opponent?'友人对战':campus==='ucl'?(leg?'伦敦耐力赛':'伦敦特别赛'):(leg?'耐力赛':'计时赛'));
   setRawText(ui.timedTitle,leg&&race.onGuide?message`${timedName} · 余 ${remainingLabel}`:timedName);
   const touch = touchDriving.matches;
-  const navigation = describeRaceNavigation(race, { timed, freeRiding, now, touch });
+  const navigation = describeRaceNavigation(race, { timed, freeRiding, now, touch, hideRoute });
   if (district) setRawText(ui.mapNext, chaseHud?.activity.detail ?? '');
   else if (navigation.mapHint) setRawText(ui.mapNext, navigation.mapHint);
   else setText(ui.mapNext, race.phase === 'done' ? '完赛' : streetName ??
@@ -474,11 +467,14 @@ export function updateHud() {
   }
   const callout = chaseHud ? chaseHud.callout : describeRaceCallout(race, { clock, online, blindNote, timeLabel, friendResult });
   if (callout?.review && (enteringFinish || ui.raceReview.hidden)) populateRaceReview();
+  const onlineCloakReady = Boolean(onlineChaseView?.snap?.active && onlineChaseView.snap.phase === 'race' &&
+    onlineChaseView.snap.role === 'runner' && !onlineChaseView.snap.isCaught && getOnlineRoom()?.state?.format === 'chase');
+  const blindHud = getBlindHud(BlindNav, now, online, touch);
   sceneHud.render({
     panel: timed ? { mode: 'timed' } : activity,
     route: navigation.route, warning: chaseHud?.warning || navigation.warning,
     ...describeCheckpoint(race, timed && !mapOpen),
-    blind: getBlindHud(BlindNav, now, online, touch), callout,
+    blind: blindHud, touchBell: Boolean(blindHud) || onlineCloakReady, callout,
   });
 }
 
@@ -556,8 +552,19 @@ export function beginTrial(selection = { mode: ui.raceMode?.value, difficulty: u
 }
 
 function beginTrialWithReason(selection) {
-  const { launchMode, raceMode, aiDifficulty } = raceLaunchOptions(selection);
-  const environmentOptions = launchMode === 'blind' && !getOnlineRoom() ? { weather: blindNavRules.weather } : undefined;
+  const { launchMode, raceMode, aiDifficulty, blind } = raceLaunchOptions(selection);
+  if (launchMode === 'blind-random' && race.phase === 'free' && !getOnlineRoom() && !race.opponent) {
+    const campus = getActiveCampus();
+    const next = randomNightCourse(campus, race.event);
+    if (!next) {
+      setText(ui.courseBrief, '暂未找到随机夜线，请重试。');
+      return { reason: 'night-route-unavailable' };
+    }
+    worldState.seedCourses[campus] = next;
+    populateCoursePicker();
+    selectCourse(next);
+  }
+  const environmentOptions = blind && !getOnlineRoom() ? { weather: blindNavRules.weather } : undefined;
   if (!race.checkStartEnvironment(environmentOptions)) {
     showFriendStartMismatch();
     return { reason: 'environment-mismatch' };
@@ -572,7 +579,7 @@ function beginTrialWithReason(selection) {
   race.raceMode = raceMode;
   race.aiDifficulty = aiDifficulty;
   const attempt = race.gameplay.requestWithReason('time-trial', {
-    ...rideSession.timedContext(launchMode), options: environmentOptions, profileId: selection.profileId,
+    ...rideSession.timedContext(blind ? 'blind' : launchMode), options: environmentOptions, profileId: selection.profileId,
   }, { beforeStart: selection.beforeStart });
   if ('reason' in attempt) {
     if (race.phase === 'free') {
@@ -590,7 +597,11 @@ function beginTrialWithReason(selection) {
     const { rideEnvironment, environmentKey, raceTraffic } = race;
     const illegal = Boolean(race.unranked);
     const targetVehicle = race.opponent?.vehicle ?? race.entryVehicle;
-    const reference = race.opponent ?? vehicleBenchmark(race.event, targetVehicle).run;
+    const { run, medals } = vehicleBenchmark(race.event, targetVehicle);
+    const strong = aiDifficulty === 'strong';
+    const reference = race.opponent ?? (strong && race.bestRun?.samples?.length ? race.bestRun : run);
+    const targetMs = race.opponent?.time ?? (strong ? Math.min(reference === run ? Infinity : reference.time,
+      authorMedalTime(race.event, targetVehicle)) : medals.gold);
     const runnerProfile = race.opponent
       ? { ...race.opponent, vehicle: targetVehicle }
       : { name: '逃跑影子', vehicle: targetVehicle };
@@ -601,11 +612,13 @@ function beginTrialWithReason(selection) {
       vehicle: targetVehicle,
       difficulty: aiDifficulty,
       reference,
+      targetMs,
       runnerProfile,
       unranked: illegal,
       environmentKey,
       campus: getActiveCampus(),
-      landmarkAt: nearestCourierLandmark,
+      network: race.opponent ? null : networkForCampus(getActiveCampus()),
+      seed: Math.floor((race.freeClock ?? 0) * 1000) + 1,
     })) Object.assign(race, { rideEnvironment, environmentKey, raceTraffic, freeClock: 0 });
   }
   rideSession.syncWeather();
@@ -847,10 +860,13 @@ function initInput() {
   ui.cycleCamera = settings.cycleCamera;
   const ringBell = () => {
     playCustomSound('bell');
-    if (!BlindNav.active || getOnlineRoom()) return;
-    const gate = race.phase === 'race' || race.phase === 'count' ? (race.event.gates[race.nextGate] ?? race.event.gates[0]) : null;
-    const target = gate ? { position: gate.p, label: gate.name ?? '' } : null;
-    BlindNav.triggerBell(performance.now(), race.rider, target);
+    if (getOnlineRoom()) {
+      void triggerOnlineChaseCloak();
+      return;
+    }
+    if (!BlindNav.active) return;
+    const echo = BlindNav.triggerBell(performance.now(), race.rider, nightBellTarget(race));
+    if (echo.triggered) playSonarEcho(echo.pan, echo.distance);
     updateHud();
   };
   ui.touchBell?.addEventListener('click', () => { ringBell(); focusStage(); });
@@ -1035,7 +1051,8 @@ function run() {
     const skinEntry=ghost.id?(remoteSkins.get(ghost.id)??(ghost.skin?riderSkins.prepare(ghost.skin):null)):friendSkin;
     const customSkin=activeSkinMesh(skinEntry,kind);
     if(kind!=='bike') {
-      const lean=kind==='chair'?0:ghost.steering*clamp(Math.abs(ghost.speed)*.026,0,.216), rig=getRig(kind);
+      const shake=(ghost.contactShake??0)*Math.sin(waterTime*42)*.14;
+      const lean=(kind==='chair'?0:ghost.steering*clamp(Math.abs(ghost.speed)*.026,0,.216))+shake, rig=getRig(kind);
       const armed=(kind==='ebike'||kind==='trail')&&customSkin&&skinEntry?.hasArms;
       if (armed) limbMesh.update(movingPoweredSkinArms(skinEntry.skin,rig,ghost.steering??0));
       return poweredPose(rig,placement(add(ghost.position,[0,.006,0]),lean,-ghost.heading,pitch),ghost,customSkin,armed?limbMesh:null);
@@ -1047,13 +1064,16 @@ function run() {
     const pose=movingParts(ghost.travel,steer,rig.grip,{skin:customSkin?skinEntry.skin:null});
     limbMesh.update(pose.shape);
     const spin=-ghost.travel/TYRE_RADIUS;
-    const lean=ghost.steering*clamp(Math.abs(ghost.speed)*.026,0,.216);
+    const shake=(ghost.contactShake??0)*Math.sin(waterTime*42)*.16;
+    const lean=ghost.steering*clamp(Math.abs(ghost.speed)*.026,0,.216)+shake;
     const root=placement(add(ghost.position,[0,.006,0]),lean,-ghost.heading,pitch);
     return [[rig.frame,root],[rig.wheel,multiply(root,placement(REAR,0,0,spin))],
       [rig.wheel,multiply(root,placement(transform(steer,FRONT),0,turn,spin))],
       [rig.fork,multiply(root,forkPose)],[customSkin??rig.body,multiply(root,pose.bodyPose)],[limbMesh,root]];
   }
   const routeMeshes = new Map(), noRoute = [];
+  const nightReflector = createNightCheckpointReflector(gpu);
+  const nightSonar = createNightSonarVisuals(gpu);
   let renderScale=1,renderedSettings=-1,lastStageWidth=0,lastStageHeight=0;
   const rideFeedback = createRideFeedback();
   let previousCamera, steering=Infinity, parts,bow,facing,waterTime=0,animationId,lastCameraRevision=-1,poseRig,poseSkin,posePhase,poseTuck,poseStand,poseBrakePitch;
@@ -1107,7 +1127,7 @@ function run() {
     const firstPerson = preferences.cameraView === 'first';
     const liveSteering = controlsLocked ? 0 : updateDrive().steering;
     const visual = rideFeedback(rider, liveSteering, race.paused ? 0 : dt, motion.matches);
-    const root=placement(add(p,[0,.004,0]),poseVisual.lean+(rider.vehicle==='bike'?bicycleRock(rider):0)+visual.vibration,-poseVisual.heading,pitch);
+    const root=placement(add(p,[0,.004-visual.compression,0]),poseVisual.lean+(rider.vehicle==='bike'?bicycleRock(rider):0)+visual.vibration,-poseVisual.heading,pitch);
     let riderMeshes,tagHeight=1.88;
     const customSkin=activeSkinMesh(ownSkin,rider.vehicle);
     if (firstPerson) riderMeshes = noRoute;
@@ -1139,8 +1159,19 @@ function run() {
     }
     if(lastCameraRevision!==cameraRevision){previousCamera=undefined;lastCameraRevision=cameraRevision;}
     previousCamera=rideCamera(race,width/height,previousCamera,dt,preferences.cameraView,motion.matches);
+    const { hideRoute } = BlindNav.visibility();
+    const activeSonar = hideRoute ? BlindNav.sonarState(performance.now()) : null;
+    const headPitch = -.11 + Math.min(.04, Math.max(0, rider.speed) * blindNavRules.headlightSpeedScale) +
+      (rider.sprinting ? blindNavRules.headlightSprintPitch : 0) + (activeSonar ? blindNavRules.headlightSonarBoost : 0);
+    const head = { pos: [p[0], p[1] + .92, p[2]], dir: normalize([Math.cos(rider.heading), headPitch, Math.sin(rider.heading)]) };
     let route = noRoute;
-    if (race.phase !== 'free' && !BlindNav.visibility().hideRoute) {
+    if (hideRoute) {
+      const reflector = nightReflector(race, head);
+      route = [
+        ...(reflector ? [reflector] : []),
+        ...nightSonar(activeSonar, race.worldQuery, waterTime * 1.4),
+      ];
+    } else if (race.phase !== 'free') {
       const leg=activeStage(race.event,race.nextGate), key=leg??race.event;
       if(!routeMeshes.has(key)) {
         for(const [old,{arrows,braking}] of routeMeshes) {
@@ -1156,13 +1187,13 @@ function run() {
       const decorations=routeMeshes.get(key);
       route = preferences.brakeLine ? decorations.braking : decorations.arrows;
     }
-    const ghost=preferences.ghost&&!getOnlineRoom()&&!race.rivals?.length&&!ShadowChase.active?race.ghost:null;
+    const ghost=preferences.ghost&&!hideRoute&&!getOnlineRoom()&&!race.rivals?.length&&!ShadowChase.active?race.ghost:null;
     const ghosts=ghostMeshes(ghost);
     const chasePose=!getOnlineRoom()&&ShadowChase.phase==='active'?ShadowChase.visibleGhostPose():null;
     if(chasePose) ghosts.push(...ghostMeshes(chasePose,ghostLimbs));
     const aiRiders=race.rivals?.map(actor=>actor.pose).filter(Boolean)??[];
     const onlineChaseView = getOnlineRoom() ? getOnlineChaseView(performance.now()) : null;
-    const extraRiders=getOnlineRoom()?(onlineChaseView?.snap?.active?onlineChaseView.visibleRiders:onlineRiderPoses(performance.now())):(aiRiders.length?aiRiders:preferences.ghost?race.extraGhosts:[]);
+    const extraRiders=getOnlineRoom()?(onlineChaseView?.snap?.active?onlineChaseView.visibleRiders:onlineRiderPoses(performance.now())):(aiRiders.length?aiRiders:preferences.ghost&&!hideRoute?race.extraGhosts:[]);
     for (const [index,remote] of extraRiders.entries()) {
       if(!roomLimbs[index]) continue;
       if(!aiRiders.length) ghosts.push(...ghostMeshes(remote,roomLimbs[index]));
@@ -1176,10 +1207,11 @@ function run() {
       if(roomLimbs[index]) trafficModels.push(...ghostMeshes(rival,roomLimbs[index]));
     }
     if(!getOnlineRoom()&&race.phase==='free'&&CampusCourier.active&&CampusCourier.target&&CampusCourier.campus===getActiveCampus()) {
-      const tp=CampusCourier.target.p;
-      trafficModels.push([courierBeacon,placement([tp[0],tp[1],tp[2]],0,waterTime*1.5,0)]);
+      for (const order of CampusCourier.activeOrders()) {
+        const tp = order.p;
+        trafficModels.push([courierBeacon,placement([tp[0],tp[1],tp[2]],0,waterTime*1.5,0)]);
+      }
     }
-    const head={pos:[p[0],p[1]+.92,p[2]],dir:normalize([Math.cos(rider.heading),-.11,Math.sin(rider.heading)])};
     if(currentWeather().rain&&!world.rainPuddles) {
       world.rainPuddles=[[new gpu.Mesh(rainPuddleShape(getActiveCampus())),placement([0,0,0],0,0,0)]];
     }
@@ -1189,7 +1221,7 @@ function run() {
     if (firstPerson) ui.riderTag.hidden = true;
     else projectTag(ui.riderTag,previousCamera,transform(root,[-.08,tagHeight,0]),width,height);
     if (chasePose) {
-      setRawText(ui.friendTag, message`逃跑影子 · ${Math.round(ShadowChase.distance)}m`);
+      setText(ui.friendTag, '逃跑影子');
       const tagY = chasePose.vehicle === 'chair' ? 1.57 : 1.93;
       projectTag(ui.friendTag, previousCamera, add(chasePose.position, [0, tagY, 0]), width, height);
     } else if (race.opponent&&ghost&&ghosts.length) {
@@ -1219,7 +1251,7 @@ function run() {
       projectTag(ui.courierTag,previousCamera,add(CampusCourier.target.p,[0,7.5,0]),width,height);
     } else if(ui.courierTag) ui.courierTag.hidden=true;
     const gates=race.event.gates,gate=gates[race.nextGate];
-    if (race.phase === 'race' && gate && length(subtract(p,gate.p)) < 96) {
+    if (!hideRoute && race.phase === 'race' && gate && length(subtract(p,gate.p)) < 96) {
       setText(ui.gateTag,gate.index > 0 && gate.index < gates.length-1 ? message`检查点 ${gate.number}` : gate.number);
       const markerHeight = getCampusProvider(race.worldQuery.campus, race.worldQuery.mapRevision)?.gateTagHeight ?? 6.04;
       projectTag(ui.gateTag, previousCamera,
@@ -1294,6 +1326,7 @@ function run() {
     const freeRunning = !getOnlineRoom()&&!settingsOpen&&!pendingCampus&&!ui.seedDialog.open&&!ui.friendDialog.open&&!ui.onlineDialog.open&&!ui.medalDialog?.open&&!ui.travelDialog.open;
     const chaseLocked = (!getOnlineRoom() && ShadowChase.phase === 'headstart') ||
       Boolean(chaseSnap && (chaseSnap.phase === 'count' || chaseSnap.hunterLocked || chaseSnap.isCaught));
+    driveInput.pollGamepad(now, race.rider, (roomRacing || freeRunning) && !race.paused && !chaseLocked && !mapOpen);
     if (roomRacing || freeRunning) {
       if (!roomRacing && wallTime > 1 && (race.phase === 'race' || race.phase === 'count' || ShadowChase.isRunning())) {
         if (!race.attemptId || !race.gameplay.setPaused(race.attemptId, true)) race.paused = true;
@@ -1311,7 +1344,8 @@ function run() {
           CampusCourier.tick(dt, race.rider, getActiveCampus(), now);
         }
         if (BlindNav.active && (race.phase === 'race' || ShadowChase.phase === 'active')) {
-          BlindNav.tick(now, race.rider, null, getActiveCampus(), playCustomSound);
+          BlindNav.tick(now, race.rider, race.worldQuery, getActiveCampus(), playCustomSound);
+          BlindNav.updateRoadbook(now, race, race.worldQuery);
         }
       }
     }

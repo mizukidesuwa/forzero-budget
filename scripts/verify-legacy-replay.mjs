@@ -113,4 +113,37 @@ const standalone=spawnSync(process.execPath,['--input-type=module','-e',`
   await import('./src/ui/courier-activity.js');
 `],{encoding:'utf8'});
 assert.equal(standalone.status,0,standalone.stderr);
-console.log('Archived ghost replay preserves exact timing, old projection and height, and active collisions. Independent courier replay, delivery marker and profile isolation passed.');
+// Free-roam multi-order CampusCourier: 3 distinct orders, out-of-order completion, collision & jolt penalties with cooldown
+{
+  const freeRace = { phase: 'free', rider: { position: [0, 0, 0], vehicle: 'bike', bike: stockBike, collisionCount: 0, contactImpulse: 0 } };
+  worldState.race = freeRace;
+  assert.equal(CampusCourier.start('szu', freeRace.rider.position, freeRace.rider), true);
+  const initialOrders = CampusCourier.activeOrders();
+  assert.equal(initialOrders.length, 3);
+  assert.equal(new Set(initialOrders.map(order => order.id)).size, 3, 'Free courier spawns 3 distinct orders');
+
+  // Heavy jolt & collision penalties obey cooldown
+  const beforeJolt = CampusCourier.remaining;
+  freeRace.rider.contactImpulse = .9;
+  CampusCourier.tick(.1, freeRace.rider, 'szu', clock());
+  assert.ok(beforeJolt - CampusCourier.remaining >= 1.5, 'Heavy jolt deducts courier time');
+  const afterJolt = CampusCourier.remaining;
+  freeRace.rider.collisionCount = 1;
+  CampusCourier.tick(.1, freeRace.rider, 'szu', clock());
+  assert.ok(afterJolt - CampusCourier.remaining < .5, 'Penalty cooldown prevents immediate double deduction');
+
+  // Deliver the 3rd order out of order and verify replacement keeps 3 active distinct orders
+  const thirdOrder = initialOrders[2];
+  freeRace.rider.contactImpulse = 0;
+  freeRace.rider.position = [...thirdOrder.p];
+  CampusCourier.tick(.1, freeRace.rider, 'szu', clock());
+  assert.equal(CampusCourier.deliveries, 1);
+  assert.equal(CampusCourier.streak, 1);
+  const afterDelivery = CampusCourier.activeOrders();
+  assert.equal(afterDelivery.length, 3);
+  assert.equal(new Set(afterDelivery.map(order => order.id)).size, 3);
+  assert.ok(!afterDelivery.some(order => order.id === thirdOrder.id), 'Delivered order is replaced by a fresh landmark');
+  CampusCourier.stop(false);
+}
+
+console.log('Archived ghost replay preserves exact timing, old projection and height, and active collisions. Independent courier replay, multi-order, delivery marker and profile isolation passed.');

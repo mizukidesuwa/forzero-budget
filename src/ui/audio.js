@@ -1,5 +1,5 @@
 import { getPreferences, worldState } from '../core/state.js';
-import { randomSource } from '../core/math.js';
+import { clamp, randomSource } from '../core/math.js';
 import { knownSoundVolume, soundVolumeRange } from '../data/interface.js';
 import { rideFeedback } from '../data/ride-controls.js';
 import { rideAudioTargets } from '../ride/ride-feedback.js';
@@ -108,6 +108,14 @@ function ensureRideAudioEngine() {
     const slipGain = ctx.createGain();
     slipGain.gain.value = 0;
 
+    const thump = ctx.createOscillator(), thumpGain = ctx.createGain();
+    thump.frequency.value = rideFeedback.terrainImpact.frequency;
+    thumpGain.gain.value = 0;
+    const motor = ctx.createOscillator(), motorTwin = ctx.createOscillator();
+    const motorFilter = ctx.createBiquadFilter(), motorGain = ctx.createGain(), twinGain = ctx.createGain();
+    motorFilter.type = 'lowpass';
+    motorGain.gain.value = twinGain.gain.value = 0;
+
     const masterGain = ctx.createGain();
     masterGain.gain.value = isSoundEnabled() ? 0.55 : 0;
 
@@ -124,13 +132,24 @@ function ensureRideAudioEngine() {
     noise.connect(slipFilter);
     slipFilter.connect(slipGain);
     slipGain.connect(masterGain);
+    thump.connect(thumpGain);
+    thumpGain.connect(masterGain);
+    motor.connect(motorFilter);
+    motorTwin.connect(twinGain);
+    twinGain.connect(motorFilter);
+    motorFilter.connect(motorGain);
+    motorGain.connect(masterGain);
 
     masterGain.connect(soundOutput);
     noise.start();
     grains.start();
+    thump.start();
+    motor.start();
+    motorTwin.start();
 
     rideAudioEngine = {
       ctx, noise, windFilter, windGain, surfFilter, surfGain, grains, grainDepth, slipFilter, slipGain, masterGain,
+      thumpGain, motor, motorTwin, motorFilter, motorGain, twinGain,
       freehubPhase: 0, lastTickAt: 0,
     };
     return rideAudioEngine;
@@ -168,6 +187,8 @@ export function updateRideAudio(rider, dt, active = true) {
       engine.surfGain.gain.setTargetAtTime(0, now, 0.05);
       engine.grainDepth.gain.setTargetAtTime(0, now, 0.05);
       engine.slipGain.gain.setTargetAtTime(0, now, 0.05);
+      engine.thumpGain.gain.setTargetAtTime(0, now, .025);
+      engine.motorGain.gain.setTargetAtTime(0, now, .025);
       engine.freehubPhase = 0;
       return;
     }
@@ -178,13 +199,23 @@ export function updateRideAudio(rider, dt, active = true) {
     engine.windFilter.frequency.setTargetAtTime(windFreq, now, 0.08);
     engine.windGain.gain.setTargetAtTime(windAmt * (1 + wake * .34), now, 0.08);
 
-    const { surfaceGain, surfaceFrequency, grainRate, grainDepth, slipGain, slipFrequency, freewheelRate } = rideAudioTargets(rider);
+    const { surfaceGain, surfaceFrequency, grainRate, grainDepth, slipGain, slipFrequency, freewheelRate,
+      thump, motor } = rideAudioTargets(rider);
     engine.surfFilter.frequency.setTargetAtTime(surfaceFrequency, now, .025);
     engine.surfGain.gain.setTargetAtTime(surfaceGain, now, surfaceGain ? .025 : .055);
     engine.grains.frequency.setTargetAtTime(grainRate, now, .025);
     engine.grainDepth.gain.setTargetAtTime(grainDepth, now, surfaceGain ? .025 : .055);
     engine.slipFilter.frequency.setTargetAtTime(slipFrequency, now, .055);
     engine.slipGain.gain.setTargetAtTime(slipGain, now, .055);
+    engine.thumpGain.gain.setTargetAtTime(thump, now, .025);
+    engine.motorGain.gain.setTargetAtTime(motor?.gain ?? 0, now, .05);
+    if (motor) {
+      if (engine.motor.type !== motor.wave) engine.motor.type = motor.wave;
+      engine.motor.frequency.setTargetAtTime(motor.frequency, now, .04);
+      engine.motorFilter.frequency.setTargetAtTime(320 + motor.frequency * 2.25, now, .04);
+      engine.motorTwin.frequency.setTargetAtTime(motor.frequency * 1.065, now, .04);
+      engine.twinGain.gain.setTargetAtTime(rider.vehicle === 'chair' ? .5 : 0, now, .04);
+    }
 
     if (freewheelRate) {
       engine.freehubPhase += dt * freewheelRate;
@@ -297,6 +328,39 @@ export function playCustomSound(key) {
     });
     return true;
   } catch { return playBuiltInTone(key); }
+}
+
+export function playSonarEcho(pan = 0, distance = 50) {
+  if (!isSoundEnabled()) return false;
+  try {
+    const ctx = getToneContext(true);
+    if (!ctx) return false;
+    const clampedPan = clamp(Number.isFinite(pan) ? pan : 0, -1, 1);
+    const dist = clamp(Number.isFinite(distance) ? distance : 50, 5, 160);
+    const echoDelay = clamp(dist / 320, .055, .24);
+    const basePitch = clamp(1340 - dist * 4.5, 620, 1380);
+    const dest = typeof ctx.createStereoPanner === 'function' ? (() => {
+      const panner = ctx.createStereoPanner();
+      panner.pan.setValueAtTime(clampedPan, ctx.currentTime);
+      panner.connect(soundOutput);
+      return panner;
+    })() : soundOutput;
+    const start = ctx.currentTime + 0.005;
+    for (const [offset, freq, peak, dur] of [[0, basePitch, .08, .09], [echoDelay, basePitch * 1.18, .055, .14]]) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, start + offset);
+      gain.gain.setValueAtTime(0.0001, start + offset);
+      gain.gain.linearRampToValueAtTime(peak, start + offset + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + offset + dur);
+      osc.connect(gain);
+      gain.connect(dest);
+      osc.start(start + offset);
+      osc.stop(start + offset + dur + 0.02);
+    }
+    return true;
+  } catch { return false; }
 }
 
 worldState.hooks.playSound = playCustomSound;

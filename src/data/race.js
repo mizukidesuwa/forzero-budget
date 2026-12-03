@@ -5,9 +5,9 @@ export const MEDAL_RANKS = { author: 4, gold: 3, silver: 2, bronze: 1, '': 0 };
 export const courseVariantRules = { laps: [1, 2, 3], loopTolerance: .6 };
 
 export const rivalDrivers = [
-  { name: '王牌', paint: 'red', lane: 0, target: 1 },
-  { name: '直道尾流', paint: 'shared', lane: 1.26, target: 1.075 },
-  { name: '稳健学长', paint: 'bay', lane: -1.26, target: 1.16 },
+  { name: '王牌', paint: 'red', lane: 0, target: 1, style: 'aggressive', apexBias: .85, defendGain: .75, skillAffinity: 1.0 },
+  { name: '直道尾流', paint: 'shared', lane: 1.26, target: 1.03, style: 'drafter', apexBias: .58, defendGain: .42, skillAffinity: 1.08 },
+  { name: '稳健学长', paint: 'bay', lane: -1.26, target: 1.06, style: 'steady', apexBias: .68, defendGain: .25, skillAffinity: .92 },
 ];
 export const rivalStartProtection = 3;
 
@@ -42,9 +42,9 @@ export const draftingRules = {
 };
 
 export const rivalRules = {
-  duel: { name: '街头劲敌', lane: 1.25, target: 1 },
+  duel: { name: '街头劲敌', lane: 1.25, target: 1, style: 'aggressive', apexBias: .85, defendGain: .78, skillAffinity: 1.0 },
   gridLead: [4.6, 3.0, 1.55], duelLead: .72, reaction: .16, reactionSpacing: .08,
-  difficulty: { standard: .99, strong: .925 },
+  difficulty: { standard: .99, strong: .925, elite: recordRules.authorScale, personal: recordRules.authorScale },
   behavior: {
     standard: {
       laneBias: .24, lineResponse: .16, curvePace: .95, mistake: .92,
@@ -63,4 +63,32 @@ export const rivalRules = {
   },
   maxHeight: 1.5, headingDot: .8, minFollowGap: -.15, maxFollowGap: 3.5, maxFollowSide: 1.18,
   yieldGap: .12, followGap: 1.1, followGain: 1.7,
+  apexLookAheadMs: 950,
+  apexTurnGain: 1.75,
+  apexEntrySwing: .42,
+  apexMaxOffset: 1.35,
+  slingshotCutOffset: 1.48,
+  defendDistance: 9.5,
+  defendSideWindow: 1.35,
+  defendMaxShift: .85,
+  contact: Object.freeze({
+    lateralImpulse: 2.45,
+    speedLoss: .14,
+    maxSpeedLoss: .28,
+    springStiffness: 16,
+    springDamping: 6.2,
+    speedRecoveryRate: 3.4,
+    shakeDecay: 7.5,
+    cooldownMs: 360,
+  }),
+  tactics: Object.freeze({
+    finalSprintMeters: 180,
+    exitStraightSteer: .06,
+    exitBoostRate: 1.07,
+    exitBoostDurationMs: 1600,
+    counterRate: 1.085,
+    counterDurationMs: 2200,
+    finalSprintRate: 1.09,
+    cooldownMs: 7500,
+  }),
 };

@@ -13,6 +13,7 @@ import { setText } from './language.js';
  * @property {HudCheckpoint | null} checkpoint
  * @property {boolean} checkpointPulse
  * @property {HudNotice | null} blind
+ * @property {boolean} [touchBell]
  * @property {HudCallout | null} callout
  */
 
@@ -39,7 +40,7 @@ export function createSceneHud(ui) {
       syncCalloutVisibility();
     },
     /** @param {SceneHudState} view */
-    render({ panel, route, warning, checkpoint, checkpointPulse, blind, callout: currentCallout }) {
+    render({ panel, route, warning, checkpoint, checkpointPulse, blind, touchBell, callout: currentCallout }) {
       const timed = panel?.mode === 'timed';
       const activity = panel?.mode !== 'timed' ? panel : null;
       ui.timing.hidden = !timed;
@@ -59,7 +60,7 @@ export function createSceneHud(ui) {
       if (blind) ui.blindHint.dataset.tone = blind.tone;
       else delete ui.blindHint.dataset.tone;
       ui.miniButton.hidden = Boolean(blind);
-      ui.touchBell.hidden = !blind;
+      ui.touchBell.hidden = !(touchBell ?? blind);
 
       callout = currentCallout;
       syncCalloutVisibility();

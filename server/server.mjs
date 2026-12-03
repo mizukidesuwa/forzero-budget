@@ -549,6 +549,27 @@ function applyCommand(room,player,body) {
       if (!tagChaseRunner(room,player.id,body.targetId,ms)) throw new RoomError('无法拦截该目标或目标已被抓获。');
       break;
     }
+    case 'chase-cloak': {
+      if (room.format!=='chase' || !isCurrentRound(room,player,body) || !room.round?.chase) {
+        throw new RoomError('这一轮已结算。');
+      }
+      const chase = room.round.chase;
+      const now = Date.now();
+      if (now >= room.round.deadline) throw new RoomError('这一轮已结算。');
+      if (now < room.round.goAt) throw new RoomError('倒计时结束后可使用静默滑行。',409);
+      if (player.id===chase.hunterId) throw new RoomError('只有逃跑者可以使用静默滑行。',403);
+      if (chase.caught?.[player.id] !== undefined) throw new RoomError('已被抓获，无法使用静默滑行。',409);
+      const retiredSet = new Set(room.round.results.filter(r => r.retired || r.ms === null).map(r => r.id));
+      if (retiredSet.has(player.id)) throw new RoomError('当前已退出本轮。',409);
+      const existing = chase.cloaks?.[player.id];
+      if (existing && now < existing.readyAt) throw new RoomError('静默滑行冷却中。',409);
+      chase.cloaks ??= {};
+      chase.cloaks[player.id] = {
+        until: now + sharedRules.ONLINE_CHASE_RULES.cloakDurationMs,
+        readyAt: now + sharedRules.ONLINE_CHASE_RULES.cloakCooldownMs,
+      };
+      break;
+    }
     case 'district-zone': {
       if (room.format!==DISTRICT_CHASE_RULES.format || !isCurrentRound(room,player,body) || !room.round.chase) {
         throw new RoomError('这一轮已结算。');
@@ -803,7 +824,7 @@ async function listenWithFallback(server,host,requestedPort,allowFallback) {
 const gameVersion = (page, assets) => /(?:FORZERO:\s*BUDGET[^<]*?|荔园环骑)\s+([0-9.]+)<\/title>/
   .exec(String(assets?.['/index.html']?.body ?? page))?.[1] ?? null;
 
-const desktopSaveVersions = ['3.0.1','3.0.0','2.6.6fork-b7','2.6.6fork-b6','2.6.6fork-b5','2.6.6','2.6.5','2.6.4','2.6.3','2.6.2','2.6.1','2.6.0','2.5.7','2.5.6','2.5.5','2.5.4','2.5.3','2.5.2','2.5.1.1','2.5.1','2.5.0','2.4.0','2.3.4','2.3.3.1','2.3.3','2.3.2','2.3.1',
+const desktopSaveVersions = ['3.0.2','3.0.1','3.0.0','2.6.6fork-b7','2.6.6fork-b6','2.6.6fork-b5','2.6.6','2.6.5','2.6.4','2.6.3','2.6.2','2.6.1','2.6.0','2.5.7','2.5.6','2.5.5','2.5.4','2.5.3','2.5.2','2.5.1.1','2.5.1','2.5.0','2.4.0','2.3.4','2.3.3.1','2.3.3','2.3.2','2.3.1',
   '2.1.0','2.0.0','1.9.1.1','1.9.1','1.9.0','1.8.8','1.8.7','1.8.6','1.8.5','1.8.1'];
 const legacySaveVersions = ['1.8.0','1.7.0','1.6.6','1.6.5','1.6.4','1.6.3','1.6.2','1.6.1','1.6.0','1.5.0'];
 

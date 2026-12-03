@@ -1,7 +1,7 @@
 // @ts-check
 import { mapDefinition } from '../data/maps.js';
 import { recordRules } from '../data/race.js';
-import { LEGACY_RIDE_RULES_REVISION, RIDE_RULES_REVISION } from '../data/ride-controls.js';
+import { RIDE_RULES_REVISION, isKnownRideRulesRevision } from '../data/ride-controls.js';
 import tuning from '../ride/tuning-rules.js';
 import { recordingRules, validReplay } from '../replay/ghost.js';
 import { resolveRouteRef, routeRefForCourse } from '../world/route-resolver.js';
@@ -128,7 +128,7 @@ export function readGroupedPersonalResult(raw, key, currentEvent) {
         run.samples.length && !validReplay(run, run.splits.length)) return null;
 
     let reason = '';
-    if (![LEGACY_RIDE_RULES_REVISION, RIDE_RULES_REVISION].includes(conditions.rulesRevision)) reason = '规则未核实';
+    if (!isKnownRideRulesRevision(conditions.rulesRevision)) reason = '规则未核实';
     else if (!score.parts || Object.keys(score.parts).length !== Object.keys(parts).length ||
         Object.entries(parts).some(([slot, options]) => !Object.hasOwn(options, score.parts[slot]))) reason = '预算未核实';
     else if (tuning.summarize(conditions.vehicle, score.parts).illegal) return null;

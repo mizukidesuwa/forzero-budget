@@ -12,6 +12,8 @@ const { districtRules } = require('./district-rules.cjs');
 /** @type {Map<string, Readonly<DistrictScene>>} */
 const scenes = new Map();
 const UCL_DISTRICT_SCENE = Object.freeze({ sceneId: 'ucl-district-chase', sceneRevision: '1' });
+const SZU_DISTRICT_SCENE = Object.freeze({ sceneId: 'szu-district-chase', sceneRevision: '1' });
+const SHUNDE2_DISTRICT_SCENE = Object.freeze({ sceneId: 'shunde2-district-chase', sceneRevision: '1' });
 const sceneToken = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
 
 /** @param {DistrictScene} scene @returns {Readonly<DistrictScene>} */
@@ -52,6 +54,16 @@ function districtChaseZoneAt(scene, x, z, kind) {
   return scene.zones.find(zone => zone.kind === kind && Math.hypot(zone.x - x, zone.z - z) <= zone.radius) ?? null;
 }
 
+/** @returns {Readonly<DistrictScene>[]} */
+function districtScenes() {
+  return [...scenes.values()];
+}
+
+/** @param {string} mapId @returns {Readonly<DistrictScene> | null} */
+function districtSceneForMap(mapId) {
+  return [...scenes.values()].find(scene => scene.mapId === mapId) ?? null;
+}
+
 registerDistrictScene({
   ...UCL_DISTRICT_SCENE,
   mapId: 'ucl', mapRevision: '2.6.6', courseId: 'square-circuit',
@@ -65,4 +77,33 @@ registerDistrictScene({
   ],
 });
 
-module.exports = { UCL_DISTRICT_SCENE, districtScene, districtSceneReference, districtChaseZoneAt, registerDistrictScene };
+registerDistrictScene({
+  ...SZU_DISTRICT_SCENE,
+  mapId: 'szu', mapRevision: '2.6.6', courseId: 'libraries',
+  rulesId: 'district-chase', rulesRevision: '1',
+  start: { x: -52, z: 15, heading: -0.23 },
+  zones: [
+    { id: '1', kind: 'trigger', name: '汇智楼南侧广场', x: -2, z: 91, radius: 9 },
+    { id: '2', kind: 'trigger', name: '中部教学路', x: 78, z: -23, radius: 9 },
+    { id: 'A', kind: 'exit', name: '东侧联络道口', x: 139, z: 53, radius: 9 },
+    { id: 'B', kind: 'exit', name: '立德门内侧口', x: -92, z: 39, radius: 9 },
+  ],
+});
+
+registerDistrictScene({
+  ...SHUNDE2_DISTRICT_SCENE,
+  mapId: 'shunde2', mapRevision: '2.6.6fork-b7', courseId: 'shunde2-lake',
+  rulesId: 'district-chase', rulesRevision: '1',
+  start: { x: 0, z: -14, heading: -Math.PI },
+  zones: [
+    { id: '1', kind: 'trigger', name: '栖霭西堤弯', x: -108, z: 106, radius: 10 },
+    { id: '2', kind: 'trigger', name: '槿港引道', x: 210, z: 13, radius: 10 },
+    { id: 'A', kind: 'exit', name: '苇汐桥口', x: 399, z: 90, radius: 10 },
+    { id: 'B', kind: 'exit', name: '栖霭西堤北口', x: -78, z: 285, radius: 10 },
+  ],
+});
+
+module.exports = {
+  UCL_DISTRICT_SCENE, SZU_DISTRICT_SCENE, SHUNDE2_DISTRICT_SCENE,
+  districtScene, districtScenes, districtSceneForMap, districtSceneReference, districtChaseZoneAt, registerDistrictScene,
+};

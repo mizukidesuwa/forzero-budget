@@ -2,12 +2,16 @@ import { knownLaunchMode } from '../data/modes.js';
 import { aiWins } from '../race/ai-results.js';
 import { ShadowChase } from '../race/chase.js';
 import { courseIsLoop, getCourseVariant } from '../race/course-variants.js';
+import { hasSeedCourses } from '../race/seed-code.js';
 import { getLanguage, message } from './language.js';
 
 let winsShown = null;
 
 export function updateRaceOptions(ui, race, locked) {
   const { event, opponent, practice } = race;
+  const randomNight = ui.raceMode.querySelector('option[value="blind-random"]');
+  randomNight.hidden = randomNight.disabled = !hasSeedCourses(event.campus);
+  if (randomNight.disabled && ui.raceMode.value === randomNight.value) ui.raceMode.value = 'blind';
   const readOnly = locked || Boolean(opponent || practice);
   ui.courseVariants.hidden = readOnly || Boolean(event.seed);
   if (!ui.courseVariants.hidden) {
@@ -16,8 +20,12 @@ export function updateRaceOptions(ui, race, locked) {
     ui.courseLaps.value = String(event.variant?.laps ?? 1);
   }
   const mode = knownLaunchMode(ui.raceMode.value);
-  ui.aiOptions.hidden = readOnly || mode === 'solo' || mode === 'blind';
+  ui.aiOptions.hidden = readOnly || mode === 'solo' || mode === 'blind' || mode === 'blind-random';
   if (!ui.aiOptions.hidden) {
+    for (const option of ui.aiDifficulty.options) {
+      option.hidden = option.disabled = mode === 'chase' && (option.value === 'elite' || option.value === 'personal');
+    }
+    if (ui.aiDifficulty.selectedOptions[0]?.disabled) ui.aiDifficulty.value = 'standard';
     const vehicle = race.entryVehicle, difficulty = ui.aiDifficulty.value;
     const wins = mode === 'chase' ? ShadowChase.progress.wins : aiWins(event, vehicle, mode, difficulty);
     if (winsShown?.event !== event || winsShown.vehicle !== vehicle || winsShown.wins !== wins ||

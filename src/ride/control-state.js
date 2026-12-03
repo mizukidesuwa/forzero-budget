@@ -1,11 +1,19 @@
 // @ts-check
 
-import { brakingControls } from '../data/ride-controls.js';
+import { brakingControls, keyboardSteering } from '../data/ride-controls.js';
 import { clamp, mix } from '../core/math.js';
 
 /** @typedef {{ steering?: number, left?: boolean, right?: boolean }} SteeringInput */
 /** @typedef {{ brake: number, speed: number, stationaryBrake: number, brakeHeldFromMotion?: boolean, brakePress?: number, brakeDeceleration?: number }} BrakeState */
-/** @typedef {{ brake?: boolean, brakePress?: number }} BrakeInput */
+/** @typedef {{ brake?: boolean, brakePress?: number, brakePressure?: number }} BrakeInput */
+
+/** @param {number} axis @param {number} heldMs */
+export function rampKeyboardSteering(axis, heldMs) {
+  const { precisionMs, precisionSteer, fullSteerMs } = keyboardSteering;
+  const light = clamp(heldMs / precisionMs, 0, 1) * precisionSteer;
+  const held = clamp((heldMs - precisionMs) / (fullSteerMs - precisionMs), 0, 1);
+  return axis * (light + (1 - precisionSteer) * held);
+}
 
 /** @param {SteeringInput} input @returns {number} */
 export function steeringAxis(input) {
@@ -27,11 +35,12 @@ export function updateBrakePressure(rider, input, dt) {
   }
   rider.brakePress = input.brakePress;
   rider.brakeDeceleration = 0;
+  const pressure = input.brake ? clamp(input.brakePressure ?? 1, 0, 1) : 0;
   const rate = input.brake ? engageRate : releaseRate;
-  rider.brake = mix(rider.brake, input.brake ? 1 : 0, 1 - Math.exp(-rate * dt));
+  rider.brake = mix(rider.brake, pressure, 1 - Math.exp(-rate * dt));
   if (input.brake && rider.speed > forwardStopSpeed && !rider.brakeHeldFromMotion) {
     rider.brakeHeldFromMotion = true;
-    rider.brake = Math.max(initialBite, rider.brake);
+    rider.brake = Math.max(initialBite * pressure, rider.brake);
   }
 }
 

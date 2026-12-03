@@ -1,7 +1,57 @@
 // @ts-check
 
 export const LEGACY_RIDE_RULES_REVISION = '2.6.6';
-export const RIDE_RULES_REVISION = 'ride-controls-v1';
+export const RIDE_RULES_REVISION = 'ride-controls-v2';
+export const KNOWN_RIDE_RULES_REVISIONS = Object.freeze([
+  LEGACY_RIDE_RULES_REVISION,
+  'ride-controls-v1',
+  RIDE_RULES_REVISION,
+]);
+
+/** @param {unknown} revision */
+export function isKnownRideRulesRevision(revision) {
+  return typeof revision === 'string' && KNOWN_RIDE_RULES_REVISIONS.includes(revision);
+}
+
+/** @param {unknown} revision */
+export function isLegacyRideRulesRevision(revision) {
+  return isKnownRideRulesRevision(revision) && revision !== RIDE_RULES_REVISION;
+}
+
+export const corneringPhysics = Object.freeze({
+  flipLeanFloor: .04,
+  flipLeanFull: .26,
+  flipYawRateScale: .60,
+  flipLeanRateScale: .78,
+  saturationStart: .86,
+  saturationSpan: .14,
+  saturationCapGain: .12,
+  understeerStart: 1.0,
+  understeerSlope: .28,
+  understeerFloor: .72,
+  overLimitScrub: 3.6,
+  chairOverLimitScrub: 1.4,
+  trailBrakeMin: .08,
+  trailBrakePeak: .28,
+  trailBrakeMax: .46,
+  trailLeanFade: .24,
+  trailTurnInBonus: .09,
+  highLeanBrakeStart: .44,
+  highLeanBrakePenalty: .58,
+  highLeanBrakeSlip: .24,
+  pedalPulseAmp: .075,
+  pedalPulseLowSpeed: 5.5,
+});
+
+export const wallSlidePhysics = Object.freeze({
+  deadStopImpact: .88,
+  frontalThreshold: .74,
+  scrapeDrag: 1.65,
+  frontalMinScale: .36,
+  frontalMaxScale: .68,
+  deadStopScale: .38,
+  impactCooldownMs: 180,
+});
 
 export const brakingControls = Object.freeze({
   engageRate: 18,
@@ -17,6 +67,18 @@ export const touchSteering = Object.freeze({
   deadZoneRatio: .035,
   minimumDeadZone: 4,
   fullTravelRatio: .5,
+});
+
+export const keyboardSteering = Object.freeze({ precisionMs: 90, precisionSteer: .36, fullSteerMs: 195 });
+
+export const gamepadControls = Object.freeze({
+  deadZone: .12,
+  triggerThreshold: .04,
+  vibrationIntervalMs: 100,
+  vibrationDurationMs: 100,
+  gravelVibration: .16,
+  limitVibration: .27,
+  impactVibration: .48,
 });
 
 export const rideFeedback = Object.freeze({
@@ -42,5 +104,20 @@ export const rideFeedback = Object.freeze({
   grassFrequency: 225,
   slipFrequency: 760,
   slipFrequencyAtFullLoad: 600,
+  gripWarningStart: .72,
+  gripWarningFull: .88,
+  gripOverload: .90,
+  gripWarningFrequency: 305,
+  gripWarningGain: .055,
+  terrainImpact: Object.freeze({
+    gain: .075, frequency: 68, decayRate: 16, compressionMax: .037,
+    edgeImpulse: .33, riseSensitivity: 24, minimumSpeed: 3,
+  }),
   soundNoiseSeed: 118583,
+});
+
+export const motorAudio = Object.freeze({
+  ebike: { wave: 'sine', base: 104, speedPitch: 17, skillPitch: 64, slipPitch: 0, regenPitch: 36, gain: .035 },
+  chair: { wave: 'triangle', base: 61, speedPitch: 7, skillPitch: 33, slipPitch: 0, regenPitch: 0, gain: .037 },
+  trail: { wave: 'sawtooth', base: 33, speedPitch: 4.2, skillPitch: 18, slipPitch: 32, regenPitch: 0, gain: .049 },
 });

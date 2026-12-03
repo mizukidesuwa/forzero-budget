@@ -3,6 +3,7 @@ import { Readable, Writable } from 'node:stream';
 import { routeRules } from '../src/data/routes.js';
 import { districtChaseRules, districtScene } from '../src/data/modes.js';
 import { districtChaseContact, evaluateDistrictChase } from '../src/race/district-chase.js';
+import { advanceOnlineChaseLock } from '../src/race/online-chase.js';
 import { encodeRouteCode, parseRouteCode } from '../src/race/route-code.js';
 import {
   buildCustomNetworkRoute,
@@ -185,7 +186,7 @@ assert.equal(serverRouteRules.parseRouteCode(oversizedCode), null);
     totalRunners:1,caughtCount:0,remainingRunners:1,retiredIds:new Set(),countdownMs:0,elapsedMs:5000,
     remainingMs:80_000,headStartRemainingMs:0,hunterLocked:false,settledReason:null,
   };
-  const remote = {id:'r',name:'Runner',position:[120,.041,175],heading:0};
+  const remote = {id:'r',name:'Runner',position:[120,.041,177],heading:0};
   const fresh = evaluateDistrictChase(context,snap,{id:'2',ms:4000},[120,.041,180],[remote]);
   assert.equal(fresh.district.clueId,'2');
   assert.deepEqual(fresh.radarPings,[]);
@@ -277,13 +278,41 @@ assert.equal(serverRouteRules.parseRouteCode(oversizedCode), null);
     fakeNow = state.round.goAt + onlineChaseRules.headStartMs + 2000;
     const pingCache = { lastAt: -Infinity, byId: new Map() };
     const evalRes = evaluateOnlineChasePeers(session, [0, 0, 0], [
-      { id: p2.id, name: '逃跑乙', vehicle: 'bike', position: [5, 0, 0], heading: 0, speed: 5 },
+      { id: p2.id, name: '逃跑乙', vehicle: 'bike', position: [3, 0, 0], heading: 0, speed: 5 },
       { id: p3.id, name: '逃跑丙', vehicle: 'bike', position: [120, 0, 0], heading: 0, speed: 5 },
-    ], fakeNow, { pingCache });
+    ], fakeNow, { pingCache, query: { buildingAt: () => false } });
     assert.equal(evalRes.visibleRiders.length, 1);
     assert.equal(evalRes.visibleRiders[0].id, p2.id);
     assert.equal(evalRes.radarPings.length, 2);
     assert.equal(evalRes.catchCandidate?.id, p2.id);
+
+    // Runner cloak ("静默滑行") suppresses periodic radar pings at range while leaving unobstructed close sight visible
+    await cmd(players[1], 'chase-cloak', { round: 1, roundId: state.round.id });
+    state = players[0].stream.state();
+    const cloakPingCache = { lastAt: -Infinity, byId: new Map() };
+    const cloakedEval = evaluateOnlineChasePeers({ ...session, state }, [0, 0, 0], [
+      { id: p2.id, name: '逃跑乙', vehicle: 'bike', position: [120, 0, 0], heading: 0, speed: 5 },
+      { id: p3.id, name: '逃跑丙', vehicle: 'bike', position: [140, 0, 0], heading: 0, speed: 5 },
+    ], fakeNow + 100, { pingCache: cloakPingCache, query: { buildingAt: () => false } });
+    assert.deepEqual(cloakedEval.radarPings.map(p => p.id), [p3.id], 'Cloaked runner is hidden from periodic radar ping');
+    const cloakRunnerSnap = onlineChaseSnapshot({ ...session, id: p2.id, state }, fakeNow + 100);
+    assert.ok(cloakRunnerSnap.active && cloakRunnerSnap.cloakActiveMs > 0 && cloakRunnerSnap.cloakCooldownMs > cloakRunnerSnap.cloakActiveMs);
+    await cmd(players[1], 'chase-cloak', { round: 1, roundId: state.round.id }, 409);
+    await cmd(players[0], 'chase-cloak', { round: 1, roundId: state.round.id }, 403);
+    const [nearby] = evalRes.visibleRiders;
+    const blocked = evaluateOnlineChasePeers(session, [0, 0, 0], [nearby], fakeNow, { query: { buildingAt: () => true } });
+    assert.equal(blocked.catchCandidate, null, 'Online tagging cannot cross a building');
+    const stale = { ...nearby, poseAt: fakeNow - onlineChaseRules.freshPoseMs - 1 };
+    assert.equal(evaluateOnlineChasePeers(session, [0, 0, 0], [stale], fakeNow).catchCandidate, null);
+    const lock = advanceOnlineChaseLock(null, evalRes.catchCandidate, fakeNow);
+    assert.equal(lock.ready, false, 'A single nearby sample is insufficient');
+    assert.equal(advanceOnlineChaseLock(lock, null, fakeNow + 50), null);
+    assert.equal(advanceOnlineChaseLock(lock, evalRes.catchCandidate, fakeNow + 1000).heldMs, 0, 'A missed sample window clears the lock');
+    let continuous = lock;
+    for (let ms = 50; ms <= onlineChaseRules.lockDurationMs; ms += 50) {
+      continuous = advanceOnlineChaseLock(continuous, evalRes.catchCandidate, fakeNow + ms);
+    }
+    assert.equal(continuous.ready, true, 'Continuous close contact earns a tag');
 
     // Tag both runners -> sweep round ends immediately
     await cmd(players[0], 'tag', { round: 1, targetId: p2.id, ms: 15_000 });
@@ -312,7 +341,7 @@ assert.equal(serverRouteRules.parseRouteCode(oversizedCode), null);
     const hunterView = evaluateOnlineChasePeers({ ...session, id: p2.id, state }, [0, 0, 0], [
       { id: p1.id, name: '追击甲', position: [1, 0, 0], heading: 0 },
       { id: p3.id, name: '逃跑丙', position: [3, 0, 0], heading: 0 },
-    ], fakeNow);
+    ], fakeNow, { query: { buildingAt: () => false } });
     assert.deepEqual(hunterView.visibleRiders.map(rider => rider.id), [p3.id]);
     assert.equal(hunterView.catchCandidate?.id, p3.id);
     await cmd(players[1], 'tag', { round: 2, targetId: p3.id, ms: 20_000 });

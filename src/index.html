@@ -443,7 +443,15 @@
           </select>
           <button class="action primary" id="onlineCreate" type="button">创建房间</button>
         </div>
-        <p class="bike-note" id="onlineDistrictHelp" hidden>在 UCL 骑过一个触发区，再选一个出口撤离。</p>
+        <div class="online-create" id="onlineDistrictRow" hidden>
+          <label for="onlineDistrictScene">街区场景</label>
+          <select id="onlineDistrictScene">
+            <option value="ucl-district-chase">UCL 街区 · Bloomsbury</option>
+            <option value="szu-district-chase">深圳大学 · 荔园街区</option>
+            <option value="shunde2-district-chase">栖霭湖山道 · 环湖街区</option>
+          </select>
+        </div>
+        <p class="bike-note" id="onlineDistrictHelp" hidden>在所选街区骑过一个触发区，再选一个出口撤离。</p>
         <div class="online-rules-row">
           <label>车型
             <select id="onlineVehicleRule">
@@ -588,8 +596,8 @@
       <button class="action seed-button" id="routeCodeButton" type="button" aria-haspopup="dialog" hidden>路线代码</button>
       <button class="action" id="friendButton" type="button" aria-haspopup="dialog" aria-controls="friendDialog">友人对战</button>
       <button class="action" id="onlineButton" type="button" aria-haspopup="dialog" aria-controls="onlineDialog">联机</button>
-      <label class="race-mode"><select id="raceMode" aria-label="单人比赛模式"><option value="solo">单人计时</option><option value="team">AI 车队赛</option><option value="duel">1v1 街头单挑</option><option value="chase">影子追捕</option><option value="blind">夜骑盲区</option></select></label>
-      <label class="race-mode" id="aiOptions" hidden><select id="aiDifficulty" class="race-option" aria-label="AI 难度"><option value="standard">标准</option><option value="strong">强劲</option></select><small id="aiWins"></small></label>
+        <label class="race-mode"><select id="raceMode" aria-label="单人比赛模式"><option value="solo">单人计时</option><option value="team">AI 车队赛</option><option value="duel">1v1 街头单挑</option><option value="chase">影子追捕</option><option value="blind">夜骑盲区</option><option value="blind-random">随机夜线</option></select></label>
+        <label class="race-mode" id="aiOptions" hidden><select id="aiDifficulty" class="race-option" aria-label="AI 难度"><option value="standard">标准</option><option value="strong">强劲</option><option value="elite">紫牌挑战</option><option value="personal">个人最佳挑战</option></select><small id="aiWins"></small></label>
       <button class="action primary" id="startTrial" type="button" aria-keyshortcuts="R">开始计时赛</button><small id="soloRulesStatus" class="mod-warning" role="status" hidden></small>
       <button class="action" id="pause" type="button" aria-keyshortcuts="P">暂停</button>
     </div>

@@ -1,6 +1,7 @@
 import { neutralDrive } from '../core/clock.js';
 import { clamp } from '../core/math.js';
-import { touchSteering } from '../data/ride-controls.js';
+import { gamepadControls, touchSteering } from '../data/ride-controls.js';
+import { rampKeyboardSteering } from '../ride/control-state.js';
 
 const driveCodes = new Map([
   ['KeyW', 'gas'], ['ArrowUp', 'gas'], ['KeyS', 'brake'], ['ArrowDown', 'brake'],
@@ -8,39 +9,85 @@ const driveCodes = new Map([
   ['ShiftLeft', 'sprint'], ['ShiftRight', 'sprint'],
 ]);
 const steerValue = action => Number(action === 'right') - Number(action === 'left');
+const neutralPad = { steering: 0, brake: 0, gas: 0, sprint: false };
 
 export function createDriveInput(touchPad, { enabled, touchSize }) {
   const buttons = Array.from(touchPad?.querySelectorAll('[data-drive]') ?? []);
   const steerPad = touchPad?.querySelector('.touch-steer');
   const keys = new Set(), touches = new Map(), steeringTouches = new Map(), changes = [];
   let applied = neutralDrive, brakePress = 0, braking = false;
+  let keyboardAxis = 0, steerSince = 0, pad = neutralPad, nextVibration = 0, priorImpact = 0, priorRider = null;
 
-  function current() {
+  function snapshot(time) {
     const keyboard = new Set(Array.from(keys, code => driveCodes.get(code)));
     const actions = new Set([...keyboard, ...touches.values()]);
-    let steering = Number(keyboard.has('right')) - Number(keyboard.has('left'));
+    const axis = Number(keyboard.has('right')) - Number(keyboard.has('left'));
+    if (axis !== keyboardAxis) { keyboardAxis = axis; steerSince = time; }
+    let steering = pad.steering;
     for (const [id, action] of touches) steering += steeringTouches.get(id)?.value ?? steerValue(action);
-    steering = clamp(steering, -1, 1);
+    const sprint = actions.has('sprint') || pad.sprint;
+    const gasPressure = actions.has('gas') || sprint ? 1 : pad.gas;
+    const brakePressure = actions.has('brake') ? 1 : pad.brake;
     return {
-      gas: actions.has('gas') || actions.has('sprint'),
-      brake: actions.has('brake'),
-      steering,
-      left: steering < 0,
-      right: steering > 0,
-      sprint: actions.has('sprint'),
+      gas: gasPressure > 0, gasPressure,
+      brake: brakePressure > 0, brakePressure,
+      steering, keyboardAxis, steerSince, sprint,
       brakePress,
     };
+  }
+
+  function steeringAt(input, time) {
+    const steering = clamp((input.steering ?? 0) + rampKeyboardSteering(input.keyboardAxis ?? 0, time - (input.steerSince ?? time)), -1, 1);
+    return { ...input, steering, left: steering < 0, right: steering > 0 };
+  }
+
+  function current() {
+    const now = performance.now();
+    return steeringAt(snapshot(now), now);
   }
 
   function queue(event) {
     const now = performance.now();
     const stamp = event.timeStamp > 0 && event.timeStamp <= now + 1 ? event.timeStamp : now;
     const time = Math.max(stamp, changes.at(-1)?.time ?? 0);
-    const input = current();
+    const input = snapshot(time);
     if (input.brake && !braking) brakePress++;
     braking = input.brake;
     input.brakePress = brakePress;
     changes.push({ time, input });
+  }
+
+  function pollGamepad(now, rider, active) {
+    const device = active && enabled() && document.hasFocus()
+      ? Array.from(navigator.getGamepads?.() ?? []).find(device => device?.mapping === 'standard') : null;
+    const raw = device?.axes[0] ?? 0;
+    const threshold = gamepadControls.triggerThreshold;
+    const brake = device?.buttons[6]?.value ?? 0;
+    const gas = device?.buttons[7]?.value ?? 0;
+    const next = {
+      steering: Math.sign(raw) * clamp((Math.abs(raw) - gamepadControls.deadZone) / (1 - gamepadControls.deadZone), 0, 1),
+      brake: brake > threshold ? brake : 0,
+      gas: gas > threshold ? gas : 0,
+      sprint: Boolean(device?.buttons[0]?.pressed),
+    };
+    if (next.steering !== pad.steering || next.gas !== pad.gas || next.brake !== pad.brake || next.sprint !== pad.sprint) {
+      pad = next;
+      queue({ timeStamp: now });
+    }
+    const impact = rider.collisionCount ?? 0;
+    if (rider !== priorRider) { priorRider = rider; priorImpact = impact; }
+    if (device?.vibrationActuator?.playEffect && now >= nextVibration) {
+      const strength = impact > priorImpact ? gamepadControls.impactVibration :
+        rider.gripLoad > .9 ? gamepadControls.limitVibration :
+          rider.surfaceKind === 'gravel' && Math.abs(rider.speed) > 3 ? gamepadControls.gravelVibration : 0;
+      priorImpact = impact;
+      if (strength) {
+        nextVibration = now + gamepadControls.vibrationIntervalMs;
+        void device.vibrationActuator.playEffect('dual-rumble', {
+          duration: gamepadControls.vibrationDurationMs, strongMagnitude: strength, weakMagnitude: strength,
+        }).catch(() => {});
+      }
+    }
   }
 
   function syncTouchButtons() {
@@ -158,6 +205,7 @@ export function createDriveInput(touchPad, { enabled, touchSize }) {
   return {
     touches,
     current,
+    pollGamepad,
     hasKey: code => driveCodes.has(code),
     press(event) {
       if (keys.has(event.code)) return;
@@ -169,11 +217,11 @@ export function createDriveInput(touchPad, { enabled, touchSize }) {
     },
     at(time) {
       while (changes[0]?.time <= time + .0001) applied = changes.shift().input;
-      return applied;
+      return steeringAt(applied, time);
     },
     keepHeld() {
       changes.length = 0;
-      applied = current();
+      applied = snapshot(performance.now());
     },
     clear() {
       keys.clear();
@@ -181,6 +229,10 @@ export function createDriveInput(touchPad, { enabled, touchSize }) {
       steeringTouches.clear();
       changes.length = 0;
       braking = false;
+      keyboardAxis = 0;
+      pad = neutralPad;
+      priorImpact = 0;
+      priorRider = null;
       applied = neutralDrive;
       syncTouchButtons();
     },

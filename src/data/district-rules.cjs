@@ -11,8 +11,8 @@ const DISTRICT_CHASE_RULES = Object.freeze({
   durationMs: 85_000,
   clueMs: 3000,
   revealDistance: 28,
-  catchDistance: 6,
-  catchHeight: 2.5,
+  catchDistance: 3.2,
+  catchHeight: 1.6,
   sightHeight: 1.1,
   sightStep: .7,
   roomSettings: Object.freeze({

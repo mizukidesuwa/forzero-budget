@@ -534,7 +534,7 @@ try {
   await wait(guest,`${serverNow}>=${districtGoAt}+${districtChaseRules.headStartMs}`, 'roles swap and hunter unlocks');
   assert.equal(await guest.evalPage('__FORZERO__.ui.onlineTag0.hidden'),true);
   await putRider(guest,120,169);
-  await wait(host,"__FORZERO__.onlineRoom.state.phase==='done' && __FORZERO__.onlineRoom.state.history[1].chase.settledReason==='caught'", 'six-meter district catch');
+  await wait(host,"__FORZERO__.onlineRoom.state.phase==='done' && __FORZERO__.onlineRoom.state.history[1].chase.settledReason==='caught'", 'continuous district lock at three meters');
   assert.equal(await guest.evalPage('__FORZERO__.onlineRoom.state.winners.includes(__FORZERO__.onlineRoom.id)'),true);
   const recorded = `__FORZERO__.getDistrictReplayRecord(${JSON.stringify(recordedMatchId)})`;
   for (const page of [host,guest]) {
