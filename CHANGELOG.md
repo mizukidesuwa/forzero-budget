@@ -4,6 +4,17 @@
 
 - 帧时、玩家输入延迟和浏览器运行内存改由本机或真机验收。发行计划的 `localPerformance` 列出本机检查。托管 CI 保留浏览器功能、静态几何预算、桌面启动和发行附件校验。Harbor 浏览器任务用 `npm ci` 安装锁定的 `esbuild`。地图浏览器的帧时检查及预算在本机照常执行，沿用现有基线。通过 `npm run lint`、`npm run typecheck`、`node scripts/verify-ci-scope.mjs` 和功能模式下的 `node scripts/verify-all.mjs --skip-build --checks=harbor-browser,map-package-browser`。
 
+## 3.1.4
+
+- **修复首次打开车库卡顿与切屏后暂停继续卡死缺陷**：
+  - `bestCourseAchievement` 改为惰性求值 `courseMedalThresholds`，仅在赛道确有对应载具历史/无收据旧成绩时才按需计算动力载具基准，同时仅在自行车界面检查涂装解锁，消除首次打开车库触发全量 72 次物理模拟导致的主线程卡顿；
+  - `visibilitychange` 改经 `gameplay.setPaused`（且 `settingsOpen` 时不叠层触发）并在 `gameplay-session.js` 的 `setPaused` 中始终同步写入受控实例的暂停态，彻底修复离屏/切出再返回时「继续」按键失效的问题。关联 `src/race/{records,gameplay-session}.js`、`src/ui/{app,workshop-ui}.js` 与 `scripts/verify-personal-results.mjs`。
+
+- **`app.js` 职责边界拆分（`race-review-ui.js`）**：将完赛分段复盘面板（`populateRaceReview`）、行车提示与出弯对比（`updateCoach`）及俯视地图单练入口/退出控制（`startSectorPractice` / `renderMapStationExtras` / `exitSectorPractice`）从 `src/ui/app.js` 独立抽取至 `src/ui/race-review-ui.js`，为后续发车区与车库功能留出充足维护余量。
+- **车库全载具 4 槽自定义配装（Custom Loadouts）**：将原自行车专属固定预设升级为 **4 种载具（自行车 / 电自 / 林道小摩托 / 电动轮椅）通用 4 槽自定义配装库**（`loadoutRules` / `src/ride/loadouts.js` 开启 `// @ts-check` + JSDoc 契约），支持一键切换、实时展示当前槽位配件总价与违禁标识、自定义槽位命名（最大 16 字并自动过滤控制字符）、覆盖保存至当前槽位及单槽恢复默认配置；存档键 `szu-litchi-loadouts-1` 自动接入桌面同步与 JSON 导入导出。关联 `src/data/{parts,english-text}.js`、`src/ride/loadouts.js`、`src/ui/{workshop-loadouts,workshop-ui,app}.js`、`src/styles/bike-workshop.css`、`src/index.html`、`scripts/verify-data.mjs` 与 `FORZERO-WORK-GUIDE.md`。
+- **版本与迁移升级**：版本号升级至 `3.1.4`，桌面启动器优先迁移同级 `3.1.3` 存档，随后回退至 `3.1.2`、`3.1.1`、`3.1.0` 及更早版本。关联 `package.json`、`package-lock.json`、`scripts/build.mjs`、`server/server.mjs`、`scripts/verify-desktop-start.mjs` 与 `README.md`。
+- **版本验收**：通过 `npm run lint`（`v3.1.4`，`app.js` 1435 行，`0` 未翻译 UI 标签）、`npm run typecheck`、`npm run build:release`、`npm run release:stage -- --skip-build`、`npm run release:github -- --skip-build`（导出纯净仓 `npm test` 23 项全过），以及 `verify-personal-results`、`verify-data`、`verify-deterministic-race`、`verify-save`、`verify-drafting-ai`、`verify-esm-parity`、`verify-desktop-start` 与 `verify-release-staging`（按要求跳过无显卡在线/托管浏览器测试；本机 `D:\nodejs` 缺少 `LICENSE` 未捆绑 Windows 便携版）。
+
 ## 3.1.3
 
 - **AI 起步公平性与全档位固定真实配速**：收紧起步领先距离（`gridLead: [0.9, 0.5, 0.15]`），在 `rivalPaceProfile` 中保留前 `24 m` 真实 `1.0×` 起步加速（`launchDistance: 24`）并将战术冲刺延后至发车 `5.0 s` 后（`tactics.minStartSeconds: 5.0`），彻底杜绝紫牌 AI 起跑瞬移；移除全档位 AI 的改车动态缩放（`rivalBuildPace`）与领跑橡皮筋控速（`packCohesion`），使各档位 AI 严格按当前赛道与车型跑固定真实基准节奏（由玩家按路况改车去挑战固定 AI）。关联 `src/data/race.js`、`src/race/{rival-pace,rivals}.js` 与 `scripts/verify-drafting-ai.mjs`。

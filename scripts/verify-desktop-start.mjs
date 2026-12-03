@@ -109,8 +109,8 @@ try {
     seedSave(olderPortable,olderSave),
     seedSave(second,{...independent,friends:archive}),
   ]);
-  const expectedSave = snapshot('Previous 3.1.2 Windows');
-  const priorRelease = join(temp, 'forzero-budget-windows-x64-3.1.2');
+  const expectedSave = snapshot('Previous 3.1.3 Windows');
+  const priorRelease = join(temp, 'forzero-budget-windows-x64-3.1.3');
   const v301Save = snapshot('Previous 3.0.1 Windows');
   const v301Release = join(temp, 'forzero-budget-windows-x64-3.0.1');
   const previousSave = snapshot('Previous 3.0.0 Windows');

@@ -10,7 +10,7 @@ import {
 } from '../ride/rider-skin.js';
 import { tuning190 } from '../ride/tuning-rules.js';
 import {
-  bicycleAbility, bicycleGravelSpeed, bicyclePaints, bicyclePartKeys, bicyclePresets,
+  bicycleAbility, bicycleGravelSpeed, bicyclePaints, bicyclePartKeys,
   bicycleStyle, bicycleStyles, bikeKey, bikePartOptions, brakeChoices, buildBike,
   buildVehicleTuning, frameChoices, gearChoices, normalizeVehicleParts,
   sprintChoices, stockBike, storeDriverProfile, storeVehicleTunings, tyreChoices,
@@ -18,6 +18,7 @@ import {
 } from '../ride/vehicles.js';
 import { bindText, getLanguage, message, setLabel as setText, setText as setRawText, translate } from './language.js';
 import { scheduleLocalSave } from './save-sync.js';
+import { createWorkshopLoadouts } from './workshop-loadouts.js';
 
 const sharedAbilityLabels = [
   '铺装抓地', '低速推力', '直线制动',
@@ -53,6 +54,38 @@ export function createWorkshopController({
   const bicycleSlots = new Map(bicyclePartKeys.map((slot, index) => [slot, bicycleSelects[index]]));
   const poweredSlots = new Map();
   let renderedPoweredVehicle, renderedPoweredLanguage;
+
+  function applyBikeSlot(slot) {
+    if (race.rider.vehicle !== 'bike' || race.phase === 'race' || race.phase === 'count') return;
+    [ui.bikeTyres.value, ui.bikeGears.value, ui.bikeBrakes.value, ui.bikeFrame.value, ui.bikeSprint.value] =
+      bicyclePartKeys.map(key => slot.parts[key] ?? 'stock');
+    driverProfile.look = bicycleStyle(slot.look);
+    if (isPaintUnlocked(slot.paint, courseMedalSummary())) driverProfile.paint = slot.paint;
+    storeDriverProfile(driverProfile);
+    installBikeParts();
+  }
+
+  function applyPoweredParts(vehicle, parts) {
+    const room = getOnlineRoom();
+    if (race.phase === 'race' || race.phase === 'count' || room?.state.phase === 'race') return;
+    vehicleTunings[vehicle] = normalizeVehicleParts(vehicle, parts);
+    race.rider.tuning = buildVehicleTuning(vehicle, vehicleTunings[vehicle]);
+    if (!room) {
+      storeVehicleTunings(vehicleTunings);
+      scheduleLocalSave();
+    }
+    showBikeSetup();
+    if (room) syncOnlineProfile();
+  }
+
+  const loadouts = createWorkshopLoadouts({
+    ui,
+    race,
+    driverProfile,
+    vehicleTunings,
+    applyBikeSlot,
+    applyPoweredSlot: (vehicle, slot) => applyPoweredParts(vehicle, slot.parts),
+  });
 
   function renderWorkshopBudget() {
     const { total, limit, over, illegal } = workshopBudget(race);
@@ -152,14 +185,6 @@ export function createWorkshopController({
       select.value = look[select.name];
       select.disabled = locked;
     }
-    const preset = Object.entries(bicyclePresets).find(([, option]) => option.paint === driverProfile.paint &&
-      option.parts.every((value, index) => value === bike[bicyclePartKeys[index]]) &&
-      Object.entries(bicycleStyle(option.look)).every(([key, value]) => look[key] === value));
-    setText(ui.bikePresetName, preset?.[1].name ?? '自定义构筑');
-    for (const button of ui.bikePresets.querySelectorAll('button')) {
-      button.disabled = locked;
-      button.setAttribute('aria-pressed', String(button.dataset.preset === preset?.[0]));
-    }
     setText(ui.bikeGravel, workshopSpeed(bicycleGravelSpeed(bike)));
     renderWorkshopAbility(ui.bikeAbility, [...sharedWorkshopAbility(bike, stockBike), ...bicycleAbility(bike)]);
   }
@@ -173,20 +198,22 @@ export function createWorkshopController({
     ui.bikeParts.hidden = !bicycle;
     ui.motorTuning.hidden = bicycle;
     ui.vehicleNote.hidden = bicycle;
-    const paintStats = courseMedalSummary();
-    for (const opt of ui.bikePaint.options) {
-      const info = bicyclePaints[opt.value];
-      if (!info) continue;
-      const unlocked = isPaintUnlocked(opt.value, paintStats);
-      opt.disabled = !unlocked;
-      const name = translate(info.name);
-      opt.textContent = unlocked ? name : message`${name}（需${translate(info.unlock)}）`;
+    if (bicycle) {
+      const paintStats = courseMedalSummary();
+      for (const opt of ui.bikePaint.options) {
+        const info = bicyclePaints[opt.value];
+        if (!info) continue;
+        const unlocked = isPaintUnlocked(opt.value, paintStats);
+        opt.disabled = !unlocked;
+        const name = translate(info.name);
+        opt.textContent = unlocked ? name : message`${name}（需${translate(info.unlock)}）`;
+      }
+      if (!isPaintUnlocked(driverProfile.paint, paintStats)) {
+        driverProfile.paint = 'classic';
+        storeDriverProfile(driverProfile);
+      }
+      ui.bikePaint.value = driverProfile.paint;
     }
-    if (!isPaintUnlocked(driverProfile.paint, paintStats)) {
-      driverProfile.paint = 'classic';
-      storeDriverProfile(driverProfile);
-    }
-    ui.bikePaint.value = driverProfile.paint;
     ui.bikePaint.disabled = locked || !bicycle;
     const selectedSkin = knownSkinId(driverProfile.skinId);
     ui.riderSkin.replaceChildren();
@@ -227,6 +254,7 @@ export function createWorkshopController({
     setText(ui.bikeSprintSpeed, (bike.sprintSpeed * 3.6).toFixed(1) + ' km/h');
     setText(ui.bikeAcceleration, Math.round(bike.force * 100) + '%');
     if (bicycle) renderWorkshop(bike, locked);
+    loadouts.render(vehicle, locked);
     renderWorkshopBudget();
     refreshBicycleModels();
   }
@@ -250,14 +278,7 @@ export function createWorkshopController({
     if (vehicle !== renderedPoweredVehicle || poweredSlots.get(select.name)?.select !== select) return;
     if (select.disabled || race.phase === 'race' || race.phase === 'count' || room?.state.phase === 'race') return;
     const next = Object.fromEntries(Array.from(poweredSlots, ([key, { select }]) => [key, select.value]));
-    vehicleTunings[vehicle] = normalizeVehicleParts(vehicle, next);
-    race.rider.tuning = buildVehicleTuning(vehicle, vehicleTunings[vehicle]);
-    if (!room) {
-      storeVehicleTunings(vehicleTunings);
-      scheduleLocalSave();
-    }
-    showBikeSetup();
-    if (room) syncOnlineProfile();
+    applyPoweredParts(vehicle, next);
   }
 
   function importRiderSkinText(text) {
@@ -310,19 +331,7 @@ export function createWorkshopController({
       updateHud();
     });
     ui.budgetHighlight.addEventListener('click', highlightBudgetParts);
-    for (const [id, preset] of Object.entries(bicyclePresets)) {
-      const button = document.createElement('button');
-      button.type = 'button'; button.className = 'action'; button.dataset.preset = id; bindText(button, () => translate(preset.name));
-      button.addEventListener('click', () => {
-        if (race.rider.vehicle !== 'bike' || race.phase === 'race' || race.phase === 'count') return;
-        [ui.bikeTyres.value, ui.bikeGears.value, ui.bikeBrakes.value, ui.bikeFrame.value, ui.bikeSprint.value] = preset.parts;
-        driverProfile.look = bicycleStyle(preset.look);
-        driverProfile.paint = preset.paint;
-        storeDriverProfile(driverProfile);
-        installBikeParts();
-      });
-      ui.bikePresets.append(button);
-    }
+    loadouts.init();
     for (const [name, { label, choices }] of Object.entries(bicycleStyles)) {
       const row = document.createElement('div'); row.className = 'setting-line';
       const title = document.createElement('label'); title.htmlFor = 'bikeStyle-' + name; bindText(title, () => translate(label));

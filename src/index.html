@@ -252,7 +252,7 @@
           <h3>模式、工坊与联机</h3>
           <ul>
             <li>支持深圳大学、伦敦 UCL、顺峰山与栖霭湖山道四站直达，可玩闪送打卡 / 计时赛（含区间单练与 0.90× 紫牌大师）/ 周赛种子 / 友人多影子对战。</li>
-            <li>「车库」支持流派预设、5 槽配件取舍调校与外观定制；「联机」支持 BO1 / BO3 / 积分联赛 / 盲盒随机 / 四项全能及赛前改车、车流、风场与碰撞箱规则。</li>
+            <li>「车库」支持自定义配装槽、5 槽配件取舍调校与外观定制；「联机」支持 BO1 / BO3 / 积分联赛 / 盲盒随机 / 四项全能及赛前改车、车流、风场与碰撞箱规则。</li>
           </ul>
         </section>
       </div>
@@ -265,9 +265,16 @@
           <p class="bike-note"><output id="budgetReadout" aria-live="polite"></output> <button class="action" id="budgetHighlight" type="button" hidden>查看超额配件</button></p>
           <p class="mod-warning" id="budgetNotice" hidden>违禁魔改 · 娱乐不计榜</p>
         </div>
+        <div class="workshop-loadouts" id="workshopLoadouts">
+          <div class="workshop-presets" id="loadoutSlots" aria-label="自定义配装槽"></div>
+          <p class="bike-note" id="loadoutStatus" role="status"></p>
+          <div class="loadout-editor">
+            <input id="loadoutName" type="text" maxlength="16" autocomplete="off" aria-label="槽位名称" placeholder="槽位名称">
+            <button class="action" id="loadoutSave" type="button">存入槽位</button>
+            <button class="action" id="loadoutReset" type="button">恢复默认</button>
+          </div>
+        </div>
         <div id="bikeParts">
-        <div class="workshop-presets" id="bikePresets" aria-label="流派预设"></div>
-          <p class="bike-note" id="bikePresetName"></p>
           <dl class="bike-stats workshop-speeds" aria-live="polite">
             <div><dt>铺装极速</dt><dd id="bikeTopSpeed"></dd></div>
             <div><dt>碎石极速</dt><dd id="bikeGravel"></dd></div>
