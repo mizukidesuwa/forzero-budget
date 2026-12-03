@@ -2,6 +2,11 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { englishText } from '../src/data/english-text.js';
 import { corneringPhysics } from '../src/data/ride-controls.js';
+import {
+  LOADOUT_KEY, captureLoadoutSlot, defaultVehicleLoadouts, findMatchingLoadoutIndex,
+  loadoutBudgetSummary, matchesLoadoutSlot, normalizeLoadoutLibrary, readLoadoutLibrary,
+  sanitizeLoadoutName, storeLoadoutLibrary,
+} from '../src/ride/loadouts.js';
 import * as game from '../src/test-exports.js';
 import { verifyRiderSkins } from './verify-rider-skins.mjs';
 
@@ -309,6 +314,73 @@ assert.equal(stored.size, 0);
 assert.equal(saves, 0);
 assert.equal(game.trialMedal(illegal), '');
 assert.throws(() => game.makeGhostFile(event, illegal.lastRun, { name: 'QA', paint: 'classic' }), /官方影子/);
+
+assert.ok(LOADOUT_KEY.startsWith('szu-litchi-'), 'loadout storage key participates in local/desktop save sync');
+for (const vehicle of ['bike', 'ebike', 'chair', 'trail']) {
+  const defaults = defaultVehicleLoadouts(vehicle);
+  assert.equal(defaults.length, 4, `${vehicle} provides 4 default loadout slots`);
+  for (const slot of defaults) {
+    assert.equal(slot.customName, false);
+    assert.equal(loadoutBudgetSummary(vehicle, slot).illegal, false, `${vehicle} default loadout "${slot.name}" is legal`);
+  }
+}
+assert.equal(sanitizeLoadoutName(' \u202e雨天碎石长距离爬坡测试超长名称123 ', '兜底'), '雨天碎石长距离爬坡测试超长名称1');
+assert.equal(sanitizeLoadoutName('   ', '兜底'), '兜底');
+
+const loadoutStore = new Map();
+const previousStorage = game.getStorage();
+const previousSaveHook = game.worldState.hooks.scheduleSave;
+let loadoutSaveCount = 0;
+game.setStorage({
+  getItem: key => loadoutStore.get(key) ?? null,
+  setItem: (key, value) => loadoutStore.set(key, value),
+});
+game.worldState.hooks.scheduleSave = () => loadoutSaveCount++;
+try {
+  loadoutStore.set(LOADOUT_KEY, '{corrupt');
+  const recovered = readLoadoutLibrary();
+  assert.equal(recovered.bike.length, 4);
+  assert.equal(recovered.ebike.length, 4);
+
+  const customBike = game.buildBike('traction', 'short', 'control', 'agile', 'endurance');
+  const bikeProfile = { paint: 'red', look: { category: 'gravel', rim: 'spokes', sidewall: 'tan', accessory: 'bottle', trim: 'brown' } };
+  const capturedBike = captureLoadoutSlot('bike', {
+    name: '栖霭湖碎石方案',
+    defaultName: recovered.bike[1].name,
+    templateName: recovered.bike[1].name,
+    bike: customBike,
+    driverProfile: bikeProfile,
+  });
+  assert.equal(capturedBike.customName, true);
+  assert.equal(matchesLoadoutSlot('bike', capturedBike, { bike: customBike, driverProfile: bikeProfile }), true);
+  assert.equal(matchesLoadoutSlot('bike', capturedBike, { bike: customBike, driverProfile: { ...bikeProfile, paint: 'bay' } }), false);
+
+  const customEbike = { tyres: 'grip', motor: 'torque', brakes: 'combo', geometry: 'stableWheelbase', thermal: 'regenTuning' };
+  const capturedEbike = captureLoadoutSlot('ebike', {
+    name: '暴雨电自爬坡',
+    defaultName: recovered.ebike[0].name,
+    templateName: recovered.ebike[0].name,
+    tuning: customEbike,
+  });
+  const updated = {
+    ...recovered,
+    bike: recovered.bike.map((slot, index) => index === 1 ? capturedBike : slot),
+    ebike: recovered.ebike.map((slot, index) => index === 0 ? capturedEbike : slot),
+  };
+  storeLoadoutLibrary(updated);
+  assert.equal(loadoutSaveCount, 1);
+
+  const reloaded = readLoadoutLibrary();
+  assert.equal(findMatchingLoadoutIndex('bike', reloaded.bike, { bike: customBike, driverProfile: bikeProfile }), 1);
+  assert.equal(findMatchingLoadoutIndex('bike', reloaded.bike, { bike: game.stockBike, driverProfile: { paint: 'shared', look: reloaded.bike[3].look } }), 3);
+  assert.equal(findMatchingLoadoutIndex('ebike', reloaded.ebike, { tuning: customEbike }), 0);
+  assert.equal(reloaded.ebike[0].name, '暴雨电自爬坡');
+  assert.ok(loadoutBudgetSummary('ebike', reloaded.ebike[0]).total > 0);
+  assert.equal(normalizeLoadoutLibrary({ trail: [{ name: 'bad', parts: { tyres: 'nope' } }] }).trail[0].parts.tyres, 'stock');
+} finally {
+  game.setStorage(previousStorage);
+  game.worldState.hooks.scheduleSave = previousSaveHook;
+}
 
 if (!process.argv.includes('--rules-only')) verifyRiderSkins();
 

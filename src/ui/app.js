@@ -9,7 +9,7 @@ import { BlindNav, nightBellTarget } from '../race/blind-nav.js';
 import { blindNavRules, knownLaunchMode } from '../data/modes.js';
 import { districtChaseSpawn } from '../race/district-chase.js';
 import { raceLaunchOptions } from '../race/launch-options.js';
-import { activeStage, raceReviewRows } from '../race/race-review.js';
+import { activeStage } from '../race/race-review.js';
 import { authorMedalTime, liveDeltaMs, vehicleBenchmark } from '../race/records.js';
 import { aiRank } from '../race/rivals.js';
 import { hasSeedCourses } from '../race/seed-code.js';
@@ -50,7 +50,8 @@ import { interfaceScale, knownCameraView, knownHudScale, knownSoundVolume, known
 import { skinForProfile, skinAllowedOnVehicle } from '../ride/rider-skin.js';
 import { installRaceOptions, updateRaceOptions } from './race-options.js';
 import { getBlindHud, getChaseHud, getCourierHud, getOnlineChaseHud, localActivityExitLabel } from './mode-hud.js';
-import { describeBrakeAdvice, describeCheckpoint, describeRaceCallout, describeRaceNavigation } from './race-hud.js';
+import { describeCheckpoint, describeRaceCallout, describeRaceNavigation } from './race-hud.js';
+import { createRaceReviewController } from './race-review-ui.js';
 import { createSceneHud } from './scene-hud.js';
 import { createSeedDialogController } from './seed-dialog.js';
 import { installBudgetChallenges } from './budget-challenge-ui.js';
@@ -72,7 +73,7 @@ import {
   checkpointLabel, courseDescription, courseTitle, initLanguage, message,
   setLabel as setText, setText as setRawText, translate,
 } from './language.js';
-import { deltaLabel, feedbackLabel, gapTone, ghostLabel, signedSeconds } from './presentation-text.js';
+import { deltaLabel, gapTone, ghostLabel, signedSeconds } from './presentation-text.js';
 
 export function timeLabel(ms) {
   const centiseconds = Math.max(0,Math.floor(ms/10 + 1e-8));
@@ -141,7 +142,7 @@ const ui = Object.fromEntries([
   'onlineTuningTime','onlineCollision','settingsTuneBar','settingsTuneText','settingsTuneReady','settingsTuneSkip',
   'onlineInvite','onlineReady','onlineStart','onlineStatus','onlineLatency','onlineRank','onlineBike','onlineHostHint','onlineDistrictHelp','onlineDistrictRow','onlineDistrictScene',
   'onlineTag0','onlineTag1','onlineTag2','draftPill','weatherOverlay','settingsWeather','settingsWindSpeed','settingsWindDir','onlineWindSpeed','onlineWindDir','onlineLobbyWindSpeed','onlineLobbyWindDir','mapCompare','reviewMapButton','practiceExit',
-  'onlineBudget','onlineBlind','onlineWindMode','onlineLobbyBudget','onlineLobbyBlind','onlineLobbyWindMode','budgetPicker','budgetReadout','budgetHighlight','budgetNotice','soloRulesStatus','raceMode','aiOptions','aiDifficulty','aiCount','aiWins','courseVariants','courseDirection','courseLaps','mapReplay','replayPlay','replaySpeed','replaySeek','replayDetail','settingsWindMode','puddleStatus','bikePresets','bikePresetName','bikeSprintSpeed','bikeGravel','bikeStyles','bikeAbility','bikePosture',
+  'onlineBudget','onlineBlind','onlineWindMode','onlineLobbyBudget','onlineLobbyBlind','onlineLobbyWindMode','budgetPicker','budgetReadout','budgetHighlight','budgetNotice','soloRulesStatus','raceMode','aiOptions','aiDifficulty','aiCount','aiWins','courseVariants','courseDirection','courseLaps','mapReplay','replayPlay','replaySpeed','replaySeek','replayDetail','settingsWindMode','puddleStatus','workshopLoadouts','loadoutSlots','loadoutStatus','loadoutName','loadoutSave','loadoutReset','bikeSprintSpeed','bikeGravel','bikeStyles','bikeAbility','bikePosture',
   'bikeFrame','frameNote','bikeSprint','sprintNote','motorTuning','vehSlots',
   'vehTopSpeed','vehGravel','vehGrass','vehAbility','saveExport','saveImport','saveFile','saveStatus',
   'liveDelta','windPill','activityHud','activityTitle','activityDetail','courierTag','courierButton',
@@ -248,86 +249,7 @@ function rebuildCourseHud() {
     row.append(badge,label);mapRows.push(row);ui.stationList.appendChild(row);
   }
   previousPhase=null;previousGate=-1;
-  if (typeof renderMapStationExtras === 'function') renderMapStationExtras();
-}
-
-function updateCoach(hideBrakeLine) {
-  const running = race.phase === 'race' && !race.paused && race.onGuide;
-  const track = race.event;
-  const advice = describeBrakeAdvice(race, preferences.brakeLine && !hideBrakeLine);
-  ui.brakeHint.hidden = !advice;
-  if (advice) setRawText(ui.brakeHint, advice);
-
-  const stageIndex=track.stages?.findIndex(stage=>race.nextGate<=stage.finishGate);
-  const completed=track.stages?.[stageIndex<0?track.stages.length-1:stageIndex-1];
-  const sector=track.stages?(completed?race.stageSector(completed):null):race.sector(race.splits.length-1);
-  ui.sectorFeedback.hidden = !sector || race.splits.length < 2;
-  if (!ui.sectorFeedback.hidden) {
-    setRawText(ui.sectorLabel, checkpointLabel(sector.name));
-    setRawText(ui.sectorGap, message`${signedSeconds(sector.delta)} 秒`);
-    ui.sectorGap.dataset.gap = gapTone(sector.delta);
-  }
-
-  const exit = race.lastCorner;
-  ui.exitFeedback.hidden = !running || !exit || race.elapsed - exit.at > 2550;
-  if (!ui.exitFeedback.hidden) {
-    const target = race.reference.corners[exit.index];
-    const delta = target ? Math.round((exit.speed - target.speed) * 3.6) : 0;
-    const compare = delta === 0 ? '' : ' · ' + (delta > 0 ? '+' : '−') + Math.abs(delta);
-    setRawText(ui.exitFeedback, message`出弯 ${Math.round(exit.speed * 3.6)} km/h${compare}`);
-  }
-}
-
-function populateRaceReview() {
-  setRawText(ui.reviewReference, message`对比${ghostLabel(race.reference)}`);
-  const rows = raceReviewRows(race).map(({ sector, fromGate, toGate }) => {
-    const row = document.createElement('tr');
-    const name = document.createElement('th');
-    const time = document.createElement('td');
-    const gap = document.createElement('td');
-    const act = document.createElement('td');
-    name.setAttribute('scope', 'row');
-    name.textContent = checkpointLabel(sector.name);
-    time.textContent = (sector.duration / 1000).toFixed(2);
-    gap.textContent = signedSeconds(sector.delta);
-    gap.dataset.gap = gapTone(sector.delta);
-    if (!getOnlineRoom() && toGate < race.event.gates.length) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'practice-btn';
-      btn.textContent = translate('单练');
-      btn.addEventListener('click', () => startSectorPractice(fromGate, toGate));
-      act.append(btn);
-    }
-    row.append(name, time, gap, act);
-    return row;
-  });
-  ui.sectorRows.replaceChildren(...rows);
-  ui.raceReview.scrollTop = 0;
-
-  let slowest, biggestLoss;
-  race.cornerScores.forEach((score, index) => {
-    if (!score) return;
-    const target = race.reference.corners[index];
-    const delta = score.duration !== null && target?.duration != null ? score.duration - target.duration : null;
-    const detail = {corner:race.event.corners[index], speed:score.speed, target, delta};
-    if (!slowest || detail.speed < slowest.speed) slowest = detail;
-    if (delta > 23 && (!biggestLoss || delta > biggestLoss.delta)) biggestLoss = detail;
-  });
-  const focus = biggestLoss ?? slowest;
-  ui.cornerReview.hidden = !focus;
-  if (focus) {
-    const title = message`${translate(biggestLoss ? '失时最多' : '最慢出弯')} · 第 ${focus.corner.index + 1} 弯`;
-    const comparison = focus.target ? message` · 影子 ${Math.round(focus.target.speed * 3.6)} km/h` : '';
-    const speeds = message`出弯 ${Math.round(focus.speed * 3.6)} km/h${comparison}`;
-    setText(ui.reviewCornerName, title);
-    const loss = biggestLoss ? message` · 慢 ${(focus.delta / 1000).toFixed(2)} 秒` : '';
-    setRawText(ui.reviewCornerDetail, message`通往${checkpointLabel(focus.corner.station)}${loss}`);
-    setText(ui.reviewCornerSpeed, speeds);
-  }
-  const highlights = race.lastRun?.feedback?.highlights ?? [];
-  ui.reviewFeedback.hidden = !highlights.length;
-  setRawText(ui.reviewFeedbackText, highlights.map(feedbackLabel).join(' · '));
+  raceReview?.renderMapStationExtras();
 }
 
 export function updateHud() {
@@ -395,7 +317,7 @@ export function updateHud() {
     stage.dataset.phase = chasing ? (ShadowChase.isRunning() ? 'race' : 'done') : onlineChasing ? 'race' : race.phase;
     ui.intro.hidden = !freeRiding || race.moved || Boolean(activity);
     ui.stationList.hidden = !timed && !mapOpen;
-    if (mapOpen && !district) renderMapStationExtras();
+    if (mapOpen && !district) raceReview.renderMapStationExtras();
     setText(ui.mapCourse,trial ? courseTitle(event) : '校内外道路');
 
     updateMapZoom();
@@ -431,7 +353,7 @@ export function updateHud() {
     wind: windEffectLabel(race, translate),
   });
   const { hideRoute, hideBrakeLine } = BlindNav.visibility();
-  updateCoach(hideBrakeLine);
+  raceReview.updateCoach(hideBrakeLine);
   const clock = timeLabel(race.elapsed);
   setText(ui.clock,clock);
   setText(ui.mapClock,district ? timeLabel(onlineChaseView.snap.remainingMs) : trial ? clock : '');
@@ -467,7 +389,7 @@ export function updateHud() {
     blindNote = [translate('夜骑盲区完赛'), record].filter(Boolean).join(' · ');
   }
   const callout = chaseHud ? chaseHud.callout : describeRaceCallout(race, { clock, online, blindNote, timeLabel, friendResult });
-  if (callout?.review && (enteringFinish || ui.raceReview.hidden)) populateRaceReview();
+  if (callout?.review && (enteringFinish || ui.raceReview.hidden)) raceReview.populateRaceReview();
   const onlineCloakReady = Boolean(onlineChaseView?.snap?.active && onlineChaseView.snap.phase === 'race' &&
     onlineChaseView.snap.role === 'runner' && !onlineChaseView.snap.isCaught && getOnlineRoom()?.state?.format === 'chase');
   const blindHud = getBlindHud(BlindNav, now, online, touch);
@@ -486,7 +408,7 @@ const mapControls = createMapControls({
   populateCoursePicker,
   selectCourse,
   updateElevationMap,
-  renderMapStationExtras: () => renderMapStationExtras(),
+  renderMapStationExtras: () => raceReview.renderMapStationExtras(),
   getMapOpen: () => mapOpen,
   setMapOpen: v => { mapOpen = Boolean(v); sceneHud.setMapOpen(mapOpen); },
   getZoomMap: () => zoomMap,
@@ -530,7 +452,7 @@ function beginOnlineChaseRound(district) {
 
 function startTrial() {
   if (!ready||getOnlineRoom()||pendingCampus||race.event.campus!==getActiveCampus()) return;
-  if (race.practice) { startSectorPractice(race.practice.fromGate, race.practice.toGate); return; }
+  if (race.practice) { raceReview.startSectorPractice(race.practice.fromGate, race.practice.toGate); return; }
   beginTrial({ mode: ui.raceMode?.value, difficulty: ui.aiDifficulty?.value, aiCount: ui.aiCount?.value });
 }
 
@@ -651,9 +573,13 @@ function exitRideActivity() {
   focusStage();
 }
 
+function setTrialPaused(paused) {
+  if (!race.attemptId || !race.gameplay.setPaused(race.attemptId, paused)) race.paused = paused;
+}
+
 function pauseTrial() {
   if (!ready||getOnlineRoom()||pendingCampus||race.phase==='done'||(ShadowChase.active&&!ShadowChase.isRunning())) return;
-  if (!race.attemptId || !race.gameplay.setPaused(race.attemptId, !race.paused)) race.paused = !race.paused;
+  setTrialPaused(!race.paused);
   driveInput.keepHeld();
   priorTimestamp = performance.now();
   if (!race.paused) focusStage();
@@ -768,6 +694,29 @@ function updateElevationMap() { return medalTravel.updateElevationMap(); }
 function updateTravelButton() { return medalTravel.updateTravelButton(); }
 function updateCampusLabels() { return medalTravel.updateCampusLabels(); }
 
+const raceReview = createRaceReviewController({
+  ui,
+  race,
+  preferences,
+  mapRows,
+  getOnlineRoom,
+  getReady: () => ready,
+  getPendingCampus: () => pendingCampus,
+  setZoomMap: v => { zoomMap = Boolean(v); },
+  bumpCameraRevision: () => { cameraRevision++; },
+  setPriorTimestamp: v => { priorTimestamp = v; },
+  clearInput,
+  openMap,
+  focusStage,
+  updateHud,
+  rebuildCourseHud,
+  openSettings,
+  highlightBudgetParts: workshop.highlightBudgetParts,
+  showFriendStartMismatch,
+  syncWeather: rideSession.syncWeather,
+  setActiveWeather,
+});
+
 race.gameplay.register('travel', request => {
   const { destination, mapRevision = null, targetCourseId, at, profileId = getGameplayProfileId() } = request ?? {};
   if (!ready) return { reason: 'game-not-ready' };
@@ -853,7 +802,7 @@ function initInput() {
     zoomMap=true;
     openMap(true);
   });
-  ui.practiceExit.addEventListener('click',exitSectorPractice);
+  ui.practiceExit.addEventListener('click',raceReview.exitSectorPractice);
   initMapControls();
   ui.startTrial.addEventListener('click',startTrial);
   ui.exitActivity.addEventListener('click',exitRideActivity);
@@ -905,7 +854,7 @@ function initInput() {
     priorTimestamp = undefined;
     if (document.hidden) {
       clearInput();
-      if (race.phase === 'race' || race.phase === 'count') race.paused = true;
+      if (!settingsOpen && (race.phase === 'race' || race.phase === 'count')) setTrialPaused(true);
       updateHud();
     }
   });
@@ -1331,7 +1280,7 @@ function run() {
     driveInput.pollGamepad(now, race.rider, (roomRacing || freeRunning) && !race.paused && !chaseLocked && !mapOpen);
     if (roomRacing || freeRunning) {
       if (!roomRacing && wallTime > 1 && (race.phase === 'race' || race.phase === 'count' || ShadowChase.isRunning())) {
-        if (!race.attemptId || !race.gameplay.setPaused(race.attemptId, true)) race.paused = true;
+        setTrialPaused(true);
         clearInput();
       }
       const simulationTime = race.phase === 'free' ? dt : wallTime;
@@ -1382,79 +1331,6 @@ function run() {
   ready = true;
   document.getElementById('bootLoader')?.setAttribute('hidden','');
   update(performance.now());
-}
-
-
-
-function startSectorPractice(fromGate, toGate) {
-  if (!ready || getOnlineRoom() || pendingCampus || race.event.campus !== getActiveCampus()) return;
-  const gates = race.event.gates;
-  if (fromGate < 0 || toGate <= fromGate || toGate >= gates.length) return;
-  if (!race.checkStartEnvironment()) {
-    showFriendStartMismatch();
-    return;
-  }
-  applyPendingSaveVehicle({ restarting: true });
-  clearInput();
-  if(race.startPractice(fromGate,toGate)===false) {
-    if (race.startFailure === 'environment') showFriendStartMismatch();
-    else {
-      openSettings('bike');
-      workshop.highlightBudgetParts();
-    }
-    return;
-  }
-  ShadowChase.stop();
-  BlindNav.leave(setActiveWeather);
-  BlindNav.setEnabled(false);
-  rideSession.syncWeather();
-  zoomMap = true;
-  cameraRevision++;
-  priorTimestamp = performance.now();
-  openMap(false);
-  focusStage();
-  updateHud();
-}
-
-function renderMapStationExtras() {
-  const canPractice = !getOnlineRoom() && race.phase !== 'race' && race.phase !== 'count';
-  const showSplits = Boolean(race.lastRun?.splits?.length && race.splits.length);
-  for (let i = 0; i < mapRows.length; i++) {
-    const row = mapRows[i];
-    row.querySelector('.map-sector-meta')?.remove();
-    if (i === 0) continue;
-    const meta = document.createElement('span');
-    meta.className = 'map-sector-meta';
-    if (showSplits && race.splits[i] !== undefined) {
-      const sec = race.sector(i);
-      if (sec) {
-        const badge = document.createElement('span');
-        badge.className = 'map-sector-delta';
-        badge.dataset.gap = gapTone(sec.delta);
-        badge.textContent = `${(sec.duration / 1000).toFixed(2)}s ${signedSeconds(sec.delta)}`;
-        meta.append(badge);
-      }
-    }
-    if (canPractice) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'practice-btn';
-      btn.textContent = translate('单练');
-      btn.addEventListener('click', () => startSectorPractice(i - 1, i));
-      meta.append(btn);
-    }
-    if (meta.childNodes.length) row.append(meta);
-  }
-}
-
-function exitSectorPractice() {
-  if (!race.practice) return;
-  clearInput();
-  race.practice = null;
-  race.freeRide();
-  rebuildCourseHud();
-  updateHud();
-  focusStage();
 }
 
 bindSaveUi({

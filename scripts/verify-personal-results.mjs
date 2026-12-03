@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { bindGameplayProfile } from '../src/core/gameplay-profiles.js';
 import { LEGACY_RIDE_RULES_REVISION, RIDE_RULES_REVISION } from '../src/data/ride-controls.js';
 import { readGroupedPersonalResult } from '../src/race/personal-results.js';
-import { bestCourseAchievement, checkpointRecordKey, legacyCheckpointRecordKey, loadBest, personalResultHistory } from '../src/race/records.js';
+import {
+  bestCourseAchievement, checkpointRecordKey, hasVehicleBenchmark, legacyCheckpointRecordKey, loadBest, personalResultHistory,
+} from '../src/race/records.js';
 import { applySaveSnapshot, buildSaveSnapshot } from '../src/ui/save-sync.js';
 import { buildRidingScene, coursesByCampus, getPreferences, setActiveCampus, setPreferences, setStorage, stockBike, TimeTrial } from '../src/test-exports.js';
 
@@ -159,4 +161,20 @@ const rainOnly = finish(course.medalTimes.gold - 50, 'rain');
 const rainSummary = bestCourseAchievement(course);
 assert.equal(rainSummary.tier, 'gold', 'Non-default compliant solo environment counts toward course medals');
 assert.equal(rainSummary.currentTime, rainOnly.lastRun.time, 'Non-default compliant solo environment updates currentTime');
+
+storage.clear();
+const lazyProbeCourse = { ...course };
+bestCourseAchievement(lazyProbeCourse);
+for (const powered of ['ebike', 'chair', 'trail']) {
+  assert.equal(hasVehicleBenchmark(lazyProbeCourse, powered), false,
+    `bestCourseAchievement skips unused ${powered} physics benchmarks`);
+}
+
+const pauseTrial = empty();
+pauseTrial.start({ weather: 'day' }, { recordReplay: false });
+pauseTrial.paused = true;
+assert.equal(pauseTrial.gameplay.setPaused(pauseTrial.attemptId, false), true);
+assert.equal(pauseTrial.paused, false, 'gameplay.setPaused resynchronizes unpause even after direct paused mutation');
+pauseTrial.abandon();
+
 console.log('Personal score groups preserve raw splits, legacy times, attempt identities and earlier medal thresholds across scoped restore.');

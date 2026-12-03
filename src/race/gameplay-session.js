@@ -114,10 +114,8 @@ export function createGameplaySession({ createId = createGameplayId } = {}) {
     /** @param {string} attemptId @param {boolean} paused */
     setPaused(attemptId, paused) {
       if (!active || active.attempt.attemptId !== attemptId || !active.prepared.setPaused) return false;
-      if (active.paused !== paused) {
-        active.paused = paused;
-        active.prepared.setPaused(paused);
-      }
+      active.paused = paused;
+      active.prepared.setPaused(paused);
       return true;
     },
     get active() { return active?.attempt ?? null; },

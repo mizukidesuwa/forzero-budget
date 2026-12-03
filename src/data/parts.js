@@ -157,3 +157,35 @@ for (const [vehicle, slots] of Object.entries(vehicleTuningChoices)) {
     }
   }
 }
+
+export const loadoutRules = Object.freeze({
+  slotCount: 4,
+  maxNameLength: 16,
+  storageKey: 'szu-litchi-loadouts-1',
+  defaults: Object.freeze({
+    bike: Object.freeze([
+      Object.freeze({ name: '深南气动公路', parts: { tyres: 'race', gears: 'long', brakes: 'stock', frame: 'aero', sprint: 'burst' }, paint: 'bay', look: { category: 'road', rim: 'deep', accessory: 'computer' } }),
+      Object.freeze({ name: '杜鹃轻量爬坡', parts: { tyres: 'stock', gears: 'short', brakes: 'power', frame: 'agile', sprint: 'burst' }, paint: 'red', look: { category: 'climb', rim: 'spokes', accessory: 'bottle' } }),
+      Object.freeze({ name: '全地形越野瓜车', parts: { tyres: 'traction', gears: 'short', brakes: 'control', frame: 'stock', sprint: 'endurance' }, paint: 'white', look: { category: 'gravel', rim: 'spokes', sidewall: 'tan', accessory: 'bottle', trim: 'brown' } }),
+      Object.freeze({ name: '经典荔园校园', parts: { tyres: 'stock', gears: 'stock', brakes: 'stock', frame: 'stock', sprint: 'stock' }, paint: 'shared', look: { category: 'campus', rim: 'spokes', sidewall: 'tan', accessory: 'basket', trim: 'brown' } }),
+    ]),
+    ebike: Object.freeze([
+      Object.freeze({ name: '铺装高速巡航', parts: { tyres: 'slick', motor: 'standard', brakes: 'stock', geometry: 'stableWheelbase', thermal: 'regenTuning' } }),
+      Object.freeze({ name: '爬坡强扭调校', parts: { tyres: 'stock', motor: 'torque', brakes: 'disc', geometry: 'shortWheelbase', thermal: 'quickCooling' } }),
+      Object.freeze({ name: '雨天碎石防滑', parts: { tyres: 'grip', motor: 'smooth', brakes: 'combo', geometry: 'stableWheelbase', thermal: 'regenTuning' } }),
+      Object.freeze({ name: '原厂通勤标准', parts: { tyres: 'stock', motor: 'stock', brakes: 'stock', geometry: 'stock', thermal: 'stock' } }),
+    ]),
+    trail: Object.freeze([
+      Object.freeze({ name: '公路压弯竞技', parts: { tyres: 'road', gears: 'speed', suspension: 'stiff', brakes: 'frontDisc', traction: 'quickEngage' } }),
+      Object.freeze({ name: '山地攀爬扭矩', parts: { tyres: 'stock', gears: 'climb', suspension: 'stock', brakes: 'stock', traction: 'longDrive' } }),
+      Object.freeze({ name: '碎石泥地越野', parts: { tyres: 'mud', gears: 'climb', suspension: 'soft', brakes: 'linked', traction: 'longDrive' } }),
+      Object.freeze({ name: '原厂均衡林道', parts: { tyres: 'stock', gears: 'stock', suspension: 'stock', brakes: 'stock', traction: 'stock' } }),
+    ]),
+    chair: Object.freeze([
+      Object.freeze({ name: '室内灵巧竞速', parts: { wheels: 'indoor', motor: 'cruise', caster: 'agile', brakes: 'power', motorSplit: 'sustained' } }),
+      Object.freeze({ name: '陡坡脉冲爬升', parts: { wheels: 'stock', motor: 'climb', caster: 'stock', brakes: 'stock', motorSplit: 'hillPulse' } }),
+      Object.freeze({ name: '雨湿户外越野', parts: { wheels: 'outdoor', motor: 'stock', caster: 'steady', brakes: 'progressive', motorSplit: 'sustained' } }),
+      Object.freeze({ name: '原厂均衡轮椅', parts: { wheels: 'stock', motor: 'stock', caster: 'stock', brakes: 'stock', motorSplit: 'stock' } }),
+    ]),
+  }),
+});

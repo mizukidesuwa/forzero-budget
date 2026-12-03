@@ -242,6 +242,10 @@ export function vehicleBenchmark(event, vehicle) {
   return cache.get(vehicle);
 }
 
+export function hasVehicleBenchmark(event, vehicle = 'bike') {
+  return vehicle === 'bike' ? Boolean(event?.benchmark) : Boolean(motorBenchmarks.get(event)?.has(vehicle));
+}
+
 export function initCourseBenchmarks(courseList) {
   for (const event of courseList) {
     event.corners = brakingCorners(event);
@@ -328,10 +332,11 @@ export function bestCourseAchievement(event) {
     const verifiedTier = verifiedMedal?.tier ?? '';
     const earnedHistory = displayEnvironment === environment ? related : personalResultHistory(event, veh, environment, storage);
     const recordedAwards = earnedHistory.flatMap(item => item.medals.map(award => ({ run: item.run, award })));
-    const thresholds = courseMedalThresholds(event, veh);
+    let thresholds = null;
+    const getThresholds = () => (thresholds ??= courseMedalThresholds(event, veh));
     const legacyAwards = earnedHistory.flatMap(item => {
       if (item.conditions || !item.run || item.run.unranked || item.medals.length) return [];
-      const award = earnedMedal('legacy', item.run.time, thresholds);
+      const award = earnedMedal('legacy', item.run.time, getThresholds());
       return award ? [{ run: item.run, award }] : [];
     });
     const bestRecorded = recordedAwards.sort((a, b) =>
@@ -348,7 +353,7 @@ export function bestCourseAchievement(event) {
     if (veh === 'bike') bestBike = run;
     const tier = keepHistorical ? historicalTier : verifiedTier;
     const receipt = keepHistorical ? historicalMedal?.award : verifiedMedal;
-    const previousThresholds = receipt && JSON.stringify(receipt.thresholds) !== JSON.stringify(thresholds);
+    const previousThresholds = receipt && JSON.stringify(receipt.thresholds) !== JSON.stringify(getThresholds());
     if (MEDAL_RANKS[tier] > MEDAL_RANKS[bestTier] || (!primaryRun && !bestTier)) {
       bestTier = tier;
       primaryRun = run;
