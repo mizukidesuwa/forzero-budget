@@ -101,7 +101,9 @@ jobs:
         run: node scripts/verify-reviewed-source.mjs
 
   pages:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && !inputs.release_tag
+    if: >-
+      ${{ !cancelled() && needs.acceptance.result == 'success' &&
+          github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && !inputs.release_tag }}
     needs: acceptance
     permissions:
       contents: read
@@ -110,9 +112,10 @@ jobs:
     uses: ./.github/workflows/pages.yml
 
   release:
-    if: |
-      (github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v')) ||
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.release_tag != '')
+    if: >-
+      ${{ !cancelled() && needs.acceptance.result == 'success' &&
+          ((github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v')) ||
+           (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.release_tag != '')) }}
     needs: acceptance
     permissions:
       contents: write
