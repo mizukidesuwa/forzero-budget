@@ -6,7 +6,7 @@ import tuning from '../ride/tuning-rules.js';
 import { recordingRules, validReplay } from '../replay/ghost.js';
 import { resolveRouteRef, routeRefForCourse } from '../world/route-resolver.js';
 import { makeNetworkCourse, makeSeedCourse, networkForCampus } from '../world/seed-courses.js';
-import { raceEnvironmentKey, rideEnvironmentFromKey } from './environment-key.js';
+import { rideEnvironmentFromKey } from './environment-key.js';
 import { readPersonalGroupKey, scoreGroupKey } from './score-group.js';
 import { canonicalRouteKey } from './route-key.js';
 
@@ -136,7 +136,9 @@ export function readGroupedPersonalResult(raw, key, currentEvent) {
     const ref = score.routeRef;
     if (!ref || ref.campus !== conditions.mapId || ref.mapRevision !== conditions.mapRevision || ref.layout !== conditions.layout) return null;
     const allowedMedals = !reason && score.medalEnvironmentKey === conditions.environmentKey && Array.isArray(run.medals)
-      ? mergeRaceMedals(run.medals.filter(receipt => receipt?.time >= run.time && receipt.time <= recordingRules(conditions.vehicle).limit))
+      ? mergeRaceMedals(run.medals.filter(receipt => receipt?.time >= run.time &&
+          receipt.time <= recordingRules(conditions.vehicle).limit &&
+          awardTier(receipt.time, receipt.thresholds) === receipt.tier))
       : [];
     if (!mapDefinition(conditions.mapId, conditions.mapRevision)) reason ||= '地图修订未安装';
     else {
@@ -149,8 +151,7 @@ export function readGroupedPersonalResult(raw, key, currentEvent) {
       }
       if (!event) reason ||= '赛道布局未核实';
       else if (!rideEnvironmentFromKey(event, conditions.environmentKey) || !validResultTiming(run.time, run.splits, event.gates.length)) return null;
-      const medals = event && raceEnvironmentKey(event) === conditions.environmentKey ? allowedMedals : [];
-      return { run, conditions, reason, medals };
+      return { run, conditions, reason, medals: allowedMedals };
     }
     return { run, conditions, reason, medals: allowedMedals };
   } catch { return null; }

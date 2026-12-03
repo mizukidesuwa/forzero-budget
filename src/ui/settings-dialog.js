@@ -78,6 +78,7 @@ export function createSettingsController({
     ui.settingsAA.value = preferences.aa;
     ui.settingsGhost.checked = preferences.ghost;
     ui.settingsBrakeLine.checked = preferences.brakeLine;
+    if (ui.settingsCameraMotion) ui.settingsCameraMotion.checked = preferences.cameraMotion === true;
     if (ui.settingsFps) ui.settingsFps.checked = preferences.fps !== false;
     ui.settingsWeather.value = knownWeather(preferences.weather);
     if (ui.settingsSound) ui.settingsSound.checked = preferences.sound !== false;
@@ -333,7 +334,7 @@ export function createSettingsController({
         else savePreferences();
       });
     }
-    for (const [key, control] of [['ghost', ui.settingsGhost], ['brakeLine', ui.settingsBrakeLine], ['sound', ui.settingsSound], ['collision', ui.settingsCollision], ['fps', ui.settingsFps]]) {
+    for (const [key, control] of [['ghost', ui.settingsGhost], ['brakeLine', ui.settingsBrakeLine], ['cameraMotion', ui.settingsCameraMotion], ['sound', ui.settingsSound], ['collision', ui.settingsCollision], ['fps', ui.settingsFps]]) {
       if (!control) continue;
       control.addEventListener('change', () => {
         preferences[key] = control.checked;

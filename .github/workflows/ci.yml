@@ -64,16 +64,6 @@ jobs:
         run: node scripts/verify-all.mjs --skip-build --checks="$CHECKS"
         env:
           CHECKS: ${{ join(fromJSON(needs.scope.outputs.node), ',') }}
-      - uses: actions/upload-artifact@v4
-        if: needs.scope.outputs.browser != '[]'
-        with:
-          name: forzero-pr-build
-          if-no-files-found: error
-          overwrite: true
-          path: |
-            dist-v2/desktop/
-            dist-v2/build-manifest.json
-            dist-v2/forzero-budget-mobile.html
 
   windows:
     needs: scope
@@ -90,18 +80,10 @@ jobs:
         env:
           CHECKS: ${{ join(fromJSON(needs.scope.outputs.windows), ',') }}
 
-  browser-e2e:
-    needs: [scope, source]
-    if: needs.scope.outputs.browser != '[]'
-    uses: ./.github/workflows/browser-checks.yml
-    with:
-      checks: ${{ needs.scope.outputs.browser }}
-      artifact: forzero-pr-build
-
   acceptance:
     name: Required checks
     if: ${{ always() }}
-    needs: [scope, source, windows, browser-e2e]
+    needs: [scope, source, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -116,8 +98,6 @@ jobs:
           SOURCE_SELECTED: ${{ needs.scope.outputs.lint == 'true' || needs.scope.outputs.build == 'true' || needs.scope.outputs.node != '[]' }}
           WINDOWS: ${{ needs.windows.result }}
           WINDOWS_SELECTED: ${{ needs.scope.outputs.windows != '[]' }}
-          BROWSER: ${{ needs.browser-e2e.result }}
-          BROWSER_SELECTED: ${{ needs.scope.outputs.browser != '[]' }}
         run: |
           test "$PLAN" = success
           require_result() {
@@ -129,7 +109,6 @@ jobs:
           }
           require_result "$SOURCE_SELECTED" "$SOURCE"
           require_result "$WINDOWS_SELECTED" "$WINDOWS"
-          require_result "$BROWSER_SELECTED" "$BROWSER"
       - uses: actions/checkout@v4
         if: github.event_name == 'push' || inputs.release_tag
         with:

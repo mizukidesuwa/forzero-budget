@@ -271,6 +271,34 @@ if (captureFrom) {
   }
   assert.ok(slideRider.speed > 5 && slideRider.position[0] > 6.5 && slideRider.position[2] < 5.0, '45-deg wall scrape slides tangentially without dead-stopping');
 
+  // Camera sway is subtle and defaults to off, and callouts avoid harsh rule-unverified or inverted AI labels
+  const { rideCamera } = await import('../src/render/ride-camera.js');
+  const { alternateCamera } = await import('../src/data/interface.js');
+  const { describeRaceCallout } = await import('../src/ui/race-hud.js');
+  game.setActiveCampus('szu');
+  const camRace = {
+    phase: 'free', moved: true, onGuide: false, nextGate: 0, event,
+    rider: { position: [0, game.ROAD_Y, 0], heading: 0, speed: 10, yawRate: .8, steering: .6, vehicle: 'bike' },
+  };
+  const camBase = rideCamera({ ...camRace, rider: { ...camRace.rider, speed: 6 } }, 16 / 9, null, 1 / 60, 'third', false);
+  const camSteady = rideCamera(camRace, 16 / 9, camBase, 1 / 60, 'third', false);
+  assert.equal(camSteady.roll, 0, 'Third-person dynamic sway is disabled by default');
+  assert.equal(camSteady.elastic, 0, 'Third-person speed pull is disabled by default');
+  const camSway = rideCamera(camRace, 16 / 9, camBase, .2, 'third', false, true);
+  assert.ok(camSway.roll !== 0 && Math.abs(camSway.roll) <= alternateCamera.third.maxRoll + 1e-9, 'Opted-in sway roll stays within gentle limit');
+  assert.ok(camSway.elastic !== 0 && Math.abs(camSway.elastic) <= alternateCamera.third.maxElasticOffset + 1e-9);
+  assert.ok(alternateCamera.third.maxRoll <= .8 * Math.PI / 180 && alternateCamera.third.maxElasticOffset <= .35);
+
+  const playerWinCallout = describeRaceCallout({
+    phase: 'done', paused: false, blindRun: false, practice: null, unranked: false,
+    elapsed: 46480, best: 45000, record: false, opponent: null, extraOpponents: [],
+    rivals: [{ id: 'a', finished: 48000, progress: 100 }], aiWinCount: 3,
+    rider: { vehicle: 'bike' }, event,
+    historicalBest: { run: { time: 42990 }, reason: '规则未核实' },
+  }, { clock: '00:46.48', online: false, blindNote: '', timeLabel: ms => (ms / 1000).toFixed(2), friendResult: () => '' });
+  assert.ok(!playerWinCallout.detail.includes('规则未核实') && !playerWinCallout.detail.includes('历史最佳'), 'Finish screen omits legacy rule-unverified text');
+  assert.ok(playerWinCallout.detail.includes('战胜 AI · 累计 3 胜') && !playerWinCallout.detail.includes('AI 夺冠'), 'Player beating AI reports player win');
+
   console.log('Ride controls v2 steering symmetry, flip inertia, trail braking, wall slide, brake taps, slope holds and reverse passed.');
   console.log('Responsive feedback, skid/surface/freewheel targets and the rainy ¥400 Dujuan finish at 30/60/120 FPS passed.');
 }

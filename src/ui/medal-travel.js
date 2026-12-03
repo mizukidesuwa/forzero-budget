@@ -9,6 +9,17 @@ import {
   courseTitle, message, setLanguageAttribute, setLabel as setText, setText as setRawText, translate,
 } from './language.js';
 
+const HISTORY_REASON_LABELS = Object.freeze({
+  规则未核实: '旧版记录',
+  玩法规则已变更: '旧版物理',
+  地图修订已变更: '旧版地图',
+  赛道布局已变更: '旧版赛道',
+});
+
+function historyReasonLabel(reason) {
+  return HISTORY_REASON_LABELS[reason] ?? reason;
+}
+
 export function createMedalTravelController({
   ui,
   race,
@@ -52,13 +63,15 @@ export function createMedalTravelController({
       if (history.length) {
         const details = document.createElement('details');
         const summary = document.createElement('summary');
-        summary.textContent = message`历史最佳 ${timeLabel(history[0].run.time)} · ${translate(history[0].reason)}`;
+        summary.textContent = history[0].reason === '规则未核实'
+          ? message`旧版最佳 ${timeLabel(history[0].run.time)}`
+          : message`旧版最佳 ${timeLabel(history[0].run.time)} · ${translate(historyReasonLabel(history[0].reason))}`;
         const list = document.createElement('ul');
         for (const result of history) {
           const { vehicle, run, reason, medals } = result;
           const item = document.createElement('li');
           const heading = document.createElement('strong');
-          heading.textContent = `${translate(vehicleChoices[vehicle].name)} · ${timeLabel(run.time)} · ${translate(reason)}`;
+          heading.textContent = `${translate(vehicleChoices[vehicle].name)} · ${timeLabel(run.time)} · ${translate(historyReasonLabel(reason))}`;
           const splits = document.createElement('small');
           splits.textContent = message`分段 ${run.splits.map(timeLabel).join(' / ')}`;
           item.append(heading, splits);

@@ -19,7 +19,8 @@ import {
   CORNER_SPEED_LIMIT, MEDAL_LABELS, MEDAL_RANKS, benchmarkRules, recordRules,
 } from '../data/race.js';
 import { mapDefinition } from '../data/maps.js';
-import { awardTier, personalConditions, personalGroupConditions, personalGroupStorageKey, readGroupedPersonalResult,
+import { RIDE_RULES_REVISION } from '../data/ride-controls.js';
+import { awardTier, earnedMedal, personalConditions, personalGroupConditions, personalGroupStorageKey, readGroupedPersonalResult,
   scoreDifference, validResultTiming } from './personal-results.js';
 
 export { CORNER_SPEED_LIMIT, MEDAL_LABELS, MEDAL_RANKS } from '../data/race.js';
@@ -274,6 +275,31 @@ export function trialMedal(trial) {
   return MEDAL_LABELS[trial.lastRun?.medals?.[0]?.tier] ?? '';
 }
 
+function currentCourseRuns(event, vehicle, storage, sessionRecords) {
+  const current = personalConditions(event, vehicle, raceEnvironmentKey(event), RIDE_RULES_REVISION);
+  const runs = new Map();
+  const consider = (key, run, group) => {
+    if (!run || !group || group.mapId !== current?.mapId || group.routeKey !== current?.routeKey ||
+        group.vehicle !== vehicle || group.rulesRevision !== RIDE_RULES_REVISION) return;
+    runs.set(key, run);
+  };
+  if (storage) {
+    const keys = storage.keys?.() ?? Array.from({ length: storage.length }, (_, index) => storage.key(index));
+    for (const key of keys) {
+      if (!key) continue;
+      const group = personalGroupConditions(key);
+      if (!group || group.mapId !== current?.mapId || group.routeKey !== current?.routeKey ||
+          group.vehicle !== vehicle || group.rulesRevision !== RIDE_RULES_REVISION) continue;
+      const loaded = loadBest(event, vehicle, group.environmentKey, storage);
+      if (loaded) consider(key, loaded, group);
+    }
+  }
+  if (sessionRecords) {
+    for (const [key, run] of sessionRecords) consider(key, run, personalGroupConditions(key));
+  }
+  return [...runs.values()];
+}
+
 export function bestCourseAchievement(event) {
   let bestTier = '';
   let bestBike = null;
@@ -282,31 +308,47 @@ export function bestCourseAchievement(event) {
   let currentTime = null;
   const history = [];
   const race = worldState.race;
+  const storage = bindGameplayProfile().storage;
   const environment = raceEnvironmentKey(event);
   const displayEnvironment = race?.event.campus === event.campus && race.event.id === event.id &&
     courseVariantSuffix(race.event.variant) === courseVariantSuffix(event.variant) ? race.recordEnvironment ?? environment : environment;
   for (const veh of ['bike', 'ebike', 'chair', 'trail']) {
     const key = checkpointRecordKey(event, veh, environment);
-    const verified = race?.sessionRecords?.get(key) ?? loadBest(event, veh, environment);
-    const displayed = displayEnvironment === environment ? verified : loadBest(event, veh, displayEnvironment);
-    const related = personalResultHistory(event, veh, displayEnvironment);
+    const verified = race?.sessionRecords?.get(key) ?? loadBest(event, veh, environment, storage);
+    const allCurrent = currentCourseRuns(event, veh, storage, race?.sessionRecords);
+    const bestCurrent = allCurrent.reduce((best, run) => !best || run.time < best.time ? run : best, null) ?? verified;
+    const displayed = displayEnvironment === environment ? bestCurrent : loadBest(event, veh, displayEnvironment, storage) ?? bestCurrent;
+    const related = personalResultHistory(event, veh, displayEnvironment, storage);
     history.push(...related.map(item => ({ ...item, vehicle: veh })));
     if (displayed && (currentTime === null || displayed.time < currentTime)) currentTime = displayed.time;
-    const verifiedMedal = (verified?.medals ?? []).reduce((best, award) =>
-      MEDAL_RANKS[award.tier] > MEDAL_RANKS[best?.tier ?? ''] ? award : best, null);
+    const allCurrentAwards = allCurrent.flatMap(run => (run.medals ?? []).map(award => ({ run, award })));
+    const bestCurrentAward = allCurrentAwards.sort((a, b) =>
+      MEDAL_RANKS[b.award.tier] - MEDAL_RANKS[a.award.tier] || a.award.time - b.award.time)[0];
+    const verifiedMedal = bestCurrentAward?.award ?? null;
     const verifiedTier = verifiedMedal?.tier ?? '';
-    const earnedHistory = displayEnvironment === environment ? related : personalResultHistory(event, veh, environment);
-    const historicalMedal = earnedHistory.flatMap(item => item.medals.map(award => ({ run: item.run, award })))
-      .sort((a, b) => MEDAL_RANKS[b.award.tier] - MEDAL_RANKS[a.award.tier] || a.award.time - b.award.time)[0];
+    const earnedHistory = displayEnvironment === environment ? related : personalResultHistory(event, veh, environment, storage);
+    const recordedAwards = earnedHistory.flatMap(item => item.medals.map(award => ({ run: item.run, award })));
+    const thresholds = courseMedalThresholds(event, veh);
+    const legacyAwards = earnedHistory.flatMap(item => {
+      if (item.conditions || !item.run || item.run.unranked || item.medals.length) return [];
+      const award = earnedMedal('legacy', item.run.time, thresholds);
+      return award ? [{ run: item.run, award }] : [];
+    });
+    const bestRecorded = recordedAwards.sort((a, b) =>
+      MEDAL_RANKS[b.award.tier] - MEDAL_RANKS[a.award.tier] || a.award.time - b.award.time)[0];
+    const bestLegacy = legacyAwards.sort((a, b) =>
+      MEDAL_RANKS[b.award.tier] - MEDAL_RANKS[a.award.tier] || a.award.time - b.award.time)[0];
+    const historicalMedal = bestLegacy && (!bestRecorded || MEDAL_RANKS[bestLegacy.award.tier] > MEDAL_RANKS[bestRecorded.award.tier])
+      ? bestLegacy : bestRecorded;
     const historical = historicalMedal?.run ?? related[0]?.run;
     const historicalTier = historicalMedal?.award.tier ?? '';
     const keepHistorical = MEDAL_RANKS[historicalTier] > MEDAL_RANKS[verifiedTier];
-    const run = keepHistorical ? historical : verified ?? historical;
+    const run = keepHistorical ? historical : bestCurrentAward?.run ?? bestCurrent ?? historical;
     if (!run) continue;
     if (veh === 'bike') bestBike = run;
     const tier = keepHistorical ? historicalTier : verifiedTier;
     const receipt = keepHistorical ? historicalMedal?.award : verifiedMedal;
-    const previousThresholds = receipt && JSON.stringify(receipt.thresholds) !== JSON.stringify(courseMedalThresholds(event, veh));
+    const previousThresholds = receipt && JSON.stringify(receipt.thresholds) !== JSON.stringify(thresholds);
     if (MEDAL_RANKS[tier] > MEDAL_RANKS[bestTier] || (!primaryRun && !bestTier)) {
       bestTier = tier;
       primaryRun = run;
