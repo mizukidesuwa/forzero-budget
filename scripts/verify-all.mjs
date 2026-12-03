@@ -7,6 +7,7 @@ const fastOnly = args.has('--fast');
 const e2eOnly = args.has('--e2e');
 const skipBuild = args.has('--skip-build');
 const e2eGroup = [...args].find(value => value.startsWith('--e2e-group='))?.slice('--e2e-group='.length);
+const e2eCheck = [...args].find(value => value.startsWith('--e2e-check='))?.slice('--e2e-check='.length);
 
 const FAST_CHECKS = [
   ['hygiene', ['scripts/verify-hygiene.mjs']],
@@ -50,7 +51,7 @@ const E2E_GROUPS = {
     ['map-package-browser', ['scripts/verify-map-packages.mjs', '--browser']],
   ],
   multiplayer: [
-    ['four-player', ['scripts/verify-four-player.mjs', ...(e2eGroup === 'multiplayer' ? ['--host-render-only'] : [])]],
+    ['four-player', ['scripts/verify-four-player.mjs', ...(e2eGroup === 'multiplayer' || e2eCheck === 'four-player' ? ['--host-render-only'] : [])]],
   ],
   performance: [
     ['ride-audio', ['scripts/verify-ride-audio.mjs']],
@@ -63,7 +64,12 @@ const E2E_GROUPS = {
 if (e2eGroup !== undefined && (!e2eOnly || fastOnly || !Object.hasOwn(E2E_GROUPS, e2eGroup))) {
   throw Error('Use --e2e-group with --e2e and choose browser, activities, multiplayer or performance');
 }
-const E2E_CHECKS = e2eGroup === undefined ? Object.values(E2E_GROUPS).flat() : E2E_GROUPS[e2eGroup];
+const allE2eChecks = Object.values(E2E_GROUPS).flat();
+const namedCheck = allE2eChecks.find(([name]) => name === e2eCheck);
+if (e2eCheck !== undefined && (!e2eOnly || fastOnly || e2eGroup !== undefined || !namedCheck)) {
+  throw Error('Use --e2e-check with --e2e and choose ' + allE2eChecks.map(([name]) => name).join(', '));
+}
+const E2E_CHECKS = namedCheck ? [namedCheck] : e2eGroup === undefined ? allE2eChecks : E2E_GROUPS[e2eGroup];
 
 function runStep(label, nodeArgs, extraEnv) {
   const started = Date.now();

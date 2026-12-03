@@ -26,7 +26,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - name: Check version & tag match
+      - name: Check version and tag match
         id: meta
         env:
           RELEASE_TAG: ${{ inputs.release_tag }}
@@ -63,11 +63,16 @@ jobs:
       - run: npm run build:release -- --bundle-node
       - run: npm run verify:fast -- --skip-build
       - run: npm run release:stage -- --skip-build
-      - name: Smoke-test the staged Windows portable ZIP
+      - name: Smoke-test both staged desktop ZIPs
         shell: pwsh
         env:
           VERSION: ${{ steps.meta.outputs.version }}
         run: |
+          $light = Join-Path $env:RUNNER_TEMP "forzero-budget-$env:VERSION"
+          Expand-Archive -LiteralPath "dist-v2/release/v$env:VERSION/forzero-budget-$env:VERSION.zip" -DestinationPath $light
+          $env:FORZERO_RELEASE_DIR = $light
+          node scripts/verify-desktop-start.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $archive = "dist-v2/release/v$env:VERSION/forzero-budget-windows-x64-$env:VERSION.zip"
           $installation = Join-Path $env:RUNNER_TEMP "forzero-budget-windows-x64-$env:VERSION"
           Expand-Archive -LiteralPath $archive -DestinationPath $installation
@@ -90,7 +95,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [browser, activities, multiplayer, performance]
+        check: [browser, budget-browser, harbor-browser, career-browser, map-package-browser, four-player, ride-audio, player-performance, performance]
     env:
       FORZERO_BROWSER_RPC_TIMEOUT_MS: '120000'
     steps:
@@ -118,13 +123,13 @@ jobs:
           CHROME=$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser)
           test -x "$CHROME"
           echo "CHROME_PATH=$CHROME" >> "$GITHUB_ENV"
-      - run: npm run verify:e2e -- --skip-build --e2e-group="$SUITE"
+      - run: npm run verify:e2e -- --skip-build --e2e-check="$CHECK"
         env:
-          SUITE: ${{ matrix.suite }}
+          CHECK: ${{ matrix.check }}
       - uses: actions/upload-artifact@v4
-        if: ${{ always() && matrix.suite == 'performance' }}
+        if: ${{ always() && (matrix.check == 'performance' || matrix.check == 'player-performance') }}
         with:
-          name: forzero-release-performance
+          name: forzero-release-${{ matrix.check }}-report
           path: dist-v2/*perf*.verify.json
           if-no-files-found: ignore
           overwrite: true

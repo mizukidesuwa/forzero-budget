@@ -131,14 +131,14 @@ for (const token of ['windows-latest', 'npm run lint', 'npm run typecheck', 'npm
 }
 const acceptance = ciWorkflow.match(/^  acceptance:\r?\n((?:    [^\r\n]*\r?\n)+)/m)?.[1] ?? '';
 for (const token of ['name: Required checks', 'always()', 'needs: [verify, browser-e2e]', 'needs.verify.result',
-  'needs.browser-e2e.result', 'test "$VERIFY" = success && test "$BROWSER" = success']) {
+  'needs.browser-e2e.result', 'test "$VERIFY" = success && test "$BROWSER" = success', 'node scripts/verify-reviewed-source.mjs']) {
   assert(acceptance.includes(token), `Required checks missing "${token}"`);
 }
 for (const [job, workflow] of [['pages',pagesWorkflow],['release',releaseWorkflow]]) {
   assert(workflow.includes('workflow_call:') && !/^  (?:push|workflow_dispatch):/m.test(workflow), `${job} must run through CI`);
   const block = ciWorkflow.match(new RegExp(`^  ${job}:\\r?\\n((?:    [^\\r\\n]*\\r?\\n)+)`, 'm'))?.[1] ?? '';
   assert(block.includes('needs: acceptance') && block.includes(`uses: ./.github/workflows/${job}.yml`),
-    `${job} must depend on the required browser checks from the same CI run`);
+    `${job} must depend on verification of the exact reviewed source tree`);
 }
 
 console.log(`verify-hygiene passed: v${version}, app.js ${appLineCount} lines, ${assetFiles.length} asset modules, ${runtimeFiles.length} runtime files, 0 untranslated UI labels.`);
