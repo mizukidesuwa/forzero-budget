@@ -4,6 +4,12 @@
 
 - 帧时、玩家输入延迟和浏览器运行内存改由本机或真机验收。发行计划的 `localPerformance` 列出本机检查。托管 CI 保留浏览器功能、静态几何预算、桌面启动和发行附件校验。Harbor 浏览器任务用 `npm ci` 安装锁定的 `esbuild`。地图浏览器的帧时检查及预算在本机照常执行，沿用现有基线。通过 `npm run lint`、`npm run typecheck`、`node scripts/verify-ci-scope.mjs` 和功能模式下的 `node scripts/verify-all.mjs --skip-build --checks=harbor-browser,map-package-browser`。
 
+## 3.1.3
+
+- **AI 起步公平性与全档位固定真实配速**：收紧起步领先距离（`gridLead: [0.9, 0.5, 0.15]`），在 `rivalPaceProfile` 中保留前 `24 m` 真实 `1.0×` 起步加速（`launchDistance: 24`）并将战术冲刺延后至发车 `5.0 s` 后（`tactics.minStartSeconds: 5.0`），彻底杜绝紫牌 AI 起跑瞬移；移除全档位 AI 的改车动态缩放（`rivalBuildPace`）与领跑橡皮筋控速（`packCohesion`），使各档位 AI 严格按当前赛道与车型跑固定真实基准节奏（由玩家按路况改车去挑战固定 AI）。关联 `src/data/race.js`、`src/race/{rival-pace,rivals}.js` 与 `scripts/verify-drafting-ai.mjs`。
+- **版本与迁移升级**：版本号升级至 `3.1.3`，桌面启动器优先迁移同级 `3.1.2` 存档，随后回退至 `3.1.1`、`3.1.0`、`3.0.2` 及更早版本。关联 `package.json`、`package-lock.json`、`scripts/build.mjs`、`server/server.mjs`、`scripts/verify-desktop-start.mjs` 与 `README.md`。
+- **版本验收**：通过 `npm run lint`（`v3.1.3`，`app.js` 1559 行，`0` 未翻译 UI 标签）、`npm run typecheck`、`npm run build:release`、`npm run release:stage -- --skip-build`、`npm run release:github -- --skip-build`（导出仓内 23 项 `verify-all --fast` 全部通过），以及 `verify-drafting-ai`、`verify-deterministic-race`、`verify-ride-controls`、`verify-esm-parity`、`verify-data`、`verify-shunde2`、`verify-desktop-start` 与 `verify-release-staging`（按要求跳过无显卡在线/托管浏览器测试；本机 `D:\nodejs` 缺少 `LICENSE` 未捆绑 Windows 便携版）。
+
 ## 3.1.2
 
 - **操控与草坪路肩平衡（方案 A + D）**：适度回调 `corneringPhysics` 倾角跨零变线阻尼与满舵推头（`flipYawRateScale: 0.72`、`saturationStart: 0.90`、`understeerSlope: 0.14`、`overLimitScrub: 2.1`），在保持 3.1.0 真实入弯挑战的同时提高连弯稳定性；新增草坪路肩 `0.42 s` 渐进缓冲（`surfacePhysics.grassShoulder`，初触草缘只受 `25%` 惩罚，持续踩草再进入满额减速）并将电自/轮椅默认草坪减速由 `8.85` 调优至 `5.20`。关联 `src/data/{ride-controls,surfaces,vehicles}.js`、`src/ride/physics.js` 与 `scripts/fixtures/ride-controls-runtime-v2.json`。

@@ -4,11 +4,10 @@ import { add, clamp, mix, scale } from '../core/math.js';
 import { packPose, replayAt } from '../replay/ghost.js';
 import { courseFrame } from '../world/geometry.js';
 import { courseGround, safeToRide } from '../world/query.js';
-import { makeBenchmark, vehicleBenchmark } from './records.js';
+import { vehicleBenchmark } from './records.js';
 
 import { rivalPaceProfile } from './rival-pace.js';
 import { advanceDraft, findWake } from '../ride/drafting.js';
-import { buildVehicleTuning, stockBike } from '../ride/vehicles.js';
 import { benchmarkRules, draftingRules, rivalDrivers, rivalRules, rivalStartProtection } from '../data/race.js';
 
 export { rivalDrivers, rivalStartProtection } from '../data/race.js';
@@ -34,29 +33,6 @@ export const knownAiCount = value => {
 export const knownAiDifficulty = value => typeof value === 'string' && Object.hasOwn(rivalRules.difficulty, value)
   ? /** @type {AiDifficulty} */ (value) : 'standard';
 
-/** @type {WeakMap<object, Map<Vehicle, number>>} */
-const stockBuildRuns = new WeakMap();
-
-/** @param {TimeTrial['event']} event @param {TimeTrial['rider']} rider @param {ReturnType<typeof makeBenchmark>} reference */
-function rivalBuildPace(event, rider, reference) {
-  const vehicle = /** @type {Vehicle} */ (rider.vehicle);
-  const cycling = vehicle === 'bike';
-  const drive = cycling ? rider.bike : rider.tuning;
-  const parts = cycling ? [drive.tyres, drive.gears, drive.brakes, drive.frame, drive.sprint] : Object.values(drive.parts ?? {});
-  if (parts.every(part => part === 'stock')) return { run: reference, ratio: 1 };
-
-  let stockRuns = stockBuildRuns.get(event);
-  if (!stockRuns) stockBuildRuns.set(event, stockRuns = new Map());
-  let stockTime = stockRuns.get(vehicle);
-  if (stockTime === undefined) {
-    const stock = cycling ? stockBike : buildVehicleTuning(vehicle);
-    stockTime = makeBenchmark(event, vehicle, stock, true).time;
-    stockRuns.set(vehicle, stockTime);
-  }
-  const run = makeBenchmark(event, vehicle, drive, true);
-  return { run, ratio: clamp(mix(1, run.time / stockTime, .40), .955, 1.05) };
-}
-
 /** @param {RidePose} rider @param {RidePose[]} others */
 export function draftingFrom(rider, others) {
   return Boolean(findWake(rider, others));
@@ -73,8 +49,7 @@ export function prepareRivals(trial) {
   const difficulty = rivalRules.difficulty[difficultyName];
   const behaviorName = difficultyName === 'standard' ? 'standard' : 'strong';
   const behavior = rivalRules.behavior[behaviorName];
-  const { run: pace, ratio } = rivalBuildPace(event, rider, run);
-  const referenceTime = medals.gold * difficulty * ratio;
+  const referenceTime = medals.gold * difficulty;
   const targetTime = difficultyName === 'personal' ? Math.min(referenceTime, trial.best ?? Infinity) : referenceTime;
   const roster = mode === 'duel' ? [{ ...rivalDrivers[0], ...rivalRules.duel }] : rivalDrivers.slice(0, knownAiCount(trial.aiCount));
   const roadHalf = (event.path?.width ?? 6.5) * .5;
@@ -86,7 +61,7 @@ export function prepareRivals(trial) {
     return {
       ...driver, id: 'rival-' + i, vehicle, difficulty: difficultyName, clock: 0, place: i, nextGate: 0, splits: [], samples: [],
       style: /** @type {RivalStyle} */ (driver.style ?? 'steady'),
-      run: rivalPaceProfile(event, pace, vehicle, target - reaction * 1000, behaviorName, i),
+      run: rivalPaceProfile(event, run, vehicle, target - reaction * 1000, behaviorName, i),
       target, reaction, gridLead: mode === 'duel' ? rivalRules.duelLead : rivalRules.gridLead[i],
       behavior, lineBias: behavior.laneBias * (i % 2 ? -1 : 1),
       progress: -benchmarkRules.startOffset, lane: initialLane, lanePosition: initialLane, apexOffset: 0,
@@ -244,7 +219,7 @@ export function stepRivals(trial, dt) {
       const nearFinish = courseLength > 0 && courseLength - old.progress <= rivalRules.tactics.finalSprintMeters;
       const playerJustPassed = Boolean(player && !actor.prevAhead);
       actor.prevAhead = Boolean(player);
-      if (elapsedMs >= actor.skillCooldownUntil && sinceGo > 1.5) {
+      if (elapsedMs >= actor.skillCooldownUntil && sinceGo > rivalRules.tactics.minStartSeconds && old.progress > rivalRules.gridMerge) {
         if (nearFinish) {
           actor.skillBoostUntil = elapsedMs + rivalRules.tactics.counterDurationMs;
           actor.skillBoostRate = rivalRules.tactics.finalSprintRate;
