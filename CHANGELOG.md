@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 修复浏览器工作流的 Harbor 验收。运行 `harbor-browser` 前用 `npm ci` 安装锁定的 `esbuild`，供地图和浏览器测试夹具构建使用。已在干净的 v3.1.0 检出中通过 `node scripts/verify-all.mjs --skip-build --check=harbor-browser`。多地图 `performance` 固定使用 Ubuntu 24.04 托管运行器，沿用现有帧时和内存预算及基线。
+
 ## 3.1.0
 
 - **核心过弯与沿墙物理（`ride-controls-v2`）**：新增倾角跨零翻身阻尼、渐进抓地饱和与超限推头阻力、循迹刹车重心转移（低倾角轻刹助入弯、高倾角重刹增滑移）、摇车踩踏脉动及边界轴向/法线切向沿墙滑动与垂直撞壁立即停刹（`deadStopImpact` / `deadStopScale`）；更新物理修订号至 `ride-controls-v2` 并保留 `2.6.6` 与 `ride-controls-v1` 的历史成绩/影子/挑战兼容识别。同步审阅并刷新物理对拍夹具至 `scripts/fixtures/ride-controls-runtime-v2.json`（保留 `v2.6.0` 课程、地形、9 条自动跑圈金牌与纯直线段 `tick < 240` 基线）。关联 `src/data/ride-controls.js`、`src/ride/physics.js`、`src/race/personal-results.js`、`src/replay/ghost.js`、`src/ui/budget-challenge-ui.js` 和 `scripts/verify-esm-parity.mjs`。
