@@ -21,8 +21,49 @@ concurrency:
   cancel-in-progress: ${{ github.ref_type != 'tag' && !inputs.release_tag }}
 
 jobs:
-  verify:
+  scope:
     if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && !inputs.release_tag)
+    runs-on: ubuntu-latest
+    outputs:
+      scope: ${{ steps.select.outputs.scope }}
+      browser: ${{ steps.select.outputs.browser }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Select checks from the actual Git diff
+        id: select
+        env:
+          FORZERO_PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: node scripts/ci-scope.mjs
+      - run: node scripts/verify-ci-scope.mjs
+      - run: node scripts/verify-hygiene.mjs
+
+  map-content:
+    needs: scope
+    if: needs.scope.outputs.scope == 'map-packs' || needs.scope.outputs.scope == 'map-assets'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: ${{ needs.scope.outputs.scope == 'map-assets' && 'npm' || '' }}
+      - run: node scripts/verify-map-packages.mjs
+      - if: needs.scope.outputs.scope == 'map-assets'
+        run: |
+          npm ci
+          npm run lint
+          npm run typecheck
+          npm run build
+          node scripts/verify-data.mjs
+          node scripts/verify-assets.mjs
+          node scripts/verify-maps.mjs
+          npm run verify:map-assets-perf
+
+  verify:
+    needs: scope
+    if: needs.scope.outputs.scope == 'runtime'
     strategy:
       fail-fast: false
       matrix:
@@ -44,13 +85,14 @@ jobs:
       - run: npm run verify:map-assets-perf
 
   browser-e2e:
-    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && !inputs.release_tag)
+    needs: scope
+    if: needs.scope.outputs.browser != '[]'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: ${{ (matrix.check == 'browser' || matrix.check == 'multiplayer') && 10 || 40 }}
     strategy:
       fail-fast: false
       matrix:
-        check: [browser, multiplayer]
+        check: ${{ fromJSON(needs.scope.outputs.browser) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -72,23 +114,43 @@ jobs:
         run: node scripts/verify-browser.mjs
       - if: matrix.check == 'multiplayer'
         run: node scripts/verify-four-player.mjs --network-only
+      - if: matrix.check != 'browser' && matrix.check != 'multiplayer'
+        run: npm run verify:e2e -- --skip-build --e2e-check="$CHECK"
+        env:
+          CHECK: ${{ matrix.check }}
 
   acceptance:
     name: Required checks
     if: ${{ always() }}
-    needs: [verify, browser-e2e]
+    needs: [scope, map-content, verify, browser-e2e]
     runs-on: ubuntu-latest
     permissions:
       contents: read
       actions: read
       pull-requests: read
     steps:
-      - name: Require every verification job to succeed
+      - name: Require every selected verification job to succeed
         if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && !inputs.release_tag)
         env:
+          PLAN: ${{ needs.scope.result }}
+          SCOPE: ${{ needs.scope.outputs.scope }}
+          MAP: ${{ needs.map-content.result }}
           VERIFY: ${{ needs.verify.result }}
           BROWSER: ${{ needs.browser-e2e.result }}
-        run: test "$VERIFY" = success && test "$BROWSER" = success
+          BROWSER_SELECTED: ${{ needs.scope.outputs.browser != '[]' }}
+        run: |
+          test "$PLAN" = success
+          if [ "$BROWSER_SELECTED" = true ]; then
+            test "$BROWSER" = success
+          else
+            test "$BROWSER" = skipped
+          fi
+          case "$SCOPE" in
+            repository) test "$MAP:$VERIFY" = skipped:skipped ;;
+            map-packs|map-assets) test "$MAP:$VERIFY" = success:skipped ;;
+            runtime) test "$MAP:$VERIFY:$BROWSER" = skipped:success:success ;;
+            *) exit 1 ;;
+          esac
       - uses: actions/checkout@v4
         if: github.event_name == 'push' || inputs.release_tag
         with:

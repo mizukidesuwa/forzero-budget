@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { inflateRawSync } from 'node:zlib';
@@ -17,7 +17,8 @@ import {
   setActiveCampus, setStorage, worldShapes,
 } from '../src/test-exports.js';
 import { installMapPackage, installedMapPackagesKey, refreshInstalledMapRevisions, restoreInstalledMapPackages } from '../src/world/map-packages.js';
-import { buildIdentity, releaseMapDirectory } from './build-manifest.mjs';
+import { parseMapPackage } from '../src/world/map-package-format.js';
+import { buildIdentity, releaseMapDirectory, releaseMapPacks } from './build-manifest.mjs';
 import { openTestBrowser } from './browser-runner.mjs';
 
 const root = resolve(import.meta.dirname, '..');
@@ -140,9 +141,17 @@ const handoffCells = meshCells({ Mesh: class {} }, worldShapes).length;
 assert.ok(handoffTriangles <= budget.maxTriangles && handoffCells <= budget.maxMeshCells);
 assert.ok(createWorldQuery(handoff.id).buildingAt(24, 25));
 
-const quarryFile = 'grey-ridge-quarry.json';
-const quarryText = files.get(quarryFile);
-assert.equal(quarryText, await readFile(resolve(root, releaseMapDirectory, quarryFile), 'utf8'));
+const packDir = resolve(root, releaseMapDirectory);
+const packFiles = (await readdir(packDir)).filter(file => file.endsWith('.json'));
+for (const file of releaseMapPacks) {
+  assert.ok(packFiles.includes(file), 'Missing release map pack: ' + file);
+}
+for (const file of packFiles) {
+  const text = await readFile(resolve(packDir, file), 'utf8');
+  assert.doesNotThrow(() => parseMapPackage(text), 'Invalid map pack: ' + file);
+  if (releaseMapPacks.includes(file)) assert.equal(files.get(file), text, 'Incorrect author kit copy of ' + file);
+}
+const quarryText = files.get('grey-ridge-quarry.json');
 const quarry = JSON.parse(quarryText);
 assert.throws(() => installMapPackage(JSON.stringify({ ...quarry, assetVersion: 1 })), /quarry-block requires public asset catalogue version 2/);
 const invalidBlock = { ...quarry.assets[0], height: -2 };

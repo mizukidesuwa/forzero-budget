@@ -117,7 +117,8 @@ const releaseWorkflowPath = path.join(ROOT, '.github', 'workflows', 'release.yml
 assert(fs.existsSync(releaseWorkflowPath), 'Missing .github/workflows/release.yml');
 const releaseWorkflow = fs.readFileSync(releaseWorkflowPath, 'utf8');
 for (const token of ['workflow_call:', 'npm run build:release', 'npm run verify:fast', 'npm run release:stage', 'verify-desktop-start.mjs --portable', 'npm run verify:e2e -- --skip-build',
-  'needs: [build, release-e2e]', 'publish-release.mjs', 'FORZERO_SOURCE_COMMIT']) {
+  'needs: [scope, build, release-e2e]', 'publish-release.mjs', 'FORZERO_SOURCE_COMMIT',
+  'node scripts/ci-scope.mjs', "needs.build.result == 'success'", "needs.release-e2e.result == 'success'", "needs.scope.outputs.scope == 'repository' && needs.release-e2e.result == 'skipped'"]) {
   assert(releaseWorkflow.includes(token), `.github/workflows/release.yml missing "${token}"`);
 }
 
@@ -130,8 +131,8 @@ for (const token of ['windows-latest', 'npm run lint', 'npm run typecheck', 'npm
   assert(ciWorkflow.includes(token), `.github/workflows/ci.yml missing "${token}"`);
 }
 const acceptance = ciWorkflow.match(/^  acceptance:\r?\n((?:    [^\r\n]*\r?\n)+)/m)?.[1] ?? '';
-for (const token of ['name: Required checks', 'always()', 'needs: [verify, browser-e2e]', 'needs.verify.result',
-  'needs.browser-e2e.result', 'test "$VERIFY" = success && test "$BROWSER" = success', 'node scripts/verify-reviewed-source.mjs']) {
+for (const token of ['name: Required checks', 'always()', 'needs: [scope, map-content, verify, browser-e2e]', 'needs.scope.result', 'needs.map-content.result', 'needs.verify.result',
+  'needs.browser-e2e.result', 'test "$PLAN" = success', 'test "$BROWSER" = success', 'test "$BROWSER" = skipped', '= success:skipped', '= skipped:success:success', 'node scripts/verify-reviewed-source.mjs']) {
   assert(acceptance.includes(token), `Required checks missing "${token}"`);
 }
 for (const [job, workflow] of [['pages',pagesWorkflow],['release',releaseWorkflow]]) {

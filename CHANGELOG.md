@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- PR 和 Release 根据 Git 差异选择检查。文档、配置和版本标识保留静态检查，独立地图包走格式、导入和制图包检查，共享地图资产另跑地图与资产性能，浏览器验收脚本单独修改时跑对应专项。正式发行使用可验证的上一发布版本为基线，保留打包、桌面启动和附件校验。执行 `node scripts/verify-ci-scope.mjs`、`node scripts/verify-hygiene.mjs`、`node scripts/verify-map-packages.mjs` 与 actionlint。玩法、地图和性能基线沿用。关联 `.github/workflows/`、`scripts/ci-scope.mjs` 与 `scripts/verify-map-packages.mjs`。
+
 - 发行音频验收在本机回环服务上通过 AudioWorklet 连续采集棘轮声的 PCM。采样窗口跨越实际渲染帧，继续核对踩踏和停车时的静音。使用 `node scripts/verify-ride-audio.mjs` 验证。关联 `scripts/verify-ride-audio.mjs`。
 - 地图包性能验收应用预算声明的快渲染与 FXAA，预热后采样 80 帧，并记录实际画布尺寸和画质。关联 `scripts/verify-map-packages.mjs`。
 - PR 保留并行的双平台校验、浏览器和四端联机检查。Pages 与 Release 核对同一源码树对应的已合入 PR 和 Required checks，通过后部署页面或构建一次正式包。正式包验收两个桌面 ZIP 启动和九个可单独重试的发行专项。关联 `.github/workflows/ci.yml`、`.github/workflows/release.yml`、`scripts/verify-reviewed-source.mjs` 与 `scripts/verify-all.mjs`。

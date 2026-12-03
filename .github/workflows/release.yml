@@ -11,7 +11,23 @@ permissions:
   contents: read
 
 jobs:
+  scope:
+    runs-on: ubuntu-latest
+    outputs:
+      scope: ${{ steps.select.outputs.scope }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Compare the tagged source with the published release
+        id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORZERO_RELEASE_TAG: ${{ inputs.release_tag }}
+        run: node scripts/ci-scope.mjs
+
   build:
+    needs: scope
     runs-on: windows-latest
     outputs:
       version: ${{ steps.meta.outputs.version }}
@@ -61,7 +77,8 @@ jobs:
           Expand-Archive -LiteralPath $archive -DestinationPath $env:RUNNER_TEMP -Force
           "FORZERO_NODE_EXE=$(Join-Path $env:RUNNER_TEMP "$distribution/node.exe")" >> $env:GITHUB_ENV
       - run: npm run build:release -- --bundle-node
-      - run: npm run verify:fast -- --skip-build
+      - if: needs.scope.outputs.scope == 'runtime'
+        run: npm run verify:fast -- --skip-build
       - run: npm run release:stage -- --skip-build
       - name: Smoke-test both staged desktop ZIPs
         shell: pwsh
@@ -89,13 +106,17 @@ jobs:
             dist-v2/release/v${{ steps.meta.outputs.version }}/
 
   release-e2e:
-    needs: build
+    needs: [scope, build]
+    if: needs.scope.outputs.scope != 'repository'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        check: [browser, budget-browser, harbor-browser, career-browser, map-package-browser, four-player, ride-audio, player-performance, performance]
+        check: >-
+          ${{ fromJSON(needs.scope.outputs.scope == 'runtime' &&
+              '["browser", "budget-browser", "harbor-browser", "career-browser", "map-package-browser", "four-player", "ride-audio", "player-performance", "performance"]' ||
+              '["map-package-browser"]') }}
     env:
       FORZERO_BROWSER_RPC_TIMEOUT_MS: '120000'
     steps:
@@ -135,7 +156,11 @@ jobs:
           overwrite: true
 
   publish:
-    needs: [build, release-e2e]
+    needs: [scope, build, release-e2e]
+    if: >-
+      ${{ !cancelled() && needs.build.result == 'success' &&
+          (needs.release-e2e.result == 'success' ||
+           (needs.scope.outputs.scope == 'repository' && needs.release-e2e.result == 'skipped')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
