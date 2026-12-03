@@ -137,7 +137,8 @@ for (const token of ['name: Required checks', 'always()', 'needs: [verify, brows
 for (const [job, workflow] of [['pages',pagesWorkflow],['release',releaseWorkflow]]) {
   assert(workflow.includes('workflow_call:') && !/^  (?:push|workflow_dispatch):/m.test(workflow), `${job} must run through CI`);
   const block = ciWorkflow.match(new RegExp(`^  ${job}:\\r?\\n((?:    [^\\r\\n]*\\r?\\n)+)`, 'm'))?.[1] ?? '';
-  assert(block.includes('needs: acceptance') && block.includes(`uses: ./.github/workflows/${job}.yml`),
+  assert(block.includes('needs: acceptance') && block.includes(`uses: ./.github/workflows/${job}.yml`) &&
+    block.includes("needs.acceptance.result == 'success'") && block.includes('!cancelled()'),
     `${job} must depend on verification of the exact reviewed source tree`);
 }
 
