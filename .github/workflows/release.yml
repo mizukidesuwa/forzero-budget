@@ -22,12 +22,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: refs/tags/${{ inputs.release_tag }}
-          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-      - name: Check the version and protected main ancestry
+      - name: Check version and tag match
         id: meta
         env:
           RELEASE_TAG: ${{ inputs.release_tag }}
@@ -43,10 +42,6 @@ jobs:
           echo "FORZERO_SOURCE_COMMIT=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
           if [ "$RELEASE_TAG" != "v$VERSION" ]; then
             echo "Tag $RELEASE_TAG does not match release v$VERSION" >&2
-            exit 1
-          fi
-          if ! git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
-            echo "Release source must belong to the protected main branch" >&2
             exit 1
           fi
       - run: npm ci
@@ -66,6 +61,7 @@ jobs:
           Expand-Archive -LiteralPath $archive -DestinationPath $env:RUNNER_TEMP -Force
           "FORZERO_NODE_EXE=$(Join-Path $env:RUNNER_TEMP "$distribution/node.exe")" >> $env:GITHUB_ENV
       - run: npm run build:release -- --bundle-node
+      - run: npm run verify:fast -- --skip-build
       - run: npm run release:stage -- --skip-build
       - name: Smoke-test both staged desktop ZIPs
         shell: pwsh

@@ -75,20 +75,33 @@ jobs:
 
   acceptance:
     name: Required checks
-    if: ${{ always() && (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && !inputs.release_tag)) }}
+    if: ${{ always() }}
     needs: [verify, browser-e2e]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
     steps:
       - name: Require every verification job to succeed
+        if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && !inputs.release_tag)
         env:
           VERIFY: ${{ needs.verify.result }}
           BROWSER: ${{ needs.browser-e2e.result }}
         run: test "$VERIFY" = success && test "$BROWSER" = success
+      - uses: actions/checkout@v4
+        if: github.event_name == 'push' || inputs.release_tag
+        with:
+          fetch-depth: 0
+      - name: Reuse checks for the exact merged source tree
+        if: github.event_name == 'push' || inputs.release_tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FORZERO_RELEASE_TAG: ${{ inputs.release_tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
+        run: node scripts/verify-reviewed-source.mjs
 
   pages:
-    if: |
-      !cancelled() && github.ref == 'refs/heads/main' &&
-      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.release_tag && needs.acceptance.result == 'success'))
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && !inputs.release_tag
     needs: acceptance
     permissions:
       contents: read
@@ -98,8 +111,9 @@ jobs:
 
   release:
     if: |
-      (github.ref_type == 'tag' && startsWith(github.ref_name, 'v')) ||
+      (github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v')) ||
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.release_tag != '')
+    needs: acceptance
     permissions:
       contents: write
     uses: ./.github/workflows/release.yml
