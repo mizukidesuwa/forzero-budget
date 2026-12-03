@@ -66,14 +66,14 @@
 - 性能检查默认只测当前构建，报告写入 `dist-v2/hardware-perf.verify.json`。当前预算为硬件渲染 p95 120 ms、软件渲染 p95 250 ms、JS 堆峰值 640 MiB 和浏览器进程内存峰值 3 GiB。切图报告还记录加载阶段观测到的 JS 堆峰值、场景稳定后的低水位与 P99。历史硬件对比可传 `--baseline=<目录>`，目录需含旧版桌面 `index.html`。对比 3.0.0 这类包含四张内置地图的版本时加 `--baseline-current-maps`。
 - 玩家性能目标先以 Windows 10/11、AMD Radeon 610M 级硬件 WebGL、Chrome、1280×720、快渲染及 FXAA 为参照，在雨天栖霭湖山道以 60 Hz 预算统计。帧间隔 P95 ≤ 18.67 ms、P99 ≤ 35.33 ms，超过一帧预算加 2 ms 的比例 ≤ 5%，超过两帧预算加 2 ms 的比例 ≤ 1%。输入到物理响应和首次 WebGL 提交的 P95 分别 ≤ 50 ms 与 66.67 ms。
 - Windows 上执行 `node scripts/verify-player-performance.mjs --hardware --desktop-only --require-target`，避免和其他负载同时运行。可加 `--baseline=<目录>` 进行同显卡对比。报告位于 `dist-v2/player-performance.verify.json`。
-- 托管 CI 使用 Chrome 软件渲染检查键盘、手机布局及触屏输入，并保留性能报告。手机真机按同地图、天气和画质采集性能轨迹，记录具体机型、浏览器、刷新率和屏幕分辨率。端到端输入延迟需在设备上采样。
+- 托管 CI 使用 Chrome 软件渲染检查键盘、手机布局、触屏、地图导入和完赛等功能。帧时、输入延迟和运行内存预算在本机或有代表性的真机上验证。手机真机按同地图、天气和画质采集性能轨迹，记录具体机型、浏览器、刷新率和屏幕分辨率。
 - `npm run build:release` 生成 `dist-v2/desktop/`、桌面 ZIP、手机离线 HTML、地图作者套件和独立地图包 `grey-ridge-quarry.json`。游戏和套件文件名使用 `package.json` 的正式版本号。`npm run build` 的开发版手机文件为 `forzero-budget-mobile.html`。执行 `npm run build:release:win` 可生成内置 `runtime/node.exe` 的 Windows ZIP。
 - `npm run release:stage` 将归档和校验清单暂存到 `dist-v2/release/v<构建标识>/`。`npm run release:github` 按 `AGENTS.md` 生成 `github-upload-<构建标识>/repo/` 和 `release-assets/`。
 - GitHub 导出先校验候选源码，再在隔离副本中运行 `npm ci` 和 `npm test`。验证通过后才替换旧导出，测试生成的依赖和构建文件留在隔离目录。
 - scripts/verification-catalog.mjs 列出检查入口与构建要求。scripts/verification-modules.mjs 将源码边界映射到源码检查、Windows 检查和正式产物上的浏览器检查，共享文件由受影响模块的检查并集覆盖。
 - 本地用 `node scripts/ci-scope.mjs --base=origin/main` 查看当前工作树的检查计划。用 `npm run verify:all -- --list` 查入口，`--module=<模块>` 直接验模块，`--check=<检查>` 复现单项；`--dry-run` 展示命令，`--skip-build` 复用已有构建。npm test、verify:e2e 和 verify:all 整套入口继续可用。
 - PR 按差异做静态、源码和 Windows 专项。各 Chrome 检查从同一次构建下载产物，独立执行并汇总为 Required checks。`scripts/verify-reviewed-source.mjs` 核对合并源码树和通过记录，供 Pages 与发行复用。
-- v<构建标识> 标签与最近可核对的正式发布提交比较，针对差异选择发行产物验收。正式发行仍做两种桌面 ZIP 启动及附件校验。跨模块公共输入、未登记路径或缺少可核对基线时，计划中会显示扩大范围的原因。可以用 Re-run failed jobs 仅复验失败任务。
+- v<构建标识> 标签与最近可核对的正式发布提交比较，针对差异选择发行产物验收。正式发行仍做两种桌面 ZIP 启动及附件校验。计划中的 `localPerformance` 列出应在本机运行的性能检查，可用 `node scripts/verify-all.mjs --skip-build --checks=player-performance,performance` 验收已构建的候选。跨模块公共输入、未登记路径或缺少可核对基线时，计划中会显示扩大范围的原因。可以用 Re-run failed jobs 仅复验失败任务。
 - 地图包浏览器验收可分别选 map-contract-browser、map-handoff-browser、map-quarry-browser 或 map-published-browser。已有标签的补验可在 main 手动运行 CI 并传入 `release_tag`。
 - `dist-v2/build-manifest.json` 指定本次构建的手机 HTML 和发行附件及其校验值。浏览器验收 `node scripts/verify-browser.mjs` 和手机预览 `node scripts/serve-phone.mjs` 从该清单选择手机文件。手动指定其他构建时使用 `FORZERO_BUILD_DIR`，或通过 `FORZERO_MOBILE_HTML` 提供明确文件。
 - fork 工作区的 `szu-litchi-dev/` 是本地历史归档，发行产物沿用上游 2.x 构建链。

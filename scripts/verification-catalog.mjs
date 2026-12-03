@@ -79,3 +79,4 @@ export const allChecks = Object.keys(checks);
 export const fastChecks = allChecks.filter(id => checks[id].group === 'fast');
 export const staticChecks = allChecks.filter(id => ['fast', 'extra'].includes(checks[id].group));
 export const legacyBrowserChecks = allChecks.filter(id => checks[id].browser && checks[id].group !== 'focused');
+export const localPerformanceChecks = new Set(['player-performance', 'performance']);

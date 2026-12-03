@@ -31,7 +31,11 @@ planned(['server/route-rules.cjs'], ['online', 'multiplayer-network']);
 planned(['src/ui/save-sync.js'], ['personal-results', 'save', 'desktop-start']);
 planned(['src/ride/physics.js'], ['terrain-transition', 'ride-controls', 'deterministic-race', 'runtime-parity']);
 planned(['src/ui/audio.js', 'scripts/verify-map-packages.mjs'], [], { release: true });
-planned(['src/ride/physics.js'], ['player-performance'], { release: true });
+assert.deepEqual(planned(['src/ride/physics.js'], ['browser'], { release: true }).localPerformance, ['player-performance']);
+assert.deepEqual(planned(['src/render/webgl-renderer.js'], ['browser-startup'], { release: true }).localPerformance,
+  ['player-performance', 'performance']);
+assert.deepEqual(planned(['scripts/verify-performance.mjs'], []).localPerformance, ['performance']);
+assert.deepEqual(planned(['scripts/fixtures/hardware-perf.json'], []).localPerformance, ['player-performance', 'performance']);
 planned(['server/route-rules.cjs'], ['multiplayer-host'], { release: true });
 planned(['src/ui/settings-dialog.js', 'src/ui/app.js'], ['browser', 'deterministic-race', 'multiplayer-network', 'save']);
 assert.equal(planned(['src/world/assets/quarry-block.js'], ['assets', 'maps', 'maps-shunde2', 'map-assets-perf', 'map-packages']).lint, true);
@@ -44,7 +48,10 @@ for (const file of ['src/future-module/new-contract.js', 'scripts/build.mjs']) {
 }
 const full = filePlan([], {}, { full: true, release: true });
 assert.equal(full.full, true);
-assert.equal(full.browser.length, 9);
+assert.equal(full.browser.length, 7);
+assert.ok(full.browser.includes('ride-audio') && full.browser.includes('map-package-browser'));
+assert.deepEqual(full.localPerformance, ['player-performance', 'performance']);
+assert.ok(full.localPerformance.every(id => !ids(full).includes(id)));
 
 const versionFiles = ['package.json', 'package-lock.json', 'scripts/build.mjs', 'server/server.mjs'];
 const compatible = {
@@ -84,6 +91,7 @@ for (const [id, check] of Object.entries(checks)) assert.ok(existsSync(resolve(r
 const runner = ['scripts/verify-all.mjs', '--skip-build', '--dry-run'];
 const dryRun = (...options) => JSON.parse(execFileSync(process.execPath, [...runner, ...options], { cwd: root, encoding: 'utf8' }));
 assert.deepEqual(dryRun('--check=ride-audio').map(step => step.id), ['ride-audio']);
+assert.deepEqual(dryRun('--checks=player-performance,performance').map(step => step.id), full.localPerformance);
 assert.deepEqual(dryRun('--module=skins').map(step => step.id), ['rider-skins']);
 assert.equal(dryRun('--fast').length, 22);
 assert.equal(dryRun('--e2e').length, 9);

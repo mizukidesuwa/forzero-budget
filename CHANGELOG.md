@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- 修复浏览器工作流的 Harbor 验收。运行 `harbor-browser` 前用 `npm ci` 安装锁定的 `esbuild`，供地图和浏览器测试夹具构建使用。已在干净的 v3.1.0 检出中通过 `node scripts/verify-all.mjs --skip-build --check=harbor-browser`。多地图 `performance` 固定使用 Ubuntu 24.04 托管运行器，沿用现有帧时和内存预算及基线。
+- 帧时、玩家输入延迟和浏览器运行内存改由本机或真机验收。发行计划的 `localPerformance` 列出本机检查。托管 CI 保留浏览器功能、静态几何预算、桌面启动和发行附件校验。Harbor 浏览器任务用 `npm ci` 安装锁定的 `esbuild`。地图浏览器的帧时检查及预算在本机照常执行，沿用现有基线。通过 `npm run lint`、`npm run typecheck`、`node scripts/verify-ci-scope.mjs` 和功能模式下的 `node scripts/verify-all.mjs --skip-build --checks=harbor-browser,map-package-browser`。
 
 ## 3.1.0
 

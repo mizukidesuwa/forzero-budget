@@ -57,7 +57,8 @@
 - 数据变更用 `node scripts/verify-data.mjs`，共享资产用 `node scripts/verify-assets.mjs`，内置地图用 `node scripts/verify-maps.mjs [szu|ucl|shunde]` 选择受影响的地图。独立地图包使用 `node scripts/verify-map-packages.mjs` 的格式与导入校验，并按本包的赛线验证实跑结果。
 - 物理、竞速和确定性改动按需运行 `node scripts/verify-drafting-ai.mjs`、`node scripts/verify-deterministic-race.mjs` 和 `node scripts/verify-esm-parity.mjs`。
 - 日常运行时回归读取 `scripts/fixtures/runtime-baseline.json` 中 v2.6.0 发布源码生成的固定快照。`npm test` 与 `npm run verify:all` 均执行 ESM 对拍。刷新基线时，从当时最近一次正式发布标签的干净检出采集快照，审阅差异并在更新日志记录原因。
-- 浏览器、存档、联机和性能改动按需运行 node scripts/verify-browser.mjs、node scripts/verify-save.mjs、node server/verify.mjs、node scripts/verify-four-player.mjs 和 node scripts/verify-performance.mjs。
+- 浏览器、存档和联机改动按需运行 `node scripts/verify-browser.mjs`、`node scripts/verify-save.mjs`、`node server/verify.mjs` 和 `node scripts/verify-four-player.mjs`。
+- 帧时、输入延迟及浏览器运行内存预算由有代表性的本机或真机验收，记录设备、渲染器和报告。GitHub 托管 CI 的浏览器任务只验功能。地图导入、完赛、存档、触屏和静态几何预算照常检查。
 - 地图资产改动还要运行 npm run verify:map-assets-perf，并检查 scripts/fixtures/map-assets-2.1.2.json、scripts/fixtures/map-regression.json 与硬件性能基线。
 - 正式发行保留 `npm run build:release`、发行归档校验和桌面启动。生效源码的静态检查与类型检查可复用已通过的 PR 结果。标签与包的版本以 package.json、scripts/build.mjs 和 src/index.html 的一致状态为准。
 

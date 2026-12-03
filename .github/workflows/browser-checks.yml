@@ -17,8 +17,8 @@ permissions:
 
 jobs:
   check:
-    runs-on: ${{ matrix.check == 'performance' && 'ubuntu-24.04' || 'ubuntu-latest' }}
-    timeout-minutes: ${{ contains(fromJSON('["performance","player-performance","multiplayer-host"]'), matrix.check) && 40 || 15 }}
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ matrix.check == 'multiplayer-host' && 40 || 15 }}
     strategy:
       fail-fast: false
       matrix:
@@ -53,11 +53,5 @@ jobs:
       - run: node scripts/verify-all.mjs --skip-build --check="$CHECK"
         env:
           CHECK: ${{ matrix.check }}
+          FORZERO_BROWSER_FUNCTIONAL_ONLY: '1'
           FORZERO_BROWSER_RPC_TIMEOUT_MS: ${{ (inputs.release_tag != '' || startsWith(matrix.check, 'map-')) && '120000' || '20000' }}
-      - uses: actions/upload-artifact@v4
-        if: ${{ always() && (matrix.check == 'performance' || matrix.check == 'player-performance') }}
-        with:
-          name: forzero-${{ matrix.check }}-report
-          path: dist-v2/*perf*.verify.json
-          if-no-files-found: ignore
-          overwrite: true

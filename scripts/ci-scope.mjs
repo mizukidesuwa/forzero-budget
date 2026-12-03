@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
-import { allChecks, checks, legacyBrowserChecks, staticChecks } from './verification-catalog.mjs';
+import { allChecks, checks, legacyBrowserChecks, localPerformanceChecks, staticChecks } from './verification-catalog.mjs';
 import { verificationModules } from './verification-modules.mjs';
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' });
@@ -145,15 +145,17 @@ export function planVerification(files, read = () => [null, null], { release = f
     'map-quarry-browser': 'map-package-browser',
   };
   const ids = allChecks.filter(id => selected.has(id) && !selected.has(coveredBy[id]));
+  const hosted = ids.filter(id => !localPerformanceChecks.has(id));
   return {
     modules: [...modules],
     unknown,
     full: useFull,
     lint: !release && (lint || sourceChanged || useFull),
-    build: !release && (sourceChanged || useFull || ids.some(id => checks[id].build)),
-    node: ids.filter(id => !checks[id].browser),
-    browser: ids.filter(id => checks[id].browser),
-    windows: allChecks.filter(id => windows.has(id)),
+    build: !release && (sourceChanged || useFull || hosted.some(id => checks[id].build)),
+    node: hosted.filter(id => !checks[id].browser),
+    browser: hosted.filter(id => checks[id].browser),
+    windows: allChecks.filter(id => windows.has(id) && !localPerformanceChecks.has(id)),
+    localPerformance: ids.filter(id => localPerformanceChecks.has(id)),
   };
 }
 
