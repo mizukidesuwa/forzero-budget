@@ -3,6 +3,7 @@
 ## Unreleased
 
 - 发行音频验收在本机回环服务上通过 AudioWorklet 连续采集棘轮声的 PCM。采样窗口跨越实际渲染帧，继续核对踩踏和停车时的静音。使用 `node scripts/verify-ride-audio.mjs` 验证。关联 `scripts/verify-ride-audio.mjs`。
+- 地图包性能验收应用预算声明的快渲染与 FXAA，预热后采样 80 帧，并记录实际画布尺寸和画质。关联 `scripts/verify-map-packages.mjs`。
 
 ## 3.0.2
 

@@ -381,15 +381,20 @@ try {
     r.rider.heading=Math.PI/2; r.rider.speed=8;
   })()`);
   await wait("Boolean(__FORZERO__.race.freeHazardNotice) && Math.abs(__FORZERO__.race.rider.position[2])<4", 'Boundary recovery did not return to a road');
+  const benchmarkGraphics = { resolution: budget.quality.resolution, aa: budget.quality.antiAliasing };
   const sampleFrame = () => evaluate(`new Promise(resolve => {
-    const gl=__FORZERO__.canvas.getContext('webgl2'), ext=gl.getExtension('WEBGL_debug_renderer_info');
+    const game = __FORZERO__;
+    Object.assign(game.preferences, ${JSON.stringify(benchmarkGraphics)});
+    const gl=game.canvas.getContext('webgl2'), ext=gl.getExtension('WEBGL_debug_renderer_info');
     const gpu=ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER);
-    const samples=[];let last;
+    const samples=[];let last, warmup = 12;
     function step(time) {
-      if(last!==undefined)samples.push(time-last);
+      if(warmup > 0) warmup--;
+      else if(last!==undefined)samples.push(time-last);
       last=time;
       if(samples.length<80)requestAnimationFrame(step);
-      else resolve({gpu,p95:samples.sort((a,b)=>a-b)[75]});
+      else resolve({gpu,p95:samples.sort((a,b)=>a-b)[75],canvas:[game.canvas.width, game.canvas.height],
+        resolution:game.preferences.resolution,aa:game.preferences.aa});
     }
     requestAnimationFrame(step);
   })`);
