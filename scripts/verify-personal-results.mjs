@@ -111,12 +111,15 @@ const day = finish(course.medalTimes.gold - 100, 'day');
 const award = day.lastRun.medals[0];
 assert.equal(award.tier, 'gold');
 assert.equal(award.thresholds.gold, course.medalTimes.gold);
+const rainFast = finish(course.medalTimes.gold - 200, 'rain');
+assert.equal(rainFast.lastRun.medals[0]?.tier, 'gold', 'Any compliant solo environment earns medals');
 const currentRain = JSON.parse(storage.get(currentKey));
 storage.set(currentKey, JSON.stringify({
-  ...currentRain, medals: [{ ...award, time: currentRain.time + 1, thresholds: { gold: 92000, silver: 95000, bronze: 99000, author: 89000 },
+  ...currentRain, medals: [{ ...award, time: currentRain.time - 1, thresholds: { gold: 92000, silver: 95000, bronze: 99000, author: 89000 },
     revision: 'medals-v1:89000:92000:95000:99000' }],
 }));
-assert.deepEqual(loadBest(course, 'bike', environment).medals, [], 'A medal created under other weather does not become eligible');
+assert.deepEqual(loadBest(course, 'bike', environment).medals, [], 'Tampered medal time faster than run is rejected');
+storage.set(currentKey, JSON.stringify(currentRain));
 const stricter = { ...course, medalTimes: { gold: award.time - 100, silver: award.time + 2000, bronze: award.time + 4000 } };
 const afterThresholdChange = bestCourseAchievement(stricter);
 assert.equal(afterThresholdChange.tier, 'gold', 'Holding a game-recorded medal does not depend on today’s threshold');
@@ -144,4 +147,16 @@ for (const entries of [[originalAwarded, adjustedAwarded], [adjustedAwarded, ori
   assert.deepEqual(loadBest(course, 'bike', day.environmentKey).medals.map(receipt => [receipt.tier, receipt.revision]).sort(),
     adjustedAwarded.medals.map(receipt => [receipt.tier, receipt.revision]).sort());
 }
+
+storage.clear();
+const preGroupedFast = { ...oldStyle, time: course.medalTimes.silver - 100,
+  splits: oldStyle.splits.map((t, idx, arr) => idx === arr.length - 1 ? course.medalTimes.silver - 100 : t * ((course.medalTimes.silver - 100) / oldStyle.time)) };
+storage.set(legacyCheckpointRecordKey(course, 'bike', day.environmentKey), JSON.stringify(preGroupedFast));
+assert.equal(bestCourseAchievement(course).tier, 'silver', 'Legacy pre-3.0 ungrouped finish earns its medal in summary');
+
+storage.clear();
+const rainOnly = finish(course.medalTimes.gold - 50, 'rain');
+const rainSummary = bestCourseAchievement(course);
+assert.equal(rainSummary.tier, 'gold', 'Non-default compliant solo environment counts toward course medals');
+assert.equal(rainSummary.currentTime, rainOnly.lastRun.time, 'Non-default compliant solo environment updates currentTime');
 console.log('Personal score groups preserve raw splits, legacy times, attempt identities and earlier medal thresholds across scoped restore.');

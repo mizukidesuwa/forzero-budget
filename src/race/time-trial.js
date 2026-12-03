@@ -535,13 +535,13 @@ export class TimeTrial {
     if (!personalEligible || !launch.routeRef || time > this.recordRules.limit ||
         !validResultTiming(time, this.lastRun.splits, this.event.gates.length)) return;
     const { attemptId, mapId, mapRevision, routeKey, routeRef, layout, environmentKey, vehicle, parts, rulesRevision, gameVersion } = launch;
-    const medalEnvironmentKey = raceEnvironmentKey(this.event);
+    const medalEnvironmentKey = environmentKey;
+    const standardCourse = !this.event.variant || (this.event.variant.direction !== 'reverse' && (this.event.variant.laps ?? 1) === 1);
     this.lastRun.score = Object.freeze({
       schemaVersion: 1, personalEligible: true, attemptId, mapId, mapRevision, routeKey, routeRef, layout, environmentKey, vehicle, parts, rulesRevision,
       medalEnvironmentKey, ...(typeof gameVersion === 'string' ? { gameVersion } : {}),
     });
-    const medal = environmentKey === medalEnvironmentKey
-      ? earnedMedal(attemptId, time, courseMedalThresholds(this.event, vehicle)) : null;
+    const medal = standardCourse ? earnedMedal(attemptId, time, courseMedalThresholds(this.event, vehicle)) : null;
     this.lastRun.medals = medal ? [medal] : [];
     const medals = mergeRaceMedals(this.bestRun?.medals, this.lastRun.medals);
     this.record = this.best === null || time < this.best;

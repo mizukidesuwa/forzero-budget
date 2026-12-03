@@ -87,7 +87,7 @@ const motion = matchMedia('(prefers-reduced-motion: reduce)');
 const touchDriving = matchMedia('(pointer: coarse)');
 
 export const PREF_KEY='szu-litchi-display-1';
-const defaultPreferences={resolution:'auto',aa:'auto',ghost:true,brakeLine:true,weather:'day',sound:true,soundVolume:soundVolumeRange.defaultValue,collision:false,traffic:'sparse',touchSize:interfaceScale.normal,hudScale:'auto',cameraView:'third',windSpeed:0,windDir:0,fps:true};
+const defaultPreferences={resolution:'auto',aa:'auto',ghost:true,brakeLine:true,cameraMotion:false,weather:'day',sound:true,soundVolume:soundVolumeRange.defaultValue,collision:false,traffic:'sparse',touchSize:interfaceScale.normal,hudScale:'auto',cameraView:'third',windSpeed:0,windDir:0,fps:true};
 
 function readPreferences() {
   try {
@@ -98,6 +98,7 @@ function readPreferences() {
       aa:['auto','off','fxaa','msaa'].includes(saved.aa)?saved.aa:defaultPreferences.aa,
       ghost:typeof saved.ghost==='boolean'?saved.ghost:true,
       brakeLine:typeof saved.brakeLine==='boolean'?saved.brakeLine:true,
+      cameraMotion:saved.cameraMotion===true,
       weather:knownWeather(saved.weather),
       sound:typeof saved.sound==='boolean'?saved.sound:true,
       soundVolume:knownSoundVolume(saved.soundVolume),
@@ -155,7 +156,7 @@ const ui = Object.fromEntries([
   'bikeButton','bikeSettings','displaySettings','driverName','bikeLock','vehiclePicker','vehicleNote',
   'bikeParts','bikePaint','riderSkin','riderSkinFile','riderSkinFileInput','riderSkinImport','riderSkinPrompt','riderSkinClear','riderSkinImportButton','riderSkinStatus','bikeTyres','bikeGears','tyreNote','gearNote','bikeBrakes','brakeNote',
   'bikeTopSpeed','bikeGrip','bikeAcceleration','bikeGrass','bikeBrakePower','bikeBrakeGrip',
-  'settingsResolution','settingsAA','settingsGhost','settingsBrakeLine','settingsFps','settingsStatus','settingsLanguage',
+  'settingsResolution','settingsAA','settingsGhost','settingsBrakeLine','settingsCameraMotion','settingsFps','settingsStatus','settingsLanguage',
   'startTrial','exitActivity','pause','best','expand','cameraToggle','cameraModeTag','notice','travel','travelDialog','travelStation','travelChoices','travelClose','campusName','mapTitle','szuReferences','uclReference','fpsCounter'
 ].map(name => [name,byId(name)]));
 const updateDrivingHud = createDrivingHud(stage, ui);
@@ -1158,7 +1159,7 @@ function run() {
       tagHeight=rig.tagHeight;
     }
     if(lastCameraRevision!==cameraRevision){previousCamera=undefined;lastCameraRevision=cameraRevision;}
-    previousCamera=rideCamera(race,width/height,previousCamera,dt,preferences.cameraView,motion.matches);
+    previousCamera=rideCamera(race,width/height,previousCamera,dt,preferences.cameraView,motion.matches,preferences.cameraMotion===true);
     const { hideRoute } = BlindNav.visibility();
     const activeSonar = hideRoute ? BlindNav.sonarState(performance.now()) : null;
     const headPitch = -.11 + Math.min(.04, Math.max(0, rider.speed) * blindNavRules.headlightSpeedScale) +

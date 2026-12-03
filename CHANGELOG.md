@@ -4,6 +4,14 @@
 
 - 帧时、玩家输入延迟和浏览器运行内存改由本机或真机验收。发行计划的 `localPerformance` 列出本机检查。托管 CI 保留浏览器功能、静态几何预算、桌面启动和发行附件校验。Harbor 浏览器任务用 `npm ci` 安装锁定的 `esbuild`。地图浏览器的帧时检查及预算在本机照常执行，沿用现有基线。通过 `npm run lint`、`npm run typecheck`、`node scripts/verify-ci-scope.mjs` 和功能模式下的 `node scripts/verify-all.mjs --skip-build --checks=harbor-browser,map-package-browser`。
 
+## 3.1.1
+
+- **完赛结算、旧版记录与 AI 胜负文案修正**：移除完赛弹窗末尾的旧版成绩与「规则未核实」标签，仅展示本版本当次成绩刷新状态；奖牌弹窗旧版历史记录改以「旧版最佳 / 旧版记录 / 旧版物理 / 旧版地图 / 旧版赛道」呈现（内部档案校验契约保持不变）。修复 AI 竞速中玩家夺冠仍误显为「AI 夺冠」的问题，改为「战胜 AI · 累计 N 胜」/「战胜 AI」/「AI 赛独立成绩」。关联 `src/ui/{race-hud,medal-travel}.js` 与 `src/data/english-text.js`。
+- **第三人称动态视角幅度下调与默认关闭**：大幅收敛第三人称随动倾角与拉扯幅度（`maxRoll: 0.75°`、`apexOffset: 0.85 m`、`maxElasticOffset: 0.30 m`、`motionResponse: 5.5`），并在设置中新增默认关闭的「动态视角随动」开关（防晕眩）。关联 `src/data/interface.js`、`src/render/ride-camera.js`、`src/index.html`、`src/ui/{app,settings-dialog}.js`。
+- **合规环境与历史旧存档奖牌颁发规则调整**：所有合规（非违禁改装）的单人单圈正向计时赛，无论天气、车流密度、碰撞箱或风场组合，只要达成对应时间门槛均授予并统计奖牌；`bestCourseAchievement` 同步汇总当前物理修订下各合规环境的最好成绩与奖牌，并为旧版无收据存档按成绩时间补全应得奖牌显示，违禁配件与篡改收据仍严格拦截。关联 `src/race/{time-trial,personal-results,records}.js` 与 `scripts/verify-personal-results.mjs`。
+- **停用无显卡托管浏览器检查与版本升级**：从 GitHub Actions PR / Release 工作流移除依赖无显卡托管运行器的浏览器 E2E 作业（`.github/workflows/{ci,release}.yml`），保留源码 lint/typecheck/Node 校验与 Windows 打包烟测。版本号升级至 `3.1.1`，桌面版优先迁移同级 `3.1.0` 存档，再回退至 `3.0.2` 及更早版本。关联 `package.json`、`package-lock.json`、`scripts/build.mjs`、`server/server.mjs`、`scripts/verify-desktop-start.mjs` 与 `README.md`。
+- **版本验收**：沿用既定静态/Node 验证基线，实测通过 `npm run lint`、`npm run typecheck`、`npm run build:release`、`npm run release:stage -- --skip-build`，以及 `verify-ci-scope`、`verify-personal-results`、`verify-drafting-ai`、`verify-ride-controls`、`verify-data`、`verify-maps`、`verify-map-packages`、`verify-save`、`verify-desktop-start`、`verify-release-staging` 与 `server/verify.mjs`（按要求跳过无显卡在线/托管浏览器测试；本机 `D:\nodejs` 缺少 `LICENSE` 未捆绑 Windows 便携版）。
+
 ## 3.1.0
 
 - **核心过弯与沿墙物理（`ride-controls-v2`）**：新增倾角跨零翻身阻尼、渐进抓地饱和与超限推头阻力、循迹刹车重心转移（低倾角轻刹助入弯、高倾角重刹增滑移）、摇车踩踏脉动及边界轴向/法线切向沿墙滑动与垂直撞壁立即停刹（`deadStopImpact` / `deadStopScale`）；更新物理修订号至 `ride-controls-v2` 并保留 `2.6.6` 与 `ride-controls-v1` 的历史成绩/影子/挑战兼容识别。同步审阅并刷新物理对拍夹具至 `scripts/fixtures/ride-controls-runtime-v2.json`（保留 `v2.6.0` 课程、地形、9 条自动跑圈金牌与纯直线段 `tick < 240` 基线）。关联 `src/data/ride-controls.js`、`src/ride/physics.js`、`src/race/personal-results.js`、`src/replay/ghost.js`、`src/ui/budget-challenge-ui.js` 和 `scripts/verify-esm-parity.mjs`。

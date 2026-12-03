@@ -93,11 +93,11 @@ export function describeRaceCallout(race, { clock, online, blindNote, timeLabel,
       duel = message`${duel}（击败 ${beats}/${1 + race.extraOpponents.length}）`;
     }
     const result = race.blindRun ? record : race.unranked ? translate('娱乐改装 · 不计榜') : ai ?
-      (race.aiWinCount === null ? translate('AI 独立成绩') : message`AI 夺冠 · 累计 ${race.aiWinCount} 胜`) : record;
+      (race.aiWinCount !== null ? message`战胜 AI · 累计 ${race.aiWinCount} 胜` :
+        ai.rank === 1 ? translate('战胜 AI') : translate('AI 赛独立成绩')) : record;
     return {
       mode: 'done', title: translate('完赛'), value: clock, detail: [
-        duel, rank, result, !online && !race.blindRun && !race.practice && race.historicalBest
-          ? message`历史最佳 ${timeLabel(race.historicalBest.run.time)} · ${translate(race.historicalBest.reason)}` : '',
+        duel, rank, result,
       ].filter(Boolean).join(' · '),
       action: online ? '' : translate(race.practice ? '再练本段' : '再跑一次'), review: !race.practice,
     };

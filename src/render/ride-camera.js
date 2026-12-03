@@ -43,7 +43,7 @@ function cameraProjection(eye, target, aspect, fov, near, postcard, stretch, rol
     vp:multiply(perspective(fov,aspect,near,1200),view.matrix)};
 }
 
-export function rideCamera(race, aspect, prior, dt, mode, reducedMotion) {
+export function rideCamera(race, aspect, prior, dt, mode, reducedMotion, cameraMotion = false) {
   const rider = race.rider;
   const f = headingVector(rider.heading), s = unitRight(f), p = rider.position;
   const portrait = aspect < 1, postcard = mode === 'third' && race.phase === 'free' && !race.moved;
@@ -74,7 +74,7 @@ export function rideCamera(race, aspect, prior, dt, mode, reducedMotion) {
       const look=normalize(subtract(ahead,p));
       if(dot(f,look)>.72) target=lerpPoint(target,[ahead[0],p[1]+2.49,ahead[2]],.145);
     }
-    if (!reducedMotion) {
+    if (cameraMotion && !reducedMotion) {
       const rules = alternateCamera.third;
       const turn = clamp(mix(rider.yawRate ?? 0, rider.steering ?? 0, rules.apexSteeringWeight), -1, 1) *
         clamp(rider.speed / rules.apexSpeed, 0, 1);

@@ -115,11 +115,11 @@ for (const token of ['npm run verify:hygiene', 'npm run build', 'dist-v2/desktop
 
 const releaseWorkflow = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'release.yml'), 'utf8');
 for (const token of ['workflow_call:', 'npm run build:release', 'npm run release:stage', 'verify-desktop-start.mjs',
-  'verify-desktop-start.mjs --portable', 'needs: [scope, build, release-e2e]', 'publish-release.mjs', 'FORZERO_SOURCE_COMMIT',
-  "needs.scope.result == 'success'", "needs.build.result == 'success'", "needs.release-e2e.result == 'success'",
-  "needs.scope.outputs.browser == '[]' && needs.release-e2e.result == 'skipped'", 'uses: ./.github/workflows/browser-checks.yml']) {
+  'verify-desktop-start.mjs --portable', 'needs: [scope, build]', 'publish-release.mjs', 'FORZERO_SOURCE_COMMIT',
+  "needs.scope.result == 'success'", "needs.build.result == 'success'"]) {
   assert(releaseWorkflow.includes(token), '.github/workflows/release.yml missing ' + token);
 }
+assert(!releaseWorkflow.includes('uses: ./.github/workflows/browser-checks.yml'), 'Release workflow must not run hosted GPU browser jobs');
 assert(!releaseWorkflow.includes('--clobber'), 'Release uploads must preserve existing attachments');
 
 const browserWorkflow = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'browser-checks.yml'), 'utf8');
@@ -131,14 +131,15 @@ assert(!browserWorkflow.includes('npm run build'), 'Browser jobs must share the 
 
 const ciWorkflow = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
 for (const token of ['windows-latest', 'npm run lint:ast', 'npm run typecheck', 'npm run build', 'node scripts/ci-scope.mjs',
-  'node scripts/verify-ci-scope.mjs', 'node scripts/verify-all.mjs --skip-build --checks=', 'forzero-pr-build']) {
+  'node scripts/verify-ci-scope.mjs', 'node scripts/verify-all.mjs --skip-build --checks=']) {
   assert(ciWorkflow.includes(token), '.github/workflows/ci.yml missing ' + token);
 }
+assert(!ciWorkflow.includes('uses: ./.github/workflows/browser-checks.yml'), 'CI workflow must not run hosted GPU browser jobs');
 const acceptance = ciWorkflow.match(/^  acceptance:\r?\n((?:    [^\r\n]*\r?\n)+)/m)?.[1] ?? '';
-for (const token of ['name: Required checks', 'always()', 'needs: [scope, source, windows, browser-e2e]',
-  'needs.scope.result', 'needs.source.result', 'needs.windows.result', 'needs.browser-e2e.result', 'test "$PLAN" = success',
+for (const token of ['name: Required checks', 'always()', 'needs: [scope, source, windows]',
+  'needs.scope.result', 'needs.source.result', 'needs.windows.result', 'test "$PLAN" = success',
   'test "$2" = success', 'test "$2" = skipped', 'require_result "$SOURCE_SELECTED" "$SOURCE"',
-  'require_result "$WINDOWS_SELECTED" "$WINDOWS"', 'require_result "$BROWSER_SELECTED" "$BROWSER"', 'node scripts/verify-reviewed-source.mjs']) {
+  'require_result "$WINDOWS_SELECTED" "$WINDOWS"', 'node scripts/verify-reviewed-source.mjs']) {
   assert(acceptance.includes(token), 'Required checks missing ' + token);
 }
 for (const [job, workflow] of [['pages',pagesWorkflow],['release',releaseWorkflow]]) {
