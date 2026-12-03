@@ -1,0 +1,72 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
+import { openTestBrowser } from './browser-runner.mjs';
+import { checkBuildFile, readBuildManifest } from './build-manifest.mjs';
+
+const buildDir = resolve(process.env.FORZERO_BUILD_DIR ?? 'dist-v2');
+const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+const { mobile } = readBuildManifest(buildDir, pkg);
+checkBuildFile(buildDir, mobile);
+const { rpc, close } = await openTestBrowser();
+
+try {
+  for (const entry of [
+    { layout: 'desktop', file: resolve(process.env.FORZERO_RELEASE_DIR ?? resolve(buildDir, 'desktop'), 'index.html') },
+    { layout: 'mobile', file: resolve(buildDir, mobile.file) },
+  ]) {
+    const { targetId } = await rpc('Target.createTarget', { url: 'about:blank' });
+    const { sessionId } = await rpc('Target.attachToTarget', { targetId, flatten: true });
+    await rpc('Page.enable', {}, sessionId);
+    await rpc('Page.addScriptToEvaluateOnNewDocument', { source: [
+      'globalThis.qaStartupErrors = [];',
+      'addEventListener("error", e => qaStartupErrors.push(e.message));',
+      'addEventListener("unhandledrejection", e => qaStartupErrors.push(String(e.reason)));',
+    ].join('\n') }, sessionId);
+    if (entry.layout === 'mobile') {
+      await rpc('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true }, sessionId);
+      await rpc('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 }, sessionId);
+    }
+    const nav = await rpc('Page.navigate', { url: pathToFileURL(entry.file).href }, sessionId);
+    assert.ok(!nav.errorText, nav.errorText);
+    const evaluate = async expression => {
+      const result = await rpc('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, sessionId);
+      if (result.exceptionDetails) throw Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
+      return result.result.value;
+    };
+    const until = Date.now() + 25_000;
+    while (await evaluate('globalThis.__FORZERO__?.ready') !== true) {
+      assert.ok(Date.now() < until, entry.layout + ' did not start');
+      await delay(100);
+    }
+    assert.equal(await evaluate('Boolean(__FORZERO__.race?.event && __FORZERO__.ui.startTrial)'), true);
+    assert.ok(await evaluate('document.querySelector("canvas").width > 0'));
+    await evaluate('__FORZERO__.openSettings()');
+    await evaluate('(() => { const input = __FORZERO__.ui.settingsLanguage; input.value = "en"; input.dispatchEvent(new Event("change")); })()');
+    assert.equal(await evaluate('document.documentElement.lang'), 'en');
+    await evaluate('__FORZERO__.closeSettings()');
+    if (entry.layout === 'mobile') {
+      assert.equal(await evaluate('navigator.maxTouchPoints'), 2);
+      const pad = await evaluate('(() => { const button = document.querySelector("[data-drive=gas]"); const edge = button.getBoundingClientRect(); return {x: edge.x + edge.width/2, y: edge.y + edge.height/2, label: button.textContent}; })()');
+      assert.equal(pad.label, 'Accelerate');
+      await rpc('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: pad.x, y: pad.y }] }, sessionId);
+      assert.equal(await evaluate('__FORZERO__.updateDrive().gas'), true, 'Touch throttle must respond');
+      await rpc('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }, sessionId);
+    } else {
+      const key = { key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 };
+      await rpc('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...key }, sessionId);
+      assert.equal(await evaluate('__FORZERO__.updateDrive().gas'), true, 'Keyboard throttle must respond');
+      await rpc('Input.dispatchKeyEvent', { type: 'keyUp', ...key }, sessionId);
+    }
+    assert.equal(await evaluate('__FORZERO__.updateDrive().gas'), false, 'Throttle must release');
+    await evaluate('__FORZERO__.ui.startTrial.click()');
+    assert.equal(await evaluate('["count", "race"].includes(__FORZERO__.race.phase)'), true);
+    assert.deepEqual(await evaluate('qaStartupErrors'), [], entry.layout + ' startup errors');
+    await rpc('Target.closeTarget', { targetId });
+    console.log(entry.layout + ' startup rendered a scene, opened settings and entered the race countdown.');
+  }
+} finally {
+  await close();
+}

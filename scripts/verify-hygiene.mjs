@@ -113,27 +113,33 @@ for (const token of ['npm run verify:hygiene', 'npm run build', 'dist-v2/desktop
   assert(pagesWorkflow.includes(token), `.github/workflows/pages.yml missing "${token}"`);
 }
 
-const releaseWorkflowPath = path.join(ROOT, '.github', 'workflows', 'release.yml');
-assert(fs.existsSync(releaseWorkflowPath), 'Missing .github/workflows/release.yml');
-const releaseWorkflow = fs.readFileSync(releaseWorkflowPath, 'utf8');
-for (const token of ['workflow_call:', 'npm run build:release', 'npm run verify:fast', 'npm run release:stage', 'verify-desktop-start.mjs --portable', 'npm run verify:e2e -- --skip-build',
-  'needs: [scope, build, release-e2e]', 'publish-release.mjs', 'FORZERO_SOURCE_COMMIT',
-  'node scripts/ci-scope.mjs', "needs.build.result == 'success'", "needs.release-e2e.result == 'success'", "needs.scope.outputs.scope == 'repository' && needs.release-e2e.result == 'skipped'"]) {
-  assert(releaseWorkflow.includes(token), `.github/workflows/release.yml missing "${token}"`);
+const releaseWorkflow = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'release.yml'), 'utf8');
+for (const token of ['workflow_call:', 'npm run build:release', 'npm run release:stage', 'verify-desktop-start.mjs',
+  'verify-desktop-start.mjs --portable', 'needs: [scope, build, release-e2e]', 'publish-release.mjs', 'FORZERO_SOURCE_COMMIT',
+  "needs.scope.result == 'success'", "needs.build.result == 'success'", "needs.release-e2e.result == 'success'",
+  "needs.scope.outputs.browser == '[]' && needs.release-e2e.result == 'skipped'", 'uses: ./.github/workflows/browser-checks.yml']) {
+  assert(releaseWorkflow.includes(token), '.github/workflows/release.yml missing ' + token);
 }
-
 assert(!releaseWorkflow.includes('--clobber'), 'Release uploads must preserve existing attachments');
 
-const ciWorkflowPath = path.join(ROOT, '.github', 'workflows', 'ci.yml');
-assert(fs.existsSync(ciWorkflowPath), 'Missing .github/workflows/ci.yml');
-const ciWorkflow = fs.readFileSync(ciWorkflowPath, 'utf8');
-for (const token of ['windows-latest', 'npm run lint', 'npm run typecheck', 'npm run build', 'npm test -- --skip-build', 'verify-drafting-ai.mjs', 'verify-deterministic-race.mjs', 'verify:map-assets-perf', 'verify-browser.mjs', 'verify-four-player.mjs']) {
-  assert(ciWorkflow.includes(token), `.github/workflows/ci.yml missing "${token}"`);
+const browserWorkflow = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'browser-checks.yml'), 'utf8');
+for (const token of ['workflow_call:', 'fromJSON(inputs.checks)', 'actions/download-artifact@v4',
+  'git diff --exit-code', 'sourceCommit', 'verify-all.mjs --skip-build --check=']) {
+  assert(browserWorkflow.includes(token), 'Browser workflow missing ' + token);
+}
+assert(!browserWorkflow.includes('npm run build'), 'Browser jobs must share the uploaded build');
+
+const ciWorkflow = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
+for (const token of ['windows-latest', 'npm run lint:ast', 'npm run typecheck', 'npm run build', 'node scripts/ci-scope.mjs',
+  'node scripts/verify-ci-scope.mjs', 'node scripts/verify-all.mjs --skip-build --checks=', 'forzero-pr-build']) {
+  assert(ciWorkflow.includes(token), '.github/workflows/ci.yml missing ' + token);
 }
 const acceptance = ciWorkflow.match(/^  acceptance:\r?\n((?:    [^\r\n]*\r?\n)+)/m)?.[1] ?? '';
-for (const token of ['name: Required checks', 'always()', 'needs: [scope, map-content, verify, browser-e2e]', 'needs.scope.result', 'needs.map-content.result', 'needs.verify.result',
-  'needs.browser-e2e.result', 'test "$PLAN" = success', 'test "$BROWSER" = success', 'test "$BROWSER" = skipped', '= success:skipped', '= skipped:success:success', 'node scripts/verify-reviewed-source.mjs']) {
-  assert(acceptance.includes(token), `Required checks missing "${token}"`);
+for (const token of ['name: Required checks', 'always()', 'needs: [scope, source, windows, browser-e2e]',
+  'needs.scope.result', 'needs.source.result', 'needs.windows.result', 'needs.browser-e2e.result', 'test "$PLAN" = success',
+  'test "$2" = success', 'test "$2" = skipped', 'require_result "$SOURCE_SELECTED" "$SOURCE"',
+  'require_result "$WINDOWS_SELECTED" "$WINDOWS"', 'require_result "$BROWSER_SELECTED" "$BROWSER"', 'node scripts/verify-reviewed-source.mjs']) {
+  assert(acceptance.includes(token), 'Required checks missing ' + token);
 }
 for (const [job, workflow] of [['pages',pagesWorkflow],['release',releaseWorkflow]]) {
   assert(workflow.includes('workflow_call:') && !/^  (?:push|workflow_dispatch):/m.test(workflow), `${job} must run through CI`);

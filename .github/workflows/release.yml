@@ -14,7 +14,7 @@ jobs:
   scope:
     runs-on: ubuntu-latest
     outputs:
-      scope: ${{ steps.select.outputs.scope }}
+      browser: ${{ steps.select.outputs.browser }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -77,8 +77,6 @@ jobs:
           Expand-Archive -LiteralPath $archive -DestinationPath $env:RUNNER_TEMP -Force
           "FORZERO_NODE_EXE=$(Join-Path $env:RUNNER_TEMP "$distribution/node.exe")" >> $env:GITHUB_ENV
       - run: npm run build:release -- --bundle-node
-      - if: needs.scope.outputs.scope == 'runtime'
-        run: npm run verify:fast -- --skip-build
       - run: npm run release:stage -- --skip-build
       - name: Smoke-test both staged desktop ZIPs
         shell: pwsh
@@ -107,60 +105,19 @@ jobs:
 
   release-e2e:
     needs: [scope, build]
-    if: needs.scope.outputs.scope != 'repository'
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        check: >-
-          ${{ fromJSON(needs.scope.outputs.scope == 'runtime' &&
-              '["browser", "budget-browser", "harbor-browser", "career-browser", "map-package-browser", "four-player", "ride-audio", "player-performance", "performance"]' ||
-              '["map-package-browser"]') }}
-    env:
-      FORZERO_BROWSER_RPC_TIMEOUT_MS: '120000'
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - uses: actions/download-artifact@v4
-        with:
-          name: forzero-release-candidate
-          path: dist-v2
-      - name: Confirm that the tested build and runtime source match the release tag
-        env:
-          RELEASE_TAG: ${{ inputs.release_tag }}
-        run: |
-          TAGGED_COMMIT=$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")
-          test "$TAGGED_COMMIT" = "$(node -p 'require("./dist-v2/build-manifest.json").sourceCommit')"
-          git diff --exit-code "$TAGGED_COMMIT" HEAD -- src server package.json package-lock.json
-      - name: Locate Chrome or Chromium binary
-        run: |
-          CHROME=$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser)
-          test -x "$CHROME"
-          echo "CHROME_PATH=$CHROME" >> "$GITHUB_ENV"
-      - run: npm run verify:e2e -- --skip-build --e2e-check="$CHECK"
-        env:
-          CHECK: ${{ matrix.check }}
-      - uses: actions/upload-artifact@v4
-        if: ${{ always() && (matrix.check == 'performance' || matrix.check == 'player-performance') }}
-        with:
-          name: forzero-release-${{ matrix.check }}-report
-          path: dist-v2/*perf*.verify.json
-          if-no-files-found: ignore
-          overwrite: true
+    if: needs.scope.outputs.browser != '[]'
+    uses: ./.github/workflows/browser-checks.yml
+    with:
+      checks: ${{ needs.scope.outputs.browser }}
+      artifact: forzero-release-candidate
+      release_tag: ${{ inputs.release_tag }}
 
   publish:
     needs: [scope, build, release-e2e]
     if: >-
-      ${{ !cancelled() && needs.build.result == 'success' &&
-          (needs.release-e2e.result == 'success' ||
-           (needs.scope.outputs.scope == 'repository' && needs.release-e2e.result == 'skipped')) }}
+      ${{ !cancelled() && needs.scope.result == 'success' && needs.build.result == 'success' &&
+          ((needs.scope.outputs.browser != '[]' && needs.release-e2e.result == 'success') ||
+           (needs.scope.outputs.browser == '[]' && needs.release-e2e.result == 'skipped')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

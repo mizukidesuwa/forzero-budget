@@ -1,42 +1,54 @@
 import { execFileSync } from 'node:child_process';
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
+import { allChecks, checks, legacyBrowserChecks, staticChecks } from './verification-catalog.mjs';
+import { verificationModules } from './verification-modules.mjs';
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' });
 const version = /^\d+\.\d+\.\d+$/;
 const commitHash = /^[a-f0-9]{40}$/;
 const releaseTag = /^v\d+\.\d+\.\d+$/;
-const ciFiles = new Set([
-  'scripts/ci-scope.mjs', 'scripts/verify-ci-scope.mjs', 'scripts/verify-hygiene.mjs',
-  'scripts/verify-reviewed-source.mjs',
-]);
 const docsOrConfig = /^(?:[^/]+\.md|\.github\/.*|\.editorconfig|\.gitignore|LICENSE|server\/README\.md|server\/sound-readme\.txt|src\/world\/maps\/[^/]+\.md)$/;
-const mapPack = /^src\/world\/maps\/packs\/[^/]+\.json$/;
-const mapAsset = /^(?:src\/world\/assets\/.*|src\/data\/map-(?:assets|authoring)\.js)$/;
-const mapTools = /^(?:scripts\/(?:build-map-author-kit|verify-map-packages)\.mjs)$/;
+const activeCode = /^(?:src\/.*\.(?:js|cjs|css|html)|server\/(?!verify\.mjs$).*\.(?:mjs|cjs))$/;
+const planFiles = new Set([
+  'scripts/ci-scope.mjs', 'scripts/verification-catalog.mjs', 'scripts/verification-modules.mjs',
+  'scripts/verify-ci-scope.mjs', 'scripts/verify-hygiene.mjs', 'scripts/verify-reviewed-source.mjs',
+  'scripts/verify-all.mjs', 'scripts/verify-runtime-parity.mjs', 'scripts/serve-phone.mjs',
+]);
+const lintSettings = /^(?:eslint\.config\.mjs|jsconfig\.json)$/;
 const packList = /^export const releaseMapPacks = Object\.freeze\(\[(?:'(?:[\w.-]+\.json)'(?:, )?)*\]\);$/m;
 const buildVersion = /^export const VERSION = '\d+\.\d+\.\d+';$/m;
 const saveHistory = "const desktopSaveVersions = [";
-const scopeOrder = ['repository', 'map-packs', 'map-assets', 'runtime'];
-const browserVerifiers = new Map([
-  ['scripts/verify-browser.mjs', 'browser'],
-  ['scripts/verify-four-player.mjs', 'multiplayer'],
-  ['scripts/verify-budget-browser.mjs', 'budget-browser'],
-  ['scripts/verify-map-registration.mjs', 'harbor-browser'],
-  ['scripts/verify-career-browser.mjs', 'career-browser'],
-  ['scripts/verify-ride-audio.mjs', 'ride-audio'],
-  ['scripts/verify-player-performance.mjs', 'player-performance'],
-  ['scripts/verify-performance.mjs', 'performance'],
-]);
 
-export function selectBrowserChecks(files, scope) {
-  const checks = scope === 'runtime' ? ['browser', 'multiplayer'] : [];
-  for (const file of files) {
-    if (browserVerifiers.has(file)) checks.push(browserVerifiers.get(file));
-  }
-  return [...new Set(checks)];
+const testFiles = new Map();
+for (const id of allChecks) {
+  const [file] = checks[id].args;
+  const entries = testFiles.get(file) ?? [];
+  entries.push(id);
+  testFiles.set(file, entries);
 }
+for (const [file, ids] of Object.entries({
+  'scripts/verify-data.mjs': ['data'],
+  'scripts/verify-maps.mjs': ['maps'],
+  'scripts/verify-map-packages.mjs': ['map-packages', 'map-contract-browser', 'map-handoff-browser', 'map-quarry-browser', 'map-published-browser'],
+  'scripts/verify-four-player.mjs': ['multiplayer-network', 'multiplayer-host'],
+  'scripts/browser-runner.mjs': ['browser-startup', 'multiplayer-network', 'ride-audio'],
+  'scripts/lib/drive-fixed-course.mjs': ['budget-browser', 'career-browser'],
+  'scripts/lib/drive-path.js': ['runtime-parity'],
+})) testFiles.set(file, ids);
+
+const fixtureTests = [
+  [/\/(?:harbor-ugc|riverworks-ugc|map-author-budget)\.json$/, ['map-packages', 'map-contract-browser', 'map-handoff-browser']],
+  [/\/(?:map-registration|map-registered-regression|harbor-map)\.[^/]+$/, ['maps', 'map-registration']],
+  [/\/map-regression\.json$/, ['maps', 'browser']],
+  [/\/map-assets-[^/]+\.json$/, ['assets', 'map-assets-perf']],
+  [/\/rider-skin-[^/]+\.json$/, ['rider-skins']],
+  [/\/(?:runtime-baseline|ride-controls-[^/]+)\.json$/, ['runtime-parity', 'ride-controls']],
+  [/\/district-chase-[^/]+\.json$/, ['district-chase']],
+  [/\/career-placeholder\.json$/, ['career']],
+  [/\/hardware-perf\.json$/, ['player-performance', 'performance']],
+];
 
 function matchesAfterRedacting(before, after, line) {
   return before !== null && after !== null && line.test(before) && line.test(after) &&
@@ -52,47 +64,104 @@ function packageHasOnlyVersionChange(file, before, after) {
   if (!version.test(from) || !version.test(to) || from === to) return false;
   oldPackage.version = to;
   if (file === 'package-lock.json') {
-    if (oldPackage.packages?.['']?.version !== from ||
-        nextPackage.packages?.['']?.version !== to) return false;
+    if (oldPackage.packages?.['']?.version !== from || nextPackage.packages?.['']?.version !== to) return false;
     oldPackage.packages[''].version = to;
   }
   return isDeepStrictEqual(oldPackage, nextPackage);
 }
 
-export function checkScope(files, readChanged, { publishedBase = false } = {}) {
-  const scopes = files.map(file => {
-    // Release comparisons use the published game as the baseline. Test scripts run on PRs.
-    if (publishedBase && /^scripts\/verify-[^/]+\.mjs$/.test(file)) return 'repository';
-    if (mapAsset.test(file)) return 'map-assets';
-    if (mapPack.test(file) || mapTools.test(file)) return 'map-packs';
-    if (docsOrConfig.test(file) || ciFiles.has(file) || browserVerifiers.has(file)) return 'repository';
+function versionOnly(file, files, read) {
+  if (file === 'package.json' || file === 'package-lock.json') {
+    return packageHasOnlyVersionChange(file, ...read(file));
+  }
+  if (file === 'scripts/build.mjs') return matchesAfterRedacting(...read(file), buildVersion);
+  if (file !== 'server/server.mjs' || !files.includes('package.json')) return false;
+  const [before, after] = read(file);
+  const [oldPackage, nextPackage] = read('package.json');
+  return before !== null && after !== null &&
+    packageHasOnlyVersionChange('package.json', oldPackage, nextPackage) &&
+    before.includes(saveHistory) &&
+    before.replace(saveHistory, saveHistory + "'" + JSON.parse(oldPackage).version + "',") === after;
+}
 
-    if (file === 'package.json' || file === 'package-lock.json') {
-      if (packageHasOnlyVersionChange(file, ...readChanged(file))) return 'repository';
-    } else if (file === 'scripts/build.mjs') {
-      if (matchesAfterRedacting(...readChanged(file), buildVersion)) return 'repository';
-    } else if (file === 'scripts/build-manifest.mjs') {
-      if (matchesAfterRedacting(...readChanged(file), packList)) return 'map-packs';
-    } else if (file === 'server/server.mjs' && files.includes('package.json')) {
-      const [before, after] = readChanged(file);
-      const [oldPackage, nextPackage] = readChanged('package.json');
-      if (before !== null && after !== null &&
-          packageHasOnlyVersionChange('package.json', oldPackage, nextPackage) &&
-          before.includes(saveHistory) &&
-          before.replace(saveHistory, saveHistory + "'" + JSON.parse(oldPackage).version + "',") === after) {
-        return 'repository';
-      }
+export function planVerification(files, read = () => [null, null], { release = false, full = false } = {}) {
+  const modules = new Set();
+  const selected = new Set();
+  const windows = new Set();
+  const unknown = [];
+  let sourceChanged = false;
+  let lint = false;
+  for (const file of files) {
+    if (docsOrConfig.test(file) || planFiles.has(file) || versionOnly(file, files, read)) continue;
+    if (lintSettings.test(file)) {
+      lint = true;
+      continue;
     }
-    return 'runtime';
-  });
-  return scopeOrder.findLast(scope => scopes.includes(scope)) ?? 'repository';
+    const test = testFiles.get(file) ??
+      (file.startsWith('scripts/fixtures/') ? fixtureTests.find(([path]) => path.test(file))?.[1] : undefined);
+    if (test) {
+      if (!release) {
+        modules.add('verifier');
+        for (const id of test) if (id !== 'hygiene') selected.add(id);
+      }
+      continue;
+    }
+
+    const packListOnly = file === 'scripts/build-manifest.mjs' && matchesAfterRedacting(...read(file), packList);
+    const owners = packListOnly ?
+      verificationModules.filter(entry => ['map-packs', 'published-maps'].includes(entry.name)) :
+      verificationModules.filter(entry => entry.paths.test(file));
+    if (owners.length === 0) {
+      unknown.push(file);
+      continue;
+    }
+    sourceChanged ||= activeCode.test(file);
+    for (const entry of owners) {
+      modules.add(entry.name);
+      for (const id of release ? entry.release : entry.source) selected.add(id);
+      if (!release) for (const id of entry.windows) windows.add(id);
+    }
+  }
+
+  const useFull = full || unknown.length > 0;
+  if (useFull) {
+    if (!release) {
+      for (const id of staticChecks) if (!['hygiene', 'desktop-start'].includes(id)) selected.add(id);
+      for (const id of ['browser', 'multiplayer-network']) selected.add(id);
+      windows.add('desktop-start');
+    } else {
+      for (const id of legacyBrowserChecks) selected.add(id === 'four-player' ? 'multiplayer-host' : id);
+    }
+  }
+  const coveredBy = {
+    'data-rules': 'data',
+    'rider-skins': 'data',
+    'maps-szu': 'maps',
+    'maps-ucl': 'maps',
+    'maps-shunde': 'maps',
+    'browser-startup': 'browser',
+    'map-contract-browser': 'map-package-browser',
+    'map-handoff-browser': 'map-package-browser',
+    'map-quarry-browser': 'map-package-browser',
+  };
+  const ids = allChecks.filter(id => selected.has(id) && !selected.has(coveredBy[id]));
+  return {
+    modules: [...modules],
+    unknown,
+    full: useFull,
+    lint: !release && (lint || sourceChanged || useFull),
+    build: !release && (sourceChanged || useFull || ids.some(id => checks[id].build)),
+    node: ids.filter(id => !checks[id].browser),
+    browser: ids.filter(id => checks[id].browser),
+    windows: allChecks.filter(id => windows.has(id)),
+  };
 }
 
 function readAt(ref, file) {
   try {
-    return git('show', ref + ':' + file);
+    return ref ? git('show', ref + ':' + file) : readFileSync(file, 'utf8');
   } catch (error) {
-    if (error.status === 128) return null;
+    if (error.status === 128 || error.code === 'ENOENT') return null;
     throw error;
   }
 }
@@ -104,41 +173,53 @@ async function latestPublishedBase(target) {
     signal: AbortSignal.timeout(15_000),
     redirect: 'error',
   });
+  if (response.status === 404) return undefined;
   if (!response.ok) throw Error('Latest release lookup returned HTTP ' + response.status);
   const { tag_name: tag, target_commitish: source } = await response.json();
-  if (!releaseTag.test(tag) || !commitHash.test(source)) throw Error('Latest release lacks a recorded source commit');
+  if (!releaseTag.test(tag) || !commitHash.test(source)) return undefined;
   if (git('rev-parse', 'refs/tags/' + tag + '^{commit}').trim() !== source) {
     throw Error('Published release and tag disagree');
   }
-  git('merge-base', '--is-ancestor', source, target);
+  try {
+    git('merge-base', '--is-ancestor', source, target);
+  } catch (error) {
+    if (error.status === 1) return undefined;
+    throw error;
+  }
   return source;
 }
 
 async function main() {
+  const args = process.argv.slice(2);
+  const local = args.find(arg => arg.startsWith('--base='))?.slice('--base='.length);
   const tag = process.env.FORZERO_RELEASE_TAG;
   let base = process.env.FORZERO_PR_BASE;
   let target = 'HEAD';
-  if (tag) {
-    base = undefined;
+  if (local !== undefined) {
+    if (!local || tag) throw Error('Provide a Git base for the local work tree');
+    base = git('rev-parse', '--verify', '--end-of-options', local + '^{commit}').trim();
+    target = undefined;
+  } else if (tag) {
     if (!releaseTag.test(tag)) throw Error('Invalid release tag');
     target = git('rev-parse', 'refs/tags/' + tag + '^{commit}').trim();
-    try {
-      base = await latestPublishedBase(target);
-    } catch (error) {
-      console.log('Full release checks selected. ' + error.message);
-    }
+    base = await latestPublishedBase(target);
   }
-  let scope = 'runtime';
   let files = [];
   if (base) {
     if (!commitHash.test(base)) throw Error('Invalid comparison commit');
-    files = git('diff', '--no-renames', '--name-only', '-z', base, target).split('\0').filter(Boolean);
-    scope = checkScope(files, file => [readAt(base, file), readAt(target, file)], { publishedBase: Boolean(tag) });
+    files = git('diff', '--no-renames', '--name-only', '-z', base, ...(target ? [target] : []), '--').split('\0').filter(Boolean);
+    if (!target) files.push(...git('ls-files', '--others', '--exclude-standard', '-z').split('\0').filter(Boolean));
   }
-  console.log('CI scope: ' + scope + ' (' + (base ?? 'full check requested') + ' → ' + target + ')');
-  if (process.env.GITHUB_OUTPUT) {
-    const browser = tag ? [] : selectBrowserChecks(files, scope);
-    appendFileSync(process.env.GITHUB_OUTPUT, 'scope=' + scope + '\nbrowser=' + JSON.stringify(browser) + '\n');
+  const plan = planVerification(files, file => [readAt(base, file), readAt(target, file)], {
+    release: Boolean(tag), full: !base || args.includes('--full'),
+  });
+  console.log('Verification plan for ' + (target ?? 'working tree') + ' against ' + (base ?? 'no known baseline'));
+  console.log(JSON.stringify(plan, null, 2));
+  const output = process.env.GITHUB_OUTPUT;
+  if (output) {
+    for (const name of ['node', 'browser', 'windows', 'build', 'lint']) {
+      appendFileSync(output, name + '=' + JSON.stringify(plan[name]) + '\n');
+    }
   }
 }
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) await main();
