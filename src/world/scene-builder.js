@@ -51,5 +51,6 @@ export function buildRidingScene(campus, { legacyUclFence = false } = {}) {
     provider.buildScene({ legacyUclFence });
     provider?.buildTraffic?.();
     worldState.ridingObstacles = indexRidingObstacles(campus, definition?.mapRevision ?? null);
+    provider.refineCourses?.();
   });
 }

@@ -109,8 +109,12 @@ try {
     seedSave(olderPortable,olderSave),
     seedSave(second,{...independent,friends:archive}),
   ]);
-  const expectedSave = snapshot('Previous 3.1.5 Windows');
-  const priorRelease = join(temp, 'forzero-budget-windows-x64-3.1.5');
+  const changelog = await readFile(new URL('../CHANGELOG.md', import.meta.url), 'utf8');
+  const previousVersion = Array.from(changelog.matchAll(/^## (\d+\.\d+\.\d+)\s*$/gm), match => match[1])
+    .find(release => release !== version);
+  assert.ok(previousVersion, 'Expected a previous formal release');
+  const expectedSave = snapshot('Previous ' + previousVersion + ' Windows');
+  const priorRelease = join(temp, 'forzero-budget-windows-x64-' + previousVersion);
   const v314Release = join(temp, 'forzero-budget-windows-x64-3.1.4');
   const v314Save = snapshot('Previous 3.1.4 Windows');
   const v301Save = snapshot('Previous 3.0.1 Windows');
@@ -121,6 +125,8 @@ try {
   const mistperchSave = snapshot('Previous Mistperch Windows');
   await Promise.all([
     seedSave(priorRelease, expectedSave),
+    seedSave(priorRelease + '-backup', snapshot('Unrelated backup')),
+    seedSave(join(temp, 'forzero-budget-windows-x64-99.0.0'), snapshot('Unrecognized installation')),
     seedSave(v314Release, v314Save),
     seedSave(v301Release, v301Save),
     seedSave(previousRelease, previousSave),

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 3.1.7
+
+- 从深大车站切换到 UCL 时，七条固定赛线在目的地的障碍物空间索引建好后校正。沿用骑行时的建筑、树木与街具精确判定。与 3.1.6 逐点核对了 12,250 个位置，七条赛线的门宽、弯道、参考弯速评分和切弯路径也一致。改动位于 `src/world/scene-builder.js` 和 `src/world/maps/ucl.js`。
+- 在 Radeon 610M、Chrome 158、1280×720、日间快速分辨率和 FXAA 下，对 3.1.6 正式包与本版压缩构建做了八组交错冷切图。车站点选 UCL 到切图完成的中位数从 1,129 ms 降至 426 ms，到油门响应首次提交绘制从 1,143 ms 降至 448 ms。单独加计时的两次诊断中，赛线校正由 815–816 ms 降至 49–52 ms。几何、资产及玩法基线沿用。
+- 正式版本统一从 `package.json` 读取。`npm version --no-git-tag-version patch` 同步锁文件、玩家下载入口与桌面存档的前序版本清单。3.1.7 可直接接续 3.1.6 桌面存档。已通过 `npm run lint`、`npm run typecheck`、`npm run build`、`node scripts/verify-ci-scope.mjs`、`node scripts/verify-maps.mjs ucl` 和 `node scripts/verify-shunde2.mjs`。
+
 ## 3.1.6
 
 - 统一自行车、电动自行车、越野小摩托和电动轮椅的车库。四车共用整车部件图、已装与候选配件对比和确认安装流程。每种车使用游戏内模型与自己的五个槽位，电控温度、出弯牵引、双电机分配等调校按实际配件取值。完整性能、配件说明、预算、违禁标记、四个配装槽和骑手皮肤均可在车库查看。手机竖屏选部件后滚到对应选项。

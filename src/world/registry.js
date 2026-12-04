@@ -6,6 +6,7 @@ import { mapDefinition } from '../data/maps.js';
 /**
  * @typedef {Record<string, any> & {
  *   getReplayPaths?: () => Iterable<ReplayPath>,
+ *   refineCourses?: () => void,
  *   rideElevation?: (x: number, z: number) => number,
  * }} CampusProvider
  */

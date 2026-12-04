@@ -18,7 +18,6 @@ const planFiles = new Set([
 ]);
 const lintSettings = /^(?:eslint\.config\.mjs|jsconfig\.json)$/;
 const packList = /^export const releaseMapPacks = Object\.freeze\(\[(?:'(?:[\w.-]+\.json)'(?:, )?)*\]\);$/m;
-const buildVersion = /^export const VERSION = '\d+\.\d+\.\d+';$/m;
 const saveHistory = "const desktopSaveVersions = [";
 
 const testFiles = new Map();
@@ -74,7 +73,6 @@ function versionOnly(file, files, read) {
   if (file === 'package.json' || file === 'package-lock.json') {
     return packageHasOnlyVersionChange(file, ...read(file));
   }
-  if (file === 'scripts/build.mjs') return matchesAfterRedacting(...read(file), buildVersion);
   if (file !== 'server/server.mjs' || !files.includes('package.json')) return false;
   const [before, after] = read(file);
   const [oldPackage, nextPackage] = read('package.json');
