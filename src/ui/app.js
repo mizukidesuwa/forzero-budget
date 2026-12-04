@@ -1,6 +1,5 @@
 import { neutralDrive } from '../core/clock.js';
 import { add, clamp, length, multiply, normalize, placement, scale, subtract, transform } from '../core/math.js';
-import { Shape } from '../core/shape.js';
 import { getActiveCampus, getStorage, setPreferences, worldState } from '../core/state.js';
 import { getGameplayProfileId } from '../core/gameplay-profiles.js';
 import { CampusCourier, makeCourierBeaconShape, nearestCourierLandmark } from '../race/courier.js';
@@ -14,6 +13,7 @@ import { authorMedalTime, liveDeltaMs, vehicleBenchmark } from '../race/records.
 import { aiRank } from '../race/rivals.js';
 import { hasSeedCourses } from '../race/seed-code.js';
 import { TimeTrial } from '../race/time-trial.js';
+import { createRiderPoseMesh } from '../render/pose-stream.js';
 import { currentWeather, drawRainOverlay } from '../render/atmosphere.js';
 import { knownWeather, rideWeather } from '../data/weather.js';
 import { setActiveWeather, subscribeWeather } from '../world/weather.js';
@@ -24,8 +24,8 @@ import { GhostFileError, loadFriendGhost } from '../replay/ghost.js';
 import { soloBudget } from '../ride/budget.js';
 import { createRideFeedback } from '../ride/ride-feedback.js';
 import {
-  FRONT, REAR, TYRE_RADIUS, bicycleRigCache, bicycleRock, movingParts,
-  movingPoweredSkinArms, poweredPose, riderSkinBodyCache, uploadPoweredRig,
+  FRONT, REAR, TYRE_RADIUS, bicycleRigCache, bicycleRock,
+  poweredPose, riderSkinBodyCache, uploadPoweredRig,
 } from '../ride/models.js';
 import { tuning190 } from '../ride/tuning-rules.js';
 import {
@@ -60,6 +60,9 @@ import { createMapControls } from './map-controls.js';
 import { createFriendDuelController } from './friend-duel.js';
 import { createMedalTravelController } from './medal-travel.js';
 import { createWorkshopController } from './workshop-ui.js';
+import { installGarage } from './workshop-layout.js';
+import { installMenus } from './launch-menus.js';
+import { createFirstTurnGuide } from './first-turn-guide.js';
 import { createSettingsController } from './settings-dialog.js';
 import { createRideSession, loadTravelDestination } from './ride-session.js';
 import { createCareerRuntime } from './career-runtime.js';
@@ -922,6 +925,16 @@ function run() {
     focusStage();
   });
   settings.initSettings(initMapReplay);
+  const guide = createFirstTurnGuide({
+    race, stage, canvas, clearInput,
+    resetCamera: () => { cameraRevision++; },
+    available: () => !getOnlineRoom() && !ShadowChase.active && !CampusCourier.active &&
+      race.phase === 'free' && race.rider.vehicle === 'bike' && race.event.id === 'libraries' &&
+      !race.event.variant && !race.opponent && getActiveCampus() === 'szu' && ui.raceMode.value === 'solo',
+  });
+  installGarage(race, getOnlineRoom);
+  installMenus(race, getActiveCampus, guide);
+  document.body.classList.add('rcReady');
   setActiveWeather(preferences.weather);
   void initCustomSounds();
   let gpu;
@@ -933,8 +946,8 @@ function run() {
   }
 
   let {world,cars}=uploadRidingScene(gpu,getActiveCampus());
-  const limbs=new gpu.Mesh(new Shape(),0,null,true);
-  const ghostLimbs=new gpu.Mesh(new Shape(),0,null,true), roomLimbs=[];
+  const limbs=createRiderPoseMesh(gpu);
+  const ghostLimbs=createRiderPoseMesh(gpu), roomLimbs=[];
   const motorRigs=new Map(), bicycleRigs=bicycleRigCache(gpu), riderSkins=riderSkinBodyCache(gpu);
   let ownBicycle,friendBicycle,remoteBicycles=new Map();
   let ownSkin=null,friendSkin=null,remoteSkins=new Map();
@@ -990,7 +1003,7 @@ function run() {
       if (chaseSkin) remoteSkins.set('chase-runner', chaseSkin);
     }
     const extraNeeded = getOnlineRoom() ? peers.length : Math.max(race.rivals?.length??0,race.extraOpponents?.length??0);
-    while(roomLimbs.length<Math.min(3,extraNeeded)) roomLimbs.push(new gpu.Mesh(new Shape(),0,null,true));
+    while(roomLimbs.length<Math.min(3,extraNeeded)) roomLimbs.push(createRiderPoseMesh(gpu));
   };
   refreshBicycleModels();
   const cheer=chairCheerClock();
@@ -1005,22 +1018,21 @@ function run() {
       const shake=(ghost.contactShake??0)*Math.sin(waterTime*42)*.14;
       const lean=(kind==='chair'?0:ghost.steering*clamp(Math.abs(ghost.speed)*.026,0,.216))+shake, rig=getRig(kind);
       const armed=(kind==='ebike'||kind==='trail')&&customSkin&&skinEntry?.hasArms;
-      if (armed) limbMesh.update(movingPoweredSkinArms(skinEntry.skin,rig,ghost.steering??0));
-      return poweredPose(rig,placement(add(ghost.position,[0,.006,0]),lean,-ghost.heading,pitch),ghost,customSkin,armed?limbMesh:null);
+      if (armed) limbMesh.arms(rig,skinEntry.skin,ghost.steering??0);
+      return poweredPose(rig,placement(add(ghost.position,[0,.006,0]),lean,-ghost.heading,pitch),ghost,customSkin,armed?limbMesh.mesh:null);
     }
     const rig=ghost.id?remoteBicycles.get(ghost.id)??ownBicycle:friendBicycle;
     const turn=-.253*ghost.steering;
     const forkPose=placement(rig.pivot,0,turn,0);
     const steer=multiply(forkPose,placement(scale(rig.pivot,-1)));
-    const pose=movingParts(ghost.travel,steer,rig.grip,{skin:customSkin?skinEntry.skin:null});
-    limbMesh.update(pose.shape);
+    const bodyPose=limbMesh.bicycle(rig,customSkin?skinEntry.skin:null,turn,steer,ghost.travel);
     const spin=-ghost.travel/TYRE_RADIUS;
     const shake=(ghost.contactShake??0)*Math.sin(waterTime*42)*.16;
     const lean=ghost.steering*clamp(Math.abs(ghost.speed)*.026,0,.216)+shake;
     const root=placement(add(ghost.position,[0,.006,0]),lean,-ghost.heading,pitch);
     return [[rig.frame,root],[rig.wheel,multiply(root,placement(REAR,0,0,spin))],
       [rig.wheel,multiply(root,placement(transform(steer,FRONT),0,turn,spin))],
-      [rig.fork,multiply(root,forkPose)],[customSkin??rig.body,multiply(root,pose.bodyPose)],[limbMesh,root]];
+      [rig.fork,multiply(root,forkPose)],[customSkin??rig.body,multiply(root,bodyPose)],[limbMesh.mesh,root]];
   }
   const routeMeshes = new Map(), noRoute = [];
   const nightReflector = createNightCheckpointReflector(gpu);
@@ -1066,7 +1078,7 @@ function run() {
   }
 
 
-  function drawScene(dt, width, height, dpr, controlsLocked) {
+  function drawScene(dt, width, height, dpr, controlsLocked, race) {
     if (!width || !height) return;
     const rider = race.rider;
     const poseVisual = race.interpolatedRiderPose();
@@ -1075,7 +1087,8 @@ function run() {
     const rw = Math.max(1,Math.round(width*dpr)), rh = Math.max(1,Math.round(height*dpr));
     if (canvas.width !== rw || canvas.height !== rh) { canvas.width = rw; canvas.height = rh; }
     const pitch=Math.atan(riderGrade(p,poseVisual.heading));
-    const firstPerson = preferences.cameraView === 'first';
+    const cameraView = guide.trial ? 'third' : preferences.cameraView;
+    const firstPerson = cameraView === 'first';
     const liveSteering = controlsLocked ? 0 : updateDrive().steering;
     const visual = rideFeedback(rider, liveSteering, race.paused ? 0 : dt, motion.matches);
     const root=placement(add(p,[0,.004-visual.compression,0]),poseVisual.lean+(rider.vehicle==='bike'?bicycleRock(rider):0)+visual.vibration,-poseVisual.heading,pitch);
@@ -1089,27 +1102,26 @@ function run() {
       if(!parts||poseRig!==rig||poseSkin!==activeSkinSpec||posePhase!==phase||poseTuck!==tuck||poseStand!==stand||poseBrakePitch!==brakePitch||steering!==angle) {
         facing=placement(rig.pivot,0,angle,0);
         bow=multiply(facing,placement(scale(rig.pivot,-1)));
-        parts=movingParts(poseVisual.travel,bow,rig.grip,{pedalPhase:phase,tuck,stand,brakePitch,skin:activeSkinSpec});
-        limbs.update(parts.shape);
+        parts=limbs.bicycle(rig,activeSkinSpec,angle,bow,poseVisual.travel,{pedalPhase:phase,tuck,stand,brakePitch});
         poseRig=rig; poseSkin=activeSkinSpec; posePhase=phase; poseTuck=tuck; poseStand=stand; poseBrakePitch=brakePitch; steering=angle;
       }
       const wheel=-poseVisual.travel/TYRE_RADIUS;
       riderMeshes=[[rig.frame,root],[rig.wheel,multiply(root,placement(REAR,0,0,wheel))],
         [rig.wheel,multiply(root,placement(transform(bow,FRONT),0,angle,wheel))],
-        [rig.fork,multiply(root,facing)],[customSkin??rig.body,multiply(root,parts.bodyPose)],[limbs,root]];
+        [rig.fork,multiply(root,facing)],[customSkin??rig.body,multiply(root,parts)],[limbs.mesh,root]];
       tagHeight+=stand*.11-tuck*.16;
     } else {
       const steer=visual.steering+visual.vibration;
       const rig=getRig(rider.vehicle), angle=-.25*steer, armed=(rider.vehicle==='ebike'||rider.vehicle==='trail')&&customSkin&&ownSkin?.hasArms;
       if (armed&&(poseRig!==rig||poseSkin!==ownSkin.skin||steering!==angle)) {
-        limbs.update(movingPoweredSkinArms(ownSkin.skin,rig,steer));
+        limbs.arms(rig,ownSkin.skin,steer);
         poseRig=rig; poseSkin=ownSkin.skin; steering=angle;
       }
-      riderMeshes=poweredPose(rig,root,{ steering:steer, brakePitch:visual.brakePitch, travel:poseVisual.travel },customSkin,armed?limbs:null);
+      riderMeshes=poweredPose(rig,root,{ steering:steer, brakePitch:visual.brakePitch, travel:poseVisual.travel },customSkin,armed?limbs.mesh:null);
       tagHeight=rig.tagHeight;
     }
     if(lastCameraRevision!==cameraRevision){previousCamera=undefined;lastCameraRevision=cameraRevision;}
-    previousCamera=rideCamera(race,width/height,previousCamera,dt,preferences.cameraView,motion.matches,preferences.cameraMotion===true);
+    previousCamera=rideCamera(race,width/height,previousCamera,dt,cameraView,motion.matches,preferences.cameraMotion===true);
     const { hideRoute } = BlindNav.visibility();
     const activeSonar = hideRoute ? BlindNav.sonarState(performance.now()) : null;
     const headPitch = -.11 + Math.min(.04, Math.max(0, rider.speed) * blindNavRules.headlightSpeedScale) +
@@ -1260,7 +1272,7 @@ function run() {
 
   function update(now) {
     updateFps(now);
-    if(pendingCampus&&now>=pendingCampus.at) completeTravel();
+    if (pendingCampus && !getCampusProvider(pendingCampus.destination)?.prepareScene?.() && now >= pendingCampus.at) completeTravel();
     tickOnline(now);
     rideSession.syncWeather();
     const frameStart = priorTimestamp ?? now;
@@ -1270,11 +1282,12 @@ function run() {
     priorTimestamp = now;
     if(!race.paused&&!settingsOpen) waterTime+=dt;
     adjustGraphics(dt);
-    const width = stage.clientWidth, height = stage.clientHeight;
+    const viewport = guide.trial ? guide.viewport : stage;
+    const width = viewport.clientWidth, height = viewport.clientHeight;
     const dpr = width && height ? settings.graphicsScale(width, height, renderScale) : 1;
     const chaseSnap = getOnlineRoom() ? getOnlineChaseSnapshot(now) : null;
     const roomRacing = getOnlineRoom()?.state.phase==='race' && !getOnlineRoom().retired && (race.phase!=='free' || Boolean(chaseSnap?.active));
-    const freeRunning = !getOnlineRoom()&&!settingsOpen&&!pendingCampus&&!ui.seedDialog.open&&!ui.friendDialog.open&&!ui.onlineDialog.open&&!ui.medalDialog?.open&&!ui.travelDialog.open;
+    const freeRunning = !guide.trial&&!getOnlineRoom()&&!settingsOpen&&!pendingCampus&&!ui.seedDialog.open&&!ui.friendDialog.open&&!ui.onlineDialog.open&&!ui.medalDialog?.open&&!ui.travelDialog.open;
     const chaseLocked = (!getOnlineRoom() && ShadowChase.phase === 'headstart') ||
       Boolean(chaseSnap && (chaseSnap.phase === 'count' || chaseSnap.hunterLocked || chaseSnap.isCaught));
     driveInput.pollGamepad(now, race.rider, (roomRacing || freeRunning) && !race.paused && !chaseLocked && !mapOpen);
@@ -1300,7 +1313,7 @@ function run() {
         }
       }
     }
-    if (typeof updateRideAudio === 'function') updateRideAudio(race.rider, dt, !settingsOpen && !race.paused && !mapOpen && !pendingCampus);
+    if (typeof updateRideAudio === 'function') updateRideAudio(race.rider, dt, !guide.trial && !settingsOpen && !race.paused && !mapOpen && !pendingCampus);
     const progressChanged = previousPhase !== race.phase || previousPaused !== race.paused || previousGate !== race.nextGate || previousChasePhase !== ShadowChase.phase;
     if (progressChanged || now - lastHud >= 30) {
       updateHud();
@@ -1310,7 +1323,8 @@ function run() {
       height !== lastStageHeight || Math.round(width * dpr) !== canvas.width ||
       Math.round(height * dpr) !== canvas.height;
     if ((!mapOpen && !settingsOpen) || (graphicsChanged && (!mapOpen || settingsOpen))) {
-      drawScene(settingsOpen ? 0 : dt, width, height, dpr, chaseLocked || (!roomRacing && !freeRunning));
+      guide.advance(dt);
+      drawScene(settingsOpen ? 0 : dt, width, height, dpr, chaseLocked || (!roomRacing && !freeRunning), guide.trial ?? race);
     }
     const map = mapOpen ? ui.bigMap : ui.miniMap;
     if (map !== lastMap || progressChanged || (settingsOpen && graphicsChanged) ||
@@ -1331,6 +1345,8 @@ function run() {
   ready = true;
   document.getElementById('bootLoader')?.setAttribute('hidden','');
   update(performance.now());
+  // Prepare the built-in mountain's static surfaces after the first playable frame.
+  if (window.requestIdleCallback) window.requestIdleCallback(() => getCampusProvider('shunde2')?.prepareScene?.());
 }
 
 bindSaveUi({

@@ -3,6 +3,7 @@ import {
 } from '../core/math.js';
 import { Shape } from '../core/shape.js';
 import { RIDER_SKIN_HIP, vehicleSkinMounts } from '../data/vehicles.js';
+import clubRider from '../data/club-rider.cjs';
 import { skinSpecHash } from './rider-skin.js';
 import { analyzeSkinLimbs, emitAnimatedSkinLimbs, emitStaticSkinParts } from './skin-animation.js';
 import { bicyclePaints, bicycleStyle } from './vehicles.js';
@@ -13,6 +14,7 @@ export const FRONT = [.65, HUB_Y, 0];
 export const CRANK = [-.062, .374, 0];
 export const SEAT = [-.226, .92, 0];
 export const CRANK_RADIUS = .158;
+const PEDAL_SIZE = [.108, .028, .106];
 export const TYRE_RADIUS = .347;
 const shirt = '#e87542';
 const sleeve = '#e98752';
@@ -307,7 +309,9 @@ export function riderSkinBodyCache(gpu, capacity = 8) {
   const skins = new Map();
   return {
     prepare(skin) {
-      if (!skin || skin.id === 'default') return null;
+      if (!skin) return null;
+      // Keep the compact default identity in saves, ghosts and room messages.
+      if (skin.id === 'default') skin = clubRider;
       const hash = skinSpecHash(skin) ?? '';
       const key = `${skin.id}:${hash}`;
       let entry = skins.get(key);
@@ -522,19 +526,60 @@ export function bendLeg(hip, ankle) {
   return knee;
 }
 
+function bicyclePedal(side, angle) {
+  return [CRANK[0] + CRANK_RADIUS * Math.cos(angle), CRANK[1] + CRANK_RADIUS * Math.sin(angle), side * .146];
+}
+
+const clubLegEligibility = new WeakMap();
+function usesClubLegRig(skin) {
+  if (skin === clubRider) return true;
+  if (skin.id !== clubRider.id) return false;
+  if (!clubLegEligibility.has(skin)) {
+    clubLegEligibility.set(skin, skinSpecHash(skin) === skinSpecHash(clubRider));
+  }
+  return clubLegEligibility.get(skin);
+}
+
+// The sole under the ball of the foot stays on the upper pedal face as the shoe pitches.
+function fitClubBicycleLeg(parts, side, angle, bodyPose) {
+  const hip = parts.find(part => part.id.endsWith('_shorts')).from;
+  const knee = parts.find(part => part.id.endsWith('_thigh')).to;
+  const ankle = parts.find(part => part.id.endsWith('_sock')).to;
+  const shoe = parts.find(part => part.id.endsWith('_shoe'));
+  const pedal = bicyclePedal(side, angle);
+  const roll = shoe.roll + .12 * Math.sin(angle) - .07;
+  const contact = transform(placement(ORIGIN, 0, 0, roll), [shoe.size[0] * .18, -shoe.size[1] / 2, 0]);
+  const center = subtract(add(pedal, [0, PEDAL_SIZE[1] / 2, 0]), contact);
+  const foot = placement(center, 0, 0, roll - shoe.roll);
+  const onFoot = point => transform(foot, subtract(point, shoe.center)).slice(0, 3);
+  const posedHip = bodyPose ? transform(bodyPose, hip).slice(0, 3) : hip;
+  const posedAnkle = onFoot(ankle);
+  const posedKnee = bendLeg(posedHip, posedAnkle);
+  // Map the authored cuffs, joint surface and muscles onto the two solved leg segments.
+  const point = p => {
+    if (p[1] <= ankle[1]) return onFoot(p);
+    const upper = p[1] >= knee[1];
+    const a = upper ? hip : knee, b = upper ? knee : ankle;
+    const t = clamp((a[1] - p[1]) / (a[1] - b[1]), 0, 1);
+    const source = lerpPoint(a, b, t);
+    const target = upper ? lerpPoint(posedHip, posedKnee, t) : lerpPoint(posedKnee, posedAnkle, t);
+    return add(target, subtract(p, source));
+  };
+  return { point, shoe, roll };
+}
+
 function emitBicycleCranks(shape, spin) {
   for (const side of [-1, 1]) {
     const a = spin + (side < 0 ? Math.PI : 0);
-    const pedal = [CRANK[0] + CRANK_RADIUS * Math.cos(a), CRANK[1] + CRANK_RADIUS * Math.sin(a), side * .146];
+    const pedal = bicyclePedal(side, a);
     shape.tube([CRANK[0], CRANK[1], side * .076], [pedal[0], pedal[1], side * .103], .020, .017, '#b4baab', 8);
     shape.tube([pedal[0], pedal[1], side * .095], [pedal[0], pedal[1], side * .189], .011, .011, '#6b7c70', 9);
-    shape.box(pedal, [.108, .028, .106], '#354742');
+    shape.box(pedal, PEDAL_SIZE, '#354742');
     shape.box([pedal[0], pedal[1], side * .2], [.068, .018, .010], '#d1a05a');
   }
 }
 
-export function movingPoweredSkinArms(skinSpec, rig, steering = 0) {
-  const shape = new Shape();
+export function movingPoweredSkinArms(skinSpec, rig, steering = 0, shape = new Shape()) {
   if (!skinSpec?.model?.parts?.length || !rig?.steering || !rig?.grip) return shape;
   const angle = -.25 * steering;
   const turn = placement(rig.pivot, 0, angle, 0);
@@ -550,8 +595,7 @@ export function movingPoweredSkinArms(skinSpec, rig, steering = 0) {
   return shape;
 }
 
-export function movingParts(distance, steerTransform, grip = grips, rider) {
-  const shape = new Shape();
+export function movingParts(distance, steerTransform, grip = grips, rider, shape = new Shape()) {
   const spin = rider?.pedalPhase ?? (-distance / TYRE_RADIUS / WHEEL_TEETH_RATIO);
   const tuck = rider?.tuck ?? 0, stand = rider?.stand ?? 0;
   const bob = .009 * Math.cos(spin * 2) + stand * .012 * Math.sin(spin);
@@ -560,6 +604,7 @@ export function movingParts(distance, steerTransform, grip = grips, rider) {
     emitBicycleCranks(shape, spin);
     emitAnimatedSkinLimbs(shape, rider.skin, {
       bodyPose, steerTransform, grip, spin, mode: 'bike', crankRadius: CRANK_RADIUS,
+      fitLeg: usesClubLegRig(rider.skin) ? fitClubBicycleLeg : null,
     });
     return { shape, bodyPose };
   }
@@ -570,7 +615,7 @@ export function movingParts(distance, steerTransform, grip = grips, rider) {
   const limbShorts = customSkin ? palette.belly ?? shorts : shorts;
   for (const side of [-1, 1]) {
     const a = spin + (side < 0 ? Math.PI : 0);
-    const pedal = [CRANK[0] + CRANK_RADIUS * Math.cos(a), CRANK[1] + CRANK_RADIUS * Math.sin(a), side * .146];
+    const pedal = bicyclePedal(side, a);
     const footAngle = .12 * Math.sin(a) - .07;
     const shoePlacement = placement(add(pedal, [.037, .032, 0]), 0, 0, footAngle);
     const hip = transform(bodyPose, [-.222, .990, side * .109]);
@@ -580,7 +625,7 @@ export function movingParts(distance, steerTransform, grip = grips, rider) {
     const shoeCuff = lerpPoint(ankle, knee, .29);
     shape.tube([CRANK[0], CRANK[1], side * .076], [pedal[0], pedal[1], side * .103], .020, .017, '#b4baab', 8);
     shape.tube([pedal[0], pedal[1], side * .095], [pedal[0], pedal[1], side * .189], .011, .011, '#6b7c70', 9);
-    shape.box(pedal, [.108, .028, .106], '#354742');
+    shape.box(pedal, PEDAL_SIZE, '#354742');
     shape.box([pedal[0], pedal[1], side * .2], [.068, .018, .010], '#d1a05a');
     shape.tube(hip, cuff, .080, .060, limbShorts, 11);
     shape.tube(lerpPoint(cuff, knee, -.17), cuff, .064, .059, limbSleeve, 11);

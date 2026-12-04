@@ -108,7 +108,7 @@ export const rideFeedback = Object.freeze({
   gripWarningFull: .88,
   gripOverload: .90,
   gripWarningFrequency: 305,
-  gripWarningGain: .055,
+  gripWarningGain: .034,
   terrainImpact: Object.freeze({
     gain: .075, frequency: 68, decayRate: 16, compressionMax: .037,
     edgeImpulse: .33, riseSensitivity: 24, minimumSpeed: 3,

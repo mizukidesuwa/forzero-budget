@@ -243,7 +243,23 @@ export function vehicleBenchmark(event, vehicle) {
 }
 
 export function hasVehicleBenchmark(event, vehicle = 'bike') {
-  return vehicle === 'bike' ? Boolean(event?.benchmark) : Boolean(motorBenchmarks.get(event)?.has(vehicle));
+  return vehicle === 'bike' ? Boolean(event && Object.getOwnPropertyDescriptor(event, 'benchmark')?.value) : Boolean(motorBenchmarks.get(event)?.has(vehicle));
+}
+
+// Keep fixed-course properties compatible with existing replay, map and medal consumers.
+export function deferCourseBenchmarks(event) {
+  for (const name of ['corners', 'benchmark', 'medalTimes']) {
+    Object.defineProperty(event, name, {
+      configurable: true, enumerable: true,
+      get() {
+        initCourseBenchmarks([event]);
+        return event[name];
+      },
+      set(value) {
+        Object.defineProperty(event, name, { configurable: true, enumerable: true, writable: true, value });
+      },
+    });
+  }
 }
 
 export function initCourseBenchmarks(courseList) {

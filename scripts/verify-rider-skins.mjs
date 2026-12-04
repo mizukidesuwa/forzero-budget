@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createRiderPoseMesh } from '../src/render/pose-stream.js';
 import { Shape } from '../src/core/shape.js';
 import { riderSkinPrompt } from '../src/data/rider-skin-prompt.js';
+import clubRider from '../src/data/club-rider.cjs';
+import { CRANK, CRANK_RADIUS } from '../src/ride/models.js';
 import sharedRules from '../src/data/shared-rules.cjs';
 import { emitAnimatedSkinLimbs } from '../src/ride/skin-animation.js';
 import * as game from '../src/test-exports.js';
@@ -208,6 +211,57 @@ export function verifyRiderSkins() {
   assert.ok(poseA.shape.vertices.length > 0 && poseA.shape.vertices.every(Number.isFinite));
   assert.notDeepEqual(poseA.shape.vertices, poseB.shape.vertices, 'Custom bike legs/cranks must animate with pedalPhase');
   assert.notDeepEqual(poseA.shape.vertices, poseSteered.shape.vertices, 'Custom bike arms must respond to steering');
+  const club = game.normalizeSkinSpec(clubRider);
+  const neutralShoe = club.model.parts.find(part => part.id === 'right_shoe');
+  const otherClub = game.normalizeSkinSpec({ ...club, id: 'other-pedalling-rider' });
+  const reusedId = game.normalizeSkinSpec({ ...otherClub, id: club.id, label: 'Different rider' });
+  for (const phase of Array.from({ length: 16 }, (_, i) => i * Math.PI / 8)) {
+    const contacts = [];
+    class ShoeProbe extends Shape {
+      beveledBox(center, size, color, bevel, yaw, roll) {
+        if (color === club.palette[neutralShoe.material] && size[0] === neutralShoe.size[0]) {
+          const shoe = game.placement(center, 0, yaw, roll);
+          contacts.push(game.transform(shoe, [size[0] * .18, -size[1] / 2, 0]));
+        }
+        super.beveledBox(center, size, color, bevel, yaw, roll);
+      }
+    }
+    const opts = { pedalPhase: phase, tuck: .3, stand: .5, brakePitch: -.06 };
+    game.movingParts(0, game.IDENTITY, game.grips, { ...opts, skin: club }, new ShoeProbe());
+    assert.equal(contacts.length, 2);
+    for (const contact of contacts) {
+      const side = Math.sign(contact[2]), angle = phase + (side < 0 ? Math.PI : 0);
+      const expected = [CRANK[0] + CRANK_RADIUS * Math.cos(angle), CRANK[1] + CRANK_RADIUS * Math.sin(angle) + .014, side * .146];
+      for (let axis = 0; axis < 3; axis++) assert.ok(Math.abs(contact[axis] - expected[axis]) < .00001,
+        'Club rider sole must meet the pedal face throughout the crank cycle');
+    }
+    if (phase === 0) {
+      const generic = game.movingParts(0, game.IDENTITY, game.grips, { ...opts, skin: otherClub }).shape;
+      const collision = game.movingParts(0, game.IDENTITY, game.grips, { ...opts, skin: reusedId }).shape;
+      assert.deepEqual(generic.vertices, collision.vertices, 'A custom skin with a reused ID keeps its authored movement');
+    }
+  }
+  const gpu = { Mesh: class {
+    update(shape) { this.shape = shape; this.full = (this.full ?? 0) + 1; }
+    updatePositions(data) { this.stream = data; this.writes = (this.writes ?? 0) + 1; }
+  } };
+  const animated = createRiderPoseMesh(gpu), rig = { grip: game.grips };
+  for (const skin of [null, animatedSkinSpec, limblessSpec, club]) {
+    const opts = { pedalPhase: .42, tuck: .1, stand: .2, brakePitch: -.05 };
+    animated.bicycle(rig, skin, 0, game.IDENTITY, 0, opts);
+    const original = animated.mesh.shape;
+    const pose = { ...opts, pedalPhase: .81 };
+    animated.bicycle(rig, skin, .15, steerLeft, .8, pose);
+    const full = game.movingParts(.8,steerLeft,rig.grip,{...pose,skin}).shape;
+    assert.deepEqual(original.indices,full.indices);
+    for (let i=0;i<full.vertices.length/11;i++) {
+      for (let c=0;c<6;c++) assert.ok(Math.abs(animated.mesh.stream[i*6+c]-full.vertices[i*11+c])<.00001);
+      for (let c=6;c<11;c++) assert.equal(original.vertices[i*11+c],full.vertices[i*11+c]);
+    }
+    const writes=animated.mesh.writes;
+    animated.bicycle(rig, skin, .15, steerLeft, .8, pose);
+    assert.equal(animated.mesh.writes,writes,'Identical opponent pose must reuse the vertex stream');
+  }
   const quarryModels = JSON.parse(readFileSync(new URL('./fixtures/rider-skin-quarry-models.json', import.meta.url), 'utf8'));
   assert.deepEqual(Object.keys(quarryModels), ['low', 'medium', 'high']);
   for (const [tier, proposal] of Object.entries(quarryModels)) {

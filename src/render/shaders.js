@@ -191,14 +191,7 @@ void main() {
   gl_Position = vec4(vRay, 1.0, 1.0);
 }`;
 
-export const SKY_FRAGMENT = `#version 300 es
-precision highp float;
-in vec2 vRay;
-uniform vec3 uRight, uUp, uBack, uSun, uSkyLow, uSkyHigh, uCloudColor, uSunGlow;
-uniform vec2 uTangent;
-uniform float uCloudAlpha;
-uniform int uMirror;
-out vec4 pixel;
+const cloudNoise = `
 float hash(vec2 p) {
   vec3 q = fract(vec3(p.xyx) * .1031);
   q += dot(q,q.yzx + 33.33);
@@ -209,6 +202,34 @@ float noise(vec2 p) {
   vec2 s = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash(i),hash(i + vec2(1,0)),s.x),mix(hash(i + vec2(0,1)),hash(i + vec2(1)),s.x),s.y);
 }
+float cloudDensity(vec2 cloud) {
+  return noise(cloud)*.59 + noise(cloud*2.38)*.26 + noise(cloud*5.13)*.105 + noise(cloud*11.77)*.045;
+}`;
+
+export const CLOUD_DENSITY_FRAGMENT = `#version 300 es
+precision highp float;
+in vec2 vRay;
+uniform vec4 uDomain;
+out vec4 pixel;
+${cloudNoise}
+void main() {
+  pixel = vec4(cloudDensity(uDomain.xy + (vRay * .5 + .5) * uDomain.zw), 0., 0., 1.);
+}`;
+
+export const SKY_FRAGMENT = `#version 300 es
+precision highp float;
+in vec2 vRay;
+uniform vec3 uRight, uUp, uBack, uSun, uSkyLow, uSkyHigh, uCloudColor, uSunGlow;
+uniform vec2 uTangent;
+uniform float uCloudAlpha;
+uniform int uMirror;
+#ifdef CLOUD_TEXTURE
+uniform sampler2D uCloudDensity;
+uniform vec4 uDomain;
+#else
+${cloudNoise}
+#endif
+out vec4 pixel;
 void main() {
   vec3 ray = normalize(-uBack + uRight * vRay.x * uTangent.x + uUp * vRay.y * uTangent.y);
   if (uMirror == 1) ray.y = -ray.y;
@@ -220,7 +241,11 @@ void main() {
   sky = mix(sky,vec3(1.0,.974,.821),glint * clamp(uSunGlow.r * 5.0, 0.0, 1.0));
   if (above > .02) {
     vec2 cloud = ray.xz / (above + .115) * vec2(1.61,2.24) + vec2(8.9,3.1);
-    float f = noise(cloud)*.59 + noise(cloud*2.38)*.26 + noise(cloud*5.13)*.105 + noise(cloud*11.77)*.045;
+    #ifdef CLOUD_TEXTURE
+    float f = texture(uCloudDensity, (cloud - uDomain.xy) / uDomain.zw).r;
+#else
+    float f = cloudDensity(cloud);
+#endif
     float wisp = smoothstep(.53,.74,f) * smoothstep(.02,.16,above);
     sky = mix(sky,uCloudColor,wisp*uCloudAlpha);
   }
