@@ -8,7 +8,7 @@ import { cityVehicles } from '../geometry.js';
 import { brakingCorners, buildCornerCuts } from '../../race/records.js';
 import { referenceCornerScores } from '../../replay/ghost.js';
 import { emitLondonLantern } from '../assets/lamps.js';
-import { emitIronGateRail, emitRailFence, emitSlopedCourtRail } from '../assets/rail-fence.js';
+import { emitBoundaryRail, emitIronGateRail, emitRailFence, emitSlopedCourtRail } from '../assets/rail-fence.js';
 import { emitUclArrivalCourtDetails, emitUclGardenDetails, emitUclStreetWall, emitUclUrbanInfill } from '../assets/campus-v220.js';
 import { OBSTACLE_MARGIN, treeBlocks, uclFixtureAt } from '../collision-index.js';
 import {
@@ -25,6 +25,9 @@ import {
   shortcutRibbonContains, uclHighRiskShortcuts,
 } from '../surfaces.js';
 
+import { birkbeckBuilding, collegeBuilding, galleryBuilding, northBlockEntrance, universityWalk, warburgBuilding } from './ucl/university-precinct.js';
+import { cityBlock, windowCourse } from './ucl/block-fronts.js';
+import { frontageMaterial as family, londonBoundaryRail, bloomsburyStreetParcels as parcels } from '../../data/map-assets.js';
 import { buildLondonTraffic } from './ucl/traffic.js';
 import { createLondonCourses, londonSection, makeLondonCourse } from './ucl/courses.js';
 import { extraGardenFences, gordonNorthFence, londonGardenLots, londonGardens, russellGarden } from './ucl/gardens.js';
@@ -148,7 +151,7 @@ const uclLots=[
     ['Macmillan Cancer Centre','UCLH','modern',-122,93,22,30,20],
     ['Warburg Institute','University of London','modern',147.8,199.8,24,27,16],
     ['Birkbeck','University of London','stone',93,261,45,77,20],
-    ['SOAS · College Buildings','University of London','stone',156,315.5,48,19,17],
+    ['SOAS · College Buildings','University of London','college',156,315.5,48,19,17],
     ['SOAS Library','Philips Building','soas',162,283,48,44,20],
     ['Stewart House','University of London','stone',183,486,23,20,20],
     ['London School of Hygiene & Tropical Medicine','Keppel Street','stone',42,386.5,34,43,20],
@@ -192,6 +195,13 @@ bmaHouse.parts=[
     lotPart(bmaHouse,-23,side*7,11,8,16.5)])
 ];
 uclLots.push(...bloomsburyRows,royalNational,friendsHouse,bmaHouse);
+const college=uclLots.find(lot=>lot.style==='college');
+const radius=college.depth/2;
+college.parts=[lotPart(college,-radius/2,0,college.w-radius,college.depth,college.height)];
+for(let i=0;i<8;i++) {
+  const dx=radius*(i+.5)/8;
+  college.parts.push(lotPart(college,college.w/2-radius+dx,0,radius/8,2*Math.sqrt(radius**2-dx**2),college.height));
+}
 const philips=uclLots.find(lot=>lot.style==='soas');
 philips.parts=[
   lotPart(philips,0,0,philips.w-4,philips.depth-4,19.5),
@@ -233,7 +243,7 @@ function uclBuildingAt(x,z,margin=.38,y=0) {
 
 function canRideUcl(x,z) {
   const {minX,maxX,minZ,maxZ}=uclBounds;
-  return x>minX+.6&&x<maxX-.6&&z>minZ+.6&&z<maxZ-.6&&
+  return x>minX+.6&&x<maxX-.6&&z>minZ+londonBoundaryRail.northVerge+.21&&z<maxZ-.6&&
     !uclBuildingAt(x,z)&&!uclFixtureAt(x,z)&&
     !treeBlocks(x,z,.31);
 }
@@ -908,6 +918,22 @@ function buildUclWorld(legacyUclFence = false) {
   londonStreetSigns();
   londonTransportMeshes();
   senateForecourt();
+  northBlockEntrance(senateHouse.parts[2]);
+  universityWalk();
+  const {minX,maxX,minZ,maxZ}=uclBounds, inset=.39;
+  const perimeter=[[minX+inset,minZ+londonBoundaryRail.northVerge],[maxX-inset,minZ+londonBoundaryRail.northVerge],
+    [maxX-inset,maxZ-inset],[minX+inset,maxZ-inset]];
+  for(const [i,from] of perimeter.entries()) {
+    emitBoundaryRail({from,to:perimeter[(i+1)%4],style:londonBoundaryRail},{scenery});
+  }
+  for(const [x,z,w,h,yaw] of parcels.backdrop) {
+    // Street ends look across the low perimeter rail to the next city block.
+    const lot=campusFootprint(x,z,w,3.6,yaw,h);
+    lotBox(lot,0,h/2,0,w,h,3.6,'#998a7a');
+    lotBox(lot,0,h-.1,0,w+.18,.25,3.8,'#bcb4a0');
+    const f=facadeOf(lot,0);
+    windowCourse(f,-w/2,w/2,.40,h-.32,Math.max(2,Math.round(w/2.9)),Math.round(h/3.2),family.sash,'#998a7a');
+  }
   uclStreetFurniture();
   londonPlantedStreets();
   for(const [x,z,size] of [[21,110,1],[104,160,.93],[191,245,.92],[210,343,1.1],[84,447,1.06],
@@ -1082,7 +1108,7 @@ function retailGlazing(face,u,width,height,shade) {
 }
 
 function unionFront(lot,labels) {
-  londonFront(lot,'brick',{side:1,width:lot.depth-1.6,height:4.1});
+  cityBlock(lot,'brick',{side:1,width:lot.depth-1.6,height:4.1});
   const entrance=facadeOf(lot,1);
   facadeName(entrance,'Students’ Union UCL','25 Gordon Street',4.81,13.12,.81,'#43396a','#f5eaf3');
   for(const {name,kind,offset,width} of unionShops) {
@@ -1127,14 +1153,14 @@ function streetShopDetail(face,width,kind,style) {
 function retailOnCampus(lot,unit,labels) {
   const face=facadeOf(lot,unit.side),style=shopStyles[unit.kind];
   const width=Math.min(face.width-.49,unit.width+Math.abs(unit.offset)*2+.35);
-  londonFront(lot,lot.style,{side:unit.side,width,height:4.0});
+  cityBlock(lot,lot.style,{side:unit.side,width,height:4.0});
   retailGlazing(face,unit.offset,unit.width,3.07,style);
   retailLabel(face,unit,labels);
 }
 
 function detailedShopFront(lot,labels) {
   const face=facadeOf(lot,0), style=shopStyles[lot.kind], width=face.width-.46;
-  londonFront(lot,lot.shell,{side:0,width,height:4.2});
+  cityBlock(lot,lot.shell,{side:0,width,height:4.2});
   const bays=width>20?3:1;
   for(let i=0;i<bays;i++) retailGlazing(face,(i+.5-bays/2)*width/bays,width/bays-.36,3.07,style);
   const signWidth=Math.min(width,lot.kind==='heals'?15:17.9);
@@ -1209,6 +1235,34 @@ const uclBuildings=[...uclLots,...frontLodges,...londonShops,warrenTube,russellT
 fillLondonStreetWalls(uclBuildings);
 const uclStreetWallRender = uclStreetWalls.filter(lot =>
   !uclBuildings.some(existing => (existing.parts ?? [existing]).some(part => !fitsBetweenBuildings(lot, part))));
+// Street-aligned lots close gaps along the built-up corridors. Preserve campus
+// courts, station aprons, squares, bus stops and cross streets in plan.
+const occupied=[...uclBuildings,...uclStreetWallRender,...uclUrbanInfill,
+  ...parcels.courts.map(([x,z,w,d])=>campusFootprint(x,z,w,d)),
+  campusFootprint(hospitalEntrance[0],hospitalEntrance[2],24,10),
+  ...busStops.map(stop=>campusFootprint(stop.x,stop.z,6.8,5.8)),
+  ...londonGardenLots.map(([,lot])=>lot)];
+for(const id of parcels.streets) {
+  const path=londonRoads.get(id);
+  for(let d=parcels.pitch;d<path.length-5;d+=parcels.pitch) for(const side of [-1,1]) {
+    const frame=courseFrame(path,d);
+    // The listed UCL buildings have their own approaches east of Gower.
+    if((id==='gower'&&side*frame.side[0]>0) || (id==='gower'&&frame.p[2]>100)) continue;
+    for(const [w,depth] of parcels.sizes) {
+      const [x,,z]=offsetVertex(frame,side*(path.width+parcels.pavement+depth/2),0);
+      if(x-w/2<uclBounds.minX+1||x+w/2>uclBounds.maxX-1||z-depth/2<uclBounds.minZ+1||z+depth/2>uclBounds.maxZ-1) continue;
+      const yaw=Math.atan2(-side*frame.side[0],-side*frame.side[2]);
+      const k=Math.round(d/parcels.pitch), height=id==='grafton'&&x>-90?7.4+1.02*(k%3):id==='euston'?14.2+1.45*(k%4):11.4+1.18*(k%5);
+      const lot={...londonLot('','',k%4===0?'stone':'brick',x,z,w,depth,height,yaw),
+        highStreet:id==='court'||id==='euston',side:0,streetId:id};
+      if(occupied.some(other=>(other.parts??[other]).some(part=>!fitsBetweenBuildings(lot,part)))) continue;
+      if(uclWays.some(way=>way.path.rows.some(({p})=>closeToBlock(p[0],p[2],lot,way.path.width+parcels.roadClearance)))) continue;
+      uclBuildings.push(lot);
+      occupied.push(lot);
+      break;
+    }
+  }
+}
 const uclRenderBuildings=[...uclBuildings,...uclStreetWallRender,...uclUrbanInfill];
 const londonPlaces=[
   ...tubeStops.map(place=>({...place,kind:'tube'})),
@@ -1309,54 +1363,6 @@ function londonArch(face,u,y,w,h,glass,stone) {
   face.panel(u,(spring+bottom)/2,.054,spring-bottom,'#9a9f95',.051);
 }
 
-function londonFront(lot,style,opening=null) {
-  const {w,depth,height}=lot;
-  const palette={
-    stone:['#c2b8a5','#e1d7bf','#697475','#a39b87'],
-    brick:['#9a5b48','#cfba9e','#596062','#947d6c'],
-    modern:['#a8a5a0','#d1cfc6','#607580','#838c8d']
-  };
-  const [wall,trim,glass,roof]=palette[style];
-  const floors=Math.round(height/3.17), pitch=(height-.45)/floors;
-  lotBox(lot,0,height/2,0,w,height,depth,wall);
-  lotBox(lot,0,height-.55,0,w+.34,.28,depth+.34,trim);
-  lotBox(lot,0,height+.32,0,w-.8,.67,depth-.72,roof);
-  for(let side=0;side<4;side++) {
-    const face=facadeOf(lot,side);
-    const lower=opening?.side===side?opening:null;
-    const bays=Math.max(2,Math.round(face.width/(style==='modern'?4.15:3.1)));
-    const bay=(face.width-.88)/bays;
-    for(let floor=0;floor<floors;floor++) {
-      const y=(floor+.53)*pitch;
-      if(lower&&y-pitch*.38<lower.height) {
-        const strip=(face.width-lower.width)/2;
-        if(strip>.05) for(const sign of [-1,1]) face.panel(sign*(face.width+lower.width)/4,y-pitch*.38,strip,.12,trim,.056);
-      } else face.panel(0,y-pitch*.38,face.width,.12,trim,.056);
-      for(let j=0;j<bays;j++) {
-        const u=(j+.5-bays/2)*bay;
-        if(lower&&y-pitch*.40<lower.height&&Math.abs(u)<(lower.width+bay*.70)/2) continue;
-        const tone=(j+floor*3+side)%5===0?'#829097':glass;
-        if(style==='brick'&&floor===0&&(j%3!==1)) {
-          londonArch(face,u,y,bay*.59,pitch*.75,tone,trim);
-        } else {
-          const width=bay*(style==='modern'?.78:.51), h=pitch*(floor===0?.68:.65);
-          face.panel(u,y,width+.22,h+.19,trim);
-          face.panel(u,y,width,h,tone,.033);
-          if(floor<2) {
-            face.panel(u,y+.20,width,.069,'#a7aaa2',.046);
-            face.panel(u,y,.060,h,'#a7aaa2',.045);
-            if(style!=='modern') face.panel(u,y-h/2-.093,width+.44,.12,trim,.067);
-          }
-        }
-      }
-    }
-  }
-  if(style==='brick') for(let j=1;j<Math.floor(w/9);j++) {
-    lotBox(lot,-w/2+j*9,height+.53,-depth*.08,.97,1.77,1.45,wall);
-    lotBox(lot,-w/2+j*9,height+1.42,-depth*.08,1.12,.14,1.62,trim);
-  }
-}
-
 function wilkinsBuilding(lot) {
   quadStoneRange(lot);
   const pale='#ddd1b9', cap='#e6dac2', shadow='#a69d8b';
@@ -1427,9 +1433,9 @@ function wilkinsBuilding(lot) {
 
 function cruciformBuilding(lot) {
   const [central,west,east,...towers]=lot.parts;
-  londonFront(central,'brick');
-  londonFront(west,'brick');
-  londonFront(east,'brick',{side:1,width:8.2,height:5.55});
+  cityBlock(central,'brick');
+  cityBlock(west,'brick');
+  cityBlock(east,'brick',{side:1,width:8.2,height:5.55});
   for(const tower of towers) {
     lotBox(tower,0,11.0,0,tower.w,22,tower.depth,'#a25843');
     for(let side=0;side<4;side++) {
@@ -1642,27 +1648,19 @@ function studentGardenMeshes() {
 }
 
 function portlandBlock(lot,floors,spacing=2.9,base=0,tower=false) {
-  const stone='#d0c7b4', cornice='#e0d7c3', plinth='#8f887c', frame='#a49c8c';
-  const {w,depth,height}=lot, pitch=(height-1)/floors;
+  const stone='#d0c7b4', cornice='#e0d7c3';
+  const {w,depth,height}=lot;
   lotBox(lot,0,base+height/2,0,w,height,depth,stone);
-  if(!base) lotBox(lot,0,.38,0,w+.18,.76,depth+.18,plinth);
+  if(!base) lotBox(lot,0,.38,0,w+.18,.76,depth+.18,'#8f887c');
   lotBox(lot,0,base+height-.14,0,w+.28,.30,depth+.28,cornice);
   for(let side=0;side<4;side++) {
-    const face=facadeOf(lot,side), count=Math.max(2,Math.round((face.width-1.3)/spacing));
-    const bay=(face.width-1.3)/count;
-    for(let level=0;level<floors;level++) {
-      const y=base+.68+(level+.54)*pitch;
-      for(let column=0;column<count;column++) {
-        const u=(column+.5-count/2)*bay+(tower&&column>0&&column<count-1?((column%3)-1)*bay*.15:0);
-        face.panel(u,y,bay*.51,pitch*.69,frame,.027);
-        face.panel(u,y,bay*.40,pitch*.61,level%4===1?'#657073':'#4d585d',.040);
-        if(!tower&&level<2) {
-          face.panel(u,y-pitch*.36,bay*.55,.105,cornice,.071);
-          face.panel(u,y,.048,pitch*.62,'#9b988d',.058);
-        }
-      }
-      if(!tower&&level===1) face.panel(0,y+pitch*.40,face.width,.095,cornice,.044);
+    const face=facadeOf(lot,side),span=face.width-1.3,count=Math.max(2,Math.round(span/spacing));
+    windowCourse(face,-span/2,span/2,base+.68,base+height-.34,count,floors,family.stone,stone);
+    // On the tower the piers tie windows in vertical groups across each setback.
+    if(tower) for(let i=0;i<=count;i+=3) {
+      face.panel(span*(i/count-.5),base+height/2,.35,height-.56,cornice,.16);
     }
+    if(!tower&&floors>2) face.panel(0,base+.54+2*(height-1)/floors,face.width,.16,cornice,.13);
   }
 }
 
@@ -1844,6 +1842,11 @@ function londonTerraceRange(lot) {
   const face=facadeOf(lot,lot.side), h=lot.height, houses=Math.max(2,Math.round(face.width/5.65));
   const width=face.width/houses, buff='#c8beab', brick='#827262';
   lotBox(lot,0,h/2,0,lot.w,h,lot.depth,brick);
+  for(let side=0;side<4;side++) if(side!==lot.side) {
+    const end=facadeOf(lot,side);
+    windowCourse(end,-end.width/2,end.width/2,.34,h-.42,Math.max(1,Math.round(end.width/2.8)),4,family.sash,brick);
+    end.panel(0,.21,end.width,.42,buff,.10);
+  }
   lotBox(lot,0,h-.21,0,lot.w+.26,.30,lot.depth+.26,buff);
   face.panel(0,1.63,face.width,3.23,'#c9c2b2',.05);
   for(let i=0;i<houses;i++) {
@@ -1914,18 +1917,6 @@ function byngChurch(lot) {
   }
 }
 
-function bruneiGallery(lot) {
-  londonFront(lot,'brick');
-  const face=facadeOf(lot,2);
-  face.panel(0,2.12,face.width*.59,3.42,'#516162',.21);
-  masonry.box(face.point(0,3.95,.50),[face.width*.62,.28,.90],'#c6bbab',face.yaw);
-  for(const side of [-1,1]) {
-    lotBox(lot,side*lot.w*.39,lot.height+.48,0,lot.w*.13,.47,lot.depth*.66,'#9ba189');
-    lotBox(lot,side*lot.w*.39,lot.height+.84,0,lot.w*.11,.4,lot.depth*.61,'#647756');
-  }
-  facadeName(face,'BRUNEI GALLERY','SOAS',4.72,8.8,.75,'#554b40','#e7dcca');
-}
-
 function quadStoneRange(lot) {
   const h=lot.height, cream='#d9cebb',cap='#e9e1cf';
   lotBox(lot,0,h/2,0,lot.w,h,lot.depth,cream);
@@ -1944,42 +1935,6 @@ function quadStoneRange(lot) {
       face.panel(u,h*.753,bay*.74,.14,cap,.16);
       face.panel(u,h*.918,bay*.51,.66,'#8c8877',.06);
       if(i%3===0) face.panel(u-bay*.47,h*.60,.33,h*.48,cap,.16);
-    }
-  }
-}
-
-// Batch windows as single quads in the existing masonry cells. Only named
-// street fronts need shop bays, canopies or the Cancer Institute's fins.
-function londonBlockFront(lot) {
-  const skin=lot.skin??lot.style,brick=skin==='brick'||skin==='louvres';
-  const wall=brick?'#966b58':skin==='ribbon'?'#ad9580':'#c4bbaa';
-  const trim=brick?'#cdb69c':'#d9d1bf';
-  for(const part of lot.parts??[lot]) {
-    const h=part.height;
-    lotBox(part,0,h/2,0,part.w,h,part.depth,wall);
-    lotBox(part,0,h-.12,0,part.w+.18,.24,part.depth+.18,trim);
-    const floors=Math.max(2,Math.round(h/3.3)),pitch=h/floors;
-    for(let side=0;side<4;side++) {
-      const face=facadeOf(part,side),front=part===lot&&side===lot.side;
-      const bays=Math.max(1,Math.round(face.width/(front?3.2:3.9)));
-      const bay=face.width/bays;
-      for(let row=0;row<floors;row++) {
-        const y=(row+.53)*pitch;
-        if(front&&(skin==='ribbon'||skin==='louvres')) {
-          face.panel(0,y,face.width-.9,pitch*.59,'#536870');
-        } else {
-          for(let col=0;col<bays;col++) {
-            const isDoor=front&&row===0&&col===Math.floor(bays/2);
-            face.panel((col+.5-bays/2)*bay,isDoor?1.22:y,bay*(isDoor?.73:.56),
-              isDoor?2.44:pitch*.55,(col+row+side)%5===0?'#778588':'#536164');
-          }
-        }
-      }
-      if(front&&skin==='louvres') {
-        const count=Math.ceil(face.width/.98);
-        for(let i=0;i<count;i++) face.panel(((i+.5)/count-.5)*face.width,h*.56,.24,h*.81,'#b66b4e',.095);
-      }
-      if(front) face.panel(0,3.07,face.width,.20,trim,.09);
     }
   }
 }
@@ -2006,7 +1961,7 @@ function stPancrasChurch() {
 }
 
 function londonCourtBuilding(lot) {
-  for(const part of lot.parts) londonFront(part,'brick');
+  for(const part of lot.parts) cityBlock(part,'brick');
   const friends=lot.style==='friends', front=facadeOf(lot.parts[0],friends?2:3);
   const y=friends?6.5:5.7;
   for(const u of [-5,-2,2,5]) {
@@ -2076,11 +2031,16 @@ function renderLondonBuilding(lot,shopLabels) {
   else if(lot.name==='Tavistock Hotel') tavistockHotel(lot);
   else if(lot.frontage==='gower-west'||lot.name==='Gower Street'||lot.name==='25–29 Russell Square') terraceBlock(lot,1);
   else if(lot.frontage==='russell-south'||lot.name==='44–49 Russell Square'||lot.use==='Russell Square') terraceBlock(lot,2,'#a1624e');
-  else if(lot.name==='Roberts Building') { londonFront(lot,'modern'); engineeringFront(lot); }
-  else if(lot.style==='frontage'||!lot.name) londonBlockFront(lot);
+  else if(lot.name==='Roberts Building') { cityBlock(lot,'modern'); engineeringFront(lot); }
+  else if(lot.style==='frontage'||!lot.name) {
+    for (const part of lot.parts??[lot]) cityBlock({...part,highStreet:lot.highStreet??(part.x<-145&&part.x>-220),use:lot.use,side:lot.side},lot.skin??lot.style);
+  }
   else if(lot.style==='church') byngChurch(lot);
   else if(lot.style==='quad-range') quadStoneRange(lot);
-  else if(lot.style==='gallery') bruneiGallery(lot);
+  else if(lot.style==='gallery') galleryBuilding(lot);
+  else if(lot.name==='Birkbeck') birkbeckBuilding(lot);
+  else if(lot.name==='Warburg Institute') warburgBuilding(lot);
+  else if(lot.style==='college') collegeBuilding(lot);
   else if(lot.style==='hotel') royalNationalHotel(lot);
   else if(lot.style==='friends'||lot.style==='bma') londonCourtBuilding(lot);
   else if(lot.style==='soas') soasLibrary(lot);
@@ -2091,7 +2051,7 @@ function renderLondonBuilding(lot,shopLabels) {
   else if(lot.style==='shop') detailedShopFront(lot,shopLabels);
   else if(campusRetail.some(unit=>unit.building===lot.name))
     retailOnCampus(lot,campusRetail.find(unit=>unit.building===lot.name),shopLabels);
-  else londonFront(lot,lot.style);
+  else cityBlock(lot,lot.style);
 }
 
 function londonLantern(x, z) {

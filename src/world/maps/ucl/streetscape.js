@@ -1,3 +1,5 @@
+import { windowCourse } from './block-fronts.js';
+import { frontageMaterial as family } from '../../../data/map-assets.js';
 import { ioeConcourse } from '../../../data/map-assets.js';
 import { facadeOf, lotBox, lotPart, lotPoint, masonry, pavement, scenery } from '../../geometry.js';
 import { emitCantedBay, emitSashWindow, emitSteppedGable, emitStreetTreeBed } from '../../assets/index.js';
@@ -27,18 +29,10 @@ function cornice(lot, y, thickness, overhang, color) {
   lotBox(lot, 0, y, 0, lot.w + overhang * 2, thickness, lot.depth + overhang * 2, color);
 }
 
-// Keep active street faces detailed around their corners. Courtyard windows
-// use a pair of flat panes so the upper storeys stay inexpensive in a long view.
-function rearWindows(lot, side, floors, base, pitch, spacing) {
-  const f = facadeOf(lot, side),
-    count = Math.max(1, Math.round(f.width / spacing)),
-    step = f.width / count;
-  for (let floor = 0; floor < floors; floor++)
-    for (let i = 0; i < count; i++) {
-      const u = (i + 0.5 - count / 2) * step,
-        y = base + (floor + 0.52) * pitch;
-      f.panel(u, y, step * 0.51, pitch * 0.56, '#56616a', 0.04);
-    }
+function rearWindows(lot,side,floors,base,pitch,spacing) {
+  const face=facadeOf(lot,side);
+  windowCourse(face,-face.width/2,face.width/2,base,base+floors*pitch-.20,
+    Math.max(1,Math.round(face.width/spacing)),floors,family.sash,'#a18470');
 }
 export function terraceBlock(lot, side, tone = brick) {
   const h = lot.height,
@@ -136,7 +130,7 @@ export function russellEastBlock(lot) {
   // The hotel and its later neighbour share the streetward strip.
   if (lot.w < 16) {
     lotBox(lot, 0, lot.height / 2, 0, lot.w, lot.height, lot.depth, '#8a6f60');
-    rearWindows(lot, 1, 5, 0, 3.4, 3.5);
+    for (let side=0;side<4;side++) rearWindows(lot, side, 5, 0, 3.4, 3.5);
     return;
   }
   const north = lot.depth * 0.58;

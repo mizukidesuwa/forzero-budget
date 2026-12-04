@@ -19,10 +19,11 @@ const captureRelease = reference ? readReleaseIdentity(sourceRoot) : null;
 const baselinePath = new URL('./fixtures/runtime-baseline.json', import.meta.url);
 const baseline = captureRelease ? null : JSON.parse(readFileSync(baselinePath, 'utf8'));
 if (baseline) {
-  const ucl = JSON.parse(readFileSync(new URL('./fixtures/ucl-streetscape-3.1.12.json', import.meta.url), 'utf8'));
+  const ucl = JSON.parse(readFileSync(new URL('./fixtures/ucl-streetscape-3.1.13.json', import.meta.url), 'utf8'));
   Object.assign(baseline.deterministic.batchStats.ucl.shapes, ucl.shapes);
   baseline.deterministic.batchStats.ucl.totalStaticTris = ucl.totalStaticTris;
-  baseline.deterministic.collisionProbes.ucl.grid.elevSum = ucl.elevationSum;
+  Object.assign(baseline.deterministic.batchStats.ucl, ucl.counts);
+  Object.assign(baseline.deterministic.collisionProbes.ucl.grid, ucl.grid);
 }
 const physicsPath = new URL('./fixtures/ride-controls-runtime-v2.json', import.meta.url);
 const physics = captureRelease || captureCurrentPhysics ? null : JSON.parse(readFileSync(physicsPath, 'utf8'));

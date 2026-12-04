@@ -1,3 +1,6 @@
+import { uclBuildings, uclBounds } from '../src/world/maps/ucl.js';
+import { facadeOf } from '../src/world/geometry.js';
+import { frontageMaterial, londonBoundaryRail } from '../src/data/map-assets.js';
 import assert from 'node:assert/strict';
 import { verifyCycleCrossing, rideStreetWaypoints } from './lib/verify-cycle-crossing.mjs';
 import { baishiBridge } from '../src/world/maps/szu/terrain.js';
@@ -345,6 +348,43 @@ function assertShundeCameraClearance() {
   }
 }
 
+// Exercise the actual scene decoration on all four sides of every generic
+// base-map parcel, including pieces left by trimming a terrace beside a shop.
+function assertBloomsburyFronts() {
+  game.setActiveCampus('ucl');
+  game.buildRidingScene('ucl');
+  const vertices=game.masonry.vertices, walls=[], windowPanes=[];
+  for(let i=0;i+43<vertices.length;i+=11) {
+    if(vertices[i+1]>3&&vertices[i+9]===0&&vertices[i+10]===0 &&
+      vertices[i+20]===1&&vertices[i+21]===0&&vertices[i+31]===1&&vertices[i+32]===1 &&
+      Math.hypot(vertices[i+11]-vertices[i],vertices[i+13]-vertices[i+2])<3 &&
+      vertices[i+23]-vertices[i+1]>.55 && Math.abs(vertices[i+4])<.01) {
+      windowPanes.push({x:(vertices[i]+vertices[i+22])/2,z:(vertices[i+2]+vertices[i+24])/2,nx:vertices[i+3],nz:vertices[i+5]});
+    }
+    if(vertices[i+10]!==-frontageMaterial.origin || vertices[i+32]>=vertices[i+10]) continue;
+    walls.push({x:(vertices[i]+vertices[i+22])/2,z:(vertices[i+2]+vertices[i+24])/2,
+      nx:vertices[i+3],nz:vertices[i+5]});
+  }
+  for(const lot of uclBuildings.filter(lot=>!lot.name)) {
+    for(let side=0;side<4;side++) {
+      const face=facadeOf(lot,side),[px,,pz]=face.point(0,0,.044),[nx,,nz]=face.normal;
+      const onFace=(w,depth)=>Math.abs(w.nx-nx)+Math.abs(w.nz-nz)<.002 &&
+        Math.abs((w.x-px)*nx+(w.z-pz)*nz)<depth && Math.abs((w.x-px)*nz-(w.z-pz)*nx)<face.width/2;
+      assert.ok(walls.some(w=>onFace(w,.04)) || windowPanes.filter(w=>onFace(w,.75)).length>=4,
+        `Missing facade at ${lot.x},${lot.z} side ${side}`);
+    }
+  }
+  const query=game.createWorldQuery('ucl');
+  for(const lot of uclBuildings.filter(lot=>lot.streetId)) {
+    assert.equal(query.safeToRide(lot.x,lot.z,true),false,'Solid infill on '+lot.streetId);
+  }
+  for(const [x,z] of [[uclBounds.minX+.39,-119],[uclBounds.maxX-.39,388],
+    [30,uclBounds.minZ+londonBoundaryRail.northVerge],[-141,uclBounds.maxZ-.39]]) {
+    assert.equal(query.safeToRide(x,z,true),false,'Visible perimeter must stop the rider');
+  }
+  for(const [x,z] of [[126,286],[155,331],[196,321]]) assert.ok(query.safeToRide(x,z,true),'SOAS walk must stay accessible');
+}
+
 const baseline = { ...JSON.parse(readFileSync(fixture, 'utf8')),
   ...JSON.parse(readFileSync(new URL('./fixtures/map-registered-regression.json', import.meta.url), 'utf8')) };
 const results = Object.fromEntries((selected.length ? selected : campuses).map(campus => {
@@ -433,6 +473,7 @@ if (Object.hasOwn(results, 'szu')) {
   }
 }
 if (Object.hasOwn(results, 'ucl')) {
+  assertBloomsburyFronts();
   assertStudentPassage();
   assertLondonTraffic();
   const query = game.createWorldQuery('ucl');

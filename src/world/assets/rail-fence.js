@@ -103,3 +103,25 @@ export function emitSlopedCourtRail({ point, z }, { scenery }) {
     scenery.tube(add(p, [0, -.94, 0]), p, .038, .038, '#817867', 5);
   }
 }
+
+/** A continuous stone kerb with dark metal rails and square posts. The rider
+ * bounds can supply collision for the perimeter without per-post fixtures.
+ * @param {{from:number[],to:number[],endPost?:boolean,style:{pitch:number,height:number,curb:number,stone:string,cap:string,rail:string}}} spec
+ * @param {{scenery:Pick<FenceShapeSink,'box'>}} sinks */
+export function emitBoundaryRail({from,to,style,endPost=false},{scenery}) {
+  const dx=to[0]-from[0],dz=to[1]-from[1],length=Math.hypot(dx,dz);
+  if (!length) return;
+  const count=Math.ceil(length/style.pitch),yaw=-Math.atan2(dz,dx);
+  for(let start=0;start<count;start+=6) {
+    const end=Math.min(count,start+6),mid=(start+end)/(2*count),span=(end-start)*length/count;
+    const x=from[0]+mid*dx,z=from[1]+mid*dz;
+    scenery.box([x,style.curb/2,z],[span,style.curb,.34],style.stone,yaw);
+    scenery.box([x,style.curb+.035,z],[span,.07,.39],style.cap,yaw);
+    for(const y of [.49,style.height-.10]) scenery.box([x,y,z],[span,.082,.10],style.rail,yaw);
+  }
+  // Each run owns its first corner; the following run owns the final corner.
+  for(let i=0;i<(endPost?count+1:count);i++) {
+    const t=i/count,x=from[0]+dx*t,z=from[1]+dz*t;
+    scenery.box([x,style.height/2,z],[.13,style.height,.13],style.rail,yaw);
+  }
+}

@@ -1,3 +1,6 @@
+import { frontageMaterial } from '../data/map-assets.js';
+import { frontageShader } from './frontage-material.js';
+
 export const VERTEX = `#version 300 es
 precision highp float;
 layout(location = 0) in vec3 aPosition;
@@ -59,6 +62,7 @@ float hash(vec2 p) {
   q += dot(q, q.yzx + 33.33);
   return fract((q.x + q.y) * q.z);
 }
+${frontageShader}
 float noise(vec2 p) {
   vec2 f = fract(p);
   vec2 s = f * f * (3.0 - 2.0 * f);
@@ -105,6 +109,7 @@ void main() {
     return;
   }
   vec3 color = vColor;
+  if (uMaterial == 0 && vUv.y <= -${frontageMaterial.origin}.0) color = frontageColor(color);
   float sun = max(dot(n, uSun), 0.0);
   float shadow = 1.0;
   if (sun > 0.0) {

@@ -1,3 +1,5 @@
+import { emitFrontageCourse } from '../src/world/assets/index.js';
+import { frontageMaterial } from '../src/data/map-assets.js';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -183,9 +185,16 @@ for (const shape of propShapes) {
 // 2.2.0 adds the reference-based map detail layer. UCL traffic is uploaded separately.
 // Hash geometry in generation order,
 // including material channels, and every tree position and radius.
+const materialProbe = new game.Shape();
+const face = { point:(u,y,v)=>[u,y,v], normal:[0,0,1] };
+emitFrontageCourse({face,left:-3,right:3,base:4,top:13,bays:3,floors:3,
+  family:frontageMaterial.stone,color:'#a07763'},{masonry:materialProbe});
+assert.deepEqual(materialProbe.indices,[0,1,2,0,2,3]);
+assert.deepEqual([materialProbe.vertices[9],materialProbe.vertices[10],materialProbe.vertices[31],materialProbe.vertices[32]],
+  [frontageMaterial.familyStride,-frontageMaterial.origin,frontageMaterial.familyStride+3,-frontageMaterial.origin-3]);
 const preExtraction = {
   szu: '198a23355f1bd938b822b5019fbbe1fb54fbf6ddbfa31b43b52f30ee6a24bf1a',
-  ucl: JSON.parse(readFileSync(new URL('./fixtures/ucl-streetscape-3.1.12.json', import.meta.url), 'utf8')).geometryHash,
+  ucl: JSON.parse(readFileSync(new URL('./fixtures/ucl-streetscape-3.1.13.json', import.meta.url), 'utf8')).geometryHash,
   shunde: '9b7bbef85f0a9d002af41ec6609b927fc768ab55e77428f95174ede4c6dfdc0f',
 };
 for (const campus of ['shunde', 'szu', 'ucl']) {

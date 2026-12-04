@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 3.1.13
+
+- 重制 Bloomsbury 全图普通街楼的四面立面。Euston Road、Gower Street、Tottenham Court Road 与相邻支路补入 98 处带碰撞的临街建筑，保留医院后场、Euston Square Gardens 和 Malet Place 抄近线。Russell Square 酒店切分后的窄楼体补齐转角窗。外围设置连续石基铁栏与出口远景。
+- Thornhaugh Street 重制 SOAS College Buildings 弧形东端、Brunei Gallery 展厅与天窗、Birkbeck 面向 Torrington Square 的入口，以及 Senate House 北翼和 North Quad 步行庭院。参考校方校园图、Historic England 登录和 Nicholas Hare Architects 实景，尺度按游戏街网压缩。
+- 作者套件资产目录 5 增加 `street-frontage` 和 `boundary-rail`，支持旧目录 1 至 4。网格与材质接口见 `src/world/assets/frontage-course.js`、`src/render/frontage-material.js` 及地图制作指南。
+- 按 v3.1.12 正式标签核对并更新 UCL 几何与街区建筑占地快照。地图回归的 7 条固定路线、46 条道路、12,250 个采样及种子路线保持原有基线。正逆向共 14 次原装自行车实跑全部完赛。共享资产、地图导入、ESM 对拍、lint、类型门禁及构建通过。UCL 静态网格为 319,446 个三角形、563 个分区，沿用原预算。
+
 ## 3.1.12
 
 - 重制 UCL 的 Bedford Way 与 Russell Square 街景。IOE 东侧有连续窗带、混凝土竖肋和挑出教室，西侧教学翼逐层退台，Thornhaugh Street 一侧的入口平台可从南北两端骑上。广场东侧酒店有七组山墙、角塔和凸窗，南侧联排住宅按户分段。Gower Street、Torrington Place 书店及工程楼街角重建立面，Grafton Way 的医院后场补入十个无障碍车位和步行通道。建筑比例按游戏街区尺度简化。[UCL 建筑测绘与照片](https://discovery.ucl.ac.uk/id/eprint/10220500/1/University-College-London.pdf#page=355) · [罗素酒店照片](https://historicengland.org.uk/images-books/photos/item/UXC01/01/01/0970/04) · [书店转角照片](https://fitzrovianews.com/2025/10/27/licensing-application-waterstones-82-gower-street/)

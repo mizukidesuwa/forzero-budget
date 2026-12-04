@@ -1,6 +1,27 @@
 // Static authoring data for the 2.2.0 map detail pass.
 // The 2.1.2 map meshes remain the legacy base layer and are intentionally retained.
 
+// Architectural wall coordinates are expressed in bays and storeys. Every
+// individual wall section must span fewer bays than one family stride.
+export const frontageMaterial = Object.freeze({ origin: 32, familyStride: 128,
+  sash: 0, stone: 1, steel: 2, shop: 3, rusticated: 4, louvre: 5, brickwork: 6, gallery: 7 });
+export const londonBoundaryRail = Object.freeze({ pitch: 3.2, height: 1.24, curb: .24, northVerge: 3.2,
+  rail: '#2e413f', stone: '#aca99b', cap: '#c6bda9' });
+
+export const bloomsburyStreetParcels = Object.freeze({
+  streets:['euston','court','grafton','university','warren','howland','whitfield','chenies','store','gower','capper','torrington'],
+  sizes:[[24,13.5],[15.2,10.4],[8,7.8]], pitch:9, pavement:2.8, roadClearance:1.35,
+  // Hospital courts, Euston Square Gardens, a mature tree, Main Quad and the Malet Place corner cut.
+  courts:[[28,0,58,55],[-86,-69,69,28],[-32,-64,42,15],[185,-172.4,107,25],[-117,38,3,3],[45,187,25,6]],
+  backdrop:[
+    [-283,-159,58,12,Math.PI/2],[-283,-98,36,10,Math.PI/2],[-283,-58,33,13,Math.PI/2],
+    [-283,32,49,11,Math.PI/2],[-283,82,34,14,Math.PI/2],[-283,162,42,13,Math.PI/2],
+    [465,-137,51,13,-Math.PI/2],[465,-85,37,15,-Math.PI/2],[465,364,36,14,-Math.PI/2],
+    [465,419,43,12,-Math.PI/2],[-14,574,43,12,Math.PI],[35,574,29,14,Math.PI],
+    [56,574,12,11,Math.PI],[-118,574,34,12,Math.PI],[324,574,41,12,Math.PI],
+  ]
+});
+
 export const legacyMapAssetVersion = '2.1.2';
 export const activeMapAssetVersion = '2.2.0';
 

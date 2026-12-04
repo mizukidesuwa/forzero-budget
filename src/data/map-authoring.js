@@ -3,7 +3,7 @@
 export const mapPackageFormat = 'forzero-map';
 export const mapPackageVersion = 1;
 export const legacyMapAssetCatalogVersion = 1;
-export const mapAssetCatalogVersion = 4;
+export const mapAssetCatalogVersion = 5;
 export const cycleBridgeStyle = Object.freeze({
   halfWidth: 1.85, rampLength: 49, height: 5.58,
   steel: '#365c59', concrete: '#b9bcaf', deck: '#ba9e82', accent: '#dca776',
@@ -77,6 +77,14 @@ export const facadeMaterials = Object.freeze({
   frame: '#d5c3a7', glass: '#52616a', sill: '#c0ab8f', apron: '#a96850', trim: '#cb9671', wall: '#a4634b',
 });
 export const mapAssetDefinitions = Object.freeze({
+  'street-frontage': Object.freeze({...facadeDefinition,since:5,source:'src/world/assets/frontage-course.js',
+    name:'Masonry window courses',emitter:'emitFrontageCourse',
+    description:'A street wall with glazed window bays. Masonry finish and steel ribbon finish share the same placement.',
+    parameters:Object.freeze({...facadePlacement,finish:{type:'enum',default:'brick',values:['brick','stone','steel']}})}),
+  'boundary-rail': Object.freeze({since:5,name:'Stone and iron perimeter rail',emitter:'emitBoundaryRail',source:'src/world/assets/rail-fence.js',
+    description:'A low stone kerb, square iron posts and two rails along local X. Adjacent runs may meet at either endpoint.',
+    collision:'The entire rail span blocks the rider.',parameters:Object.freeze({...propPlacement,
+      width:{type:'number',unit:'m',required:true,min:.5,max:64},collides:{type:'boolean',default:true,values:[true]}})}),
   'sash-window': Object.freeze({...facadeDefinition, name:'Sash window', emitter:'emitSashWindow',
     description:'Stone sill and two glazed sashes. Height above terrain is given by y.'}),
   'canted-bay': Object.freeze({...facadeDefinition, name:'Canted window bay', emitter:'emitCantedBay',

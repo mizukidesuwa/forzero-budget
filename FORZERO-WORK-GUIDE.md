@@ -214,6 +214,7 @@ node szu-litchi-dev/online/verify.mjs                        # 联机服务端 A
 ### UCL 街景与地图作者套件
 
 - [UCL 街段建模](src/world/maps/ucl/streetscape.js) 包含罗素广场酒店和联排住宅、IOE 东西入口、医院前场和书店街角。IOE 西侧平台的网格和骑行高度共用 `src/data/map-assets.js` 中的平面范围和标高。
+- [普通街坊](src/world/maps/ucl/block-fronts.js)统一构建沿街住宅、店面和街角立面。[UoL 内院](src/world/maps/ucl/university-precinct.js)负责 SOAS、Brunei Gallery、Birkbeck 和 North Quad。窗格的[网格坐标](src/world/assets/frontage-course.js)与[着色实现](src/render/frontage-material.js)共用 `frontageMaterial` 参数。
 - [共享立面构件](src/world/assets/architectural-frontage.js) 由资产索引统一导出。作者套件目录 4 的放置方式见 [UGC 指南](src/world/maps/UGC.md#建筑立面构件)。用 `node scripts/verify-map-packages.mjs` 核对版本、朝向、高程与碰撞。
 
 ### 2.3.1 地图资产精修与性能入口
