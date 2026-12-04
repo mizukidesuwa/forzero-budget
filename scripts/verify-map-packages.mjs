@@ -184,6 +184,26 @@ for (let i = 0; i < expectedPositions.length; i++) {
     `Imported facade coordinate ${i}: expected ${expectedPositions[i]}, rendered ${actual}`);
 }
 
+const wall={id:'street-frontage',x:50,z:12,y:3,width:10,height:9,yaw:Math.PI/2,finish:'steel'};
+const rail={id:'boundary-rail',x:88,z:12,width:12,yaw:Math.PI/2};
+const streetKit={...sample,id:'street-kit-test',assetVersion:5,assets:[wall,rail]};
+for(const item of streetKit.assets) {
+  assert.throws(()=>parseMapPackage(JSON.stringify({...streetKit,assetVersion:4,assets:[item]})),/version 5/);
+}
+assert.throws(()=>parseMapPackage(JSON.stringify({...streetKit,assets:[{...wall,finish:'missing'}]})),/finish/);
+assert.throws(()=>parseMapPackage(JSON.stringify({...streetKit,assets:[{...rail,collides:false}]})),/collides/);
+installMapPackage(JSON.stringify(streetKit));
+setActiveCampus(streetKit.id);
+buildRidingScene(streetKit.id);
+const streetQuery=createWorldQuery(streetKit.id);
+assert.equal(streetQuery.buildingAt(50,12),null);
+for(const z of [7,12,17]) assert.ok(streetQuery.buildingAt(88,z));
+assert.equal(streetQuery.buildingAt(89.5,12),null);
+const raised=streetQuery.rideElevation(50,12)+3;
+assert.deepEqual(scenery.vertices.slice(0,3),[50,raised,17]);
+assert.deepEqual(scenery.vertices.slice(22,25),[50,raised+9,7]);
+assert.ok(scenery.vertices[10]<0 && scenery.vertices[32]<scenery.vertices[10]);
+
 const packDir = resolve(root, releaseMapDirectory);
 const packFiles = (await readdir(packDir)).filter(file => file.endsWith('.json'));
 for (const file of releaseMapPacks) {

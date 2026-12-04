@@ -14,6 +14,11 @@
 
 [街段装配](ucl/streetscape.js) 负责 IOE、Grafton Way、Gower Street 和 Russell Square 的地标组合。[建筑构件](../assets/architectural-frontage.js) 的 `emitSashWindow`、`emitCantedBay`、`emitSteppedGable` 从资产索引导入，接收底边中点 `x/y/z`、弧度 `yaw`、米制 `width/height` 和 `{ masonry }` 网格。颜色、凸窗挑出深度见各函数的 JSDoc。游戏坐标的 y 为绝对高度，地图内容包会先加上放置点的地面高程。[内容包用例](UGC.md#建筑立面构件)
 
+通用多层立面使用资产索引的 `emitFrontageCourse(spec, { masonry })`。`face` 提供 `point(u,y,v)` 和 `normal`，`left/right` 给出墙段两端，`base/top` 是绝对高度。`bays/floors` 设定开间与层数，`family` 从 `frontageMaterial` 选取，`color` 指定砖石颜色。每段的开间数应小于 `familyStride`。每个墙段只提交两个三角形，凸窗、门廊、烟囱和檐线另建实体。围界使用 `emitBoundaryRail({from,to,style},{scenery})`，端点为地图平面坐标；UCL 将碰撞边界与栏杆内缘对齐。
+
+[UoL 校园模型](ucl/university-precinct.js) 使用 [SOAS 校园图](https://www.soas.ac.uk/about/visit-soas)、[College Buildings 登录资料](https://historicengland.org.uk/listing/the-list/list-entry/1379007)、[Brunei Gallery 建筑师实景](https://www.nicholashare.co.uk/projects/view/brunei-gallery-soas)、[Birkbeck 校园实景](https://www.bbk.ac.uk/prospective/our-campus/campus-buildings) 和[伦敦大学 North Quad 实景](https://www.london.ac.uk/about/estate)作为参考。普通街坊按压缩后的地块组合伦敦街屋构件。
+
+
 ### 查找和接入地图资产
 
 在仓库根目录运行下面的命令，列出当前公开的资产发射器。新资产经 `src/world/assets/index.js` 重导出后，这条命令就会列出它。 [资产导出入口](../assets/index.js)

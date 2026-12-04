@@ -1,9 +1,10 @@
 // @ts-check
+import { frontageMaterial as finish, londonBoundaryRail } from '../data/map-assets.js';
 import { clamp, ROAD_Y } from '../core/math.js';
 import { flyoverClearance } from '../data/traffic.js';
 import { terrainStepRules } from '../data/surfaces.js';
 import { facadeMaterials, mapAuthoringLimits as limits, mapColliderMargin, mapTerrainAppearance } from '../data/map-authoring.js';
-import { emitSashWindow, emitCantedBay, emitSteppedGable, createCycleFootbridge, emitCycleFootbridge, emitCampusPortal, emitBarrier, emitParkBench, emitQuarryBlock, emitStreetLamp, emitStreetTreeBed } from './assets/index.js';
+import { emitFrontageCourse, emitBoundaryRail, emitSashWindow, emitCantedBay, emitSteppedGable, createCycleFootbridge, emitCycleFootbridge, emitCampusPortal, emitBarrier, emitParkBench, emitQuarryBlock, emitStreetLamp, emitStreetTreeBed } from './assets/index.js';
 import {
   along, campusFootprint, closeToBlock, emitTerrain, indexStreets, joinTrack,
   makeCourse, nearestPathSpot, ribbon, road, scenery, street, streetCell, streetGapSquared,
@@ -23,6 +24,11 @@ function emitMapAsset(spec, sinks) {
     case 'sash-window': return emitSashWindow({...spec,...facadeMaterials},{masonry:sinks.scenery});
     case 'canted-bay': return emitCantedBay({...spec,...facadeMaterials,projection:Math.min(1.5,spec.width*.2)},{masonry:sinks.scenery});
     case 'stepped-gable': return emitSteppedGable({...spec,...facadeMaterials},{masonry:sinks.scenery});
+    case 'boundary-rail': {
+      const {x,z,width,yaw}=spec, dx=Math.cos(yaw)*width/2,dz=-Math.sin(yaw)*width/2;
+      sinks.footprint?.(x,z,width,.39,yaw,londonBoundaryRail.height);
+      return emitBoundaryRail({from:[x-dx,z-dz],to:[x+dx,z+dz],style:londonBoundaryRail,endPost:true},sinks);
+    }
     case 'campus-portal': return emitCampusPortal(spec,sinks);
     case 'tree-planter': return emitStreetTreeBed(spec,sinks);
     case 'barrier': return emitBarrier(spec, sinks);
@@ -210,6 +216,16 @@ export function createMapPackageScene(pack) {
     for (const { spec, y } of assetsAtHeight) {
       /** @param {number[]} p */
       const lift = ([x, base, z]) => [x, y + base, z];
+      if(spec.id==='street-frontage') {
+        const {x,z,yaw,width,height}=spec,c=Math.cos(yaw),s=Math.sin(yaw);
+        const face={normal:[s,0,c],point:(/** @type {number} */ u,/** @type {number} */ h,/** @type {number} */ v)=>
+          [x+u*c+v*s,h+y+spec.y,z-u*s+v*c]};
+        const {family,color}={brick:{family:finish.sash,color:'#a07863'},stone:{family:finish.stone,color:'#c4b8a1'},
+          steel:{family:finish.steel,color:'#aaa89d'}}[spec.finish];
+        emitFrontageCourse({face,left:-width/2,right:width/2,base:0,top:height,bays:Math.max(1,Math.round(width/2.8)),
+          floors:Math.max(1,Math.round(height/3.15)),family,color,offset:0},{masonry:scenery});
+        continue;
+      }
       emitMapAsset(spec, {
         scenery: {
           box(center, size, color, yaw) { scenery.box(lift(center), size, color, yaw); },

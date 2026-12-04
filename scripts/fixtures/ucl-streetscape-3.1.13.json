@@ -1,0 +1,41 @@
+{
+  "geometryHash": "7f940b282425532e026ef2782daf0bb1a27e447de1014c0bc2acc6270a0e0ed4",
+  "shapes": {
+    "masonry": {
+      "verts": 342837,
+      "tris": 174792
+    },
+    "scenery": {
+      "verts": 153560,
+      "tris": 82950
+    },
+    "urban": {
+      "verts": 11248,
+      "tris": 5624
+    },
+    "foliage": {
+      "verts": 32650,
+      "tris": 30084
+    },
+    "pavement": {
+      "verts": 51273,
+      "tris": 17685
+    },
+    "terrain": {
+      "verts": 24,
+      "tris": 12
+    }
+  },
+  "totalStaticTris": 319434,
+  "counts": {
+    "signs": 82,
+    "uclFixtures": 106
+  },
+  "grid": {
+    "rideTrue": 638,
+    "surfaceTrue": 986,
+    "waterTrue": 0,
+    "buildingTrue": 385,
+    "elevSum": 2.859
+  }
+}

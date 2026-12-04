@@ -1,7 +1,7 @@
 // @ts-check
 
 export { emitDeciduous, emitPalm, emitLowTree, emitMountainTree, emitGatePalm } from './trees.js';
-export { emitRailFence, emitStoneRail, emitIronGateRail, emitLowHedgeBorder, emitSlopedCourtRail } from './rail-fence.js';
+export { emitBoundaryRail, emitRailFence, emitStoneRail, emitIronGateRail, emitLowHedgeBorder, emitSlopedCourtRail } from './rail-fence.js';
 export { emitBarrier } from './barriers.js';
 export { emitQuarryBlock } from './quarry-block.js';
 export { createCycleFootbridge, emitCycleFootbridge } from './cycle-footbridge.js';
@@ -21,4 +21,5 @@ export {
   emitSzuFrontageDetails,
   emitShundeGateDetails,
 } from './campus-v220.js';
+export { emitFrontageCourse } from './frontage-course.js';
 export { emitCantedBay, emitSashWindow, emitSteppedGable } from './architectural-frontage.js';
