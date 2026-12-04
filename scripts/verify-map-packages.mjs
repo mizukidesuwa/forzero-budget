@@ -295,7 +295,8 @@ try {
     const rider = JSON.stringify(ghost.rider.name);
     const score = `Array.from(document.querySelectorAll('.friend-score')).find(row => row.querySelector('.friend-score-name').textContent === ${rider})`;
     await evaluate('if (!__FORZERO__.ui.friendDialog.open) __FORZERO__.ui.friendButton.click()');
-    await wait(`Boolean(${score})`, 'Imported ' + ghost.rider.name + ' could not be found in the archive');
+    await wait(`__FORZERO__.ui.friendScores.getAttribute('aria-busy') === 'false' && Boolean(${score})`,
+      'Imported ' + ghost.rider.name + ' could not be found after the archive refreshed');
     assert.equal(await evaluate(`${score}.querySelector('.friend-play').disabled`), !canRace);
     await evaluate(`(() => {
       const map = __FORZERO__.ui.bigMap, ctx = map.getContext('2d'), arc = ctx.arc;
