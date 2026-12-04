@@ -324,7 +324,7 @@ try {
       assert.match(await evaluate('__FORZERO__.ui.replayDetail.textContent'), /缺少地图 harbor 修订 1/);
       assert.equal(await evaluate('typeof globalThis.qaArchiveDot'), 'undefined', 'An uninstalled revision cannot draw an archived rider');
     }
-    await evaluate('__FORZERO__.ui.mapToggle.click(); qaRestoreArchiveCanvas(); delete globalThis.qaArchiveDot');
+    await evaluate('__FORZERO__.ui.mapReturn.click(); qaRestoreArchiveCanvas(); delete globalThis.qaArchiveDot');
   }
   const probeBuiltIn = () => evaluate(`(() => {
     const { race, ui, courseGround } = __FORZERO__;

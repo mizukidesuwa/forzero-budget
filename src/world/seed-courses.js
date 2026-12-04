@@ -22,11 +22,12 @@ import {
 import { junction, londonRoads, refineLondonRace } from './maps/ucl.js';
 import { safeToRide, surfaceAt } from './query.js';
 
-export function seedRoadNetwork(points, roadSpecs, endpoints, minimum, maximum) {
+export function seedRoadNetwork(points, roadSpecs, endpoints, minimum, maximum, workshopRoads = []) {
   const edges = new Map(Object.keys(points).map(id => [id, []]));
   const byId = new Map();
   let edgeIndex = 0;
-  for (const [path, name, ...stops] of roadSpecs) {
+  for (const [index, [path, name, ...stops]] of [...roadSpecs, ...workshopRoads].entries()) {
+    const workshopOnly = index >= roadSpecs.length;
     for (let i = 1; i < stops.length; i++) {
       const from = stops[i - 1], to = stops[i];
       const { start, end } = section(path, points[from], points[to]);
@@ -35,8 +36,8 @@ export function seedRoadNetwork(points, roadSpecs, endpoints, minimum, maximum) 
       const nearA = normalize(subtract(along(path, mix(start, end, .08)), along(path, start)));
       const nearB = normalize(subtract(along(path, end), along(path, mix(start, end, .92))));
       const forwardId = `e${edgeIndex}`, reverseId = `e${edgeIndex}r`;
-      const forward = { id: forwardId, from, path, start, end, to, name, span, entry: nearA, exit: nearB };
-      const reverse = { id: reverseId, from: to, path, start: end, end: start, to: from, name, span, entry: scale(nearB, -1), exit: scale(nearA, -1) };
+      const forward = { id: forwardId, from, path, start, end, to, name, span, entry: nearA, exit: nearB, workshopOnly };
+      const reverse = { id: reverseId, from: to, path, start: end, end: start, to: from, name, span, entry: scale(nearB, -1), exit: scale(nearA, -1), workshopOnly };
       edges.get(from).push(forward); edges.get(to).push(reverse);
       byId.set(forwardId, forward); byId.set(reverseId, reverse);
       edgeIndex++;
@@ -192,7 +193,7 @@ export function shenzhenSeedRoads() {
     north: '北区教学楼', sports: '体育馆北侧', eastCentre: '东侧教学区', lakeWest: '文山湖',
     southGate: '南侧环道', library: '南图书馆',
     parkWest: '荔香公园', tencent: 'Southizzahut 大厦 · 深南大道', vup: '深圳虚拟大学园',
-  }, 320, 1080);
+  }, 320, 1080, [[librarySouth, '南馆外环', 'library', 'eastCentre']]);
   network.cityAccess = true;
   return network;
 }
@@ -307,7 +308,7 @@ export function searchSeedTrack(network, random, campus = getActiveCampus()) {
       }
       if (route.length >= 22) return null;
       const previous = route.at(-1);
-      const options = edges.get(node).filter(edge => !visited.has(edge.to) &&
+      const options = edges.get(node).filter(edge => !edge.workshopOnly && !visited.has(edge.to) &&
         (!previous || dot(previous.exit, edge.entry) > -.57));
       const pull = length + separation(node, goal) > preferredLength ? 1.32 : .22;
       const choices = options.map(edge => ({ edge, score: random() + pull * separation(edge.to, goal) / minimum }));

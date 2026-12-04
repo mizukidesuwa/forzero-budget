@@ -1,9 +1,9 @@
 {
   "szu": {
-    "digest": "b3b6264b165d4a02e4e773d07d3d79e28896523a667e748085731de70d84fa33",
+    "digest": "5856132708920965c1b045686900084baed733b8c0c4918c4309d709d72e602d",
     "routes": 9,
     "roads": 65,
-    "probes": 12610,
+    "probes": 12640,
     "ghost": {
       "format": "litchi-ghost",
       "version": 1,

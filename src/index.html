@@ -76,7 +76,7 @@
           <div class="hud-message gate-flash" id="gateFlash" aria-live="polite" hidden></div>
           <output id="fpsCounter" class="fps-counter" aria-live="off" hidden>FPS --</output>
         </div>
-        <button id="miniButton" class="hud-panel mini" type="button" aria-label="打开俯视地图"><span>校园小地图</span><canvas id="miniMap" width="382" height="228" aria-hidden="true"></canvas></button>
+        <button id="miniButton" class="hud-panel mini" type="button" aria-label="打开俯视地图" aria-controls="mapScreen" aria-expanded="false" aria-keyshortcuts="M"><span>校园小地图</span><canvas id="miniMap" width="382" height="228" aria-hidden="true"></canvas></button>
       </div>
       <div class="rider-tag" id="riderTag" hidden>player</div>
       <div class="rider-tag friend-tag" id="friendTag" hidden></div>
@@ -88,7 +88,7 @@
       <div class="gate-tag" id="gateTag" hidden></div>
     </div>
     <section class="map-screen" id="mapScreen" aria-labelledby="mapTitle" hidden>
-      <div class="map-head"><h2 id="mapTitle">校园俯视地图</h2><span id="mapLegend">橙色是 player</span></div>
+      <div class="map-head"><button class="float-button" id="mapReturn" type="button" aria-keyshortcuts="M">返回骑行</button><h2 id="mapTitle">校园俯视地图</h2><span id="mapLegend">橙色是 player</span></div>
       <div class="map-plate">
         <canvas id="bigMap" aria-label="俯视地图，显示校园道路、湖泊、教学楼、检查点和骑手位置">校园俯视地图</canvas>
         <div id="mapReplay" class="map-replay" hidden>
@@ -124,7 +124,6 @@
     </section>
     <div class="stage-controls">
       <button class="float-button" id="exitActivity" type="button" hidden>退出比赛</button>
-      <button class="float-button" id="mapToggle" type="button" aria-pressed="false"><span id="mapText">俯视地图</span><kbd>M</kbd></button>
       <button class="float-button" id="cameraToggle" type="button" aria-keyshortcuts="V" aria-label="切换视角，当前第三人称" title="切换视角，当前第三人称"><span id="cameraModeTag">3P</span><kbd>V</kbd></button>
       <button class="float-button" id="courierButton" type="button" aria-pressed="false" title="开始校园闪送">闪送</button>
       <button class="float-button" id="medalButton" type="button" aria-haspopup="dialog" aria-controls="medalDialog">勋章</button>

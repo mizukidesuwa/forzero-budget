@@ -240,7 +240,7 @@ try {
   await wait(`qaReplay().time===${exactEnd} && qaReplay().marker==='已送达'`,'Replay range did not reach the exact final marker');
   assert.deepEqual(await evaluate('qaReplay().result'),{timeMs:exactEnd,splitsMs:[exactEnd]});
   assert.equal(await evaluate('(()=>{__FORZERO__.ui.replayPlay.click();return qaReplay().time})()'),0,'Play restarts from the exact endpoint');
-  await evaluate('__FORZERO__.ui.mapToggle.click()');
+  await evaluate('__FORZERO__.ui.mapReturn.click()');
 
   const errorParticipants = [{ participantId:'hunter', name:'Hunter' }, { participantId:'runner', name:'Runner' }];
   await evaluate(`qaOpenReplay(${JSON.stringify({
@@ -257,7 +257,7 @@ try {
   await wait("__FORZERO__.ui.replayDetail.textContent.includes('合计校时误差 101.00 毫秒')", 'Combined error value missing from browser replay');
   assert.deepEqual(await evaluate("Array.from(document.getElementById('replayTrack').options, option=>option.textContent)"),
     ['对局时间','round · Hunter','round · Runner']);
-  await evaluate('__FORZERO__.ui.mapToggle.click()');
+  await evaluate('__FORZERO__.ui.mapReturn.click()');
 
   await evaluate(`(() => {
     const f=__FORZERO__, point=qaCourierTarget();
@@ -286,7 +286,7 @@ try {
       throw error;
     }
     assert.equal(await evaluate(`qaReplay().result.timeMs===__FORZERO__.race.gameplay.getResult(${attempt}).facts.timeMs`),true);
-    await evaluate('__FORZERO__.ui.mapToggle.click()');
+    await evaluate('__FORZERO__.ui.mapReturn.click()');
   }
   await courierReplay('qaStandaloneDelivery');
   const story = await readFile(new URL('./fixtures/career-placeholder.json',import.meta.url),'utf8');
@@ -315,7 +315,7 @@ try {
   await evaluate('ui.miniButton.click()');
   assert.equal(await evaluate('ui.mapTitle.textContent'), 'Harbor map');
   assert.equal(await evaluate('ui.mapRouteBuild.hidden'), true);
-  await evaluate('ui.mapToggle.click(); ui.routeCodeButton.click()');
+  await evaluate('ui.mapReturn.click(); ui.routeCodeButton.click()');
   assert.equal(await evaluate('ui.currentRouteCode.value'), code);
   assert.equal(await evaluate('ui.weeklySection.hidden && ui.seedRandom.hidden'), true);
   for (const bad of ['R1.harbor.s.S2-326.forward.1', 'R1.harbor.n.harbor-network.forward.1.e0~1']) {
@@ -373,12 +373,12 @@ try {
       liveHeight:replay.liveHeight,barrier:replay.activeBarrier,campus:__FORZERO__.activeCampus};
   })()`),{mapId:'harbor',revision:'1',height:5.452,activeRevision:'2',liveHeight:9,barrier:true,campus:'harbor'});
   assert.deepEqual(await evaluate('qaReplay().projected'),resolveMap('harbor','1').projection(320,240).project([42,0,0]));
-  await evaluate('ui.mapToggle.click()');
+  await evaluate('ui.mapReturn.click()');
   await openArchive('Uninstalled Harbor');
   assert.equal(await evaluate('qaReplay().height'),null);
   assert.deepEqual(await evaluate('[qaReplay().result.timeMs,qaReplay().result.splitsMs]'),[oldTime,oldGhost.run.splits]);
   assert.match(await evaluate('ui.replayDetail.textContent'),/harbor.*uninstalled/);
-  await evaluate('ui.mapToggle.click(); qaInstallReplayRevision();');
+  await evaluate('ui.mapReturn.click(); qaInstallReplayRevision();');
   await openArchive('Uninstalled Harbor');
   assert.equal(await evaluate('qaReplay().height'),5.452);
   assert.equal(await evaluate('qaReplay().activeRevision'), '2');
