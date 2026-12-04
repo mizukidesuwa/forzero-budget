@@ -138,7 +138,8 @@ const rocketRoad = {
   safeToRide: () => true,
   waterHazardAt: () => false,
   cliffHazardAt: () => false,
-  surfaceAt: () => true,
+  surfaceKindAt: () => 'paved',
+  courseSurfaceKind: () => 'paved',
 };
 const cruise = { gas: true, brake: false, left: false, right: true, sprint: false };
 const skillPressed = { ...cruise, sprint: true };

@@ -19,6 +19,54 @@ const eastLakeEntry = 1802.5;
 const eastBridgeExit = 95;
 const northBridgeTurn = /** @type {const} */ ([399, 70]);
 
+export const shunde2Workshop = /** @type {const} */ ({
+  minimum: 150,
+  approach: { gateInset: 7, rollIn: 5.2 },
+  gateClearance: .24,
+  junctions: {
+    bridgeNorth: { main: 0 },
+    gate: { main: 501 },
+    westEntry: { main: westLakeEntry },
+    westPathExit: { main: 894 },
+    westExit: { main: 991 },
+    westDikeExit: { main: 1180 },
+    villageEntry: { main: villageLakeWest },
+    villagePathEntry: { main: 1257 },
+    villageExit: { main: villageLakeEast },
+    bridgeSouth: { main: eastLakeEntry },
+    eastEntry: { bridge: eastBridgeExit },
+    westCrossing: { point: westCrossing },
+    westFork: { point: westFork },
+    dikeVillageFork: { point: dikeVillageFork },
+    villageWestMerge: { point: villageWestMerge },
+    villageCrossing: { point: villageCrossing },
+    eastCrossing: { point: eastCrossing },
+    eastReturn: { point: eastReturn },
+  },
+  // Array order defines the published edge IDs.
+  roads: [
+    ['main', 'bridgeNorth', 'gate', 'westEntry', 'westPathExit', 'westExit', 'westDikeExit',
+      'villageEntry', 'villagePathEntry', 'villageExit', 'bridgeSouth'],
+    ['bridge', 'bridgeNorth', 'eastEntry', 'bridgeSouth'],
+    ['westLane', 'westEntry', 'westCrossing', 'westFork', 'westExit'],
+    ['westPath', 'westCrossing', 'westPathExit'],
+    ['westDikeRoad', 'westFork', 'dikeVillageFork', 'westDikeExit'],
+    ['villageLane', 'villageEntry', 'villageWestMerge', 'villageCrossing', 'villageExit'],
+    ['dikeVillageLane', 'dikeVillageFork', 'villageWestMerge'],
+    ['villagePath', 'villagePathEntry', 'villageCrossing'],
+    ['eastLane', 'eastEntry', 'eastCrossing', 'eastReturn', 'bridgeSouth'],
+    ['eastPath', 'eastCrossing', 'eastReturn'],
+  ],
+  labels: {
+    bridgeNorth: 'bridge', gate: 'gate', westEntry: 'westQuarter', westPathExit: 'westPath',
+    westExit: 'westLane', westDikeExit: 'westDikeRoad', villageEntry: 'villageQuarter',
+    villagePathEntry: 'villagePath', villageExit: 'villageLane', bridgeSouth: 'bridge',
+    eastEntry: 'eastQuarter', westCrossing: 'westPath', westFork: 'westDikeRoad',
+    dikeVillageFork: 'dikeVillageLane', villageWestMerge: 'dikeVillageLane',
+    villageCrossing: 'villagePath', eastCrossing: 'eastPath', eastReturn: 'eastLane',
+  },
+});
+
 export const shunde2Road = /** @type {const} */ ({
   // Reference road chainage, before the local alignments in shunde2/layout.js.
   mountainGravel: { from: 2459, to: 2599 },

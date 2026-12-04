@@ -6,6 +6,7 @@ import {
 import { Shape } from '../core/shape.js';
 import { getActiveCampus } from '../core/state.js';
 import { getCampusProvider } from './registry.js';
+import { courseDeckRiseAt } from './query.js';
 import { mapDefinition } from '../data/maps.js';
 import { emitStreetLamp } from './assets/lamps.js';
 import { emitParkBench } from './assets/street-furniture.js';
@@ -467,12 +468,14 @@ export function makeCourse(id, name, description, path, spec, finish, options = 
   const campus = options.campus ?? 'szu';
   const mapRevision = options.mapRevision ?? mapDefinition(campus)?.mapRevision;
   const provider = getCampusProvider(campus, mapRevision);
+  const surfaces = options.surfaces ?? provider;
+  const deckReference = { id, flyover: options.flyover };
   const labels = spec.map(([at, gateName, half], i) => {
     const distance = options.absolute ? at : at * finish;
     const frame = courseFrame(path, distance);
-    const rise = options.flyover ? (provider?.deckRiseAt?.(frame.p) ?? 0) : 0;
-    const span = rise > .4
-      ? { half: (provider?.flyoverHalf ?? 0) - .12 }
+    const rise = courseDeckRiseAt(surfaces, frame.p, deckReference);
+    const span = rise > .4 && provider?.flyoverHalf != null
+      ? { half: provider.flyoverHalf - .12 }
       : half
         ? { half }
         : timingSpan(frame, options.cityAccess, path.width, 2.75, campus, mapRevision);
@@ -490,7 +493,7 @@ export function makeCourse(id, name, description, path, spec, finish, options = 
     id, name, description, path, length: finish, gates: labels, extent, markerStep: 6.2, oldKey: options.oldKey ?? null,
     markers: Array.from({ length: Math.floor(finish / 6.2) + 1 }, (_, i) => {
       const distance = i * 6.2, p = along(path, distance);
-      return { distance, p, rise: options.flyover ? (provider?.deckRiseAt?.(p) ?? 0) : 0 };
+      return { distance, p, rise: courseDeckRiseAt(surfaces, p, deckReference) };
     }),
     campus, mapRevision, flyover: options.flyover ?? false, revision: options.revision ?? 5,
     plan: coursePlan(path, finish), heading: Math.atan2(first.f[2], first.f[0]), spawn: add(first.p, scale(first.f, -5.2)),

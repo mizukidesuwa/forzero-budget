@@ -77,6 +77,7 @@ export const park2NorthRoads = shunde2Road.northRoads.map(({ name, halfWidth, ki
   name: names[name], kind, path: street(nodes, halfWidth),
 }));
 
+/** @param {{ main?: number, bridge?: number, point?: readonly [number, number] }} anchor */
 export function park2RoadAnchor({ main, bridge, point }) {
   if (point) return point;
   const [x, , z] = main !== undefined ? along(park2Path, park2RoadDistance(main)) : along(park2BridgePath, bridge);

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { rideCourse } from './lib/drive-course.mjs';
 import { verifyCycleCrossing } from './lib/verify-cycle-crossing.mjs';
 import { createCycleFootbridge } from '../src/world/assets/index.js';
 import { spawnSync } from 'node:child_process';
@@ -12,10 +13,12 @@ import { createRideServer, loadStaticAssets } from '../server/server.mjs';
 import { mapAssetDefinitions } from '../src/data/map-authoring.js';
 import { mapDefinition } from '../src/data/maps.js';
 import { LEGACY_RIDE_RULES_REVISION, RIDE_RULES_REVISION } from '../src/data/ride-controls.js';
+import { getCourseVariant } from '../src/race/course-variants.js';
+import { crossesRaceLine, courseMedalThresholds } from '../src/race/records.js';
 import { replayFromArchivedGhost } from '../src/replay/ghost-replay.js';
 import { open as openReplay } from '../src/replay/replay-player.js';
 import {
-  buildRidingScene, checkpointRecordKey, coursesByCampus, createWorldQuery, meshCells, resolveMap, resolveRouteRef,
+  TimeTrial, buildRidingScene, checkpointRecordKey, coursesByCampus, createWorldQuery, meshCells, resolveMap, resolveRouteRef,
   setActiveCampus, setStorage, worldShapes,
 } from '../src/test-exports.js';
 import { installMapPackage, installedMapPackagesKey, refreshInstalledMapRevisions, restoreInstalledMapPackages } from '../src/world/map-packages.js';
@@ -194,6 +197,63 @@ for(const prop of crossing.assets){
   if(prop.id==='campus-portal'){
     assert.ok(crossingQuery.safeToRide(prop.x,prop.z));
     assert.ok(!crossingQuery.safeToRide(prop.x+3.72,prop.z));
+  }
+}
+
+// Give two fixed routes a gate at the same crossing, with gravel below the paved deck.
+const layers = structuredClone(crossing);
+layers.id = 'cycle-crossing-layers';
+layers.roads[0].surface = 'gravel';
+layers.roads.push({
+  id: 'bridge-approach', surface: 'paved', halfWidth: 1.5,
+  points: [[-16, 55], [-16, 7], [-16, 2], [-15.45, .68], [-14, 0], [-10, 0], [0, 0], [10, 0],
+    [14, 0], [15.45, .68], [16, 2], [16, 7], [16, 55]],
+});
+layers.courses[0].gates[1].at = (33 / 97 - .12) / (.80 - .12);
+layers.courses[0].gates[1].halfWidth = 1.5;
+layers.courses.push({
+  id: 'deck-run', name: '桥面往返', flyover: true,
+  sections: [{ road: 'bridge-approach', start: .045, end: .955 }],
+  gates: [{ at: 0, name: '坡脚' }, { at: .5, name: '桥面', halfWidth: 1.5 }, { at: 1, name: '对岸' }],
+});
+const invalidDeck = course => ({ ...layers, courses: [course] });
+assert.throws(() => installMapPackage(JSON.stringify(invalidDeck({ ...layers.courses[1], flyover: 'true' }))), /expected a boolean/);
+assert.throws(() => installMapPackage(JSON.stringify(invalidDeck({ ...layers.courses[0], flyover: true }))), /must follow connected ramps/);
+assert.throws(() => installMapPackage(JSON.stringify(invalidDeck({ ...layers.courses[0], flyover: true,
+  sections: [{ road: 'underpass', start: .5, end: .95 }] }))), /must use a raised bridge/);
+assert.equal(installMapPackage(JSON.stringify(layers)).id, layers.id);
+setActiveCampus(layers.id);
+buildRidingScene(layers.id);
+const layeredQuery = createWorldQuery(layers.id);
+for (const direction of ['forward', 'reverse']) {
+  const [under, over] = coursesByCampus[layers.id].map(event => getCourseVariant(event, { direction }));
+  assert.ok(Math.hypot(under.gates[1].p[0] - over.gates[1].p[0], under.gates[1].p[2] - over.gates[1].p[2]) < .05);
+  for (const [event, material] of [[under, 'gravel'], [over, 'paved']]) {
+    const gate = event.gates[1], other = event === over ? under : over;
+    const [x, , z] = gate.p;
+    const y = layeredQuery.courseGround(event, gate.p)[1], wrong = layeredQuery.courseGround(other, gate.p)[1];
+    const point = (height, offset) => [x + gate.f[0] * offset, height, z + gate.f[2] * offset];
+    assert.ok(Math.abs(y - wrong) > 5);
+    assert.equal(layeredQuery.courseSurfaceKind(event, gate.p), material);
+    assert.ok(crossesRaceLine(gate, point(y, -.3), point(y, .3), event, layeredQuery) > 0);
+    assert.equal(crossesRaceLine(gate, point(wrong, -.3), point(wrong, .3), event, layeredQuery), null);
+    const trial = new TimeTrial(event);
+    trial.start();
+    trial.advance(3.001, { gas: false });
+    trial.nextGate = 2;
+    trial.routeAnchor = gate.distance + 3.1;
+    assert.equal(trial.rejoin(), true);
+    assert.ok(Math.abs(trial.rider.position[1] - y) < .01);
+    assert.equal(trial.rider.surfaceKind, material);
+    assert.equal(trial.nextGate, 2);
+    const marker = event.markers.reduce((best, mark) => Math.abs(mark.distance - gate.distance) < Math.abs(best.distance - gate.distance) ? mark : best);
+    assert.ok(event.flyover ? marker.rise > 5 : marker.rise === 0);
+    const medals = courseMedalThresholds(event, 'bike');
+    assert.ok(medals.gold > 0 && medals.gold < medals.silver && medals.silver < medals.bronze);
+    const run = rideCourse(event, false, 60);
+    assert.equal(run.phase, 'done', JSON.stringify(run));
+    assert.equal(run.passed, event.gates.length);
+    console.log('Authored ' + event.id + ' ' + direction + ': ' + (run.elapsed / 1000).toFixed(3) + ' s.');
   }
 }
 const browserCase = process.argv.slice(2).find(arg => arg.startsWith('--browser-case='))?.split('=')[1];
@@ -495,10 +555,17 @@ try {
     await importGhost(legacyGhost);
     await reviewGhost(legacyGhost, '2', true);
     await evaluate('__FORZERO__.ui.exitActivity.click(); __FORZERO__.ui.friendButton.click()');
-    await wait("document.querySelectorAll('.friend-score').length === 4", 'Four rules cohorts did not appear in the friend archive');
-    const friendHeadings = await evaluate(`Object.fromEntries(Array.from(document.querySelectorAll('.friend-score')).map(row => [
+    const readHeadings = `Object.fromEntries(Array.from(document.querySelectorAll('.friend-score')).map(row => [
       row.querySelector('.friend-score-name').textContent, row.closest('ol,ul').previousElementSibling.textContent,
-    ]))`);
+    ]))`;
+    let friendHeadings;
+    const headingsDeadline = Date.now() + 30_000;
+    do {
+      friendHeadings = await evaluate(readHeadings);
+      if (Object.keys(friendHeadings).length === 4) break;
+      assert.ok(Date.now() < headingsDeadline, 'Four rules cohorts did not appear in the friend archive');
+      await delay(100);
+    } while (true);
     assert.equal(new Set(Object.values(friendHeadings)).size, 4, 'Current, legacy, older and unknown rules must render separate groups');
     assert.match(friendHeadings['Legacy Play'], /规则未核实/);
     assert.match(friendHeadings['Earlier Play'], /玩法规则已变更.*2\.6\.6/);

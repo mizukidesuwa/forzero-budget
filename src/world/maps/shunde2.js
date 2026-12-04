@@ -19,6 +19,7 @@ import { createShunde2Courses } from './shunde2/courses.js';
 import { shunde2Backdrop, shunde2Detail, shunde2LakeSculpture, shunde2Neighborhoods } from './shunde2/details.js';
 import { buildRoadCoverage } from './shunde2/road-mesh.js';
 import { registerCampus } from '../registry.js';
+import { buildShunde2Network } from './shunde2/workshop.js';
 import {
   park2Bounds, park2Bridge, park2BridgePath, park2BridgeRoad, park2CanalPoly, park2FootPath, park2FootStart, park2Gate,
   park2LakeCenter, park2LakePoly, park2LocalRoads, park2Path, park2ReferenceDistance, park2ReferenceLength, park2RingPoly, park2RoadAnchor,
@@ -1156,6 +1157,7 @@ export function shunde2Chart(width, height, dpr, compact, event, focus, explorin
 registerCampus('shunde2', {
   buildScene: buildShunde2World,
   prepareScene: preparePark2Surfaces,
+  buildNetwork: buildShunde2Network,
   pitchRemoteRiders: true,
   getCourses: () => shunde2Courses,
   getReplayPaths: () => park2RidingPaths,

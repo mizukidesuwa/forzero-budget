@@ -13,7 +13,7 @@ import {
 import {
   along, courseFrame, indexStreets, plannedSpeed, ribbon, streetCell, timingSpan, travelTable,
 } from '../world/geometry.js';
-import { courseGround, createWorldQuery, rideElevation, safeToRide, surfaceAt } from '../world/query.js';
+import { createWorldQuery, safeToRide, surfaceAt } from '../world/query.js';
 
 import {
   CORNER_SPEED_LIMIT, MEDAL_LABELS, MEDAL_RANKS, benchmarkRules, recordRules,
@@ -116,11 +116,12 @@ export function brakingPaint(event, from = 0, to = event.length) {
 
 export function makeBenchmark(event, vehicle = 'bike', drive = null, useBuildPace = false) {
   const samples = [], splits = [], dt = benchmarkRules.step, path = event.path;
-  const tuning = drive ?? vehicleChoices[vehicle], cycling = vehicle === 'bike';
+  const cycling = vehicle === 'bike', tuning = drive ?? (cycling ? stockBike : vehicleChoices[vehicle]);
   const top = cycling ? (drive ? drive.roadSpeed * benchmarkRules.tunedBikeSpeedScale : benchmarkRules.stockBikeSpeed) : tuning.roadSpeed * benchmarkRules.poweredSpeedScale;
   const acceleration = cycling ? benchmarkRules.bikeAcceleration * (drive?.force ?? 1) : benchmarkRules.poweredAcceleration * tuning.force;
   const query = createWorldQuery(event.campus, event.mapRevision);
   const variedSurface = query.hasSurfaceKinds;
+  const gravelTop = cycling ? bicycleGravelSpeed(tuning) : tuning.gravelSpeed ?? Math.min(tuning.roadSpeed, tuning.grassSpeed * 1.18);
   const interval = recordingRules(vehicle).interval;
   const cornerPace = useBuildPace ? tuning.cornerPace : vehicle === 'trail' ? Math.sqrt(tuning.roadGrip / stockBike.roadGrip) : 1;
   const braking = benchmarkRules.braking * (useBuildPace ? tuning.brakePower : 1);
@@ -131,19 +132,19 @@ export function makeBenchmark(event, vehicle = 'bike', drive = null, useBuildPac
     const next = courseFrame(path, Math.max(0, at) + 5).f;
     const turn = Math.atan2(cross(f.f, next)[1], dot(f.f, next));
     return packPose(t, {
-      position: courseGround(event, add(p, scale(f.side, .92))), heading: Math.atan2(f.f[2], f.f[0]), speed: velocity,
+      position: query.courseGround(event, add(p, scale(f.side, .92))), heading: Math.atan2(f.f[2], f.f[0]), speed: velocity,
       travel: at + benchmarkRules.startOffset, steering: clamp(-turn * 2.2, -.86, .86),
     }, query.rideElevation);
   };
   samples.push(pose(distance, speed, 0));
   while (distance < event.length) {
-    const sample = event.elevation || event.flyover || variedSurface ? courseFrame(path, distance + 1.2) : null;
-    const grade = variedSurface
+    const sample = courseFrame(path, distance + 1.2);
+    const grade = variedSurface && !event.flyover
       ? (query.rideElevation(sample.p[0] + sample.f[0] * .5, sample.p[2] + sample.f[2] * .5) -
         query.rideElevation(sample.p[0] - sample.f[0] * .5, sample.p[2] - sample.f[2] * .5))
-      : sample ? query.riderGrade(courseGround(event, sample.p), Math.atan2(sample.f[2], sample.f[0])) : 0;
-    const loose = variedSurface && !query.surfaceAt(sample.p[0], sample.p[2]);
-    const surfaceTop = loose ? (cycling ? bicycleGravelSpeed(drive ?? stockBike) : tuning.gravelSpeed ?? Math.min(tuning.roadSpeed, tuning.grassSpeed * 1.18)) : top;
+      : event.elevation || event.flyover ? query.riderGrade(query.courseGround(event, sample.p), Math.atan2(sample.f[2], sample.f[0])) : 0;
+    const material = query.courseSurfaceKind(event, sample.p);
+    const surfaceTop = material === 'paved' ? top : material === 'gravel' ? gravelTop : tuning.grassSpeed;
     const pace = Math.min(surfaceTop * (1 - clamp(grade * 1.45, 0, .23)), plannedSpeed(event, distance + 1.2) * .96 * cornerPace + .22);
     speed += clamp(pace - speed, -braking * dt, (acceleration - 9.81 * grade) * dt);
     const next = distance + speed * dt;
@@ -422,7 +423,7 @@ export function isPaintUnlocked(paintId, summary = null) {
 
 const courseGuideIndexes = new WeakMap();
 
-export function guideProgressAt(event, position, heading, previousDistance, nextGate) {
+export function guideProgressAt(event, position, heading, previousDistance, nextGate, worldQuery = null) {
   const radius = event.cityAccess ? 15 : 8.5;
   let guide = courseGuideIndexes.get(event);
   if (!guide) {
@@ -434,7 +435,7 @@ export function guideProgressAt(event, position, heading, previousDistance, next
   }
 
   const [x, y, z] = position, hx = Math.cos(heading), hz = Math.sin(heading);
-  const rise = event.flyover ? y - rideElevation(x, z, event.campus) - ROAD_Y : 0;
+  const rise = event.flyover ? y - (worldQuery ?? createWorldQuery(event.campus, event.mapRevision)).rideElevation(x, z) - ROAD_Y : 0;
   const from = event.gates[nextGate - 1]?.distance ?? 0;
   const to = event.gates[nextGate].distance;
   let best = Infinity, progress = null;
@@ -461,14 +462,17 @@ export function guideProgressAt(event, position, heading, previousDistance, next
   return progress;
 }
 
-export function crossesRaceLine(gate, previous, position, flyover) {
+export function crossesRaceLine(gate, previous, position, event, query) {
   const margin = gate.rise > .4 ? .6 : 1.6;
   const dx = position[0] - gate.p[0], dz = position[2] - gate.p[2];
   if (dx * dx + dz * dz > (gate.half + margin + .35) ** 2) return null;
   const crossed = crossesGate(gate, previous, position, margin);
-  if (crossed === null || !flyover) return crossed;
+  if (crossed === null) return null;
   const [x, y, z] = lerpPoint(previous, position, crossed);
-  return Math.abs(y - rideElevation(x, z) - ROAD_Y - gate.rise) <= .95 ? crossed : null;
+  const deck = query.flyoverAt(x, z);
+  if (!event.flyover && deck === null) return crossed;
+  if (gate.rise > .4 && deck === null) return null;
+  return Math.abs(y - query.courseGround(event, [x, ROAD_Y, z], gate.rise)[1]) <= .95 ? crossed : null;
 }
 
 function sampleTravelAtTime(samples, time) {

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 3.1.11
+
+- 物理、发车、复位和基准配速共用路面查询，区分铺装、碎石与草地。高架按赛线选择桥面或地面，计时门、复位和场景标记使用相同高度。地图内容包可用 `courses[].flyover` 制作连续坡道和桥面计时赛。已用原装自行车跑完 UGC 桥上与桥下的双向路线，复验两层复位以及同坐标跨层过门。深大「荔园环城耐力赛」双向完赛，沿用已发布的门宽和布局指纹。核心路径为 `src/world/{query,geometry,map-package-scene}.js`、`src/ride/physics.js` 和 `src/race/{time-trial,records}.js`。
+- 栖霭湖山道在俯视地图开放路线工坊，可串联枫埠里、檐汀村、松弦里、苇汐桥和环线路段，复制 R1 并从发车区重新导入。发布路网为 `shunde2-network-v1`，房间沿用栖霭湖固定赛道。原装自行车正反向跑完西岸碎石、枫埠至檐汀及苇汐桥至松弦里三条路线，共六次完赛。檐汀闭环在两个方向均跑完三圈。路网数据和装配位于 `src/data/shunde2-road.js`、`src/world/maps/shunde2/workshop.js` 和 `src/world/seed-courses.js`。
+- 共享网格生成复用三角函数与相同颜色值。与 v3.1.10 干净检出做 10 组交错冷场景构建，深大中位数由 232 降至 213 毫秒，顺峰山由 68 降至 52 毫秒。UCL 由 230 变为 231 毫秒，栖霭湖由 1287 变为 1262 毫秒。沿用栖霭湖地形与道路 Worker，以及 UCL 的障碍索引复用。四张地图的几何、资产和运行时快照沿用。
+- Ryzen 9 9955HX / Radeon 610M、Chrome 158、FXAA、920 × 389 实际画布，同设备交换两个版本的测量顺序，各版每图采 8 轮。四图帧间隔中位 P95 为 4.70–5.00 毫秒，P99 为 5.00–5.45 毫秒。切图至首次油门响应的中位数按深大、UCL、顺峰山、栖霭湖顺序为 355、292、151、555 毫秒，v3.1.10 对照为 380、305、156、559 毫秒。两组浏览器进程峰值为 2437、2458 MiB，场景稳定采样阶段的 JS 堆峰值为 626 MiB。手机真机性能待验。
+- `npm test` 的 23 项全部通过，另通过 `npm run lint`、`npm run typecheck`、`npm run build`、`npm run verify:map-assets-perf`、`node scripts/verify-shunde2.mjs`、`node scripts/verify-maps.mjs szu ucl shunde`、`node scripts/verify-map-packages.mjs --browser`、`node scripts/verify-route-builder-chase.mjs`、`node scripts/verify-browser.mjs`、`node scripts/verify-save.mjs`、`node server/verify.mjs` 和 `node scripts/verify-four-player.mjs --shunde2 --drive`。桌面浏览器完成工坊点选、生成、复制和导入。手机单文件通过断网启动与触屏模拟。两种桌面包均由上一公开版 v3.1.10 迁移存档。与 v3.1.10 核对 24 条固定赛道的两个方向，布局、原装自行车基准影子和奖牌门槛均一致。
+
 ## 3.1.10
 
 - 深大南海大道、立德门至白石路的街道改造。人行道上的树使用同一款石边种植花坛，沿主路保留至少 2.1 米连续通道。校门接入处补齐铺装、车道口和标线开口。原装自行车已实骑立德门的两条通道以及立业门、立言门，四处均可双向通行。

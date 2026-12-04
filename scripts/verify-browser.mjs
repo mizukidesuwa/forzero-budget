@@ -12,6 +12,7 @@ import { verifyDisplaySettings } from './lib/display-resolution-check.mjs';
 import { checkBuildFile, readBuildManifest } from './build-manifest.mjs';
 import { createAppShell, loadStaticAssets } from '../server/server.mjs';
 import { defaultRiderSkin } from '../src/data/rider-skins.js';
+import { park2Bounds } from '../src/world/maps/shunde2/layout.js';
 import saveRules from '../src/data/shared-rules.cjs';
 import { getCourseVariant } from '../src/race/course-variants.js';
 import { makeGhostFile } from '../src/replay/ghost.js';
@@ -105,7 +106,7 @@ try {
     assert.equal(await evaluate(`__FORZERO__.race.gameplay.getResult(${JSON.stringify(attemptId)})?.facts.mapId`),campus);
   }
 
-  async function verifyShunde2Ui() {
+  async function verifyShunde2Ui({ workshop = false } = {}) {
     await travelTo('shunde2');
     assert.deepEqual(await evaluate("[...__FORZERO__.ui.coursePicker.options].map(option=>option.value)"),
       ['shunde2-lake', 'shunde2-climb', 'shunde2-descent', 'shunde2-grand']);
@@ -124,9 +125,10 @@ try {
     }
     assert.equal(await evaluate('__FORZERO__.ui.mapTitle.textContent'), 'Mistperch Lake & Ridge Road Map');
     assert.equal(await evaluate('__FORZERO__.ui.mapCourse.textContent'), 'Roads Around Mistperch Lake');
+    if (workshop) await verifyShunde2Workshop();
+    else await evaluate('__FORZERO__.ui.mapReturn.click()');
     await evaluate(`(() => {
       const { ui } = __FORZERO__;
-      ui.mapReturn.click();
       ui.coursePicker.value = 'shunde2-climb';
       ui.coursePicker.dispatchEvent(new Event('change'));
       ui.raceMode.value = ui.raceMode.options[0].value;
@@ -135,6 +137,56 @@ try {
     })()`);
     await wait("__FORZERO__.race.event.id==='shunde2-climb' && ['count','race'].includes(__FORZERO__.race.phase)", 'Shunde2 climb did not start');
     await evaluate('__FORZERO__.ui.exitActivity.click()');
+  }
+
+  async function verifyShunde2Workshop() {
+    const network = networkForCampus('shunde2');
+    const waypoints = ['westEntry', 'westCrossing', 'westPathExit'];
+    const draft = buildCustomNetworkRoute('shunde2', waypoints, network);
+    await rpc('Browser.grantPermissions', { permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] });
+    const click = async ({ x, y }) => {
+      for (const type of ['mousePressed', 'mouseReleased']) {
+        await rpc('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }, sessionId);
+      }
+    };
+    assert.equal(await evaluate('__FORZERO__.ui.mapRouteBuild.hidden'), false);
+    await evaluate('__FORZERO__.ui.mapRouteBuild.click()');
+    const points = waypoints.map(id => network.points[id]);
+    const pixels = await evaluate(`(() => {
+      const canvas = __FORZERO__.ui.bigMap;
+      const box = canvas.getBoundingClientRect(), width = canvas.clientWidth, height = canvas.clientHeight;
+      const { minX, maxX, minZ, maxZ } = ${JSON.stringify(park2Bounds)};
+      const fit = Math.min((width - 48) / (maxX - minX + 18), (height - 48) / (maxZ - minZ + 18));
+      return ${JSON.stringify(points)}.map(([x, z]) => ({
+        x: box.left + width / 2 + (x - (minX + maxX) / 2) * fit,
+        y: box.top + height / 2 + (z - (minZ + maxZ) / 2) * fit,
+      }));
+    })()`);
+    for (const point of pixels) await click(point);
+    assert.equal(await evaluate('__FORZERO__.ui.routeBuilderCode.value'), draft.code);
+    await evaluate('__FORZERO__.ui.routeBuildCopy.scrollIntoView({block:"nearest"})');
+    await click(await evaluate(`(() => {
+      const { x, y, width, height } = __FORZERO__.ui.routeBuildCopy.getBoundingClientRect();
+      return { x: x + width / 2, y: y + height / 2 };
+    })()`));
+    const shareCode = await evaluate('navigator.clipboard.readText()');
+    assert.equal(shareCode, draft.code);
+    await evaluate('__FORZERO__.ui.routeBuildApply.click()');
+    assert.equal(await evaluate('__FORZERO__.ui.mapScreen.hidden'), true);
+    const generated = await evaluate('__FORZERO__.race.event.id');
+    assert.equal(generated, makeNetworkCourse(draft.route, network).id);
+    await evaluate(`(() => {
+      const { ui } = __FORZERO__;
+      ui.coursePicker.value = 'shunde2-lake';
+      ui.coursePicker.dispatchEvent(new Event('change'));
+      ui.routeCodeButton.click();
+    })()`);
+    assert.equal(await evaluate('__FORZERO__.ui.weeklySection.hidden && __FORZERO__.ui.seedRandom.hidden'), true);
+    await rpc('Input.insertText', { text: shareCode }, sessionId);
+    await evaluate('__FORZERO__.ui.seedForm.requestSubmit()');
+    await wait(`!__FORZERO__.ui.seedDialog.open && __FORZERO__.race.event.id===${JSON.stringify(generated)}`,
+      'Shunde2 share code did not recreate the selected workshop course');
+    console.log('Shunde2 workshop map clicks, course generation, clipboard and import passed.');
   }
 
   async function chooseLanguage(language) {
@@ -1018,7 +1070,7 @@ try {
       console.log('UCL traffic drew through WebGL instancing.');
     }
     if (campus === 'shunde') {
-      await verifyShunde2Ui();
+      await verifyShunde2Ui({ workshop: true });
       await travelTo('shunde');
       console.log('Shunde2 desktop travel, English map, course selector and start passed.');
       continue;

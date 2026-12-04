@@ -1,5 +1,23 @@
 import { TAU, UP, add, cross, dot, length, normalize, placement, rgb, scale, subtract, transform } from './math.js';
 
+const ellipsoidAngles = new Map();
+
+function sphereAngles(longitudes, latitudes) {
+  const key = longitudes + '/' + latitudes;
+  if (!ellipsoidAngles.has(key)) {
+    const azimuths = Array.from({ length: longitudes + 1 }, (_, i) => {
+      const angle = TAU * i / longitudes;
+      return [Math.cos(angle), Math.sin(angle)];
+    });
+    const rings = Array.from({ length: latitudes + 1 }, (_, i) => {
+      const angle = Math.PI * i / latitudes;
+      return [Math.cos(angle), Math.sin(angle)];
+    });
+    ellipsoidAngles.set(key, { azimuths, rings });
+  }
+  return ellipsoidAngles.get(key);
+}
+
 export class Shape {
   constructor() {
     this.vertices = [];
@@ -13,17 +31,19 @@ export class Shape {
   }
 
   triangle(a, b, c, color, normal = UP) {
-    const start = this.vertex(a, normal, rgb(color));
-    this.vertex(b, normal, rgb(color));
-    this.vertex(c, normal, rgb(color));
+    const tint = rgb(color);
+    const start = this.vertex(a, normal, tint);
+    this.vertex(b, normal, tint);
+    this.vertex(c, normal, tint);
     this.indices.push(start, start + 1, start + 2);
   }
 
   quad(a, b, c, d, color, normal = UP) {
-    const start = this.vertex(a, normal, rgb(color), 0, 0);
-    this.vertex(b, normal, rgb(color), 1, 0);
-    this.vertex(c, normal, rgb(color), 1, 1);
-    this.vertex(d, normal, rgb(color), 0, 1);
+    const tint = rgb(color);
+    const start = this.vertex(a, normal, tint, 0, 0);
+    this.vertex(b, normal, tint, 1, 0);
+    this.vertex(c, normal, tint, 1, 1);
+    this.vertex(d, normal, tint, 0, 1);
     this.indices.push(start, start + 1, start + 2, start, start + 2, start + 3);
   }
 
@@ -87,14 +107,13 @@ export class Shape {
     const start = this.vertices.length / 11;
     if (this.lodEllipsoids) this.lodEllipsoids.push({ start, lon, lat });
     const c = rgb(color);
+    const [rx, ry, rz] = radii, { azimuths, rings } = sphereAngles(lon, lat);
     for (let j = 0; j <= lat; j++) {
-      const y = Math.cos(Math.PI * j / lat);
-      const ring = Math.sin(Math.PI * j / lat);
+      const [y, ring] = rings[j];
       for (let i = 0; i <= lon; i++) {
-        const angle = TAU * i / lon;
-        const n = [Math.cos(angle) * ring, y, Math.sin(angle) * ring];
-        const point = n.map((value, dim) => value * radii[dim]);
-        const normal = normalize(n.map((value, dim) => value / radii[dim]));
+        const [cos, sin] = azimuths[i], x = cos * ring, z = sin * ring;
+        const point = [x * rx, y * ry, z * rz];
+        const normal = normalize([x / rx, y / ry, z / rz]);
         this.vertex(transform(m, point), transform(m, normal, 0), c);
         if (j && i) {
           const d = start + j * (lon + 1) + i;
