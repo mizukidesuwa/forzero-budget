@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createRiderPoseMesh } from '../src/render/pose-stream.js';
 import { Shape } from '../src/core/shape.js';
 import { riderSkinPrompt } from '../src/data/rider-skin-prompt.js';
+import everydayRider from '../src/data/everyday-rider.cjs';
+import { CRANK, CRANK_RADIUS } from '../src/ride/models.js';
+import { emitEverydayFace } from '../src/ride/everyday-rider-mesh.js';
 import sharedRules from '../src/data/shared-rules.cjs';
 import { emitAnimatedSkinLimbs } from '../src/ride/skin-animation.js';
 import * as game from '../src/test-exports.js';
@@ -37,6 +41,15 @@ export function verifyRiderSkins() {
   };
   const camelResult = game.validateSkinSpec(baseSkin);
   assert.equal(camelResult.valid, true, JSON.stringify(camelResult.errors));
+  {
+    const retired = { ...baseSkin, id: 'forzero-club-rider' };
+    const profile = { skinId: retired.id, skinSpec: retired };
+    assert.equal(game.skinForProfile(profile).id, 'default');
+    assert.equal(game.bicycleAppearance(profile, game.stockBike).skinId, 'default');
+    assert.equal(game.registerSkinSpec(retired), null);
+    const restored = game.restoredRiderSkinLibrary(JSON.stringify([retired, baseSkin]), null, profile, true);
+    assert.deepEqual(JSON.parse(restored).map(skin => skin.id), [baseSkin.id]);
+  }
   {
     const { maxTriangleBudget, modelTriangleCosts } = sharedRules.SKIN_CONSTANTS;
     const absoluteLimit = new RegExp(`\\*\\*${maxTriangleBudget}\\*\\*`);
@@ -208,6 +221,82 @@ export function verifyRiderSkins() {
   assert.ok(poseA.shape.vertices.length > 0 && poseA.shape.vertices.every(Number.isFinite));
   assert.notDeepEqual(poseA.shape.vertices, poseB.shape.vertices, 'Custom bike legs/cranks must animate with pedalPhase');
   assert.notDeepEqual(poseA.shape.vertices, poseSteered.shape.vertices, 'Custom bike arms must respond to steering');
+  const commuter = game.normalizeSkinSpec(everydayRider);
+  assert.ok(commuter, 'The default commuter must pass the same high-freedom import contract');
+  const imported = game.registerSkinSpec(JSON.parse(JSON.stringify(commuter)));
+  assert.ok(imported);
+  const cache = game.riderSkinBodyCache({ Mesh: class { constructor(shape) { this.shape = shape; } } });
+  const builtIn = cache.prepare(game.defaultRiderSkin);
+  const selected = cache.prepare(imported.spec);
+  assert.strictEqual(selected, builtIn, 'Default and imported commuter must use identical cached geometry');
+  const actualMesh = builtIn.mesh.shape;
+  assert.ok(actualMesh.vertices.every(Number.isFinite));
+  assert.ok(actualMesh.indices.length / 3 <= commuter.triangleBudget, 'Full anatomical mesh exceeds the rider budget');
+  const face = new Shape();
+  emitEverydayFace(face, commuter);
+  const head = commuter.model.parts.find(part => part.id === 'head').center;
+  const eyes = [], nose = [];
+  for (let i = 0; i < face.vertices.length; i += 11) {
+    const [x,y,z,nx,ny,nz,,green,blue] = face.vertices.slice(i, i + 9);
+    assert.ok(Math.abs(Math.hypot(nx,ny,nz) - 1) < .00001, 'Facial surfaces need unit lighting normals');
+    if (Math.abs(y - head[1]) < .008 && x > head[0] + .06 && green > .65 && blue > .57) eyes.push([x,y,z]);
+    if (Math.abs(z) < .009 && y > head[1] - .049 && y < head[1] - .018) nose.push(x);
+  }
+  assert.ok(eyes.some(p => p[2] < -.015) && eyes.some(p => p[2] > .015) && eyes.every(p => Math.abs(p[2]) >= .015),
+    'The eye surfaces must form two separate openings');
+  assert.ok(Math.max(...nose) > Math.max(...eyes.map(p => p[0])) + .012,
+    'The nose should have depth beyond the plane of the eyes');
+  game.removeSkinSpec(commuter.id);
+  const neutralShoe = commuter.model.parts.find(part => part.id === 'right_shoe');
+  const otherModel = game.normalizeSkinSpec({ ...commuter, id: 'other-pedalling-rider' });
+  const reusedId = game.normalizeSkinSpec({ ...otherModel, id: commuter.id, label: 'Different rider' });
+  for (const phase of Array.from({ length: 16 }, (_, i) => i * Math.PI / 8)) {
+    const contacts = [];
+    class ShoeProbe extends Shape {
+      beveledBox(center, size, color, bevel, yaw, roll) {
+        if (color === commuter.palette[neutralShoe.material] && size[0] === neutralShoe.size[0]) {
+          const shoe = game.placement(center, 0, yaw, roll);
+          contacts.push(game.transform(shoe, [size[0] * .18, -size[1] / 2, 0]));
+        }
+        super.beveledBox(center, size, color, bevel, yaw, roll);
+      }
+    }
+    const opts = { pedalPhase: phase, tuck: .3, stand: .5, brakePitch: -.06 };
+    game.movingParts(0, game.IDENTITY, game.grips, { ...opts, skin: commuter }, new ShoeProbe());
+    assert.equal(contacts.length, 2);
+    for (const contact of contacts) {
+      const side = Math.sign(contact[2]), angle = phase + (side < 0 ? Math.PI : 0);
+      const expected = [CRANK[0] + CRANK_RADIUS * Math.cos(angle), CRANK[1] + CRANK_RADIUS * Math.sin(angle) + .014, side * .146];
+      for (let axis = 0; axis < 3; axis++) assert.ok(Math.abs(contact[axis] - expected[axis]) < .00001,
+        'Commuter sole must meet the pedal face throughout the crank cycle');
+    }
+    if (phase === 0) {
+      const generic = game.movingParts(0, game.IDENTITY, game.grips, { ...opts, skin: otherModel }).shape;
+      const collision = game.movingParts(0, game.IDENTITY, game.grips, { ...opts, skin: reusedId }).shape;
+      assert.deepEqual(generic.vertices, collision.vertices, 'A custom skin with a reused ID keeps its authored movement');
+    }
+  }
+  const gpu = { Mesh: class {
+    update(shape) { this.shape = shape; this.full = (this.full ?? 0) + 1; }
+    updatePositions(data) { this.stream = data; this.writes = (this.writes ?? 0) + 1; }
+  } };
+  const animated = createRiderPoseMesh(gpu), rig = { grip: game.grips };
+  for (const skin of [null, animatedSkinSpec, limblessSpec, commuter]) {
+    const opts = { pedalPhase: .42, tuck: .1, stand: .2, brakePitch: -.05 };
+    animated.bicycle(rig, skin, 0, game.IDENTITY, 0, opts);
+    const original = animated.mesh.shape;
+    const pose = { ...opts, pedalPhase: .81 };
+    animated.bicycle(rig, skin, .15, steerLeft, .8, pose);
+    const full = game.movingParts(.8,steerLeft,rig.grip,{...pose,skin}).shape;
+    assert.deepEqual(original.indices,full.indices);
+    for (let i=0;i<full.vertices.length/11;i++) {
+      for (let c=0;c<6;c++) assert.ok(Math.abs(animated.mesh.stream[i*6+c]-full.vertices[i*11+c])<.00001);
+      for (let c=6;c<11;c++) assert.equal(original.vertices[i*11+c],full.vertices[i*11+c]);
+    }
+    const writes=animated.mesh.writes;
+    animated.bicycle(rig, skin, .15, steerLeft, .8, pose);
+    assert.equal(animated.mesh.writes,writes,'Identical opponent pose must reuse the vertex stream');
+  }
   const quarryModels = JSON.parse(readFileSync(new URL('./fixtures/rider-skin-quarry-models.json', import.meta.url), 'utf8'));
   assert.deepEqual(Object.keys(quarryModels), ['low', 'medium', 'high']);
   for (const [tier, proposal] of Object.entries(quarryModels)) {

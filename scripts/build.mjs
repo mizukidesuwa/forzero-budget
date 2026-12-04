@@ -7,7 +7,7 @@ import { buildIdentity, buildManifestName, describeBuildFile, mobileBuildFile, r
 import { makeMapAuthorKit } from './build-map-author-kit.mjs';
 import { createDeterministicZip } from './deterministic-zip.mjs';
 
-export const VERSION = '3.1.4';
+export const VERSION = '3.1.5';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '..');
@@ -25,7 +25,6 @@ const outBase = resolve(root, outArg ? outArg.slice('--out='.length) : 'dist-v2'
 const desktopDir = join(outBase, 'desktop');
 const mobileName = mobileBuildFile(build, release);
 
-const entryJs = join(srcDir, 'entry.js');
 const manifestFile = join(outBase, buildManifestName);
 
 function portableNodeInputs() {
@@ -52,7 +51,9 @@ if (esbuild.version !== '0.28.2') throw new Error(`Expected esbuild 0.28.2, foun
 
 // 1. Bundle client ESM entry via esbuild
 const jsResult = await esbuild.build({
-  entryPoints: [entryJs],
+  stdin: { contents: "import { startRuntime } from './src/runtime.js'; startRuntime(forzeroRuntime);", resolveDir: root },
+  banner: { js: '(function forzeroRuntime() {' },
+  footer: { js: '})();' },
   bundle: true,
   format: 'iife',
   target: 'es2022',

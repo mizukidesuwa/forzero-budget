@@ -31,7 +31,7 @@ assert.deepEqual(manifest.artifacts.map(({ file }) => file).sort(), expectedFile
 const artifacts = manifest.artifacts.map(item => checkBuildFile(directory, item));
 const sums = artifacts.map(asset => `${asset.sha256} *${asset.file}\n`).join('');
 assert.equal(readFileSync(join(directory, 'SHA256SUMS.txt'), 'utf8'), sums);
-const attachments = new Map([...artifacts, ...['SHA256SUMS.txt', 'MANIFEST.json'].map(file => describeBuildFile(directory, file))]
+const attachments = new Map([...artifacts, ...['SHA256SUMS.txt', 'MANIFEST.json', 'RELEASE-NOTES.md'].map(file => describeBuildFile(directory, file))]
   .map(item => [item.file, item]));
 
 async function request(url, { method = 'GET', json, upload } = {}) {

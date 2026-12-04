@@ -1,0 +1,764 @@
+:root {
+  --bg: #161d1f;
+  --surface: #232d30;
+  --ink: #f1f5f4;
+  --muted: #b2bfc0;
+  --line: #c4d1d02e;
+  --lime: #ff9b6b;
+  --rc-orange: #ff8751;
+  --rc-edge: #435153;
+}
+body {
+  background: #161d1f;
+}
+.shell {
+  max-width: 1800px;
+  padding: 0 clamp(12px, 2vw, 36px) 14px;
+}
+.masthead {
+  height: 64px;
+  gap: 16px;
+}
+.masthead .identity {
+  gap: 9px;
+}
+.masthead .identity small {
+  color: #b9c8c6;
+}
+.stage {
+  height: clamp(410px, calc(100svh - 200px), 880px);
+  border-radius: 9px;
+  border-color: #465251;
+  box-shadow: none;
+}
+.rcNav {
+  margin: auto;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.rcNav button,
+.rcSlot,
+.rcChoice,
+.rcPin,
+.rcSummary {
+  font: inherit;
+  cursor: pointer;
+}
+.rcNav button {
+  padding: 10px 15px;
+  border-radius: 5px;
+  background: transparent;
+  border: 0;
+  font-size: 14px;
+  font-weight: 650;
+  color: #c5ced0;
+}
+.rcNav button[aria-pressed='true'] {
+  background: #343d40;
+  color: #fff;
+  box-shadow: inset 0 -2px #ff8751;
+}
+.rcNav button:hover {
+  background: #344043;
+  color: white;
+}
+.rcDrawer {
+  border: 1px solid var(--rc-edge);
+  border-radius: 6px;
+  background: #1f292c;
+  padding: 12px 16px;
+  margin-bottom: 12px;
+}
+.rcPane {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 26px;
+  align-items: start;
+}
+.rcMenuItem {
+  display: grid;
+  gap: 4px;
+}
+.rcMenuItem:has(> button[hidden]) {
+  display: none;
+}
+.rcMenuItem small {
+  color: #b3bfbe;
+  font-size: 12px;
+}
+.rcMenuItem button {
+  justify-self: start;
+}
+.rcMenuItem > button {
+  height: 36px;
+  min-height: 36px;
+}
+.rcReady
+  .stage[data-phase='free']:not(.expanded):not(:fullscreen)
+  .stage-controls
+  :is(#bikeButton, #courierButton, #medalButton) {
+  display: none;
+}
+.stage .hud-panel,
+.stage .hud-message,
+.stage .float-button,
+.stage .speedometer,
+.stage .mini,
+.stage .timing {
+  background: #1d272ae8;
+  color: #f5f8f7;
+  border-color: #afc1c344;
+  border-radius: 7px;
+  box-shadow: none;
+}
+.stage .float-button:hover {
+  background: #354245;
+}
+.rcReady .intro-brand {
+  display: none;
+}
+.intro #rcCourseTitle {
+  display: block;
+  font-size: clamp(34px, 4.4vw, 72px);
+  line-height: 1.16;
+  letter-spacing: -0.06em;
+  color: white;
+  text-shadow: 0 2px 18px #172126aa;
+}
+.intro {
+  max-width: min(54%, 520px);
+}
+.intro .brief,
+.intro .measure {
+  color: #f0f4f1;
+  text-shadow: 0 1px 4px #06150b;
+}
+.bar {
+  display: block;
+}
+.bar > .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.rcSummary {
+  display: inline-block;
+  color: #d9e1df;
+  background: transparent;
+  border: 0;
+  border-right: 1px solid #435052;
+  padding: 3px 13px 3px 0;
+  margin-right: 3px;
+  font-weight: 600;
+  font-size: 13px;
+  text-align: left;
+}
+.rcSummary:hover {
+  color: #ffad81;
+}
+.rcModeTitle {
+  font-size: 12px;
+  color: #beccca;
+  margin-right: 5px;
+}
+.bar .hints {
+  margin-top: 7px;
+  justify-content: flex-end;
+}
+.action,
+.race-option,
+.course-picker select,
+.race-mode select,
+.settings-dialog select,
+.setting-line input,
+.settings-dialog textarea,
+.float-button,
+.seed-button {
+  background-color: #2a3437;
+  border-color: #65717370;
+  color: #f3f5f4;
+  border-radius: 5px;
+}
+.action.primary,
+.settings-dialog .action.primary {
+  background: #ff8751;
+  border: 1px solid #ff8751;
+  color: #1e1815;
+}
+.action.primary:hover {
+  background: #ff9b6c;
+}
+.action:hover {
+  border-color: #a5b5b6;
+}
+.settings-dialog {
+  background: #1e2729;
+  border-color: #516061;
+  border-radius: 10px;
+  color: #eff4f2;
+}
+.settings-dialog .bike-note,
+.settings-dialog small {
+  color: #b8c5c4;
+}
+.settings-dialog :is(button, select):focus-visible,
+.rcNav button:focus-visible,
+.rcSummary:focus-visible {
+  outline: 2px solid #ffae80;
+  outline-offset: 2px;
+}
+#settingsDialog[data-rc-garage] {
+  width: min(1100px, calc(100% - 36px));
+  max-height: 94svh;
+  padding: 18px 22px 12px;
+}
+#settingsDialog[data-rc-garage='powered'] {
+  width: min(690px, calc(100% - 36px));
+}
+.rcGarageControls {
+  display: grid;
+  grid-template-columns: minmax(150px, 1fr) minmax(210px, 1.3fr);
+  gap: 6px 32px;
+  align-items: start;
+  margin-bottom: 10px;
+}
+.rcGarageControls .setting-line {
+  padding: 2px 0;
+  border: 0;
+  grid-template-columns: 85px 1fr;
+}
+.rcGarageControls .workshop-budget {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: none;
+}
+.rcGarageControls .workshop-budget p {
+  margin: 4px 0 0;
+  text-align: right;
+  font-size: 11px;
+}
+.rcGarageControls select {
+  min-height: 32px;
+}
+.rcEditor {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(285px, 1fr);
+  border: 1px solid #485558;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.rcWorkLeft {
+  display: flex;
+  flex-direction: column;
+  background: #273235;
+  min-width: 0;
+}
+.rcWorkRight {
+  background: #202a2d;
+  border-left: 1px solid #4b595b;
+  padding: 15px 17px;
+}
+.rcWorkTitle {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.rcWorkTitle strong {
+  font-size: 19px;
+  color: #f4f7f6;
+  letter-spacing: -0.025em;
+}
+.rcWorkTitle small {
+  font-size: 11px;
+  color: #bacac9;
+}
+.rcWorkLeft > .rcWorkTitle {
+  padding: 15px 17px 11px;
+}
+.rcWorkLeft #rcDiagram {
+  margin: auto 0;
+  width: 100%;
+  aspect-ratio: 2;
+  position: relative;
+  background: radial-gradient(ellipse at 50% 47%, #d7e1de, #adbfbb 75%, #98afaa);
+}
+#rcDiagram canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: crosshair;
+}
+.rcPin {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  border: 1px solid #7a898a;
+  background: #f4f7f5;
+  color: #203032;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  min-height: 25px;
+  padding: 2px 8px;
+  white-space: nowrap;
+}
+.rcPin[aria-pressed='true'] {
+  background: #ff8952;
+  color: #221a15;
+  border-color: #56290d;
+}
+.rcPin:hover {
+  outline: 2px solid #fc9d63;
+}
+#rcSlots {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+  padding: 12px 10px;
+  background: #253032;
+}
+.rcSlot {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  color: #edf3f1;
+  text-align: left;
+  border-radius: 4px;
+  border: 1px solid #526064;
+  background: #2b373a;
+  padding: 7px 6px;
+}
+.rcSlot span {
+  font-size: 13px;
+  font-weight: 650;
+}
+.rcSlot small {
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+.rcSlot[aria-pressed='true'],
+.rcChoice[aria-pressed='true'] {
+  border-color: #fb925b;
+  background: #3c332e;
+}
+#rcChoices {
+  display: grid;
+  gap: 5px;
+  margin: 10px 0;
+}
+.rcChoice {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 33px;
+  padding: 4px 9px;
+  border: 1px solid #48575a;
+  border-radius: 5px;
+  background: #283336;
+  color: #f1f5f4;
+}
+.rcChoice strong {
+  font-size: 13px;
+}
+.rcChoice small {
+  font-size: 10px;
+}
+.rcRadio {
+  width: 11px;
+  height: 11px;
+  border: 1px solid #a4b3b4;
+  border-radius: 50%;
+}
+.rcChoice[aria-pressed='true'] .rcRadio {
+  border: 3px solid #ff8952;
+}
+.rcChoice .price {
+  margin-left: auto;
+  font:
+    600 14px Consolas,
+    monospace;
+}
+.rcChoice:hover,
+.rcSlot:hover {
+  border-color: #c1b5a9;
+}
+.warn {
+  color: #ffc092 !important;
+}
+.rcCompareRow {
+  display: grid;
+  grid-template-columns: 1.1fr 1fr 1fr;
+  gap: 3px;
+  align-items: center;
+  padding: 3px 1px;
+  font-size: 12px;
+}
+.rcCompareRow b {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.rcCompareHead {
+  border-bottom: 1px solid #4a575a;
+  color: #c1cdce;
+  margin-bottom: 3px;
+}
+.rcCompareHead b {
+  font-size: 10px;
+}
+.rcCompareRow .changed {
+  color: #ffb183;
+}
+.rcPartNote {
+  font-size: 12px;
+  line-height: 1.55;
+  color: #c1ccca;
+  min-height: 1.6em;
+  margin: 7px 0;
+}
+.rcWorkRight #rcInstall {
+  width: 100%;
+  min-height: 34px;
+}
+.rcWorkRight #rcInstall:disabled {
+  background: #2f3d3f;
+  color: #a8b6b5;
+  border-color: #4c5759;
+  opacity: 1;
+}
+.rcMore {
+  margin: 9px 0 2px;
+  border: 1px solid #4c585a;
+  border-radius: 5px;
+  padding: 6px 11px;
+}
+.rcMore summary {
+  cursor: pointer;
+  color: #d5e1dd;
+  font-size: 13px;
+  min-height: 23px;
+  line-height: 23px;
+}
+#settingsDialog[data-rc-garage] > .settings-actions {
+  position: sticky;
+  bottom: -12px;
+  margin: 8px -8px -4px;
+  padding: 8px;
+  background: #1e2729f7;
+  z-index: 2;
+}
+#rcRideGuide {
+  width: min(960px, 95vw);
+  margin: auto;
+  padding: 0;
+  color: #f3f7f5;
+  background: #20292b;
+  border: 1px solid #556466;
+  border-radius: 8px;
+}
+#rcRideGuide::backdrop {
+  background: #111b20cc;
+}
+.rcGuideScene {
+  position: relative;
+  line-height: 0;
+}
+.rcGuideScene {
+  width: 100%;
+  height: min(56.25vw, 66svh);
+}
+.rcGuideScene strong {
+  position: absolute;
+  top: 14px;
+  padding: 12px;
+  background: #172025e8;
+  border-radius: 5px;
+  font:
+    600 20px Consolas,
+    monospace;
+}
+#rcGuideClock {
+  left: 14px;
+}
+#rcGuideNav {
+  right: 14px;
+}
+#rcRideGuide footer {
+  padding: 13px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#rcRideGuide footer div {
+  margin-right: auto;
+}
+#rcRideGuide small {
+  display: block;
+  font-size: 11px;
+  color: #bfceca;
+}
+@media (max-width: 820px) {
+  .masthead {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: 54px;
+    gap: 6px 12px;
+    padding: 8px 0;
+  }
+  .masthead .location {
+    margin-left: auto;
+  }
+  .rcNav {
+    order: 3;
+    flex: 1 0 100%;
+    justify-content: space-between;
+  }
+  .rcNav button {
+    padding: 7px 10px;
+  }
+  .stage {
+    height: clamp(345px, calc(100svh - 230px), 690px);
+  }
+  .rcGarageControls {
+    gap: 8px;
+  }
+  .rcWorkTitle {
+    align-items: start;
+  }
+  .rcWorkRight {
+    padding: 11px;
+  }
+  .rcWorkLeft > .rcWorkTitle {
+    padding: 11px;
+  }
+  .rcEditor {
+    grid-template-columns: minmax(0, 1.2fr) minmax(235px, 1fr);
+  }
+}
+@media (max-width: 600px) {
+  .shell {
+    padding: 0 8px 10px;
+  }
+  .rcNav button {
+    font-size: 13px;
+  }
+  .rcDrawer {
+    padding: 8px 10px;
+  }
+  .rcPane {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .rcMenuItem small {
+    font-size: 10px;
+  }
+  .rcMenuItem button {
+    white-space: normal;
+  }
+  .stage {
+    height: clamp(320px, calc(100svh - 280px), 650px);
+  }
+  .rcReady .intro {
+    max-width: 78%;
+  }
+  .bar .actions {
+    gap: 4px;
+  }
+  .bar .hints {
+    justify-content: start;
+  }
+  .rcSummary {
+    flex-basis: 100%;
+    border-right: 0;
+  }
+  .rcEditor {
+    grid-template-columns: 1fr;
+  }
+  .rcWorkRight {
+    border-left: 0;
+    border-top: 1px solid #516064;
+  }
+  .rcWorkLeft #rcDiagram {
+    max-width: 460px;
+    margin-inline: auto;
+  }
+  .rcSlot {
+    padding: 6px 4px;
+  }
+  .rcPin {
+    font-size: 10px;
+    padding: 1px 5px;
+    min-height: 22px;
+  }
+  #rcSlots {
+    gap: 3px;
+    padding: 6px;
+  }
+  .rcGarageControls {
+    grid-template-columns: 1fr 1.3fr;
+    gap: 10px;
+  }
+  .rcGarageControls .setting-line {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+  .rcGarageControls .workshop-budget p {
+    text-align: left;
+  }
+  #settingsDialog[data-rc-garage] {
+    width: calc(100% - 12px);
+    padding: 11px;
+    max-height: 97svh;
+  }
+  .rcWorkTitle strong {
+    font-size: 16px;
+  }
+  .rcGuideScene strong {
+    font-size: 14px;
+  }
+  #rcRideGuide footer {
+    flex-wrap: wrap;
+  }
+  #rcRideGuide footer div {
+    width: 100%;
+  }
+}
+@media (max-height: 490px) and (min-width: 601px) {
+  .masthead {
+    height: 40px;
+    min-height: 40px;
+    flex-wrap: nowrap;
+  }
+  .rcNav {
+    order: 0;
+    flex: auto;
+    justify-content: center;
+  }
+  .stage {
+    height: calc(100svh - 135px);
+    min-height: 205px;
+  }
+  .rcWorkTitle small {
+    display: none;
+  }
+  .rcGarageControls {
+    margin-bottom: 3px;
+  }
+  .rcNav button {
+    padding: 4px 9px;
+  }
+}
+
+.rcReady .stage:has(#intro:not([hidden])) :is(.speedometer, #riderTag, #fpsCounter) {
+  visibility: hidden;
+}
+.rcReady .shell:has(#intro:not([hidden])) #pause {
+  display: none;
+}
+#settingsDialog[data-rc-garage] > .settings-actions {
+  position: static !important;
+}
+@media (max-width: 600px) {
+  .rcGarageControls .setting-line select {
+    width: 100%;
+    min-width: 0;
+  }
+  #rcChoices .rcChoice,
+  .rcSlot {
+    min-height: 40px;
+  }
+}
+.rcSpeedCaption {
+  color: #c5d0cf;
+  font-size: 11px;
+  padding: 5px 13px 1px;
+  border-top: 1px solid #445052;
+  background: #263033;
+}
+.rcWorkLeft .workshop-speeds {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0;
+  padding: 5px 12px 11px;
+  background: #263033;
+  gap: 6px;
+}
+.rcWorkLeft .workshop-speeds > div {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  padding: 0 4px;
+}
+.rcWorkLeft .workshop-speeds dt {
+  font-size: 11px;
+  color: #bdc9c8;
+}
+.rcWorkLeft .workshop-speeds dd {
+  font-size: 15px;
+  font-weight: 650;
+  color: #f1f5f4;
+  margin: 2px 0 0;
+}
+.rcGarageSections {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  margin: 9px 0;
+}
+.rcGarageSections #bikeParts:not([hidden]) {
+  display: contents;
+}
+.rcGarageSections #motorTuning {
+  grid-column: 1/-1;
+}
+.rcGarageSections :is(.rcMore, .workshop-group) {
+  margin: 0;
+}
+.rcGarageSections .rcMore[open] {
+  grid-column: 1/-1;
+}
+.rcGarageSections .workshop-ability {
+  max-width: none;
+}
+@media (max-width: 700px) {
+  .rcGarageSections {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .rcWorkLeft .workshop-speeds dd {
+    font-size: 13px;
+  }
+}
+#bikeParts #rcPerformance .bike-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 4px 0 10px;
+}
+.rcDataCaption {
+  font-size: 12px;
+  color: #c1cecc;
+  margin: 8px 0 3px;
+}
+.rcCloseGarage {
+  font: 22px/1 Arial;
+  min-height: 32px;
+  min-width: 36px;
+  padding: 0 9px;
+}
+.rcGuideScene #rcGuideSpeed {
+  top: auto;
+  left: 14px;
+  bottom: 12px;
+}
+.rcGuideScene #rcGuideMini {
+  position: absolute;
+  right: 14px;
+  bottom: 12px;
+  width: 112px;
+  height: 67px;
+  background: #172025eb;
+  border-radius: 5px;
+}

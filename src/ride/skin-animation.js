@@ -7,6 +7,7 @@ import { skinBoxBevelFraction } from '../data/rider-skins.js';
  * @typedef {'none' | 'all' | 'arms'} SkinLimbExclusion
  * @typedef {import('./rider-skin.js').SkinSpec} SkinSpec
  * @typedef {import('./rider-skin.js').SkinModelPrimitive} SkinModelPrimitive
+ * @typedef {{ point: (p: readonly number[]) => number[], shoe: ScaledSkinPart, roll: number }} BicycleLegFit
  * @typedef {{
  *   id: string,
  *   primitive: 'ellipsoid' | 'tube' | 'box' | 'bevel-box',
@@ -218,19 +219,24 @@ function emitPartGeometry(mesh, part, center, from, to, yaw = part.yaw, roll = p
  * @param {any} mesh
  * @param {Readonly<SkinSpec> | null | undefined} spec
  * @param {SkinLimbExclusion} [excludeLimbs]
+ * @param {((mesh: any, part: ScaledSkinPart, spec: Readonly<SkinSpec>) => boolean) | null} [partEmitter]
  */
-export function emitStaticSkinParts(mesh, spec, excludeLimbs = 'none') {
+export function emitStaticSkinParts(mesh, spec, excludeLimbs = 'none', partEmitter = null) {
   if (!spec?.model?.parts?.length) return;
   const analysis = analyzeSkinLimbs(spec);
+  /** @param {ScaledSkinPart} part */
+  const emit = part => {
+    if (!partEmitter?.(mesh, part, spec)) emitPartGeometry(mesh, part);
+  };
   if (excludeLimbs === 'none') {
     const proportions = spec.proportions ?? {};
     const palette = spec.palette ?? {};
     for (const part of spec.model.parts) {
-      emitPartGeometry(mesh, scaleSkinPart(part, proportions, palette));
+      emit(scaleSkinPart(part, proportions, palette));
     }
     return;
   }
-  for (const part of analysis.staticParts) emitPartGeometry(mesh, part);
+  for (const part of analysis.staticParts) emit(part);
   if (excludeLimbs === 'arms') {
     for (const part of analysis.legParts.left) emitPartGeometry(mesh, part);
     for (const part of analysis.legParts.right) emitPartGeometry(mesh, part);
@@ -250,6 +256,7 @@ export function emitStaticSkinParts(mesh, spec, excludeLimbs = 'none') {
  *   mode?: 'bike' | 'powered',
  *   crankRadius?: number,
  *   skinTransform?: Float32Array | number[] | null,
+ *   fitLeg?: ((parts: ScaledSkinPart[], side: number, angle: number, bodyPose: Float32Array | number[] | null) => BicycleLegFit | null) | null,
  * }} options
  */
 export function emitAnimatedSkinLimbs(mesh, spec, {
@@ -260,6 +267,7 @@ export function emitAnimatedSkinLimbs(mesh, spec, {
   mode = 'bike',
   crankRadius = .158,
   skinTransform = null,
+  fitLeg = null,
 }) {
   if (!spec?.model?.parts?.length) return;
   const info = analyzeSkinLimbs(spec);
@@ -304,6 +312,7 @@ export function emitAnimatedSkinLimbs(mesh, spec, {
     if (!legs.length) continue;
 
     const a = spin + (side < 0 ? Math.PI : 0);
+    const fit = fitLeg?.(legs, side, a, bodyPose);
     const { hipY, spanY } = info.legSpan[sideKey];
     const orbit = clamp(spanY * .24, .045, crankRadius * .88);
     const dxFoot = orbit * Math.cos(a);
@@ -312,6 +321,7 @@ export function emitAnimatedSkinLimbs(mesh, spec, {
 
     /** @param {readonly number[]} p */
     const deformLegPoint = p => {
+      if (fit) return /** @type {[number, number, number]} */ (fit.point(p));
       const w = clamp((hipY - p[1]) / spanY, 0, 1);
       const hipPos = bodyPose ? transform(bodyPose, p).slice(0, 3) : p;
       const footPos = [p[0] + dxFoot, p[1] + dyFoot, p[2]];
@@ -332,7 +342,7 @@ export function emitAnimatedSkinLimbs(mesh, spec, {
       } else if (part.center) {
         const w = clamp((hipY - part.center[1]) / spanY, 0, 1);
         const center = /** @type {[number, number, number]} */ (deformLegPoint(part.center));
-        const footRoll = part.roll + (w > .72 ? (.12 * Math.sin(a) - .07) : 0);
+        const footRoll = fit?.shoe === part ? fit.roll : part.roll + (w > .72 ? (.12 * Math.sin(a) - .07) : 0);
         emitPartGeometry(mesh, part, center, undefined, undefined, part.yaw, footRoll);
       }
     }

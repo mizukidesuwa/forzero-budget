@@ -1,5 +1,7 @@
 // shunde2 · 栖霭湖山道
 import { ROAD_Y, TAU, WATER_Y, clamp, mix, normalize, random, randomSource, range, tint } from '../../core/math.js';
+import { Shape } from '../../core/shape.js';
+import { requestSurfaceMeshes } from './shunde2/surface-worker.js';
 import { worldState } from '../../core/state.js';
 import { shunde2English, shunde2Names as names } from '../../data/shunde2-places.js';
 import { shunde2Road } from '../../data/shunde2-road.js';
@@ -689,38 +691,43 @@ function emitPark2Terrain(terrain, coverage) {
   }
 }
 
-let park2SurfaceMeshes;
-function emitPark2Surfaces(ground) {
-  const meshes = [road, ground];
-  if (park2SurfaceMeshes) {
-    for (const [index, mesh] of meshes.entries()) {
-      const source = park2SurfaceMeshes[index];
-      const vertexStart = mesh.vertices.length, indexStart = mesh.indices.length;
-      mesh.vertices.length += source.vertices.length;
-      mesh.indices.length += source.indices.length;
-      for (let i = 0; i < source.vertices.length; i++) mesh.vertices[vertexStart + i] = source.vertices[i];
-      for (let i = 0; i < source.indices.length; i++) mesh.indices[indexStart + i] = source.indices[i] + vertexStart / 11;
-    }
-    return;
-  }
+let park2SurfaceMeshes, preparingSurfaces, workerFailed = false;
 
-  const starts = meshes.map(mesh => [mesh.vertices.length, mesh.indices.length]);
+export function generatePark2SurfaceMeshes() {
+  const surface = new Shape(), ground = new Shape();
   const { minX, maxX, minZ, maxZ } = shunde2Backdrop.bounds;
   ground.quad([minX, -.2, minZ], [maxX, -.2, minZ], [maxX, -.2, maxZ], [minX, -.2, maxZ], '#96aa73');
   const coverage = park2RoadCoverage();
-  coverage.emit(road, ground, shunde2Road.roadBedDepth);
+  coverage.emit(surface, ground, shunde2Road.roadBedDepth);
   emitPark2Terrain(ground, coverage);
+  return [surface, ground].map(mesh => ({
+    vertices: new Float64Array(mesh.vertices), indices: new Uint32Array(mesh.indices),
+  }));
+}
 
-  // Reuse the static clipped meshes on later visits. The shared collision index
-  // is rebuilt from the restored triangles together with the rest of the scene.
-  park2SurfaceMeshes = meshes.map((mesh, index) => {
-    const [vertexStart, indexStart] = starts[index];
-    const vertices = new Float64Array(mesh.vertices.length - vertexStart);
-    const indices = new Uint32Array(mesh.indices.length - indexStart);
-    for (let i = 0; i < vertices.length; i++) vertices[i] = mesh.vertices[vertexStart + i];
-    for (let i = 0; i < indices.length; i++) indices[i] = mesh.indices[indexStart + i] - vertexStart / 11;
-    return { vertices, indices };
-  });
+function preparePark2Surfaces() {
+  if (park2SurfaceMeshes || workerFailed) return null;
+  if (!preparingSurfaces) {
+    try {
+      const request = requestSurfaceMeshes();
+      if (!request) return null;
+      preparingSurfaces = request.then(meshes => { park2SurfaceMeshes = meshes; })
+        .catch(() => { workerFailed = true; });
+    } catch { workerFailed = true; return null; }
+  }
+  return preparingSurfaces;
+}
+
+function emitPark2Surfaces(ground) {
+  park2SurfaceMeshes ??= generatePark2SurfaceMeshes();
+  for (const [index, mesh] of [road, ground].entries()) {
+    const source = park2SurfaceMeshes[index];
+    const vertexStart = mesh.vertices.length, indexStart = mesh.indices.length;
+    mesh.vertices.length += source.vertices.length;
+    mesh.indices.length += source.indices.length;
+    for (let i = 0; i < source.vertices.length; i++) mesh.vertices[vertexStart + i] = source.vertices[i];
+    for (let i = 0; i < source.indices.length; i++) mesh.indices[indexStart + i] = source.indices[i] + vertexStart / 11;
+  }
 }
 
 function emitPark2RoadsideDetails() {
@@ -1148,6 +1155,7 @@ export function shunde2Chart(width, height, dpr, compact, event, focus, explorin
 
 registerCampus('shunde2', {
   buildScene: buildShunde2World,
+  prepareScene: preparePark2Surfaces,
   pitchRemoteRiders: true,
   getCourses: () => shunde2Courses,
   getReplayPaths: () => park2RidingPaths,

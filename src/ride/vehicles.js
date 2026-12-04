@@ -5,7 +5,7 @@ import { surfacePhysics } from '../data/surfaces.js';
 
 import { brakeChoices, frameChoices, gearChoices, sprintChoices, tyreChoices, vehicleTuningChoices } from '../data/parts.js';
 import { bicycleBase, poweredDefaults, poweredGravel, vehicleChoices } from '../data/vehicles.js';
-import { skinForProfile, skinSpecHash, normalizeSkinSpec } from './rider-skin.js';
+import { skinForProfile, skinSpecHash } from './rider-skin.js';
 
 export {
   brakeChoices, extraPoweredParts, frameChoices, gearChoices, sprintChoices, tyreChoices, vehicleTuningChoices,
@@ -91,8 +91,7 @@ export const bicyclePresets = {
 export const bicyclePartKeys = ['tyres', 'gears', 'brakes', 'frame', 'sprint'];
 
 export const bicycleAppearance = (profile, bike) => {
-  const declaredSkin = normalizeSkinSpec(profile?.skinSpec);
-  const skin = declaredSkin && declaredSkin.id === profile?.skinId ? declaredSkin : skinForProfile(profile);
+  const skin = skinForProfile(profile, true);
   const skinId = skin.id;
   return {
   paint: knownPaint(profile?.paint),

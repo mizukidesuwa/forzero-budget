@@ -1,5 +1,9 @@
 export const interfaceScale = Object.freeze({ min: 50, max: 150, step: 5, normal: 100 });
 export const soundVolumeRange = Object.freeze({ min: 0, max: 100, step: 1, defaultValue: 100 });
+export const firstTurnGuide = Object.freeze({
+  approachSpeed: 8.7, turnSpeed: 5.85, turnLean: -.12, pedalRadiansPerMetre: .5,
+  exitRunout: 2, mapLookahead: 18,
+});
 
 export function knownSoundVolume(value) {
   const { min, max, defaultValue } = soundVolumeRange;

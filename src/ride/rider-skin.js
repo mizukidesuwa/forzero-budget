@@ -53,7 +53,7 @@ const { SKIN_CONSTANTS: { riderHip: RIDER_HIP }, skinModelEnvelope } = sharedRul
 
 /** @type {Readonly<Record<string, Readonly<SkinSpec>>>} */
 const BUILTIN_SKINS = Object.freeze({ default: defaultRiderSkin });
-const REMOVED_SKIN_IDS = new Set(['yellow-orb']);
+const REMOVED_SKIN_IDS = new Set(sharedRules.SKIN_CONSTANTS.retiredIds);
 export const CUSTOM_SKIN_KEY = 'forzero-rider-skins-v1';
 /** @type {Readonly<Record<string, Readonly<SkinSpec>>>} */
 let riderSkinRegistry = BUILTIN_SKINS;
@@ -95,8 +95,6 @@ function rebuildRegistry(custom = readCustomSkinSpecs()) {
   return riderSkinRegistry;
 }
 
-rebuildRegistry();
-
 export { riderSkinRegistry };
 
 /** @returns {Readonly<Record<string, string>>} */
@@ -115,12 +113,13 @@ export function knownSkinId(value) {
 /**
  * Resolve the effective SkinSpec for a local/Ghost/online rider profile.
  * @param {{ skinId?: unknown, skinSpec?: unknown } | null | undefined} profile
+ * @param {boolean} [allowPalette] Include embedded palette/accessory appearances used in older ghosts.
  * @returns {Readonly<SkinSpec>}
  */
-export function skinForProfile(profile) {
+export function skinForProfile(profile, allowPalette = false) {
   const id = knownSkinId(profile?.skinId);
   const declared = normalizeSkinSpec(profile?.skinSpec);
-  if (declared?.class === 'model' && !REMOVED_SKIN_IDS.has(declared.id) && profile?.skinId === declared.id) return declared;
+  if (declared && (allowPalette || declared.class === 'model') && !REMOVED_SKIN_IDS.has(declared.id) && profile?.skinId === declared.id) return declared;
   return riderSkinRegistry[id] ?? defaultRiderSkin;
 }
 
@@ -683,3 +682,6 @@ export function skinAllowedOnVehicle(skin, vehicle) {
 }
 
 export { ACCESSORY_ANCHORS, MODEL_ANCHORS, MODEL_PRIMITIVES };
+
+// A saved library goes through the same validator as an imported skin.
+rebuildRegistry();

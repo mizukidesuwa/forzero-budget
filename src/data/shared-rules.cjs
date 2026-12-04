@@ -50,6 +50,7 @@ const ROUTE_RULES = Object.freeze({
 const maps = require('./maps.cjs');
 
 const SKIN_CONSTANTS = Object.freeze({
+  retiredIds: Object.freeze(['yellow-orb', 'forzero-club-rider']),
   schemaVersion: 1,
   rig: 'shared-rider-v1',
   maxAccessories: 6,

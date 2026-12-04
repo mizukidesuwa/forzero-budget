@@ -54,6 +54,8 @@
 | `src/data/career-actions.js`、`src/race/{story-package,career-runner,career-store}.js`、`src/core/gameplay-profiles.js`、`src/ui/career-runtime.js` | 校验章节、分支与玩法引用，按尝试编号恢复节点和奖励，分开保存正式及试演进度。占位剧情验证跨图旅行、计时和定点闪送 | `node scripts/verify-career.mjs`、`node scripts/verify-career-browser.mjs` |
 | `scripts/build-manifest.mjs`、`scripts/stage-release.mjs`、`scripts/publish-release.mjs`、`scripts/verify-release-staging.mjs` | 正式版标识、源提交、附件哈希、同一候选的浏览器发行门禁与 GitHub 草稿发布 | `npm test`、`node scripts/verify-release-staging.mjs` |
 | `scripts/verify-player-performance.mjs`、`scripts/verify-performance.mjs`、`src/render/bounds.js`、`src/render/scene-upload.js` | 键盘与触屏实跑帧间隔、输入延迟及切图时的内存观测。高面数地形按分块裁剪。 | `npm run verify:e2e`、`node scripts/verify-player-performance.mjs --hardware --desktop-only --require-target` |
+| `src/render/cloud-texture.js`、`distant-detail.js`、`pose-stream.js`、`src/runtime.js`、`src/world/maps/shunde2/surface-worker.js` | 云密度纹理、远景地形与树冠索引、骑手动态顶点流、离线地形预生成。完整几何供碰撞和近景使用 | `node scripts/verify-assets.mjs`、`node scripts/verify-rider-skins.mjs`、`node scripts/verify-shunde2.mjs` |
+| `scripts/compare-ride-rendering.mjs` | 两份桌面构建以相同天气、镜头和轨迹交错采样，输出帧时间、GPU 时间和三组原尺寸 PNG、像素差。单人和四车分别指定输出目录。晴天画质可加 `--weather=day --images-only` | `node scripts/compare-ride-rendering.mjs --baseline=<旧版桌面目录> --riders=4 --out=<报告目录>` |
 | `src/data/weather.js`、`src/world/weather.js`、`src/ride/live-physics-context.js`、`src/ui/ride-location.js` | 抓地参数、当前天气的状态归属、每物理步的本局输入，以及通过地图提供者查询驾驶位置。 | `node scripts/verify-deterministic-race.mjs`、`node scripts/verify-map-packages.mjs --browser`、`node scripts/verify-browser.mjs` |
 
 `npm run verify:hygiene` 的摘要包含 `src/ui/app.js` 行数。超过 1700 行时会提示审阅职责边界，随后继续校验。
@@ -61,6 +63,8 @@
 > 历史交付与早期架构见 [HISTORY.md](HISTORY.md)；版本流水见 [CHANGELOG.md](CHANGELOG.md)；1.8.6 车流见本地归档 `szu-litchi-dev/ride-update/1.8.6-traffic.md`。巨型 `perf-*.json`、截图与旧包已归档至 `D:\szubikeGPT-archive\`。
 
 ## 1. 3.1.0 构建产物与本地版
+
+发车主菜单位于 `src/ui/launch-menus.js`，整车部件图和配件对比位于 `src/ui/workshop-bike-view.js` 与 `src/ui/workshop-layout.js`。双馆穿行的首弯导览由 `src/ui/first-turn-guide.js` 使用独立姿态驱动游戏渲染器。默认通勤骑手的数据位于 `src/data/everyday-rider.cjs`，面部曲面位于 `src/ride/everyday-rider-mesh.js`，装配入口为 `src/ride/models.js`。界面走 `node scripts/verify-browser.mjs`，模型走 `node scripts/verify-rider-skins.mjs`。
 
 - Windows 便携版构建需要同一个官方 Node.js 22 Windows x64 归档内的 `node.exe` 和完整的 `LICENSE`。将 `FORZERO_NODE_EXE` 指向解压后的二进制，再执行 `npm run build:release:win`。构建器默认从二进制同目录读取 `LICENSE`，也可通过 `FORZERO_NODE_LICENSE` 指定该归档里的许可文件。
 - 性能检查默认只测当前构建，报告写入 `dist-v2/hardware-perf.verify.json`。当前预算为硬件渲染 p95 120 ms、软件渲染 p95 250 ms、JS 堆峰值 640 MiB 和浏览器进程内存峰值 3 GiB。切图报告还记录加载阶段观测到的 JS 堆峰值、场景稳定后的低水位与 P99。历史硬件对比可传 `--baseline=<目录>`，目录需含旧版桌面 `index.html`。对比 3.0.0 这类包含四张内置地图的版本时加 `--baseline-current-maps`。

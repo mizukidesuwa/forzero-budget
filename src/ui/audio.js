@@ -11,6 +11,8 @@ let toneContext = null;
 let soundOutput = null;
 let rideAudioEngine = null;
 let audioUnlockInstalled = false;
+let selectingAudioOutput = false;
+let audioRequested = false;
 
 const BUILTIN_TONES = {
   countdown: [[520, 0, .075, 'sine', .09]],
@@ -37,26 +39,55 @@ export function applySoundVolume() {
   if (soundOutput) soundOutput.gain.setTargetAtTime(soundLevel(), toneContext.currentTime, 0.04);
 }
 
+function connectToneOutput(ctx) {
+  const output = ctx.createGain();
+  output.gain.value = soundLevel();
+  output.connect(ctx.destination);
+  toneContext = ctx;
+  soundOutput = output;
+}
+
+// Opening the default device in AudioContext's constructor can block the first driving input.
+// Select it asynchronously where supported. Keep the audio clock stopped until the first sound or gesture.
+function prepareToneOutput() {
+  const Ctor = globalThis.AudioContext;
+  if (toneContext || !isSoundEnabled() || typeof Ctor?.prototype.setSinkId !== 'function') return;
+  try {
+    const ctx = new Ctor({ sinkId: { type: 'none' } });
+    connectToneOutput(ctx);
+    selectingAudioOutput = true;
+    const paused = ctx.state === 'running' ? ctx.suspend() : Promise.resolve();
+    void paused.then(() => ctx.setSinkId('')).then(() => {
+      selectingAudioOutput = false;
+      if (audioRequested) void ctx.resume().catch(() => {});
+    }).catch(() => {
+      selectingAudioOutput = false;
+      toneContext = soundOutput = null;
+      void ctx.close().catch(() => {});
+      if (audioRequested) getToneContext();
+    });
+  } catch { /* The first gesture can still open the device through the default constructor. */ }
+}
+
 function getToneContext(allowCreate = true) {
   try {
+    if (allowCreate) audioRequested = true;
     if (!toneContext && allowCreate) {
       const Ctor = globalThis.AudioContext || globalThis.webkitAudioContext;
       if (!Ctor) return null;
-      const ctx = new Ctor();
-      const output = ctx.createGain();
-      output.gain.value = soundLevel();
-      output.connect(ctx.destination);
-      toneContext = ctx;
-      soundOutput = output;
+      connectToneOutput(new Ctor());
     }
-    if (toneContext?.state === 'suspended') void toneContext.resume().catch(() => {});
-    return toneContext;
+    if (!selectingAudioOutput && audioRequested && toneContext?.state === 'suspended') {
+      void toneContext.resume().catch(() => {});
+    }
+    return selectingAudioOutput && !allowCreate ? null : toneContext;
   } catch { return null; }
 }
 
 export function installAudioUnlock() {
   if (audioUnlockInstalled || typeof window === 'undefined') return;
   audioUnlockInstalled = true;
+  prepareToneOutput();
   const unlock = () => {
     if (!isSoundEnabled()) return;
     getToneContext(true);
