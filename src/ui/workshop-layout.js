@@ -1,16 +1,40 @@
-import { bikePartOptions, buildBike, stockBike } from '../ride/vehicles.js';
+import { bicyclePartKeys, bikePartOptions, buildBike, buildVehicleTuning, stockBike, vehicleTuningChoices, workshopPartLabels } from '../ride/vehicles.js';
 import { workshopBudget } from '../ride/budget.js';
 import tuning from '../data/tuning-190.cjs';
 import { translate } from '../ui/language.js';
-import { setupBikeView } from './workshop-bike-view.js';
-const defs = {
-  tyres: ['轮胎', 'Tyres', 'bikeTyres'],
-  gears: ['传动', 'Gearing', 'bikeGears'],
-  brakes: ['刹车', 'Brakes', 'bikeBrakes'],
-  frame: ['车架', 'Frame', 'bikeFrame'],
-  sprint: ['冲刺', 'Sprint', 'bikeSprint'],
+import { setupVehicleView } from './workshop-vehicle-view.js';
+const bicycleSlots = bicyclePartKeys.map(key => ({ key, label: workshopPartLabels[key], options: bikePartOptions[key] }));
+const roadSpeed = ['铺装极速', 'Road speed', 'roadSpeed'];
+const roadGrip = ['铺装抓地', 'Road grip', 'roadGrip'];
+const force = ['低速推力', 'Low-speed force', 'force'];
+const brakes = [
+  ['直线制动', 'Braking', 'brakePower'],
+  ['带刹转向损失', 'Turn loss under braking', 'brakeTurnLoss'],
+];
+const bikeMetrics = {
+  tyres: [roadSpeed, roadGrip], gears: [roadSpeed, force], brakes, frame: [roadSpeed, force],
+  sprint: [['冲刺极速', 'Sprint speed', 'sprintSpeed'], ['冲刺耗能', 'Sprint drain', 'sprintDrain']],
 };
-const order = Object.keys(defs);
+const gravelGrip = ['碎石抓地', 'Gravel grip', 'gravelGrip'];
+const steering = ['转向响应', 'Steering response', 'steerScale'];
+const wheelMetrics = [gravelGrip, ['草地极速', 'Grass speed', 'grassSpeed'], ['铺装滚阻', 'Rolling resistance', 'rolling']];
+const poweredMetrics = {
+  tyres: wheelMetrics, wheels: wheelMetrics, brakes,
+  motor: [roadSpeed, force, ['高速推力', 'High-speed force', 'highForce']],
+  gears: [roadSpeed, force, ['高速推力', 'High-speed force', 'highForce']],
+  geometry: [steering, ['高速抓地修正', 'High-speed grip factor', 'highRoadGripScale'], brakes[1]],
+  suspension: [gravelGrip, steering, brakes[0]], caster: [steering, roadGrip],
+  traction: [['牵引推力', 'Exit boost force', 'boostForce'], ['牵引时长', 'Boost duration', 'boostTime']],
+  thermal: [['超频耗电', 'Overclock drain', 'drain'], ['过热冷却时间', 'Overheat cooldown', 'overheatTime'],
+    ['回充速度', 'Regen rate', 'regenRecovery'], ['超频推力与限速', 'Overclock force and limit', 'forceAndLimit']],
+  motorSplit: [['低速爆发推力', 'Low-speed boost', 'lowSpeedForce'], ['回充速度', 'Recharge rate', 'recovery']],
+};
+function comparisonValue(build, stock, key) {
+  const value = build[key] ?? build.skillTuning?.[key] ?? 1;
+  if (key.endsWith('Speed')) return (value * 3.6).toFixed(1) + ' km/h';
+  if (key === 'brakeTurnLoss') return Number((value * 100).toFixed(1)) + '%';
+  return Number((100 * value / (stock[key] ?? 1)).toFixed(1)) + '%';
+}
 const $ = (id) => document.getElementById(id);
 const tr = (zh, en) => (document.documentElement.lang === 'en' ? en : zh);
 function node(tag, cls, txt) {
@@ -31,9 +55,9 @@ export function installGarage(race, getOnlineRoom) {
   bar.after(editor);
   editor.innerHTML =
     '<div class="rcWorkLeft"><div class="rcWorkTitle"><strong id="rcBikeHeading"></strong><small id="rcBikeHint"></small></div><div id="rcDiagram"></div><div id="rcSlots"></div></div><div class="rcWorkRight"><div class="rcWorkTitle"><strong id="rcSlotName"></strong><small id="rcCurrent"></small></div><div id="rcChoices"></div><div id="rcCompare" aria-live="polite"></div><button class="action primary" id="rcInstall" type="button"></button></div>';
-  const speeds = $('bikeTopSpeed').closest('dl');
+  const speeds = $('bikeTopSpeed').closest('dl'), poweredSpeeds = $('vehTopSpeed').closest('dl');
   const speedTitle = node('div', 'rcSpeedCaption');
-  editor.querySelector('.rcWorkLeft').append(speedTitle, speeds);
+  editor.querySelector('.rcWorkLeft').append(speedTitle, speeds, poweredSpeeds);
   const more = node('details', 'rcMore');
   more.id = 'rcMore';
   const summary = node('summary', '');
@@ -43,12 +67,15 @@ export function installGarage(race, getOnlineRoom) {
   const performance = node('details', 'rcMore');
   performance.id = 'rcPerformance';
   const performanceTitle = node('summary', '');
-  performance.append(performanceTitle, $('bikeGrip').closest('dl'), $('bikeAbility'));
+  const readings = $('bikeGrip').closest('dl');
+  performance.append(performanceTitle, readings, $('bikeAbility'), $('vehAbility'));
   const currentCaption = node('h3', 'rcDataCaption'),
     baselineCaption = node('h3', 'rcDataCaption');
   performance.querySelector('dl').before(currentCaption);
   performance.querySelector('.workshop-ability').before(baselineCaption);
-  const raw = $('bikeTyres').closest('details');
+  const raw = $('bikeTyres').closest('details'), poweredRaw = $('vehSlots').closest('details');
+  poweredRaw.open = false;
+  poweredRaw.classList.add('rcMore');
   raw.id = 'rcAdjustments';
   raw.open = false;
   raw.classList.add('rcMore');
@@ -56,10 +83,9 @@ export function installGarage(race, getOnlineRoom) {
   appearance.classList.add('rcMore');
   appearance.id = 'rcAppearance';
   $('riderSkinGroup').classList.add('rcMore');
-  base.prepend(performance);
   const sections = node('div', 'rcGarageSections');
   editor.after(sections);
-  sections.append(base, $('motorTuning'), more, $('riderSkinGroup'));
+  sections.append(performance, base, $('motorTuning'), more, $('riderSkinGroup'));
   bar.after($('vehicleNote'));
   const closeTop = node('button', 'action rcCloseGarage');
   closeTop.type = 'button';
@@ -67,32 +93,33 @@ export function installGarage(race, getOnlineRoom) {
   closeTop.hidden = true;
   dialog.querySelector('.settings-head').append(closeTop);
   closeTop.onclick = () => $('settingsContinue').click();
-  let slot = 'tyres',
-    candidate = null;
-  const stage = setupBikeView($('rcDiagram'), chooseSlot);
+  let shownVehicle, shownOptions, slot, candidate;
+  const stage = setupVehicleView($('rcDiagram'), chooseSlot);
   function chooseSlot(next) {
     slot = next;
     candidate = null;
     render();
+    if (matchMedia('(max-width: 600px)').matches) editor.querySelector('.rcWorkRight').scrollIntoView({ block: 'start' });
   }
-  const optionButtons = new Map();
-  for (const id of order) {
-    const b = node('button', 'rcSlot');
-    b.type = 'button';
-    b.dataset.slot = id;
-    b.onclick = () => chooseSlot(id);
-    $('rcSlots').append(b);
-    optionButtons.set(id, b);
-  }
-  const name = (id, key) => translate(bikePartOptions[id][key].name);
-  const price = (id, key) => tuning.prices.bike[id][key];
-  const tag = (id) => tr(defs[id][0], defs[id][1]);
+  const controlFor = (vehicle, key) => $(vehicle === 'bike' ? 'bike' + key[0].toUpperCase() + key.slice(1) : 'vehSlot-' + key);
   const yen = (n) => '¥' + n;
   function render() {
     if (root.hidden || !dialog.open) return;
-    const isBike = race.rider.vehicle === 'bike';
-    editor.hidden = !isBike;
-    dialog.dataset.rcGarage = isBike ? 'bike' : 'powered';
+    const vehicle = race.rider.vehicle, isBike = vehicle === 'bike';
+    const slots = isBike ? bicycleSlots : vehicleTuningChoices[vehicle];
+    if (shownVehicle !== vehicle) {
+      slot = slots[0].key;
+      candidate = null;
+      shownVehicle = vehicle;
+      $('rcSlots').replaceChildren(...slots.map(({ key }) => {
+        const button = node('button', 'rcSlot');
+        button.type = 'button';
+        button.dataset.slot = key;
+        button.onclick = () => chooseSlot(key);
+        return button;
+      }));
+    }
+    dialog.dataset.rcGarage = vehicle;
     closeTop.hidden = false;
     closeTop.setAttribute('aria-label', tr('关闭车库', 'Close garage'));
     if (race.phase === 'free' && !getOnlineRoom())
@@ -105,65 +132,54 @@ export function installGarage(race, getOnlineRoom) {
     );
     currentCaption.textContent = tr('当前配装读数', 'Installed build readings');
     baselineCaption.textContent = tr('相对原厂能力', 'Compared with the stock build');
-    raw.querySelector('summary').textContent = tr('五槽调校与配件说明', 'Five tuning slots and part notes');
-    if (!isBike) return;
-    const bike = race.bike;
-    const active = bike[slot];
-    if (!Object.hasOwn(bikePartOptions[slot], candidate)) candidate = active;
-    const chosen = Object.fromEntries(order.map((id) => [id, id === slot ? candidate : bike[id]]));
-    const assembled = buildBike(...order.map((id) => chosen[id]));
+    (isBike ? raw : poweredRaw).querySelector('summary').textContent = tr('五槽调校与配件说明', 'Five tuning slots and part notes');
+    speeds.hidden = readings.hidden = currentCaption.hidden = $('bikeAbility').hidden = !isBike;
+    poweredSpeeds.hidden = $('vehAbility').hidden = isBike;
+    const installed = isBike ? race.bike : race.rider.tuning;
+    const parts = isBike ? installed : installed.parts;
+    const stock = isBike ? stockBike : buildVehicleTuning(vehicle);
+    const { options } = slots.find(({ key }) => key === slot);
+    const active = parts[slot];
+    if (!Object.hasOwn(options, candidate)) candidate = active;
+    const chosen = Object.fromEntries(slots.map(({ key }) => [key, key === slot ? candidate : parts[key]]));
+    const assembled = isBike ? buildBike(...bicyclePartKeys.map(key => chosen[key])) : buildVehicleTuning(vehicle, chosen);
+    const prices = tuning.prices[vehicle][slot];
     const { total, limit } = workshopBudget(race);
-    const totalAfter = total - price(slot, active) + price(slot, candidate);
-    $('rcBikeHeading').textContent = tr('整车配装', 'Bike setup');
-    $('rcBikeHint').textContent = tr('点车上部件或下方部件名', 'Select a part on the bike or below');
-    $('rcSlotName').textContent = tag(slot);
-    $('rcCurrent').textContent = tr('已装 · ', 'Fitted · ') + name(slot, active);
-    for (const [id, b] of optionButtons) {
-      b.replaceChildren(node('span', '', tag(id)), node('small', '', name(id, bike[id])));
-      b.setAttribute('aria-pressed', String(id === slot));
+    const totalAfter = total - prices[active] + prices[candidate];
+    const labels = Object.fromEntries(slots.map(({ key, label }) => [key, translate(label)]));
+    $('rcBikeHeading').textContent = tr('整车配装', 'Vehicle setup');
+    $('rcBikeHint').textContent = tr('点车上部件或下方部件名', 'Select a part on the vehicle or below');
+    $('rcSlotName').textContent = labels[slot];
+    $('rcCurrent').textContent = tr('已装 · ', 'Fitted · ') + translate(options[active].name);
+    for (const [i, { key, options: choices }] of slots.entries()) {
+      const b = $('rcSlots').children[i];
+      b.replaceChildren(node('span', '', labels[key]), node('small', '', translate(choices[parts[key]].name)));
+      b.setAttribute('aria-pressed', String(key === slot));
     }
-    const focusKey = document.activeElement?.dataset?.choice;
-    $('rcChoices').replaceChildren();
-    for (const [key] of Object.entries(bikePartOptions[slot])) {
-      const b = node('button', 'rcChoice');
-      b.type = 'button';
-      b.dataset.choice = key;
+    const choices = $('rcChoices');
+    if (shownOptions !== options) {
+      shownOptions = options;
+      choices.replaceChildren(...Object.keys(options).map(key => {
+        const button = node('button', 'rcChoice');
+        button.type = 'button';
+        button.dataset.choice = key;
+        button.onclick = () => {
+          candidate = key;
+          render();
+        };
+        return button;
+      }));
+    }
+    for (const b of choices.children) {
+      const key = b.dataset.choice;
       b.setAttribute('aria-pressed', String(key === candidate));
-      b.append(node('i', 'rcRadio'), node('strong', '', name(slot, key)));
+      b.replaceChildren(node('i', 'rcRadio'), node('strong', '', translate(options[key].name)));
       if (key === active) b.append(node('small', '', tr('已装', 'Fitted')));
       if (tuning.illegalParts.has(key)) b.append(node('small', 'warn', tr('违禁', 'Unranked')));
-      b.append(node('b', 'price', yen(price(slot, key))));
-      b.onclick = () => {
-        candidate = key;
-        render();
-      };
-      $('rcChoices').append(b);
-      if (key === focusKey) b.focus({ preventScroll: true });
+      b.append(node('b', 'price', yen(prices[key])));
     }
     const compare = $('rcCompare');
     compare.replaceChildren();
-    const metricsBySlot = {
-      tyres: [
-        ['铺装极速', 'Road speed', 'roadSpeed', 3.6, 'km/h'],
-        ['铺装抓地', 'Road grip', 'roadGrip', 100 / stockBike.roadGrip, '%'],
-      ],
-      gears: [
-        ['铺装极速', 'Road speed', 'roadSpeed', 3.6, 'km/h'],
-        ['低速推力', 'Low-speed force', 'force', 100, '%'],
-      ],
-      brakes: [
-        ['直线制动', 'Braking', 'brakePower', 100, '%'],
-        ['带刹转向损失', 'Turn loss under braking', 'brakeTurnLoss', 100, '%'],
-      ],
-      frame: [
-        ['铺装极速', 'Road speed', 'roadSpeed', 3.6, 'km/h'],
-        ['低速推力', 'Low-speed force', 'force', 100, '%'],
-      ],
-      sprint: [
-        ['冲刺极速', 'Sprint speed', 'sprintSpeed', 3.6, 'km/h'],
-        ['冲刺耗能', 'Sprint drain', 'sprintDrain', 100, '%'],
-      ],
-    };
     const head = node('div', 'rcCompareRow rcCompareHead');
     head.append(
       node('span', '', tr('配件对比', 'Compare parts')),
@@ -171,13 +187,13 @@ export function installGarage(race, getOnlineRoom) {
       node('b', '', tr('换装后', 'After fitting'))
     );
     compare.append(head);
-    for (const [zh, en, prop, factor, unit] of metricsBySlot[slot]) {
-      const fmt = (value) => Number((value * factor).toFixed(1)) + (unit === '%' ? '%' : ' ' + unit);
+    for (const [zh, en, prop] of (isBike ? bikeMetrics : poweredMetrics)[slot]) {
+      const before = comparisonValue(installed, stock, prop), after = comparisonValue(assembled, stock, prop);
       const row = node('div', 'rcCompareRow');
       row.append(
         node('span', '', tr(zh, en)),
-        node('b', '', fmt(bike[prop])),
-        node('b', assembled[prop] !== bike[prop] ? 'changed' : '', fmt(assembled[prop]))
+        node('b', '', before),
+        node('b', after !== before ? 'changed' : '', after)
       );
       compare.append(row);
     }
@@ -188,13 +204,13 @@ export function installGarage(race, getOnlineRoom) {
       node('b', totalAfter === total ? '' : 'changed', yen(limit === null ? totalAfter : limit - totalAfter))
     );
     compare.append(budget);
-    compare.append(node('p', 'rcPartNote', translate(bikePartOptions[slot][candidate].note)));
+    compare.append(node('p', 'rcPartNote', translate(options[candidate].note)));
     if (limit !== null && totalAfter > limit)
       compare.append(node('small', 'warn', tr('超出预算 ', 'Over budget by ') + yen(totalAfter - limit)));
-    const control = $(defs[slot][2]);
+    const control = controlFor(vehicle, slot);
     $('rcInstall').disabled = control.disabled || candidate === active;
     $('rcInstall').textContent =
-      candidate === active ? tr('已安装', 'Installed') : tr('装上', 'Fit ') + name(slot, candidate);
+      candidate === active ? tr('已安装', 'Installed') : tr('装上', 'Fit ') + translate(options[candidate].name);
     const look = Object.fromEntries(
       [...$('bikeStyles').querySelectorAll('select')].map((s) => [s.name, s.value])
     );
@@ -203,28 +219,18 @@ export function installGarage(race, getOnlineRoom) {
       slot,
       look,
       paintId: $('bikePaint').value,
-      en: document.documentElement.lang === 'en',
+      vehicle, labels,
     });
   }
   $('rcInstall').onclick = () => {
-    const select = $(defs[slot][2]);
-    if (select.disabled) return;
+    if (race.rider.vehicle !== shownVehicle) return;
+    const select = controlFor(shownVehicle, slot);
+    if (!select || select.disabled) return;
     select.value = candidate;
     select.dispatchEvent(new Event('change', { bubbles: true }));
-    candidate = null;
-    render();
   };
-  root.addEventListener('change', () => {
-    candidate = null;
-    render();
-  });
-  $('workshopLoadouts').addEventListener('click', () => {
-    candidate = null;
-    queueMicrotask(render);
-  });
   $('bikeButton').addEventListener('click', () => {
-    slot = 'tyres';
-    candidate = null;
+    shownVehicle = null;
     more.open = false;
     render();
   });
@@ -242,5 +248,8 @@ export function installGarage(race, getOnlineRoom) {
     if (!root.hidden) render();
     else resetHeader();
   }).observe(root, { attributes: true, attributeFilter: ['hidden'] });
-  return render;
+  return () => {
+    candidate = null;
+    render();
+  };
 }

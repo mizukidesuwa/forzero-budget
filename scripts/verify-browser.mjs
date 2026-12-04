@@ -356,6 +356,36 @@ try {
     };
     const inspectVehicle=(vehicle,panel)=>{
       select(u.vehiclePicker,vehicle);
+      const root=u.bikeSettings;
+      const selected=()=>root.querySelector('#rcSlots [aria-pressed="true"]')?.dataset.slot;
+      const controls=vehicle==='bike' ? [u.bikeTyres,u.bikeGears,u.bikeBrakes,u.bikeFrame,u.bikeSprint] : poweredParts();
+      const slots=Array.from(root.querySelectorAll('#rcSlots button'),button=>button.dataset.slot);
+      const pins=Array.from(root.querySelectorAll('#rcDiagram [data-part]'));
+      const editorVisible=root.querySelector('#rcEditor').getBoundingClientRect().width>0;
+      const canvas=root.querySelector('#rcDiagram canvas'), rect=canvas.getBoundingClientRect();
+      // Part centres on the 600 × 300 diagram, including the brake beside the bicycle tyre.
+      const [part,x,y]={
+        bike:['brakes',431,118], ebike:['motor',167,203],
+        trail:['suspension',432,143], chair:['caster',431,227],
+      }[vehicle];
+      canvas.dispatchEvent(new MouseEvent('click',{clientX:rect.left+x*rect.width/600,clientY:rect.top+y*rect.height/300}));
+      if(selected()!==part) throw Error('Vehicle diagram did not select '+vehicle+' '+part);
+      const workingSlots=controls.length===slots.length && pins.length===slots.length && controls.every((control,index)=>{
+        const key=slots[index], prior=control.value;
+        pins.find(pin=>pin.dataset.part===key)?.click();
+        if(selected()!==key || !root.querySelector('button[data-part="'+key+'"][aria-pressed="true"]')) return false;
+        const choices=Array.from(root.querySelectorAll('#rcChoices button'));
+        if(choices.length!==control.options.length || choices.some((b,i)=>b.dataset.choice!==control.options[i].value)) return false;
+        const other=choices.find(b=>b.dataset.choice!==prior);
+        other.click();
+        if(control.value!==prior || !root.querySelector('#rcCompare .rcPartNote')?.textContent || root.querySelector('#rcInstall').disabled) return false;
+        root.querySelector('#rcInstall').click();
+        const applied=control.value===other.dataset.choice && (vehicle==='bike'?f.race.bike:f.race.rider.tuning.parts)[key]===control.value;
+        root.querySelector('#rcChoices [data-choice="'+prior+'"]').click();
+        root.querySelector('#rcInstall').click();
+        return applied && control.value===prior;
+      });
+      if(!editorVisible || !workingSlots) throw Error('Interactive garage failed for '+vehicle);
       const meter=document.querySelector('#gripMeter[role=meter]'), instrument=meter.closest('.speedometer');
       const gripValue=document.querySelector('#gripValue'), gripLabel=document.querySelector('#gripLabel');
       const r=f.race;
@@ -1542,19 +1572,31 @@ try {
         selectVehicle('ebike');
         const controls=Array.from(u.vehSlots.querySelectorAll('select'));
         const thermal=u.vehSlots.querySelector('select[name=thermal]');
+        const pin=u.bikeSettings.querySelector('#rcDiagram [data-part=thermal]');
+        pin.click();
+        const preview=Array.from(u.bikeSettings.querySelectorAll('#rcChoices button')).find(option=>option.dataset.choice!==thermal.value);
+        preview.click();
+        preview.scrollIntoView({block:'center'});
+        const inDialog=element=>{
+          const rect=element.getBoundingClientRect(), dialog=u.settingsDialog.getBoundingClientRect();
+          return rect.width>0 && rect.left>=dialog.left && rect.right<=dialog.right && rect.top>=dialog.top && rect.bottom<=dialog.bottom;
+        };
+        const previewVisible=inDialog(preview) && pin.getAttribute('aria-pressed')==='true' &&
+          u.bikeSettings.querySelector('#rcCompare .changed')!==null;
+        const notes=thermal.closest('details');
+        if(!notes.open) notes.querySelector('summary').click();
         thermal.scrollIntoView({block:'center'});
-        const rect=thermal.getBoundingClientRect(), dialog=u.settingsDialog.getBoundingClientRect();
         return {
           slotCount:controls.length,
           localized:/^[A-Za-z]/.test(thermal.labels[0]?.textContent) && /^[A-Za-z]/.test(thermal.selectedOptions[0]?.textContent),
-          inView:rect.width>0 && rect.left>=dialog.left && rect.right<=dialog.right && rect.top>=dialog.top && rect.bottom<=dialog.bottom,
+          inView:inDialog(thermal),previewVisible,
         };
       } finally {
         selectVehicle(initialVehicle);
         f.closeSettings();
       }
     })()`);
-    assert.deepEqual(mobileSlots, {slotCount:5,localized:true,inView:true}, 'Powered workshop fifth slot in English on mobile');
+    assert.deepEqual(mobileSlots, {slotCount:5,localized:true,inView:true,previewVisible:true}, 'Powered workshop fifth slot in English on mobile');
     const info = await evaluate(`(()=>{
       const button = document.querySelector('[data-drive="gas"]');
       const input = document.querySelector('input[type="text"], textarea');

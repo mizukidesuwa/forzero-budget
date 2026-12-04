@@ -213,9 +213,6 @@ body {
   max-height: 94svh;
   padding: 18px 22px 12px;
 }
-#settingsDialog[data-rc-garage='powered'] {
-  width: min(690px, calc(100% - 36px));
-}
 .rcGarageControls {
   display: grid;
   grid-template-columns: minmax(150px, 1fr) minmax(210px, 1.3fr);
@@ -303,7 +300,8 @@ body {
   font-weight: 700;
   min-height: 25px;
   padding: 2px 8px;
-  white-space: nowrap;
+  max-width: 25%;
+  line-height: 1.15;
 }
 .rcPin[aria-pressed='true'] {
   background: #ff8952;
@@ -334,6 +332,7 @@ body {
 .rcSlot span {
   font-size: 13px;
   font-weight: 650;
+  overflow-wrap: anywhere;
 }
 .rcSlot small {
   font-size: 10px;
@@ -709,17 +708,21 @@ body {
   gap: 5px;
   margin: 9px 0;
 }
-.rcGarageSections #bikeParts:not([hidden]) {
+.rcGarageSections :is(#bikeParts, #motorTuning):not([hidden]) {
   display: contents;
 }
-.rcGarageSections #motorTuning {
-  grid-column: 1/-1;
+.rcWorkLeft .workshop-speeds:has(#vehTopSpeed) {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 .rcGarageSections :is(.rcMore, .workshop-group) {
   margin: 0;
 }
 .rcGarageSections .rcMore[open] {
   grid-column: 1/-1;
+}
+.rcGarageSections .rcMore > summary {
+  padding: 4px 0;
+  font-weight: 600;
 }
 .rcGarageSections .workshop-ability {
   max-width: none;
@@ -732,7 +735,7 @@ body {
     font-size: 13px;
   }
 }
-#bikeParts #rcPerformance .bike-stats {
+#rcPerformance .bike-stats {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   margin: 4px 0 10px;
