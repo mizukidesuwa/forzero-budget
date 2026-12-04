@@ -3829,12 +3829,12 @@
       "szu": {
         "shapes": {
           "masonry": {
-            "verts": 224094,
-            "tris": 112028
+            "verts": 223854,
+            "tris": 111908
           },
           "scenery": {
-            "verts": 212744,
-            "tris": 112894
+            "verts": 212976,
+            "tris": 113006
           },
           "urban": {
             "verts": 78220,
@@ -3845,12 +3845,12 @@
             "tris": 107488
           },
           "road": {
-            "verts": 60972,
-            "tris": 30438
+            "verts": 61096,
+            "tris": 30500
           },
           "pavement": {
-            "verts": 72376,
-            "tris": 36136
+            "verts": 72500,
+            "tris": 36198
           },
           "water": {
             "verts": 438,
@@ -3861,7 +3861,7 @@
             "tris": 1489
           }
         },
-        "totalStaticTris": 439378,
+        "totalStaticTris": 439494,
         "signs": 61,
         "cityVehicles": 38,
         "citySolid": 589,

@@ -126,7 +126,10 @@ const northSpine = street([[-103,-7],[-89,-10],[-68,-15],[-46,-20],[-21,-18],[8,
 const lectureCross = street([[11,-149],[10,-130],[0,-113],[-15,-102],[-28,-92],[-33,-78]],2.89);
 const learningLink = street([[-33,-78],[-40,-63],[-48,-52],[-55,-38],[-54,-28],[-46,-20]],2.88);
 const lakeRim = street([[-2,91],[-18,95],[-37,94],[-51,94],[-62,99],[-66,103]],3.06);
-const librarySouth = street([[-3,107],[13,108],[33,109],[45,106],[51,98],[57,92],[67,89],[76,84],[77,75],[76,62],[76,50],[83,39],[101,33],[120,28]],3.08);
+// Preserve the sampled approach used by historical routes and ghosts.
+const libraryApproach = street([[-3,107],[13,108],[33,109],[45,106],[51,98],[57,92],[67,89],[76,84],[77,75],[76,62],[76,50],[83,39],[101,33],[120,28]],3.08);
+const libraryExit = street([[120,28],[127,26.8],[134,27.5],[142,30]],libraryApproach.width);
+const librarySouth = travelTable([...libraryApproach.rows, ...libraryExit.rows.slice(1)].map(row => row.p), libraryApproach.width);
 
 const sportsConnector=street([[130,-171],[148,-156],[159,-139],[169,-123],[175,-106],[178,-88],[186,-71],[192,-56]],3.31);
 const researchConnector=street([[86,-134],[91,-120],[88,-101],[92,-80],[91,-61],[89,-48],[90,-37],[90,-21]],2.79);

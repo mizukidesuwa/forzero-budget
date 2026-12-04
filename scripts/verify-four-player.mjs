@@ -511,9 +511,9 @@ try {
     })()`);
     await wait(host,"globalThis.qaDistrictMap?.labels.join('')==='12AB' && qaDistrictMap.rotations===1",'public district markers and only the local rider');
   }
-  await host.evalPage('__FORZERO__.ui.mapToggle.click()');
+  await host.evalPage('__FORZERO__.ui.miniButton.click()');
   assert.equal(await host.evalPage('!__FORZERO__.ui.mapScreen.hidden && __FORZERO__.ui.mapZoom.hidden && __FORZERO__.ui.stationList.hidden'),true);
-  await host.evalPage('__FORZERO__.ui.mapToggle.click()');
+  await host.evalPage('__FORZERO__.ui.mapReturn.click()');
   await wait(host,"!__FORZERO__.ui.activityDetail.textContent.includes('Gordon Square 西北角')",'clue expires',6000);
   await putRider(guest,eastExit.x,eastExit.z);
   await wait(host,"__FORZERO__.onlineRoom.state.phase==='between' && __FORZERO__.onlineRoom.state.history[0].chase.exit.id==='B'", 'runner escapes from east exit');
@@ -715,7 +715,7 @@ try {
       };
     })()`);
     assert.deepEqual(retirement,{roles:true,hasFirstRound:true,hasSecondRound:expectedRounds===2});
-    await host.evalPage('__FORZERO__.ui.mapToggle.click(); __FORZERO__.ui.onlineLeave.click()');
+    await host.evalPage('__FORZERO__.ui.mapReturn.click(); __FORZERO__.ui.onlineLeave.click()');
     console.log('PASS: both browsers preserved the correct local-only retirement replay',departure);
   }
   if (districtReplayEdges) {
@@ -793,7 +793,7 @@ try {
       const guestColor = ['#ff8a50','#80dadd'][replay.participants.findIndex(person=>person.participantId===guestId)];
       assert.ok(await host.evalPage(`qaDistrictGapFrame.strokes[${JSON.stringify(guestColor)}]>=2`),
         'Each side of the missing interval is drawn as a separate trajectory');
-      await host.evalPage('__FORZERO__.ui.mapToggle.click()');
+      await host.evalPage('__FORZERO__.ui.mapReturn.click()');
       if (networkOnly) await host.evalPage("__FORZERO__.stage.style.setProperty('display','none','important')");
       await guest.evalPage('__FORZERO__.ui.onlineLeave.click()');
       await host.evalPage('__FORZERO__.ui.onlineLeave.click()');

@@ -295,7 +295,8 @@ try {
     const rider = JSON.stringify(ghost.rider.name);
     const score = `Array.from(document.querySelectorAll('.friend-score')).find(row => row.querySelector('.friend-score-name').textContent === ${rider})`;
     await evaluate('if (!__FORZERO__.ui.friendDialog.open) __FORZERO__.ui.friendButton.click()');
-    await wait(`Boolean(${score})`, 'Imported ' + ghost.rider.name + ' could not be found in the archive');
+    await wait(`__FORZERO__.ui.friendScores.getAttribute('aria-busy') === 'false' && Boolean(${score})`,
+      'Imported ' + ghost.rider.name + ' could not be found after the archive refreshed');
     assert.equal(await evaluate(`${score}.querySelector('.friend-play').disabled`), !canRace);
     await evaluate(`(() => {
       const map = __FORZERO__.ui.bigMap, ctx = map.getContext('2d'), arc = ctx.arc;
@@ -324,7 +325,7 @@ try {
       assert.match(await evaluate('__FORZERO__.ui.replayDetail.textContent'), /缺少地图 harbor 修订 1/);
       assert.equal(await evaluate('typeof globalThis.qaArchiveDot'), 'undefined', 'An uninstalled revision cannot draw an archived rider');
     }
-    await evaluate('__FORZERO__.ui.mapToggle.click(); qaRestoreArchiveCanvas(); delete globalThis.qaArchiveDot');
+    await evaluate('__FORZERO__.ui.mapReturn.click(); qaRestoreArchiveCanvas(); delete globalThis.qaArchiveDot');
   }
   const probeBuiltIn = () => evaluate(`(() => {
     const { race, ui, courseGround } = __FORZERO__;

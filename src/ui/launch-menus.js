@@ -65,7 +65,7 @@ export function installMenus(race, getActiveCampus, guide) {
     'Course map',
     '看地标、赛线和海拔',
     'Landmarks, courses and elevation',
-    () => open('mapToggle')
+    () => open($('mapScreen').hidden ? 'miniButton' : 'mapReturn')
   );
   const workshop = proxy(
     'rcRoute',
@@ -75,7 +75,7 @@ export function installMenus(race, getActiveCampus, guide) {
     '在地图上点选道路',
     'Build a route from roads',
     () => {
-      if ($('mapScreen').hidden) open('mapToggle');
+      if ($('mapScreen').hidden) open('miniButton');
       if (!$('mapRouteBuild').hidden && $('mapRouteBuild').getAttribute('aria-pressed') !== 'true')
         open('mapRouteBuild');
     }

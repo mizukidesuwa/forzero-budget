@@ -183,7 +183,7 @@ for (const shape of propShapes) {
 // Hash geometry in generation order,
 // including material channels, and every tree position and radius.
 const preExtraction = {
-  szu: '2b53aa1d0ea7f218008cc00bb64df39e2205123cd50420bebfed27c982430d18',
+  szu: 'dc96cc5b354f4825dbfd810d9830438ab8bbd4811ee3920a30cfa468eada08d9',
   ucl: '86fbedbf7e6d4669aa3512b927dadad207f8276b62f5c0d0e8f3f6806a96cd3e',
   shunde: '9b7bbef85f0a9d002af41ec6609b927fc768ab55e77428f95174ede4c6dfdc0f',
 };

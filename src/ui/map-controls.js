@@ -156,8 +156,8 @@ export function createMapControls({
     updateMapZoom();
     ui.sceneHud.hidden = show;
     ui.mapScreen.hidden = !show;
-    ui.mapToggle.setAttribute('aria-pressed', String(show));
-    setText(ui.mapText, show ? (race.phase === 'done' || (ShadowChase.active && !ShadowChase.isRunning()) ? '返回结算' : '返回骑行') : '俯视地图');
+    ui.miniButton.setAttribute('aria-expanded', String(show));
+    if (show) setText(ui.mapReturn, race.phase === 'done' || (ShadowChase.active && !ShadowChase.isRunning()) ? '返回结算' : '返回骑行');
     if (show) {
       ui.stationList.hidden = Boolean(mapReplay.external) || builder.active || districtMapActive();
       if (!ui.stationList.hidden) renderMapStationExtras();

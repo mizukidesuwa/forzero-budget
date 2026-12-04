@@ -6,6 +6,7 @@ import { rideCamera } from '../src/render/ride-camera.js';
 import * as game from '../src/test-exports.js';
 import { mapDefinitions, supportsRouteSource } from '../src/data/maps.js';
 import { installHarbor } from './fixtures/harbor-map.mjs';
+import { driveFixedCourse } from './lib/drive-fixed-course.mjs';
 
 const fixture = new URL('./fixtures/map-regression.json', import.meta.url);
 const selected = process.argv.slice(2);
@@ -355,9 +356,42 @@ for (const [campus, actual] of Object.entries(results)) {
   assert.ok(game.replayAt(opponent, opponent.time / 2, campus).position.every(Number.isFinite));
   console.log(`${campus}: ${actual.routes} fixed routes, ${actual.roads} roads, ${actual.probes} terrain/collision probes, seeded routes where supported and pre-migration ghost match.`);
 }
+function assertLibraryJunction() {
+  game.setActiveCampus('szu');
+  game.buildRidingScene('szu');
+  const network = game.networkForCampus('szu');
+  const exit = network.edges.get('library').find(edge => edge.to === 'eastCentre');
+  assert.ok(exit, 'South Library must connect to the east ring road');
+  const query = game.createWorldQuery('szu');
+  const join = game.along(exit.path, exit.end);
+  assert.ok(Math.hypot(join[0]-142, join[2]-30) < .01, 'The two centerlines must meet');
+  for (let d = exit.start; d <= exit.end; d += .25) {
+    const frame = game.courseFrame(exit.path, d);
+    for (const offset of [-1,0,1]) {
+      const [x,,z] = game.offsetVertex(frame, offset, 0);
+      assert.ok(query.safeToRide(x,z,true) && query.surfaceAt(x,z,true), 'Library junction must be paved and rideable');
+    }
+  }
+  const stops = ['lakeEast','southLibrary','libraryCorner','library','eastCentre','eastHosp','eastTeach','eastSport','eastLixin','northeast'];
+  for (const waypoints of [stops, [...stops].reverse()]) {
+    const draft = game.buildCustomNetworkRoute('szu', waypoints, network);
+    assert.ok(draft.valid, draft.error);
+    const junction = waypoints[0] === 'lakeEast' ? exit : network.edges.get('eastCentre').find(edge => edge.to === 'library');
+    assert.ok(draft.edges.some(ref => network.edgeById(ref.id,ref.direction) === junction), 'Shared route must use the new junction');
+    const { event } = game.resolveRouteRef(draft.code, { networkFor: game.networkForCampus, makeNetworkCourse: game.makeNetworkCourse });
+    const trial = new game.TimeTrial(event, game.stockBike, 'bike', query);
+    trial.start();
+    const run = driveFixedCourse(trial, game);
+    assert.equal(trial.phase, 'done');
+    assert.equal(trial.nextGate, event.gates.length);
+    console.log(`South Library junction: ${event.length.toFixed(1)} m, ${trial.nextGate} gates, ${(run.time / 1000).toFixed(2)} s.`);
+  }
+}
+
 if (Object.hasOwn(results, 'szu')) {
   assertFlyoverSeams();
   assertSzuOpenGround();
+  assertLibraryJunction();
 }
 if (Object.hasOwn(results, 'ucl')) {
   assertStudentPassage();

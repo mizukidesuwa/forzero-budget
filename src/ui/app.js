@@ -131,7 +131,7 @@ const vehicleTunings=savedVehicleTunings();
 const race=new TimeTrial(courses[0],savedBike(),driverProfile.vehicle);
 const ui = Object.fromEntries([
   'sceneHud','intro','timing','timedTitle','progressLabel','checkpointCount','dots','clock','velocity','surfaceType','roadName','courseFacts',
-  'mapScreen','mapToggle','mapText','miniButton','bigMap','miniMap','stationList','mapClock','mapNext','mapLegend',
+  'mapScreen','mapReturn','miniButton','bigMap','miniMap','stationList','mapClock','mapNext','mapLegend',
   'mapRouteBuild','routeBuilderPanel','routeBuilderStatus','routeBuildUndo','routeBuildLoop','routeBuildClear','routeBuildApply','routeBuildCopy','routeBuilderCode',
   'riderTag','chairCheer','sprintKeys','gateTag','next','routeWarning','callout','callTitle','callValue','callDetail','callAction',
   'ghostName','splitGap','goldGoal','sprintFill','sprintMeter','sprintHint','sprintValue','gripMeter','gripFill','gripValue',
@@ -825,7 +825,7 @@ function initInput() {
     updateHud();
   };
   ui.touchBell?.addEventListener('click', () => { ringBell(); focusStage(); });
-  ui.mapToggle.addEventListener('click',() => { openMap(!mapOpen); focusStage(); });
+  ui.mapReturn.addEventListener('click',() => { openMap(false); focusStage(); });
   ui.cameraToggle.addEventListener('click',() => { settings.cycleCamera(); focusStage(); });
   ui.miniButton.addEventListener('click',() => { openMap(true); focusStage(); });
   window.addEventListener('keydown',event => {

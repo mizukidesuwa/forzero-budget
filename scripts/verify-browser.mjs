@@ -115,11 +115,18 @@ try {
     assert.equal(await evaluate('__FORZERO__.ui.seedButton.hidden'), true);
     await evaluate('__FORZERO__.ui.miniButton.click()');
     assert.equal(await evaluate('__FORZERO__.ui.mapScreen.hidden'), false);
+    assert.equal(await evaluate("__FORZERO__.ui.miniButton.getAttribute('aria-expanded')"), 'true');
+    assert.equal(await evaluate("document.querySelector('.stage-controls #mapToggle, .stage-controls [aria-controls=mapScreen]')"), null);
+    for (const expectedHidden of [true, false]) {
+      await rpc('Input.dispatchKeyEvent', { type: 'keyDown', key: 'm', code: 'KeyM' }, sessionId);
+      await rpc('Input.dispatchKeyEvent', { type: 'keyUp', key: 'm', code: 'KeyM' }, sessionId);
+      assert.equal(await evaluate('__FORZERO__.ui.mapScreen.hidden'), expectedHidden);
+    }
     assert.equal(await evaluate('__FORZERO__.ui.mapTitle.textContent'), 'Mistperch Lake & Ridge Road Map');
     assert.equal(await evaluate('__FORZERO__.ui.mapCourse.textContent'), 'Roads Around Mistperch Lake');
     await evaluate(`(() => {
       const { ui } = __FORZERO__;
-      ui.mapToggle.click();
+      ui.mapReturn.click();
       ui.coursePicker.value = 'shunde2-climb';
       ui.coursePicker.dispatchEvent(new Event('change'));
       ui.raceMode.value = ui.raceMode.options[0].value;
@@ -604,15 +611,15 @@ try {
       const chaseTitle=u.activityTitle.textContent;
       u.pause.click();
       const paused=state();
-      u.mapToggle.click();
+      u.miniButton.click();
       const mapHidesCallout=!visible(u.callout)&&visible(u.mapScreen);
-      u.mapToggle.click();
+      u.mapReturn.click();
       const resumedCallout=state();
       u.exitActivity.click();
       return {free,courier,courierTitle,countdown,timedExit,missed,rejoined,chase,chaseTitle,chaseExit,paused,
         mapHidesCallout,resumedCallout,after:state()};
     } finally {
-      if (!u.mapScreen.hidden) u.mapToggle.click();
+      if (!u.mapScreen.hidden) u.mapReturn.click();
       u.raceMode.value=previousMode;
       updateHud();
     }
@@ -719,7 +726,7 @@ try {
     const f=__FORZERO__,u=f.ui,r=f.race;
     const originalCourse=u.coursePicker.value;
     u.coursePicker.value='endurance';u.coursePicker.dispatchEvent(new Event('change'));
-    u.mapToggle.click();
+    u.miniButton.click();
     const start=u.stationList.querySelector('.practice-btn');
     if (!start || r.event.id!=='endurance' || !r.event.stages?.length) throw Error('Endurance map practice is missing');
     start.click();
@@ -1040,13 +1047,13 @@ try {
     const event = makeNetworkCourse(route.route, network);
     if (campus === 'ucl') {
       assert.ok(route.totalLength > 1280 && route.code.length > 256);
-      await evaluate('__FORZERO__.ui.mapToggle.click()');
+      await evaluate('__FORZERO__.ui.miniButton.click()');
       assert.equal(await evaluate("document.getElementById('hospitalRoute') === null"), true);
       assert.equal(await evaluate('__FORZERO__.ui.mapRouteBuild.hidden'), false);
       await evaluate('__FORZERO__.ui.mapRouteBuild.click()');
       assert.match(await evaluate('__FORZERO__.ui.routeBuilderStatus.textContent'), /max 3000 m and 64 road segments/);
       assert.equal(await evaluate('__FORZERO__.ui.routeBuildApply.disabled'), true);
-      await evaluate('__FORZERO__.ui.mapToggle.click();__FORZERO__.ui.seedButton.click();__FORZERO__.ui.seedInput.select()');
+      await evaluate('__FORZERO__.ui.mapReturn.click();__FORZERO__.ui.seedButton.click();__FORZERO__.ui.seedInput.select()');
       assert.equal(await evaluate('__FORZERO__.ui.seedInput.maxLength'), saveRules.ROUTE_RULES.maxCodeLength);
       await rpc('Input.insertText', { text: route.code }, sessionId);
       assert.equal(await evaluate('__FORZERO__.ui.seedInput.value'), route.code);
@@ -1136,7 +1143,7 @@ try {
   })()`);
   await wait('Number(__FORZERO__.ui.replayDetail.dataset.timeMs) === __FORZERO__.race.lastRun.splits[1]',
     'Timed replay did not seek to the chosen original split time');
-  await evaluate('__FORZERO__.ui.mapToggle.click()');
+  await evaluate('__FORZERO__.ui.mapReturn.click()');
   assert.equal(await evaluate('/[\\p{Script=Han}]/u.test(__FORZERO__.ui.raceReview.innerText)'), false);
   await chooseLanguage('zh-CN');
   await evaluate('__FORZERO__.closeSettings();__FORZERO__.updateHud()');
