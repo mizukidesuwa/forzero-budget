@@ -1,7 +1,8 @@
 // @ts-check
 import { clamp, ROAD_Y } from '../core/math.js';
+import { flyoverClearance } from '../data/traffic.js';
 import { mapAuthoringLimits as limits, mapColliderMargin, mapTerrainAppearance } from '../data/map-authoring.js';
-import { emitBarrier, emitParkBench, emitQuarryBlock, emitStreetLamp } from './assets/index.js';
+import { createCycleFootbridge, emitCycleFootbridge, emitCampusPortal, emitBarrier, emitParkBench, emitQuarryBlock, emitStreetLamp, emitStreetTreeBed } from './assets/index.js';
 import {
   along, campusFootprint, closeToBlock, emitTerrain, indexStreets, joinTrack,
   makeCourse, nearestPathSpot, ribbon, road, scenery, street, streetCell, streetGapSquared,
@@ -12,11 +13,13 @@ import { MapPackageError } from './map-package-format.js';
 /** @typedef {import('./map-package-format.js').MapAsset} MapAsset */
 /** @typedef {import('./map-package-format.js').MapSpawn} MapSpawn */
 /** @typedef {ReturnType<typeof street>} RoadPath */
-/** @typedef {{scenery: Pick<typeof scenery, 'box' | 'quad' | 'tube'>, footprint?: (x: number, z: number, width: number, depth: number, yaw: number, height: number) => void}} MapAssetSinks */
+/** @typedef {{scenery: Pick<typeof scenery, 'box' | 'quad' | 'tube' | 'triangle'>, footprint?: (x: number, z: number, width: number, depth: number, yaw: number, height: number) => void}} MapAssetSinks */
 
 /** @param {MapAsset} spec @param {MapAssetSinks} sinks */
 function emitMapAsset(spec, sinks) {
   switch (spec.id) {
+    case 'campus-portal': return emitCampusPortal(spec,sinks);
+    case 'tree-planter': return emitStreetTreeBed(spec,sinks);
     case 'barrier': return emitBarrier(spec, sinks);
     case 'quarry-block': return emitQuarryBlock(spec, sinks);
     case 'park-bench': return emitParkBench(spec, sinks);
@@ -58,10 +61,24 @@ export function createMapPackageScene(pack) {
   const assetsAtHeight = assets.map(spec => ({ spec, y: rideElevation(spec.x, spec.z) }));
   /** @type {ReturnType<typeof campusFootprint>[]} */
   const footprints = [];
+  const bridges = assets.flatMap(spec => spec.id === 'cycle-footbridge' ? [createCycleFootbridge(spec,rideElevation)] : []);
+  for(const bridge of bridges) {
+    for(const side of [-1,1]) for(const v of [-bridge.w,bridge.run+4]) {
+      const [x,,z]=bridge.point(side*(bridge.half+bridge.w),0,v);
+      if(!inside(x,z)) throw new MapPackageError('cycle-footbridge','place both ramps within the map bounds');
+    }
+    for(const pier of bridge.piers)
+      footprints.push(campusFootprint(pier.x,pier.z,pier.width,pier.depth,bridge.yaw,pier.high));
+  }
+  /** @param {number} x @param {number} z */
+  function flyoverAt(x,z) {
+    for(const bridge of bridges){const y=bridge.deckAt(x,z);if(y!==null)return y;}
+    return null;
+  }
   for (const { spec, y } of assetsAtHeight) {
     if (!spec.collides) continue;
     emitMapAsset(spec, {
-      scenery: { box() {}, quad() {}, tube() {} },
+      scenery: { box() {}, quad() {}, tube() {}, triangle() {} },
       footprint: (x, z, w, depth, yaw, top) => footprints.push(campusFootprint(x, z, w, depth, yaw, y + top)),
     });
   }
@@ -83,7 +100,7 @@ export function createMapPackageScene(pack) {
       closest = distance;
       surface = terrainSurface.get(segment.path) ?? 'grass';
     }
-    return surface;
+    return surface === 'grass' && bridges.some(bridge=>bridge.landingAt(x,z)) ? 'paved' : surface;
   }
 
   /** @param {MapSpawn} item @param {string} path */
@@ -152,12 +169,14 @@ export function createMapPackageScene(pack) {
     };
     for (const lane of lanes) ribbon(roadSurface, lane.path, -lane.halfWidth, lane.halfWidth, ROAD_Y,
       mapTerrainAppearance[lane.surface], 0, lane.path.length);
+    for(const bridge of bridges) emitCycleFootbridge(bridge,{scenery});
     for (const { spec, y } of assetsAtHeight) {
       /** @param {number[]} p */
       const lift = ([x, base, z]) => [x, y + base, z];
       emitMapAsset(spec, {
         scenery: {
           box(center, size, color, yaw) { scenery.box(lift(center), size, color, yaw); },
+          triangle(a,b,c,color,normal) { scenery.triangle(lift(a),lift(b),lift(c),color,normal); },
           quad(a, b, c, d, color, normal) { scenery.quad(lift(a), lift(b), lift(c), lift(d), color, normal); },
           tube(a, b, r1, r2, color, sides, capped) { scenery.tube(lift(a), lift(b), r1, r2, color, sides, capped); },
         },
@@ -171,7 +190,7 @@ export function createMapPackageScene(pack) {
     provider: {
       buildScene, getCourses: () => events, getReplayPaths: () => paths, getBuildings: () => footprints,
       getSpawnPoints: () => recovery.map(({ p, heading }, i) => ({ position: p, heading, name: i ? '复位点 ' + i : pack.station })),
-      buildingAt, safeToRide, surfaceKindAt,
+      buildingAt, safeToRide, surfaceKindAt, flyoverAt,
       surfaceAt: (/** @type {number} */ x, /** @type {number} */ z) => surfaceKindAt(x, z) === 'paved',
       // The rectangular map ends at the terrain edge. A sloping edge must
       // still trigger recovery when crossed in an uphill direction.
@@ -179,8 +198,11 @@ export function createMapPackageScene(pack) {
       terrainMeshHeight: (/** @type {number} */ x, /** @type {number} */ z) => inside(x, z) ? rideElevation(x, z) : null,
       nearestSafeRoad,
       cliffHazardAt: (/** @type {number} */ x, /** @type {number} */ z) => !inside(x, z),
-      riderGrade: (/** @type {number[]} */ [x, , z], /** @type {number} */ heading) => {
+      riderGrade: (/** @type {number[]} */ [x, y, z], /** @type {number} */ heading) => {
         const a = Math.cos(heading) * .5, b = Math.sin(heading) * .5;
+        const deck=flyoverAt(x,z);
+        if(deck!==null && Math.abs(deck-y)<=flyoverClearance.deckTolerance)
+          return (flyoverAt(x+a,z+b)??deck)-(flyoverAt(x-a,z-b)??deck);
         return rideElevation(x + a, z + b) - rideElevation(x - a, z - b);
       },
     },

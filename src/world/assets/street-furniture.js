@@ -1,5 +1,49 @@
 // @ts-check
 import { placement, transform } from '../../core/math.js';
+import { streetTreeBedStyle } from '../../data/map-authoring.js';
+
+/** @param {{x:number,z:number,yaw:number}} spec
+ * @param {{scenery:FurnitureBoxSink,footprint?:(x:number,z:number,w:number,d:number,yaw:number,h:number)=>void}} sinks */
+export function emitCampusPortal({x,z,yaw},{scenery,footprint}) {
+  const pose=placement([x,0,z],0,yaw);
+  for(const u of [-3.72,3.72]){
+    const [px,,pz]=transform(pose,[u,0,0]);
+    scenery.box([px,.84,pz],[1.20,1.68,1.13],'#97958a',yaw);
+    scenery.box([px,1.71,pz],[1.30,.105,1.25],'#bbb6aa',yaw);
+    scenery.box([px,2.30,pz],[.44,1.23,.56],'#41675e',yaw);
+    footprint?.(px,pz,1.2,1.13,yaw,3.0);
+  }
+  scenery.box([x,3.10,z],[8.15,.44,.82],'#41675e',yaw);
+  scenery.box([x,3.35,z],[8.30,.09,.94],'#c5b596',yaw);
+}
+
+/** @param {{x:number,z:number,yaw:number,includeTree?:boolean}} spec
+ * @param {{scenery:Pick<import('../../core/shape.js').Shape,'box'|'tube'|'triangle'>,footprint?:(x:number,z:number,w:number,d:number,yaw:number,h:number)=>void}} sinks */
+export function emitStreetTreeBed({x,z,yaw,includeTree=true},{scenery,footprint}) {
+  const {length,width,rim,soil,planting}=streetTreeBedStyle;
+  const pose=placement([x,0,z],0,yaw);
+  /** @param {number} u @param {number} y @param {number} v */
+  const point=(u,y,v)=>transform(pose,[u,y,v]);
+  scenery.box(point(0,.115,0),[length,.22,width],rim,yaw);
+  scenery.box(point(0,.226,0),[length-.17,.028,width-.17],soil,yaw);
+  for(const u of [-.83,.83]){
+    scenery.box(point(u,.255,0),[.40,.095,width-.30],planting,yaw);
+    for(const v of [-.31,.26]) scenery.box(point(u+.06,.317,v),[.12,.044,.14],'#d9ba90',yaw);
+  }
+  if(includeTree){
+    scenery.tube(point(0,.22,0),point(.08,3,0),.14,.085,'#77634e',7);
+    for(const [u,h,v,r] of [[0,3.32,0,1.34],[-.77,3.02,.32,.80],[.70,3.12,-.36,.92]]){
+      const top=point(u,h+r*.76,v),bottom=point(u,h-r*.55,v);
+      for(let i=0;i<7;i++){
+        const a=i*2*Math.PI/7,b=(i+1)*2*Math.PI/7;
+        const p=point(u+r*Math.cos(a),h,v+r*.80*Math.sin(a)),q=point(u+r*Math.cos(b),h,v+r*.80*Math.sin(b));
+        scenery.triangle(top,q,p,i%2?'#789157':'#6b8653',[.2,.9,.15]);
+        scenery.triangle(bottom,p,q,'#59734b',[0,-.5,.4]);
+      }
+    }
+  }
+  footprint?.(x,z,length,width,yaw,.24);
+}
 
 /**
  * @typedef {{ box: Function }} FurnitureBoxSink

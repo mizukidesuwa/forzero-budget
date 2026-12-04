@@ -30,6 +30,8 @@ node --input-type=module -e "import * as assets from './src/world/assets/index.j
 
 ## 2. 接入场景和自由骑行
 
+深大和公开资产目录 3 共用骑行天桥、行道树花坛及校门门架。用 `createCycleFootbridge()` 生成一次桥面、坡脚和桥墩布局，再将同一份布局交给 `emitCycleFootbridge()` 和地图的 `flyoverAt()`。地面查询使用实际道路和坡脚铺装。已有树木可向 `emitStreetTreeBed()` 传入 `includeTree: false` 并登记花坛足迹。作者套件内的 `cycle-crossing.json` 提供可骑行的完整示例。[天桥](../assets/cycle-footbridge.js) · [花坛与门架](../assets/street-furniture.js)
+
 | 接入位置 | 新地图提供的内容 |
 | --- | --- |
 | 地图注册 | 在双端共用目录登记稳定 ID、`mapRevision`、显示与旅行信息、固定赛道 ID。按需声明 `workshop.revision`、`seed` 和 `online`。浏览器在构造赛道前调用 `registerCampus(id, provider, mapRevision)`，提供 `buildScene`、`getCourses`、`rideElevation`、`safeToRide` 和 `surfaceAt`。 [共享目录](../../data/maps.cjs) · [注册与查询](../registry.js) |

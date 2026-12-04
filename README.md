@@ -16,12 +16,12 @@
 
 栖霭湖山道可从本仓库源码构建。运行 `npm ci` 和 `npm run build:release` 后，桌面启动器在 `dist-v2/desktop/`，手机离线版和桌面 ZIP 的文件名与校验值见 `dist-v2/build-manifest.json`。在自由骑行中点到站按钮，再从「选择目的地」前往华南的雾楹门广场。 [版本变更](CHANGELOG.md) · [构建与迁移指南](FORZERO-WORK-GUIDE.md#栖霭湖山道迁移与验证)
 
-发行包可从 GitHub **[Releases（`v3.1.9`）](https://github.com/mizukidesuwa/forzero-budget/releases/tag/v3.1.9)** 下载。
+发行包可从 GitHub **[Releases（`v3.1.10`）](https://github.com/mizukidesuwa/forzero-budget/releases/tag/v3.1.10)** 下载。
 
-- **Windows 免安装完整版（强烈推荐，开箱即联机）**：下载 `forzero-budget-windows-x64-3.1.9.zip`（内置便携 `runtime\node.exe`），完整解压后双击 **`启动游戏.bat`** 即可直接本地自动存档与建房联机，**无需电脑提前安装 Node.js**。
-- **轻量跨平台版（需自备 Node.js 22+）**：下载 `forzero-budget-3.1.9.zip`，适合已安装 Node.js 22+ 或自行部署常驻服的用户。
-- **手机离线单文件版**：下载 `forzero-budget-mobile-3.1.9.html`，直接用手机浏览器打开即可离线游玩。
-- **地图作者套件**下载 `forzero-map-author-kit-3.1.9.zip`。其中有格式指南、资产目录和可导入的示例地图。
+- **Windows 免安装完整版（强烈推荐，开箱即联机）**：下载 `forzero-budget-windows-x64-3.1.10.zip`（内置便携 `runtime\node.exe`），完整解压后双击 **`启动游戏.bat`** 即可直接本地自动存档与建房联机，**无需电脑提前安装 Node.js**。
+- **轻量跨平台版（需自备 Node.js 22+）**：下载 `forzero-budget-3.1.10.zip`，适合已安装 Node.js 22+ 或自行部署常驻服的用户。
+- **手机离线单文件版**：下载 `forzero-budget-mobile-3.1.10.html`，直接用手机浏览器打开即可离线游玩。
+- **地图作者套件**下载 `forzero-map-author-kit-3.1.10.zip`。其中有格式指南、资产目录和可导入的示例地图。
 - **灰岭采石场地图包**可直接下载 `grey-ridge-quarry.json`。进入「设置 → 地图内容包 → 导入地图」，再从装车坪站进入。
 - **源码与自行构建**：本仓库主干仅保留工程源码与验证脚本，发行产物可通过 `npm run build:release` 在本地 `dist-v2/` 生成。
 
@@ -74,18 +74,18 @@
 ## 本地运行方式
 
 ### 1. 桌面完整版（推荐，支持本地自动存档与好友联机）
-- 从 GitHub Releases 下载并完整解压 **`forzero-budget-windows-x64-3.1.9.zip`**（免装 Node.js）或轻量版 `forzero-budget-3.1.9.zip`（或自行执行 `npm run build:release:win` / 打开 `dist-v2/desktop/`）：
+- 从 GitHub Releases 下载并完整解压 **`forzero-budget-windows-x64-3.1.10.zip`**（免装 Node.js）或轻量版 `forzero-budget-3.1.10.zip`（或自行执行 `npm run build:release:win` / 打开 `dist-v2/desktop/`）：
   - **Windows 一键启动**：双击 **`启动游戏.bat`**（优先调用包内 `runtime\node.exe`，自动启动本地应用壳并将存档同步至 `save/player-data.json`，关闭网页约 8 秒后后台自动退出；若轻量版未检测到 Node.js 会降级打开 `index.html`）。
   - **直接浏览器游玩**：直接用现代浏览器打开 `index.html`（支持 `file://` 离线单人游玩与导入/导出 JSON 备份）。
   - **常驻服务部署**（需要 Node.js 22+）：
     ```sh
-    cd forzero-budget-3.1.9
+    cd forzero-budget-3.1.10
     HOST=127.0.0.1 PORT=8787 node server.mjs
     ```
 
 ### 2. 手机单文件离线版
 - 在「设置 → 显示」可选择自动、原生或指定短边尺寸（540、720、900、1080、1440 像素）。选项下方显示实际渲染尺寸。旧版清晰和性能设置会继续生效，直到手动改选。若手机浏览器把新版离线文件作为独立存储空间，可在旧文件中导出存档，再到新版设置中导入。
-- 从当前正式版下载 `forzero-budget-mobile-3.1.9.html`，或使用当前构建在 `dist-v2/build-manifest.json` 的 `mobile.file` 标出的 HTML。手机浏览器可直接打开，支持竖屏与横屏触屏。
+- 从当前正式版下载 `forzero-budget-mobile-3.1.10.html`，或使用当前构建在 `dist-v2/build-manifest.json` 的 `mobile.file` 标出的 HTML。手机浏览器可直接打开，支持竖屏与横屏触屏。
 
 ### 3. 本地构建与自动化测试
 
