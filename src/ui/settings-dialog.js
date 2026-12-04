@@ -1,6 +1,7 @@
 import { clamp } from '../core/math.js';
 import { getStorage } from '../core/state.js';
 import { cameraViews, knownSoundVolume, soundVolumeRange } from '../data/interface.js';
+import { fixedShortEdges, knownShortEdge } from '../data/display-resolution.js';
 import { riderSkinPrompt } from '../data/rider-skin-prompt.js';
 import { getOnlineRoom, showOnlineDialog, syncOnlineProfile } from '../online/client.js';
 import { BlindNav } from '../race/blind-nav.js';
@@ -45,17 +46,27 @@ export function createSettingsController({
 }) {
   const cameraOrder = Object.keys(cameraViews);
 
-  function graphicsScale(width, height, adaptive) {
-    const screen = Math.min(devicePixelRatio || 1, 1.60);
-    const mode = preferences.resolution;
-    const factor = mode === 'sharp' ? 1.25 : mode === 'fast' ? .75 : adaptive;
-    const budget = mode === 'sharp' ? 2580000 : mode === 'fast' ? 930000 : 1680000;
-    return Math.min(screen * factor, Math.sqrt(budget / (width * height)));
+  function showResolutionControls() {
+    for (const value of ['sharp', 'fast']) {
+      const option = ui.settingsResolution.querySelector(`option[value="${value}"]`);
+      option.disabled = option.hidden = preferences.resolution !== value;
+    }
+    ui.settingsResolution.value = preferences.resolution;
+    ui.fixedResolutionRow.hidden = preferences.resolution !== 'fixed';
+    ui.fixedResolution.value = String(preferences.fixedShortEdge);
   }
 
-  function updateGraphicsStatus(frame) {
+  function updateResolutionOptions(width, height) {
+    for (const option of ui.fixedResolution.options) {
+      const scale = Number(option.value) / Math.min(width, height);
+      option.textContent = Math.round(width * scale) + ' × ' + Math.round(height * scale);
+    }
+  }
+
+  function updateGraphicsStatus(frame, limited) {
     const aa = frame.samples ? frame.samples + '× MSAA + FXAA' : frame.fxaa ? 'FXAA' : translate('抗锯齿已关闭');
     setText(ui.settingsStatus, frame.width + ' × ' + frame.height + ' · ' + aa);
+    ui.resolutionLimit.hidden = !limited;
   }
 
   function applyHudScale() {
@@ -74,7 +85,7 @@ export function createSettingsController({
   }
 
   function fillPreferences() {
-    ui.settingsResolution.value = preferences.resolution;
+    showResolutionControls();
     ui.settingsAA.value = preferences.aa;
     ui.settingsGhost.checked = preferences.ghost;
     ui.settingsBrakeLine.checked = preferences.brakeLine;
@@ -223,6 +234,7 @@ export function createSettingsController({
   function initSettings(initMapReplay) {
     workshop.initWorkshop();
     initMapReplay();
+    for (const edge of fixedShortEdges) ui.fixedResolution.add(new Option(String(edge), String(edge)));
     fillPreferences();
     ui.driverName.value = driverProfile.name;
     for (const [choices, select] of [[vehicleChoices, ui.vehiclePicker], [bicyclePaints, ui.bikePaint]]) {
@@ -327,7 +339,16 @@ export function createSettingsController({
         setSettingsOpen(false); setPriorTimestamp(undefined); clearInput(); focusStage();
       }
     });
-    for (const [key, control] of [['resolution', ui.settingsResolution], ['aa', ui.settingsAA], ['weather', ui.settingsWeather]]) {
+    ui.settingsResolution.addEventListener('change', () => {
+      preferences.resolution = ui.settingsResolution.value;
+      showResolutionControls();
+      savePreferences();
+    });
+    ui.fixedResolution.addEventListener('change', () => {
+      preferences.fixedShortEdge = knownShortEdge(Number(ui.fixedResolution.value));
+      savePreferences();
+    });
+    for (const [key, control] of [['aa', ui.settingsAA], ['weather', ui.settingsWeather]]) {
       control.addEventListener('change', () => {
         preferences[key] = control.value;
         if (key === 'weather') saveEnvironmentPreferences();
@@ -380,7 +401,7 @@ export function createSettingsController({
   }
 
   return {
-    graphicsScale,
+    updateResolutionOptions,
     updateGraphicsStatus,
     fillPreferences,
     applyHudScale,

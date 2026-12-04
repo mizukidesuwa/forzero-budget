@@ -14,6 +14,7 @@ function module(name, paths, source, release = [], windows = []) {
 
 // Match boundaries that have their own checks. Shared contracts deliberately match each affected boundary.
 export const verificationModules = [
+  module('display-resolution', /^src\/data\/display-resolution\.js$/, ['browser'], ['browser', 'player-performance']),
   module('map-packs', /^src\/world\/maps\/packs\/[^/]+\.json$/, ['map-packages']),
   module('published-maps', /^src\/world\/maps\/packs\/(?!grey-ridge-quarry\.json$)[^/]+\.json$/, [], ['map-published-browser']),
   module('grey-ridge', /^src\/world\/maps\/packs\/grey-ridge-quarry\.json$/, [], ['map-quarry-browser']),

@@ -1,0 +1,131 @@
+import assert from 'node:assert/strict';
+import { setTimeout as delay } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
+
+export async function verifyDisplaySettings(rpc, desktopFile, mobileFile) {
+  const results = [];
+  for (const mobile of [false, true]) {
+    const { browserContextId } = await rpc('Target.createBrowserContext', {});
+    try {
+      const { targetId } = await rpc('Target.createTarget', { url: 'about:blank', browserContextId });
+      const { sessionId } = await rpc('Target.attachToTarget', { targetId, flatten: true });
+      const send = (method, params = {}) => rpc(method, params, sessionId);
+      const evaluate = async expression => {
+        const response = await send('Runtime.evaluate', { expression, userGesture: true, returnByValue: true, awaitPromise: true });
+        if (response.exceptionDetails) throw Error(response.exceptionDetails.exception?.description ?? response.exceptionDetails.text);
+        return response.result.value;
+      };
+      const waitForGame = async previous => {
+        const limit = Date.now() + 45000;
+        while (!await evaluate(`!!globalThis.__FORZERO__?.ready && performance.timeOrigin !== ${previous}`)) {
+          if (Date.now() > limit) throw Error('Display test page did not initialize');
+          await delay(100);
+        }
+      };
+      const metrics = (width, height) => send('Emulation.setDeviceMetricsOverride', {
+        width, height, screenWidth: width, screenHeight: height, deviceScaleFactor: mobile ? 2.75 : 1, mobile,
+      });
+      const change = (control, value) => evaluate(`(() => {
+        const el = __FORZERO__.ui[${JSON.stringify(control)}];
+        el.value = ${JSON.stringify(value)};
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      })()`);
+      const sample = async (mode, edge, deviceLimit = Infinity) => {
+        const result = await evaluate(`(async () => {
+          const { canvas, stage, ui, preferences } = __FORZERO__;
+          for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+          const gl = canvas.getContext('webgl2'), w = stage.clientWidth, h = stage.clientHeight;
+          const option = ui.fixedResolution.selectedOptions[0];
+          return { stage: [w,h], actual: [gl.drawingBufferWidth,gl.drawingBufferHeight], dpr: devicePixelRatio,
+            mode: preferences.resolution, edge: preferences.fixedShortEdge, status: ui.settingsStatus.textContent,
+            label: option?.textContent, showSizes: !ui.fixedResolutionRow.hidden, limited: !ui.resolutionLimit.hidden,
+            modes: [...ui.settingsResolution.options].filter(o => !o.disabled && !o.hidden).map(o => o.value),
+            visible: ui.settingsDialog.open && !ui.displaySettings.hidden, aa: preferences.aa, error: gl.getError() };
+        })()`);
+        const [w,h] = result.stage;
+        assert.equal(result.mode, mode);
+        assert.equal(result.visible, true);
+        assert.equal(result.showSizes, mode === 'fixed');
+        assert.equal(result.error, 0);
+        assert.ok(result.status.startsWith(result.actual.join(' × ') + ' · '), result.status);
+        const legacy = mode === 'sharp' || mode === 'fast';
+        assert.deepEqual(result.modes, ['auto', 'native', 'fixed', ...(legacy ? [mode] : [])]);
+        if (mode !== 'auto') {
+          const ratio = mode === 'native' ? result.dpr : mode === 'fixed' ? edge / Math.min(w,h) :
+            Math.min(Math.min(result.dpr, 1.6) * (mode === 'sharp' ? 1.25 : .75),
+              Math.sqrt((mode === 'sharp' ? 2580000 : 930000) / (w*h)));
+          const effective = Math.min(ratio, deviceLimit / w, deviceLimit / h);
+          assert.equal(result.limited, ratio > effective);
+          assert.deepEqual(result.actual, [Math.round(w*effective), Math.round(h*effective)]);
+          if (mode === 'fixed') {
+            assert.equal(result.edge, edge);
+            assert.equal(result.label, result.actual.join(' × '));
+          }
+        }
+        results.push({ device: mobile ? 'phone' : 'desktop', mode, edge, stage: result.stage, actual: result.actual });
+        return result;
+      };
+      const reload = async () => {
+        const previous = await evaluate('performance.timeOrigin');
+        await send('Page.reload');
+        await waitForGame(previous);
+        await evaluate('__FORZERO__.openSettings()');
+      };
+      await send('Page.enable');
+      await metrics(mobile ? 412 : 1920, mobile ? 820 : 1080);
+      await send('Emulation.setTouchEmulationEnabled', { enabled: mobile });
+      await send('Page.navigate', { url: pathToFileURL(mobile ? mobileFile : desktopFile).href });
+      await waitForGame(0);
+      await evaluate('__FORZERO__.openSettings()');
+      await sample('auto');
+      const old = mobile ? 'fast' : 'sharp';
+      await evaluate(`localStorage.setItem('szu-litchi-display-1', JSON.stringify({resolution:'${old}',aa:'fxaa',soundVolume:37}))`);
+      await reload();
+      assert.equal((await sample(old)).aa, 'fxaa');
+      await change('settingsLanguage', 'en');
+      assert.equal(await evaluate('__FORZERO__.ui.settingsResolution.selectedOptions[0].textContent.includes("Previous")'), true);
+      await change('settingsAA', 'off');
+      await reload();
+      assert.equal((await sample(old)).aa, 'off');
+      assert.equal(await evaluate('__FORZERO__.preferences.soundVolume'), 37);
+      await evaluate('__FORZERO__.closeSettings(); __FORZERO__.ui.expand.click()');
+      await evaluate('__FORZERO__.openSettings()');
+      await change('settingsResolution', 'native');
+      await sample('native');
+      await change('settingsResolution', 'fixed');
+      for (const edge of [540,720,900,1080,1440]) {
+        await change('fixedResolution', String(edge));
+        await sample('fixed', edge);
+      }
+      await reload();
+      await sample('fixed', 1440);
+      await metrics(mobile ? 820 : 1280, mobile ? 412 : 720);
+      await sample('fixed', 1440);
+      await evaluate('__FORZERO__.closeSettings(); __FORZERO__.ui.expand.click()');
+      await evaluate('__FORZERO__.openSettings()');
+      await change('settingsResolution', 'native');
+      const resized = await sample('native');
+      assert.deepEqual(resized.stage, mobile ? [820,412] : [1280,720]);
+      await change('settingsResolution', 'auto');
+      await reload();
+      await sample('auto');
+      if (mobile) {
+        // Exercise the device-limit notice with a smaller reported GPU viewport.
+        await send('Page.addScriptToEvaluateOnNewDocument', { source: `{
+          const query = WebGL2RenderingContext.prototype.getParameter;
+          WebGL2RenderingContext.prototype.getParameter = function (name) {
+            if (name === this.MAX_VIEWPORT_DIMS) return new Int32Array([800,800]);
+            return query.call(this, name);
+          };
+        }` });
+        await reload();
+        await change('settingsResolution', 'native');
+        await sample('native', undefined, 800);
+      }
+    } finally {
+      await rpc('Target.disposeBrowserContext', { browserContextId });
+    }
+  }
+  console.log('Desktop and mobile display modes, five sizes, resize, legacy settings and persistence passed.');
+  return results;
+}
