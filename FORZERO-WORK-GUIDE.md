@@ -177,7 +177,7 @@ node szu-litchi-dev/online/verify.mjs                        # 联机服务端 A
 | `src/render/` | WebGL2 分块上传、着色器、天空/天气渲染与视锥剔除 | 不承载游戏规则判定或存档逻辑 |
 | `src/ui/` | DOM 交互、HUD、小地图、音效与本地存档同步 | 不在 `app.js` 内混写物理/地图算法，不擅自扩充一级菜单按钮 |
 
-- **基线与版本同步**：合法变更几何、资产或升级版本号时，须同步核对并更新 `scripts/build.mjs` 版本常量、`scripts/verify-assets.mjs` 与 `scripts/verify-maps.mjs` 快照，禁止注释或弱化断言；服务端迁移序列同步支持前序正式版存档读取。
+- 正式版本以 `package.json` 为准。用 `npm version --no-git-tag-version patch`（或指定版本）更新包与锁文件。npm 的 version 钩子运行 `scripts/sync-release-version.mjs`，同步玩家下载入口，并将上一个正式版加入桌面存档兼容清单。构建使用同一版本生成页面、服务端说明、清单和文件名。几何或资产变化时核对对应基线，仅更新经审阅的合法差异。
 
 ### 2.1.0 玩法入口
 

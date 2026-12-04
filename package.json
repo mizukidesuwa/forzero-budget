@@ -1,9 +1,10 @@
 {
   "name": "forzero-budget",
-  "version": "3.1.6",
+  "version": "3.1.7",
   "private": true,
   "description": "FORZERO: BUDGET (有限竞速：地贫线) build tooling",
   "scripts": {
+    "version": "node scripts/sync-release-version.mjs",
     "test": "node scripts/verify-all.mjs --fast",
     "lint": "eslint src server scripts && node scripts/verify-hygiene.mjs",
     "lint:ast": "eslint src server scripts",

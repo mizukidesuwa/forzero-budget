@@ -905,7 +905,6 @@ function buildUclWorld(legacyUclFence = false) {
     if(!uclStreetAt(x,z,2.3)&&!uclBuildingAt(x,z,2.3)) deciduous(x,z,size,1);
   }
   indexGroundSurfaces();
-  for(const event of londonCourses) refineLondonRace(event);
 }
 
 function londonGateSpan(frame,fallback) {
@@ -2071,6 +2070,7 @@ function londonLantern(x, z) {
 
 registerCampus('ucl', {
   buildScene: ({ legacyUclFence }) => buildUclWorld(legacyUclFence),
+  refineCourses: () => londonCourses.forEach(refineLondonRace),
   getCourses: () => londonCourses,
   getReplayPaths: () => londonRoads.values(),
   roadNameAt: (x, z) => uclWayByPath.get(uclStreetAt(x, z, 1.15)),

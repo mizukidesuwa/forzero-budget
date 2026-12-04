@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { buildIdentity, stampBuildIdentity } from './build-manifest.mjs';
+import { playerDownloads } from './sync-release-version.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const require = createRequire(import.meta.url);
@@ -20,9 +21,11 @@ function walkFiles(dir, extensions, out = []) {
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
 const version = pkg.version;
 const build = buildIdentity(pkg);
-const buildSource = fs.readFileSync(path.join(ROOT, 'scripts', 'build.mjs'), 'utf8');
-const buildVersionMatch = buildSource.match(/const VERSION = '([^']+)';/);
-assert(buildVersionMatch && buildVersionMatch[1] === version, `scripts/build.mjs VERSION mismatch (${buildVersionMatch?.[1]} !== ${version})`);
+const lock = JSON.parse(fs.readFileSync(path.join(ROOT, 'package-lock.json'), 'utf8'));
+assert.equal(lock.version, version, 'Lockfile version must match package.json');
+assert.equal(lock.packages[''].version, version, 'Locked root package must match package.json');
+const playerReadme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
+assert.equal(playerDownloads(playerReadme, version), playerReadme, 'Player downloads must match package.json');
 
 const indexHtml = fs.readFileSync(path.join(ROOT, 'src', 'index.html'), 'utf8');
 stampBuildIdentity(indexHtml, build, { labels: 2, file: 'src/index.html' });

@@ -7,14 +7,12 @@ import { buildIdentity, buildManifestName, describeBuildFile, mobileBuildFile, r
 import { makeMapAuthorKit } from './build-map-author-kit.mjs';
 import { createDeterministicZip } from './deterministic-zip.mjs';
 
-export const VERSION = '3.1.6';
-
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '..');
 const srcDir = join(root, 'src');
 const onlineDir = join(root, 'server');
 const build = buildIdentity(JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')));
-if (build.version !== VERSION) throw new Error('package.json and build version differ');
+export const VERSION = build.version;
 
 const args = new Set(process.argv.slice(2));
 const release = args.has('--release');

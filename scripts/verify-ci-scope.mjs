@@ -53,14 +53,13 @@ assert.ok(full.browser.includes('ride-audio') && full.browser.includes('map-pack
 assert.deepEqual(full.localPerformance, ['player-performance', 'performance']);
 assert.ok(full.localPerformance.every(id => !ids(full).includes(id)));
 
-const versionFiles = ['package.json', 'package-lock.json', 'scripts/build.mjs', 'server/server.mjs'];
+const versionFiles = ['package.json', 'package-lock.json', 'server/server.mjs'];
 const compatible = {
   'package.json': ['{"version":"3.0.2","scripts":{"test":"a"}}', '{"version":"3.0.3","scripts":{"test":"a"}}'],
   'package-lock.json': [
     '{"version":"3.0.2","packages":{"":{"version":"3.0.2"},"node_modules/a":{"version":"1.0.0"}}}',
     '{"version":"3.0.3","packages":{"":{"version":"3.0.3"},"node_modules/a":{"version":"1.0.0"}}}',
   ],
-  'scripts/build.mjs': ["export const VERSION = '3.0.2';\nconst flag = true;", "export const VERSION = '3.0.3';\nconst flag = true;"],
   'server/server.mjs': [
     "const desktopSaveVersions = ['3.0.1','3.0.0'];\nconst flag = true;",
     "const desktopSaveVersions = ['3.0.2','3.0.1','3.0.0'];\nconst flag = true;",
@@ -68,6 +67,7 @@ const compatible = {
 };
 assert.deepEqual(ids(filePlan(versionFiles, compatible)), []);
 assert.deepEqual(ids(filePlan(versionFiles, compatible, { release: true })), []);
+assert.ok(ids(filePlan(['scripts/build.mjs'])).includes('release-staging'));
 for (const file of versionFiles) {
   const [before, after] = compatible[file];
   const changed = file.endsWith('.json') ? after.replace('"1.0.0"', '"2.0.0"').replace('"test":"a"', '"test":"b"') :
