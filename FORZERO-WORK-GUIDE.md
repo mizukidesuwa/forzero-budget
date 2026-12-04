@@ -211,6 +211,11 @@ node szu-litchi-dev/online/verify.mjs                        # 联机服务端 A
 - `src/race/courier.js` 通过事件/会话种子注入随机源，`src/race/feedback.js` 与 `src/ui/app.js` 在完赛复盘显示尾流、车流、逆风、路面和弯道反馈。
 - 定向验收使用 `node scripts/verify-212.mjs`、`node scripts/verify-210.mjs`、`node scripts/verify-esm-parity.mjs`、`node scripts/verify-browser.mjs`、`node scripts/verify-performance.mjs` 和 `node scripts/verify-four-player.mjs --drive`。
 
+### UCL 街景与地图作者套件
+
+- [UCL 街段建模](src/world/maps/ucl/streetscape.js) 包含罗素广场酒店和联排住宅、IOE 东西入口、医院前场和书店街角。IOE 西侧平台的网格和骑行高度共用 `src/data/map-assets.js` 中的平面范围和标高。
+- [共享立面构件](src/world/assets/architectural-frontage.js) 由资产索引统一导出。作者套件目录 4 的放置方式见 [UGC 指南](src/world/maps/UGC.md#建筑立面构件)。用 `node scripts/verify-map-packages.mjs` 核对版本、朝向、高程与碰撞。
+
 ### 2.3.1 地图资产精修与性能入口
 
 - src/world/assets/campus-v220.js 是三张地图共用的纯函数细节发射器，src/data/map-assets.js 保存版本标记、风格参数和性能预算。2.1.2 的旧地图函数与资产保留为 legacy 基础层。

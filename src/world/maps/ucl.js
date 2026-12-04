@@ -37,6 +37,11 @@ import {
   uclCampusInfo, uclStreetIndex, uclWayByPath, uclWays,
 } from './ucl/layout.js';
 
+import {
+  bedfordConcreteFront, bedfordEntrances, bookshopUpperFloors, concourseHeight, emitConcourse, engineeringFront,
+  graftonForecourt, royalNationalHotel, russellEastBlock, tavistockHotel, terraceBlock,
+} from './ucl/streetscape.js';
+
 function uclStreetAt(x,z,extra=0) {
   const segments=uclStreetIndex.get(streetCell(x,z))??[];
   let nearest=null,best=Infinity;
@@ -198,15 +203,15 @@ const londonTerraces=[
   [-217.4,-104.6,18.4,17,14],[-212,6,30,82,15],[-201,105,56,87,14],
   [-204,225,47,80,15],[-199,339,43,88,16],[-255,5,31,82,16],
   [-255,116,27,89,16],[-255,232,31,96,17],[-251.5,358,32,108,15],
-  [-146,93,18,25,15],[-132,145,39,44,16],[-47,142.5,74,58,16],
-  [-27.8,222,41.4,64,15],[-77,221,43,65,15],[-23,350,44,77,15],
+  [-146,93,18,25,15],[-132,145,39,44,16],[-47,142.5,74,58,16,'gower-west'],
+  [-27.8,222,41.4,64,15,'gower-west'],[-77,221,43,65,15],[-23,350,44,77,15],
   [-76,358,44,61,16],[-24,478,44,113,15],[-72,478,47,118,15],
   [25,252,30,48,16],[29.5,315,30,62,16],[40,469,33,75,16],
   [90,-171,37,21,14],[262.5,-94,18,49,17],
   [295,-91,41,54,17],[284,17,49,55,17],[371,6,46,126,15],
-  [372,248,50,164,19],[373,355,53,26,18],[379,449,29,104,18],[428,463,35,94,19],
-  [306,550,70,28,15]
-].map(([x,z,w,d,h],i)=>londonLot('','',i%4===1?'stone':'brick',x,z,w,d,h));
+  [372,248,50,164,19],[373,355,53,26,18],[379,449,29,104,18,'russell-east'],[428,463,35,94,19],
+  [306,550,70,28,15,'russell-south']
+].map(([x,z,w,d,h,frontage],i)=>({...londonLot('','',i%4===1?'stone':'brick',x,z,w,d,h),frontage}));
 const uclLandmarks=[
   {name:'UCL · Main Quad',x:uclQuad.x,z:uclQuad.z},
   ...[uclLibrary,cruciform,hospital,senateHouse,ioe,studentCentreLot].map(({name,x,z})=>({name,x,z})),
@@ -694,6 +699,9 @@ function londonGroundSurfaces() {
     strip(pavement,path,path.width+.42,ROAD_Y,id==='quad'?stone:'#bab2a6');
   for(const {id,path} of uclWays) if(!londonPaths.has(id))
     strip(pavement,path,path.width+1.80,ROAD_Y,'#b9afa2');
+  surface(pavement,[[-126,-81],[-47,-81],[-44,-50],[-107,-33],[-135,-36]],ROAD_Y,'#a4a096');
+  surface(pavement,[[12,168],[51,168],[53,194],[12,182]],ROAD_Y,'#b4aea2');
+  surface(pavement,[[194,253],[211,251],[212,279],[191,289]],ROAD_Y,'#b3a08b');
 }
 
 function londonMarkingSpace(path,d,offset,padding=0) {
@@ -877,8 +885,10 @@ function uclStreetFurniture() {
 function buildUclWorld(legacyUclFence = false) {
   emitTerrain(terrain => {
     terrain.quad([-500,-.021,-475],[700,-.021,-475],[700,-.021,810],[-500,-.021,810],'#a5a09a',[0,1,0]);
+    emitConcourse(terrain);
   });
   londonGroundSurfaces();
+  graftonForecourt();
   londonStreetPaint();
   uclMainQuad();
   emitUclArrivalCourtDetails({ center: [uclCampusInfo.arrival[0], uclCampusInfo.arrival[2]], style: uclArrivalCourtStyle }, {
@@ -1053,7 +1063,7 @@ function terracesBesideRetail(terraces,stores) {
         .filter(([x,xx,z,zz])=>xx-x>=3.0&&zz-z>=4.3);
     });
     return pieces.map(([x0,x1,z0,z1])=>
-      londonLot(lot.name,lot.use,lot.style,(x0+x1)/2,(z0+z1)/2,x1-x0,z1-z0,lot.height));
+      ({...londonLot(lot.name,lot.use,lot.style,(x0+x1)/2,(z0+z1)/2,x1-x0,z1-z0,lot.height),frontage:lot.frontage}));
   });
 }
 
@@ -1132,6 +1142,7 @@ function detailedShopFront(lot,labels) {
   retailLabel(face,{name,kind:lot.kind,width:signWidth},labels);
   streetShopDetail(face,width,lot.kind,style);
   if(lot.kind==='books') {
+    bookshopUpperFloors(lot);
     const corner=facadeOf(lot,3);
     for(let i=0;i<3;i++) retailGlazing(corner,(i-1)*corner.width*.29,corner.width*.265,3.11,style);
     retailLabel(corner,{name:'Waterpebbles',kind:lot.kind,width:13.5},labels);
@@ -1489,6 +1500,10 @@ function hospitalBuilding(lot) {
   glazedHospitalPart(tower,'#73918d',14,[9,8]);
   lotBox(tower,4.0,tower.height+.94,2.2,11.1,1.91,9.2,'#adbab4');
   lotBox(tower,4.0,tower.height+1.93,2.2,11.46,.15,9.58,'#d1d7d0');
+  const back=facadeOf(podium,0);
+  masonry.box(back.point(8,3.45,1.25),[11.8,.34,2.8],'#d1d9d2',back.yaw);
+  for(const u of [3,13]) masonry.box(back.point(u,1.7,2.35),[.20,3.4,.20],'#78918c',back.yaw);
+  for(let j=0;j<4;j++) back.panel(8+(j-1.5)*1.75,1.5,1.57,2.7,'#425e61',.16);
   const f=facadeOf(front,2), entry=5.72;
   const box=(u,y,v,w,h,d,color)=>masonry.box(f.point(u,y,v),[w,h,d],color,f.yaw);
   const door='#4e686c', silver='#c1c9c1';
@@ -1736,6 +1751,7 @@ function bedfordSlab(lot,isSpine=false) {
       face.panel(0,y-step*.45,span+.10,.126,slab,.20);
     }
   }
+  bedfordConcreteFront(lot,isSpine);
   const street=facadeOf(lot,1);
   for(let u=-street.width/2+1.4;u<street.width/2-1;u+=isSpine?5.10:3.72)
     masonry.box(street.point(u,1.90,-.24),[.53,3.80,.66],'#bfb9af',street.yaw);
@@ -1792,16 +1808,13 @@ function ioeBuilding(lot) {
     for(let j=0;j<4;j++) masonry.triangle(corners[j],ridge,corners[(j+1)%4],'#78949a');
   }
 
+  bedfordEntrances(ioeSpine,ioeWestWing,[...ioeCores,bedfordCore]);
   const east=facadeOf(ioeSpine,1);
   const entry=-6.8;
-  masonry.box(east.point(entry,3.01,.64),[10.4,.33,2.53],'#c0bab0',east.yaw);
-  masonry.box(east.point(entry,1.45,-.79),[8.9,2.90,1.65],'#3e565e',east.yaw);
-  for(const u of [-4.26,-2.14,0,2.14,4.26])
-    masonry.box(east.point(entry+u,1.47,.056),[.086,2.93,.093],'#b5b6ae',east.yaw);
   plate(shopSign('IOE  ·  20 BEDFORD WAY','#3a454b','#f2eee3'),
-    east.point(entry,3.03,2.02),8.87,.62,east.yaw);
+    east.point(entry,3.56,3.54),8.87,.42,east.yaw);
   pavement.box(east.point(entry,.023,1.69),[16.2,.046,4.27],'#bab4a8',east.yaw);
-  facadeName(west,'IOE','Woburn Square',3.18,7.62,.79,'#3e4e58','#efede2');
+  facadeName(west,'IOE','Woburn Square',6.44,7.62,.79,'#3e4e58','#efede2');
 }
 
 function soasLibrary(lot) {
@@ -1881,6 +1894,18 @@ function byngChurch(lot) {
       }
       masonry.box(face.point(u+2.4,4.15,.24),[.64,8.3,.56],stone,face.yaw);
     }
+  }
+  const west=facadeOf(lot,3);
+  for(const [u,h] of [[-2.25,5.5],[0,7],[2.25,5.5]]){
+    const bottom=4.1,top=bottom+h;
+    west.panel(u,bottom+h/2,1.65,h,'#545d5a',.088);
+    masonry.triangle(west.point(u-.825,top,.09),west.point(u+.825,top,.09),west.point(u,top+1.50,.09),'#545d5a',west.normal);
+    for(const y of [5.9,7.8,9.3]) west.panel(u,y,1.65,.11,stone,.18);
+    west.panel(u,bottom+h/2,.12,h,stone,.18);
+  }
+  for(const u of [-5.4,5.4]) {
+    masonry.box(west.point(u,5.4,.45),[1.05,10.8,1.12],stone,west.yaw);
+    masonry.tube(west.point(u,10.8,.45),west.point(u,13.15,.45),.72,.06,stone,4);
   }
   for(const s of [-1,1]) {
     const p=lotPoint(lot,lot.w/2-.48,0,s*(lot.depth/2-.48));
@@ -2047,11 +2072,16 @@ function renderLondonBuilding(lot,shopLabels) {
   else if(lot===stPancras) stPancrasChurch();
   else if(lot.style==='street-wall') emitUclStreetWall({ ...lot, width: lot.w, depth: lot.depth, height: lot.height, style: lot.wallStyle }, { urban, scenery });
   else if(lot.style==='infill') emitUclUrbanInfill({ ...lot, style: lot.urbanStyle }, { urban, scenery });
+  else if(lot.frontage==='russell-east') russellEastBlock(lot);
+  else if(lot.name==='Tavistock Hotel') tavistockHotel(lot);
+  else if(lot.frontage==='gower-west'||lot.name==='Gower Street'||lot.name==='25–29 Russell Square') terraceBlock(lot,1);
+  else if(lot.frontage==='russell-south'||lot.name==='44–49 Russell Square'||lot.use==='Russell Square') terraceBlock(lot,2,'#a1624e');
+  else if(lot.name==='Roberts Building') { londonFront(lot,'modern'); engineeringFront(lot); }
   else if(lot.style==='frontage'||!lot.name) londonBlockFront(lot);
   else if(lot.style==='church') byngChurch(lot);
   else if(lot.style==='quad-range') quadStoneRange(lot);
   else if(lot.style==='gallery') bruneiGallery(lot);
-  else if(lot.style==='hotel') { for(const part of lot.parts) londonFront(part,'modern'); }
+  else if(lot.style==='hotel') royalNationalHotel(lot);
   else if(lot.style==='friends'||lot.style==='bma') londonCourtBuilding(lot);
   else if(lot.style==='soas') soasLibrary(lot);
   else if(lot.style==='gibbs') gibbsStation(lot);
@@ -2080,8 +2110,11 @@ registerCampus('ucl', {
   safeToRide: (x, z) => canRideUcl(x, z),
   surfaceAt: (x, z) => uclSurfaceAt(x, z),
   buildingAt: (x, z, margin, y) => uclBuildingAt(x, z, margin, y),
-  rideElevation: () => 0,
-  riderGrade: () => 0,
+  rideElevation: concourseHeight,
+  riderGrade: ([x,,z], heading) => {
+    const dx=.5*Math.cos(heading), dz=.5*Math.sin(heading);
+    return concourseHeight(x+dx,z+dz)-concourseHeight(x-dx,z-dz);
+  },
   waterHazardAt: () => false,
   nearestSafeRoad: () => null,
   gateBanner: londonGateBanner,

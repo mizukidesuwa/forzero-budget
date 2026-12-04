@@ -18,6 +18,12 @@ const sourceRoot = reference ? resolve(reference) : fileURLToPath(new URL('..', 
 const captureRelease = reference ? readReleaseIdentity(sourceRoot) : null;
 const baselinePath = new URL('./fixtures/runtime-baseline.json', import.meta.url);
 const baseline = captureRelease ? null : JSON.parse(readFileSync(baselinePath, 'utf8'));
+if (baseline) {
+  const ucl = JSON.parse(readFileSync(new URL('./fixtures/ucl-streetscape-3.1.12.json', import.meta.url), 'utf8'));
+  Object.assign(baseline.deterministic.batchStats.ucl.shapes, ucl.shapes);
+  baseline.deterministic.batchStats.ucl.totalStaticTris = ucl.totalStaticTris;
+  baseline.deterministic.collisionProbes.ucl.grid.elevSum = ucl.elevationSum;
+}
 const physicsPath = new URL('./fixtures/ride-controls-runtime-v2.json', import.meta.url);
 const physics = captureRelease || captureCurrentPhysics ? null : JSON.parse(readFileSync(physicsPath, 'utf8'));
 const game = await import(pathToFileURL(join(sourceRoot, 'src/test-exports.js')));

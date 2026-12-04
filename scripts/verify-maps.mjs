@@ -435,6 +435,19 @@ if (Object.hasOwn(results, 'szu')) {
 if (Object.hasOwn(results, 'ucl')) {
   assertStudentPassage();
   assertLondonTraffic();
+  const query = game.createWorldQuery('ucl');
+  for (const [z, height] of [[254, 0], [258.9, 1.24], [266, 2.48], [280.9, 1.24], [292, 0]]) {
+    assert.ok(query.safeToRide(195, z, true), 'IOE west approach is open up to the landing');
+    assert.ok(Math.abs(query.rideElevation(195, z) - height) < 1e-8);
+    assert.ok(Math.abs(query.terrainMeshHeight(195, z) - height) < 1e-8);
+  }
+  const square = game.coursesByCampus.ucl.find(course => course.id === 'square-circuit');
+  for (const direction of ['forward', 'reverse']) {
+    const course = getCourseVariant(square, { direction });
+    const run = rideCourse(course, false, 180);
+    assert.equal(run.phase, 'done', JSON.stringify(run));
+    assert.equal(run.passed, course.gates.length);
+  }
 }
 if (Object.hasOwn(results, 'shunde')) {
   assertPavilionWaterReturn();

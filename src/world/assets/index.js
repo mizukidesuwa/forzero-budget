@@ -21,3 +21,4 @@ export {
   emitSzuFrontageDetails,
   emitShundeGateDetails,
 } from './campus-v220.js';
+export { emitCantedBay, emitSashWindow, emitSteppedGable } from './architectural-frontage.js';

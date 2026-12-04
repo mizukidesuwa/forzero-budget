@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { rideCourse } from './lib/drive-course.mjs';
 import { verifyCycleCrossing } from './lib/verify-cycle-crossing.mjs';
-import { createCycleFootbridge } from '../src/world/assets/index.js';
+import { createCycleFootbridge, emitSashWindow, emitCantedBay, emitSteppedGable } from '../src/world/assets/index.js';
+import { facadeMaterials } from '../src/data/map-authoring.js';
+import { Shape } from '../src/core/shape.js';
+import { scenery } from '../src/world/geometry.js';
 import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { readFile, readdir } from 'node:fs/promises';
@@ -145,6 +148,41 @@ const handoffTriangles = worldShapes.reduce((sum, shape) => sum + shape.indices.
 const handoffCells = meshCells({ Mesh: class {} }, worldShapes).length;
 assert.ok(handoffTriangles <= budget.maxTriangles && handoffCells <= budget.maxMeshCells);
 assert.ok(createWorldQuery(handoff.id).buildingAt(24, 25));
+
+// Exercise the same catalogue, import and terrain transform that an author uses.
+const frontage = { ...sample, id: 'frontage-test', assetVersion: 4, assets: [] };
+const emitters = { 'sash-window': emitSashWindow, 'canted-bay': emitCantedBay, 'stepped-gable': emitSteppedGable };
+for (const [index, id] of Object.keys(emitters).entries()) {
+  const asset = { id, x: 40 + index * 45, z: 12, y: 4, width: 3, height: 2, yaw: Math.PI / 2 };
+  for (const [overrides, pattern] of [[{ height: -1 }, /height/], [{ collides: true }, /expected false/]]) {
+    assert.throws(() => parseMapPackage(JSON.stringify({ ...frontage, assets: [{ ...asset, ...overrides }] })), pattern);
+  }
+  assert.throws(() => parseMapPackage(JSON.stringify({ ...frontage, assetVersion: 3, assets: [asset] })), /version 4/);
+  frontage.assets.push(asset);
+}
+installMapPackage(JSON.stringify(frontage));
+setActiveCampus(frontage.id);
+buildRidingScene(frontage.id);
+const frontageQuery = createWorldQuery(frontage.id);
+const expectedPositions = [];
+for (const asset of frontage.assets) {
+  const ground = frontageQuery.rideElevation(asset.x, asset.z);
+  assert.ok(ground > 0);
+  assert.equal(frontageQuery.buildingAt(asset.x, asset.z), null);
+  const mesh = new Shape();
+  emitters[asset.id]({ ...asset, ...facadeMaterials, x: 0, y: 0, z: 0, yaw: 0, projection: .6 }, { masonry: mesh });
+  for (let i = 0; i < mesh.vertices.length; i += 11) {
+    const [x, y, z] = mesh.vertices.slice(i, i + 3);
+    expectedPositions.push(asset.x + z, ground + asset.y + y, asset.z - x);
+  }
+}
+assert.equal(scenery.vertices.length / 11, expectedPositions.length / 3);
+for (let i = 0; i < expectedPositions.length; i++) {
+  const actual = scenery.vertices[Math.floor(i / 3) * 11 + i % 3];
+  // Shape.box uses a Float32 placement matrix. Allow one ULP at the largest test coordinate.
+  assert.ok(Math.abs(actual - expectedPositions[i]) <= 2 ** -16,
+    `Imported facade coordinate ${i}: expected ${expectedPositions[i]}, rendered ${actual}`);
+}
 
 const packDir = resolve(root, releaseMapDirectory);
 const packFiles = (await readdir(packDir)).filter(file => file.endsWith('.json'));
