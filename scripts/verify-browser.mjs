@@ -8,6 +8,7 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { openTestBrowser } from './browser-runner.mjs';
+import { verifyDisplaySettings } from './lib/display-resolution-check.mjs';
 import { checkBuildFile, readBuildManifest } from './build-manifest.mjs';
 import { createAppShell, loadStaticAssets } from '../server/server.mjs';
 import { defaultRiderSkin } from '../src/data/rider-skins.js';
@@ -55,6 +56,7 @@ if (mobileEntry) checkBuildFile(buildDir,mobileEntry);
 const fixtures = JSON.parse(await readFile(new URL('./fixtures/map-regression.json', import.meta.url), 'utf8'));
 const { rpc, close } = await openTestBrowser();
 try {
+  await verifyDisplaySettings(rpc, join(desktop, 'index.html'), mobile);
   const { targetId } = await rpc('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await rpc('Target.attachToTarget', { targetId, flatten: true });
   await rpc('Page.enable', {}, sessionId);

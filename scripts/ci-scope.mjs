@@ -34,6 +34,7 @@ for (const [file, ids] of Object.entries({
   'scripts/verify-four-player.mjs': ['multiplayer-network', 'multiplayer-host'],
   'scripts/browser-runner.mjs': ['browser-startup', 'multiplayer-network', 'ride-audio'],
   'scripts/lib/drive-fixed-course.mjs': ['budget-browser', 'career-browser'],
+  'scripts/lib/display-resolution-check.mjs': ['browser'],
   'scripts/lib/drive-path.js': ['runtime-parity'],
 })) testFiles.set(file, ids);
 

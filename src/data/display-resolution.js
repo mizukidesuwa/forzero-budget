@@ -1,0 +1,63 @@
+// @ts-check
+
+export const fixedShortEdges = Object.freeze([540, 720, 900, 1080, 1440]);
+export const defaultShortEdge = 1080;
+
+/** @param {unknown} value */
+export function knownShortEdge(value) {
+  return typeof value === 'number' && fixedShortEdges.includes(value) ? value : defaultShortEdge;
+}
+
+/** @param {unknown} value */
+export function knownResolution(value) {
+  return value === 'native' || value === 'fixed' || value === 'sharp' || value === 'fast' ? value : 'auto';
+}
+
+/** @param {string} mode @param {number} shortEdge @param {number} width @param {number} height
+ * @param {number} pixelRatio @param {number} adaptive */
+export function requestedRenderScale(mode, shortEdge, width, height, pixelRatio, adaptive) {
+  if (width <= 0 || height <= 0) return 1;
+  if (mode === 'native') return pixelRatio;
+  if (mode === 'fixed') return shortEdge / Math.min(width, height);
+  // Keep the 3.1.7 adaptive, performance and supersampling budgets for existing profiles.
+  const factor = mode === 'sharp' ? 1.25 : mode === 'fast' ? .75 : adaptive;
+  const budget = mode === 'sharp' ? 2580000 : mode === 'fast' ? 930000 : 1680000;
+  return Math.min(Math.min(pixelRatio, 1.60) * factor, Math.sqrt(budget / (width * height)));
+}
+
+/** Track riding frames only. The frame after travel or a modal closes can include its blocking work. */
+export function createAdaptiveQuality() {
+  const levels = ['fxaa', 'msaa2', 'msaa'];
+  let level = levels.length - 1, scale = 1;
+  let elapsed = 0, frames = 0, stable = 0, skipNext = false;
+  return {
+    get scale() { return scale; },
+    get aa() { return levels[level]; },
+    /** @param {number} dt @param {boolean} suspended @param {string} aa @param {string} resolution */
+    sample(dt, suspended, aa, resolution) {
+      if (suspended || skipNext || dt === 0) {
+        elapsed = frames = stable = 0;
+        skipNext = suspended;
+        return;
+      }
+      if (dt < .004) return;
+      frames++;
+      elapsed += dt;
+      if (elapsed < .55) return;
+      const interval = elapsed / frames;
+      if (interval > .021) {
+        stable = 0;
+        if (aa === 'auto' && level > 0) level--;
+        else if (resolution === 'auto') scale = Math.max(.64, scale - .09);
+      } else if (interval < .0178) {
+        stable += elapsed;
+        if (stable >= 6) {
+          if (resolution === 'auto' && scale < 1) scale = Math.min(1, scale + .06);
+          else if (aa === 'auto' && level < levels.length - 1) level++;
+          stable = 0;
+        }
+      } else stable = 0;
+      elapsed = frames = 0;
+    },
+  };
+}

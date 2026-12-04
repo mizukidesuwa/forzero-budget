@@ -10,6 +10,8 @@ import { createTrafficBatchDrawer } from './traffic.js';
 export function renderer(canvas, lakeBounds = []) {
   const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: true, powerPreference: 'high-performance' });
   if (!gl) throw new Error('WebGL 2 unavailable');
+  const viewportLimit = gl.getParameter(gl.MAX_VIEWPORT_DIMS);
+  const attachmentLimit = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), gl.getParameter(gl.MAX_RENDERBUFFER_SIZE));
   gl.enable(gl.DEPTH_TEST);
   gl.clearColor(.735, .790, .758, 1);
 
@@ -534,6 +536,8 @@ void main() {
 
   return {
     Mesh, draw,
+    maxWidth: Math.min(viewportLimit[0], attachmentLimit),
+    maxHeight: Math.min(viewportLimit[1], attachmentLimit),
     bake: (objects) => shadowPass(worldDepth, light, visibleStatic(objects, frustumPlanes(light)))
   };
 }

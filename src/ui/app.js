@@ -1,3 +1,4 @@
+import { createAdaptiveQuality, defaultShortEdge, knownResolution, knownShortEdge, requestedRenderScale } from '../data/display-resolution.js';
 import { neutralDrive } from '../core/clock.js';
 import { add, clamp, length, multiply, normalize, placement, scale, subtract, transform } from '../core/math.js';
 import { getActiveCampus, getStorage, setPreferences, worldState } from '../core/state.js';
@@ -90,14 +91,15 @@ const motion = matchMedia('(prefers-reduced-motion: reduce)');
 const touchDriving = matchMedia('(pointer: coarse)');
 
 export const PREF_KEY='szu-litchi-display-1';
-const defaultPreferences={resolution:'auto',aa:'auto',ghost:true,brakeLine:true,cameraMotion:false,weather:'day',sound:true,soundVolume:soundVolumeRange.defaultValue,collision:false,traffic:'sparse',touchSize:interfaceScale.normal,hudScale:'auto',cameraView:'third',windSpeed:0,windDir:0,fps:true};
+const defaultPreferences={resolution:'auto',fixedShortEdge:defaultShortEdge,aa:'auto',ghost:true,brakeLine:true,cameraMotion:false,weather:'day',sound:true,soundVolume:soundVolumeRange.defaultValue,collision:false,traffic:'sparse',touchSize:interfaceScale.normal,hudScale:'auto',cameraView:'third',windSpeed:0,windDir:0,fps:true};
 
 function readPreferences() {
   try {
     const saved=JSON.parse(getStorage()?.getItem(PREF_KEY));
     if(!saved||typeof saved!=='object') return {...defaultPreferences};
     return {
-      resolution:['auto','sharp','fast'].includes(saved.resolution)?saved.resolution:'auto',
+      resolution:knownResolution(saved.resolution),
+      fixedShortEdge:knownShortEdge(saved.fixedShortEdge),
       aa:['auto','off','fxaa','msaa'].includes(saved.aa)?saved.aa:defaultPreferences.aa,
       ghost:typeof saved.ghost==='boolean'?saved.ghost:true,
       brakeLine:typeof saved.brakeLine==='boolean'?saved.brakeLine:true,
@@ -159,7 +161,7 @@ const ui = Object.fromEntries([
   'bikeButton','bikeSettings','displaySettings','driverName','bikeLock','vehiclePicker','vehicleNote',
   'bikeParts','bikePaint','riderSkin','riderSkinFile','riderSkinFileInput','riderSkinImport','riderSkinPrompt','riderSkinClear','riderSkinImportButton','riderSkinStatus','bikeTyres','bikeGears','tyreNote','gearNote','bikeBrakes','brakeNote',
   'bikeTopSpeed','bikeGrip','bikeAcceleration','bikeGrass','bikeBrakePower','bikeBrakeGrip',
-  'settingsResolution','settingsAA','settingsGhost','settingsBrakeLine','settingsCameraMotion','settingsFps','settingsStatus','settingsLanguage',
+  'settingsResolution','fixedResolutionRow','fixedResolution','resolutionLimit','settingsAA','settingsGhost','settingsBrakeLine','settingsCameraMotion','settingsFps','settingsStatus','settingsLanguage',
   'startTrial','exitActivity','pause','best','expand','cameraToggle','cameraModeTag','notice','travel','travelDialog','travelStation','travelChoices','travelClose','campusName','mapTitle','szuReferences','uclReference','fpsCounter'
 ].map(name => [name,byId(name)]));
 const updateDrivingHud = createDrivingHud(stage, ui);
@@ -896,6 +898,7 @@ function unavailable(message) {
 
 function run() {
   initLanguage(ui.settingsLanguage, () => {
+    graphicsRevision++;
     medalTravel.updateCampusLabels();
     initHud();
     settings.updateSettingsLabels();
@@ -1044,52 +1047,19 @@ function run() {
   const routeMeshes = new Map(), noRoute = [];
   const nightReflector = createNightCheckpointReflector(gpu);
   const nightSonar = createNightSonarVisuals(gpu);
-  let renderScale=1,renderedSettings=-1,lastStageWidth=0,lastStageHeight=0;
+  const adaptiveQuality = createAdaptiveQuality();
+  let renderedSettings=-1,lastStageWidth=0,lastStageHeight=0;
   const rideFeedback = createRideFeedback();
   let previousCamera, steering=Infinity, parts,bow,facing,waterTime=0,animationId,lastCameraRevision=-1,poseRig,poseSkin,posePhase,poseTuck,poseStand,poseBrakePitch;
 
-  const antialiasLevels = ['fxaa', 'msaa2', 'msaa'];
-  let aaLevel = antialiasLevels.length - 1;
-  let sampleTime = 0, sampleFrames = 0, stableTime = 0;
   let lastHud = -Infinity, lastMapAt = -Infinity, lastMap;
 
-  function currentAA() {
-    return preferences.aa === 'auto' ? antialiasLevels[aaLevel] : preferences.aa;
-  }
-
-  function adjustGraphics(dt) {
-    if (mapOpen || settingsOpen || race.paused || dt === 0) {
-      sampleTime = sampleFrames = stableTime = 0;
-      return;
-    }
-    if (dt < .004) return;
-    sampleFrames++;
-    sampleTime += dt;
-    if (sampleTime < .55) return;
-    const frameTime = sampleTime / sampleFrames;
-    if (frameTime > .021) {
-      stableTime = 0;
-      if (preferences.aa === 'auto' && aaLevel > 0) aaLevel--;
-      else if (preferences.resolution === 'auto') renderScale = Math.max(.64, renderScale - .09);
-    } else if (frameTime < .0178) {
-      stableTime += sampleTime;
-      if (stableTime >= 6) {
-        if (preferences.resolution === 'auto' && renderScale < 1) renderScale = Math.min(1, renderScale + .06);
-        else if (preferences.aa === 'auto' && aaLevel < antialiasLevels.length - 1) aaLevel++;
-        stableTime = 0;
-      }
-    } else {
-      stableTime = 0;
-    }
-    sampleTime = sampleFrames = 0;
-  }
-
-
-  function drawScene(dt, width, height, dpr, controlsLocked, race) {
+  function drawScene(dt, width, height, dpr, requestedScale, controlsLocked, race) {
     if (!width || !height) return;
     const rider = race.rider;
     const poseVisual = race.interpolatedRiderPose();
     const p = poseVisual.position;
+    if (width !== lastStageWidth || height !== lastStageHeight) settings.updateResolutionOptions(width, height);
     lastStageWidth=width;lastStageHeight=height;renderedSettings=graphicsRevision;
     const rw = Math.max(1,Math.round(width*dpr)), rh = Math.max(1,Math.round(height*dpr));
     if (canvas.width !== rw || canvas.height !== rh) { canvas.width = rw; canvas.height = rh; }
@@ -1186,9 +1156,10 @@ function run() {
     if(currentWeather().rain&&!world.rainPuddles) {
       world.rainPuddles=[[new gpu.Mesh(rainPuddleShape(getActiveCampus())),placement([0,0,0],0,0,0)]];
     }
-    const renderedFrame=gpu.draw(previousCamera,world,route,riderMeshes,p,waterTime,ghosts,trafficModels,currentAA(),head,getOnlineRoom()?2:1,motion.matches?null:draftRenderSpan(rider),trafficBatches);
+    const renderedFrame=gpu.draw(previousCamera,world,route,riderMeshes,p,waterTime,ghosts,trafficModels,preferences.aa === 'auto' ? adaptiveQuality.aa : preferences.aa,head,getOnlineRoom()?2:1,motion.matches?null:draftRenderSpan(rider),trafficBatches);
     if (currentWeather().rain) drawRainOverlay(ui.weatherOverlay, rider.speed, performance.now());
-    settings.updateGraphicsStatus(renderedFrame);
+    settings.updateGraphicsStatus(renderedFrame, renderedFrame.width < Math.round(width * requestedScale) ||
+      renderedFrame.height < Math.round(height * requestedScale));
     if (firstPerson) ui.riderTag.hidden = true;
     else projectTag(ui.riderTag,previousCamera,transform(root,[-.08,tagHeight,0]),width,height);
     if (chasePose) {
@@ -1280,6 +1251,7 @@ function run() {
 
   function update(now) {
     updateFps(now);
+    const travelling = Boolean(pendingCampus);
     if (pendingCampus && !getCampusProvider(pendingCampus.destination)?.prepareScene?.() && now >= pendingCampus.at) completeTravel();
     tickOnline(now);
     rideSession.syncWeather();
@@ -1289,10 +1261,11 @@ function run() {
     if(mapOpen) updateMapReplay(dt);
     priorTimestamp = now;
     if(!race.paused&&!settingsOpen) waterTime+=dt;
-    adjustGraphics(dt);
+    adaptiveQuality.sample(dt, travelling || mapOpen || settingsOpen || race.paused, preferences.aa, preferences.resolution);
     const viewport = guide.trial ? guide.viewport : stage;
     const width = viewport.clientWidth, height = viewport.clientHeight;
-    const dpr = width && height ? settings.graphicsScale(width, height, renderScale) : 1;
+    const requestedScale = requestedRenderScale(preferences.resolution, preferences.fixedShortEdge, width, height, devicePixelRatio || 1, adaptiveQuality.scale);
+    const dpr = Math.min(requestedScale, gpu.maxWidth / (width || 1), gpu.maxHeight / (height || 1));
     const chaseSnap = getOnlineRoom() ? getOnlineChaseSnapshot(now) : null;
     const roomRacing = getOnlineRoom()?.state.phase==='race' && !getOnlineRoom().retired && (race.phase!=='free' || Boolean(chaseSnap?.active));
     const freeRunning = !guide.trial&&!getOnlineRoom()&&!settingsOpen&&!pendingCampus&&!ui.seedDialog.open&&!ui.friendDialog.open&&!ui.onlineDialog.open&&!ui.medalDialog?.open&&!ui.travelDialog.open;
@@ -1332,7 +1305,7 @@ function run() {
       Math.round(height * dpr) !== canvas.height;
     if ((!mapOpen && !settingsOpen) || (graphicsChanged && (!mapOpen || settingsOpen))) {
       guide.advance(dt);
-      drawScene(settingsOpen ? 0 : dt, width, height, dpr, chaseLocked || (!roomRacing && !freeRunning), guide.trial ?? race);
+      drawScene(settingsOpen ? 0 : dt, width, height, dpr, requestedScale, chaseLocked || (!roomRacing && !freeRunning), guide.trial ?? race);
     }
     const map = mapOpen ? ui.bigMap : ui.miniMap;
     if (map !== lastMap || progressChanged || (settingsOpen && graphicsChanged) ||

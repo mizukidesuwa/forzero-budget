@@ -170,8 +170,12 @@
         <input id="driverName" type="text" maxlength="24" value="player" autocomplete="off" placeholder="player">
       </div>
       <div class="setting-line"><label for="settingsResolution">渲染分辨率</label><select id="settingsResolution">
-        <option value="auto">自动</option><option value="sharp">清晰 125%</option><option value="fast">性能 75%</option>
+        <option value="auto">自动（推荐）</option><option value="native">原生</option><option value="fixed">指定分辨率</option>
+        <option value="sharp" hidden disabled>沿用原设置（清晰 125%）</option><option value="fast" hidden disabled>沿用原设置（性能 75%）</option>
       </select></div>
+      <div class="setting-line" id="fixedResolutionRow" hidden><label for="fixedResolution">目标尺寸</label><select id="fixedResolution"></select></div>
+      <div class="settings-result resolution-status"><span>当前渲染</span> <span id="settingsStatus">等待 3D 画面</span>
+        <small id="resolutionLimit" hidden>已达到设备渲染尺寸上限</small></div>
       <div class="setting-line"><label for="settingsAA">抗锯齿</label><select id="settingsAA">
         <option value="auto">自动</option><option value="fxaa">FXAA</option><option value="msaa">MSAA + FXAA</option><option value="off">关闭</option>
       </select></div>
@@ -213,7 +217,6 @@
       <div class="setting-line scale-setting"><label for="settingsTouchSize">触屏按键大小<small>仅触屏模式生效，可调节按钮与热区尺寸</small></label>
         <div class="scale-control"><input id="settingsTouchSize" type="range" min="50" max="150" step="5" value="100"><output id="settingsTouchSizeValue" for="settingsTouchSize">100%</output></div>
       </div>
-      <div class="settings-result" id="settingsStatus">等待 3D 画面</div>
       <div class="setting-line"><label>存档备份<small>启动器自动写入 save/player-data.json</small></label><div class="save-actions"><button class="action" id="saveExport" type="button">导出备份</button><button class="action" id="saveImport" type="button">导入备份</button><input id="saveFile" type="file" accept=".json,application/json" hidden></div></div>
       <div class="setting-line">
         <label>地图内容包</label>
