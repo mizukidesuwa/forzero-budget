@@ -85,6 +85,7 @@ export class Shape {
   ellipsoid(p, radii, color, lon = 10, lat = 6, roll = 0, yaw = 0) {
     const m = placement(p, 0, yaw, roll);
     const start = this.vertices.length / 11;
+    if (this.lodEllipsoids) this.lodEllipsoids.push({ start, lon, lat });
     const c = rgb(color);
     for (let j = 0; j <= lat; j++) {
       const y = Math.cos(Math.PI * j / lat);

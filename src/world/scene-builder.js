@@ -1,6 +1,6 @@
 import { withRandom } from '../core/math.js';
 import { worldState } from '../core/state.js';
-import { initCourseBenchmarks } from '../race/records.js';
+import { deferCourseBenchmarks } from '../race/records.js';
 import { indexRidingObstacles, resetStreetIndex } from './collision-index.js';
 import { getCampusProvider } from './registry.js';
 import { clearWorldShapes, sceneLists } from './geometry.js';
@@ -31,7 +31,7 @@ export function refreshPlayableMaps() {
     campuses[map.id] = spawnPoints ? { ...map.display, spawnPoints } : map.display;
     coursesByCampus[map.id] = fixed;
     courseByCampus[map.id] = fixed[0];
-    initCourseBenchmarks(fixed);
+    for (const course of fixed) deferCourseBenchmarks(course);
   }
 }
 

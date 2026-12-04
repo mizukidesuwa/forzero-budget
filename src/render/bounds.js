@@ -1,3 +1,5 @@
+import { distantDetail } from '../data/map-assets.js';
+import { distantIndexBuffer } from './distant-detail.js';
 import { clamp, identity, mix, multiply, transform } from '../core/math.js';
 
 export function emptyBounds() {
@@ -37,11 +39,22 @@ export function seesBounds(planes, { low, high }) {
   return true;
 }
 
-export function visibleStatic(objects, planes) {
-  return objects.filter(([mesh]) => seesBounds(planes, mesh.bounds));
+export function visibleStatic(objects, planes, eye = null) {
+  const result = [];
+  for (const entry of objects) {
+    const mesh = entry[0], bounds = mesh.bounds;
+    if (!seesBounds(planes, bounds)) continue;
+    if (eye && mesh.distantEntry) {
+      const dx = Math.max(0, bounds.low[0]-eye[0], eye[0]-bounds.high[0]);
+      const dz = Math.max(0, bounds.low[2]-eye[2], eye[2]-bounds.high[2]);
+      if (dx*dx + dz*dz > distantDetail.distance ** 2) { result.push(mesh.distantEntry); continue; }
+    }
+    result.push(entry);
+  }
+  return result;
 }
 
-export function meshCells(gpu, shapes, material = 0, cellWidth = 32) {
+export function meshCells(gpu, shapes, material = 0, cellWidth = 32, lod = null) {
   const cellsByKey = new Map();
   const cells = [];
   const vertices = new Float32Array(shapes.reduce((sum, shape) => sum + shape.vertices.length, 0));
@@ -92,9 +105,27 @@ export function meshCells(gpu, shapes, material = 0, cellWidth = 32) {
     }
     position += source.length;
   }
-  const owner = new gpu.Mesh({ vertices, indices: packedIndices }, material);
+  const crowns = new Map();
+  if (lod) {
+    let base = 0;
+    for (const shape of shapes) {
+      for (const ring of shape.lodEllipsoids ?? []) {
+        if (ring.lon > distantDetail.minColumns || ring.lat > distantDetail.minRows) crowns.set(base + ring.start, ring);
+      }
+      base += shape.vertices.length / 11;
+    }
+  }
+  const buffers = crowns.size || lod?.terrainStep
+    ? distantIndexBuffer(vertices, packedIndices, ranges, crowns, lod.terrainStep ?? 0)
+    : { indices: packedIndices, distant: new Map() };
+  const owner = new gpu.Mesh({ vertices, indices: buffers.indices }, material);
   const { vao, texture } = owner;
-  return ranges.map(range => ({ ...range, vao, texture, material, owner }));
+  return ranges.map(range => {
+    const mesh = { ...range, vao, texture, material, owner };
+    const far = buffers.distant.get(range);
+    if (far) mesh.distantEntry = [{ ...mesh, ...far }, lod.model];
+    return mesh;
+  });
 }
 
 export function waterReflectionArea(camera, frustum, lakes) {

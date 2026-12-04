@@ -113,6 +113,11 @@ try {
   const publishedSkin = a.stream.state().players.find(player => player.id === b.id);
   assert.equal(publishedSkin.skinId, tiltedSkin.id);
   assert.deepEqual(publishedSkin.skinSpec?.model.parts.find(part => part.id === 'head'), tiltedHead);
+  const retiredSkin = { ...tiltedSkin, id: 'forzero-club-rider' };
+  await command(b, 'profile', { skinId: retiredSkin.id, skinSpec: retiredSkin });
+  const migrated = a.stream.state().players.find(player => player.id === b.id);
+  assert.equal(migrated.skinId, 'default');
+  assert.equal(migrated.skinSpec, null);
   const bevelHead = { ...tiltedHead, primitive: 'bevel-box', size: [0.40, 0.38, 0.38] };
   const bevelSkin = { ...tiltedSkin, id: 'bevel-head-qa', model: { version: 1, parts: [body, bevelHead] } };
   assert.equal(validateSkinSpec(bevelSkin).valid, true);

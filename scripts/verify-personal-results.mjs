@@ -8,6 +8,14 @@ import {
 import { applySaveSnapshot, buildSaveSnapshot } from '../src/ui/save-sync.js';
 import { buildRidingScene, coursesByCampus, getPreferences, setActiveCampus, setPreferences, setStorage, stockBike, TimeTrial } from '../src/test-exports.js';
 
+const fixedCourses = Object.values(coursesByCampus).flat();
+assert.ok(fixedCourses.every(event => !hasVehicleBenchmark(event)), 'Registering maps must leave fixed benchmarks cold');
+const lake = coursesByCampus.shunde2.find(event => event.id === 'shunde2-lake');
+const lakeMedals = lake.medalTimes;
+assert.ok(hasVehicleBenchmark(lake) && lake.benchmark.samples.length && lake.corners.length);
+assert.strictEqual(lake.medalTimes, lakeMedals, 'Reading another benchmark field must reuse the same result');
+assert.ok(fixedCourses.every(event => event === lake || !hasVehicleBenchmark(event)), 'Only the requested course may warm');
+
 const storage = new Map();
 const backing = {
   getItem: key => storage.get(key) ?? null,

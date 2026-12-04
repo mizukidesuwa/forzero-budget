@@ -20,6 +20,10 @@ export const scenery = new Shape();
 export const water = new Shape();
 export const urban = new Shape();
 
+// Visual LOD uses the same vertices as these full-detail solids.
+foliage.lodEllipsoids = [];
+scenery.lodEllipsoids = [];
+
 export const signs = [];
 export const treeSites = [];
 export const cityJunctions = [];
@@ -48,6 +52,7 @@ export const sceneLists = [cityJunctions, cityVehicles, citySolid, campusFixture
 
 export function clearWorldShapes() {
   for (const shape of worldShapes) shape.vertices.length = shape.indices.length = 0;
+  foliage.lodEllipsoids.length = scenery.lodEllipsoids.length = 0;
   signs.length = 0;
   terrainSpans.length = 0;
 }

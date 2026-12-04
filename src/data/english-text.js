@@ -713,6 +713,7 @@ export const englishText = {
   "火箭冷却": "Rocket Cooldown",
   "违禁": "Banned",
   "标准骑手": "Standard Rider",
+  "默认 · 通勤骑手": "Default · Commuter",
   "骑手版本不一致，请更新到支持协议 v4 的版本。": "Rider versions differ. Update to a version that supports protocol v4.",
   "与一位骑手的连接遇到问题。可重新进房，或切换网络后重试。": "Connection to a rider failed. Rejoin the room or try another network.",
   "信令发送失败，可重新进房重试。": "Could not send connection data. Rejoin the room to retry.",

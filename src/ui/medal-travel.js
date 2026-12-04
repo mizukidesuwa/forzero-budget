@@ -3,6 +3,7 @@ import { getOnlineRoom } from '../online/client.js';
 import { MEDAL_LABELS, courseMedalSummary, isPaintUnlocked } from '../race/records.js';
 import { vehicleChoices } from '../ride/vehicles.js';
 import { mapDefinition } from '../data/maps.js';
+import { getCampusProvider } from '../world/registry.js';
 import { campuses } from '../world/scene-builder.js';
 import { refreshInstalledMapRevisions } from '../world/map-packages.js';
 import {
@@ -203,6 +204,9 @@ export function createMedalTravelController({
     });
     ui.travelChoices.replaceChildren(...choices);
     ui.travelDialog.showModal();
+    for (const id of Object.keys(campuses)) {
+      if (id !== getActiveCampus()) getCampusProvider(id)?.prepareScene?.();
+    }
   }
 
   function updateTravelButton() {

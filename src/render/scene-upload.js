@@ -8,6 +8,7 @@ import {
   pavement, plannedSpeed, ribbon, road, scenery, signs, terrain, trackBanner, urban, water,
 } from '../world/geometry.js';
 import { getCampusProvider } from '../world/registry.js';
+import { shunde2Road } from '../data/shunde2-road.js';
 import { meshCells } from './bounds.js';
 
 export function courseDecor(gpu, event, stage) {
@@ -120,10 +121,11 @@ export function createNightSonarVisuals(gpu) {
 }
 
 export function uploadRidingScene(gpu, campus) {
-  const solid = meshCells(gpu, [masonry, scenery, urban, foliage]).map(mesh => [mesh, IDENTITY]);
+  const solid = meshCells(gpu, [masonry, scenery, urban, foliage], 0, undefined, { model: IDENTITY }).map(mesh => [mesh, IDENTITY]);
   const labels = signs.map(({ shape, canvas }) => [new gpu.Mesh(shape, 5, canvas), IDENTITY]);
   const ground = terrain.indices.length >= groundMeshBatching.minTriangles * 3
-    ? meshCells(gpu, [terrain], 1, groundMeshBatching.cellWidth)
+    ? meshCells(gpu, [terrain], 1, groundMeshBatching.cellWidth,
+      campus === 'shunde2' ? { model: IDENTITY, terrainStep: shunde2Road.terrain.step } : null)
     : [new gpu.Mesh(terrain, 1)];
   const world = {
     labels,

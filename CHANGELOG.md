@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+## 3.1.5
+
+- 正式版选用通勤骑手。相同源码的开发构建与选定的可玩预览逐字节一致（SHA-256 为 `9d0ea5879fb6…`）。已运行 `npm run build:release -- --bundle-node`，两种桌面包分别解压启动，Windows 免安装包使用内置 Node 建房。Radeon 610M、Chrome 158、1280 × 720 下，栖霭湖雨天实测 360 帧、8 次按键，动力响应 P95 为 7.1 毫秒，首个绘制帧 P95 为 7.8 毫秒，验收命令为 `node scripts/verify-player-performance.mjs --hardware --desktop-only --require-target`。发布前在本机运行差异选定的浏览器专项，发布页附带可下载的发行说明。
+
+- 发车区采用深灰底、橙色选中态，一级菜单整合为发车、车库、地图与旅行、挑战与联机。自行车支持直接点整车图或部件名选槽，并排对比价格和性能，再确认安装。保留四种载具的原生调校、完整性能、配件说明、预算与违禁提示，以及每车四个配装槽。深大「双馆穿行」新增首弯导览，使用当前车辆与骑手实时绘制，退出后恢复发车画布和原有进度。入口位于 `src/ui/{launch-menus,workshop-layout,workshop-bike-view,first-turn-guide}.js`。
+- 标准骑手重塑为穿日常衣着的通勤骑手，重新绘制眉眼、鼻唇和发际线。四种载具沿用座椅挂点，自行车前脚掌随踏面运动。旧标准骑手和候选橙衫骑手统一显示新默认外观，存档、幽灵与联机沿用原协议。数据及渲染入口在 `src/data/everyday-rider.cjs`、`src/ride/{everyday-rider-mesh,models,skin-animation}.js`。
+- 界面与通勤骑手本地验收通过 `npm run lint`、`npm run typecheck`、`npm run build`、`node scripts/verify-rider-skins.mjs`、`node scripts/verify-save.mjs` 和 `node server/verify.mjs`。车库对照覆盖原有 72 个控件及信息节点、每车 8 项能力指标和 4 个配装槽，以及超预算、违禁配件、手机横竖屏和换胎到首弯的点击流程。单文件实测旧默认身份、候选身份和独立自定义皮肤在四车型的选择结果。沿用既有运行时、物理和几何基线。
+
+- 天空和湖面倒影共用 1024 × 1024 的单通道云密度纹理。缓存沿用原先四层噪声，光照和天气仍实时更新。距离镜头 130 米以外，树冠使用较少的原有顶点，近似平坦的山道地形合并面片。近景、路面切边、碰撞几何和阴影烘焙保留原精度。涉及 `src/render/{shaders,cloud-texture,bounds,distant-detail,scene-upload,webgl-renderer}.js`。
+- 固定赛线的刹车弯、官方影子和奖牌时间在首次读取时一起计算并缓存。栖霭湖山道在工作线程中沿用原算法生成道路与地形，桌面及手机离线版均从自身加载工作线程，浏览器禁用工作线程时可同步进图。涉及 `src/race/records.js`、`src/world/{scene-builder,maps/shunde2}.js`、`src/runtime.js` 和旅行入口。
+- 每名骑手及其影子各自缓存姿态。转向或踩踏变化时只上传位置和法线，继续复用拓扑、顶点颜色和纹理坐标。涉及 `src/render/pose-stream.js`、`src/ride/models.js` 和帧循环。
+- 有异步输出设备选择能力的浏览器提前准备 Web Audio，避免首次踩踏时同步打开设备。调低轮胎接近附着极限时的提示音，使明显侧滑的响度与轻微打滑区分开。采用原有的输入和实测 PCM 门槛。
+- 桌面启动器优先迁移 3.1.4 的存档。Windows 免安装包、桌面轻量包和手机单文件沿用同一版本号。
+- 以下同路段数据采自界面与骑手改版前的渲染优化验收，使用 3.1.4 与 3.1.5 当时的发行构建、Ryzen 9 9955HX / Radeon 610M、Chrome 158。栖霭湖环湖赛线固定雨天、第三人称、清晰 125% 和 FXAA，各版本每种负载交错测 3 轮，每轮记录 360 帧。单车中位平均帧率 111.8 → 125.2 FPS，P99 帧间隔 16.7 → 12.6 毫秒。四车 110.4 → 116.1 FPS，P99 均为 12.6 毫秒。六组雨天原尺寸画面的 PSNR 为 60.06–62.00 dB。另沿同一轨迹对照晴天四车的三帧，PSNR 为 57.04–60.30 dB。九组画面每组至少 99% 的像素最大通道差不超过 1/255，任一通道相差超过 8/255 的像素最多占 0.0271%。
+- 单车组从页面导航至可玩首帧 1640.8 → 793.5 毫秒。旅行面板停留 1.2 秒后点选山道，至首个山道绘制帧 1054.4 → 740.2 毫秒。复测脚本为 `node scripts/compare-ride-rendering.mjs --baseline=<旧版桌面目录> --riders=<1或4> --out=<报告目录>`。
+
+- 验证覆盖 24 条固定赛线的完整影子、刹车弯与奖牌时间，共 21,471 个影子采样与 3.1.4 相同。复验命令包括 `npm run lint`、`npm run typecheck`、`npm run build`、`npm run build:release:win`、`npm run verify:all -- --skip-build`、`node scripts/verify-shunde2.mjs`、`node scripts/verify-four-player.mjs --shunde2` 和 `node scripts/verify-player-performance.mjs --hardware --desktop-only --require-target`。Radeon 610M 上真实按键到动力响应 P95 为 12 毫秒，到首个绘制帧为 13 毫秒。已核对手机工作线程及其同步回退、两种桌面包解压启动和旧档迁移。沿用现有运行时、物理、几何与硬件预算基线。
 - 帧时、玩家输入延迟和浏览器运行内存改由本机或真机验收。发行计划的 `localPerformance` 列出本机检查。托管 CI 保留浏览器功能、静态几何预算、桌面启动和发行附件校验。Harbor 浏览器任务用 `npm ci` 安装锁定的 `esbuild`。地图浏览器的帧时检查及预算在本机照常执行，沿用现有基线。通过 `npm run lint`、`npm run typecheck`、`node scripts/verify-ci-scope.mjs` 和功能模式下的 `node scripts/verify-all.mjs --skip-build --checks=harbor-browser,map-package-browser`。
 
 ## 3.1.4

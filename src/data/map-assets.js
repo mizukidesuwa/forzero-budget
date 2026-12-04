@@ -106,4 +106,10 @@ export const mapDetailPerformanceBudget = {
   maxMeshCellMultiplier: 1.10,
 };
 
+export const distantDetail = Object.freeze({
+  distance: 130, terrainError: .22, terrainBlock: 4, colorTolerance: .06,
+  minColumns: 5, minRows: 3, ringScale: 2 / 3,
+});
+export const cloudDensityTexture = Object.freeze({ size: 1024, min: [-4, -14], span: [26, 35] });
+
 export const groundMeshBatching = Object.freeze({ minTriangles: 16_384, cellWidth: 128 });

@@ -164,6 +164,22 @@ try {
   }
 
   await wait('globalThis.__FORZERO__?.ready===true', 'Game initialization timed out');
+  const guideIsolation = await evaluate(`(async () => {
+    const { race, canvas, stage, ui } = __FORZERO__;
+    const guide = document.getElementById('rcRideGuide');
+    const before = { phase: race.phase, travel: race.rider.travel, position: [...race.rider.position] };
+    document.getElementById('rcGuideBtn').click();
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const previewVisible = guide.open && guide.contains(canvas) && canvas.getBoundingClientRect().height > 0;
+    const closed = new Promise(resolve => guide.addEventListener('close', resolve, { once: true }));
+    document.getElementById('rcGuideExit').click();
+    await closed;
+    return { previewVisible, restored: canvas.parentElement === stage, before,
+      after: { phase: race.phase, travel: race.rider.travel, position: [...race.rider.position] },
+      launchAvailable: !ui.startTrial.disabled };
+  })()`);
+  assert.ok(guideIsolation.previewVisible && guideIsolation.restored && guideIsolation.launchAvailable);
+  assert.deepEqual(guideIsolation.after, guideIsolation.before, 'First-turn guide must preserve the active ride');
   const nightGuidance = await evaluate(`(async () => {
     const { ui, race, preferences, courseGround, updateHud } = __FORZERO__;
     const saved = preferences.brakeLine;

@@ -1,3 +1,4 @@
+import { bakeCloudDensity } from './cloud-texture.js';
 import { createWakeLines } from './wake-lines.js';
 import { signCanvas } from '../core/canvas.js';
 import { WATER_Y, add, identity, multiply, ortho, randomSource, scale, viewAt } from '../core/math.js';
@@ -42,7 +43,9 @@ export function renderer(canvas, lakeBounds = []) {
     '#define OPAQUE_PASS\n#define STATIC_SCENE\nprecision highp float;');
   const solidSurface = program(staticVertex, staticFragment, surfaceUniforms);
   let trafficSurface, drawTrafficBatches;
-  const sky = program(SKY_VERTEX, SKY_FRAGMENT, ['uRight', 'uUp', 'uBack', 'uSun', 'uSkyLow', 'uSkyHigh', 'uCloudColor', 'uSunGlow', 'uTangent', 'uCloudAlpha', 'uMirror']);
+  const clouds = bakeCloudDensity(gl, program);
+  const skyFragment = clouds ? SKY_FRAGMENT.replace('precision highp float;', '#define CLOUD_TEXTURE\nprecision highp float;') : SKY_FRAGMENT;
+  const sky = program(SKY_VERTEX, skyFragment, ['uCloudDensity', 'uDomain', 'uRight', 'uUp', 'uBack', 'uSun', 'uSkyLow', 'uSkyHigh', 'uCloudColor', 'uSunGlow', 'uTangent', 'uCloudAlpha', 'uMirror']);
   const depth = program(DEPTH_VERTEX, DEPTH_FRAGMENT, ['uVp', 'uModel']);
 
   function canvasTexture(source) {
@@ -89,6 +92,7 @@ export function renderer(canvas, lakeBounds = []) {
       gl.deleteVertexArray(this.vao);
       gl.deleteBuffer(this.vbo);
       gl.deleteBuffer(this.index);
+      if (this.positions) gl.deleteBuffer(this.positions);
       if (!this.image) return;
       const label = labelTextures.get(this.image);
       if (--label.uses === 0) {
@@ -97,9 +101,29 @@ export function renderer(canvas, lakeBounds = []) {
       }
     }
 
-    update(shape) {
+    updatePositions(data) {
+      gl.bindVertexArray(this.vao);
+      if (!this.positions) this.positions = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.positions);
+      if (this.positionBytes !== data.byteLength) {
+        gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
+        this.positionBytes = data.byteLength;
+      } else gl.bufferSubData(gl.ARRAY_BUFFER, 0, data);
+      if (!this.splitPose) {
+        gl.vertexAttribPointer(0,3,gl.FLOAT,false,24,0);
+        gl.vertexAttribPointer(1,3,gl.FLOAT,false,24,12);
+        this.splitPose = true;
+      }
+    }
+
+    update(shape, newTopology = false) {
       gl.bindVertexArray(this.vao);
       gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
+      if (this.splitPose) {
+        gl.vertexAttribPointer(0,3,gl.FLOAT,false,44,0);
+        gl.vertexAttribPointer(1,3,gl.FLOAT,false,44,12);
+        this.splitPose = false;
+      }
       let vertices;
       if (this.dynamic) {
         const vertexLength = shape.vertices.length;
@@ -118,7 +142,7 @@ export function renderer(canvas, lakeBounds = []) {
       }
       if (!this.dynamic) gl.bufferData(gl.ARRAY_BUFFER, vertices, this.usage);
       // The animated rider keeps the same mesh topology between poses.
-      if (this.count !== shape.indices.length) {
+      if (newTopology || this.count !== shape.indices.length) {
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.index);
         const indices = ArrayBuffer.isView(shape.indices) ? shape.indices : new Uint32Array(shape.indices);
         gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
@@ -290,6 +314,11 @@ export function renderer(canvas, lakeBounds = []) {
 
   function skyPass(camera, mirrored) {
     gl.useProgram(sky.p);
+    if (clouds) {
+      bindTexture(5, clouds.texture);
+      gl.uniform1i(sky.u.uCloudDensity, 5);
+      gl.uniform4fv(sky.u.uDomain, clouds.domain);
+    }
     gl.uniform3fv(sky.u.uRight, camera.right);
     gl.uniform3fv(sky.u.uUp, camera.up);
     gl.uniform3fv(sky.u.uBack, camera.back);
@@ -419,9 +448,9 @@ void main() {
     if (head) { headPos = head.pos; headDir = head.dir; }
     const width = gl.drawingBufferWidth, height = gl.drawingBufferHeight;
     const frustum = frustumPlanes(camera.vp);
-    const solid = visibleStatic(world.solid, frustum);
+    const solid = visibleStatic(world.solid, frustum, camera.eye);
     const surfaces = visibleStatic(world.surfaces, frustum);
-    const ground = visibleStatic(world.ground, frustum);
+    const ground = visibleStatic(world.ground, frustum, camera.eye);
     const course = [], decals = visibleStatic(world.labels, frustum);
     for (const entry of visibleStatic(route, frustum)) {
       (entry[0].material === 5 ? decals : course).push(entry);

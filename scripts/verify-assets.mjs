@@ -48,6 +48,32 @@ game.withRandom(() => { throw new Error('Rail consumed the map random stream'); 
 assert.equal(footprints.length, 2);
 assert.equal(railShape.indices.length / 3, 512);
 
+// Distance-only terrain LOD retains all sixteen boundary vertices of a four-by-four patch.
+{
+  const patch = new game.Shape(), model = game.IDENTITY;
+  for (let z=0; z<4; z++) for (let x=0; x<4; x++) {
+    patch.quad([x,0,z],[x,0,z+1],[x+1,0,z+1],[x+1,0,z],'#666666');
+  }
+  const gpu = { Mesh: class { constructor(shape) { this.indices = shape.indices; } } };
+  const cells = game.meshCells(gpu,[patch],1,32,{model,terrainStep:1}).map(mesh=>[mesh,model]);
+  const near = game.visibleStatic(cells,[],[0,2,0])[0][0];
+  const far = game.visibleStatic(cells,[],[200,2,200])[0][0];
+  assert.equal(near.count,96); assert.equal(far.count,48);
+  assert.deepEqual([...near.owner.indices.slice(0,near.count)],patch.indices);
+  const rim=new Set();
+  for (const vertex of far.owner.indices.slice(far.offset/4,far.offset/4+far.count)) {
+    const x=patch.vertices[vertex*11], z=patch.vertices[vertex*11+2];
+    if (x===0 || z===0 || x===4 || z===4) rim.add(x+','+z);
+  }
+  assert.equal(rim.size,16);
+  const crown = new game.Shape();
+  crown.lodEllipsoids = [];
+  crown.ellipsoid([16,3,16],[3,3,3],'#688755',12,8);
+  const [cell]=game.meshCells(gpu,[crown],0,32,{model});
+  assert.ok(cell.distantEntry[0].count < cell.count);
+  assert.ok([...cell.owner.indices].every(index=>index<crown.vertices.length/11));
+}
+
 // The sculpture is a self-contained prop with a deterministic transform.
 {
   const standard = new game.Shape(), repeat = new game.Shape(), turned = new game.Shape();

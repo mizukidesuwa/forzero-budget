@@ -28,7 +28,7 @@ const PAINTS = new Set(['classic','shared','bay','red','white','amethyst','obsid
 const SKIN_CONSTANTS = sharedRules.SKIN_CONSTANTS;
 const SKIN_VERSION = SKIN_CONSTANTS.schemaVersion;
 const SKIN_IDS = new Set(['default']);
-const REMOVED_SKIN_IDS = new Set(['yellow-orb']);
+const REMOVED_SKIN_IDS = new Set(SKIN_CONSTANTS.retiredIds);
 const SKIN_ID_PATTERN = new RegExp(`^[a-z0-9][a-z0-9_-]{0,${SKIN_CONSTANTS.maxIdLength-1}}$`);
 const SKIN_TRIANGLE_COSTS = SKIN_CONSTANTS.modelTriangleCosts;
 const SKIN_ACCESSORIES = new Set(SKIN_CONSTANTS.accessories);
@@ -824,7 +824,7 @@ async function listenWithFallback(server,host,requestedPort,allowFallback) {
 const gameVersion = (page, assets) => /(?:FORZERO:\s*BUDGET[^<]*?|荔园环骑)\s+([0-9.]+)<\/title>/
   .exec(String(assets?.['/index.html']?.body ?? page))?.[1] ?? null;
 
-const desktopSaveVersions = ['3.1.3','3.1.2','3.1.1','3.1.0','3.0.2','3.0.1','3.0.0','2.6.6fork-b7','2.6.6fork-b6','2.6.6fork-b5','2.6.6','2.6.5','2.6.4','2.6.3','2.6.2','2.6.1','2.6.0','2.5.7','2.5.6','2.5.5','2.5.4','2.5.3','2.5.2','2.5.1.1','2.5.1','2.5.0','2.4.0','2.3.4','2.3.3.1','2.3.3','2.3.2','2.3.1',
+const desktopSaveVersions = ['3.1.4','3.1.3','3.1.2','3.1.1','3.1.0','3.0.2','3.0.1','3.0.0','2.6.6fork-b7','2.6.6fork-b6','2.6.6fork-b5','2.6.6','2.6.5','2.6.4','2.6.3','2.6.2','2.6.1','2.6.0','2.5.7','2.5.6','2.5.5','2.5.4','2.5.3','2.5.2','2.5.1.1','2.5.1','2.5.0','2.4.0','2.3.4','2.3.3.1','2.3.3','2.3.2','2.3.1',
   '2.1.0','2.0.0','1.9.1.1','1.9.1','1.9.0','1.8.8','1.8.7','1.8.6','1.8.5','1.8.1'];
 const legacySaveVersions = ['1.8.0','1.7.0','1.6.6','1.6.5','1.6.4','1.6.3','1.6.2','1.6.1','1.6.0','1.5.0'];
 

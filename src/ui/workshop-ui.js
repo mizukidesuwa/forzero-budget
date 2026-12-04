@@ -220,7 +220,7 @@ export function createWorkshopController({
     for (const [value, label] of Object.entries(riderSkinChoices())) {
       const option = document.createElement('option');
       option.value = value;
-      option.textContent = value === 'default' ? translate(label) : label;
+      option.textContent = value === 'default' ? translate('默认 · 通勤骑手') : label;
       ui.riderSkin.append(option);
     }
     ui.riderSkin.value = selectedSkin;
