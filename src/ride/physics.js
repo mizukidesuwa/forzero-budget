@@ -8,7 +8,7 @@ import { applyRivalContactImpulse, rivalYieldsContact } from '../race/rivals.js'
 import { capturePhysicsStep, sampleOnlineRiders, selectedVehicleParts, vehicleCollisionEnabled } from './live-physics-context.js';
 import { rainPuddleAt, shelteredWind } from '../world/environment.js';
 import { cityVehicles } from '../world/geometry.js';
-import { courseGround, createWorldQuery } from '../world/query.js';
+import { createWorldQuery } from '../world/query.js';
 import { cachedTrafficPosition } from '../world/traffic.js';
 import { TYRE_RADIUS, WHEEL_TEETH_RATIO } from './models.js';
 import { applyBraking, steeringAxis, updateBrakePressure } from './control-state.js';
@@ -135,11 +135,13 @@ export function makeCyclist(event, bike = stockBike, vehicle = 'bike', tuning = 
   const activeTuning = vehicle === 'bike'
     ? null
     : (tuning ?? buildVehicleTuning(vehicle, selectedVehicleParts(vehicle)));
-  const position = worldQuery ? worldQuery.courseGround(event, event.spawn) : courseGround(event, event.spawn);
+  const query = worldQuery ?? createWorldQuery(event.campus ?? 'szu', event.mapRevision);
+  const position = query.courseGround(event, event.spawn);
+  const surfaceKind = query.courseSurfaceKind(event, position);
   return {
-    bike, tuning: activeTuning, vehicle, position, heading: event.heading, speed: 0, steering: 0, travel: 0, paved: true,
+    bike, tuning: activeTuning, vehicle, position, heading: event.heading, speed: 0, steering: 0, travel: 0, paved: surfaceKind === 'paved',
     energy: 1, sprinting: false, sprintLocked: false, throttle: 0, brake: 0, yawRate: 0, lean: 0, slip: 0,
-    stationaryBrake: 0, surfaceKind: 'paved', hazard: null, drafting: false, offroadTime: 0,
+    stationaryBrake: 0, surfaceKind, hazard: null, drafting: false, offroadTime: 0,
   };
 }
 
@@ -302,22 +304,22 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
   const { weather, onlinePoses, playSound } = stepContext;
   const campus = query.campus;
   const p = rider.position;
-  const { paved, vehicle } = rider, cycling = vehicle === 'bike';
+  const { vehicle } = rider, cycling = vehicle === 'bike';
   const hadPuddle = rider.inPuddle;
   const bike = cycling ? rider.bike : (rider.tuning ?? buildVehicleTuning(vehicle));
-  const variedSurface = query.hasSurfaceKinds;
   const deckAt = (px, pz) => query.flyoverAt?.(px, pz) ?? null;
   const onDeck = deckAt(p[0], p[2]), groundBefore = query.rideElevation(p[0], p[2]);
   const followsDeck = onDeck !== null && onDeck - CITY_ASPHALT >= groundBefore &&
     Math.abs(p[1] - onDeck) <= flyoverClearance.deckTolerance;
-  const surfaceKind = variedSurface && !followsDeck ? query.surfaceKindAt(p[0], p[2], exploring) :
-    (paved || followsDeck ? 'paved' : 'grass');
+  const surfaceKind = query.surfaceKindAt(p[0], p[2], exploring, followsDeck);
+  const paved = surfaceKind === 'paved';
   const gravel = surfaceKind === 'gravel';
   const poweredOnGravel = gravel && !cycling;
   const { bicycleGravel, grass, paved: road, puddle: puddleRules } = surfacePhysics;
   const { bicycleSprint: sprint } = skillPhysics;
   const { traction: windRules } = windPhysics;
   rider.surfaceKind = surfaceKind;
+  rider.paved = paved;
   rider.throttle = mix(rider.throttle, input.gas && !input.brake ? clamp(input.gasPressure ?? 1, 0, 1) : 0, 1 - Math.exp(-12.6 * dt));
   updateBrakePressure(rider, input, dt);
 
@@ -334,7 +336,7 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
   if (!cycling) updateVehicleSkill(rider, input, dt);
   if (bike.magicEnergy) rider.energy = Math.min(1, rider.energy + skillPhysics.magicEnergyRecovery * dt);
   const wet = (paved || poweredOnGravel) && weather.wetness > 0;
-  const puddle = rainPuddleAt(campus, p[0], p[2], weather.rain);
+  const puddle = !followsDeck && rainPuddleAt(campus, p[0], p[2], weather.rain);
   if (puddle && !rider.inPuddle && rider.speed > puddleRules.splashMinSpeed) playSound?.('splash');
   rider.inPuddle = puddle;
   wind = shelteredWind(wind, rider, dt, query);
@@ -561,16 +563,8 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
       (px, pz) => movementAt(px, pz) === 'clear', actors, query, stepContext.collision, onlinePoses, stepContext.now);
   }
   const nextSupport = x === targetX && z === targetZ ? targetSupport : supportAt(x, z);
-  if (nextSupport.useDeck) {
-    rider.surfaceKind = 'paved';
-    rider.paved = true;
-  } else if (variedSurface) {
-    rider.surfaceKind = query.surfaceKindAt(x, z, exploring);
-    rider.paved = rider.surfaceKind === 'paved';
-  } else {
-    rider.paved = query.surfaceAt(x, z, exploring);
-    rider.surfaceKind = rider.paved ? 'paved' : 'grass';
-  }
+  rider.surfaceKind = query.surfaceKindAt(x, z, exploring, nextSupport.useDeck);
+  rider.paved = rider.surfaceKind === 'paved';
   const height = rider.paved ? ROAD_Y + .002 : -.006;
   const heightAfter = nextSupport.height;
   const held = input.brake && rider.speed === 0 && x === p[0] && z === p[2];

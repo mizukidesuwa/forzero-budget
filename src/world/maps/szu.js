@@ -2056,7 +2056,6 @@ registerCampus('szu', {
   shouldSubdivideRibbon: (a) => getActiveCampus() === 'szu' &&
     Math.abs(a.p[0] - dujuanHill.x) < dujuanHill.rx + 6 && Math.abs(a.p[2] - dujuanHill.z) < dujuanHill.rz + 6,
   timingSpan: szuTimingSpan,
-  deckRiseAt,
   flyoverHalf: flyover.half,
   safeToRide: szuSafeToRide,
   surfaceAt: szuSurfaceAt,
@@ -2066,7 +2065,9 @@ registerCampus('szu', {
   riderGrade: szuRiderGrade,
   waterHazardAt: szuInWater,
   nearestSafeRoad: (x, z) => nearestPathSpot(roads, x, z, hillHeight),
-  flyoverAt: ridingDeckAt,
+  // The endurance layout uses the original city flyover. Its road passes
+  // under the newer Baishi footbridge.
+  flyoverAt: (x, z, courseId) => courseId === 'endurance' ? flyoverAt(x, z) : ridingDeckAt(x, z),
   getRoads: () => roads,
   getBuildings: () => [...campus, ...campusFixtures],
   raiseMesh: raiseHillMesh,

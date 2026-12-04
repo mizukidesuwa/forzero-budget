@@ -11,6 +11,9 @@ import * as game from '../src/test-exports.js';
 import { mapDefinitions, supportsRouteSource } from '../src/data/maps.js';
 import { installHarbor } from './fixtures/harbor-map.mjs';
 import { driveFixedCourse } from './lib/drive-fixed-course.mjs';
+import { rideCourse } from './lib/drive-course.mjs';
+import { getCourseVariant } from '../src/race/course-variants.js';
+import { courseLayoutFingerprint } from '../src/race/route-layout.js';
 
 const fixture = new URL('./fixtures/map-regression.json', import.meta.url);
 const selected = process.argv.slice(2);
@@ -396,6 +399,17 @@ if (Object.hasOwn(results, 'szu')) {
   assertFlyoverSeams();
   assertSzuOpenGround();
   assertLibraryJunction();
+  const endurance = game.coursesByCampus.szu.find(course => course.id === 'endurance');
+  // The v3.1.10 layouts also identify previously exported endurance ghosts.
+  for (const [direction, layout] of [['forward', '67aafc51'], ['reverse', '7607f390']]) {
+    const course = getCourseVariant(endurance, { direction });
+    assert.equal(courseLayoutFingerprint(course), layout);
+    assert.deepEqual(course.gates.filter(gate => gate.rise > .4).map(gate => gate.half), [3.56]);
+    const run = rideCourse(course, false, 450);
+    assert.equal(run.phase, 'done', JSON.stringify(run));
+    assert.equal(run.passed, course.gates.length);
+    console.log('Szu endurance outdoor flyover ' + direction + ': ' + (run.elapsed / 1000).toFixed(3) + ' s.');
+  }
   const query=game.createWorldQuery('szu'), event=game.coursesByCampus.szu[0];
   verifyCycleCrossing(baishiBridge,query,event);
   for(const link of game.cityLinks.filter(l=>['立德门','立业门','立言门'].includes(l.name))){

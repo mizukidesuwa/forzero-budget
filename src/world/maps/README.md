@@ -39,7 +39,7 @@ node --input-type=module -e "import * as assets from './src/world/assets/index.j
 | 障碍和旅行 | 核对障碍索引取的是新地图的建筑和设施。地图信息提供 `name`、`station`、`arrival`、`heading` 和 `bounds`。旅行选项、地图标题和标签使用登记信息。骑出站台并切回其他地图，检查场景、碰撞、路线和到达点是否同步切换。 [障碍索引](../collision-index.js) · [旅行与标签](../../ui/medal-travel.js) |
 | 俯视地图 | 声明底图边界和旋转角，使用 `getReplayPaths()` 提供底图道路。通用底图用 `project()` 定位道路、骑手和检查点，用 `unproject()` 还原点击坐标。复盘通过 `resolveMap(id, mapRevision)` 打开绑定指定修订的只读投影、底图与高程。 [小地图](../../ui/minimap.js) · [地图注册](../registry.js) |
 
-`safeToRide()` 管可通行性，`surfaceAt()` 返回是否为铺装路面。只要地图允许，草地也可以通行。处理 `skipHazard` 时仍检查地图边界、建筑和栏杆，物理会独立查询水域与落崖。先骑通一段直路和一个弯道，再做危险区。 [物理移动](../../ride/physics.js)
+`safeToRide()` 管可通行性，`surfaceKindAt()` 返回铺装、碎石或草地。只有旧式 `surfaceAt()` 的地图会把布尔值映射成铺装或草地。只要地图允许，草地也可以通行。处理 `skipHazard` 时仍检查地图边界、建筑和栏杆，物理会独立查询水域与落崖。先骑通一段直路和一个弯道，再做危险区。 [物理移动](../../ride/physics.js)
 
 ### 实体地形
 
@@ -78,8 +78,8 @@ function buildHarborWorld() {
 | 能力 | 接入和验收 |
 | --- | --- |
 | 落崖与地形断面 | 用 `cliffHazardAt(x, z, y)` 结合原位置高度和山路可骑带判定落崖。从高处驶出山路应复位。从崖脚向上进入标记悬崖应被挡住，并能倒车退开。沿边滑动按实际落点判定危险区。地形阻挡和镜头避让自动读取 `emitTerrain()` 绘制的地形。 [顺峰山山路](shunde.js) · [地形过渡回归](../../../scripts/verify-terrain-transition.mjs) |
-| 碎石、草地与坡度 | 用 `surfaceKindAt()` 表达 `paved`、`gravel`、`grass`，由 `rideElevation()` 和 `riderGrade()` 描述地形。草地连续上坡受地形坡度上限约束，小台阶沿用断面判定。当前碎石的物理、复位和基准配速有顺峰山专用分支。新图支持碎石时，让这些调用读取新图的路面查询，并核对骑行仪表和配速。 [坡度参数](../../data/surfaces.js) · [物理](../../ride/physics.js) · [复位](../../race/time-trial.js) · [基准配速](../../race/records.js) |
-| 多层立交 | 同一 `(x, z)` 有上下两层可骑面时，接入 `flyoverAt()` 并检查桥头、桥下净空和上下层碰撞。赛道门架和复位点也要使用对应层高度。当前 `makeCourse()` 和 `courseGround()` 的高架高度仍查询深大提供的升高量。 [赛道高度](../geometry.js) · [赛道坐标](../query.js) |
+| 碎石、草地与坡度 | 用 `surfaceKindAt()` 表达 `paved`、`gravel`、`grass`，由 `rideElevation()` 和 `riderGrade()` 描述地形。草地连续上坡受地形坡度上限约束，小台阶沿用断面判定。物理、发车、复位和基准配速共用路面查询。桥面为铺装，桥下沿用地面材质。 [坡度参数](../../data/surfaces.js) · [物理](../../ride/physics.js) · [复位](../../race/time-trial.js) · [基准配速](../../race/records.js) |
+| 多层立交 | `flyoverAt(x, z)` 返回桥面世界高度，桥面范围外返回 `null`。用 `makeCourse(..., { flyover: true })` 指定桥面赛线，赛线和场景标记跟随连续坡道，计时门与复位使用赛线所在层。分别骑过桥上下两层并验证同坐标跨层过门。 [赛道高度](../geometry.js) · [赛道坐标](../query.js) |
 | 雨天积水与车流 | 积水的位置按地图、赛道 ID 和沿路线距离配置。车流用地图提供的 `buildTraffic()` 接入场景。新增车流时核对道路方向、发车区净空和碰撞设置。 [积水配置](../../data/environment.js) · [UCL 车流](ucl/traffic.js) |
 
 ## 4. 制作固定赛道、检查点和成绩键
@@ -122,6 +122,8 @@ export const harborStraight = makeCourse(
 1. 为实际道路上的路口定义节点 ID，用共享道路中心线和有方向的道路边连成路网。桥上和桥下的路段按真实连接关系设边。链路要能在重建时首尾相接。
 2. 用目录中的 `workshop.revision` 声明工坊，在地图提供者中用 `buildNetwork()` 提供对应路网。种子赛单独声明，工坊在仅开放路网时也可用。工坊上限为 **3000 米、64 段、1024 字符**，最短距离取本地图的路网参数。 [路网和重建](../seed-courses.js) · [边链校验](../../race/route-validation.js) · [共用限制](../../data/shared-rules.cjs)
 3. 保持已发行的边 ID 含义稳定。现有 `seedRoadNetwork()` 按道路声明顺序产生 `e0`、`e0r` 等 ID，插入或重排道路可能让后续旧 ID 指向别处。边的身份、连接或重建几何变化时，同步更新客户端与服务端使用的路网修订号。导入时会比对当前修订号。 [边 ID 生成](../seed-courses.js) · [共享修订号](../../data/shared-rules.cjs)
+
+栖霭湖山道的 `shunde2-network-v1` 直接复用环线、苇汐桥和街巷中心线。道路数组顺序决定已分享的边 ID。开放路线在端点内留出发车距离，闭环在接缝处合拢并沿入弯方向发车。该地图房间仍用固定赛道。 [栖霭湖路网](shunde2/workshop.js) · [道路节点和边顺序](../../data/shunde2-road.js)
 
 ### 每周挑战接入规范
 

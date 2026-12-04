@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { rideCourse } from './lib/drive-course.mjs';
 import serverRouteRules from '../server/route-rules.cjs';
+import { mapDefinition } from '../src/data/maps.js';
 import { englishText } from '../src/data/english-text.js';
 import { shunde2Names as names } from '../src/data/shunde2-places.js';
 import { shunde2Road } from '../src/data/shunde2-road.js';
@@ -7,6 +9,7 @@ import { deriveCourseVariant } from '../src/race/course-variants.js';
 import { COURIER_KEY, readExplorerProgress } from '../src/race/courier.js';
 import { COURIER_SITE_SPECS } from '../src/data/courier-sites.js';
 import { normalizeRouteSpec, parseRouteCode } from '../src/race/route-code.js';
+import { routeValidationError } from '../src/race/route-validation.js';
 import { checkpointRecordKey, legacyCheckpointRecordKey, loadBest, personalResultHistory, readRecord, recordKey } from '../src/race/records.js';
 import { pointDistance, putObstacle, streetCell } from '../src/world/geometry.js';
 import { resolveRouteRef, routeRefForCourse } from '../src/world/route-resolver.js';
@@ -18,6 +21,7 @@ import {
   ROAD_Y,
   TimeTrial,
   along,
+  buildCustomNetworkRoute,
   buildRidingScene,
   captureRideEnvironment,
   courseFrame,
@@ -31,9 +35,11 @@ import {
   guideProgressAt,
   liveDeltaMs,
   makeCyclist,
+  makeNetworkCourse,
   masonry,
   moveCyclist,
   nearestCourierLandmark,
+  networkForCampus,
   park2Bridge,
   park2BridgeHeightAt,
   park2BridgePath,
@@ -680,13 +686,72 @@ const query = createWorldQuery('shunde2');
     assert.equal(recordKey(resolved.event), recordKey(event));
   }
   assert.match(recordKey(coursesByCampus.shunde[0]), /^shunde-qingyun-1:/);
-  for (const route of [
-    { source: 'seed', seed: 'S2-QA' },
-    { source: 'network', networkRevision: 'shunde2-network-v1', edges: ['qa-edge'] },
+  const seed = { campus: 'shunde2', source: 'seed', seed: 'S2-QA' };
+  assert.equal(normalizeRouteSpec(seed), null);
+  assert.equal(serverRouteRules.normalizeRoute(seed), null);
+}
+
+// The map publishes a local workshop network and keeps its original room modes.
+{
+  assert.deepEqual(mapDefinition('shunde2').online, ['fixed']);
+  const network = networkForCampus('shunde2');
+  const options = { networkFor: () => network, makeNetworkCourse };
+  const cases = [
+    [['westEntry', 'westCrossing', 'westPathExit'], 'e11~1,e14~1', 237.5, 3],
+    [['gate', 'westEntry', 'westCrossing', 'westFork', 'dikeVillageFork', 'villageWestMerge', 'villageCrossing', 'villageExit'],
+      'e1~1,e11~1,e12~1,e15~1,e20~1,e18~1,e19~1', 893, 8],
+    [['bridgeNorth', 'eastEntry', 'eastCrossing', 'eastReturn', 'bridgeSouth'], 'e9~1,e22~1,e23~1,e24~1', 212.1, 5],
+  ];
+  for (const [nodes, edges, length, gates] of cases) {
+    const draft = buildCustomNetworkRoute('shunde2', nodes, network);
+    assert.equal(draft.code, 'R1.shunde2.n.shunde2-network-v1.forward.1.' + edges);
+    for (const direction of ['forward', 'reverse']) {
+      const expected = draft.code.replace('.forward.', '.' + direction + '.');
+      const decoded = parseRouteCode(expected);
+      assert.deepEqual(serverRouteRules.parseRouteCode(expected), decoded);
+      assert.equal(serverRouteRules.encodeRoute(decoded), expected);
+      const { event, route, layout } = resolveRouteRef(expected, options);
+      assert.equal(routeRefForCourse(event).code, expected);
+      assert.equal(resolveRouteRef(route, options).layout, layout);
+      assert.equal(resolveRouteRef({ ...route, layout: 'deadbeef' }, options), null);
+      assert.ok(Math.abs(event.length - length) < .12);
+      assert.equal(event.gates.length, gates);
+      const run = rideCourse(event, false, 125);
+      assert.equal(run.phase, 'done', JSON.stringify(run));
+      assert.equal(run.passed, gates);
+      console.log('Shunde2 workshop ' + direction + ': ' + event.length.toFixed(1) + ' m, ' +
+        gates + ' gates, ' + (run.elapsed / 1000).toFixed(3) + ' s.');
+    }
+  }
+  for (const [override, error] of [
+    [{ edges: ['qa-edge'] }, /道路边不存在/],
+    [{ networkRevision: 'shunde2-network-v0' }, /道路网络版本不匹配/],
+    [{ edges: ['e1', 'e9'] }, /道路边未首尾连接/],
   ]) {
-    const input = { campus: 'shunde2', ...route };
-    assert.equal(normalizeRouteSpec(input), null);
-    assert.equal(serverRouteRules.normalizeRoute(input), null);
+    const route = { campus: 'shunde2', source: 'network', networkRevision: network.revision, edges: ['e11', 'e14'], ...override };
+    assert.match(routeValidationError(route, options), error);
+    assert.equal(resolveRouteRef(route, options), null);
+  }
+  const loop = buildCustomNetworkRoute('shunde2',
+    ['villageEntry', 'villageWestMerge', 'villageCrossing', 'villageExit', 'villagePathEntry', 'villageEntry'], network);
+  const base = resolveRouteRef(loop.code, options).event;
+  assert.ok(courseIsLoop(base));
+  assert.equal(resolveRouteRef('R1.shunde2.n.shunde2-network-v1.forward.2.' + cases[0][1], options), null);
+  for (const direction of ['forward', 'reverse']) {
+    const code = loop.code.replace('.forward.1.', '.' + direction + '.3.');
+    const { event } = resolveRouteRef(code, options);
+    assert.equal(routeRefForCourse(event).code, code);
+    assert.ok(Math.abs(event.length - 3 * base.length) < .01);
+    assert.equal(event.gates.length, 3 * (base.gates.length - 1) + 1);
+    const trial = new TimeTrial(event);
+    trial.start();
+    const { position, heading } = trial.rider;
+    const gate = event.gates[0];
+    assert.ok(query.safeToRide(position[0], position[2]) && trial.rider.surfaceKind !== 'grass');
+    assert.ok((gate.p[0] - position[0]) * Math.cos(heading) + (gate.p[2] - position[2]) * Math.sin(heading) > 1);
+    const run = rideCourse(event, false, 220);
+    assert.equal(run.phase, 'done', JSON.stringify(run));
+    assert.equal(run.passed, event.gates.length);
   }
 }
 

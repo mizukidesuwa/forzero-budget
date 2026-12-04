@@ -6,7 +6,7 @@ import { legacyMapAssetCatalogVersion, mapAssetCatalogVersion, mapAssetDefinitio
 /** @typedef {{ id: string, halfWidth: number, surface: 'paved' | 'gravel', points: Point[] }} MapRoad */
 /** @typedef {{ road: string, start: number, end: number }} MapSection */
 /** @typedef {{ at: number, name: string, halfWidth: number }} MapGate */
-/** @typedef {{ id: string, name: string, description: string, sections: MapSection[], gates: MapGate[] }} MapCourse */
+/** @typedef {{ id: string, name: string, description: string, sections: MapSection[], gates: MapGate[], flyover?: true }} MapCourse */
 /** @typedef {typeof legacyMapAssetCatalogVersion | 2 | typeof mapAssetCatalogVersion} AssetVersion */
 /** @typedef {{ x: number, z: number, yaw: number }} AssetPlacement */
 /** @typedef {AssetPlacement & { width: number, collides: boolean }} SolidAssetPlacement */
@@ -167,7 +167,10 @@ function course(value, index, roadIds) {
   if (gates[0].at !== 0 || gates.at(-1)?.at !== 1 || gates.some((gate, i) => i > 0 && gate.at <= gates[i - 1].at)) {
     return fail(path + '.gates', 'gates must increase from 0 to 1');
   }
-  return { id, name, description, sections, gates };
+  if (source.flyover !== undefined && typeof source.flyover !== 'boolean') {
+    return fail(path + '.flyover', 'expected a boolean');
+  }
+  return { id, name, description, sections, gates, ...(source.flyover === true && { flyover: /** @type {const} */ (true) }) };
 }
 
 /** @param {unknown} input @returns {MapPackage} */

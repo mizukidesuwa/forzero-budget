@@ -28,7 +28,7 @@ export const verificationModules = [
   module('shunde2', /^(?:src\/world\/maps\/shunde2(?:\/|\.js$)|src\/data\/shunde2-(?:places|road)\.js$)/, ['maps-shunde2']),
   module('world', /^(?:src\/world\/(?:collision-index|geometry|mesh-surface|query|registry|scene-builder|spatial-grid)\.js|src\/data\/maps\.(?:cjs|js))$/,
     ['maps', 'maps-shunde2', 'map-registration', 'map-packages', 'runtime-parity'], ['harbor-browser', 'map-contract-browser']),
-  module('routes', /^(?:src\/world\/(?:route-(?:builder|resolver)|seed-courses)\.js|src\/race\/(?:route-[^/]+|seed-code|course-variants)\.js|src\/data\/routes\.js|src\/ui\/(?:seed-dialog|map-controls|race-options)\.js)$/,
+  module('routes', /^(?:src\/world\/(?:route-(?:builder|resolver)|road-network|seed-courses)\.js|src\/race\/(?:route-[^/]+|seed-code|course-variants)\.js|src\/data\/routes\.js|src\/ui\/(?:seed-dialog|map-controls|race-options)\.js)$/,
     ['route-builder-chase', 'map-registration'], ['harbor-browser']),
   module('controls', /^(?:src\/ride\/control-state\.js|src\/data\/ride-controls\.js|src\/ui\/drive-input\.js)$/,
     ['ride-controls', 'runtime-parity', 'browser-startup'], ['browser', 'player-performance']),
@@ -72,6 +72,8 @@ export const verificationModules = [
     ['browser', 'deterministic-race', 'save', 'multiplayer-network'], ['browser', 'player-performance', 'performance']),
   module('core', /^src\/core\/(?:clock|math)\.js$/, ['runtime-parity', 'deterministic-race', 'ride-controls', 'replay-record', 'maps', 'drafting-ai'], ['browser', 'player-performance']),
   module('fixture-api', /^src\/test-exports\.js$/, ['runtime-parity', 'data-rules', 'map-packages', 'replay-record']),
+  module('course-verification', /^scripts\/lib\/drive-course\.mjs$/,
+    ['maps-szu', 'maps-shunde2', 'map-packages']),
   module('packaging', /^scripts\/(?:publish-release|stage-release|build-manifest|deterministic-zip)\.mjs$/,
     ['release-staging', 'map-packages'], [], ['desktop-start']),
 ];

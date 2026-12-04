@@ -8,6 +8,7 @@ import {
   pavement, plannedSpeed, ribbon, road, scenery, signs, terrain, trackBanner, urban, water,
 } from '../world/geometry.js';
 import { getCampusProvider } from '../world/registry.js';
+import { courseDeckRiseAt } from '../world/query.js';
 import { shunde2Road } from '../data/shunde2-road.js';
 import { meshCells } from './bounds.js';
 
@@ -47,13 +48,10 @@ export function courseDecor(gpu, event, stage) {
   }
   const braking = brakingPaint(event, from, to);
   if (event.flyover) {
-    const deckRiseAt = provider?.deckRiseAt;
-    if (deckRiseAt) {
-      for (const shape of [paint, braking]) {
-        const { vertices } = shape;
-        for (let i = 0; i < vertices.length; i += 11) {
-          vertices[i + 1] += deckRiseAt([vertices[i], 0, vertices[i + 2]]);
-        }
+    for (const shape of [paint, braking]) {
+      const { vertices } = shape;
+      for (let i = 0; i < vertices.length; i += 11) {
+        vertices[i + 1] += courseDeckRiseAt(provider, [vertices[i], 0, vertices[i + 2]], event);
       }
     }
   }

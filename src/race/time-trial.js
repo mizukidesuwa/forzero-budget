@@ -281,7 +281,8 @@ export class TimeTrial {
       const frame = courseFrame(this.event.path, startGate.distance);
       rider.position = query.courseGround(this.event, frame.p, startGate.rise);
       rider.heading = Math.atan2(frame.f[2], frame.f[0]);
-      rider.paved = query.surfaceAt(rider.position[0], rider.position[2], query.campus === 'szu');
+      rider.surfaceKind = query.courseSurfaceKind(this.event, rider.position);
+      rider.paved = rider.surfaceKind === 'paved';
     }
     this.nextGate = fromGate + 1;
     this.routeAnchor = startGate.distance;
@@ -322,8 +323,8 @@ export class TimeTrial {
     this.environmentKey = null;
     const vehicle = this.opponent?.vehicle ?? this.vehicle;
     if (this.rider.vehicle !== vehicle) {
-      const { position, heading, paved } = this.rider;
-      this.rider = { ...makeCyclist(this.event, this.bike, vehicle, null, this.worldQuery), position, heading, paved };
+      const { position, heading, paved, surfaceKind } = this.rider;
+      this.rider = { ...makeCyclist(this.event, this.bike, vehicle, null, this.worldQuery), position, heading, paved, surfaceKind };
     }
     this.phase = 'free';
     this.setRecordContext(this.entryVehicle, this.previewEnvironmentKey);
@@ -361,18 +362,18 @@ export class TimeTrial {
   }
 
   markCourse() {
-    const distance = guideProgressAt(this.event, this.rider.position, this.rider.heading, this.routeAnchor, this.nextGate);
+    const distance = guideProgressAt(this.event, this.rider.position, this.rider.heading, this.routeAnchor, this.nextGate, this.worldQuery);
     this.onGuide = distance !== null;
     if (this.onGuide) this.routeAnchor = distance;
   }
 
   recordCheckpoint(previous) {
-    const { gates, flyover } = this.event;
+    const { gates } = this.event;
     const gate = gates[this.nextGate];
-    const fraction = crossesRaceLine(gate, previous, this.rider.position, flyover);
+    const fraction = crossesRaceLine(gate, previous, this.rider.position, this.event, this.worldQuery);
     if (fraction === null) {
       if (this.nextGate + 1 < gates.length &&
-          crossesRaceLine(gates[this.nextGate + 1], previous, this.rider.position, flyover) !== null) {
+          crossesRaceLine(gates[this.nextGate + 1], previous, this.rider.position, this.event, this.worldQuery) !== null) {
         this.missedGate = true;
       }
       return false;
@@ -410,7 +411,8 @@ export class TimeTrial {
       const frame = courseFrame(this.event.path, at);
       ride.position = query.courseGround(this.event, frame.p);
       ride.heading = Math.atan2(frame.f[2], frame.f[0]);
-      ride.paved = query.surfaceAt(ride.position[0], ride.position[2], query.campus === 'szu');
+      ride.surfaceKind = query.courseSurfaceKind(this.event, ride.position);
+      ride.paved = ride.surfaceKind === 'paved';
     }
     ride.energy = this.rider.energy;
     if (ride.tuning?.rocketBoost) {
@@ -620,9 +622,8 @@ export class TimeTrial {
           this.rider.yawRate = 0;
           this.rider.lean = 0;
           this.rider.slip = 0;
-          this.rider.paved = query.surfaceAt(spot.p[0], spot.p[2], exploring);
-          this.rider.surfaceKind = query.hasSurfaceKinds ? query.surfaceKindAt(spot.p[0], spot.p[2], exploring) :
-            (this.rider.paved ? 'paved' : 'grass');
+          this.rider.surfaceKind = query.surfaceKindAt(spot.p[0], spot.p[2], exploring);
+          this.rider.paved = this.rider.surfaceKind === 'paved';
           const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
           this.freeHazardNotice = { text: label + '，已强制遣返最近赛道', until: now + 2200 };
           worldState.hooks.playSound?.('rejoin');

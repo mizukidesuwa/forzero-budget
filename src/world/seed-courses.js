@@ -1,4 +1,4 @@
-import { ROAD_Y, add, clamp, dot, mix, normalize, scale, subtract } from '../core/math.js';
+import { ROAD_Y, add, clamp, dot, mix, scale } from '../core/math.js';
 import { getActiveCampus, worldState } from '../core/state.js';
 import { blindNavRules } from '../data/modes.js';
 import { routeRules } from '../data/routes.js';
@@ -6,6 +6,7 @@ import { brakingCorners, makeBenchmark } from '../race/records.js';
 import { readSeedCode, seedRandom } from '../race/seed-code.js';
 import { mapDefinition } from '../data/maps.js';
 import { getCampusProvider } from './registry.js';
+import { seedRoadNetwork } from './road-network.js';
 import { referenceCornerScores } from '../replay/ghost.js';
 import { canonicalRouteKey, routeHash } from '../race/route-key.js';
 import { weeklyEnvironment } from './environment.js';
@@ -22,35 +23,7 @@ import {
 import { junction, londonRoads, refineLondonRace } from './maps/ucl.js';
 import { safeToRide, surfaceAt } from './query.js';
 
-export function seedRoadNetwork(points, roadSpecs, endpoints, minimum, maximum, workshopRoads = []) {
-  const edges = new Map(Object.keys(points).map(id => [id, []]));
-  const byId = new Map();
-  let edgeIndex = 0;
-  for (const [index, [path, name, ...stops]] of [...roadSpecs, ...workshopRoads].entries()) {
-    const workshopOnly = index >= roadSpecs.length;
-    for (let i = 1; i < stops.length; i++) {
-      const from = stops[i - 1], to = stops[i];
-      const { start, end } = section(path, points[from], points[to]);
-      const span = Math.abs(end - start);
-      if (span < 8) continue;
-      const nearA = normalize(subtract(along(path, mix(start, end, .08)), along(path, start)));
-      const nearB = normalize(subtract(along(path, end), along(path, mix(start, end, .92))));
-      const forwardId = `e${edgeIndex}`, reverseId = `e${edgeIndex}r`;
-      const forward = { id: forwardId, from, path, start, end, to, name, span, entry: nearA, exit: nearB, workshopOnly };
-      const reverse = { id: reverseId, from: to, path, start: end, end: start, to: from, name, span, entry: scale(nearB, -1), exit: scale(nearA, -1), workshopOnly };
-      edges.get(from).push(forward); edges.get(to).push(reverse);
-      byId.set(forwardId, forward); byId.set(reverseId, reverse);
-      edgeIndex++;
-    }
-  }
-  const edgeById = (id, direction = 1) => {
-    if (typeof id !== 'string') return null;
-    if (direction === 1) return byId.get(id) ?? null;
-    if (id.endsWith('r')) return byId.get(id.slice(0, -1)) ?? null;
-    return byId.get(`${id}r`) ?? null;
-  };
-  return { points, edges, endpoints, minimum, maximum, edgeById, edgeIds: Object.freeze([...byId.keys()]) };
-}
+export { seedRoadNetwork };
 
 export function londonSeedRoads() {
   const points = {
@@ -220,18 +193,41 @@ export function makeNetworkCourse(route, network = networkForCampus(route?.campu
     if (!edge) return null;
     sections.push(edge);
   }
-  const starts = [];
-  const path = joinTrack(sections, starts);
-  if (!path?.length || path.length < network.minimum || path.length > network.maximum) return null;
   const first = sections[0], last = sections.at(-1);
+  if (!first) return null;
+  const approach = network.approach;
+  const loop = first.from === last.to;
+  const starts = [];
+  let stitched = joinTrack(sections, starts);
+  if (approach && loop) {
+    // Join the closing bend the same way as the interior junctions. The lap
+    // begins in the middle of that bend, with the launch on the incoming leg.
+    const wrappedStarts = [];
+    const wrapped = joinTrack([last, ...sections, first], wrappedStarts);
+    const seam = wrappedStarts[1] - 4;
+    stitched = travelTable(wrapped.rows.slice(seam, wrappedStarts.at(-1) - 3).map(row => row.p), stitched.width);
+    for (let i = 1; i < starts.length; i++) starts[i] = wrappedStarts[i + 1] - seam;
+  }
+  if (!stitched.length || stitched.length < network.minimum || stitched.length > network.maximum) return null;
+  const inset = approach && !loop ? approach.gateInset : 0;
+  const end = stitched.length - inset;
+  const path = inset ? travelTable([
+    along(stitched, inset),
+    ...stitched.rows.filter(row => row.distance > inset && row.distance < end).map(row => row.p),
+    along(stitched, end),
+  ], stitched.width) : stitched;
   const startName = network.endpoints[first.from] ?? first.from;
   const finishName = network.endpoints[last.to] ?? last.to;
-  const spec = [[0, startName]];
+  const gateHalfWidth = network.gateHalfWidth;
+  const spec = [[0, startName, gateHalfWidth?.(first)]];
   for (let i = 1; i < starts.length; i++) {
-    const row = path.rows[Math.min(path.rows.length - 1, starts[i])];
-    if (row) spec.push([row.distance, sections[i].name ?? sections[i].to]);
+    const row = stitched.rows[starts[i]];
+    if (row && row.distance > inset && row.distance < end) {
+      const half = gateHalfWidth ? Math.min(gateHalfWidth(sections[i - 1]), gateHalfWidth(sections[i])) : undefined;
+      spec.push([row.distance - inset, sections[i].name ?? sections[i].to, half]);
+    }
   }
-  spec.push([path.length, finishName]);
+  spec.push([path.length, finishName, gateHalfWidth?.(last)]);
   const cityAccess = route.campus === 'szu' && path.rows.some(({ p: [x, , z] }) => !inCampus(x, z));
   const id = `network-${routeHash(canonicalRouteKey(route))}`;
   const event = makeCourse(id, `道路路线 · ${startName} → ${finishName}`,
@@ -239,6 +235,15 @@ export function makeNetworkCourse(route, network = networkForCampus(route?.campu
     { absolute: true, campus: route.campus, mapRevision: route.mapRevision, cityAccess, thresholds: [.965, 1.11, 1.29] });
   event.networkRevision = route.networkRevision;
   event.networkEdges = route.edges.map(edge => ({ ...edge }));
+  if (approach) {
+    const front = courseFrame(stitched, loop ? end - approach.rollIn : inset - approach.rollIn);
+    const back = courseFrame(stitched, loop ? approach.rollIn : end + approach.rollIn);
+    event.networkApproach = {
+      forward: { spawn: front.p, heading: Math.atan2(front.f[2], front.f[0]) },
+      reverse: { spawn: back.p, heading: Math.atan2(-back.f[2], -back.f[0]) },
+    };
+    Object.assign(event, event.networkApproach.forward);
+  }
   // Network edge order is the canonical forward path.  The resolver applies
   // the requested direction and lap variant through course-variants.js.
   event.variant = { direction: 'forward', laps: 1 };

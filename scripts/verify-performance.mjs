@@ -25,6 +25,7 @@ const output = [];
 const execFileAsync = promisify(execFile);
 const measureMemory = args.includes('--memory');
 const followRoute = args.includes('--route');
+const measureTravelInput = args.includes('--travel-input');
 const cycles = args.includes('--repeat-maps') ? 4 : 1;
 const mib = 1024 ** 2;
 const currentBudget = { hardwareP95Ms: 120, softwareP95Ms: 250, jsHeapBytes: 640 * mib, processBytes: 3072 * mib };
@@ -71,6 +72,7 @@ for (const [version, file] of editions) {
     }
   })() : null;
   try {
+    const { product: browserVersion } = await rpc('Browser.getVersion');
     const { targetId } = await rpc('Target.createTarget', { url: 'about:blank' });
     const { sessionId } = await rpc('Target.attachToTarget', { targetId, flatten: true });
     await rpc('Runtime.enable', {}, sessionId);
@@ -125,7 +127,7 @@ for (const [version, file] of editions) {
       ? mapDefinitions().map(map => map.id) : ['szu', 'ucl', 'shunde'];
     const campusSequence = Array.from({ length: cycles }, () => campuses).flat();
     for (const [index, campus] of campusSequence.entries()) {
-      let switchMs = 0;
+      let switchMs = 0, switchToControlMs = null;
       let switchWork = null, switchHeap = null;
       if (index !== 0) {
         const beforeMetrics = await metrics();
@@ -145,13 +147,30 @@ for (const [version, file] of editions) {
           const heap=globalThis.travelHeap;
           if (heap) heap.after=performance.memory.usedJSHeapSize;
           globalThis.travelHeap=null;
-          return {ms:performance.now()-start,heap:heap??null};
+          const rider = (f?f.race:race).rider;
+          return {start,ms:performance.now()-start,heap:heap??null,throttle:rider.throttle};
         })()`);
         switchMs = travel.ms;
         switchHeap = travel.heap;
         const afterMetrics = await metrics();
         switchWork = Object.fromEntries(['TaskDuration', 'ScriptDuration', 'LayoutDuration', 'RecalcStyleDuration']
           .map(name => [name, 1000 * ((afterMetrics[name] ?? 0) - (beforeMetrics[name] ?? 0))]));
+        if (measureTravelInput) {
+          const key = { key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 };
+          await rpc('Input.dispatchKeyEvent', { ...key, type: 'keyDown' }, sessionId);
+          try {
+            switchToControlMs = await evalPage(`(async()=>{
+              const r=globalThis.__FORZERO__?.race ?? race;
+              while (r.rider.throttle <= ${travel.throttle}) {
+                if (performance.now()-${travel.start}>20000) throw Error('No throttle response after traveling to ${campus}');
+                await new Promise(resolve=>requestAnimationFrame(resolve));
+              }
+              return performance.now()-${travel.start};
+            })()`);
+          } finally {
+            await rpc('Input.dispatchKeyEvent', { ...key, type: 'keyUp' }, sessionId);
+          }
+        }
       }
       const sample = await evalPage(`(async()=>{
         const f=globalThis.__FORZERO__, c=f?f.canvas:canvas, r=f?f.race:race, cf=f?f.courseFrame:courseFrame, cg=f?f.courseGround:courseGround;
@@ -176,14 +195,14 @@ for (const [version, file] of editions) {
           buffersCreated:delta.created,buffersDeleted:delta.deleted,buffersLive:gpuAudit.created-gpuAudit.deleted,
           sampledJsHeapPeak:peak,sampledJsHeapLow:low,glError:gl.getError(),canvas:[c.width,c.height]};
       })()`);
-      scenes.push({ campus, cycle: Math.floor(index / campuses.length) + 1, switchMs, switchWork, switchHeap, ...sample });
+      scenes.push({ campus, cycle: Math.floor(index / campuses.length) + 1, switchMs, switchToControlMs, switchWork, switchHeap, ...sample });
       console.log(version, campus, JSON.stringify(scenes.at(-1)));
     }
     stopMemory = true;
     await memoryMonitor;
     const sampledProcessPeak = memorySamples.length ? Math.max(...memorySamples.map(sample => sample.bytes)) : null;
     if (measureMemory && sampledProcessPeak === null) throw Error('No browser process memory samples obtained');
-    output.push({ version, renderer, coldMs, scenes, ...(measureMemory ? { sampledProcessPeak, memorySamples } : {}) });
+    output.push({ version, browserVersion, renderer, coldMs, scenes, ...(measureMemory ? { sampledProcessPeak, memorySamples } : {}) });
     if (measureMemory) console.log(version, 'sampled total working-set peak:', sampledProcessPeak, 'bytes; samples:', memorySamples.length);
   } finally {
     stopMemory = true;
@@ -191,6 +210,11 @@ for (const [version, file] of editions) {
     await close();
   }
 }
+const outFile = resolve(process.env.FORZERO_PERF_OUTPUT ?? 'dist-v2/hardware-perf.verify.json');
+mkdirSync(dirname(outFile), { recursive: true });
+writeFileSync(outFile, JSON.stringify(output, null, 2) + '\n');
+console.log('Saved', outFile);
+
 for (const result of output) {
   assert.equal(result.renderer, output[0].renderer, 'Versions must run on the same GPU renderer');
   assert.ok(result.scenes.every(scene => scene.glError === 0), result.version + ' WebGL errors');
@@ -205,7 +229,3 @@ for (const result of output) {
   if (measureMemory) assert.ok(result.sampledProcessPeak <= currentBudget.processBytes,
     `Browser memory peak ${result.sampledProcessPeak} bytes exceeds ${currentBudget.processBytes}`);
 }
-const outFile = resolve(process.env.FORZERO_PERF_OUTPUT ?? 'dist-v2/hardware-perf.verify.json');
-mkdirSync(dirname(outFile), { recursive: true });
-writeFileSync(outFile, JSON.stringify(output, null, 2) + '\n');
-console.log('Saved', outFile);

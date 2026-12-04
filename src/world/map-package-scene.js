@@ -1,6 +1,7 @@
 // @ts-check
 import { clamp, ROAD_Y } from '../core/math.js';
 import { flyoverClearance } from '../data/traffic.js';
+import { terrainStepRules } from '../data/surfaces.js';
 import { mapAuthoringLimits as limits, mapColliderMargin, mapTerrainAppearance } from '../data/map-authoring.js';
 import { createCycleFootbridge, emitCycleFootbridge, emitCampusPortal, emitBarrier, emitParkBench, emitQuarryBlock, emitStreetLamp, emitStreetTreeBed } from './assets/index.js';
 import {
@@ -8,6 +9,7 @@ import {
   makeCourse, nearestPathSpot, ribbon, road, scenery, street, streetCell, streetGapSquared,
 } from './geometry.js';
 import { MapPackageError } from './map-package-format.js';
+import { courseDeckRiseAt } from './query.js';
 
 /** @typedef {import('./map-package-format.js').MapPackage} MapPackage */
 /** @typedef {import('./map-package-format.js').MapAsset} MapAsset */
@@ -61,20 +63,26 @@ export function createMapPackageScene(pack) {
   const assetsAtHeight = assets.map(spec => ({ spec, y: rideElevation(spec.x, spec.z) }));
   /** @type {ReturnType<typeof campusFootprint>[]} */
   const footprints = [];
+  /** @type {Map<ReturnType<typeof campusFootprint>, ReturnType<typeof createCycleFootbridge>>} */
+  const pierBridges = new Map();
   const bridges = assets.flatMap(spec => spec.id === 'cycle-footbridge' ? [createCycleFootbridge(spec,rideElevation)] : []);
   for(const bridge of bridges) {
     for(const side of [-1,1]) for(const v of [-bridge.w,bridge.run+4]) {
       const [x,,z]=bridge.point(side*(bridge.half+bridge.w),0,v);
       if(!inside(x,z)) throw new MapPackageError('cycle-footbridge','place both ramps within the map bounds');
     }
-    for(const pier of bridge.piers)
-      footprints.push(campusFootprint(pier.x,pier.z,pier.width,pier.depth,bridge.yaw,pier.high));
+    for (const pier of bridge.piers) {
+      const footprint = campusFootprint(pier.x, pier.z, pier.width, pier.depth, bridge.yaw, pier.high);
+      footprints.push(footprint);
+      pierBridges.set(footprint, bridge);
+    }
   }
   /** @param {number} x @param {number} z */
   function flyoverAt(x,z) {
     for(const bridge of bridges){const y=bridge.deckAt(x,z);if(y!==null)return y;}
     return null;
   }
+  const surfaces = { flyoverAt, rideElevation };
   for (const { spec, y } of assetsAtHeight) {
     if (!spec.collides) continue;
     emitMapAsset(spec, {
@@ -85,7 +93,11 @@ export function createMapPackageScene(pack) {
 
   /** @param {number} x @param {number} z @param {number} [margin] @param {number} [y] */
   const buildingAt = (x, z, margin = .38, y = rideElevation(x, z)) =>
-    footprints.find(lot => (lot.height ?? Infinity) + .2 >= y && closeToBlock(x, z, lot, margin)) ?? null;
+    footprints.find(lot => {
+      if ((lot.height ?? Infinity) + .2 < y || !closeToBlock(x, z, lot, margin)) return false;
+      const deck = pierBridges.get(lot)?.deckAt(x, z);
+      return deck == null || y < deck - flyoverClearance.deckTolerance;
+    }) ?? null;
   /** @param {number} x @param {number} z */
   const safeToRide = (x, z) => inside(x, z) && !buildingAt(x, z, mapColliderMargin);
 
@@ -136,7 +148,25 @@ export function createMapPackageScene(pack) {
     }
     const path = joinTrack(sections, []);
     if (path.length < limits.minCourseLength) throw new MapPackageError(course.id, 'course requires at least ' + limits.minCourseLength + ' m');
-    if (path.rows.some((/** @type {{ p: number[] }} */ { p: [x, , z] }) => !safeToRide(x, z))) throw new MapPackageError(course.id, 'course centerline crosses an obstacle or map boundary');
+    if (course.flyover) {
+      const { probeSpacing, maxStepUp } = terrainStepRules;
+      let lastHeight = null, hasRaisedDeck = false;
+      for (let i = 0, count = Math.ceil(path.length / probeSpacing); i <= count; i++) {
+        const point = along(path, path.length * i / count);
+        const [x, , z] = point;
+        const rise = courseDeckRiseAt(surfaces, point, course);
+        const y = rideElevation(x, z) + ROAD_Y + rise;
+        if (!inside(x, z) || buildingAt(x, z, mapColliderMargin, y) ||
+            (lastHeight !== null && Math.abs(y - lastHeight) > maxStepUp)) {
+          throw new MapPackageError(course.id, 'deck course must follow connected ramps and clear all obstacles');
+        }
+        hasRaisedDeck ||= rise > maxStepUp;
+        lastHeight = y;
+      }
+      if (!hasRaisedDeck) throw new MapPackageError(course.id, 'deck course must use a raised bridge');
+    } else if (path.rows.some((/** @type {{ p: number[] }} */ { p: [x, , z] }) => !safeToRide(x, z))) {
+      throw new MapPackageError(course.id, 'course centerline crosses an obstacle or map boundary');
+    }
     for (let i = 1; i < course.gates.length; i++) {
       if ((course.gates[i].at - course.gates[i - 1].at) * path.length < limits.minGateSpacing) {
         throw new MapPackageError(course.id + '.gates[' + i + ']', 'timing gates must be at least ' + limits.minGateSpacing + ' m apart');
@@ -144,8 +174,12 @@ export function createMapPackageScene(pack) {
     }
     const event = makeCourse(course.id, course.name, course.description, path,
       course.gates.map(gate => [gate.at, gate.name, gate.halfWidth]), path.length,
-      { campus: pack.id, mapRevision: pack.mapRevision });
-    if (event.spawn && (!safeToRide(event.spawn[0], event.spawn[2]) || surfaceKindAt(event.spawn[0], event.spawn[2]) === 'grass')) {
+      { campus: pack.id, mapRevision: pack.mapRevision, flyover: course.flyover, surfaces });
+    const [x, , z] = event.spawn;
+    const deck = course.flyover ? flyoverAt(x, z) : null;
+    if (!inside(x, z) || (deck === null
+      ? !safeToRide(x, z) || surfaceKindAt(x, z) === 'grass'
+      : Boolean(buildingAt(x, z, mapColliderMargin, deck)))) {
       throw new MapPackageError(course.id, 'allow room for a paved or gravel start approach');
     }
     return event;
@@ -195,6 +229,9 @@ export function createMapPackageScene(pack) {
       // The rectangular map ends at the terrain edge. A sloping edge must
       // still trigger recovery when crossed in an uphill direction.
       rideElevation: (/** @type {number} */ x, /** @type {number} */ z) => inside(x, z) ? rideElevation(x, z) : belowBoundary,
+      raiseMesh: (/** @type {{vertices: number[]}} */ { vertices }) => {
+        for (let i = 0; i < vertices.length; i += 11) vertices[i + 1] += rideElevation(vertices[i], vertices[i + 2]);
+      },
       terrainMeshHeight: (/** @type {number} */ x, /** @type {number} */ z) => inside(x, z) ? rideElevation(x, z) : null,
       nearestSafeRoad,
       cliffHazardAt: (/** @type {number} */ x, /** @type {number} */ z) => !inside(x, z),
