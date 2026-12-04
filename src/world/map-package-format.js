@@ -7,10 +7,11 @@ import { legacyMapAssetCatalogVersion, mapAssetCatalogVersion, mapAssetDefinitio
 /** @typedef {{ road: string, start: number, end: number }} MapSection */
 /** @typedef {{ at: number, name: string, halfWidth: number }} MapGate */
 /** @typedef {{ id: string, name: string, description: string, sections: MapSection[], gates: MapGate[], flyover?: true }} MapCourse */
-/** @typedef {typeof legacyMapAssetCatalogVersion | 2 | typeof mapAssetCatalogVersion} AssetVersion */
+/** @typedef {typeof legacyMapAssetCatalogVersion | 2 | 3 | typeof mapAssetCatalogVersion} AssetVersion */
 /** @typedef {{ x: number, z: number, yaw: number }} AssetPlacement */
 /** @typedef {AssetPlacement & { width: number, collides: boolean }} SolidAssetPlacement */
-/** @typedef {(SolidAssetPlacement & ({ id: 'barrier', kind: 'works' | 'clearance' } | { id: 'quarry-block', depth: number, height: number })) | (AssetPlacement & { id: 'park-bench' | 'street-lamp', collides: false }) | (AssetPlacement & {id:'tree-planter'|'campus-portal',collides:true}) | (AssetPlacement & {id:'cycle-footbridge',span:number,collides:true})} MapAsset */
+/** @typedef {'sash-window'|'canted-bay'|'stepped-gable'} FacadeAssetId */
+/** @typedef {(AssetPlacement & {id:FacadeAssetId, y:number, width:number, height:number, collides:false}) | (SolidAssetPlacement & ({ id: 'barrier', kind: 'works' | 'clearance' } | { id: 'quarry-block', depth: number, height: number })) | (AssetPlacement & { id: 'park-bench' | 'street-lamp', collides: false }) | (AssetPlacement & {id:'tree-planter'|'campus-portal',collides:true}) | (AssetPlacement & {id:'cycle-footbridge',span:number,collides:true})} MapAsset */
 /** @typedef {{ point: Point, heading: number }} MapSpawn */
 /**
  * @typedef {object} MapPackage
@@ -93,13 +94,22 @@ function asset(value, index, bounds, version) {
   const path = 'assets[' + index + ']';
   const source = object(value, path);
   const id = source.id;
-  if (id !== 'barrier' && id !== 'quarry-block' && id !== 'park-bench' && id !== 'street-lamp' && id !== 'tree-planter' && id !== 'cycle-footbridge' && id !== 'campus-portal') {
+  const facade = id === 'sash-window' || id === 'canted-bay' || id === 'stepped-gable';
+  if (!facade && id !== 'barrier' && id !== 'quarry-block' && id !== 'park-bench' && id !== 'street-lamp' && id !== 'tree-planter' && id !== 'cycle-footbridge' && id !== 'campus-portal') {
     return fail(path + '.id', 'unknown public asset ' + String(id).slice(0, limits.id));
   }
   const { since, parameters } = mapAssetDefinitions[id];
   if (version < since) return fail(path + '.id', id + ' requires public asset catalogue version ' + since);
   const [x, z] = point([source.x, source.z], path + '.position', bounds);
   const yaw = number(source.yaw ?? parameters.yaw.default, path + '.yaw', parameters.yaw.min, parameters.yaw.max);
+  if (facade) {
+    const rules=mapAssetDefinitions[id].parameters;
+    if (source.collides != null && source.collides !== false) return fail(path+'.collides','expected false for decorative asset');
+    return {id,x,z,yaw,collides:false,
+      y:number(source.y??rules.y.default,path+'.y',rules.y.min,rules.y.max),
+      width:number(source.width,path+'.width',rules.width.min,rules.width.max),
+      height:number(source.height,path+'.height',rules.height.min,rules.height.max)};
+  }
   if (id === 'tree-planter' || id === 'campus-portal' || id === 'cycle-footbridge') {
     if (source.collides != null && source.collides !== true) return fail(path + '.collides', 'expected true for solid asset');
     if (id !== 'cycle-footbridge') return {id,x,z,yaw,collides:true};
@@ -180,8 +190,8 @@ export function validateMapPackage(input) {
     return fail('schemaVersion', 'requires ' + mapPackageFormat + ' version ' + mapPackageVersion);
   }
   const assetVersion = data.assetVersion;
-  if (assetVersion !== legacyMapAssetCatalogVersion && assetVersion !== 2 && assetVersion !== mapAssetCatalogVersion) {
-    return fail('assetVersion', 'requires public asset catalogue version 1, 2 or ' + mapAssetCatalogVersion);
+  if (assetVersion !== legacyMapAssetCatalogVersion && assetVersion !== 2 && assetVersion !== 3 && assetVersion !== mapAssetCatalogVersion) {
+    return fail('assetVersion', 'requires public asset catalogue version 1, 2, 3 or ' + mapAssetCatalogVersion);
   }
   const id = identifier(data.id, 'id');
   const mapRevision = identifier(data.mapRevision, 'mapRevision', /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/, limits.revision);

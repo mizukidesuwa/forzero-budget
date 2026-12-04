@@ -10,6 +10,10 @@
 2. 画出第一条赛道的道路中心线，留好起点前、终点后的通行空间。先标出几个需要实骑的位置，例如临水边缘、桥头、护栏、路面接缝和检查点。俯视图、赛道和工坊尽量使用同一份道路几何。
 3. 在地图模块装配数据、共享资产和场景。可参考现有地图，把道路与地标数据和固定赛道拆到各自模块。测试地图 `harbor` 由验证脚本加载，使用与内置地图相同的登记和骑行入口。新增玩法参数放在 `src/data/`。 [顺峰山布局](shunde/layout.js) · [顺峰山赛道](shunde/courses.js)
 
+### UCL 沿街建筑
+
+[街段装配](ucl/streetscape.js) 负责 IOE、Grafton Way、Gower Street 和 Russell Square 的地标组合。[建筑构件](../assets/architectural-frontage.js) 的 `emitSashWindow`、`emitCantedBay`、`emitSteppedGable` 从资产索引导入，接收底边中点 `x/y/z`、弧度 `yaw`、米制 `width/height` 和 `{ masonry }` 网格。颜色、凸窗挑出深度见各函数的 JSDoc。游戏坐标的 y 为绝对高度，地图内容包会先加上放置点的地面高程。[内容包用例](UGC.md#建筑立面构件)
+
 ### 查找和接入地图资产
 
 在仓库根目录运行下面的命令，列出当前公开的资产发射器。新资产经 `src/world/assets/index.js` 重导出后，这条命令就会列出它。 [资产导出入口](../assets/index.js)

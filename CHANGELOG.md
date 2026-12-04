@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 3.1.12
+
+- 重制 UCL 的 Bedford Way 与 Russell Square 街景。IOE 东侧有连续窗带、混凝土竖肋和挑出教室，西侧教学翼逐层退台，Thornhaugh Street 一侧的入口平台可从南北两端骑上。广场东侧酒店有七组山墙、角塔和凸窗，南侧联排住宅按户分段。Gower Street、Torrington Place 书店及工程楼街角重建立面，Grafton Way 的医院后场补入十个无障碍车位和步行通道。建筑比例按游戏街区尺度简化。[UCL 建筑测绘与照片](https://discovery.ucl.ac.uk/id/eprint/10220500/1/University-College-London.pdf#page=355) · [罗素酒店照片](https://historicengland.org.uk/images-books/photos/item/UXC01/01/01/0970/04) · [书店转角照片](https://fitzrovianews.com/2025/10/27/licensing-application-waterstones-82-gower-street/)
+- 地图作者套件的公开资产目录升级为 4。上下推拉窗、三面凸窗和阶梯山墙支持宽度、高度、朝向与离地高度。构件只写几何，使用建筑主体的碰撞。目录 1–3 的地图继续通过导入。核心路径为 `src/world/assets/architectural-frontage.js`、`src/world/maps/ucl/streetscape.js` 和 `src/world/map-package-{format,scene}.js`。
+- 与 v3.1.11 干净标签对照，UCL 七条固定赛道双向共 14 次实跑，原装自行车的用时、过门数和布局均一致。46 条道路的 12,250 个采样点中，8 个点的高程或坡度随西侧平台改变。已更新 UCL 道路探针摘要和受影响的几何快照，保留历史运行时夹具与原有性能上限。
+- 通过 `npm run lint`、`npm run typecheck`、`npm run build`、`npm run verify:map-assets-perf` 以及资产、地图包、UCL 地图、栖霭湖和 ESM 对拍。UCL 含地形共 332,082 个三角形，535 个网格分区。Radeon 610M、Chrome 158、920 × 389 画布，四轮切图中 UCL 的帧间隔 P95 中位数从 4.70 毫秒变为 4.65 毫秒，P99 从 5.05 变为 4.90 毫秒。
+
 ## 3.1.11
 
 - 物理、发车、复位和基准配速共用路面查询，区分铺装、碎石与草地。高架按赛线选择桥面或地面，计时门、复位和场景标记使用相同高度。地图内容包可用 `courses[].flyover` 制作连续坡道和桥面计时赛。已用原装自行车跑完 UGC 桥上与桥下的双向路线，复验两层复位以及同坐标跨层过门。深大「荔园环城耐力赛」双向完赛，沿用已发布的门宽和布局指纹。核心路径为 `src/world/{query,geometry,map-package-scene}.js`、`src/ride/physics.js` 和 `src/race/{time-trial,records}.js`。

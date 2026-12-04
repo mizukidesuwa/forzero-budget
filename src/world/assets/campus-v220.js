@@ -1,3 +1,4 @@
+import { emitSashWindow } from './architectural-frontage.js';
 import { clamp } from '../../core/math.js';
 import { emitStoneRail } from './rail-fence.js';
 import { emitCourtyardBench, emitPlanter } from './street-furniture.js';
@@ -48,9 +49,11 @@ function emitFacadeBand({ x, z, width, depth, height, style }, { urban }) {
 }
 
 function emitInfillWindow({ position, width, height, yaw, color }, { urban }) {
-  const [x, y, z] = position;
-  urban.box([x, y, z], [width, height, .08], color, yaw);
-  urban.box([x, y, z + .055], [.055, height + .06, .045], '#d2c7b1', yaw);
+  const [x,y,z]=position,nx=Math.sin(yaw),nz=Math.cos(yaw);
+  const p=(u,h,v)=>[x+nz*u+nx*v,y+h,z-nx*u+nz*v];
+  const pane=(half,h,v,tone)=>urban.quad(p(-half,-h,v),p(half,-h,v),p(half,h,v),p(-half,h,v),tone,[nx,0,nz]);
+  pane(width/2,height/2,.04,color);
+  pane(.028,height/2+.03,.072,'#d2c7b1');
 }
 
 // Compact Bloomsbury court blocks use the same restrained masonry proportions
@@ -127,8 +130,19 @@ export function emitUclStreetWall(spec, sinks) {
     const y = 2.05 + floor * 3.05;
     for (let i = 0; i < bays; i++) {
       const u = -width * .5 + bay * (i + .5);
-      urban.box(point(u, y, front), [bay * .56, floor === 0 ? 1.38 : 1.12, .08], style.window, yaw);
+      const h=floor===0?1.78:1.58;
+      for(const side of [-1,1]) {
+        const [wx,wy,wz]=point(u,y-h/2,side*front);
+        emitSashWindow({x:wx,y:wy,z:wz,yaw:side>0?yaw:yaw+Math.PI,width:bay*.53,height:h,
+          frame:style.trim,glass:style.window,sill:style.ground},{masonry:urban});
+      }
     }
+  }
+
+  for(const side of [-1,1]) for(let floor=0;floor<floors;floor++) {
+    const [wx,wy,wz]=point(side*(width/2+.07),1+floor*3.05,0);
+    emitSashWindow({x:wx,y:wy,z:wz,yaw:yaw+side*Math.PI/2,width:Math.min(1.5,depth*.48),height:1.78,
+      frame:style.trim,glass:style.window,sill:style.ground},{masonry:urban});
   }
 
   // A restrained canopy and two planter blocks give the shell a courtyard

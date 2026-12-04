@@ -3,7 +3,7 @@
 export const mapPackageFormat = 'forzero-map';
 export const mapPackageVersion = 1;
 export const legacyMapAssetCatalogVersion = 1;
-export const mapAssetCatalogVersion = 3;
+export const mapAssetCatalogVersion = 4;
 export const cycleBridgeStyle = Object.freeze({
   halfWidth: 1.85, rampLength: 49, height: 5.58,
   steel: '#365c59', concrete: '#b9bcaf', deck: '#ba9e82', accent: '#dca776',
@@ -62,7 +62,27 @@ const propPlacement = Object.freeze({
   z: { type: 'number', unit: 'm', required: true },
   yaw: { type: 'number', unit: 'rad', default: 0, min: -fullTurn, max: fullTurn },
 });
+const facadePlacement = Object.freeze({
+  ...propPlacement,
+  y: { type: 'number', unit: 'm', default: 0, min: 0, max: 128 },
+  width: { type: 'number', unit: 'm', required: true, min: .30, max: 24 },
+  height: { type: 'number', unit: 'm', required: true, min: .30, max: 24 },
+  collides: { type: 'boolean', default: false, values: [false] },
+});
+const facadeDefinition = Object.freeze({
+  since: 4, source: 'src/world/assets/architectural-frontage.js', parameters: facadePlacement,
+  collision: 'Visual facade component. The origin is the bottom centre. At yaw zero the outside faces +Z.',
+});
+export const facadeMaterials = Object.freeze({
+  frame: '#d5c3a7', glass: '#52616a', sill: '#c0ab8f', apron: '#a96850', trim: '#cb9671', wall: '#a4634b',
+});
 export const mapAssetDefinitions = Object.freeze({
+  'sash-window': Object.freeze({...facadeDefinition, name:'Sash window', emitter:'emitSashWindow',
+    description:'Stone sill and two glazed sashes. Height above terrain is given by y.'}),
+  'canted-bay': Object.freeze({...facadeDefinition, name:'Canted window bay', emitter:'emitCantedBay',
+    description:'Three glazed faces with an apron and cornice. Projects one fifth of the width, up to 1.5 m.'}),
+  'stepped-gable': Object.freeze({...facadeDefinition, name:'Stepped gable', emitter:'emitSteppedGable',
+    description:'A stepped masonry parapet with a pediment, coping and attic light.'}),
   'campus-portal': Object.freeze({
     since: 3, name: 'Campus entry portal', emitter: 'emitCampusPortal', source: 'src/world/assets/street-furniture.js',
     description: 'Twin stone piers and a green entry header. The opening follows local Z.',

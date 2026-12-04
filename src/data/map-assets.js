@@ -71,6 +71,11 @@ export const uclStreetWallStyles = {
   },
 };
 
+// The raised Woburn concourse meets the west teaching wing alongside Thornhaugh Street.
+export const ioeConcourse = Object.freeze({
+  foot: [193.75, 202.0, 254.0, 292.0], landing: [194.75, 200.5, 263.8, 269.8], rise: 2.48,
+});
+
 export const uclArrivalCourtStyle = {
   wall: '#b9ab95', paving: '#c5b9a5', rail: '#4c574f',
   planter: '#7a6d56', crown: '#6f8555', trunk: '#675944',

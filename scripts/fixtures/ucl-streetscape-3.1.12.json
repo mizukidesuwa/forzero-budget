@@ -1,0 +1,27 @@
+{
+  "geometryHash": "fe99a87a7332ff2ba70cb4ecb64524d85d68271e69caabf907283946fb2a594a",
+  "shapes": {
+    "masonry": {
+      "verts": 420803,
+      "tris": 209296
+    },
+    "scenery": {
+      "verts": 112924,
+      "tris": 62562
+    },
+    "urban": {
+      "verts": 11248,
+      "tris": 5624
+    },
+    "pavement": {
+      "verts": 51225,
+      "tris": 17661
+    },
+    "terrain": {
+      "verts": 24,
+      "tris": 12
+    }
+  },
+  "totalStaticTris": 332070,
+  "elevationSum": 2.859
+}
