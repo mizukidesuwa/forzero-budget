@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 3.1.6
+
+- 统一自行车、电动自行车、越野小摩托和电动轮椅的车库。四车共用整车部件图、已装与候选配件对比和确认安装流程。每种车使用游戏内模型与自己的五个槽位，电控温度、出弯牵引、双电机分配等调校按实际配件取值。完整性能、配件说明、预算、违禁标记、四个配装槽和骑手皮肤均可在车库查看。手机竖屏选部件后滚到对应选项。
+- 车库改动位于 `src/ui/{workshop-ui,workshop-layout,workshop-vehicle-view}.js` 和 `src/styles/launch-workshop.css`。`scripts/verify-browser.mjs` 覆盖四张整车图的点击命中、20 个槽位的预览与安装，以及手机英文界面中第五槽的图上入口与详细调校。已通过 `npm run lint`、`npm run typecheck`、`npm run build -- --out=dist-v2/garage-preview`、浏览器启动、完整浏览器与预算浏览器专项。桌面与手机横竖屏布局已实测，沿用原有玩法基线。
+
+- 首次使用 3.1.6 桌面启动器时，优先从同级 3.1.5 安装目录迁移存档。两种桌面包均通过 `scripts/verify-desktop-start.mjs` 验证迁移顺序、存档隔离和启动建房。
+
 ## 3.1.5
 
 - 正式版选用通勤骑手。相同源码的开发构建与选定的可玩预览逐字节一致（SHA-256 为 `9d0ea5879fb6…`）。已运行 `npm run build:release -- --bundle-node`，两种桌面包分别解压启动，Windows 免安装包使用内置 Node 建房。Radeon 610M、Chrome 158、1280 × 720 下，栖霭湖雨天实测 360 帧、8 次按键，动力响应 P95 为 7.1 毫秒，首个绘制帧 P95 为 7.8 毫秒，验收命令为 `node scripts/verify-player-performance.mjs --hardware --desktop-only --require-target`。发布前在本机运行差异选定的浏览器专项，发布页附带可下载的发行说明。

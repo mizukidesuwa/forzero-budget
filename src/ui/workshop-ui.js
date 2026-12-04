@@ -19,6 +19,7 @@ import {
 import { bindText, getLanguage, message, setLabel as setText, setText as setRawText, translate } from './language.js';
 import { scheduleLocalSave } from './save-sync.js';
 import { createWorkshopLoadouts } from './workshop-loadouts.js';
+import { installGarage } from './workshop-layout.js';
 
 const sharedAbilityLabels = [
   '铺装抓地', '低速推力', '直线制动',
@@ -54,6 +55,7 @@ export function createWorkshopController({
   const bicycleSlots = new Map(bicyclePartKeys.map((slot, index) => [slot, bicycleSelects[index]]));
   const poweredSlots = new Map();
   let renderedPoweredVehicle, renderedPoweredLanguage;
+  let refreshGarage;
 
   function applyBikeSlot(slot) {
     if (race.rider.vehicle !== 'bike' || race.phase === 'race' || race.phase === 'count') return;
@@ -257,6 +259,7 @@ export function createWorkshopController({
     loadouts.render(vehicle, locked);
     renderWorkshopBudget();
     refreshBicycleModels();
+    refreshGarage?.();
   }
 
   function installBikeParts() {
@@ -316,6 +319,7 @@ export function createWorkshopController({
   }
 
   function initWorkshop() {
+    refreshGarage = installGarage(race, getOnlineRoom);
     for (const [slot, select] of bicycleSlots) {
       select.replaceChildren(...Object.entries(bikePartOptions[slot]).map(([key, { name }]) => {
         const option = new Option('', key);
@@ -328,6 +332,7 @@ export function createWorkshopController({
       preferences.soloBudget = tuning190.normalizeBudget(ui.budgetPicker.value);
       savePreferences();
       renderWorkshopBudget();
+      refreshGarage();
       updateHud();
     });
     ui.budgetHighlight.addEventListener('click', highlightBudgetParts);

@@ -60,7 +60,6 @@ import { createMapControls } from './map-controls.js';
 import { createFriendDuelController } from './friend-duel.js';
 import { createMedalTravelController } from './medal-travel.js';
 import { createWorkshopController } from './workshop-ui.js';
-import { installGarage } from './workshop-layout.js';
 import { installMenus } from './launch-menus.js';
 import { createFirstTurnGuide } from './first-turn-guide.js';
 import { createSettingsController } from './settings-dialog.js';
@@ -932,7 +931,6 @@ function run() {
       race.phase === 'free' && race.rider.vehicle === 'bike' && race.event.id === 'libraries' &&
       !race.event.variant && !race.opponent && getActiveCampus() === 'szu' && ui.raceMode.value === 'solo',
   });
-  installGarage(race, getOnlineRoom);
   installMenus(race, getActiveCampus, guide);
   document.body.classList.add('rcReady');
   setActiveWeather(preferences.weather);

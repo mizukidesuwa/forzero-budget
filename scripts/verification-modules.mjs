@@ -65,7 +65,7 @@ export const verificationModules = [
     ['save', 'release-staging'], [], ['desktop-start']),
   module('graphics', /^(?:src\/render\/|src\/core\/(?:canvas|shape)\.js$)/,
     ['assets', 'rider-skins', 'browser-startup'], ['browser-startup', 'player-performance', 'performance']),
-  module('interface', /^(?:src\/styles\/|src\/ui\/(?:hud-controls|language|launch-menus|first-turn-guide|minimap|mode-hud|presentation-text|race-hud|scene-hud|settings-dialog|workshop-(?:ui|layout|bike-view))\.js$|src\/data\/(?:english-text|interface)\.js$)/,
+  module('interface', /^(?:src\/styles\/|src\/ui\/(?:hud-controls|language|launch-menus|first-turn-guide|minimap|mode-hud|presentation-text|race-hud|scene-hud|settings-dialog|workshop-(?:ui|layout|vehicle-view|bike-view))\.js$|src\/data\/(?:english-text|interface)\.js$)/,
     ['browser-startup']),
   module('app', /^(?:src\/(?:index\.html|entry\.js|runtime\.js|debug-bridge\.js|ui\/app\.js|core\/state\.js))$/,
     ['browser', 'deterministic-race', 'save', 'multiplayer-network'], ['browser', 'player-performance', 'performance']),
