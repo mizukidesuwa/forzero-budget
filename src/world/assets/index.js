@@ -4,6 +4,8 @@ export { emitDeciduous, emitPalm, emitLowTree, emitMountainTree, emitGatePalm } 
 export { emitRailFence, emitStoneRail, emitIronGateRail, emitLowHedgeBorder, emitSlopedCourtRail } from './rail-fence.js';
 export { emitBarrier } from './barriers.js';
 export { emitQuarryBlock } from './quarry-block.js';
+export { createCycleFootbridge, emitCycleFootbridge } from './cycle-footbridge.js';
+export { emitStreetTreeBed, emitCampusPortal } from './street-furniture.js';
 export { emitStreetLamp, emitLondonLantern } from './lamps.js';
 export { emitParkBench, emitCourtyardBench, emitPlanter, emitTrailPost, emitParkDirectionSign } from './street-furniture.js';
 export { emitLondonTrafficVehicle, emitCityTrafficVehicle, emitParkShuttleVehicle } from './traffic-vehicles.js';

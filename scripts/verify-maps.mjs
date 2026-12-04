@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict';
+import { verifyCycleCrossing, rideStreetWaypoints } from './lib/verify-cycle-crossing.mjs';
+import { baishiBridge } from '../src/world/maps/szu/terrain.js';
+import { szuStreetRenewal } from '../src/data/map-assets.js';
+import { streetTreeBedStyle } from '../src/data/map-authoring.js';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { alternateCamera } from '../src/data/interface.js';
@@ -392,6 +396,27 @@ if (Object.hasOwn(results, 'szu')) {
   assertFlyoverSeams();
   assertSzuOpenGround();
   assertLibraryJunction();
+  const query=game.createWorldQuery('szu'), event=game.coursesByCampus.szu[0];
+  verifyCycleCrossing(baishiBridge,query,event);
+  for(const link of game.cityLinks.filter(l=>['立德门','立业门','立言门'].includes(l.name))){
+    const points=link.path.rows.filter((r,i,rows)=>i%5===0||i===rows.length-1).map(r=>r.p);
+    rideStreetWaypoints(points,query,event,link.name);
+    rideStreetWaypoints([...points].reverse(),query,event,link.name);
+  }
+  const beds=game.citySolid.filter(lot=>lot.w===streetTreeBedStyle.length && lot.depth===streetTreeBedStyle.width);
+  assert.ok(beds.length>=4,'The streetscape must contain planted tree beds');
+  for(const {path} of [game.openStreets[0],game.openStreets[2]]){
+    const segments=game.indexStreets([path]);
+    for(const tree of game.treeSites){
+      const nearby=segments.get(game.streetCell(tree.x,tree.z))??[];
+      const edge=Math.sqrt(Math.min(...nearby.map(seg=>game.streetGapSquared(seg,tree.x,tree.z))))-path.width;
+      assert.ok(edge>=0,'Tree trunk in traffic lane');
+      if(edge<=2.8+streetTreeBedStyle.width/2){
+        assert.ok(beds.some(b=>Math.hypot(b.x-tree.x,b.z-tree.z)<.01),'Paved-verge tree needs a bed');
+        assert.ok(edge-streetTreeBedStyle.width/2>=szuStreetRenewal.treeThroughWidth,'Bed narrows through path');
+      }
+    }
+  }
 }
 if (Object.hasOwn(results, 'ucl')) {
   assertStudentPassage();

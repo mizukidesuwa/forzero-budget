@@ -3,7 +3,14 @@
 export const mapPackageFormat = 'forzero-map';
 export const mapPackageVersion = 1;
 export const legacyMapAssetCatalogVersion = 1;
-export const mapAssetCatalogVersion = 2;
+export const mapAssetCatalogVersion = 3;
+export const cycleBridgeStyle = Object.freeze({
+  halfWidth: 1.85, rampLength: 49, height: 5.58,
+  steel: '#365c59', concrete: '#b9bcaf', deck: '#ba9e82', accent: '#dca776',
+});
+export const streetTreeBedStyle = Object.freeze({
+  width: 1.38, length: 2.36, rim: '#cabca4', soil: '#725a46', planting: '#607d50',
+});
 const fullTurn = Math.PI * 2;
 
 export const mapAuthoringLimits = Object.freeze({
@@ -56,6 +63,24 @@ const propPlacement = Object.freeze({
   yaw: { type: 'number', unit: 'rad', default: 0, min: -fullTurn, max: fullTurn },
 });
 export const mapAssetDefinitions = Object.freeze({
+  'campus-portal': Object.freeze({
+    since: 3, name: 'Campus entry portal', emitter: 'emitCampusPortal', source: 'src/world/assets/street-furniture.js',
+    description: 'Twin stone piers and a green entry header. The opening follows local Z.',
+    collision: 'The two piers block the rider. The center stays open.',
+    parameters: propPlacement,
+  }),
+  'cycle-footbridge': Object.freeze({
+    since: 3, name: 'Cycle footbridge', emitter: 'emitCycleFootbridge', source: 'src/world/assets/cycle-footbridge.js',
+    description: 'A raised crossing along local X. Both rideable ramps descend 49 m toward local +Z. Span is measured between the ramp centers.',
+    collision: 'Riders can cross on the upper deck or pass below. Bridge piers block ground traffic.',
+    parameters: Object.freeze({...propPlacement, span: { type: 'number', unit: 'm', default: 32, min: 12, max: 48 }}),
+  }),
+  'tree-planter': Object.freeze({
+    since: 3, name: 'Street tree planter', emitter: 'emitStreetTreeBed', source: 'src/world/assets/street-furniture.js',
+    description: 'A planted 2.36 m stone-edged tree bed. Its long axis follows local X. Includes a small street tree in author maps.',
+    collision: 'The planted bed blocks ground traffic within its rim.',
+    parameters: propPlacement,
+  }),
   barrier: Object.freeze({
     since: 1,
     name: 'Construction barrier',

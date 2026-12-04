@@ -84,6 +84,8 @@
 - fork 工作区的 `szu-litchi-dev/` 是本地历史归档，发行产物沿用上游 2.x 构建链。
 - 3.1.0 桌面版依次查找同级目录里的 3.0.2、3.0.1、3.0.0、栖霭湖山道 b7、b6、b5，以及 2.6.6 与更早的正式版存档。手机单文件通过游戏设置导出和导入备份。
 
+深大与外部地图共用的天桥模型和上下层查询在 `src/world/assets/cycle-footbridge.js`，与门架、花坛一起登记于 `src/data/map-authoring.js`。作者套件示例源为 `scripts/fixtures/cycle-crossing-ugc.json`。两端上桥、下桥、桥下通行与校门进出的实骑检查在 `scripts/lib/verify-cycle-crossing.mjs`，由深大地图和地图包验证调用。
+
 ### 栖霭湖山道迁移与验证
 
 栖霭湖山道在上游 `v2.6.6`（`031cf5e`）上接入。版本历史见 [CHANGELOG.md](CHANGELOG.md)。合并到其他基线时，按以下项目验收地图接入。

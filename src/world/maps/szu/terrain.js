@@ -1,6 +1,9 @@
 import { CITY_ASPHALT, clamp, mix, normalize } from '../../../core/math.js';
 import { flyoverClearance } from '../../../data/traffic.js';
-import { along, pointDistance, streetCell } from '../../geometry.js';
+import { along, courseFrame, pointDistance, streetCell } from '../../geometry.js';
+import { createCycleFootbridge } from '../../assets/cycle-footbridge.js';
+import { szuStreetRenewal } from '../../../data/map-assets.js';
+import { cycleBridgeStyle } from '../../../data/map-authoring.js';
 import { cityRoadIndex, openStreets } from './layout.js';
 
 // Terrain centered on Dujuan Hill, east of Upper Wenshan Lake and south of the library.
@@ -21,10 +24,10 @@ function hillGrade(x,z,dx,dz) {
 
 function szuRiderGrade(position, heading) {
   const [x, y, z] = position, dx = Math.cos(heading), dz = Math.sin(heading);
-  const deck = flyoverAt(x, z);
+  const deck = ridingDeckAt(x, z);
   if (deck !== null && y >= deck - flyoverClearance.deckTolerance) {
-    const ahead = flyoverAt(x + .56 * dx, z + .56 * dz) ?? deck;
-    const behind = flyoverAt(x - .56 * dx, z - .56 * dz) ?? deck;
+    const ahead = ridingDeckAt(x + .56 * dx, z + .56 * dz) ?? deck;
+    const behind = ridingDeckAt(x - .56 * dx, z - .56 * dz) ?? deck;
     return (ahead - behind) / 1.12;
   }
   return hillGrade(x, z, dx, dz);
@@ -69,3 +72,13 @@ function flyoverAt(x,z) {
 }
 
 export { dujuanHill, hillHeight, hillGrade, hillNormal, szuRiderGrade, flyover, flyoverHeight, flyoverAt };
+
+export const baishiBridge = (() => {
+  const road=openStreets[2].path, d=pointDistance(road,szuStreetRenewal.bridgeAnchor);
+  const [x,,z]=courseFrame(road,d).p, end=along(road,d+cycleBridgeStyle.rampLength);
+  return createCycleFootbridge({x,z,span:szuStreetRenewal.bridgeSpan,yaw:Math.atan2(end[0]-x,end[2]-z)});
+})();
+
+export function ridingDeckAt(x,z) {
+  return baishiBridge.deckAt(x,z) ?? flyoverAt(x,z);
+}

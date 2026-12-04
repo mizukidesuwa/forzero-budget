@@ -306,7 +306,12 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
   const hadPuddle = rider.inPuddle;
   const bike = cycling ? rider.bike : (rider.tuning ?? buildVehicleTuning(vehicle));
   const variedSurface = query.hasSurfaceKinds;
-  const surfaceKind = variedSurface ? query.surfaceKindAt(p[0], p[2], exploring) : (paved ? 'paved' : 'grass');
+  const deckAt = (px, pz) => query.flyoverAt?.(px, pz) ?? null;
+  const onDeck = deckAt(p[0], p[2]), groundBefore = query.rideElevation(p[0], p[2]);
+  const followsDeck = onDeck !== null && onDeck - CITY_ASPHALT >= groundBefore &&
+    Math.abs(p[1] - onDeck) <= flyoverClearance.deckTolerance;
+  const surfaceKind = variedSurface && !followsDeck ? query.surfaceKindAt(p[0], p[2], exploring) :
+    (paved || followsDeck ? 'paved' : 'grass');
   const gravel = surfaceKind === 'gravel';
   const poweredOnGravel = gravel && !cycling;
   const { bicycleGravel, grass, paved: road, puddle: puddleRules } = surfacePhysics;
@@ -449,10 +454,6 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
   const step = scale(headingVector(rider.heading - rider.yawRate * dt * .5), rider.speed * dt);
   const targetX = p[0] + step[0], targetZ = p[2] + step[2];
   let x = targetX, z = targetZ;
-  const deckAt = (px, pz) => query.flyoverAt?.(px, pz) ?? null;
-  const onDeck = deckAt(p[0], p[2]), groundBefore = query.rideElevation(p[0], p[2]);
-  const followsDeck = onDeck !== null && onDeck - CITY_ASPHALT >= groundBefore &&
-    Math.abs(p[1] - onDeck) <= flyoverClearance.deckTolerance;
   const needsDeck = followsDeck && onDeck - groundBefore > flyoverClearance.accessHeight;
   const heightBefore = followsDeck ? onDeck - CITY_ASPHALT : groundBefore;
   const supportAt = (px, pz) => {
@@ -559,7 +560,11 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
     [x, z] = resolveVehicleCollisions(rider, x, z, p[1], trafficClock,
       (px, pz) => movementAt(px, pz) === 'clear', actors, query, stepContext.collision, onlinePoses, stepContext.now);
   }
-  if (variedSurface) {
+  const nextSupport = x === targetX && z === targetZ ? targetSupport : supportAt(x, z);
+  if (nextSupport.useDeck) {
+    rider.surfaceKind = 'paved';
+    rider.paved = true;
+  } else if (variedSurface) {
     rider.surfaceKind = query.surfaceKindAt(x, z, exploring);
     rider.paved = rider.surfaceKind === 'paved';
   } else {
@@ -567,7 +572,7 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
     rider.surfaceKind = rider.paved ? 'paved' : 'grass';
   }
   const height = rider.paved ? ROAD_Y + .002 : -.006;
-  const heightAfter = (x === targetX && z === targetZ ? targetSupport : supportAt(x, z)).height;
+  const heightAfter = nextSupport.height;
   const held = input.brake && rider.speed === 0 && x === p[0] && z === p[2];
   rider.position = held ? p : [x, heightAfter + mix(p[1] - heightBefore, height, 1 - Math.exp(-13 * dt)), z];
   const impact = rideFeedback.terrainImpact;

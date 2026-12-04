@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { verifyCycleCrossing } from './lib/verify-cycle-crossing.mjs';
+import { createCycleFootbridge } from '../src/world/assets/index.js';
 import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { readFile, readdir } from 'node:fs/promises';
@@ -179,6 +181,21 @@ assert.ok(quarryTriangles <= 9500 && quarryCells <= 300, JSON.stringify({ quarry
 console.log('Grey Ridge Quarry passed catalogue, both layouts, collision and geometry budgets: ' + quarryTriangles +
   ' triangles, ' + quarryCells + ' mesh cells.');
 
+const crossing=JSON.parse(files.get('cycle-crossing.json'));
+assert.throws(()=>installMapPackage(JSON.stringify({...crossing,assetVersion:2})),/requires public asset catalogue version 3/);
+installMapPackage(files.get('cycle-crossing.json'));
+setActiveCampus(crossing.id);
+buildRidingScene(crossing.id);
+const crossingQuery=createWorldQuery(crossing.id);
+const bridgeSpec=crossing.assets.find(a=>a.id==='cycle-footbridge');
+verifyCycleCrossing(createCycleFootbridge(bridgeSpec,crossingQuery.rideElevation),crossingQuery,coursesByCampus[crossing.id][0]);
+for(const prop of crossing.assets){
+  if(prop.id==='tree-planter') assert.ok(!crossingQuery.safeToRide(prop.x,prop.z));
+  if(prop.id==='campus-portal'){
+    assert.ok(crossingQuery.safeToRide(prop.x,prop.z));
+    assert.ok(!crossingQuery.safeToRide(prop.x+3.72,prop.z));
+  }
+}
 const browserCase = process.argv.slice(2).find(arg => arg.startsWith('--browser-case='))?.split('=')[1];
 assert.ok(browserCase === undefined || ['contract', 'handoff', 'quarry', 'published'].includes(browserCase), 'Unknown map browser case');
 if (browserCase === undefined && !process.argv.includes('--browser')) process.exit(0);
@@ -520,6 +537,23 @@ try {
   }
 
   if (browserCase === undefined || browserCase === 'handoff') {
+    await importPackage(files.get('cycle-crossing.json'),true);
+    await travelTo(crossing.id);
+    assert.equal(await evaluate('__FORZERO__.race.event.campus'),crossing.id);
+    const crossingRun = await evaluate(`(() => {
+      const f = __FORZERO__, { race, ui } = f;
+      ui.exitActivity.click();
+      ui.startTrial.click();
+      for (let i = 0; i < 1000 && race.phase === 'count'; i++) race.step();
+      (${followCourse})(f, 60);
+      return { id: race.event.id, phase: race.phase, splits: race.lastRun?.splits, time: race.lastRun?.time };
+    })()`);
+    assert.equal(crossingRun.id, crossing.courses[0].id);
+    assert.equal(crossingRun.phase, 'done', JSON.stringify(crossingRun));
+    assert.equal(crossingRun.splits.length, crossing.courses[0].gates.length);
+    assert.equal(crossingRun.splits.at(-1), crossingRun.time);
+    console.log('Author kit bridge course finished through all three gates in ' + (crossingRun.time / 1000).toFixed(2) + ' s.');
+    await evaluate('__FORZERO__.ui.exitActivity.click()');
     await importPackage(handoffText, true);
     await travelTo(handoff.id);
     assert.equal(await evaluate('__FORZERO__.ui.campusName.textContent'), handoff.name);

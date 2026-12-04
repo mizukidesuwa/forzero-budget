@@ -113,3 +113,8 @@ export const distantDetail = Object.freeze({
 export const cloudDensityTexture = Object.freeze({ size: 1024, min: [-4, -14], span: [26, 35] });
 
 export const groundMeshBatching = Object.freeze({ minTriangles: 16_384, cellWidth: 128 });
+
+export const szuStreetRenewal = Object.freeze({
+  bridgeAnchor: [114,185], bridgeSpan: 33.6,
+  treeBedOffset: 2.86, treeThroughWidth: 2.1,
+});
