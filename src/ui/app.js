@@ -62,7 +62,6 @@ import { createFriendDuelController } from './friend-duel.js';
 import { createMedalTravelController } from './medal-travel.js';
 import { createWorkshopController } from './workshop-ui.js';
 import { installMenus } from './launch-menus.js';
-import { createFirstTurnGuide } from './first-turn-guide.js';
 import { createSettingsController } from './settings-dialog.js';
 import { createRideSession, loadTravelDestination } from './ride-session.js';
 import { createCareerRuntime } from './career-runtime.js';
@@ -930,14 +929,7 @@ function run() {
   });
   settings.initSettings(initMapReplay);
   installStoryWorkshop({ career, race, openSettings, closeSettings });
-  const guide = createFirstTurnGuide({
-    race, stage, canvas, clearInput,
-    resetCamera: () => { cameraRevision++; },
-    available: () => !getOnlineRoom() && !ShadowChase.active && !CampusCourier.active &&
-      race.phase === 'free' && race.rider.vehicle === 'bike' && race.event.id === 'libraries' &&
-      !race.event.variant && !race.opponent && getActiveCampus() === 'szu' && ui.raceMode.value === 'solo',
-  });
-  installMenus(race, getActiveCampus, guide);
+  installMenus(race, getActiveCampus);
   document.body.classList.add('rcReady');
   setActiveWeather(preferences.weather);
   void initCustomSounds();
@@ -1057,7 +1049,7 @@ function run() {
 
   let lastHud = -Infinity, lastMapAt = -Infinity, lastMap;
 
-  function drawScene(dt, width, height, dpr, requestedScale, controlsLocked, race) {
+  function drawScene(dt, width, height, dpr, requestedScale, controlsLocked) {
     if (!width || !height) return;
     const rider = race.rider;
     const poseVisual = race.interpolatedRiderPose();
@@ -1067,7 +1059,7 @@ function run() {
     const rw = Math.max(1,Math.round(width*dpr)), rh = Math.max(1,Math.round(height*dpr));
     if (canvas.width !== rw || canvas.height !== rh) { canvas.width = rw; canvas.height = rh; }
     const pitch=Math.atan(riderGrade(p,poseVisual.heading));
-    const cameraView = guide.trial ? 'third' : preferences.cameraView;
+    const cameraView = preferences.cameraView;
     const firstPerson = cameraView === 'first';
     const liveSteering = controlsLocked ? 0 : updateDrive().steering;
     const visual = rideFeedback(rider, liveSteering, race.paused ? 0 : dt, motion.matches);
@@ -1265,13 +1257,12 @@ function run() {
     priorTimestamp = now;
     if(!race.paused&&!settingsOpen) waterTime+=dt;
     adaptiveQuality.sample(dt, travelling || mapOpen || settingsOpen || race.paused, preferences.aa, preferences.resolution);
-    const viewport = guide.trial ? guide.viewport : stage;
-    const width = viewport.clientWidth, height = viewport.clientHeight;
+    const width = stage.clientWidth, height = stage.clientHeight;
     const requestedScale = requestedRenderScale(preferences.resolution, preferences.fixedShortEdge, width, height, devicePixelRatio || 1, adaptiveQuality.scale);
     const dpr = Math.min(requestedScale, gpu.maxWidth / (width || 1), gpu.maxHeight / (height || 1));
     const chaseSnap = getOnlineRoom() ? getOnlineChaseSnapshot(now) : null;
     const roomRacing = getOnlineRoom()?.state.phase==='race' && !getOnlineRoom().retired && (race.phase!=='free' || Boolean(chaseSnap?.active));
-    const freeRunning = !guide.trial&&!getOnlineRoom()&&!settingsOpen&&!pendingCampus&&!ui.seedDialog.open&&!ui.friendDialog.open&&!ui.onlineDialog.open&&!ui.medalDialog?.open&&!ui.travelDialog.open;
+    const freeRunning = !getOnlineRoom()&&!settingsOpen&&!pendingCampus&&!ui.seedDialog.open&&!ui.friendDialog.open&&!ui.onlineDialog.open&&!ui.medalDialog?.open&&!ui.travelDialog.open;
     const chaseLocked = (!getOnlineRoom() && ShadowChase.phase === 'headstart') ||
       Boolean(chaseSnap && (chaseSnap.phase === 'count' || chaseSnap.hunterLocked || chaseSnap.isCaught));
     driveInput.pollGamepad(now, race.rider, (roomRacing || freeRunning) && !race.paused && !chaseLocked && !mapOpen);
@@ -1297,7 +1288,7 @@ function run() {
         }
       }
     }
-    if (typeof updateRideAudio === 'function') updateRideAudio(race.rider, dt, !guide.trial && !settingsOpen && !race.paused && !mapOpen && !pendingCampus);
+    if (typeof updateRideAudio === 'function') updateRideAudio(race.rider, dt, !settingsOpen && !race.paused && !mapOpen && !pendingCampus);
     const progressChanged = previousPhase !== race.phase || previousPaused !== race.paused || previousGate !== race.nextGate || previousChasePhase !== ShadowChase.phase;
     if (progressChanged || now - lastHud >= 30) {
       updateHud();
@@ -1307,8 +1298,7 @@ function run() {
       height !== lastStageHeight || Math.round(width * dpr) !== canvas.width ||
       Math.round(height * dpr) !== canvas.height;
     if ((!mapOpen && !settingsOpen) || (graphicsChanged && (!mapOpen || settingsOpen))) {
-      guide.advance(dt);
-      drawScene(settingsOpen ? 0 : dt, width, height, dpr, requestedScale, chaseLocked || (!roomRacing && !freeRunning), guide.trial ?? race);
+      drawScene(settingsOpen ? 0 : dt, width, height, dpr, requestedScale, chaseLocked || (!roomRacing && !freeRunning));
     }
     const map = mapOpen ? ui.bigMap : ui.miniMap;
     if (map !== lastMap || progressChanged || (settingsOpen && graphicsChanged) ||

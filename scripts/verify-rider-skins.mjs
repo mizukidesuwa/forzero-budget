@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRiderPoseMesh } from '../src/render/pose-stream.js';
 import { Shape } from '../src/core/shape.js';
-import { riderSkinPrompt } from '../src/data/rider-skin-prompt.js';
+import { riderSkinPrompt, riderSkinRefinePrompt } from '../src/data/rider-skin-prompt.js';
 import everydayRider from '../src/data/everyday-rider.cjs';
 import { CRANK, CRANK_RADIUS } from '../src/ride/models.js';
 import { emitEverydayFace } from '../src/ride/everyday-rider-mesh.js';
@@ -51,7 +51,7 @@ export function verifyRiderSkins() {
     assert.deepEqual(JSON.parse(restored).map(skin => skin.id), [baseSkin.id]);
   }
   {
-    const { maxTriangleBudget, modelTriangleCosts } = sharedRules.SKIN_CONSTANTS;
+    const { maxTriangleBudget, maxModelParts, maxPaletteEntries, modelTriangleCosts } = sharedRules.SKIN_CONSTANTS;
     const absoluteLimit = new RegExp(`\\*\\*${maxTriangleBudget}\\*\\*`);
     for (const language of ['zh', 'en']) {
       const [low, medium, high] = ['low', 'medium', 'high'].map(freedom => riderSkinPrompt(language, freedom));
@@ -63,11 +63,51 @@ export function verifyRiderSkins() {
         const cost = ellipsoids * modelTriangleCosts.ellipsoid + tubes * modelTriangleCosts.tube +
           boxes * modelTriangleCosts.box + bevels * modelTriangleCosts['bevel-box'];
         assert.ok(cost <= maxTriangleBudget);
-        assert.ok(ellipsoids + tubes + boxes + bevels <= 32);
+        assert.ok(ellipsoids + tubes + boxes + bevels <= maxModelParts);
         assert.ok(prompt.includes(String(cost)), 'localized prompt describes the actual cost of its suggested quota');
       }
       assert.doesNotMatch(high, quota);
+      for (const mode of ['refine-face', 'complete-body']) {
+        const emptyDraft = riderSkinRefinePrompt(language, mode, '');
+        const withDraft = riderSkinRefinePrompt(language, mode, '{"spec":{"id":"qa-draft"}}');
+        assert.match(emptyDraft, new RegExp(String(maxModelParts)));
+        assert.match(emptyDraft, new RegExp(String(maxTriangleBudget)));
+        assert.ok(withDraft.includes('"id":"qa-draft"'));
+        assert.notEqual(emptyDraft, withDraft);
+      }
     }
+    const expandedPalette = Object.fromEntries(
+      Array.from({ length: maxPaletteEntries }, (_, i) => [`c${i}`, `#${((0x112233 + i * 0x090705) & 0xffffff).toString(16).padStart(6, '0')}`]),
+    );
+    const expandedParts = [
+      ...baseSkin.model.parts.map((part, i) => ({ ...part, material: `c${i % 2}` })),
+      ...Array.from({ length: maxModelParts - baseSkin.model.parts.length }, (_, i) => ({
+        id: `detail_${i}`,
+        primitive: 'box',
+        material: `c${i % maxPaletteEntries}`,
+        anchor: i % 2 === 0 ? 'head' : 'body',
+        center: [0.16, 1.58, ((i % 5) - 2) * 0.02],
+        size: [0.015, 0.015, 0.015],
+      })),
+    ];
+    const expandedSpec = {
+      ...baseSkin,
+      id: 'expanded-72-16',
+      palette: expandedPalette,
+      triangleBudget: maxTriangleBudget,
+      model: { version: 1, parts: expandedParts },
+    };
+    const expandedResult = game.validateSkinSpec(expandedSpec);
+    assert.equal(expandedResult.valid, true, JSON.stringify(expandedResult.errors));
+    assert.equal(game.makeRiderSkinBody(expandedResult.spec).vertices.length > 0, true);
+    assert.equal(game.validateSkinSpec({
+      ...expandedSpec,
+      model: { version: 1, parts: [...expandedParts, { id: 'extra_part', primitive: 'box', material: 'c0', center: [0, 1.2, 0], size: [0.02, 0.02, 0.02] }] },
+    }).valid, false);
+    assert.equal(game.validateSkinSpec({
+      ...expandedSpec,
+      palette: { ...expandedPalette, extraColor: '#123456' },
+    }).valid, false);
     const details = [
       { id: 'left_ear', primitive: 'ellipsoid', material: 'bodyMain', center: [0.03, 1.69, 0.13], size: [0.04, 0.08, 0.04] },
       { id: 'right_ear', primitive: 'ellipsoid', material: 'bodyMain', center: [0.03, 1.69, -0.13], size: [0.04, 0.08, 0.04] },

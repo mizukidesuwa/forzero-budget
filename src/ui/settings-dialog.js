@@ -2,7 +2,7 @@ import { clamp } from '../core/math.js';
 import { getStorage } from '../core/state.js';
 import { cameraViews, knownSoundVolume, soundVolumeRange } from '../data/interface.js';
 import { fixedShortEdges, knownShortEdge } from '../data/display-resolution.js';
-import { riderSkinPrompt } from '../data/rider-skin-prompt.js';
+import { riderSkinPrompt, riderSkinRefinePrompt } from '../data/rider-skin-prompt.js';
 import { getOnlineRoom, showOnlineDialog, syncOnlineProfile } from '../online/client.js';
 import { BlindNav } from '../race/blind-nav.js';
 import { ShadowChase } from '../race/chase.js';
@@ -293,18 +293,35 @@ export function createSettingsController({
       apply:workshop.applyImportedRiderSkin,
       canApply:() => race.phase!=='race' && race.phase!=='count' && getOnlineRoom()?.state.phase!=='race',
     });
-    ui.riderSkinPrompt.addEventListener('click', async () => {
-      const freedom = document.getElementById('riderSkinPromptFreedom').value;
-      const riderSkinPromptText = riderSkinPrompt(getLanguage(), freedom);
+    async function copySkinPrompt(promptText, successStatus) {
       try {
-        await navigator.clipboard.writeText(riderSkinPromptText);
-        setText(ui.riderSkinStatus, '已复制 SkinModelSpec 提示词，请把参考图和提示词交给其他 AI。');
+        await navigator.clipboard.writeText(promptText);
+        setText(ui.riderSkinStatus, successStatus);
       } catch {
         skinPreview.reset();
-        ui.riderSkinImport.value = riderSkinPromptText;
+        ui.riderSkinImport.value = promptText;
         ui.riderSkinImport.select();
         setText(ui.riderSkinStatus, '提示词已放入文本框，可手动复制。');
       }
+    }
+    ui.riderSkinPrompt.addEventListener('click', () => {
+      const freedom = document.getElementById('riderSkinPromptFreedom').value;
+      void copySkinPrompt(
+        riderSkinPrompt(getLanguage(), freedom),
+        '已复制 SkinModelSpec 提示词，请把参考图和提示词交给其他 AI。',
+      );
+    });
+    document.getElementById('riderSkinRefineFace')?.addEventListener('click', () => {
+      void copySkinPrompt(
+        riderSkinRefinePrompt(getLanguage(), 'refine-face', ui.riderSkinImport.value),
+        '已复制精修面部提示词，请将草稿与提示词交给其他 AI。',
+      );
+    });
+    document.getElementById('riderSkinCompleteBody')?.addEventListener('click', () => {
+      void copySkinPrompt(
+        riderSkinRefinePrompt(getLanguage(), 'complete-body', ui.riderSkinImport.value),
+        '已复制补全全身提示词，请将草稿与提示词交给其他 AI。',
+      );
     });
     ui.riderSkinFile.addEventListener('click', () => ui.riderSkinFileInput.click());
     ui.riderSkinClear.addEventListener('click', () => { skinPreview.reset(); ui.riderSkinImport.value = ''; });

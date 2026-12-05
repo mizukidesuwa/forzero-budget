@@ -454,56 +454,6 @@ body {
   background: #1e2729f7;
   z-index: 2;
 }
-#rcRideGuide {
-  width: min(960px, 95vw);
-  margin: auto;
-  padding: 0;
-  color: #f3f7f5;
-  background: #20292b;
-  border: 1px solid #556466;
-  border-radius: 8px;
-}
-#rcRideGuide::backdrop {
-  background: #111b20cc;
-}
-.rcGuideScene {
-  position: relative;
-  line-height: 0;
-}
-.rcGuideScene {
-  width: 100%;
-  height: min(56.25vw, 66svh);
-}
-.rcGuideScene strong {
-  position: absolute;
-  top: 14px;
-  padding: 12px;
-  background: #172025e8;
-  border-radius: 5px;
-  font:
-    600 20px Consolas,
-    monospace;
-}
-#rcGuideClock {
-  left: 14px;
-}
-#rcGuideNav {
-  right: 14px;
-}
-#rcRideGuide footer {
-  padding: 13px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-#rcRideGuide footer div {
-  margin-right: auto;
-}
-#rcRideGuide small {
-  display: block;
-  font-size: 11px;
-  color: #bfceca;
-}
 @media (max-width: 820px) {
   .masthead {
     flex-wrap: wrap;
@@ -620,15 +570,6 @@ body {
   }
   .rcWorkTitle strong {
     font-size: 16px;
-  }
-  .rcGuideScene strong {
-    font-size: 14px;
-  }
-  #rcRideGuide footer {
-    flex-wrap: wrap;
-  }
-  #rcRideGuide footer div {
-    width: 100%;
   }
 }
 @media (max-height: 490px) and (min-width: 601px) {
@@ -755,18 +696,4 @@ body {
   min-height: 32px;
   min-width: 36px;
   padding: 0 9px;
-}
-.rcGuideScene #rcGuideSpeed {
-  top: auto;
-  left: 14px;
-  bottom: 12px;
-}
-.rcGuideScene #rcGuideMini {
-  position: absolute;
-  right: 14px;
-  bottom: 12px;
-  width: 112px;
-  height: 67px;
-  background: #172025eb;
-  border-radius: 5px;
 }

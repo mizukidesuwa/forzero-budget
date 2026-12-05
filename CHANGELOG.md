@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 3.1.17
+
+- 移除「双馆穿行」发车区的首弯导览，清理独立演示、样式和场景渲染分支。入口原位于 `src/ui/launch-menus.js`，主场景由 `src/ui/app.js` 直接渲染。已通过 `npm run lint`、`npm run typecheck`、`npm run build`、`node scripts/verify-browser-startup.mjs`、`node scripts/verify-browser.mjs` 和 `node scripts/verify-esm-parity.mjs`。沿用原运行时基线。
+- 升级自定义骑手皮肤生成与预览链路：双端（`src/data/shared-rules.cjs`、`src/data/rider-skins.js`、`src/ride/rider-skin.js`、`server/server.mjs`）将模型上限扩至 72 图元、16 调色板与 3200 三角面；重构 `src/data/rider-skin-prompt.js` 的三段式（低/中/高）提示词并新增 `riderSkinRefinePrompt`（支持 `refine-face` 精修面部与 `complete-body` 补全全身），兼顾外部服饰护具鞋靴与 +X 三层贴面五官及立体发型；在车库皮肤导入（`src/index.html`、`src/ui/{workshop-skin-preview,settings-dialog}.js`、`src/data/english-text.js`）新增「复制精修面部提示词」「复制补全全身提示词」与「面部特写 / 全身视角」预览切换，并修复 `src/render/workshop-preview.js` 误传 `viewAt(...)` 对象而非 `.matrix` 导致预览画布空白的问题。已在 `scripts/verify-rider-skins.mjs`、`server/verify.mjs` 与 `scripts/verify-browser.mjs` 补充配额、二段提示词与实时 WebGL2 像素/视角回归断言，并通过 `npm run build`、`npm run lint`、`npm run typecheck`、`node scripts/verify-rider-skins.mjs`、`node server/verify.mjs`、`node scripts/verify-browser.mjs`、`npm test`（23 项）及弱/中/强三档 AI 盲测与渲染检查。沿用原运行时基线。
+
 ## 3.1.16
 
 - 房主可从游戏内已导入的地图包创建固定赛道房间。服务端按体积、格式和场景校验后通过邀请下发本房间的地图，客机在离房时清除临时地图。准备和发车继续检查修订、SHA-256 与路线布局。同修订不同内容会被拒绝。实现位于 `server/{server,map-packages}.mjs`、`src/online/map-package-transfer.js` 和 `src/world/map-packages.js`。

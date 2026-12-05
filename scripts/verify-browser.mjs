@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
+import { inflateSync } from 'node:zlib';
 import { openTestBrowser } from './browser-runner.mjs';
 import { verifyDisplaySettings } from './lib/display-resolution-check.mjs';
 import { checkBuildFile, readBuildManifest } from './build-manifest.mjs';
@@ -36,6 +37,41 @@ function roadHudSample(campus, courseId, gateName) {
 const dujuanStart = roadHudSample('szu', 'dujuan-climb', '立德门内侧');
 const dujuanSlope = roadHudSample('szu', 'dujuan-climb', '坡脚入口');
 const shenbuGravel = roadHudSample('shunde', 'shenbu-climb', '林中折返');
+
+function pngColorCount(base64Png) {
+  const buf = Buffer.from(base64Png, 'base64');
+  let pos = 8, width = 0, height = 0;
+  const idat = [];
+  while (pos < buf.length) {
+    const len = buf.readUInt32BE(pos);
+    const type = buf.toString('ascii', pos + 4, pos + 8);
+    if (type === 'IHDR') { width = buf.readUInt32BE(pos + 8); height = buf.readUInt32BE(pos + 12); }
+    else if (type === 'IDAT') idat.push(buf.subarray(pos + 8, pos + 8 + len));
+    else if (type === 'IEND') break;
+    pos += 12 + len;
+  }
+  const raw = inflateSync(Buffer.concat(idat));
+  const stride = width * 4, colors = new Set();
+  let prev = new Uint8Array(stride);
+  const paeth = (a, b, c) => {
+    const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c);
+    return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+  };
+  for (let y = 0; y < height; y++) {
+    const off = y * (stride + 1), filter = raw[off], row = new Uint8Array(stride);
+    for (let i = 0; i < stride; i++) {
+      const a = i >= 4 ? row[i - 4] : 0, b = prev[i], c = i >= 4 ? prev[i - 4] : 0, x = raw[off + 1 + i];
+      row[i] = filter === 0 ? x : filter === 1 ? (x + a) & 255 : filter === 2 ? (x + b) & 255
+        : filter === 3 ? (x + ((a + b) >> 1)) & 255 : (x + paeth(a, b, c)) & 255;
+      if ((i & 3) === 3) {
+        colors.add((row[i - 3] << 16) | (row[i - 2] << 8) | row[i - 1]);
+        if (colors.size >= 8) return colors.size;
+      }
+    }
+    prev = row;
+  }
+  return colors.size;
+}
 
 function environmentGhost(event, run, profile, { windSpeed = 0, trafficSeed } = {}) {
   const previous = getPreferences();
@@ -215,6 +251,8 @@ try {
       return labels.flatMap(label => label?.match(/自由骑行|free ride/gi) ?? []);
     })()`);
     assert.deepEqual(removedLabels, [], 'The ride interface should not advertise a Free Ride mode');
+    assert.equal(await evaluate("document.querySelector('#rcGuideBtn, #rcRideGuide')"), null, 'The first-turn guide must be absent');
+    assert.equal(await evaluate('__FORZERO__.canvas.parentElement === __FORZERO__.stage'), true, 'The riding canvas belongs to the stage');
     assert.equal(await evaluate('__FORZERO__.ui.exitActivity.hidden'), true, 'An idle rider should not see an activity exit');
   }
 
@@ -230,22 +268,7 @@ try {
   }
 
   await wait('globalThis.__FORZERO__?.ready===true', 'Game initialization timed out');
-  const guideIsolation = await evaluate(`(async () => {
-    const { race, canvas, stage, ui } = __FORZERO__;
-    const guide = document.getElementById('rcRideGuide');
-    const before = { phase: race.phase, travel: race.rider.travel, position: [...race.rider.position] };
-    document.getElementById('rcGuideBtn').click();
-    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    const previewVisible = guide.open && guide.contains(canvas) && canvas.getBoundingClientRect().height > 0;
-    const closed = new Promise(resolve => guide.addEventListener('close', resolve, { once: true }));
-    document.getElementById('rcGuideExit').click();
-    await closed;
-    return { previewVisible, restored: canvas.parentElement === stage, before,
-      after: { phase: race.phase, travel: race.rider.travel, position: [...race.rider.position] },
-      launchAvailable: !ui.startTrial.disabled };
-  })()`);
-  assert.ok(guideIsolation.previewVisible && guideIsolation.restored && guideIsolation.launchAvailable);
-  assert.deepEqual(guideIsolation.after, guideIsolation.before, 'First-turn guide must preserve the active ride');
+  assert.equal(await evaluate('__FORZERO__.ui.startTrial.disabled'), false, 'The default course can start directly');
   const nightGuidance = await evaluate(`(async () => {
     const { ui, race, preferences, courseGround, updateHud } = __FORZERO__;
     const saved = preferences.brakeLine;
@@ -867,6 +890,12 @@ try {
         f.ui.riderSkinPrompt.click();
       }
       Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+        writeText: async text => { copied.push(text); }
+      } });
+      f.ui.riderSkinImport.value = '{"spec":{"id":"draft-qa"}}';
+      document.getElementById('riderSkinRefineFace').click();
+      document.getElementById('riderSkinCompleteBody').click();
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
         writeText: async () => { throw Error('Clipboard unavailable'); }
       } });
       selector.value = 'high';
@@ -875,7 +904,8 @@ try {
       return [
         Array.from(selector.options, option => option.textContent),
         new Set(copied).size,
-        copied.every((prompt, index) => prompt.includes(selector.options[index].textContent)),
+        copied.slice(0, 3).every((prompt, index) => prompt.includes(selector.options[index].textContent)),
+        copied[3].includes('"id":"draft-qa"') && copied[4].includes('"id":"draft-qa"'),
         f.ui.riderSkinImport.value === copied[2],
       ];
     } finally {
@@ -883,7 +913,7 @@ try {
       else delete navigator.clipboard;
       f.ui.riderSkinImport.value = '';
     }
-  })()`), [['Low freedom', 'Medium freedom', 'High freedom'], 3, true, true]);
+  })()`), [['Low freedom', 'Medium freedom', 'High freedom'], 5, true, true, true]);
   await evaluate(`(()=>{
     const f=__FORZERO__, r=f.race;
     globalThis.finishBackupTrial = time => {
@@ -971,8 +1001,35 @@ try {
       return !document.getElementById('riderSkinPreview').hidden && !canvas.hidden &&
         (canvas.width!==300 || canvas.height!==150); })()`, 'The ' + tier + ' preview did not render');
     assert.equal(await evaluate('__FORZERO__.ui.riderSkin.value'), previousSkin, 'Previewing a draft must preserve the equipped skin');
+    const previewRect = await evaluate(`(async () => {
+      const canvas = document.getElementById('riderSkinCanvas');
+      const action = document.getElementById('riderSkinPreviewAction');
+      action.value = 'ride';
+      action.dispatchEvent(new Event('change'));
+      canvas.scrollIntoView({ block: 'center', behavior: 'instant' });
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const rect = canvas.getBoundingClientRect();
+      return { x: Math.round(rect.left), y: Math.round(rect.top), width: Math.round(rect.width), height: Math.round(rect.height) };
+    })()`);
+    const clip = { ...previewRect, scale: 1 };
+    const fullPreviewPng = (await rpc('Page.captureScreenshot', { format: 'png', clip }, sessionId)).data;
+    assert.ok(pngColorCount(fullPreviewPng) >= 8, 'The ' + tier + ' full-body WebGL preview rendered uniform background only');
+    const faceLabel = await evaluate(`(async () => {
+      const focus = document.getElementById('riderSkinPreviewFocus');
+      if (focus.textContent !== 'Face Close-Up') throw Error('Unexpected initial preview focus label: ' + focus.textContent);
+      focus.click();
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      return focus.textContent;
+    })()`);
+    assert.equal(faceLabel, 'Full-Body View', 'Preview focus did not toggle to face view');
+    const facePreviewPng = (await rpc('Page.captureScreenshot', { format: 'png', clip }, sessionId)).data;
+    assert.ok(pngColorCount(facePreviewPng) >= 8, 'The ' + tier + ' face close-up WebGL preview rendered uniform background only');
+    assert.notEqual(facePreviewPng, fullPreviewPng, 'The ' + tier + ' face close-up did not change the rendered camera view');
     await evaluate(`(() => {
       const action = document.getElementById('riderSkinPreviewAction');
+      const focus = document.getElementById('riderSkinPreviewFocus');
+      focus.click();
+      if (focus.textContent !== 'Face Close-Up') throw Error('Preview focus did not restore full view: ' + focus.textContent);
       action.value = 'steer';
       action.dispatchEvent(new Event('change'));
       document.getElementById('riderSkinApply').click();
