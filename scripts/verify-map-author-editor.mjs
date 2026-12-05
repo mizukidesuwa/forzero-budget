@@ -1,0 +1,178 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { mkdtemp, readFile, unlink, rmdir, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { inflateRawSync } from 'node:zlib';
+import { setTimeout as delay } from 'node:timers/promises';
+import { makeMapAuthorKit } from './build-map-author-kit.mjs';
+import { buildIdentity } from './build-manifest.mjs';
+import { openTestBrowser } from './browser-runner.mjs';
+import { createRideServer, loadStaticAssets } from '../server/server.mjs';
+import { prepareHostedMap } from '../server/map-packages.mjs';
+import { mapDefinitions } from '../src/data/maps.js';
+import { buildRidingScene, coursesByCampus, setActiveCampus, setStorage } from '../src/test-exports.js';
+import { installMapPackage } from '../src/world/map-packages.js';
+import { rideCourse } from './lib/drive-course.mjs';
+
+const { id } = buildIdentity(JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8')));
+const { archive } = await makeMapAuthorKit(id);
+const files = new Map();
+for (let at=0;archive.readUInt32LE(at)===0x04034b50;) {
+  const end = at+30+archive.readUInt16LE(at+26), size = archive.readUInt32LE(at+18);
+  const name = archive.toString('utf8',at+30,end);
+  files.set(name,inflateRawSync(archive.subarray(end,end+size)));
+  at=end+size;
+}
+const scratch = await mkdtemp(join(tmpdir(),'forzero-editor-'));
+const editorPath = join(scratch,'map-editor.html');
+await writeFile(editorPath,files.get('map-editor.html'));
+let browser, server;
+
+try {
+  browser = await openTestBrowser({launchArgs:['--window-size=1360,880']});
+  const { rpc } = browser;
+  async function page(url, isolate = false) {
+    const context = isolate ? await rpc('Target.createBrowserContext',{disposeOnDetach:true}) : {};
+    const { targetId } = await rpc('Target.createTarget',{url:'about:blank',...context});
+    const { sessionId } = await rpc('Target.attachToTarget',{targetId,flatten:true});
+    await rpc('Page.enable',{},sessionId);
+    await rpc('Page.navigate',{url},sessionId);
+    const evaluate = async expression => {
+      const response = await rpc('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true},sessionId);
+      if (response.exceptionDetails) throw new Error(response.exceptionDetails.exception?.description ?? response.exceptionDetails.text);
+      return response.result.value;
+    };
+    const wait = async (expression,label) => {
+      const until=Date.now()+45_000;
+      while (!(await evaluate(expression))) {
+        if (Date.now()>until) throw new Error(label+': '+await evaluate("document.getElementById('onlineStatus')?.textContent ?? document.getElementById('validation')?.textContent ?? ''"));
+        await delay(120);
+      }
+    };
+    return {sessionId,evaluate,wait};
+  }
+
+  const editor = await page(pathToFileURL(editorPath).href);
+  await editor.wait("document.getElementById('validation')?.textContent.includes('校验通过')",'Offline map editor startup');
+  await editor.evaluate(`(() => {
+    const files = new DataTransfer(), select = document.getElementById('catalog-file');
+    files.items.add(new File([${JSON.stringify(files.get('ASSETS.json').toString())}],'ASSETS.json'));
+    select.files=files.files;
+    select.dispatchEvent(new Event('change'));
+    const config = [...document.querySelectorAll('#inspector label')].find(item=>item.firstChild.textContent==='地图 ID').querySelector('input');
+    config.value='editor-roundtrip';
+    config.dispatchEvent(new Event('change'));
+  })()`);
+  const assetCount = Object.keys(JSON.parse(files.get('ASSETS.json')).assets).length;
+  await editor.wait("document.querySelectorAll('#assets button').length==="+assetCount,'v1–v6 asset catalog');
+  const dimensions = await editor.evaluate(`(() => {
+    document.getElementById('fit').click();
+    const canvas = document.getElementById('canvas'), {x,y,width,height} = canvas.getBoundingClientRect();
+    const scale=Math.min((width-44)/200,(height-44)/140);
+    return {x:x+width/2,y:y+height/2,scale};
+  })()`);
+  const {x,y,scale} = dimensions;
+  const send = (type,x,y,button='left',buttons=0) => rpc('Input.dispatchMouseEvent',{type,x,y,button,buttons,clickCount:type==='mouseMoved'?0:1},editor.sessionId);
+  async function drag(x0,y0,x1,y1) {
+    await send('mouseMoved',x0,y0,'none');
+    await send('mousePressed',x0,y0,'left',1);
+    await send('mouseMoved',x1,y1,'none',1);
+    await send('mouseReleased',x1,y1);
+  }
+  await drag(x+80*scale,y,x+85*scale,y);
+  await editor.evaluate("document.querySelector('[data-mode=terrain]').click()");
+  await drag(x-100*scale,y-70*scale,x-100*scale,y-70*scale-15);
+  await editor.evaluate(`(() => {
+    const dataTransfer=new DataTransfer();
+    dataTransfer.setData('application/x-forzero-asset','park-pavilion');
+    document.getElementById('canvas').dispatchEvent(new DragEvent('drop',{clientX:${x},clientY:${y+28*scale},dataTransfer}));
+  })()`);
+  await editor.wait("document.getElementById('validation')?.textContent.includes('校验通过')",'Offline edited scene validation');
+  const exported = await editor.evaluate(`(async () => {
+    const create=URL.createObjectURL, click=HTMLAnchorElement.prototype.click;
+    let download;
+    URL.createObjectURL=blob=>{download=blob;return create.call(URL,blob);};
+    HTMLAnchorElement.prototype.click=()=>{};
+    try { document.getElementById('export-map').click(); return JSON.parse(await download.text()); }
+    finally { URL.createObjectURL=create; HTMLAnchorElement.prototype.click=click; }
+  })()`);
+  assert.equal(exported.id,'editor-roundtrip');
+  assert.equal(exported.assetVersion,6);
+  assert.equal(exported.assets[0].id,'park-pavilion');
+  assert.ok(Math.abs(exported.roads[0].points[1][0]-85)<.5,JSON.stringify(exported.roads[0].points));
+  assert.ok(Math.abs(exported.terrain.heights[0]-1.5)<.05);
+
+  const storage = new Map();
+  setStorage({getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value)});
+  installMapPackage(JSON.stringify(exported));
+  setActiveCampus(exported.id);
+  buildRidingScene(exported.id);
+  const run = rideCourse(coursesByCampus[exported.id][0],false,90);
+  assert.equal(run.phase,'done');
+  assert.equal(run.passed,exported.courses[0].gates.length);
+
+  const assets = await loadStaticAssets(pathToFileURL(resolve(process.env.FORZERO_RELEASE_DIR ?? 'dist-v2/desktop','index.html')));
+  const hosted = prepareHostedMap(JSON.stringify(exported));
+  const builtIn = mapDefinitions().filter(map => map.id!==hosted.id);
+  server = createRideServer({assets,maps:[...builtIn,hosted],iceServers:[]});
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  const origin = 'http://127.0.0.1:'+server.address().port;
+  async function game(pack) {
+    const app = await page(origin,true);
+    await app.wait('globalThis.__FORZERO__?.ready===true','Game startup');
+    await app.evaluate(`(() => {
+      const f=__FORZERO__; f.stage.style.display='none'; f.openSettings();
+      const upload=new DataTransfer();
+      upload.items.add(new File([${JSON.stringify(JSON.stringify(pack))}],'map.json',{type:'application/json'}));
+      const input=document.getElementById('mapPackageFile');
+      input.files=upload.files; input.dispatchEvent(new Event('change'));
+    })()`);
+    await app.wait("document.getElementById('mapPackageStatus').textContent.includes('已安装')",'Import editor export in game');
+    await app.evaluate('__FORZERO__.closeSettings()');
+    return app;
+  }
+  const host = await game(exported);
+  await host.evaluate(`(() => {
+    const f=__FORZERO__; f.ui.exitActivity.click(); f.arriveAtStation(); f.ui.travel.click();
+  })()`);
+  await host.wait(`Boolean(__FORZERO__.ui.travelChoices.querySelector('[data-destination=${exported.id}]'))`,'Imported map appears at the travel station');
+  await host.evaluate(`__FORZERO__.ui.travelChoices.querySelector('[data-destination=${exported.id}]').click()`);
+  await host.wait(`__FORZERO__.activeCampus==='${exported.id}' && !__FORZERO__.pendingCampus`,'Host travel to authored course');
+  await host.evaluate(`(() => {
+    const u=__FORZERO__.ui;u.onlineButton.click();u.onlineFormat.value='bo1';u.onlineTuningTime.value='0';u.onlineCreate.click();
+  })()`);
+  await host.wait('__FORZERO__.onlineRoom?.course && __FORZERO__.onlineRoom.clockReady','Host the imported map');
+  const route = await host.evaluate('__FORZERO__.onlineRoom.state.route');
+  assert.equal(route.mapHash,hosted.mapHash);
+  const code = await host.evaluate('__FORZERO__.onlineRoom.state.code');
+  async function submitJoin(app) {
+    await app.evaluate(`(() => {
+      const u=__FORZERO__.ui;u.onlineButton.click();u.onlineCodeInput.value=${JSON.stringify(code)};u.onlineJoinForm.requestSubmit();
+    })()`);
+  }
+  const conflict = structuredClone(exported);
+  conflict.assets[0].x += 5;
+  const wrong = await game(conflict);
+  await submitJoin(wrong);
+  await wrong.wait("document.getElementById('onlineStatus').textContent.includes('哈希不一致')",'Reject different same-revision content');
+  assert.equal(await host.evaluate('__FORZERO__.onlineRoom.state.players.length'),1);
+  const peer = await game(exported);
+  await submitJoin(peer);
+  await peer.wait('__FORZERO__.onlineRoom?.course && __FORZERO__.onlineRoom.clockReady','Matching map joins and rebuilds');
+  for (const app of [host,peer]) {
+    await app.wait("__FORZERO__.onlineRoom.peers.size===1 && [...__FORZERO__.onlineRoom.peers.values()].some(p=>p.channel?.readyState==='open')",'Authored room WebRTC');
+    await app.evaluate('__FORZERO__.ui.onlineReady.click()');
+  }
+  await host.wait('__FORZERO__.onlineRoom.state.players.every(p=>p.ready)','Both verified maps are ready');
+  await host.evaluate('__FORZERO__.ui.onlineStart.click()');
+  await peer.wait("__FORZERO__.onlineRoom.state.phase==='race' && __FORZERO__.race.online",'Launch authored online round');
+  console.log('Offline editor passed file:// catalogue and pointer edits, game import and finish, and same-revision LAN joins, rejection and launch.');
+} finally {
+  await browser?.close();
+  if (server) await new Promise(resolveClose => server.close(resolveClose));
+  await unlink(editorPath);
+  await rmdir(scratch);
+}

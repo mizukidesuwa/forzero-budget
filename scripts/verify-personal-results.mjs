@@ -3,18 +3,11 @@ import { bindGameplayProfile } from '../src/core/gameplay-profiles.js';
 import { LEGACY_RIDE_RULES_REVISION, RIDE_RULES_REVISION } from '../src/data/ride-controls.js';
 import { readGroupedPersonalResult } from '../src/race/personal-results.js';
 import {
-  bestCourseAchievement, checkpointRecordKey, hasVehicleBenchmark, legacyCheckpointRecordKey, loadBest, personalResultHistory,
+  bestCourseAchievement, checkpointRecordKey, courseMedalThresholds, coursePaintStats, deferCourseBenchmarks, hasVehicleBenchmark,
+  isPaintUnlocked, legacyCheckpointRecordKey, loadBest, personalResultHistory,
 } from '../src/race/records.js';
 import { applySaveSnapshot, buildSaveSnapshot } from '../src/ui/save-sync.js';
 import { buildRidingScene, coursesByCampus, getPreferences, setActiveCampus, setPreferences, setStorage, stockBike, TimeTrial } from '../src/test-exports.js';
-
-const fixedCourses = Object.values(coursesByCampus).flat();
-assert.ok(fixedCourses.every(event => !hasVehicleBenchmark(event)), 'Registering maps must leave fixed benchmarks cold');
-const lake = coursesByCampus.shunde2.find(event => event.id === 'shunde2-lake');
-const lakeMedals = lake.medalTimes;
-assert.ok(hasVehicleBenchmark(lake) && lake.benchmark.samples.length && lake.corners.length);
-assert.strictEqual(lake.medalTimes, lakeMedals, 'Reading another benchmark field must reuse the same result');
-assert.ok(fixedCourses.every(event => event === lake || !hasVehicleBenchmark(event)), 'Only the requested course may warm');
 
 const storage = new Map();
 const backing = {
@@ -24,6 +17,18 @@ const backing = {
   keys: () => [...storage.keys()],
 };
 setStorage(backing);
+const fixedCourses = Object.values(coursesByCampus).flat();
+const vehicles = ['bike', 'ebike', 'chair', 'trail'];
+assert.ok(fixedCourses.every(event => !hasVehicleBenchmark(event)), 'Registering maps must leave fixed benchmarks cold');
+assert.deepEqual(coursePaintStats(), { goldPlus: 0, authorCount: 0 });
+assert.ok(fixedCourses.every(event => vehicles.every(vehicle => !hasVehicleBenchmark(event, vehicle))),
+  'An empty garage profile must leave every vehicle benchmark cold');
+const lake = coursesByCampus.shunde2.find(event => event.id === 'shunde2-lake');
+const lakeMedals = lake.medalTimes;
+assert.ok(hasVehicleBenchmark(lake) && lake.benchmark.samples.length && lake.corners.length);
+assert.strictEqual(lake.medalTimes, lakeMedals, 'Reading another benchmark field must reuse the same result');
+assert.ok(fixedCourses.every(event => event === lake || !hasVehicleBenchmark(event)), 'Only the requested course may warm');
+
 setActiveCampus('szu');
 buildRidingScene('szu');
 const course = coursesByCampus.szu.find(event => event.id === 'dujuan-climb');
@@ -169,6 +174,7 @@ const rainOnly = finish(course.medalTimes.gold - 50, 'rain');
 const rainSummary = bestCourseAchievement(course);
 assert.equal(rainSummary.tier, 'gold', 'Non-default compliant solo environment counts toward course medals');
 assert.equal(rainSummary.currentTime, rainOnly.lastRun.time, 'Non-default compliant solo environment updates currentTime');
+assert.deepEqual(coursePaintStats(), { goldPlus: 1, authorCount: 0 });
 
 storage.clear();
 const lazyProbeCourse = { ...course };
@@ -177,6 +183,33 @@ for (const powered of ['ebike', 'chair', 'trail']) {
   assert.equal(hasVehicleBenchmark(lazyProbeCourse, powered), false,
     `bestCourseAchievement skips unused ${powered} physics benchmarks`);
 }
+
+const poweredTrial = new TimeTrial(course, stockBike, 'ebike');
+poweredTrial.start({ weather: 'day' }, { recordReplay: false });
+const authorTime = courseMedalThresholds(course, 'ebike').author - 100;
+poweredTrial.splits = course.gates.map((_, index, gates) => authorTime * index / (gates.length - 1));
+poweredTrial.finishAt(authorTime);
+const poweredKey = checkpointRecordKey(course, 'ebike', poweredTrial.environmentKey);
+const poweredRun = JSON.parse(storage.get(poweredKey));
+const coldCourse = { ...course };
+deferCourseBenchmarks(coldCourse);
+const paintCourses = { szu: [coldCourse] };
+const poweredStats = coursePaintStats(paintCourses);
+assert.deepEqual(poweredStats, { goldPlus: 1, authorCount: 1 }, 'A saved non-bicycle award counts toward paint unlocks');
+assert.equal(isPaintUnlocked('amethyst', poweredStats), true);
+assert.equal(isPaintUnlocked('obsidian', poweredStats), true);
+assert.ok(vehicles.every(vehicle => !hasVehicleBenchmark(coldCourse, vehicle)), 'A stored award must not generate replay or medal benchmarks');
+
+storage.set(poweredKey, JSON.stringify({ ...poweredRun, unranked: true }));
+assert.deepEqual(coursePaintStats(paintCourses), { goldPlus: 0, authorCount: 0 }, 'Unranked awards cannot unlock paint');
+assert.ok(vehicles.every(vehicle => !hasVehicleBenchmark(coldCourse, vehicle)));
+storage.clear();
+storage.set(legacyCheckpointRecordKey(course, 'ebike'), JSON.stringify({ vehicle: 'ebike', time: authorTime, splits: poweredRun.splits }));
+assert.deepEqual(coursePaintStats(paintCourses), poweredStats, 'A legacy result still earns its paint unlock through the current thresholds');
+assert.ok(hasVehicleBenchmark(coldCourse, 'ebike'));
+assert.equal(hasVehicleBenchmark(coldCourse, 'chair'), false);
+assert.equal(hasVehicleBenchmark(coldCourse, 'trail'), false);
+storage.clear();
 
 const pauseTrial = empty();
 pauseTrial.start({ weather: 'day' }, { recordReplay: false });

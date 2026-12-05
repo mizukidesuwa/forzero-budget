@@ -1,7 +1,8 @@
 // @ts-check
 
 export const mapPackageFormat = 'forzero-map';
-export const mapPackageVersion = 1;
+export const legacyMapPackageVersion = 1;
+export const mapPackageVersion = 2;
 export const legacyMapAssetCatalogVersion = 1;
 export const mapAssetCatalogVersion = 6;
 export const cycleBridgeStyle = Object.freeze({
@@ -33,6 +34,9 @@ export const mapAuthoringLimits = Object.freeze({
   gates: 64,
   assets: 160,
   resetPoints: 32,
+  hazardRegions: 32,
+  minHazardSpan: 0.5,
+  courierSites: 32,
   label: 96,
   description: 160,
   minGateHalfWidth: 1,
@@ -46,7 +50,7 @@ export const mapAuthoringLimits = Object.freeze({
   minGateSpacing: 5,
 });
 
-export const mapTerrainAppearance = Object.freeze({ ground: '#8d9b75', paved: '#4d585d', gravel: '#827766' });
+export const mapTerrainAppearance = Object.freeze({ ground: '#8d9b75', paved: '#4d585d', gravel: '#827766', water: '#6caa99' });
 export const mapColliderMargin = 0.24;
 
 export const barrierDefaults = Object.freeze({ yaw: 0, kind: 'works' });

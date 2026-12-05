@@ -45,7 +45,7 @@ function emitMapAsset(spec, sinks) {
 
 /** @param {MapPackage} pack */
 export function createMapPackageScene(pack) {
-  const { bounds, terrain, roads, courses, spawn, resetPoints, assets } = pack;
+  const { bounds, terrain, roads, courses, spawn, resetPoints, assets, courierSites = [], water: ponds = [], cliffs = [] } = pack;
   const { minX, maxX, minZ, maxZ } = bounds;
   const { rows, columns, heights, color } = terrain;
   const dx = (maxX - minX) / (columns - 1), dz = (maxZ - minZ) / (rows - 1);
@@ -113,8 +113,18 @@ export function createMapPackageScene(pack) {
       const deck = pierBridges.get(lot)?.deckAt(x, z);
       return deck == null || y < deck - flyoverClearance.deckTolerance;
     }) ?? null;
+  /** @param {import('../data/maps.cjs').MapBounds} box @param {number} x @param {number} z */
+  const contains = (box, x, z) => x >= box.minX && x <= box.maxX && z >= box.minZ && z <= box.maxZ;
+  /** @param {number} x @param {number} z @param {number | null} [deck] */
+  const waterHazardAt = (x, z, deck = null) => ponds.some(pond => contains(pond, x, z) &&
+    rideElevation(x, z) < pond.level && (deck === null || deck <= pond.level));
+  /** @param {number} x @param {number} z @param {number} [_y] @param {number | null} [deck] */
+  const cliffHazardAt = (x, z, _y = 0, deck = null) => !inside(x, z) ||
+    ((deck === null || deck <= rideElevation(x, z) + flyoverClearance.accessHeight) &&
+      cliffs.some(region => contains(region, x, z)));
   /** @param {number} x @param {number} z */
-  const safeToRide = (x, z) => inside(x, z) && !buildingAt(x, z, mapColliderMargin);
+  const safeToRide = (x, z, _exploring = false, skipHazard = false) => inside(x, z) &&
+    !buildingAt(x, z, mapColliderMargin) && (skipHazard || (!waterHazardAt(x, z) && !cliffHazardAt(x, z)));
 
   /** @param {number} x @param {number} z @returns {'paved' | 'gravel' | 'grass'} */
   function surfaceKindAt(x, z) {
@@ -170,8 +180,8 @@ export function createMapPackageScene(pack) {
         const point = along(path, path.length * i / count);
         const [x, , z] = point;
         const rise = courseDeckRiseAt(surfaces, point, course);
-        const y = rideElevation(x, z) + ROAD_Y + rise;
-        if (!inside(x, z) || buildingAt(x, z, mapColliderMargin, y) ||
+        const y = rideElevation(x, z) + ROAD_Y + rise, deck = flyoverAt(x, z);
+        if (cliffHazardAt(x, z, y, deck) || waterHazardAt(x, z, deck) || buildingAt(x, z, mapColliderMargin, y) ||
             (lastHeight !== null && Math.abs(y - lastHeight) > maxStepUp)) {
           throw new MapPackageError(course.id, 'deck course must follow connected ramps and clear all obstacles');
         }
@@ -194,13 +204,24 @@ export function createMapPackageScene(pack) {
     const deck = course.flyover ? flyoverAt(x, z) : null;
     if (!inside(x, z) || (deck === null
       ? !safeToRide(x, z) || surfaceKindAt(x, z) === 'grass'
-      : Boolean(buildingAt(x, z, mapColliderMargin, deck)))) {
+      : waterHazardAt(x, z, deck) || cliffHazardAt(x, z, deck, deck) || Boolean(buildingAt(x, z, mapColliderMargin, deck)))) {
       throw new MapPackageError(course.id, 'allow room for a paved or gravel start approach');
     }
     return event;
   });
 
+  const eventById = new Map(events.map(event => [event.id, event]));
+  for (const [i, site] of courierSites.entries()) {
+    const gate = eventById.get(site.courseId)?.gates[site.gateIndex];
+    if (!gate || gate.rise > flyoverClearance.accessHeight || !safeToRide(gate.p[0], gate.p[2]) || surfaceKindAt(gate.p[0], gate.p[2]) === 'grass') {
+      throw new MapPackageError('courierSites[' + i + '].gateIndex', 'use an open paved or gravel ground-level gate');
+    }
+  }
+
   function buildScene() {
+    for (const { minX, minZ, maxX, maxZ, level } of ponds) {
+      scenery.quad([minX, level, minZ], [minX, level, maxZ], [maxX, level, maxZ], [maxX, level, minZ], mapTerrainAppearance.water);
+    }
     emitTerrain(mesh => {
       for (let row = 0; row < rows - 1; row++) for (let column = 0; column < columns - 1; column++) {
         const x = minX + column * dx, z = minZ + row * dz;
@@ -251,10 +272,16 @@ export function createMapPackageScene(pack) {
   return {
     arrival,
     events,
+    authoring: { lanes, footprints, bridges },
     provider: {
       buildScene, getCourses: () => events, getReplayPaths: () => paths, getBuildings: () => footprints,
       getSpawnPoints: () => recovery.map(({ p, heading }, i) => ({ position: p, heading, name: i ? '复位点 ' + i : pack.station })),
-      buildingAt, safeToRide, surfaceKindAt, flyoverAt,
+      buildingAt, safeToRide, surfaceKindAt, flyoverAt, courierSites, waterHazardAt, cliffHazardAt,
+      rivalLineAt: (/** @type {number} */ x, /** @type {number} */ z, /** @type {boolean} */ followsDeck) => {
+        const deck = followsDeck ? flyoverAt(x, z) : null;
+        return deck === null ? !followsDeck && safeToRide(x, z) :
+          !waterHazardAt(x, z, deck) && !cliffHazardAt(x, z, deck, deck) && !buildingAt(x, z, mapColliderMargin, deck);
+      },
       surfaceAt: (/** @type {number} */ x, /** @type {number} */ z) => surfaceKindAt(x, z) === 'paved',
       // The rectangular map ends at the terrain edge. A sloping edge must
       // still trigger recovery when crossed in an uphill direction.
@@ -264,7 +291,6 @@ export function createMapPackageScene(pack) {
       },
       terrainMeshHeight: (/** @type {number} */ x, /** @type {number} */ z) => inside(x, z) ? rideElevation(x, z) : null,
       nearestSafeRoad,
-      cliffHazardAt: (/** @type {number} */ x, /** @type {number} */ z) => !inside(x, z),
       riderGrade: (/** @type {number[]} */ [x, y, z], /** @type {number} */ heading) => {
         const a = Math.cos(heading) * .5, b = Math.sin(heading) * .5;
         const deck=flyoverAt(x,z);

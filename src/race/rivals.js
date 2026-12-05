@@ -4,6 +4,7 @@ import { add, clamp, mix, scale } from '../core/math.js';
 import { packPose, replayAt } from '../replay/ghost.js';
 import { courseFrame } from '../world/geometry.js';
 import { courseGround, safeToRide } from '../world/query.js';
+import { getCampusProvider } from '../world/registry.js';
 import { vehicleBenchmark } from './records.js';
 
 import { rivalPaceProfile } from './rival-pace.js';
@@ -84,7 +85,10 @@ export function rivalPose(event, actor) {
   const line = (actor.lineBias ?? 0) + (actor.behavior?.lineResponse ?? 0) * clamp(step.steering, -1, 1) +
     (actor.apexOffset ?? 0) + (actor.contactOffset ?? 0);
   const shifted = add(base, scale(frame.side, actor.lanePosition + line));
-  const offsetSafe = safeToRide(shifted[0], shifted[2], event.campus === 'szu', false, event.campus);
+  const provider = getCampusProvider(event.campus, event.mapRevision);
+  const followsDeck = Boolean(event.flyover && provider?.flyoverAt?.(base[0], base[2]) != null);
+  const offsetSafe = provider?.rivalLineAt?.(shifted[0], shifted[2], followsDeck) ??
+    safeToRide(shifted[0], shifted[2], event.campus === 'szu', false, event.campus);
   const baseSkill = actor.run.bursts.some(({ start, end }) => actor.clock >= start && actor.clock < end) ? actor.run.skill : '';
   const tacticalSkill = actor.skillBoostName && actor.skillBoostRate > 1 ? actor.skillBoostName : '';
   /** @type {RivalPose} */

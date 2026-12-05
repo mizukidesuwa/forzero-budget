@@ -1,5 +1,5 @@
 // @ts-check
-import { legacyMapAssetCatalogVersion, mapAssetCatalogVersion, mapAssetDefinitions, mapAuthoringLimits as limits, mapPackageFormat, mapPackageVersion, mapTerrainAppearance } from '../data/map-authoring.js';
+import { legacyMapPackageVersion, legacyMapAssetCatalogVersion, mapAssetCatalogVersion, mapAssetDefinitions, mapAuthoringLimits as limits, mapPackageFormat, mapPackageVersion, mapTerrainAppearance } from '../data/map-authoring.js';
 
 /** @typedef {import('../data/maps.cjs').MapBounds} Bounds */
 /** @typedef {[number, number]} Point */
@@ -13,10 +13,12 @@ import { legacyMapAssetCatalogVersion, mapAssetCatalogVersion, mapAssetDefinitio
 /** @typedef {'sash-window'|'canted-bay'|'stepped-gable'} FacadeAssetId */
 /** @typedef {(AssetPlacement & {id:FacadeAssetId, y:number, width:number, height:number, collides:false}) | (AssetPlacement & {id:"street-frontage",y:number,width:number,height:number,finish:"brick"|"stone"|"steel",collides:false}) | (AssetPlacement & {id:"boundary-rail",width:number,collides:true}) | (SolidAssetPlacement & ({ id: 'barrier', kind: 'works' | 'clearance' } | { id: 'quarry-block', depth: number, height: number })) | (AssetPlacement & { id: 'park-bench' | 'street-lamp' | 'reed-clump', collides: false }) | (AssetPlacement & {id:'tree-planter'|'campus-portal'|'park-pavilion'|'flowering-tree',collides:true}) | (AssetPlacement & {id:'cycle-footbridge',span:number,collides:true})} MapAsset */
 /** @typedef {{ point: Point, heading: number }} MapSpawn */
+/** @typedef {Bounds & { level: number }} MapWater */
+/** @typedef {import('../data/courier-sites.js').CourierSite} CourierSite */
 /**
  * @typedef {object} MapPackage
  * @property {typeof mapPackageFormat} format
- * @property {typeof mapPackageVersion} schemaVersion
+ * @property {typeof legacyMapPackageVersion | typeof mapPackageVersion} schemaVersion
  * @property {AssetVersion} assetVersion
  * @property {string} id
  * @property {string} mapRevision
@@ -30,6 +32,9 @@ import { legacyMapAssetCatalogVersion, mapAssetCatalogVersion, mapAssetDefinitio
  * @property {MapRoad[]} roads
  * @property {MapCourse[]} courses
  * @property {MapAsset[]} assets
+ * @property {CourierSite[]} [courierSites]
+ * @property {MapWater[]} [water]
+ * @property {Bounds[]} [cliffs]
  */
 
 export class MapPackageError extends Error {
@@ -194,11 +199,60 @@ function course(value, index, roadIds) {
   return { id, name, description, sections, gates, ...(source.flyover === true && { flyover: /** @type {const} */ (true) }) };
 }
 
+/** @param {Record<string, unknown>} source @param {string} path @param {Bounds} bounds */
+function hazardBounds(source, path, bounds) {
+  const region = {
+    minX: number(source.minX, path + '.minX', bounds.minX, bounds.maxX),
+    maxX: number(source.maxX, path + '.maxX', bounds.minX, bounds.maxX),
+    minZ: number(source.minZ, path + '.minZ', bounds.minZ, bounds.maxZ),
+    maxZ: number(source.maxZ, path + '.maxZ', bounds.minZ, bounds.maxZ),
+  };
+  if (region.maxX - region.minX < limits.minHazardSpan || region.maxZ - region.minZ < limits.minHazardSpan) {
+    return fail(path, 'both axes need at least ' + limits.minHazardSpan + ' m');
+  }
+  return region;
+}
+
+/** @param {Record<string, unknown>} data @param {Bounds} bounds @param {MapCourse[]} courses */
+function versionTwoFields(data, bounds, courses) {
+  const coursesById = new Map(courses.map(item => [item.id, item]));
+  const courierSites = array(data.courierSites ?? [], 'courierSites', 0, limits.courierSites).map((value, i) => {
+    const path = 'courierSites[' + i + ']';
+    const source = object(value, path);
+    const courseId = identifier(source.courseId, path + '.courseId');
+    const course = coursesById.get(courseId);
+    if (!course) return fail(path + '.courseId', 'unknown course ' + courseId);
+    const gateIndex = number(source.gateIndex, path + '.gateIndex', 0, course.gates.length - 1);
+    if (!Number.isInteger(gateIndex)) return fail(path + '.gateIndex', 'expected a gate index');
+    return {
+      id: identifier(source.id, path + '.id'), name: label(source.name, path + '.name'),
+      district: label(source.district ?? 'Map delivery', path + '.district'), courseId, gateIndex,
+    };
+  });
+  if (new Set(courierSites.map(site => site.id)).size !== courierSites.length) {
+    return fail('courierSites', 'duplicate destination ID');
+  }
+  const water = array(data.water ?? [], 'water', 0, limits.hazardRegions).map((value, i) => {
+    const path = 'water[' + i + ']';
+    const source = object(value, path);
+    return { ...hazardBounds(source, path, bounds), level: number(source.level, path + '.level', -limits.terrainHeight, limits.terrainHeight) };
+  });
+  const cliffs = array(data.cliffs ?? [], 'cliffs', 0, limits.hazardRegions).map((value, i) => {
+    const path = 'cliffs[' + i + ']';
+    return hazardBounds(object(value, path), path, bounds);
+  });
+  return { courierSites, water, cliffs };
+}
+
 /** @param {unknown} input @returns {MapPackage} */
 export function validateMapPackage(input) {
   const data = object(input, 'map');
-  if (data.format !== mapPackageFormat || data.schemaVersion !== mapPackageVersion) {
-    return fail('schemaVersion', 'requires ' + mapPackageFormat + ' version ' + mapPackageVersion);
+  const schemaVersion = data.schemaVersion;
+  if (data.format !== mapPackageFormat || (schemaVersion !== legacyMapPackageVersion && schemaVersion !== mapPackageVersion)) {
+    return fail('schemaVersion', 'requires ' + mapPackageFormat + ' version ' + legacyMapPackageVersion + ' or ' + mapPackageVersion);
+  }
+  if (schemaVersion === legacyMapPackageVersion && ['courierSites', 'water', 'cliffs'].some(key => Object.hasOwn(data, key))) {
+    return fail('schemaVersion', 'courier sites and hazards require version ' + mapPackageVersion);
   }
   const assetVersion = data.assetVersion;
   if (assetVersion !== legacyMapAssetCatalogVersion && assetVersion !== 2 && assetVersion !== 3 && assetVersion !== 4 && assetVersion !== 5 && assetVersion !== mapAssetCatalogVersion) {
@@ -232,8 +286,9 @@ export function validateMapPackage(input) {
   const start = spawn(data.spawn, 'spawn', bounds);
   const resetPoints = array(data.resetPoints ?? [], 'resetPoints', 0, limits.resetPoints).map((value, i) => spawn(value, 'resetPoints[' + i + ']', bounds));
   const assets = array(data.assets ?? [], 'assets', 0, limits.assets).map((value, i) => asset(value, i, bounds, assetVersion));
-  return { format: mapPackageFormat, schemaVersion: mapPackageVersion, assetVersion,
-    id, mapRevision, name, station, bounds, rotation, terrain: { columns, rows, heights, color }, spawn: start, resetPoints, roads, courses, assets };
+  return { format: mapPackageFormat, schemaVersion, assetVersion,
+    id, mapRevision, name, station, bounds, rotation, terrain: { columns, rows, heights, color }, spawn: start, resetPoints, roads, courses, assets,
+    ...(schemaVersion === mapPackageVersion && versionTwoFields(data, bounds, courses)) };
 }
 
 /** @param {string} text @returns {MapPackage} */

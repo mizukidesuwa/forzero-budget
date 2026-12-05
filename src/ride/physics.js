@@ -474,9 +474,10 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
     const distance = Math.hypot(dx, dz), rise = support.height - heightBefore;
     const heightAt = t => supportAt(p[0] + dx * t, p[2] + dz * t).height;
     if (crossesTerrainStep(distance, heightBefore, support.height, heightAt)) return 'blocked';
-    if (query.waterHazardAt(px, pz)) return 'water';
+    const occupiedDeck = support.useDeck ? support.deck : null;
+    if (query.waterHazardAt(px, pz, occupiedDeck)) return 'water';
     // Approaching a marked cliff uphill is a collision with its face.
-    if (query.cliffHazardAt(px, pz, p[1])) return rise > 0 ? 'blocked' : 'cliff';
+    if (query.cliffHazardAt(px, pz, p[1], occupiedDeck)) return rise > 0 ? 'blocked' : 'cliff';
     if (needsDeck && support.deck === null) return 'blocked';
     if (needsDeck && support.useDeck) return 'clear';
     if (!followsDeck && support.clearance > flyoverClearance.accessHeight &&

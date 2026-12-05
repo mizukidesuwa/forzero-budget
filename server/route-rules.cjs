@@ -27,10 +27,10 @@ function normalizeEdges(edges) {
   }
   return result;
 }
-function normalizeRoute(input) {
+function normalizeRoute(input, lookup = mapDefinition) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
   const schemaVersion = Number(input.schemaVersion ?? 1);
-  const camp = campus(String(input.campus ?? '').toLowerCase());
+  const camp = String(input.campus ?? '').toLowerCase();
   if (schemaVersion !== 1 || !camp) return null;
   const source = input.source ?? (input.networkRevision || input.edges?.length ? 'network' : input.seed ? 'seed' : 'fixed');
   if (!['fixed', 'seed', 'network'].includes(source)) return null;
@@ -41,8 +41,9 @@ function normalizeRoute(input) {
   if (!dir || !Number.isInteger(laps) || laps < 1 || laps > 9 || !edges) return null;
   const mapRevision = input.mapRevision;
   if (mapRevision !== undefined && (typeof mapRevision !== 'string' || !TOKEN.test(mapRevision))) return null;
-  const map = mapDefinition(camp, mapRevision);
-  if (!map || !supportsRouteSource(camp, source, mapRevision) || (source !== 'network' && edges.length)) return null;
+  const map = lookup(camp, mapRevision);
+  if (!map || !(lookup === mapDefinition ? supportsRouteSource(camp, source, mapRevision) : map.online.includes(source)) ||
+      (source !== 'network' && edges.length)) return null;
   const route = { schemaVersion: 1, campus: camp, source, id: null, seed: null, networkRevision: null, edges, variant: { direction: dir, laps }, ...(mapRevision === undefined ? {} : { mapRevision }) };
   if (source === 'fixed') {
     if (typeof input.id !== 'string' || !TOKEN.test(input.id) || input.id.length > 64) return null;
@@ -60,8 +61,8 @@ function normalizeRoute(input) {
   return route;
 }
 function encodeToken(value) { return encodeURIComponent(value).replaceAll('.', '%2E'); }
-function encodeRoute(route) {
-  const normalized = normalizeRoute(route);
+function encodeRoute(route, lookup = mapDefinition) {
+  const normalized = normalizeRoute(route, lookup);
   if (!normalized) return null;
   const sourceCode = { fixed: 'f', seed: 's', network: 'n' }[normalized.source];
   const payload = normalized.source === 'fixed' ? normalized.id : normalized.source === 'seed' ? normalized.seed : normalized.networkRevision;

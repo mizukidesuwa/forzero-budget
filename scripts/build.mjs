@@ -99,6 +99,10 @@ for (const [srcName, dstName, eol] of serverCopies) {
 for (const name of ['tuning-190.cjs', 'shared-rules.cjs', 'maps.cjs', 'district-rules.cjs', 'district-scenes.cjs']) {
   desktopFiles.set(name, readText(join(srcDir, 'data', name)));
 }
+const hostedMaps = await esbuild.build({
+  absWorkingDir:root, entryPoints: [join(onlineDir, 'map-packages.mjs')], bundle: true, platform: 'node', format: 'esm', write: false, target: 'node22',
+});
+desktopFiles.set('map-packages.mjs', hostedMaps.outputFiles[0].text);
 desktopFiles.set('sound/README.txt', readText(join(onlineDir, 'sound-readme.txt')).replace(/\n/g, '\r\n'));
 
 const releaseFiles = new Map();

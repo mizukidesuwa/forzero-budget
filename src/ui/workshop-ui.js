@@ -2,11 +2,10 @@ import { clamp } from '../core/math.js';
 import { getStorage } from '../core/state.js';
 import { weatherTraction } from '../data/surfaces.js';
 import { getOnlineRoom, syncOnlineProfile } from '../online/client.js';
-import { courseMedalSummary, isPaintUnlocked } from '../race/records.js';
+import { coursePaintStats, isPaintUnlocked } from '../race/records.js';
 import { workshopBudget } from '../ride/budget.js';
 import {
-  extractSkinJsonText, knownSkinId, registerSkinSpec, riderSkinChoices,
-  skinSpecHash, validateSkinProposal, validateSkinSpec,
+  knownSkinId, registerSkinSpec, riderSkinChoices, skinSpecHash,
 } from '../ride/rider-skin.js';
 import { tuning190 } from '../ride/tuning-rules.js';
 import {
@@ -62,7 +61,7 @@ export function createWorkshopController({
     [ui.bikeTyres.value, ui.bikeGears.value, ui.bikeBrakes.value, ui.bikeFrame.value, ui.bikeSprint.value] =
       bicyclePartKeys.map(key => slot.parts[key] ?? 'stock');
     driverProfile.look = bicycleStyle(slot.look);
-    if (isPaintUnlocked(slot.paint, courseMedalSummary())) driverProfile.paint = slot.paint;
+    if (isPaintUnlocked(slot.paint)) driverProfile.paint = slot.paint;
     storeDriverProfile(driverProfile);
     installBikeParts();
   }
@@ -201,7 +200,7 @@ export function createWorkshopController({
     ui.motorTuning.hidden = bicycle;
     ui.vehicleNote.hidden = bicycle;
     if (bicycle) {
-      const paintStats = courseMedalSummary();
+      const paintStats = coursePaintStats();
       for (const opt of ui.bikePaint.options) {
         const info = bicyclePaints[opt.value];
         if (!info) continue;
@@ -284,20 +283,8 @@ export function createWorkshopController({
     applyPoweredParts(vehicle, next);
   }
 
-  function importRiderSkinText(text) {
-    let input;
-    try { input = JSON.parse(extractSkinJsonText(text)); } catch { throw new Error(translate('模型文件必须是合法 JSON。')); }
-    const validation = input?.spec ? validateSkinProposal(input) : validateSkinSpec(input);
-    if (!validation.valid) {
-      throw new Error(message`模型文件未通过校验：${validation.errors.slice(0, 2).join('；')}`);
-    }
-    const proposal = input?.spec
-      ? validation.proposal
-      : { spec: validation.spec, confidence: 1, unresolved: [], previewNotes: [] };
-    if (!proposal?.spec || proposal.spec.class !== 'model' || !proposal.spec.model?.parts?.length) {
-      throw new Error(translate('模型文件必须是 class=model，并包含完整 model.parts。'));
-    }
-    const registered = registerSkinSpec(proposal.spec);
+  function applyImportedRiderSkin(spec) {
+    const registered = registerSkinSpec(spec);
     if (!registered) throw new Error(translate('模型文件未通过 SkinSpec 白名单校验，或无法保存。'));
     driverProfile.skinId = registered.spec.id;
     driverProfile.skinVersion = registered.spec.schemaVersion;
@@ -364,7 +351,7 @@ export function createWorkshopController({
     highlightBudgetParts,
     showBikeSetup,
     installBikeParts,
-    importRiderSkinText,
+    applyImportedRiderSkin,
     initWorkshop,
   };
 }

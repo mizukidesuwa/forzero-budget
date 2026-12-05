@@ -43,6 +43,7 @@ const desktopRequired = [
   'district-rules.cjs',
   'district-scenes.cjs',
   'route-rules.cjs',
+  'map-packages.mjs',
   'tuning-190.cjs',
   'README.md',
   '启动游戏.bat',

@@ -7,6 +7,7 @@ import { districtReplayRules } from '../data/district-replay.js';
 import { createDistrictReplaySession } from './district-replay-session.js';
 import { hasSeedCourses, readSeedCode } from '../race/seed-code.js';
 import { mapDefinition, mapDefinitions } from '../data/maps.js';
+import { installedMapPackageContent } from '../world/map-packages.js';
 import { knownWeather, setActiveWeather, weatherChoices } from '../render/atmosphere.js';
 import { workshopBudget } from '../ride/budget.js';
 import { tuning190 } from '../ride/tuning-rules.js';
@@ -448,7 +449,7 @@ function roomBudgetLabel(state) {
 function onlineRouteKey(route) {
   if (!route) return '';
   const identity = route.code ?? `${route.campus}:${route.id}:${route.seed??''}:${route.variant?.direction??'forward'}:${route.variant?.laps??1}`;
-  return [identity, route.mapRevision ?? '', route.layout ?? ''].join(':');
+  return [identity, route.mapRevision ?? '', route.layout ?? '', route.mapHash ?? ''].join(':');
 }
 
 const hasOnlineCourse = session => Boolean(session.course && session.routeKey===onlineRouteKey(session.state.route));
@@ -463,6 +464,20 @@ function onlineRoutePayload(event) {
     code: ref.code, variant: ref.route.variant, mapRevision: ref.route.mapRevision,
     ...(ref.route.networkRevision ? { networkRevision: ref.route.networkRevision, edges: ref.route.edges } : {}),
   } : null;
+}
+
+async function verifyOnlineMapPackage(origin, route) {
+  if (!route) return undefined;
+  const content = installedMapPackageContent(route.campus, route.mapRevision);
+  if (!route.mapHash && content === null) return undefined;
+  if (content === null) throw new Error(translate('请先安装房主使用的地图包及修订。'));
+  const query = new URLSearchParams({ map:route.campus, revision:route.mapRevision });
+  const remote = await onlineRequest(origin+'/online/map-package?'+query);
+  if (remote.content !== content || !/^[a-f0-9]{64}$/.test(remote.mapHash) ||
+      (route.mapHash && remote.mapHash !== route.mapHash)) {
+    throw new Error(translate('地图包内容哈希不一致，请安装房主使用的同一份地图包。'));
+  }
+  return remote.mapHash;
 }
 
 function onlineVehicleForSession(session) {
@@ -508,7 +523,7 @@ function onlineRequest(url,body,token,keepalive=false) {
   }).then(async response=>{
     const result = await response.json().catch(()=>null);
     if (!response.ok || !result) {
-      if (result?.error) throw new Error(result.error);
+      if (result?.error) throw Object.assign(new Error(translate(result.error)), { status: response.status });
       if (resolved.origin===location.origin && !onlineAppMode && onlineSite() &&
           (response.status===404||response.status===405||!result)) {
         throw new Error('当前在线网页为静态站点，无法直接开房。请下载桌面版并通过「启动游戏.bat」建房，或填入 HTTPS 房主地址加入。');
@@ -951,6 +966,9 @@ async function loadOnlineCourse(session) {
     let event, district;
     try {
       checkOnlineMap(route);
+      if (route.mapHash && session.verifiedMapHash !== route.mapHash) {
+        session.verifiedMapHash = await verifyOnlineMapPackage(session.origin, route);
+      }
       district = resolveOnlineDistrict(session.state);
       event = route.campus===getActiveCampus() ? findOnlineCourse(route) : await new Promise((resolve,reject)=>{
         worldState.hooks.setPendingCampus({destination:route.campus,at:performance.now()+30,online:{session,route,resolve,reject}});
@@ -1132,7 +1150,21 @@ async function joinOnline(code) {
         worldState.seedCourses[event.campus] = routeEvent;
       }
     }
-    const details = code ? {code} : {
+    let mapHash;
+    let route;
+    if (code) {
+      const preview = await onlineRequest(origin+'/online/room-route?'+new URLSearchParams({ code }))
+        .catch(error => { if (error.status !== 404) throw error; return null; });
+      if (preview?.route?.mapHash) {
+        checkOnlineMap(preview.route);
+        mapHash = await verifyOnlineMapPackage(origin, preview.route);
+      }
+    } else {
+      route = onlineRoutePayload(routeEvent);
+      mapHash = await verifyOnlineMapPackage(origin, route);
+      if (mapHash) route.mapHash = mapHash;
+    }
+    const details = code ? {code,mapHash} : {
       format,
       vehicleRule:format==='triathlon'?'bike':worldState.ui.onlineVehicleRule.value,
       weather:worldState.ui.onlineWeather.value,
@@ -1142,12 +1174,12 @@ async function joinOnline(code) {
       tuningSeconds:Math.max(0,Math.min(180,Math.round(Number(worldState.ui.onlineTuningTime?.value??30)||0))),
       collision:worldState.ui.onlineCollision?.value==='on',traffic:worldState.ui.onlineTraffic.value,
       ...(district && {districtScene:selectedDistrictRef,...districtChaseRules.roomSettings}),
-      route:onlineRoutePayload(routeEvent),
+      route,
     };
     const {id,token,room,iceServers} = await onlineRequest(origin+ONLINE_API,{...entry,...details});
     const rideSessionId = app.enterOnlineRoom();
     onlineRoom = worldState.onlineRoom = session = {id,token,origin,ownedHost,hostLease,state:room,iceServers,url:origin+ONLINE_API+'/'+room.code,peers:new Map(),
-      hostAddresses:initialAddresses,rideSessionId,roomBike:worldState.race.bike,roomVehicle:worldState.race.vehicle};
+      hostAddresses:initialAddresses,rideSessionId,roomBike:worldState.race.bike,roomVehicle:worldState.race.vehicle,verifiedMapHash:mapHash};
     if (room.format===districtChaseRules.format) setupDistrictReplay(session);
     subscribeOnline(session);
     if (!ownedHost) void loadOnlineHostInfo(session);
@@ -1194,7 +1226,11 @@ async function onlineLobbyCommand(body) {
     if (body.ready) await syncOnlineClock(session);
     if (checksRoute) {
       if (onlineRoom!==session || !hasOnlineCourse(session) || onlineRouteKey(route)!==session.routeKey) return;
-      body = { ...body, routeCode:route.code, routeLayout:route.layout, mapRevision:route.mapRevision };
+      body = { ...body, routeCode:route.code, routeLayout:route.layout, mapRevision:route.mapRevision, mapHash:route.mapHash };
+    } else if (body.action==='config' && body.route) {
+      const mapHash = await verifyOnlineMapPackage(session.origin, body.route);
+      if (onlineRoom!==session) return;
+      if (mapHash) body = { ...body, route:{ ...body.route, mapHash } };
     }
     await onlineCommand(session,body);
   } catch (error) { showOnlineMessage(error.message); }

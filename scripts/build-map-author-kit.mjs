@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import esbuild from 'esbuild';
 import { mapAssetCatalogVersion, mapAssetDefinitions, mapAuthoringLimits, mapPackageFormat, mapPackageVersion } from '../src/data/map-authoring.js';
 import { buildIdentity, releaseMapDirectory, releaseMapPacks } from './build-manifest.mjs';
 import { createDeterministicZip } from './deterministic-zip.mjs';
@@ -28,7 +29,13 @@ export async function makeMapAuthorKit(version) {
     }
     catalogMarkdown.push('', 'Emitter source in `' + asset.source + '`.', '');
   }
+  const template = await readFile(join(root,'src/ui/map-author-editor.html'),'utf8');
+  const editor = await esbuild.build({ absWorkingDir:root, entryPoints:[join(root,'src/ui/map-author-editor.js')],
+    bundle:true, format:'iife', target:'es2022', write:false, legalComments:'none' });
+  const html = template.replace('<!-- @catalog -->', () => encode(assetCatalog).replaceAll('<','\\u003c'))
+    .replace('<!-- @editor -->', () => '<script>\n'+editor.outputFiles[0].text.replace(/<\/script/gi,'<\\/script')+'</script>');
   const data = [
+    ['map-editor.html', html],
     ['MAP-KIT.json', encode(kit)],
     ['ASSETS.md', catalogMarkdown.join('\n')],
     ['ASSETS.json', encode(assetCatalog)],

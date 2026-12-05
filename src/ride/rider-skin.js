@@ -32,9 +32,10 @@ const { SKIN_CONSTANTS: { riderHip: RIDER_HIP }, skinModelEnvelope } = sharedRul
  * @property {Readonly<SkinBounds>} bounds
  * @property {number} triangleBudget
  * @property {string | null} unlock
- * @typedef {{ valid: boolean, spec: Readonly<SkinSpec> | null, errors: string[] }} SkinValidationResult
+ * @typedef {{path: string, reason: string, legacyPath?: string}} SkinDiagnostic
+ * @typedef {{ valid: boolean, spec: Readonly<SkinSpec> | null, errors: string[], diagnostics: SkinDiagnostic[] }} SkinValidationResult
  * @typedef {{ spec: Readonly<SkinSpec>, confidence: number, unresolved: readonly string[], previewNotes: readonly string[] }} SkinProposal
- * @typedef {{ valid: boolean, proposal: Readonly<SkinProposal> | null, errors: string[] }} SkinProposalValidationResult
+ * @typedef {{ valid: boolean, proposal: Readonly<SkinProposal> | null, errors: string[], diagnostics: SkinDiagnostic[] }} SkinProposalValidationResult
  * @typedef {{
  *   id: string,
  *   schemaVersion: number,
@@ -226,12 +227,16 @@ const clone = value => JSON.parse(JSON.stringify(value));
 /**
  * @param {string} path
  * @param {string} message
+ * @param {string} [legacyPath]
  */
-function error(path, message) { return `${path}: ${message}`; }
+function error(path, message, legacyPath) { return { path, reason:message, ...(legacyPath && {legacyPath}) }; }
+
+/** @param {SkinDiagnostic[]} diagnostics */
+const formatDiagnostics = diagnostics => diagnostics.map(({ path, reason, legacyPath = path }) => legacyPath ? legacyPath + ': ' + reason : reason);
 
 /**
  * @param {unknown} value
- * @param {string[]} errors
+ * @param {SkinDiagnostic[]} errors
  * @returns {Record<string, string>}
  */
 function normalizePalette(value, errors) {
@@ -254,7 +259,7 @@ function normalizePalette(value, errors) {
 
 /**
  * @param {unknown} value
- * @param {string[]} errors
+ * @param {SkinDiagnostic[]} errors
  * @returns {Record<string, number> | null}
  */
 function normalizeProportions(value, errors) {
@@ -278,7 +283,7 @@ function normalizeProportions(value, errors) {
 
 /**
  * @param {unknown} value
- * @param {string[]} errors
+ * @param {SkinDiagnostic[]} errors
  * @returns {SkinBounds | null}
  */
 function normalizeBounds(value, errors) {
@@ -301,7 +306,7 @@ function normalizeBounds(value, errors) {
 /**
  * @param {unknown} value
  * @param {number} index
- * @param {string[]} errors
+ * @param {SkinDiagnostic[]} errors
  * @returns {SkinAccessory | null}
  */
 function normalizeAccessory(value, index, errors) {
@@ -321,7 +326,7 @@ function normalizeAccessory(value, index, errors) {
 
 /**
  * @param {unknown} value
- * @param {string[]} errors
+ * @param {SkinDiagnostic[]} errors
  * @returns {string[]}
  */
 function normalizedVehicles(value, errors) {
@@ -334,24 +339,28 @@ function normalizedVehicles(value, errors) {
  * @param {unknown} value
  * @param {number} length
  * @param {string} path
- * @param {string[]} errors
+ * @param {SkinDiagnostic[]} errors
  * @param {readonly [number, number]} [limits]
  * @returns {number[]}
  */
 function finiteVector(value, length, path, errors, limits = [-2.5, 2.5]) {
-  if (!Array.isArray(value) || value.length !== length || value.some(item => typeof item !== 'number' || !Number.isFinite(item))) {
+  if (!Array.isArray(value) || value.length !== length) {
     errors.push(error(path, `必须是 ${length} 个数字`));
     return Array(length).fill(0);
   }
-  const result = value.slice();
-  if (result.some(item => item < limits[0] || item > limits[1])) errors.push(error(path, '超出骑手局部坐标范围'));
-  return result;
+  return value.map((item, index) => {
+    if (!numberIn(item, limits)) {
+      errors.push(error(`${path}[${index}]`, `必须是 ${limits[0]}–${limits[1]} 范围内的数字`));
+      return typeof item === 'number' && Number.isFinite(item) ? item : 0;
+    }
+    return item;
+  });
 }
 
 /**
  * @param {unknown} value
- * @param {string[]} errors
- * @returns {SkinModel | null}
+ * @param {SkinDiagnostic[]} errors
+ * @returns {(SkinModel & {sourceIndexes: number[]}) | null}
  */
 function normalizeModel(value, errors) {
   if (value == null) return null;
@@ -370,6 +379,7 @@ function normalizeModel(value, errors) {
   const ids = new Set();
   /** @type {SkinModelPrimitive[]} */
   const parts = [];
+  const sourceIndexes = [];
   for (const [index, source] of raw.parts.entries()) {
     const path = `model.parts[${index}]`;
     if (!source || typeof source !== 'object' || Array.isArray(source)) { errors.push(error(path, '图元格式无效')); continue; }
@@ -389,28 +399,29 @@ function normalizeModel(value, errors) {
       part.to = finiteVector(source.to, 3, `${path}.to`, errors);
       part.radius = source.radius;
       part.radius2 = source.radius2 ?? part.radius;
-      if (!numberIn(part.radius, [.004, .45]) || !numberIn(part.radius2, [.004, .45])) errors.push(error(path, '半径必须在 0.004–0.45'));
+      if (!numberIn(part.radius, [.004, .45])) errors.push(error(path + '.radius', '半径必须在 0.004–0.45'));
+      if (source.radius2 != null && !numberIn(part.radius2, [.004, .45])) errors.push(error(path + '.radius2', '半径必须在 0.004–0.45'));
     } else {
       part.center = finiteVector(source.center, 3, `${path}.center`, errors);
-      part.size = finiteVector(source.size ?? source.radii, 3, `${path}.size`, errors, [.004, 1.2]);
-      if (part.size.some(item => item < .004)) errors.push(error(`${path}.size`, '尺寸必须为正数'));
+      part.size = finiteVector(source.size ?? source.radii, 3, `${path}.${source.size == null && source.radii != null ? 'radii' : 'size'}`, errors, [.004, 1.2]);
     }
     part.yaw = source.yaw ?? 0;
     part.roll = source.roll ?? 0;
-    if (!Number.isFinite(part.yaw) || !Number.isFinite(part.roll) || Math.abs(part.yaw) > Math.PI * 4 || Math.abs(part.roll) > Math.PI * 4) {
-      errors.push(error(path, '旋转必须是有限数字且绝对值不超过 4π'));
+    for (const axis of /** @type {const} */ (['yaw','roll'])) {
+      if (!numberIn(part[axis], [-Math.PI * 4,Math.PI * 4])) errors.push(error(path + '.' + axis, '旋转必须是有限数字且绝对值不超过 4π'));
     }
+    sourceIndexes.push(index);
     parts.push(part);
   }
   for (const required of ['body', 'head']) if (!ids.has(required)) errors.push(error('model.parts', `缺少 ${required} 图元`));
-  return { version, parts };
+  return { version, parts, sourceIndexes };
 }
 
 /**
- * @param {SkinModel} model
+ * @param {SkinModel & {sourceIndexes:number[]}} model
  * @param {Record<string, number>} proportions
  * @param {SkinBounds} bounds
- * @param {string[]} errors
+ * @param {SkinDiagnostic[]} errors
  */
 function validateModelEnvelope(model, proportions, bounds, errors) {
   const envelope = skinModelEnvelope(model.parts, proportions);
@@ -423,6 +434,7 @@ function validateModelEnvelope(model, proportions, bounds, errors) {
     if (actual[key] > bounds[key]) errors.push(error(`model.envelope.${key}`, '超过 bounds 声明的最终尺寸'));
   }
   const body = envelope.partBounds.get('body'), head = envelope.partBounds.get('head');
+  const partPath = (/** @type {string} */ id) => 'model.parts[' + model.sourceIndexes[model.parts.findIndex(part => part.id === id)] + ']';
   /** @type {Array<[string, SkinModelPrimitive | undefined]>} */
   const coreParts = [
     ['body', model.parts.find(item => item.id === 'body')],
@@ -431,27 +443,27 @@ function validateModelEnvelope(model, proportions, bounds, errors) {
   for (const [id, part] of coreParts) {
     if (!part) continue;
     if (part.primitive === 'tube') {
-      errors.push(error(`model.parts.${id}`, '主体和头部必须使用 ellipsoid、box 或 bevel-box 图元'));
+      errors.push(error(partPath(id), '主体和头部必须使用 ellipsoid、box 或 bevel-box 图元', `model.parts.${id}`));
       continue;
     }
     const rule = rules[`${id}${part.primitive === 'ellipsoid' ? 'Ellipsoid' : 'Box'}`];
     if (rule && part.size) {
       part.size.forEach((value, axis) => {
-        if (!numberIn(value, rule[axis])) errors.push(error(`model.parts.${id}.size[${axis}]`, '主体或头部尺寸超出安全范围'));
+        if (!numberIn(value, rule[axis])) errors.push(error(`${partPath(id)}.size[${axis}]`, '主体或头部尺寸超出安全范围', `model.parts.${id}.size[${axis}]`));
       });
     }
     const centerRule = rules[`${id}Center`];
     part.center?.forEach((value, axis) => {
-      if (!numberIn(value, centerRule[axis])) errors.push(error(`model.parts.${id}.center[${axis}]`, '主体或头部中心超出安全范围'));
+      if (!numberIn(value, centerRule[axis])) errors.push(error(`${partPath(id)}.center[${axis}]`, '主体或头部中心超出安全范围', `model.parts.${id}.center[${axis}]`));
     });
   }
   if (body) {
     const span = Math.max(...body.high.map((value, axis) => value - body.low[axis]));
-    if (!numberIn(span, skinGeometryRules.bodySpan)) errors.push(error('model.parts.body', '主体尺寸过大或过小'));
+    if (!numberIn(span, skinGeometryRules.bodySpan)) errors.push(error(partPath('body'), '主体尺寸过大或过小', 'model.parts.body'));
   }
   if (head) {
     const span = Math.max(...head.high.map((value, axis) => value - head.low[axis]));
-    if (!numberIn(span, skinGeometryRules.headSpan)) errors.push(error('model.parts.head', '头部尺寸过大或过小'));
+    if (!numberIn(span, skinGeometryRules.headSpan)) errors.push(error(partPath('head'), '头部尺寸过大或过小', 'model.parts.head'));
   }
   const offset = skinGeometryRules.hipOffset;
   const depthLimit = Math.max(bounds.depth * offset.xFactor, offset.xMinimum);
@@ -463,14 +475,14 @@ function validateModelEnvelope(model, proportions, bounds, errors) {
 
 /**
  * @param {unknown} input
- * @returns {{ spec: Readonly<SkinSpec> | null, errors: string[] }}
+ * @returns {{ spec: Readonly<SkinSpec> | null, errors: SkinDiagnostic[] }}
  */
 function parseSkinSpec(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
-    return { spec: null, errors: ['SkinSpec 必须是 JSON 对象'] };
+    return { spec: null, errors: [error('', 'SkinSpec 必须是 JSON 对象')] };
   }
   const raw = /** @type {Record<string, any>} */ (input);
-  /** @type {string[]} */
+  /** @type {SkinDiagnostic[]} */
   const errors = [];
   const schemaVersion = raw.schemaVersion ?? riderSkinRules.schemaVersion;
   if (schemaVersion !== riderSkinRules.schemaVersion) errors.push(error('schemaVersion', '版本不支持'));
@@ -486,7 +498,7 @@ function parseSkinSpec(input) {
   if (skinClass === 'model' && !model) errors.push(error('model', 'model 类型必须包含声明式模型'));
   if (model) {
     for (const [index, part] of model.parts.entries()) {
-      if (!Object.hasOwn(palette, part.material)) errors.push(error(`model.parts[${index}].material`, '材质必须引用 palette 中的颜色'));
+      if (!Object.hasOwn(palette, part.material)) errors.push(error(`model.parts[${model.sourceIndexes[index]}].material`, '材质必须引用 palette 中的颜色'));
     }
   }
   const proportions = normalizeProportions(raw.proportions, errors);
@@ -556,7 +568,7 @@ export function normalizeSkinSpec(input) {
  */
 export function validateSkinSpec(input) {
   const { spec, errors } = parseSkinSpec(input);
-  return { valid: spec !== null, spec, errors };
+  return { valid: spec !== null, spec, errors:formatDiagnostics(errors), diagnostics:errors };
 }
 
 /**
@@ -566,26 +578,27 @@ export function validateSkinSpec(input) {
  */
 export function validateSkinProposal(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
-    return { valid: false, proposal: null, errors: ['SkinProposal 必须是 JSON 对象'] };
+    const diagnostics = [error('', 'SkinProposal 必须是 JSON 对象')];
+    return { valid: false, proposal: null, errors:formatDiagnostics(diagnostics), diagnostics };
   }
   const raw = /** @type {Record<string, any>} */ (input);
-  /** @type {string[]} */
+  /** @type {SkinDiagnostic[]} */
   const errors = [];
   const confidence = raw.confidence;
   if (typeof confidence !== 'number' || !Number.isFinite(confidence) || confidence < 0 || confidence > 1) {
     errors.push(error('confidence', '必须在 0–1'));
   }
   const { spec, errors: specErrors } = parseSkinSpec(raw.spec);
-  errors.push(...specErrors);
+  errors.push(...specErrors.map(issue => error(issue.path ? 'spec.' + issue.path : 'spec', issue.reason, issue.legacyPath ?? issue.path)));
   if (errors.length || !spec) {
-    return { valid: false, proposal: null, errors };
+    return { valid: false, proposal: null, errors:formatDiagnostics(errors), diagnostics:errors };
   }
   const unresolved = Array.isArray(raw.unresolved) ? raw.unresolved.filter(item => typeof item === 'string').slice(0, riderSkinRules.maxUnresolvedEntries) : [];
   const previewNotes = Array.isArray(raw.previewNotes) ? raw.previewNotes.filter(item => typeof item === 'string').slice(0, riderSkinRules.maxUnresolvedEntries) : [];
   return {
     valid: true,
     proposal: Object.freeze({ spec, confidence, unresolved: Object.freeze(unresolved), previewNotes: Object.freeze(previewNotes) }),
-    errors: [],
+    errors: [], diagnostics: [],
   };
 }
 
