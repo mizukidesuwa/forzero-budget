@@ -11,7 +11,7 @@ import tuning190 from './tuning-190.cjs';
 import routeRules from './route-rules.cjs';
 import sharedRules from './shared-rules.cjs';
 import district from './district-chase.cjs';
-import { loadHostedMaps } from './map-packages.mjs';
+import { hostedMapRequestBytes, loadHostedMaps, prepareHostedMap } from './map-packages.mjs';
 
 const {ROOM_ROUNDS,ALL_ROUND_VEHICLES,lockRoomVehicle,tally,settle,settleChaseRound,settleDistrictRound,tagChaseRunner,retire,beginTuning,beginRoomRound,nextChaseHunterId,
   roomVehicle,roomParts,roomBuildProblem,roomBudgetProblems,blindBudget,roomPlayerOnline,roomRosterOnline} = rules;
@@ -280,28 +280,53 @@ function json(res,status,data) {
   res.end(JSON.stringify(data));
 }
 
-async function readRequest(req) {
+async function readRequest(req, limit=32_768) {
   if (req.headers['content-type']?.split(';')[0]!=='application/json') throw new RoomError('请求格式错误。',415);
+  if (Number(req.headers['content-length'])>limit) {
+    req.resume();
+    throw new RoomError('请求过大。',413);
+  }
   const chunks = [];
   let bytes = 0;
-  for await (const chunk of req) {
+  for await (const chunk of req.iterator({destroyOnReturn:false})) {
     bytes += chunk.length;
-    if (bytes>32_768) throw new RoomError('请求过大。',413);
+    if (bytes>limit) {
+      req.resume();
+      throw new RoomError('请求过大。',413);
+    }
     chunks.push(chunk);
   }
   try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); }
   catch { throw new RoomError('请求格式错误。',400); }
 }
 
-function assertRoute(route, installedMaps) {
+function resolveRoomRoute({route, mapPackage}, installedMaps, previousMap) {
+  let hostedMap = previousMap;
+  if (mapPackage !== undefined) {
+    if (!route || !mapPackage || mapPackage.id!==route.campus || mapPackage.mapRevision!==route.mapRevision) {
+      throw new RoomError('地图包与房间路线的修订不一致。',400);
+    }
+    const registered = installedMaps.get(route.campus);
+    if (registered?.some(map=>!map.mapHash)) throw new RoomError('地图包 ID 与内置地图冲突。',400);
+    try { hostedMap = prepareHostedMap(JSON.stringify(mapPackage)); }
+    catch (error) { throw new RoomError('地图包验证失败 · '+error.message,400); }
+    const known = [...(registered ?? []), previousMap].find(map=>map?.id===hostedMap.id && map.mapRevision===hostedMap.mapRevision);
+    if (known && known.mapHash!==hostedMap.mapHash) throw new RoomError('地图包内容哈希不一致。',409);
+  }
+  const matchingMap = hostedMap && hostedMap.id===route?.campus && hostedMap.mapRevision===route?.mapRevision ? hostedMap : null;
+  return { route:assertRoute(route,installedMaps,matchingMap), hostedMap:matchingMap };
+}
+
+function assertRoute(route, installedMaps, hostedMap) {
   if (!route || typeof route.campus !== 'string' || typeof route.id !== 'string' || !/^[a-zA-Z0-9._-]{1,64}$/.test(route.id) ||
       typeof route.layout !== 'string' || !/^[0-9a-f]{8}$/.test(route.layout) ||
       (route.seed !== null && (typeof route.seed !== 'string' || route.id !== 'seed-' + route.seed))) {
     throw new RoomError('赛道信息无效。', 400);
   }
   const changes = installedMaps.get(route.campus);
-  const map = route.mapRevision == null ? changes?.[0] : changes?.find(entry => entry.mapRevision === route.mapRevision);
+  const map = hostedMap ?? (route.mapRevision == null ? changes?.[0] : changes?.find(entry => entry.mapRevision === route.mapRevision));
   if (!map) throw new RoomError('房主缺少所需地图或修订：' + route.campus + '@' + (route.mapRevision ?? '当前版本'), 400);
+  if (hostedMap && !route.mapHash) route = { ...route, mapHash:hostedMap.mapHash };
   const source = route.networkRevision || route.edges?.length ? 'network' : route.seed ? 'seed' : 'fixed';
   if (!map.online.includes(source)) throw new RoomError('当前地图不支持该联机路线类型。', 400);
   if (map.mapHash && (route.mapRevision !== map.mapRevision || route.mapHash !== map.mapHash)) {
@@ -466,19 +491,15 @@ function applyCommand(room,player,body) {
           (room.phase!=='done' || Object.keys(body).some(key=>key!=='action'))) {
         throw new RoomError('街区捉人使用固定房规。');
       }
-      if (body.route!==undefined) room.route = assertRoute(body.route, room.installedMaps);
-      if (body.format!==undefined) {
-        if (!Object.hasOwn(ROOM_ROUNDS,body.format)) throw new RoomError('赛制无效。',400);
-        room.format = body.format;
-      }
-      if (body.vehicleRule!==undefined) {
-        if (!VEHICLE_RULES.has(body.vehicleRule)) throw new RoomError('车型规则无效。',400);
-        room.vehicleRule = body.vehicleRule;
-      }
-      if (body.weather!==undefined) {
-        if (!WEATHERS.has(body.weather)) throw new RoomError('天气无效。',400);
-        room.weather = body.weather;
-      }
+      const updatedRoute = body.route===undefined ? null : resolveRoomRoute(body,room.installedMaps,room.hostedMap);
+      const {format,vehicleRule,weather} = body;
+      if (format!==undefined && !Object.hasOwn(ROOM_ROUNDS,format)) throw new RoomError('赛制无效。',400);
+      if (vehicleRule!==undefined && !VEHICLE_RULES.has(vehicleRule)) throw new RoomError('车型规则无效。',400);
+      if (weather!==undefined && !WEATHERS.has(weather)) throw new RoomError('天气无效。',400);
+      if (format!==undefined) room.format = format;
+      if (vehicleRule!==undefined) room.vehicleRule = vehicleRule;
+      if (weather!==undefined) room.weather = weather;
+      if (updatedRoute) Object.assign(room,updatedRoute);
       if (body.windSpeed!==undefined) room.windSpeed = clampWindSpeed(body.windSpeed,room.windSpeed??0);
       if (body.windDir!==undefined) room.windDir = clampWindDir(body.windDir,room.windDir??0);
       if(body.windMode!==undefined) room.windMode=normalizeWindMode(body.windMode);
@@ -717,7 +738,14 @@ export function createRideServer({page,assets,soundDir,iceServers=[{urls:'stun:s
       }
       if (req.method==='GET' && pathname==='/online/map-package') {
         const revision = url.searchParams.get('revision');
-        const map = installedMaps.get(url.searchParams.get('map'))?.find(entry => entry.mapHash && entry.mapRevision === revision);
+        const id = url.searchParams.get('map');
+        const code = url.searchParams.get('code');
+        const room = code && rooms.get(code);
+        const map = code
+          ? (room?.route.campus===id && room.route.mapRevision===revision && room.route.mapHash
+            ? room.hostedMap ?? installedMaps.get(id)?.find(entry => entry.mapHash===room.route.mapHash)
+            : null)
+          : installedMaps.get(id)?.find(entry => entry.mapHash && entry.mapRevision===revision);
         if (!map) throw new RoomError('房主缺少所需地图包或修订。',404);
         json(res,200,{ mapHash:map.mapHash, content:map.content });
         return;
@@ -729,7 +757,7 @@ export function createRideServer({page,assets,soundDir,iceServers=[{urls:'stun:s
         return;
       }
       if (req.method==='POST' && pathname==='/online/rooms') {
-        const body = await readRequest(req);
+        const body = await readRequest(req,hostedMapRequestBytes);
         if (body?.protocol!==tuning190.protocol) throw new RoomError('联机版本不匹配，请更新到支持协议 v4 的版本。',400);
         const joining = typeof body.code==='string';
         let room = joining?rooms.get(body.code):null;
@@ -741,7 +769,7 @@ export function createRideServer({page,assets,soundDir,iceServers=[{urls:'stun:s
           const district = body.format===DISTRICT_CHASE_RULES.format;
           const scene = district ? districtScene(body.districtScene ?? undefined) : null;
           if (district && !scene) throw new RoomError('房主缺少所需街区捉人场景或修订。',400);
-          const route = assertRoute(body.route, installedMaps);
+          const {route,hostedMap} = resolveRoomRoute(body,installedMaps);
           if (scene && (route.campus!==scene.mapId || route.mapRevision!==scene.mapRevision || route.id!==scene.courseId ||
               route.seed!==null || route.networkRevision || route.variant.direction!=='forward' || route.variant.laps!==1)) {
             throw new RoomError('街区捉人场景需要固定赛道及指定地图修订。',400);
@@ -758,7 +786,7 @@ export function createRideServer({page,assets,soundDir,iceServers=[{urls:'stun:s
           if (!WEATHERS.has(weather)) throw new RoomError('天气无效。',400);
           let code;
           do { code = Array.from(randomBytes(8),byte=>alphabet[byte%alphabet.length]).join(''); } while (rooms.has(code));
-          room = {code,matchId:identifier(),roundSerial:0,players:new Map(),format:body.format,route,installedMaps,
+          room = {code,matchId:identifier(),roundSerial:0,players:new Map(),format:body.format,route,installedMaps,hostedMap,
             budget:tuning190.normalizeBudget(body.budget),blind:body.blind===true,
             windMode:normalizeWindMode(body.windMode),windSeed:randomBytes(4).readUInt32LE(),
             vehicleRule,weather,windSpeed,windDir,tuningSeconds,collision,traffic,tuning:null,phase:'lobby',round:null,history:[],standing:[],winners:[],
@@ -807,7 +835,7 @@ export function createRideServer({page,assets,soundDir,iceServers=[{urls:'stun:s
       }
       if (match[2]==='command' && req.method==='POST') {
         if (!player || req.headers.authorization!=='Bearer '+player.token) throw new RoomError('房间连接已失效。',403);
-        const body = await readRequest(req);
+        const body = await readRequest(req,room.host===player.id ? hostedMapRequestBytes : undefined);
         if (rooms.get(room.code)!==room || room.players.get(id)!==player) throw new RoomError('房间连接已失效。',403);
         applyCommand(room,player,body);
         json(res,200,{ok:true});
@@ -847,7 +875,7 @@ async function listenWithFallback(server,host,requestedPort,allowFallback) {
 const gameVersion = (page, assets) => /(?:FORZERO:\s*BUDGET[^<]*?|荔园环骑)\s+([0-9.]+)<\/title>/
   .exec(String(assets?.['/index.html']?.body ?? page))?.[1] ?? null;
 
-const desktopSaveVersions = ['3.1.14','3.1.13','3.1.12','3.1.11','3.1.10','3.1.9','3.1.8','3.1.7','3.1.6','3.1.5','3.1.4','3.1.3','3.1.2','3.1.1','3.1.0','3.0.2','3.0.1','3.0.0','2.6.6fork-b7','2.6.6fork-b6','2.6.6fork-b5','2.6.6','2.6.5','2.6.4','2.6.3','2.6.2','2.6.1','2.6.0','2.5.7','2.5.6','2.5.5','2.5.4','2.5.3','2.5.2','2.5.1.1','2.5.1','2.5.0','2.4.0','2.3.4','2.3.3.1','2.3.3','2.3.2','2.3.1',
+const desktopSaveVersions = ['3.1.15','3.1.14','3.1.13','3.1.12','3.1.11','3.1.10','3.1.9','3.1.8','3.1.7','3.1.6','3.1.5','3.1.4','3.1.3','3.1.2','3.1.1','3.1.0','3.0.2','3.0.1','3.0.0','2.6.6fork-b7','2.6.6fork-b6','2.6.6fork-b5','2.6.6','2.6.5','2.6.4','2.6.3','2.6.2','2.6.1','2.6.0','2.5.7','2.5.6','2.5.5','2.5.4','2.5.3','2.5.2','2.5.1.1','2.5.1','2.5.0','2.4.0','2.3.4','2.3.3.1','2.3.3','2.3.2','2.3.1',
   '2.1.0','2.0.0','1.9.1.1','1.9.1','1.9.0','1.8.8','1.8.7','1.8.6','1.8.5','1.8.1'];
 const legacySaveVersions = ['1.8.0','1.7.0','1.6.6','1.6.5','1.6.4','1.6.3','1.6.2','1.6.1','1.6.0','1.5.0'];
 

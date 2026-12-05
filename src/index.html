@@ -95,7 +95,7 @@
           <button id="replayPlay" class="action" type="button">播放</button>
           <select id="replaySpeed" aria-label="播放倍速"><option value="1">1×</option><option value="2">2×</option></select>
           <select id="replayTrack" aria-label="复盘时间轴" hidden></select>
-          <select id="replaySplit" aria-label="定位分段" hidden></select>
+          <select id="replaySplit" aria-label="定位分段或事件" hidden></select>
           <input id="replaySeek" type="range" min="0" max="1" step="any" value="0" aria-label="回放时间轴">
           <output id="replayDetail"></output>
         </div>
@@ -138,6 +138,7 @@
           <strong id="reviewCornerName"></strong><span id="reviewCornerDetail"></span><span id="reviewCornerSpeed"></span>
         </div>
         <div class="review-feedback" id="reviewFeedback" hidden><strong>比赛反馈</strong><span id="reviewFeedbackText"></span></div>
+        <div class="review-feedback" id="reviewAdvice" hidden><span id="reviewAdviceText"></span><button class="action" id="reviewGarage" type="button">车库改装</button></div>
         <div class="review-title"><strong>分段用时</strong><span id="reviewReference"></span></div>
         <table class="review-table" aria-label="分段成绩">
           <thead><tr><th scope="col">路段</th><th scope="col">用时 (秒)</th><th scope="col">差距 (秒)</th><th scope="col">练习</th></tr></thead>
@@ -223,6 +224,18 @@
         <input id="mapPackageFile" type="file" accept=".json,application/json" hidden>
       </div>
       <p class="bike-note" id="mapPackageStatus" role="status"></p>
+      <details class="workshop-group" id="storyWorkshop">
+        <summary>剧情工坊</summary>
+        <div class="settings-actions">
+          <button class="action" id="storyImport" type="button">导入剧情 JSON</button>
+          <input id="storyFile" type="file" accept=".json,application/json" hidden>
+          <button class="action" id="storyFormal" type="button" disabled>正式游玩</button>
+          <button class="action" id="storyRehearsal" type="button" disabled>试演</button>
+        </div>
+        <p class="bike-note" id="storyStatus" role="status"></p>
+        <p id="storyDialogue" hidden></p>
+        <div class="settings-actions" id="storyActions"></div>
+      </details>
       <p class="bike-note" id="saveStatus" role="status"></p>
       </div>
       <div class="guide-panel" id="guideSettings" hidden>
@@ -589,10 +602,11 @@
           <button class="action exit" id="onlineLeave" type="button">退出房间</button>
         </div>
       </section>
-      <label id="districtReplayRecordingRow" hidden><input id="districtReplayRecording" type="checkbox" checked>记录街区捉人走线</label>
+      <label id="districtReplayRecordingRow" hidden><input id="districtReplayRecording" type="checkbox" checked>记录联机捉人走线</label>
       <div class="settings-actions" id="districtReplayArchive" hidden>
-        <label>街区捉人复盘<select id="districtReplayList"></select></label>
+        <label>联机捉人复盘<select id="districtReplayList"></select></label>
         <button class="action" id="districtReplayOpen" type="button">打开复盘</button>
+        <button class="action" id="onlineCurrentReplay" type="button" hidden>回看本场走线</button>
       </div>
       <p class="bike-note" id="onlineStatus" role="status"></p>
     </dialog>
@@ -630,6 +644,7 @@
         <label class="race-mode"><select id="raceMode" aria-label="单人比赛模式"><option value="solo">单人计时</option><option value="team">AI 车队赛</option><option value="duel">1v1 街头单挑</option><option value="chase">影子追捕</option><option value="blind">夜骑盲区</option><option value="blind-random">随机夜线</option></select></label>
         <label class="race-mode" id="aiOptions" hidden><select id="aiDifficulty" class="race-option" aria-label="AI 难度"><option value="standard">标准</option><option value="strong">强劲</option><option value="elite">紫牌挑战</option><option value="personal">个人最佳挑战</option></select><select id="aiCount" class="race-option" aria-label="对手数量"><option value="3" selected>3 名对手</option><option value="2">2 名对手</option><option value="1">1 名对手</option></select><small id="aiWins"></small></label>
       <button class="action primary" id="startTrial" type="button" aria-keyshortcuts="R">开始计时赛</button><small id="soloRulesStatus" class="mod-warning" role="status" hidden></small>
+      <button class="action" id="storyContinue" type="button" hidden>继续剧情</button>
       <button class="action" id="pause" type="button" aria-keyshortcuts="P">暂停</button>
     </div>
     <details class="courier-launch" id="courierLaunch" hidden>

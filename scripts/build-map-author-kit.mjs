@@ -46,6 +46,7 @@ export async function makeMapAuthorKit(version) {
     ['harbor.json', 'scripts/fixtures/harbor-ugc.json'],
     ['cycle-crossing.json', 'scripts/fixtures/cycle-crossing-ugc.json'],
     ...releaseMapPacks.map(file => [file, join(releaseMapDirectory, file)]),
+    ['willow-lock-story.json', 'src/data/stories/willow-lock-story.json'],
     ['LICENSE', 'LICENSE'],
     ['src/core/math.js', 'src/core/math.js'],
     ['src/data/map-authoring.js', 'src/data/map-authoring.js'],

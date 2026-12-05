@@ -24,7 +24,7 @@ function routeFor({ mapId, mapRevision, routeCode }) {
 /**
  * @param {{ race: TimeTrial, ready: () => boolean, resetProfile: (profileId: string) => void, scheduleSave: (profileId: string) => void,
  * selectRoute: (route: NonNullable<ReturnType<typeof routeFor>>) => void,
- * launchTrial: (profileId: string, bind: (attempt: GameplayAttempt) => void) => GameplayLaunchResult }} options
+ * launchTrial: (profileId: string, bind: (attempt: GameplayAttempt) => void, budget?: number) => GameplayLaunchResult }} options
  */
 export function createCareerRuntime({ race, ready, resetProfile, scheduleSave, selectRoute, launchTrial }) {
   /** @type {string | null} */
@@ -34,6 +34,15 @@ export function createCareerRuntime({ race, ready, resetProfile, scheduleSave, s
     if (getGameplayProfileId() === profileId) return;
     setGameplayProfileId(profileId);
     resetProfile(profileId);
+  }
+
+  /** @param {unknown} input */
+  function validate(input) {
+    return loadStoryPackage(input, {
+      map: (id, revision) => Boolean(getCampusProvider(id, revision)),
+      route: parameters => Boolean(routeFor(parameters)),
+      landmark: ({ mapId, mapRevision, landmarkId }) => Boolean(courierLandmarkAt(mapId, landmarkId, mapRevision)),
+    });
   }
 
   /** @type {import('../race/career-runner.js').StartActivity} */
@@ -51,7 +60,7 @@ export function createCareerRuntime({ race, ready, resetProfile, scheduleSave, s
     let result;
     if (route) {
       selectRoute(route);
-      result = launchTrial(context.profileId, bind);
+      result = launchTrial(context.profileId, bind, node.parameters.budget);
     } else {
       if (node.action === 'courier' && race.phase !== 'free') race.freeRide('career-courier');
       result = race.gameplay.requestWithReason(node.action, {
@@ -64,16 +73,14 @@ export function createCareerRuntime({ race, ready, resetProfile, scheduleSave, s
   }
 
   return {
+    validate,
     /**
      * @param {unknown} input
-     * @param {{ profileId?: string, runId?: string, migration?: Readonly<{fromVersion: string, nodes: Readonly<Record<string,string>>}> }} [options]
+     * @param {{ profileId?: string, runId?: string, external?: boolean, migration?: Readonly<{fromVersion: string, nodes: Readonly<Record<string,string>>}> }} [options]
      */
-    open(input, { profileId = personalProfileId, runId, migration } = {}) {
-      const story = loadStoryPackage(input, {
-        map: (id, revision) => Boolean(getCampusProvider(id, revision)),
-        route: parameters => Boolean(routeFor(parameters)),
-        landmark: ({ mapId, mapRevision, landmarkId }) => Boolean(courierLandmarkAt(mapId, landmarkId, mapRevision)),
-      });
+    open(input, { profileId = personalProfileId, runId, external = false, migration } = {}) {
+      const story = validate(input);
+      if (external) story.id = 'ugc:' + story.id;
       const store = createCareerStore(bindGameplayProfile(profileId), scheduleSave);
       const runner = createCareerRunner({ story, store, runId, migration, startActivity,
         activeAttempt: attemptId => race.gameplay.active?.attemptId === attemptId });

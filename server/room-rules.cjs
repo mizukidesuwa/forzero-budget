@@ -277,6 +277,7 @@ function beginRoomRound(room,now) {
     trafficSeed:randomBytes(4).readUInt32LE(),
     windSeed:randomBytes(4).readUInt32LE(),windMode:room.windMode,budget,blindSeed,
     ...(isChase ? {
+      ...(district ? {} : { replayMap:{ mapId:room.route.campus,mapRevision:room.route.mapRevision } }),
       chase: {
         hunterId,
         headStartMs: chaseRules.headStartMs,

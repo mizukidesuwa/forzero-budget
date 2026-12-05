@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import esbuild from 'esbuild';
 import { buildIdentity, buildManifestName, describeBuildFile, mobileBuildFile, readSourceCommit, releaseMapDirectory, releaseMapPacks, stampBuildIdentity } from './build-manifest.mjs';
 import { makeMapAuthorKit } from './build-map-author-kit.mjs';
+import { writePagesBuild } from './build-pages.mjs';
 import { createDeterministicZip } from './deterministic-zip.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -17,7 +18,8 @@ export const VERSION = build.version;
 const args = new Set(process.argv.slice(2));
 const release = args.has('--release');
 const bundleNode = args.has('--bundle-node');
-const minify = release || args.has('--minify');
+const pages = args.has('--pages');
+const minify = release || pages || args.has('--minify');
 const outArg = process.argv.find((a) => a.startsWith('--out='));
 const outBase = resolve(root, outArg ? outArg.slice('--out='.length) : 'dist-v2');
 const desktopDir = join(outBase, 'desktop');
@@ -132,6 +134,7 @@ writeFileSync(manifestFile, JSON.stringify({ ...manifestVersion, kind: 'incomple
 mkdirSync(join(desktopDir, 'sound'), { recursive: true });
 for (const [name, data] of desktopFiles) writeFileSync(join(desktopDir, name), data);
 if (!release) writeFileSync(join(outBase, mobileName), mobileHtml);
+if (pages) writePagesBuild(outBase, srcDir, { html:desktopHtml, css:styleCss, script:gameJs });
 
 const mobile = describeBuildFile(outBase, mobileName);
 const artifacts = [...releaseFiles.keys()].map(name => describeBuildFile(outBase, name));

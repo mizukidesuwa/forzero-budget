@@ -1,4 +1,4 @@
-export const WEEKLY_SEED_PATTERN = /^[SU]\d-W\d{8}$/;
+export const WEEKLY_SEED_PATTERN = /^[A-Z]\d-W\d{8}$/;
 export const WIND_LABELS = ['偏西风', '西北风', '偏北风', '东北风', '偏东风', '东南风', '偏南风', '西南风'];
 export const WEEKLY_WEATHERS = ['day', 'sunset', 'night', 'rain'];
 

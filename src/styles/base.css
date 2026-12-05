@@ -198,6 +198,7 @@
   .corner-review strong { font-size:.85rem; color:#e8f5c4; }
   .review-feedback { display:grid; gap:4px; margin-top:8px; padding:8px 11px; border:1px solid var(--line); border-radius:9px; background:#202f3a; color:#d9e7ef; font-size:.75rem; }
   .review-feedback strong { color:#bfe8ff; font-size:.8rem; }
+  .review-feedback button { justify-self:start; }
   .review-table { border-collapse:collapse; width:100%; font-size:.76rem; text-align:right; }
   .review-table thead th { color:var(--muted); font-weight:500; }
   .review-table td, .review-table th { padding:5px 4px; border-bottom:1px solid var(--line); }

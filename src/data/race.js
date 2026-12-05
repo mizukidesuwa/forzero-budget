@@ -29,6 +29,19 @@ export const feedbackRules = {
   collisionLossMs: 420,
 };
 
+export const workshopAdviceRules = {
+  budget: '400',
+  grade: .04,
+  minimumDistance: .001,
+  minimumShare: { gravel:.20, climb:.18 },
+  parts: {
+    bike: { gravel:['tyres','traction'], climb:['gears','short'] },
+    trail: { gravel:['tyres','mud'], climb:['gears','climb'] },
+    ebike: { gravel:['tyres','grip'], climb:['motor','torque'] },
+    chair: { gravel:['wheels','outdoor'], climb:['motor','climb'] },
+  },
+};
+
 export const draftingRules = {
   minSpeed: 4.5, minLeaderSpeed: 3, maxHeight: 1.5, minGap: 2, maxGap: 12, maxSide: 1.45, minHeadingDot: .88,
   chargeSeconds: 1.5, burstSeconds: 1.5, exitMargin: .85, exitHeadingDot: .78,

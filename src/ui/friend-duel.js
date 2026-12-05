@@ -1,7 +1,7 @@
 import { getActiveCampus, worldState } from '../core/state.js';
 import { mapDefinition } from '../data/maps.js';
 import { knownRaceEnvironmentKey, matchRecordedEnvironment, readRaceEnvironmentKey } from '../race/environment-key.js';
-import { hasSeedCourses, weeklySeed } from '../race/seed-code.js';
+import { hasSeedCourses, isWeeklySeed, weeklySeed } from '../race/seed-code.js';
 import {
   GhostFileError, MAX_GHOST_BYTES, friendGhostRulesIssue, ghostCourseKey, loadFriendGhost, makeGhostFile,
   readFriendScores, readGhostFile, readSavedFriendGhost, removeSavedFriendGhost,
@@ -81,7 +81,7 @@ export function createFriendDuelController({
     if (custom) courseLabels.set(custom.id, courseTitle(custom));
     for (const code of seedCodes) {
       if (!code) continue;
-      const name = /^[SU]\d-W\d{8}$/.test(code) ? message`每周挑战 ${code}` : message`种子赛 ${code}`;
+      const name = isWeeklySeed(code) ? message`每周挑战 ${code}` : message`种子赛 ${code}`;
       courseLabels.set('seed-' + code, name);
     }
     for (const { courseId } of campusScores) {

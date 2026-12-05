@@ -4,6 +4,8 @@ export function createRaceFeedbackStats() {
   return {
     draftingMs: 0,
     looseSurfaceMs: 0,
+    gravelMs: 0,
+    climbMs: 0,
     headwindLoad: 0,
     collisionCount: 0,
   };
@@ -27,6 +29,8 @@ export function summarizeRaceFeedback(stats = {}, cornerScores = [], referenceCo
     draftingMs,
     draftBenefitMs,
     looseSurfaceMs,
+    gravelMs: Math.max(0, Number(stats.gravelMs) || 0),
+    climbMs: Math.max(0, Number(stats.climbMs) || 0),
     surfaceLossMs,
     headwindLoad,
     windImpactMs,

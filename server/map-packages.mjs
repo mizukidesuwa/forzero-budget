@@ -5,11 +5,14 @@ import { mapAuthoringLimits as limits } from '../src/data/map-authoring.js';
 import { parseMapPackage } from '../src/world/map-package-format.js';
 import { createMapPackageScene } from '../src/world/map-package-scene.js';
 
+export const hostedMapRequestBytes = limits.bytes + 32_768;
+
 export function prepareHostedMap(text) {
   const pack = parseMapPackage(text);
   const { id, mapRevision, courses } = pack;
   createMapPackageScene(pack);
   const canonical = JSON.stringify(pack);
+  if (Buffer.byteLength(canonical) > limits.bytes) throw new Error('map package exceeds the size limit');
   return {
     id, mapRevision, content: canonical,
     mapHash: createHash('sha256').update(canonical).digest('hex'),

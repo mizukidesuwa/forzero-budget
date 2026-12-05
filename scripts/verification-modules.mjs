@@ -44,7 +44,7 @@ export const verificationModules = [
   module('audio', /^src\/(?:ui\/audio|ride\/ride-feedback|race\/feedback)\.js$/, ['ride-audio']),
   module('budget', /^(?:src\/race\/budget-challenge(?:-archive)?|src\/ui\/budget-challenge-ui)\.js$/,
     ['budget-challenge'], ['budget-browser']),
-  module('career', /^(?:src\/race\/(?:career-[^/]+|courier|story-package)|src\/data\/(?:career-actions|courier-sites)|src\/ui\/(?:career-runtime|courier-activity))\.js$/,
+  module('career', /^(?:src\/(?:race\/(?:career-[^/]+|courier|story-package)|data\/(?:career-actions|courier-sites)|ui\/(?:career-runtime|courier-activity|story-workshop))\.js|src\/data\/stories\/[^/]+\.json)$/,
     ['career'], ['career-browser']),
   module('chase', /^(?:src\/race\/(?:chase|chase-contact|blind-nav|night-results)|src\/data\/modes)\.js$/,
     ['chase-blind', 'route-builder-chase', 'district-chase'], ['browser-startup']),
@@ -52,6 +52,7 @@ export const verificationModules = [
     ['district-chase', 'district-replay', 'online'], ['multiplayer-host']),
   module('racing', /^(?:src\/race\/(?:gameplay-session|launch-options|race-review|score-group|time-trial)|src\/ui\/ride-session|src\/data\/race)\.js$/,
     ['deterministic-race', 'personal-results', 'chase-blind'], ['multiplayer-host']),
+  module('workshop-advice', /^src\/(?:race\/workshop-advice|ui\/race-review-ui)\.js$/, ['map-packages'], ['career-browser']),
   module('records', /^src\/(?:race\/(?:records|personal-results)|ui\/(?:medal-travel|friend-duel))\.js$/,
     ['personal-results', 'replay-record'], ['browser-startup']),
   module('replay', /^(?:src\/replay\/|src\/data\/legacy-ghosts\.js$|src\/ui\/map-review\.js$)/,
@@ -76,4 +77,6 @@ export const verificationModules = [
     ['maps-szu', 'maps-shunde2', 'map-packages']),
   module('packaging', /^scripts\/(?:publish-release|stage-release|build-manifest|deterministic-zip)\.mjs$/,
     ['release-staging', 'map-packages'], [], ['desktop-start']),
+  module('pages', /^(?:src\/pages\/|scripts\/(?:build-pages|verify-pages-pwa)\.mjs$|\.github\/workflows\/pages\.yml$)/,
+    [], ['pages-pwa']),
 ];

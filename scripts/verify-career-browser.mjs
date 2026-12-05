@@ -11,6 +11,8 @@ import { gameplaySaveKeyOwner } from '../src/core/gameplay-profiles.js';
 import { careerSaveKey } from '../src/race/career-store.js';
 import { COURIER_KEY, courierLandmarkAt } from '../src/race/courier.js';
 import '../src/world/scene-builder.js';
+import { parseMapPackage } from '../src/world/map-package-format.js';
+import { createMapPackageScene } from '../src/world/map-package-scene.js';
 import { openTestBrowser } from './browser-runner.mjs';
 import { driveFixedCourse } from './lib/drive-fixed-course.mjs';
 
@@ -151,6 +153,84 @@ try {
     assert.equal(recovered.nodeId, 'end');
     assert.deepEqual(recovered.completedChapters, ['first-ride']);
   }
+
+  const authoredStory = await readFile(new URL('../src/data/stories/willow-lock-story.json',import.meta.url),'utf8');
+  const authoredMap = await readFile(new URL('../src/world/maps/packs/willow-lock-crossing.json',import.meta.url),'utf8');
+  const authoredTarget = createMapPackageScene(parseMapPackage(authoredMap)).provider
+    .getCourses().find(event=>event.id==='terrace-delivery').gates.at(-1).p;
+  const existingFormal = await evaluate(`localStorage.getItem(${JSON.stringify(careerSaveKey)})`);
+  const click = id => evaluate(`document.getElementById(${JSON.stringify(id)}).click()`);
+  const choose = label => evaluate(`[...document.querySelectorAll('#storyActions button')].find(btn=>btn.textContent===${JSON.stringify(label)}).click()`);
+  async function upload(id,text) {
+    await evaluate(`(() => {
+      const input=document.getElementById(${JSON.stringify(id)}), transfer=new DataTransfer();
+      transfer.items.add(new File([${JSON.stringify(text)}],'authored.json',{type:'application/json'}));
+      input.files=transfer.files; input.dispatchEvent(new Event('change'));
+    })()`);
+  }
+  await evaluate("__FORZERO__.openSettings(); document.getElementById('storyWorkshop').open=true");
+  await upload('storyFile',authoredStory);
+  await wait("document.getElementById('storyStatus').textContent.includes('缺少地图')",'Story requires the referenced map revision');
+  await upload('mapPackageFile',authoredMap);
+  await wait("document.getElementById('mapPackageStatus').textContent.includes('已安装')",'Install the authored story map');
+  await upload('storyFile',authoredStory);
+  await wait("!document.getElementById('storyRehearsal').disabled",'Load external story through the settings file picker');
+  await click('storyRehearsal');
+  await choose('下一句');
+  await choose('用 ¥400 配装跑桥下计时');
+  await choose('开始剧情任务');
+  await wait("__FORZERO__.activeCampus==='willow-lock-crossing' && !document.getElementById('storyContinue').hidden",'Story travel to the authored map');
+  async function tyres(value,frame) {
+    await evaluate(`(() => {
+      const f=__FORZERO__; f.closeSettings(); f.openSettings('bike');
+      f.ui.bikeTyres.value=${JSON.stringify(value)};
+      f.ui.bikeFrame.value=${JSON.stringify(frame)};
+      f.ui.bikeTyres.dispatchEvent(new Event('change'));
+      f.closeSettings();
+    })()`);
+    await click('storyContinue');
+  }
+  await tyres('race','aero');
+  await choose('开始剧情任务');
+  await wait("document.getElementById('storyStatus').textContent.includes('超过剧情任务预算')",'Budget gate blocks an over-budget authored start');
+  await tyres('glue','stock');
+  await choose('开始剧情任务');
+  await wait("document.getElementById('storyStatus').textContent.includes('禁止的配件')",'Budget gate blocks illegal parts under the cap');
+  await tyres('stock','stock');
+  await choose('开始剧情任务');
+  const finish = await evaluate(`(() => {
+    const f=__FORZERO__, attempt=f.race.gameplay.active;
+    const run=(${driveFixedCourse.toString()})(f.race,f);
+    f.updateHud();
+    return { profile:attempt.profileId,budget:attempt.snapshot.storyBudget,time:run.time,advice:run.advice };
+  })()`);
+  assert.equal(finish.profile,'rehearsal');
+  assert.equal(finish.budget,400);
+  assert.ok(finish.time<19000);
+  assert.equal(finish.advice.name,'越野胎');
+  assert.match(await evaluate("document.getElementById('reviewAdviceText').textContent"),/越野胎.*180.*400/);
+  await click('reviewGarage');
+  assert.equal(await evaluate("document.activeElement.id"),'bikeTyres');
+  await evaluate('__FORZERO__.closeSettings()');
+  await click('storyContinue');
+  assert.match(await evaluate("document.getElementById('storyDialogue').textContent"),/十九秒以内/);
+  await choose('下一句');
+  await choose('开始剧情任务');
+  await evaluate(`__FORZERO__.race.rider.position=${JSON.stringify(authoredTarget)}`);
+  await wait("!document.getElementById('storyContinue').hidden",'Authored landmark completes the delivery');
+  await click('storyContinue');
+  await choose('下一句');
+  assert.match(await evaluate("document.getElementById('storyDialogue').textContent"),/剧情已完成/);
+  assert.equal(await evaluate(`localStorage.getItem(${JSON.stringify(careerSaveKey)})`),existingFormal);
+  await rpc('Page.reload',{},sessionId);
+  await wait('globalThis.__FORZERO__?.ready === true','Reload the imported story');
+  await evaluate("__FORZERO__.openSettings(); document.getElementById('storyWorkshop').open=true");
+  await wait("!document.getElementById('storyRehearsal').disabled",'Restore the story package from player storage');
+  await click('storyRehearsal');
+  assert.match(await evaluate("document.getElementById('storyDialogue').textContent"),/剧情已完成/);
+  await click('storyFormal');
+  assert.match(await evaluate("document.getElementById('storyDialogue').textContent"),/望水亭的灯还没点/);
+  console.log('Story Workshop UI passed map dependencies, trial budget and illegal parts, timed branching, garage advice, courier completion and separate restored profiles.');
 
   const assets = await loadStaticAssets(new URL('./', pathToFileURL(join(desktop, 'index.html'))));
   const formalKey = careerSaveKey;

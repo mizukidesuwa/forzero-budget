@@ -51,6 +51,7 @@ export const checks = Object.freeze({
   'budget-browser': check('scripts/verify-budget-browser.mjs', 'activities'),
   'harbor-browser': check('scripts/verify-map-registration.mjs', 'activities', { args: ['--browser'] }),
   'career-browser': check('scripts/verify-career-browser.mjs', 'activities'),
+  'pages-pwa': check('scripts/verify-pages-pwa.mjs', 'focused', { build:false, browser:true }),
   'map-package-browser': check('scripts/verify-map-packages.mjs', 'activities', { args: ['--browser'] }),
   'map-author-editor': check('scripts/verify-map-author-editor.mjs', 'activities'),
   'four-player': check('scripts/verify-four-player.mjs', 'multiplayer'),

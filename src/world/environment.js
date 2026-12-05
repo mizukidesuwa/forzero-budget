@@ -2,6 +2,7 @@ import { ROAD_Y, TAU, mix } from '../core/math.js';
 import { Shape } from '../core/shape.js';
 import { getActiveCampus, getPreferences, worldState } from '../core/state.js';
 import { knownWeather, rideWeather } from '../data/weather.js';
+import { isWeeklySeed } from '../race/seed-code.js';
 import { getActiveWeatherId } from './weather.js';
 import { courseFrame } from './geometry.js';
 import { createWorldQuery, rideElevation } from './query.js';
@@ -9,7 +10,7 @@ import { createSpatialGrid } from './spatial-grid.js';
 import { createRideEnvironment, knownWindMode, makeCustomWind } from './ride-environment.js';
 import { raceTrafficTime } from './traffic.js';
 
-import { WEEKLY_SEED_PATTERN, WEEKLY_WEATHERS, WIND_LABELS, puddleCourseStations, puddleRadius } from '../data/environment.js';
+import { WEEKLY_WEATHERS, WIND_LABELS, puddleCourseStations, puddleRadius } from '../data/environment.js';
 import { windPhysics } from '../data/surfaces.js';
 
 export { WEEKLY_SEED_PATTERN, WEEKLY_WEATHERS, WIND_LABELS } from '../data/environment.js';
@@ -65,7 +66,7 @@ export function rainPuddleShape(campus) {
 }
 
 export function weeklyEnvironment(seedCode) {
-  if (typeof seedCode !== 'string' || !WEEKLY_SEED_PATTERN.test(seedCode)) return null;
+  if (!isWeeklySeed(seedCode)) return null;
   let h = 2166136261 >>> 0;
   for (let i = 0; i < seedCode.length; i++) {
     h ^= seedCode.charCodeAt(i);

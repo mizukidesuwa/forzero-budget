@@ -9,6 +9,7 @@ import { deriveCourseVariant } from '../src/race/course-variants.js';
 import { COURIER_KEY, readExplorerProgress } from '../src/race/courier.js';
 import { COURIER_SITE_SPECS } from '../src/data/courier-sites.js';
 import { normalizeRouteSpec, parseRouteCode } from '../src/race/route-code.js';
+import { weeklySeed } from '../src/race/seed-code.js';
 import { routeValidationError } from '../src/race/route-validation.js';
 import { checkpointRecordKey, legacyCheckpointRecordKey, loadBest, personalResultHistory, readRecord, recordKey } from '../src/race/records.js';
 import { pointDistance, putObstacle, streetCell } from '../src/world/geometry.js';
@@ -36,6 +37,7 @@ import {
   liveDeltaMs,
   makeCyclist,
   makeNetworkCourse,
+  makeSeedCourse,
   masonry,
   moveCyclist,
   nearestCourierLandmark,
@@ -101,6 +103,27 @@ const query = createWorldQuery('shunde2');
   }
   assert.ok(foundVerts >= 6, `Qingyun Hill must emit terrain vertices under pagoda, got ${foundVerts}`);
   assert.ok(maxVertGap < 0.05, `Terrain vertices under Qingyun Pagoda drifted by ${maxVertGap}`);
+}
+
+{
+  const options = { makeSeedCourse };
+  const week = weeklySeed('shunde2',new Date(2026,10,26));
+  assert.equal(week,'Q1-W20261123');
+  const course = makeSeedCourse(week,'shunde2');
+  assert.equal(course.environment.seed,week);
+  const layouts = new Set();
+  for (const code of ['Q1-QA0','Q1-QA1','Q1-QA2','Q1-QA3','Q1-QA5','Q1-QA7',week]) {
+    const seed = makeSeedCourse(code,'shunde2');
+    const ref = routeRefForCourse(seed);
+    assert.equal(ref.code,`R1.shunde2.s.${code}.forward.1`);
+    assert.deepEqual(serverRouteRules.parseRouteCode(ref.code),parseRouteCode(ref.code));
+    assert.equal(resolveRouteRef(ref.code,options).layout,ref.route.layout);
+    layouts.add(ref.route.layout);
+    const run = rideCourse(seed,false,145);
+    assert.equal(run.phase,'done',JSON.stringify(run));
+    assert.equal(run.passed,seed.gates.length);
+  }
+  assert.equal(layouts.size,6,'Cover every published seed route and direction');
 }
 
 // 2. Northeast bridge road connection & water clearance
