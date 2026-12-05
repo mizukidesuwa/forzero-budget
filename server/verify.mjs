@@ -98,7 +98,7 @@ try {
   const b = await enter('乙',null,a.room.code);
   const c = await enter('丙',null,a.room.code);
   const d = await enter('丁',null,a.room.code);
-  const { schemaVersion, rig, proportionDefaults, vehicles, maxTriangleBudget } = sharedRules.SKIN_CONSTANTS;
+  const { schemaVersion, rig, proportionDefaults, vehicles, maxTriangleBudget, maxModelParts, maxPaletteEntries } = sharedRules.SKIN_CONSTANTS;
   const body = { id: 'body', primitive: 'ellipsoid', material: 'green', center: [-0.10, 1.06, 0], size: [0.24, 0.34, 0.24] };
   const tiltedHead = { id: 'head', primitive: 'ellipsoid', material: 'green', center: [0.02, 1.62, 0], size: [0.20, 0.20, 0.20], yaw: 0, roll: 0.05 };
   const tiltedSkin = {
@@ -113,6 +113,53 @@ try {
   const publishedSkin = a.stream.state().players.find(player => player.id === b.id);
   assert.equal(publishedSkin.skinId, tiltedSkin.id);
   assert.deepEqual(publishedSkin.skinSpec?.model.parts.find(part => part.id === 'head'), tiltedHead);
+
+  const richPalette = Object.fromEntries(
+    Array.from({ length: Math.min(14, maxPaletteEntries) }, (_, i) => [`c${i}`, `#${((0x204060 + i * 0x07090b) & 0xffffff).toString(16).padStart(6, '0')}`]),
+  );
+  const richParts = [
+    { ...body, material: 'c0' },
+    { ...tiltedHead, material: 'c1' },
+    ...Array.from({ length: 54 }, (_, i) => ({
+      id: `detail_${i}`, primitive: i % 5 === 0 ? 'bevel-box' : 'box', material: `c${i % 14}`,
+      anchor: i % 2 === 0 ? 'head' : 'body', center: [0.16, 1.58, ((i % 5) - 2) * 0.02], size: [0.015, 0.015, 0.015],
+    })),
+  ];
+  const richSkin = {
+    ...tiltedSkin, id: 'rich-face-outfit-qa', palette: richPalette,
+    triangleBudget: Math.min(2800, maxTriangleBudget),
+    model: { version: 1, parts: richParts },
+  };
+  assert.equal(validateSkinSpec(richSkin).valid, true);
+  await command(b, 'profile', { skinId: richSkin.id, skinSpec: richSkin });
+  const publishedRich = a.stream.state().players.find(player => player.id === b.id);
+  assert.equal(publishedRich.skinId, richSkin.id);
+  assert.equal(publishedRich.skinSpec?.model.parts.length, richParts.length);
+
+  const tooManyPartsSkin = {
+    ...richSkin,
+    id: 'too-many-parts-qa',
+    model: {
+      version: 1,
+      parts: [
+        { ...body, material: 'c0' },
+        { ...tiltedHead, material: 'c1' },
+        ...Array.from({ length: maxModelParts - 1 }, (_, i) => ({
+          id: `extra_${i}`, primitive: 'box', material: 'c0', center: [0.16, 1.58, 0], size: [0.015, 0.015, 0.015],
+        })),
+      ],
+    },
+  };
+  await command(b, 'profile', { skinId: tooManyPartsSkin.id, skinSpec: tooManyPartsSkin });
+  assert.equal(a.stream.state().players.find(player => player.id === b.id).skinSpec, null);
+
+  const tooManyColorsSkin = {
+    ...richSkin,
+    id: 'too-many-colors-qa',
+    palette: Object.fromEntries(Array.from({ length: maxPaletteEntries + 1 }, (_, i) => [`k${i}`, '#112233'])),
+  };
+  await command(b, 'profile', { skinId: tooManyColorsSkin.id, skinSpec: tooManyColorsSkin });
+  assert.equal(a.stream.state().players.find(player => player.id === b.id).skinSpec, null);
   const retiredSkin = { ...tiltedSkin, id: 'forzero-club-rider' };
   await command(b, 'profile', { skinId: retiredSkin.id, skinSpec: retiredSkin });
   const migrated = a.stream.state().players.find(player => player.id === b.id);

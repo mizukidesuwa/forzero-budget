@@ -1,5 +1,6 @@
 import { identity, multiply, perspective, placement, scale, transform, viewAt } from '../core/math.js';
 import { FRONT, REAR, TYRE_RADIUS, bicycleRigCache, poweredPose, riderSkinBodyCache, uploadPoweredRig } from '../ride/models.js';
+import { scaleSkinPart } from '../ride/skin-animation.js';
 import { bicycleAppearance } from '../ride/vehicles.js';
 import { createRiderPoseMesh } from './pose-stream.js';
 
@@ -73,16 +74,20 @@ function createPreviewRenderer(canvas) {
 
   return {
     Mesh,
-    draw(items,angle,height) {
+    draw(items,angle,focus,view='full') {
       const width = canvas.width, resY = canvas.height;
       gl.viewport(0,0,width,resY);
       gl.enable(gl.DEPTH_TEST);
       gl.clearColor(.082,.128,.112,1);
       gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
       gl.useProgram(program);
-      const distance = Math.max(3.6,4.45 * resY / width);
-      const eye = [Math.cos(angle)*distance, height+1.2, Math.sin(angle)*distance];
-      gl.uniformMatrix4fv(vp,false,multiply(perspective(.63,width/resY,.1,20),viewAt(eye,[0,height,0])));
+      const faceView = view === 'face' && Array.isArray(focus);
+      const target = faceView ? focus : [0,focus,0];
+      const distance = faceView ? Math.max(.76, .92 * resY / width) : Math.max(3.6, 4.45 * resY / width);
+      const eye = faceView
+        ? [target[0] + Math.cos(angle)*distance, target[1] + .06, target[2] + Math.sin(angle)*distance]
+        : [Math.cos(angle)*distance, focus + 1.2, Math.sin(angle)*distance];
+      gl.uniformMatrix4fv(vp,false,multiply(perspective(.63,width/resY,faceView ? .05 : .1,20),viewAt(eye,target).matrix));
       for (const [mesh,matrix] of items) {
         if (!mesh?.count) continue;
         gl.bindVertexArray(mesh.vao);
@@ -94,13 +99,19 @@ function createPreviewRenderer(canvas) {
   };
 }
 
+function previewHeadCenter(skin) {
+  const head = skin?.model?.parts?.find(part => part.id === 'head');
+  if (!head) return [0.08, 1.59, 0];
+  return scaleSkinPart(head, skin.proportions ?? {}, skin.palette ?? {}).center ?? [0.08, 1.59, 0];
+}
+
 export function createWorkshopPreview(canvas) {
   const gpu = createPreviewRenderer(canvas);
   const bicycles = bicycleRigCache(gpu,2), skins = riderSkinBodyCache(gpu,2), powered = new Map();
   const limbs = createRiderPoseMesh(gpu);
   const root = identity();
 
-  return (spec, { profile,bike,vehicle,action,angle,clock }) => {
+  return (spec, { profile,bike,vehicle,action,angle,clock,view='full' }) => {
     const width = canvas.clientWidth, height = canvas.clientHeight;
     if (!width || !height) return;
     const scaleDpr = Math.min(2,window.devicePixelRatio || 1);
@@ -110,7 +121,7 @@ export function createWorkshopPreview(canvas) {
     const travel = action==='ride' ? clock*1.35 : 0;
     const brakePitch = action==='brake' ? (1-Math.cos(clock*2.4))*.07 : 0;
     const entry = skins.prepare(spec);
-    let items;
+    let items, bodyMatrix;
     if (vehicle==='bike') {
       const rig = bicycles.prepare(bicycleAppearance(profile,bike));
       const turn = -.253*steering;
@@ -118,6 +129,7 @@ export function createWorkshopPreview(canvas) {
       const steer = multiply(facing,placement(scale(rig.pivot,-1)));
       const pose = limbs.bicycle(rig,entry.skin,turn,steer,travel,{brakePitch});
       const spin = -travel/TYRE_RADIUS;
+      bodyMatrix = pose;
       items = [[rig.frame,root],[rig.wheel,placement(REAR,0,0,spin)],
         [rig.wheel,placement(transform(steer,FRONT),0,turn,spin)],[rig.fork,facing],
         [entry.bikeBodyMesh,pose],[limbs.mesh,root]];
@@ -127,7 +139,9 @@ export function createWorkshopPreview(canvas) {
       const arms = vehicle!=='chair' && entry.hasArms;
       if (arms) limbs.arms(rig,entry.skin,steering);
       items = poweredPose(rig,root,{steering,travel,brakePitch},arms?entry.poweredBodyMesh:entry.mesh,arms?limbs.mesh:null);
+      bodyMatrix = items[1][1];
     }
-    gpu.draw(items,angle,vehicle==='chair'?.65:.86);
+    const focus = view==='face' ? transform(bodyMatrix, previewHeadCenter(entry.skin)) : (vehicle==='chair'?.65:.86);
+    gpu.draw(items,angle,focus,view);
   };
 }

@@ -71,7 +71,7 @@
 
 ## 1. 3.1.0 构建产物与本地版
 
-发车主菜单位于 `src/ui/launch-menus.js`，四种载具的整车部件图位于 `src/ui/workshop-vehicle-view.js`，共用配件对比与安装界面位于 `src/ui/workshop-layout.js`。双馆穿行的首弯导览由 `src/ui/first-turn-guide.js` 使用独立姿态驱动游戏渲染器。默认通勤骑手的数据位于 `src/data/everyday-rider.cjs`，面部曲面位于 `src/ride/everyday-rider-mesh.js`，装配入口为 `src/ride/models.js`。界面走 `node scripts/verify-browser.mjs`，模型走 `node scripts/verify-rider-skins.mjs`。
+发车主菜单位于 `src/ui/launch-menus.js`，四种载具的整车部件图位于 `src/ui/workshop-vehicle-view.js`，共用配件对比与安装界面位于 `src/ui/workshop-layout.js`。默认通勤骑手的数据位于 `src/data/everyday-rider.cjs`，面部曲面位于 `src/ride/everyday-rider-mesh.js`，装配入口为 `src/ride/models.js`。界面走 `node scripts/verify-browser.mjs`，模型走 `node scripts/verify-rider-skins.mjs`。
 
 - 分辨率模式、短边档位、旧档预算和自动画质采样位于 `src/data/display-resolution.js`。选项联动在 `src/ui/settings-dialog.js`，实际尺寸取自 WebGL 绘制结果。`scripts/lib/display-resolution-check.mjs` 随浏览器专项覆盖桌面与手机离线版、旧设置、旋转和设备尺寸限制。
 - Windows 便携版构建需要同一个官方 Node.js 22 Windows x64 归档内的 `node.exe` 和完整的 `LICENSE`。将 `FORZERO_NODE_EXE` 指向解压后的二进制，再执行 `npm run build:release:win`。构建器默认从二进制同目录读取 `LICENSE`，也可通过 `FORZERO_NODE_LICENSE` 指定该归档里的许可文件。

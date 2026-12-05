@@ -9,7 +9,7 @@ const navLabels = [
   ['challenges', '挑战与联机', 'Challenges & online'],
 ];
 const lang = (zh, en) => (document.documentElement.lang === 'en' ? en : zh);
-export function installMenus(race, getActiveCampus, guide) {
+export function installMenus(race, getActiveCampus) {
   const head = document.querySelector('.masthead'),
     nav = document.createElement('nav');
   nav.className = 'rcNav';
@@ -96,12 +96,6 @@ export function installMenus(race, getActiveCampus, guide) {
   const title = document.createElement('span');
   title.className = 'rcModeTitle';
   mode.prepend(title);
-  const demo = document.createElement('button');
-  demo.id = 'rcGuideBtn';
-  demo.className = 'action';
-  demo.type = 'button';
-  demo.onclick = guide.open;
-  actions.append(demo);
   const setup = document.createElement('button');
   setup.id = 'rcCurrentBuild';
   setup.className = 'rcSummary';
@@ -155,8 +149,6 @@ export function installMenus(race, getActiveCampus, guide) {
     if ($('courierButton').getAttribute('aria-pressed') === 'true')
       $('rcCourier').textContent = lang('结束闪送', 'End delivery');
     title.textContent = lang('赛制', 'Mode');
-    demo.textContent = lang('首弯导览', 'First-turn guide');
-    demo.hidden = !guide.available();
     const vehicle = race.rider.vehicle,
       bike = race.bike;
     const { total, limit } = workshopBudget(race);

@@ -1,6 +1,6 @@
 import { createWorkshopPreview } from '../render/workshop-preview.js';
 import { vehicleChoices } from '../ride/vehicles.js';
-import { message, setLabel, translate } from './language.js';
+import { bindText, message, setLabel, translate } from './language.js';
 import { inspectSkinImport } from './workshop-skin-import.js';
 
 export function installWorkshopSkinPreview({ ui, race, driverProfile, apply, canApply }) {
@@ -10,12 +10,19 @@ export function installWorkshopSkinPreview({ ui, race, driverProfile, apply, can
   const vehicle = document.getElementById('riderSkinPreviewVehicle');
   const action = document.getElementById('riderSkinPreviewAction');
   const issues = document.getElementById('riderSkinDiagnostics');
+  const focus = document.getElementById('riderSkinPreviewFocus');
   const save = document.getElementById('riderSkinApply');
   const input = ui.riderSkinImport;
-  let pending, render, frame, previewDisabled = false, angle = 1.03, started = 0, lastDraw = 0;
+  let pending, render, frame, previewDisabled = false, view = 'full', angle = 1.03, started = 0, lastDraw = 0;
+
+  function syncFocusLabel() {
+    setLabel(focus, view === 'face' ? '全身视角' : '面部特写');
+  }
 
   function reset() {
     pending = null;
+    view = 'full';
+    syncFocusLabel();
     panel.hidden = true;
     issues.hidden = true;
     issues.replaceChildren();
@@ -31,7 +38,7 @@ export function installWorkshopSkinPreview({ ui, race, driverProfile, apply, can
       try {
         render ??= createWorkshopPreview(canvas);
         render(pending,{ profile:driverProfile,bike:race.bike,vehicle:vehicle.value,
-          action:action.value,angle,clock:(now-started)/1000 });
+          action:action.value,angle,clock:(now-started)/1000,view });
         lastDraw = now;
       } catch (error) {
         console.warn('Rider motion preview failed',error);
@@ -86,7 +93,9 @@ export function installWorkshopSkinPreview({ ui, race, driverProfile, apply, can
     vehicle.replaceChildren(...pending.allowedVehicles.map(id => new Option(translate(vehicleChoices[id].name),id)));
     if (pending.allowedVehicles.includes(race.rider.vehicle)) vehicle.value = race.rider.vehicle;
     action.value = 'idle';
+    view = 'full';
     angle = 1.03;
+    syncFocusLabel();
     started = performance.now();
     panel.hidden = false;
     save.disabled = !canApply();
@@ -94,6 +103,7 @@ export function installWorkshopSkinPreview({ ui, race, driverProfile, apply, can
     refresh();
   });
 
+  bindText(focus, () => translate(view === 'face' ? '全身视角' : '面部特写'));
   input.addEventListener('input',reset);
   save.addEventListener('click',() => {
     if (!pending || !canApply()) return;
@@ -106,6 +116,12 @@ export function installWorkshopSkinPreview({ ui, race, driverProfile, apply, can
   vehicle.addEventListener('change',refresh);
   action.addEventListener('change',() => { started = performance.now(); refresh(); });
   document.getElementById('riderSkinPreviewRotate').addEventListener('click',() => { angle += Math.PI/4; refresh(); });
+  focus.addEventListener('click',() => {
+    view = view === 'face' ? 'full' : 'face';
+    angle = view === 'face' ? 0.38 : 1.03;
+    syncFocusLabel();
+    refresh();
+  });
   group.addEventListener('toggle',refresh);
   ui.settingsDialog.addEventListener('close',() => { if (!ui.settingsDialog.open) reset(); });
   document.addEventListener('visibilitychange',refresh);

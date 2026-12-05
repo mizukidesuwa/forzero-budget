@@ -371,8 +371,8 @@ function normalizeModel(value, errors) {
   const raw = /** @type {Record<string, any>} */ (value);
   const version = raw.version ?? 1;
   if (version !== 1) errors.push(error('model.version', '模型版本不支持'));
-  if (!Array.isArray(raw.parts) || raw.parts.length < 2 || raw.parts.length > 32) {
-    errors.push(error('model.parts', '必须包含 2–32 个白名单图元'));
+  if (!Array.isArray(raw.parts) || raw.parts.length < 2 || raw.parts.length > riderSkinRules.maxModelParts) {
+    errors.push(error('model.parts', `必须包含 2–${riderSkinRules.maxModelParts} 个白名单图元`));
     return null;
   }
   /** @type {Set<string>} */
