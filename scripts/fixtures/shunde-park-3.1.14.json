@@ -1,0 +1,31 @@
+{
+  "geometryHash": "198c106b0613a2e784fa41ab3ebb2c69fb76dbf7a6ba78d981748eb7e3ca4869",
+  "shapes": {
+    "masonry": {
+      "verts": 21890,
+      "tris": 10968
+    },
+    "scenery": {
+      "verts": 79143,
+      "tris": 42346
+    },
+    "foliage": {
+      "verts": 64496,
+      "tris": 51474
+    },
+    "pavement": {
+      "verts": 4604,
+      "tris": 2298
+    }
+  },
+  "counts": {
+    "totalStaticTris": 111202,
+    "signs": 18,
+    "campusFixtures": 51
+  },
+  "grid": {
+    "rideTrue": 212,
+    "waterTrue": 111,
+    "elevSum": 2826.089
+  }
+}

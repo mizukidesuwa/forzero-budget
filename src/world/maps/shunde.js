@@ -1,6 +1,6 @@
 import { signCanvas } from '../../core/canvas.js';
 import {
-  ROAD_Y, TAU, WATER_Y, clamp, cross, lerpPoint, mix, normalize, random, scale, subtract,
+  ROAD_Y, TAU, UP, WATER_Y, rgb, clamp, cross, lerpPoint, mix, normalize, random, scale, subtract,
 } from '../../core/math.js';
 import { Shape } from '../../core/shape.js';
 import { worldState } from '../../core/state.js';
@@ -14,9 +14,12 @@ import { registerCampus } from '../registry.js';
 import { emitShundeGateDetails } from '../assets/campus-v220.js';
 import { emitTrailPost } from '../assets/street-furniture.js';
 import { emitParkShuttleVehicle } from '../assets/traffic-vehicles.js';
-import { emitMountainTree } from '../assets/trees.js';
-import { shundeGateDetailStyle } from '../../data/map-assets.js';
+import { emitMountainTree, emitReedClump } from '../assets/trees.js';
+import { shundeGateDetailStyle, shundeSummitStyle } from '../../data/map-assets.js';
 
+import { buildGuihaiGallery, buildOrchidIsland, islandTop, onGardenPath } from './shunde/gardens.js';
+import { orchidIsland, orchidIslandRim } from './shunde/layout.js';
+import { buildSummitTerrace, onSummitTerrace, summitCenter, summitGroundWeight } from './shunde/overlook.js';
 import { createShundeCourses, parkStops } from './shunde/courses.js';
 import {
   mountainDown, mountainIndex, mountainRoadByPath, mountainRoads, mountainUp, parkBounds,
@@ -56,7 +59,11 @@ export function parkPavilionDeck(x, z) {
   }
   return distance === null ? null : pavilionWalkY(distance);
 }
+function onOrchidIsland(x, z) {
+  return Math.abs(x - orchidIsland[0]) < 13 && Math.abs(z - orchidIsland[1]) < 9 && pointInPoly2D(x, z, orchidIslandRim);
+}
 export function parkHeight(x, z) {
+  if (onOrchidIsland(x, z)) return islandTop;
   const deck = parkPavilionDeck(x, z);
   return deck === null ? parkBridgeHeight(x, z) + mountainHeight(x, z) : deck - ROAD_Y;
 }
@@ -88,6 +95,7 @@ export function parkBridgeRailBlocked(x, z) {
   return along < 36.5 && side >= 3.01 && side <= 4.35 && !parkPaved(x, z, .34);
 }
 export function parkInWater(x, z) {
+  if (onOrchidIsland(x, z)) return false;
   const along = bridgeAxis(x, z), side = parkBridgeSide(x, z);
   if (Math.abs(along) < 40 && Math.abs(side) < 3.05) return false;
   if (parkPaved(x, z, .05)) return false;
@@ -102,7 +110,7 @@ export function parkInWater(x, z) {
 }
 export function parkMountainDropOff(x, z, prevY = null) {
   const h = parkHeight(x, z), elev = prevY !== null ? Math.max(prevY, h) : h;
-  if (elev <= 2.4) return false;
+  if (elev <= 2.4 || onSummitTerrace(x, z)) return false;
   if (parkPaved(x, z, -.5)) return false;
   if (parkPavilionDeck(x, z) !== null) return false;
   const near = mountainRoadAt(x, z);
@@ -115,7 +123,7 @@ export function parkNearestRoad(x, z) {
   return nearestPathSpot([parkPath, mountainUp, mountainDown], x, z, parkHeight);
 }
 export function parkSurfaceKind(x, z) {
-  if (parkPaved(x, z) || parkPavilionDeck(x, z) !== null) return 'paved';
+  if (parkPaved(x, z) || parkPavilionDeck(x, z) !== null || onSummitTerrace(x, z) || onGardenPath(x, z)) return 'paved';
   const branch = mountainRoadAt(x, z);
   if (branch && branch.gap <= branch.lane.path.width) return mountainIsGravel(branch.lane, branch.distance) ? 'gravel' : 'paved';
   const sc = shundeShortcutAt(x, z);
@@ -144,6 +152,8 @@ export function parkFirmSurface(x, z) {
 }
 
 function parkRideLocation(x, z, landmarkAt) {
+  if (onGardenPath(x, z)) return { roadName: '桂海芳丛游廊' };
+  if (onSummitTerrace(x, z)) return { roadName: '神步山观景台' };
   if (parkPavilionDeck(x, z) !== null && !parkPaved(x, z)) return { roadName: '湖心亭', surface: 'plank' };
   const shortcut = shundeShortcutAt(x, z);
   if (shortcut) return { roadName: shortcut.name };
@@ -311,7 +321,7 @@ export function buildPavilionWalk() {
 }
 
 export const parkFrames = Array.from({ length: Math.ceil(parkPath.length / 1.8) + 1 }, (_, i) =>
-  courseFrame(parkPath, Math.min(parkPath.length, i * 1.8)));
+  courseFrame(parkPath, Math.min(parkPath.length, i * 1.8), true));
 
 export function parkEdges(frame) {
   const [x, , z] = frame.p, w = parkWidth(x, z), y = parkBridgeHeight(x, z);
@@ -363,7 +373,7 @@ export function buildParkWorld() {
   emitTerrain(terrain => {
     terrain.quad([-850, -.18, -620], [850, -.18, -620], [850, -.18, 900], [-850, -.18, 900], '#96aa73');
   });
-  const center = [-7, WATER_Y, 168];
+  const center = [-7, WATER_Y, 168], lakeTint = rgb('#6caa99');
   for (let i = 1; i < parkFrames.length; i++) {
     const a = parkEdgesList[i - 1], b = parkEdgesList[i];
     road.quad(a.left, b.left, b.right, a.right, '#a99a85');
@@ -372,10 +382,25 @@ export function buildParkWorld() {
     water.triangle(center, a.bank, b.bank, '#6caa99');
     if (a.crossing > 0 || b.crossing > 0) {
       const extent = (f, e) => offsetVertex(f, e.outerWater, WATER_Y);
-      water.quad(a.bank, b.bank, extent(parkFrames[i], b), extent(parkFrames[i - 1], a), '#6caa99');
+      // UV length controls shoaling. Adjacent slices share identical water depth at each edge.
+      const start = water.vertex(a.bank, UP, lakeTint, 0, 0);
+      water.vertex(b.bank, UP, lakeTint, 0, 0);
+      water.vertex(extent(parkFrames[i], b), UP, lakeTint, 0, 1);
+      water.vertex(extent(parkFrames[i - 1], a), UP, lakeTint, 0, 1);
+      water.indices.push(start, start + 1, start + 2, start, start + 2, start + 3);
     }
   }
   pavement.quad([-21, .027, -26], [21, .027, -26], [21, .027, 26], [-21, .027, 26], '#c8bcaa');
+  // Plant at sheltered coves. Keep the gate sightline and both crossings open.
+  for (const index of [4, 8, 12, 16, 29, 31]) {
+    const station = parkPath.rows[index * 24].distance;
+    for (const shift of [-3.2, -1.1, .7, 3.1]) {
+      const frame = courseFrame(parkPath, station + shift);
+      const { bank } = parkEdges(frame);
+      const x = bank[0] - frame.side[0] * .4, z = bank[2] - frame.side[2] * .4;
+      if (parkInWater(x, z)) emitReedClump({ x, y: WATER_Y - .12, z, yaw: station + shift }, { foliage });
+    }
+  }
   parkGateModel();
   emitShundeGateDetails({ center: [0, 0], style: shundeGateDetailStyle }, { pavement, scenery });
   parkBridge();
@@ -409,12 +434,8 @@ export function buildParkWorld() {
     if (!branch || branch.gap > branch.lane.path.width + 7)
       foliage.ellipsoid([x, s * .65, z], [s * 1.4, s, s * 1.18], i % 3 ? '#698658' : '#819668', 6, 3);
   }
-  const garden = parkNodes[4];
-  for (let i = 0; i < 4; i++) {
-    const x = garden[0] - 10 - i * 3.5, z = garden[1] - 10 + i * 3.2;
-    masonry.box([x, 1.35, z], [4, 2.7, 4], '#e0d5b9');
-    masonry.tube([x, 2.7, z], [x, 4.4, z], 3.65, 1.2, '#637067', 4);
-  }
+  buildGuihaiGallery({ pavement, scenery, masonry, campusFixtures, placeTravelSign });
+  emitTerrain(terrain => buildOrchidIsland({ terrain, foliage, scenery, campusFixtures }), scenery);
   placeTravelSign(12, 5, '牌坊广场', '站点旅行', Math.PI / 2);
   for (const [index, caption] of [[4, '桂海芳丛'], [20, '伏波桥'], [29, '青云塔山脚']]) {
     const f = courseFrame(parkPath, parkPath.rows[index * 24].distance - 14);
@@ -554,6 +575,8 @@ export function mountainHeight(x, z) {
       return mix(roadH, mix(sh, base, sw * sw * (3 - 2 * sw)), rw);
     }
   }
+  const terrace = summitGroundWeight(x, z);
+  if (terrace && (!near || near.gap > near.lane.path.width + .4)) return mix(roadH, shundeSummitStyle.floor, terrace);
   return roadH;
 }
 
@@ -577,11 +600,21 @@ export function buildMountainWorld() {
       const a = rows[j - 1][i - 1], b = rows[j][i - 1], c = rows[j][i], d = rows[j - 1][i];
       if (Math.max(a[1], b[1], c[1], d[1]) <= -.18) continue;
       const n = normalize(cross(subtract(b, a), subtract(d, a)));
-      terrain.quad(a, b, c, d, n[1] < .85 ? '#7e865c' : '#82965e', n);
+      if (n[1] < .76) {
+        // Exposed cuts have a darker rock toe and lighter weathered bands above it.
+        const band = Math.sin(a[1] * .58 + a[0] * .046 + a[2] * .019);
+        const rock = band > .55 ? '#999076' : band < -.32 ? '#88846c' : '#928d73';
+        const n1 = normalize(cross(subtract(b, a), subtract(c, a)));
+        const n2 = normalize(cross(subtract(c, a), subtract(d, a)));
+        terrain.triangle(a, b, c, rock, n1);
+        terrain.triangle(a, c, d, rock, n2);
+      } else {
+        terrain.quad(a, b, c, d, n[1] < .85 ? '#7e865c' : '#82965e', n);
+      }
     }
   }, scenery);
 
-  const stone = '#c7bd9c', wood = '#7d6850';
+  const wood = '#7d6850';
   for (const lane of mountainRoads) {
     const { path } = lane, w = path.width;
     const edge = (d, s, y) => {
@@ -617,12 +650,12 @@ export function buildMountainWorld() {
     for (let d = 25; d < path.length - 18; d += 7.3) {
       const f = courseFrame(path, d), side = (Math.round(d / 7.3) % 3) ? 1 : -1;
       const t = offsetVertex(f, side * (w + 4.5 + random() * 5), 0);
-      plantMountainTree(t[0], t[2], 2.7 + random() * 3.3);
+      plantMountainTree(t[0], t[2], 2.7 + random() * 3.3, rows, step);
     }
   }
   for (let i = 0; i < 620; i++) {
     const x = 105 + random() * 435, z = -82 + random() * 288, s = 2.8 + random() * 4;
-    if (mountainBase(x, z) > 1.0) plantMountainTree(x, z, s);
+    if (mountainBase(x, z) > 1.0) plantMountainTree(x, z, s, rows, step);
   }
 
   for (const [lane, d, label] of [[mountainRoads[0], 15, '神步山爬坡'], [mountainRoads[1], mountainDown.length - 13, '神步山下坡道'],
@@ -635,13 +668,7 @@ export function buildMountainWorld() {
     for (let i = start + 1; i < scenery.vertices.length; i += 11) scenery.vertices[i] += dy;
     for (const { shape } of signs.slice(labels)) for (let i = 1; i < shape.vertices.length; i += 11) shape.vertices[i] += dy;
   }
-  const f = courseFrame(mountainUp, mountainUp.length - 7);
-  const [x, , z] = offsetVertex(f, 9, 0), y = mountainHeight(x, z);
-  masonry.tube([x, y - .7, z], [x, y + .1, z], 4.6, 4.6, stone, 8);
-  for (const dx of [-2.2, 2.2]) for (const dz of [-2.2, 2.2]) {
-    masonry.box([x + dx, y + 1.65, z + dz], [.28, 3.4, .28], '#995743');
-  }
-  masonry.tube([x, y + 3.3, z], [x, y + 4.9, z], 4.6, 1.3, '#455d54', 8);
+  buildSummitTerrace({ masonry, pavement, scenery, campusFixtures });
   buildShundeShortcutVisuals();
 }
 
@@ -669,11 +696,21 @@ export function buildShundeShortcutVisuals() {
   }
 }
 
-export function plantMountainTree(x, z, height) {
+function plantMountainTree(x, z, height, rows, step) {
   const near = mountainRoadAt(x, z);
-  if (near && near.gap < near.lane.path.width + 2.8) return;
+  if (near && near.gap < near.lane.path.width + Math.max(2.8, height * .52)) return;
+  if (Math.hypot(x - summitCenter[0], z - summitCenter[2]) < shundeSummitStyle.radius + height * .52 + 1) return;
   if (x < 194 && parkPaved(x, z, -4)) return;
   if (shundeShortcutAt(x, z, -2.2)) return;
-  const y = mountainHeight(x, z), roadside = Boolean(near && near.gap < 15);
-  emitMountainTree({ x, y, z, height, roadside, withTrunk: Boolean(roadside || !near || height >= 4.5) }, { scenery, foliage });
+  // Read the triangle actually sent to WebGL. The diagonal runs NW to SE.
+  const gx = (x - rows[0][0][0]) / step, gz = (z - rows[0][0][2]) / step;
+  const i = Math.floor(gx), j = Math.floor(gz);
+  if (!rows[j + 1]?.[i + 1] || !rows[j]?.[i]) return;
+  const u = gx - i, v = gz - j, a = rows[j][i][1], b = rows[j][i + 1][1];
+  const c = rows[j + 1][i + 1][1], d = rows[j + 1][i][1];
+  const dx = u >= v ? b - a : c - d, dz = u >= v ? c - b : d - a;
+  if (Math.hypot(dx, dz) > shundeSummitStyle.maxTreeSlope * step) return;
+  const y = Math.max(-.18, a + u * dx + v * dz);
+  const roadside = Boolean(near && near.gap < 15);
+  emitMountainTree({ x, y, z, height, roadside }, { scenery, foliage });
 }

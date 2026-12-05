@@ -19,6 +19,10 @@ const captureRelease = reference ? readReleaseIdentity(sourceRoot) : null;
 const baselinePath = new URL('./fixtures/runtime-baseline.json', import.meta.url);
 const baseline = captureRelease ? null : JSON.parse(readFileSync(baselinePath, 'utf8'));
 if (baseline) {
+  const park = JSON.parse(readFileSync(new URL('./fixtures/shunde-park-3.1.14.json', import.meta.url), 'utf8'));
+  Object.assign(baseline.deterministic.batchStats.shunde.shapes, park.shapes);
+  Object.assign(baseline.deterministic.batchStats.shunde, park.counts);
+  Object.assign(baseline.deterministic.collisionProbes.shunde.grid, park.grid);
   const ucl = JSON.parse(readFileSync(new URL('./fixtures/ucl-streetscape-3.1.13.json', import.meta.url), 'utf8'));
   Object.assign(baseline.deterministic.batchStats.ucl.shapes, ucl.shapes);
   baseline.deterministic.batchStats.ucl.totalStaticTris = ucl.totalStaticTris;

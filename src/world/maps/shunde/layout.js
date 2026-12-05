@@ -12,6 +12,15 @@ export const parkNodes = [[0, 0], [-25, 0], [-44, 12], [-61, 37], [-93, 58], [-1
 export const parkSpline = street([parkNodes.at(-1), ...parkNodes, parkNodes[0], parkNodes[1]], 4);
 export const parkPath = travelTable(parkSpline.rows.slice(24, -24).map(row => row.p), 4);
 export const parkSegments = indexStreets([parkPath]);
+// Scenic detour in the compressed western garden; both entries meet the lake circuit.
+export const guihaiWalk = street([[-73.9144,45.3499],[-82,44],[-91,41],[-102,42],
+  [-113,49],[-119,59],[-123,69],[-125,77],[-125,82],[-119,85],[-112.2873,84.6543]], 1.85);
+export const guihaiIndex = indexStreets([guihaiWalk]);
+export const orchidIsland = [176, 202];
+export const orchidIslandRim = Array.from({ length: 16 }, (_, i) => {
+  const a = i * TAU / 16, r = 1 + .12 * Math.sin(3 * a);
+  return [orchidIsland[0] + 11.5 * r * Math.cos(a), orchidIsland[1] + 7.6 * r * Math.sin(a)];
+});
 export const parkTower = [59, 55], parkPavilion = [-4, 149];
 export const pavilionWalk = street([parkNodes[30], [40, 97], [26, 113], [14, 120], [3, 132], parkPavilion], 1.4);
 export const pavilionWalkIndex = indexStreets([pavilionWalk]);

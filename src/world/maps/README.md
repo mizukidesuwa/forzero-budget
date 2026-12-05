@@ -21,6 +21,8 @@
 
 ### 查找和接入地图资产
 
+公共目录 6 增加 `park-pavilion`。将 `{ "id": "park-pavilion", "x": 20, "z": 18, "yaw": 0 }` 放在已整平的地块上，四面预留 4.65 米屋檐净空。六根柱脚有碰撞，亭中可骑。同目录的 `flowering-tree`（宫粉紫荆）和 `reed-clump`（蒲苇）均支持 `x`、`z`、`yaw`。树干参与碰撞。内置顺峰山的整平台地和石板入口见 `shunde/overlook.js`。
+
 在仓库根目录运行下面的命令，列出当前公开的资产发射器。新资产经 `src/world/assets/index.js` 重导出后，这条命令就会列出它。 [资产导出入口](../assets/index.js)
 
 ```powershell

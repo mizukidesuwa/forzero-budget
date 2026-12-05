@@ -222,6 +222,8 @@ node szu-litchi-dev/online/verify.mjs                        # 联机服务端 A
 - src/world/assets/campus-v220.js 是三张地图共用的纯函数细节发射器，src/data/map-assets.js 保存版本标记、风格参数和性能预算。2.1.2 的旧地图函数与资产保留为 legacy 基础层。
 - UCL 空地细节从 src/world/maps/ucl/gardens.js 的官方坐标轮廓接入，补充庭院轴线、树阵、花池和座椅。到达庭院门口花坛由 `src/data/map-assets.js` 提供单一床位数据，`src/world/assets/campus-v220.js` 同时接收视觉 sink 和既有 footprint sink，`src/world/maps/ucl.js` 只负责注入 `uclFixtures`。候选填充楼层按 legacy 街墙和现有前排建筑过滤，避免重复建模。
 - 深大城市细节从现有 perimeterLots 接入，补充街区立面层和遮荫构件，不新增 citySolid。
+- `src/world/maps/shunde/gardens.js` 管理桂海芳丛游廊与紫荆岛，路线及轮廓与导览图共用。
+- `src/world/maps/shunde/overlook.js` 管理神步山观景平台地、铺装和入口。六角亭在 `src/world/assets/park-pavilion.js`，也是地图作者套件目录 6 的 `park-pavilion`。
 - 顺峰山牌坊保留旧视觉模型，新增牌坊广场、石桥栏杆和屋檐细节。牌坊石柱使用独立的窄碰撞 footprint，中心门洞和内侧净空由 node scripts/verify-maps.mjs shunde 固化验收。
 - 精细化性能预算以 2.1.2 为基线，运行 npm run verify:map-assets-perf 检查三角面与 mesh cell 增量。发行后运行 node scripts/verify-performance.mjs --repeat-maps --route --memory 检查浏览器帧时延、绘制调用、三角面和内存。
 - 2.3.1 第一阶段性能优化保持碰撞语义和姿态包结构。UCL 定点花坛修复同步更新资产哈希、ESM 统计断言、运行时树摘要和性能统计，发行入口使用 npm run build:release，产物位于 dist-v2/desktop/、dist-v2/forzero-budget-mobile-2.3.1.html 和对应确定性 ZIP。同步版本目录时跳过 save/ 和 player-data.json。

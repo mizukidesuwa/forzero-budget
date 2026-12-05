@@ -3,7 +3,7 @@
 export const mapPackageFormat = 'forzero-map';
 export const mapPackageVersion = 1;
 export const legacyMapAssetCatalogVersion = 1;
-export const mapAssetCatalogVersion = 5;
+export const mapAssetCatalogVersion = 6;
 export const cycleBridgeStyle = Object.freeze({
   halfWidth: 1.85, rampLength: 49, height: 5.58,
   steel: '#365c59', concrete: '#b9bcaf', deck: '#ba9e82', accent: '#dca776',
@@ -77,6 +77,21 @@ export const facadeMaterials = Object.freeze({
   frame: '#d5c3a7', glass: '#52616a', sill: '#c0ab8f', apron: '#a96850', trim: '#cb9671', wall: '#a4634b',
 });
 export const mapAssetDefinitions = Object.freeze({
+  'flowering-tree': Object.freeze({
+    since: 6, name: 'Flowering orchid tree', emitter: 'emitFloweringTree', source: 'src/world/assets/trees.js',
+    description: 'Five spreading branches with pink blossom clusters. The trunk blocks the rider.',
+    collision: 'A narrow trunk footprint leaves the area under the canopy open.', parameters: propPlacement,
+  }),
+  'reed-clump': Object.freeze({
+    since: 6, name: 'Waterside reeds', emitter: 'emitReedClump', source: 'src/world/assets/trees.js',
+    description: 'A small patch of rushes and seed heads. Place at the waterline or on a damp bank.',
+    collision: 'Decorative vegetation.', parameters: propPlacement,
+  }),
+  'park-pavilion': Object.freeze({
+    since: 6, name: 'Hexagonal park pavilion', emitter: 'emitParkPavilion', source: 'src/world/assets/park-pavilion.js',
+    description: 'Open timber pavilion with a swept tile roof. Place its centre on level ground with at least 4.65 m of roof clearance on every side.',
+    collision: 'Six column bases block the rider. The interior and entrances are open.', parameters: propPlacement,
+  }),
   'street-frontage': Object.freeze({...facadeDefinition,since:5,source:'src/world/assets/frontage-course.js',
     name:'Masonry window courses',emitter:'emitFrontageCourse',
     description:'A street wall with glazed window bays. Masonry finish and steel ribbon finish share the same placement.',

@@ -119,6 +119,11 @@ export const szuFrontageDetailStyles = {
   housing: { frame: '#d0bda5', glass: '#647975', shade: '#8d9271', canopy: '#b27759' },
 };
 
+export const shundeSummitStyle = Object.freeze({
+  stationFromEnd: 7, offset: 11, floor: 34, radius: 5.45, entryHalfWidth: 1.75,
+  gradingRadius: 7.6, gradingFeather: 5, maxTreeSlope: .72,
+});
+
 export const shundeGateDetailStyle = {
   stone: '#d1c5ad',
   trim: '#e4d6b7',

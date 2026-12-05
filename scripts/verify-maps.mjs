@@ -1,3 +1,6 @@
+import { guihaiWalk, orchidIsland } from '../src/world/maps/shunde/layout.js';
+import { summitCenter } from '../src/world/maps/shunde/overlook.js';
+import { parkEdgesList } from '../src/world/maps/shunde.js';
 import { uclBuildings, uclBounds } from '../src/world/maps/ucl.js';
 import { facadeOf } from '../src/world/geometry.js';
 import { frontageMaterial, londonBoundaryRail } from '../src/data/map-assets.js';
@@ -91,6 +94,45 @@ function mapSnapshot(campus) {
     })).digest('hex'),
     routes: routes.length, roads: roads.length, probes: collisionProbes.length, ghost,
   };
+}
+
+function assertShundeParkExploration() {
+  const roots = [], tube = game.scenery.tube;
+  game.scenery.tube = function (a, b, r1, r2, color, ...rest) {
+    if (color === '#756750' && r1 === .15 && r2 === .07) roots.push(a);
+    return tube.call(this, a, b, r1, r2, color, ...rest);
+  };
+  try { game.buildRidingScene('shunde'); } finally { game.scenery.tube = tube; }
+  const query = game.createWorldQuery('shunde'), event = game.coursesByCampus.shunde[0];
+  assert.ok(roots.length > 200, 'Sample the full mountain forest');
+  for (const [x, y, z] of roots) {
+    assert.ok(Math.abs(query.terrainMeshHeight(x, z) - y - .13) < 1e-7, 'Trunk touches the rendered triangle');
+    assert.ok(Math.hypot(x - summitCenter[0], z - summitCenter[2]) > 6.45);
+  }
+  const first = parkEdgesList[0].bank, last = parkEdgesList.at(-1).bank;
+  assert.ok(Math.hypot(first[0]-last[0],first[2]-last[2]) < 1e-9, 'Closed water fan at the gate');
+  const depths = new Map(), vertices = game.water.vertices;
+  for (let i = 0; i < vertices.length; i += 11) {
+    const key = vertices[i].toFixed(5) + ',' + vertices[i+2].toFixed(5);
+    const depth = Math.hypot(vertices[i+9], vertices[i+10]);
+    if (depths.has(key)) assert.equal(depths.get(key), depth, 'Continuous shallows across water strips');
+    depths.set(key, depth);
+  }
+  for (const z of [40, 70, 105, 130]) assert.ok(query.waterHazardAt(-.05 * (z - 32), z));
+  const approach = game.courseFrame(game.mountainUp, game.mountainUp.length - 7).p;
+  for (let i = 0; i <= 20; i++) {
+    const t = i / 20, x = approach[0] * (1-t) + summitCenter[0]*t, z = approach[2]*(1-t) + summitCenter[2]*t;
+    assert.ok(query.safeToRide(x,z,true) && !query.cliffHazardAt(x,z,34), 'Open access from road to pavilion');
+    assert.ok(Math.abs(query.rideElevation(x,z) - 34) < .002);
+    assert.ok(Math.abs(query.terrainMeshHeight(x,z) - (34 - .185)) < .05);
+  }
+  const path = guihaiWalk.rows.filter((_, i, rows) => i % 8 === 0 || i === rows.length-1).map(row => row.p);
+  for (const [x,,z] of path) assert.ok(query.safeToRide(x,z,true) && query.surfaceKindAt(x,z) === 'paved', 'Clear gallery path');
+  for (const points of [[approach,summitCenter],path]) {
+    for (const run of [points,[...points].reverse()]) rideStreetWaypoints(run,query,event,'Shunde park detour');
+  }
+  assert.ok(!query.waterHazardAt(...orchidIsland) && query.waterHazardAt(orchidIsland[0]-14,orchidIsland[1]));
+  console.log('Shunde park: ' + roots.length + ' grounded mountain trees, closed lake mesh, summit and garden ridden both ways.');
 }
 
 function assertFirstPersonEyeHeight(campus) {
@@ -491,6 +533,7 @@ if (Object.hasOwn(results, 'ucl')) {
   }
 }
 if (Object.hasOwn(results, 'shunde')) {
+  assertShundeParkExploration();
   assertPavilionWaterReturn();
   assertShundeGatePassage();
   assertShundeShortcutTransitions();

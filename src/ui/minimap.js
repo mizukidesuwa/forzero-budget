@@ -10,6 +10,8 @@ import {
   mountainRoads, parkBounds, parkEdgesList, parkFrames, parkPavilion, parkTower,
   pavilionWalk, shundeHighRiskShortcuts,
 } from '../world/maps/shunde.js';
+import { guihaiWalk, orchidIsland, orchidIslandRim } from '../world/maps/shunde/layout.js';
+import { summitCenter } from '../world/maps/shunde/overlook.js';
 import { getCampusProvider, resolveMap } from '../world/registry.js';
 import { mapDefinition } from '../data/maps.js';
 import {
@@ -283,6 +285,8 @@ export function parkChart(width,height,dpr,compact,event,focus,exploring,cityVie
   const channel=parkFrames.map((f,i)=>[f,parkEdgesList[i]]).filter(([,e])=>e.crossing>0);
   path([...channel.map(([,e])=>e.bank),...channel.reverse().map(([f,e])=>offsetVertex(f,e.outerWater,0))]);ctx.fill();
   path(parkFrames.map(f=>f.p));ctx.strokeStyle='#e2d5ab';ctx.lineWidth=compact?1.7:3.4;ctx.stroke();
+  path(orchidIslandRim.map(([x,z])=>[x,0,z]));ctx.fillStyle='#9aab82';ctx.fill();
+  path(guihaiWalk.rows.map(r=>r.p),false);ctx.strokeStyle='#dbbf9a';ctx.lineWidth=compact?1.2:2.2;ctx.stroke();
   path(pavilionWalk.rows.map(r=>r.p),false);ctx.strokeStyle='#e2bc89';ctx.lineWidth=compact?1.2:2.2;ctx.stroke();
   for(const [lane,tone] of [[mountainRoads[0],'#e8aa6d'],[mountainRoads[1],'#92cfd0']]) {
     path(lane.path.rows.map(r=>r.p),false);ctx.strokeStyle=tone;ctx.stroke();
@@ -302,9 +306,13 @@ export function parkChart(width,height,dpr,compact,event,focus,exploring,cityVie
   if(!compact) {
     ctx.font='bold 12px sans-serif';ctx.textAlign='center';ctx.fillStyle='#eafaec';
     for(const [x,z,label] of [[-104,58,'桂海芳丛'],[-28,175,'青云湖'],[153,186,'伏波桥'],[...parkTower,'青云塔'],[...parkPavilion,'湖心亭'],
-      [322,150,'上山 · 林荫折返'],[311,-28,'下山 · 碎石连弯'],[430,103,'神步山观景台']]) {
+      [322,150,'上山 · 林荫折返'],[311,-28,'下山 · 碎石连弯'],[summitCenter[0],summitCenter[2],'神步山观景台']]) {
       const [sx,sy]=project([x,0,z]);ctx.fillText(translate(label),sx,sy-9);
     }
+  }
+  if(!compact) {
+    const [sx,sy]=project([orchidIsland[0],0,orchidIsland[1]]);
+    ctx.fillText(translate('紫荆岛'),sx,sy+15);
   }
   return {canvas,width,height,dpr,event,focus,exploring,cityView,project,unproject};
 }
