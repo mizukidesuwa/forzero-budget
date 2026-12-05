@@ -166,13 +166,13 @@ export function createWorldQuery(campus = getActiveCampus(), mapRevision = null)
     /** @param {readonly number[]} position @param {number} heading */
     riderGrade: (position, heading) => provider?.riderGrade?.(position, heading) ?? 0,
     /** @param {number} x @param {number} z */
-    waterHazardAt: (x, z) => provider?.waterHazardAt?.(x, z) ?? false,
+    waterHazardAt: (x, z, /** @type {number | null} */ deck = null) => provider?.waterHazardAt?.(x, z, deck) ?? false,
     /** @param {number} x @param {number} z */
     nearestSafeRoad: (x, z) => provider?.nearestSafeRoad?.(x, z) ?? null,
     /** @param {number} x @param {number} z */
     flyoverAt: deckAt,
     /** @param {number} x @param {number} z */
-    cliffHazardAt: (x, z, y = 0) => provider?.cliffHazardAt?.(x, z, y) ?? null,
+    cliffHazardAt: (x, z, y = 0, /** @type {number | null} */ deck = null) => provider?.cliffHazardAt?.(x, z, y, deck) ?? null,
     /** @param {CourseGroundReference | null | undefined} event @param {readonly number[]} p @param {number | null} [rise] */
     courseGround(event, p, rise) {
       const [x, y, z] = p;

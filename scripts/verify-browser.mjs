@@ -939,6 +939,17 @@ try {
   const generatedModels = JSON.parse(readFileSync(new URL('./fixtures/rider-skin-prompt-models.json', import.meta.url), 'utf8'));
   const quarryModels = JSON.parse(readFileSync(new URL('./fixtures/rider-skin-quarry-models.json', import.meta.url), 'utf8'));
   await evaluate("__FORZERO__.openSettings('bike'); document.getElementById('riderSkinGroup').open=true");
+  const invalidSkin = structuredClone(Object.values(generatedModels)[0]);
+  invalidSkin.spec.model.parts[1].size = [0.1,99,0.1];
+  await evaluate(`(() => {
+    const { ui } = __FORZERO__;
+    ui.riderSkinImport.value = ${JSON.stringify(JSON.stringify(invalidSkin,null,2))};
+    ui.riderSkinImportButton.click();
+    const field = [...document.querySelectorAll('#riderSkinDiagnostics button')].find(btn => btn.textContent.includes('spec.model.parts[1].size[1]'));
+    if (!field) throw Error('The wrapped model did not report the exact invalid size axis');
+    field.click();
+  })()`);
+  assert.equal(await evaluate(`__FORZERO__.ui.riderSkinImport.value.slice(__FORZERO__.ui.riderSkinImport.selectionStart,__FORZERO__.ui.riderSkinImport.selectionEnd)`),'99','Field diagnostics select the invalid JSON value');
   for (const [tier, proposal] of [...Object.entries(generatedModels), ...Object.entries(quarryModels)]) {
     await evaluate(`(() => {
       const { ui } = __FORZERO__;
@@ -949,7 +960,18 @@ try {
     })()`);
     await wait(`JSON.parse(__FORZERO__.ui.riderSkinImport.value || 'null')?.spec.id === ${JSON.stringify(proposal.spec.id)}`,
       'The ' + tier + ' reference-generated file did not load in the garage');
+    const previousSkin = await evaluate('__FORZERO__.ui.riderSkin.value');
     await evaluate("__FORZERO__.ui.riderSkinImportButton.click()");
+    await wait(`(() => { const canvas=document.getElementById('riderSkinCanvas');
+      return !document.getElementById('riderSkinPreview').hidden && !canvas.hidden &&
+        (canvas.width!==300 || canvas.height!==150); })()`, 'The ' + tier + ' preview did not render');
+    assert.equal(await evaluate('__FORZERO__.ui.riderSkin.value'), previousSkin, 'Previewing a draft must preserve the equipped skin');
+    await evaluate(`(() => {
+      const action = document.getElementById('riderSkinPreviewAction');
+      action.value = 'steer';
+      action.dispatchEvent(new Event('change'));
+      document.getElementById('riderSkinApply').click();
+    })()`);
     assert.equal(await evaluate('__FORZERO__.ui.riderSkin.value'), proposal.spec.id, 'The ' + tier + ' reference-generated skin did not apply');
   }
   await evaluate('__FORZERO__.closeSettings()');

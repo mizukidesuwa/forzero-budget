@@ -7,6 +7,7 @@ export const riderSkinRules = Object.freeze({
   rig: skinSpec.rig,
   maxAccessories: skinSpec.maxAccessories,
   maxTriangleBudget: skinSpec.maxTriangleBudget,
+  maxSpecBytes: skinSpec.maxSpecBytes,
   maxIdLength: skinSpec.maxIdLength,
   maxLabelLength: skinSpec.maxLabelLength,
   maxPaletteEntries: skinSpec.maxPaletteEntries,

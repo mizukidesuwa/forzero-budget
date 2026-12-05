@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { rideCourse } from './lib/drive-course.mjs';
+import { CampusCourier, courierLandmarkAt } from '../src/race/courier.js';
 import { verifyCycleCrossing } from './lib/verify-cycle-crossing.mjs';
 import { createCycleFootbridge, emitSashWindow, emitCantedBay, emitSteppedGable } from '../src/world/assets/index.js';
 import { facadeMaterials } from '../src/data/map-authoring.js';
@@ -21,7 +22,7 @@ import { crossesRaceLine, courseMedalThresholds } from '../src/race/records.js';
 import { replayFromArchivedGhost } from '../src/replay/ghost-replay.js';
 import { open as openReplay } from '../src/replay/replay-player.js';
 import {
-  TimeTrial, buildRidingScene, checkpointRecordKey, coursesByCampus, createWorldQuery, meshCells, resolveMap, resolveRouteRef,
+  ROAD_Y, TimeTrial, buildRidingScene, checkpointRecordKey, coursesByCampus, createWorldQuery, meshCells, resolveMap, resolveRouteRef,
   setActiveCampus, setStorage, worldShapes,
 } from '../src/test-exports.js';
 import { installMapPackage, installedMapPackagesKey, refreshInstalledMapRevisions, restoreInstalledMapPackages } from '../src/world/map-packages.js';
@@ -54,6 +55,8 @@ for (let at = 0; archive.readUInt32LE(at) === 0x04034b50;) {
 assert.equal(JSON.parse(files.get('MAP-KIT.json')).gameVersion, build.id);
 assert.deepEqual(JSON.parse(files.get('ASSETS.json')).assets, mapAssetDefinitions);
 assert.match(files.get('ASSETS.md'), /collides/);
+assert.match(files.get('map-editor.html'), /id="asset-catalog"/);
+assert.doesNotMatch(files.get('map-editor.html'), /<script[^>]+src=/i);
 for (const { source } of Object.values(mapAssetDefinitions)) {
   assert.equal(files.get(source), await readFile(resolve(root, source), 'utf8'));
 }
@@ -329,6 +332,57 @@ for (const direction of ['forward', 'reverse']) {
     console.log('Authored ' + event.id + ' ' + direction + ': ' + (run.elapsed / 1000).toFixed(3) + ' s.');
   }
 }
+const activities = { ...sample,id:'harbor-activities',schemaVersion:2,
+  courierSites:[{id:'gate-delivery',name:'Breakwater delivery',courseId:'harbor-straight',gateIndex:1}],
+  water:[{minX:30,maxX:50,minZ:8,maxZ:13,level:1}],cliffs:[{minX:60,maxX:80,minZ:8,maxZ:13}] };
+assert.throws(() => parseMapPackage(JSON.stringify({...activities,schemaVersion:1})),/require version 2/);
+assert.throws(() => parseMapPackage(JSON.stringify({...activities,courierSites:[{...activities.courierSites[0],gateIndex:50}]})),/courierSites\[0\]\.gateIndex/);
+assert.throws(() => installMapPackage(JSON.stringify({...activities,id:'blocked-activities',
+  water:[{...activities.water[0],minZ:-2}]})),/road surface|obstacle|hazard|boundary/);
+installMapPackage(JSON.stringify(activities));
+setActiveCampus(activities.id);
+buildRidingScene(activities.id);
+const authoredEvent = coursesByCampus[activities.id][0];
+const authoredQuery = createWorldQuery(activities.id,'1');
+assert.equal(authoredQuery.waterHazardAt(40,10),true);
+assert.equal(authoredQuery.waterHazardAt(40,10,2),false, 'A supported deck above water must stay dry');
+assert.equal(authoredQuery.cliffHazardAt(70,10),true);
+assert.equal(authoredQuery.cliffHazardAt(70,10,2,2),false, 'A supported upper deck must cross a marked drop');
+for (const [x,label] of [[40,'落水'],[70,'冲出山路']]) {
+  const trial = new TimeTrial(authoredEvent,undefined,'bike',authoredQuery);
+  for (const timed of [false,true]) {
+    if (timed) {
+      trial.start();
+      trial.advance(3.1,{});
+      assert.equal(trial.phase,'race');
+    }
+    Object.assign(trial.rider,{position:[x,authoredQuery.rideElevation(x,7.95)+ROAD_Y,7.95],heading:Math.PI/2,speed:4});
+    for (let i=0;i<60 && !(trial.freeHazardNotice || trial.rejoinReason);i++) trial.step({gas:true});
+    assert.match(timed ? trial.rejoinReason ?? '' : trial.freeHazardNotice?.text ?? '',new RegExp(label));
+    assert.ok(authoredQuery.safeToRide(trial.rider.position[0],trial.rider.position[2]));
+    if (timed) assert.ok(trial.elapsed>=2000,'Timed recovery must apply the existing penalty');
+  }
+}
+const target = courierLandmarkAt(activities.id,'gate-delivery','1');
+const courierTrial = new TimeTrial(authoredEvent);
+let delivery;
+assert.equal(CampusCourier.start(activities.id,courierTrial.rider.position,courierTrial.rider,
+  {target,report:(status,facts)=>{delivery={status,facts};}}),true);
+courierTrial.rider.position = [...target.p];
+CampusCourier.tick(1/60,courierTrial.rider,activities.id,0);
+assert.equal(delivery.status,'completed');
+assert.equal(delivery.facts.landmarkId,'gate-delivery');
+for (const mode of ['duel','team']) {
+  const trial = new TimeTrial(authoredEvent);
+  trial.raceMode = mode;
+  trial.start();
+  assert.equal(trial.rivals.length,mode==='duel'?1:3);
+  for (let i=0;i<120*90 && ['count','race'].includes(trial.phase);i++) trial.step({gas:true});
+  assert.equal(trial.phase,'done');
+  assert.equal(trial.nextGate,authoredEvent.gates.length);
+}
+console.log('Map format v2 passed fixed delivery, both hazard recoveries and fixed-course AI starts.');
+
 const browserCase = process.argv.slice(2).find(arg => arg.startsWith('--browser-case='))?.split('=')[1];
 assert.ok(browserCase === undefined || ['contract', 'handoff', 'quarry', 'published'].includes(browserCase), 'Unknown map browser case');
 if (browserCase === undefined && !process.argv.includes('--browser')) process.exit(0);

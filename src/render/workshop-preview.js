@@ -1,0 +1,133 @@
+import { identity, multiply, perspective, placement, scale, transform, viewAt } from '../core/math.js';
+import { FRONT, REAR, TYRE_RADIUS, bicycleRigCache, poweredPose, riderSkinBodyCache, uploadPoweredRig } from '../ride/models.js';
+import { bicycleAppearance } from '../ride/vehicles.js';
+import { createRiderPoseMesh } from './pose-stream.js';
+
+const vertex = `#version 300 es
+layout(location = 0) in vec3 p;
+layout(location = 1) in vec3 n;
+layout(location = 2) in vec3 c;
+uniform mat4 vp;
+uniform mat4 model;
+out vec3 color;
+void main() {
+  vec3 normal = normalize(mat3(model) * n);
+  float light = .61 + .39 * max(0., dot(normal, normalize(vec3(.5, 1., .62))));
+  color = c * light;
+  gl_Position = vp * model * vec4(p, 1.);
+}`;
+const fragment = `#version 300 es
+precision mediump float;
+in vec3 color;
+out vec4 pixel;
+void main() { pixel = vec4(color, 1.); }`;
+
+function createPreviewRenderer(canvas) {
+  const gl = canvas.getContext('webgl2', { alpha:false, antialias:true, powerPreference:'low-power' });
+  if (!gl) throw new Error('WebGL 2 unavailable');
+  const program = gl.createProgram();
+  for (const [kind,source] of [[gl.VERTEX_SHADER,vertex],[gl.FRAGMENT_SHADER,fragment]]) {
+    const shader = gl.createShader(kind);
+    gl.shaderSource(shader,source);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
+    gl.attachShader(program,shader);
+    gl.deleteShader(shader);
+  }
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
+  const vp = gl.getUniformLocation(program,'vp'), model = gl.getUniformLocation(program,'model');
+
+  class Mesh {
+    constructor(shape) {
+      this.vao = gl.createVertexArray();
+      this.vertex = gl.createBuffer();
+      this.index = gl.createBuffer();
+      this.pose = gl.createBuffer();
+      this.update(shape);
+    }
+    update(shape) {
+      gl.bindVertexArray(this.vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER,this.vertex);
+      gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(shape.vertices),gl.STATIC_DRAW);
+      for (let i=0;i<3;i++) {
+        gl.enableVertexAttribArray(i);
+        gl.vertexAttribPointer(i,3,gl.FLOAT,false,44,i*12);
+      }
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,this.index);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint32Array(shape.indices),gl.STATIC_DRAW);
+      this.count = shape.indices.length;
+    }
+    updatePositions(data) {
+      gl.bindVertexArray(this.vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER,this.pose);
+      gl.bufferData(gl.ARRAY_BUFFER,data,gl.DYNAMIC_DRAW);
+      gl.vertexAttribPointer(0,3,gl.FLOAT,false,24,0);
+      gl.vertexAttribPointer(1,3,gl.FLOAT,false,24,12);
+    }
+    dispose() {
+      gl.deleteVertexArray(this.vao);
+      for (const buffer of [this.vertex,this.index,this.pose]) gl.deleteBuffer(buffer);
+    }
+  }
+
+  return {
+    Mesh,
+    draw(items,angle,height) {
+      const width = canvas.width, resY = canvas.height;
+      gl.viewport(0,0,width,resY);
+      gl.enable(gl.DEPTH_TEST);
+      gl.clearColor(.082,.128,.112,1);
+      gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+      gl.useProgram(program);
+      const distance = Math.max(3.6,4.45 * resY / width);
+      const eye = [Math.cos(angle)*distance, height+1.2, Math.sin(angle)*distance];
+      gl.uniformMatrix4fv(vp,false,multiply(perspective(.63,width/resY,.1,20),viewAt(eye,[0,height,0])));
+      for (const [mesh,matrix] of items) {
+        if (!mesh?.count) continue;
+        gl.bindVertexArray(mesh.vao);
+        gl.uniformMatrix4fv(model,false,matrix);
+        gl.drawElements(gl.TRIANGLES,mesh.count,gl.UNSIGNED_INT,0);
+      }
+      gl.bindVertexArray(null);
+    },
+  };
+}
+
+export function createWorkshopPreview(canvas) {
+  const gpu = createPreviewRenderer(canvas);
+  const bicycles = bicycleRigCache(gpu,2), skins = riderSkinBodyCache(gpu,2), powered = new Map();
+  const limbs = createRiderPoseMesh(gpu);
+  const root = identity();
+
+  return (spec, { profile,bike,vehicle,action,angle,clock }) => {
+    const width = canvas.clientWidth, height = canvas.clientHeight;
+    if (!width || !height) return;
+    const scaleDpr = Math.min(2,window.devicePixelRatio || 1);
+    const w = Math.round(width*scaleDpr), h = Math.round(height*scaleDpr);
+    if (canvas.width!==w || canvas.height!==h) { canvas.width=w; canvas.height=h; }
+    const steering = action==='steer' ? Math.sin(clock*2.25)*.95 : 0;
+    const travel = action==='ride' ? clock*1.35 : 0;
+    const brakePitch = action==='brake' ? (1-Math.cos(clock*2.4))*.07 : 0;
+    const entry = skins.prepare(spec);
+    let items;
+    if (vehicle==='bike') {
+      const rig = bicycles.prepare(bicycleAppearance(profile,bike));
+      const turn = -.253*steering;
+      const facing = placement(rig.pivot,0,turn);
+      const steer = multiply(facing,placement(scale(rig.pivot,-1)));
+      const pose = limbs.bicycle(rig,entry.skin,turn,steer,travel,{brakePitch});
+      const spin = -travel/TYRE_RADIUS;
+      items = [[rig.frame,root],[rig.wheel,placement(REAR,0,0,spin)],
+        [rig.wheel,placement(transform(steer,FRONT),0,turn,spin)],[rig.fork,facing],
+        [entry.bikeBodyMesh,pose],[limbs.mesh,root]];
+    } else {
+      if (!powered.has(vehicle)) powered.set(vehicle,uploadPoweredRig(gpu,vehicle));
+      const rig = powered.get(vehicle);
+      const arms = vehicle!=='chair' && entry.hasArms;
+      if (arms) limbs.arms(rig,entry.skin,steering);
+      items = poweredPose(rig,root,{steering,travel,brakePitch},arms?entry.poweredBodyMesh:entry.mesh,arms?limbs.mesh:null);
+    }
+    gpu.draw(items,angle,vehicle==='chair'?.65:.86);
+  };
+}

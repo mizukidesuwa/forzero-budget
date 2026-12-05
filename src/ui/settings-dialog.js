@@ -6,7 +6,7 @@ import { riderSkinPrompt } from '../data/rider-skin-prompt.js';
 import { getOnlineRoom, showOnlineDialog, syncOnlineProfile } from '../online/client.js';
 import { BlindNav } from '../race/blind-nav.js';
 import { ShadowChase } from '../race/chase.js';
-import { isPaintUnlocked, courseMedalSummary } from '../race/records.js';
+import { isPaintUnlocked } from '../race/records.js';
 import { knownWeather } from '../data/weather.js';
 import { setActiveWeather } from '../world/weather.js';
 import { knownSkinId, skinForProfile, skinSpecHash } from '../ride/rider-skin.js';
@@ -20,6 +20,7 @@ import {
   bindText, getLanguage, message, setLanguageAttribute, setLabel as setText, translate,
 } from './language.js';
 import { exportSaveFile, importSaveFile, scheduleLocalSave } from './save-sync.js';
+import { installWorkshopSkinPreview } from './workshop-skin-preview.js';
 
 export function createSettingsController({
   ui,
@@ -45,6 +46,7 @@ export function createSettingsController({
   workshop,
 }) {
   const cameraOrder = Object.keys(cameraViews);
+  let skinPreview;
 
   function showResolutionControls() {
     for (const value of ['sharp', 'fast']) {
@@ -191,6 +193,7 @@ export function createSettingsController({
     if (!getSettingsOpen()) return;
     if (!ui.displaySettings.hidden) commitDriverName();
     setSettingsOpen(false); setPriorTimestamp(undefined); clearInput();
+    skinPreview?.reset();
     ui.settingsDialog.close();
     if (getOnlineRoom()) {
       if (getOnlineRoom().state.phase !== 'race') { syncOnlineProfile(); showOnlineDialog(); }
@@ -260,7 +263,7 @@ export function createSettingsController({
       updateSettingsActions();
     });
     ui.bikePaint.addEventListener('change', () => {
-      if (race.rider.vehicle !== 'bike' || race.phase === 'race' || race.phase === 'count' || !isPaintUnlocked(ui.bikePaint.value, courseMedalSummary())) { workshop.showBikeSetup(); return; }
+      if (race.rider.vehicle !== 'bike' || race.phase === 'race' || race.phase === 'count' || !isPaintUnlocked(ui.bikePaint.value)) { workshop.showBikeSetup(); return; }
       driverProfile.paint = knownPaint(ui.bikePaint.value);
       storeDriverProfile(driverProfile);
       workshop.showBikeSetup();
@@ -286,6 +289,10 @@ export function createSettingsController({
       workshop.showBikeSetup();
       if (typeof getOnlineRoom() !== 'undefined' && getOnlineRoom()?.state.phase === 'tuning') syncOnlineProfile();
     });
+    skinPreview = installWorkshopSkinPreview({ ui,race,driverProfile,
+      apply:workshop.applyImportedRiderSkin,
+      canApply:() => race.phase!=='race' && race.phase!=='count' && getOnlineRoom()?.state.phase!=='race',
+    });
     ui.riderSkinPrompt.addEventListener('click', async () => {
       const freedom = document.getElementById('riderSkinPromptFreedom').value;
       const riderSkinPromptText = riderSkinPrompt(getLanguage(), freedom);
@@ -293,26 +300,23 @@ export function createSettingsController({
         await navigator.clipboard.writeText(riderSkinPromptText);
         setText(ui.riderSkinStatus, '已复制 SkinModelSpec 提示词，请把参考图和提示词交给其他 AI。');
       } catch {
+        skinPreview.reset();
         ui.riderSkinImport.value = riderSkinPromptText;
         ui.riderSkinImport.select();
         setText(ui.riderSkinStatus, '提示词已放入文本框，可手动复制。');
       }
     });
     ui.riderSkinFile.addEventListener('click', () => ui.riderSkinFileInput.click());
-    ui.riderSkinClear.addEventListener('click', () => { ui.riderSkinImport.value = ''; });
+    ui.riderSkinClear.addEventListener('click', () => { skinPreview.reset(); ui.riderSkinImport.value = ''; });
     ui.riderSkinFileInput.addEventListener('change', async () => {
       const file = ui.riderSkinFileInput.files?.[0];
       if (!file) return;
       try {
-        ui.riderSkinImport.value = await file.text();
+        const source = await file.text();
+        skinPreview.reset();
+        ui.riderSkinImport.value = source;
         setText(ui.riderSkinStatus, message`已读取 ${file.name}，点击“导入并预览”完成校验。`);
       } catch { setText(ui.riderSkinStatus, '无法读取模型文件。'); }
-    });
-    ui.riderSkinImportButton.addEventListener('click', () => {
-      try {
-        const result = workshop.importRiderSkinText(ui.riderSkinImport.value);
-        setText(ui.riderSkinStatus, message`已导入并应用 ${result.spec.label} · ${result.hash}`);
-      } catch (error) { setText(ui.riderSkinStatus, error.message); }
     });
     ui.settingsButton.addEventListener('click', () => openSettings());
     ui.settingsGuideBtn?.addEventListener('click', () => setSettingsPanel(ui.guideSettings?.hidden ? 'guide' : 'display'));

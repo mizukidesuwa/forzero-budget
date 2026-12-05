@@ -36,7 +36,8 @@ assert.deepEqual(planned(['src/render/webgl-renderer.js'], ['browser-startup'], 
   ['player-performance', 'performance']);
 assert.deepEqual(planned(['scripts/verify-performance.mjs'], []).localPerformance, ['performance']);
 assert.deepEqual(planned(['scripts/fixtures/hardware-perf.json'], []).localPerformance, ['player-performance', 'performance']);
-planned(['server/route-rules.cjs'], ['multiplayer-host'], { release: true });
+planned(['server/route-rules.cjs'], ['map-author-editor','multiplayer-host'], { release: true });
+planned(['src/ui/map-author-editor.html'], ['map-author-editor','map-contract-browser','map-handoff-browser','map-quarry-browser'], { release:true });
 planned(['src/ui/settings-dialog.js', 'src/ui/app.js'], ['browser', 'deterministic-race', 'multiplayer-network', 'save']);
 assert.equal(planned(['src/world/assets/quarry-block.js'], ['assets', 'maps', 'maps-shunde2', 'map-assets-perf', 'map-packages']).lint, true);
 
@@ -48,7 +49,7 @@ for (const file of ['src/future-module/new-contract.js', 'scripts/build.mjs']) {
 }
 const full = filePlan([], {}, { full: true, release: true });
 assert.equal(full.full, true);
-assert.equal(full.browser.length, 7);
+assert.equal(full.browser.length, 8);
 assert.ok(full.browser.includes('ride-audio') && full.browser.includes('map-package-browser'));
 assert.deepEqual(full.localPerformance, ['player-performance', 'performance']);
 assert.ok(full.localPerformance.every(id => !ids(full).includes(id)));
@@ -92,10 +93,10 @@ const runner = ['scripts/verify-all.mjs', '--skip-build', '--dry-run'];
 const dryRun = (...options) => JSON.parse(execFileSync(process.execPath, [...runner, ...options], { cwd: root, encoding: 'utf8' }));
 assert.deepEqual(dryRun('--check=ride-audio').map(step => step.id), ['ride-audio']);
 assert.deepEqual(dryRun('--checks=player-performance,performance').map(step => step.id), full.localPerformance);
-assert.deepEqual(dryRun('--module=skins').map(step => step.id), ['rider-skins']);
+assert.deepEqual(dryRun('--module=skins').map(step => step.id), ['rider-skins','browser']);
 assert.equal(dryRun('--fast').length, 22);
-assert.equal(dryRun('--e2e').length, 9);
-assert.equal(dryRun().length, 34);
+assert.equal(dryRun('--e2e').length, 10);
+assert.equal(dryRun().length, 35);
 assert.deepEqual(dryRun('--e2e', '--e2e-check=four-player')[0].args, checks['multiplayer-host'].args);
 for (const option of ['--check=invalid', '--module=invalid', '--cehck=ride-audio']) {
   assert.notEqual(spawnSync(process.execPath, [...runner, option], { cwd: root }).status, 0);

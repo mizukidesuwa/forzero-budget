@@ -202,6 +202,11 @@ body {
 .settings-dialog small {
   color: #b8c5c4;
 }
+.skin-preview canvas { display:block; width:100%; height:clamp(160px,27vh,270px); border-radius:7px; background:#151f1b; }
+.skin-preview canvas[hidden] { display:none; }
+.skin-preview .setting-line { display:flex; flex-wrap:wrap; gap:.45rem; margin-top:.6rem; }
+.skin-diagnostics { padding-inline-start:1.25rem; color:#ffbd9c; }
+.skin-diagnostics button { color:inherit; background:none; border:0; padding:.18rem 0; text-align:start; text-decoration:underline; overflow-wrap:anywhere; }
 .settings-dialog :is(button, select):focus-visible,
 .rcNav button:focus-visible,
 .rcSummary:focus-visible {

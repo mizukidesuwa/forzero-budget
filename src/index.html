@@ -348,6 +348,24 @@
           </div>
           <input id="riderSkinFileInput" type="file" accept="application/json,.json" hidden>
           <p class="bike-note" id="riderSkinStatus" role="status">AI 生成的模型文件只允许白名单图元、比例和挂点。</p>
+          <ul class="skin-diagnostics" id="riderSkinDiagnostics" hidden></ul>
+          <section class="skin-preview" id="riderSkinPreview" hidden>
+            <canvas id="riderSkinCanvas" aria-label="骑手动作预览"></canvas>
+            <div class="setting-line">
+              <label for="riderSkinPreviewVehicle">预览载具</label><select id="riderSkinPreviewVehicle"></select>
+              <label for="riderSkinPreviewAction">预览动作</label>
+              <select id="riderSkinPreviewAction">
+                <option value="idle">静止</option>
+                <option value="ride">骑行</option>
+                <option value="steer">转向</option>
+                <option value="brake">制动</option>
+              </select>
+            </div>
+            <div class="settings-actions seed-actions">
+              <button class="action" type="button" id="riderSkinPreviewRotate">旋转视角</button>
+              <button class="action primary" type="button" id="riderSkinApply">保存并应用皮肤</button>
+            </div>
+          </section>
         </details>
       </div>
       <footer class="settings-actions">

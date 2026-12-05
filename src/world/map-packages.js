@@ -17,6 +17,11 @@ const desired = new Map();
 /** @param {MapPackage} pack */
 const identity = pack => pack.id + '@' + pack.mapRevision;
 
+/** @param {string} id @param {string} revision */
+export function installedMapPackageContent(id, revision) {
+  return installed.get(id + '@' + revision) ?? null;
+}
+
 /** @param {MapPackage} pack */
 function preparePackage(pack) {
   const key = identity(pack), text = JSON.stringify(pack);
@@ -41,7 +46,7 @@ function registerPackage(pack, prepared) {
       title: pack.name, button: '地图', free: pack.name, zoom: '看全图', stationHint: pack.station, rotation: pack.rotation,
     },
     fixedCourses: pack.courses.map(course => course.id),
-    online: [],
+    online: ['fixed'],
     recordPrefix: key + ':',
   }, { makeCurrent: !mapDefinition(pack.id) });
   registerCampus(pack.id, scene.provider, pack.mapRevision);

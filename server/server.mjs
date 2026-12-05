@@ -11,6 +11,7 @@ import tuning190 from './tuning-190.cjs';
 import routeRules from './route-rules.cjs';
 import sharedRules from './shared-rules.cjs';
 import district from './district-chase.cjs';
+import { loadHostedMaps } from './map-packages.mjs';
 
 const {ROOM_ROUNDS,ALL_ROUND_VEHICLES,lockRoomVehicle,tally,settle,settleChaseRound,settleDistrictRound,tagChaseRunner,retire,beginTuning,beginRoomRound,nextChaseHunterId,
   roomVehicle,roomParts,roomBuildProblem,roomBudgetProblems,blindBudget,roomPlayerOnline,roomRosterOnline} = rules;
@@ -303,18 +304,23 @@ function assertRoute(route, installedMaps) {
   if (!map) throw new RoomError('房主缺少所需地图或修订：' + route.campus + '@' + (route.mapRevision ?? '当前版本'), 400);
   const source = route.networkRevision || route.edges?.length ? 'network' : route.seed ? 'seed' : 'fixed';
   if (!map.online.includes(source)) throw new RoomError('当前地图不支持该联机路线类型。', 400);
-  const candidate = routeRules.normalizeRoute({ ...route, source, mapRevision: map.mapRevision });
+  if (map.mapHash && (route.mapRevision !== map.mapRevision || route.mapHash !== map.mapHash)) {
+    throw new RoomError('地图包内容哈希不一致，请安装房主使用的同一份地图包。', 409);
+  }
+  const lookup = (id, revision) => id === map.id && revision === map.mapRevision ? map : null;
+  const candidate = routeRules.normalizeRoute({ ...route, source, mapRevision: map.mapRevision }, lookup);
   if (!candidate || (source === 'network' && candidate.networkRevision !== map.workshop?.revision) ||
       (source === 'fixed' && !map.fixedCourses.includes(candidate.id))) {
     throw new RoomError('赛道身份无效。', 400);
   }
-  const canonical = routeRules.encodeRoute(candidate);
+  const canonical = routeRules.encodeRoute(candidate, lookup);
   if (!canonical || (route.code !== undefined && route.code !== canonical)) {
     throw new RoomError('路线代码与赛道字段不一致。', 400);
   }
   const { campus, id, layout, seed } = route;
   return {
     campus, id, layout, seed, mapRevision: map.mapRevision,
+    ...(map.mapHash && { mapHash: map.mapHash }),
     variant: candidate.variant,
     ...(candidate.networkRevision ? { networkRevision: candidate.networkRevision, edges: candidate.edges } : {}),
     code: canonical,
@@ -417,7 +423,8 @@ function applyCommand(room,player,body) {
   if (((body?.action==='ready' && body.ready===true) || body?.action==='start' || body?.action==='skipTuning') &&
       ((body.routeCode!==undefined && body.routeCode!==room.route.code) ||
        (body.routeLayout!==undefined && body.routeLayout!==room.route.layout) ||
-       (body.mapRevision!==undefined && body.mapRevision!==room.route.mapRevision))) {
+       (body.mapRevision!==undefined && body.mapRevision!==room.route.mapRevision) ||
+       (room.route.mapHash && body.mapHash!==room.route.mapHash))) {
     throw new RoomError('房间赛道已更换，请载入新赛道后重试。');
   }
   switch (body?.action) {
@@ -708,6 +715,19 @@ export function createRideServer({page,assets,soundDir,iceServers=[{urls:'stun:s
         json(res,200,{port,addresses:listHostAddresses(port)});
         return;
       }
+      if (req.method==='GET' && pathname==='/online/map-package') {
+        const revision = url.searchParams.get('revision');
+        const map = installedMaps.get(url.searchParams.get('map'))?.find(entry => entry.mapHash && entry.mapRevision === revision);
+        if (!map) throw new RoomError('房主缺少所需地图包或修订。',404);
+        json(res,200,{ mapHash:map.mapHash, content:map.content });
+        return;
+      }
+      if (req.method==='GET' && pathname==='/online/room-route') {
+        const room = rooms.get(url.searchParams.get('code'));
+        if (!room) throw new RoomError('找不到房间。',404);
+        json(res,200,{ route:room.route });
+        return;
+      }
       if (req.method==='POST' && pathname==='/online/rooms') {
         const body = await readRequest(req);
         if (body?.protocol!==tuning190.protocol) throw new RoomError('联机版本不匹配，请更新到支持协议 v4 的版本。',400);
@@ -745,6 +765,9 @@ export function createRideServer({page,assets,soundDir,iceServers=[{urls:'stun:s
             ...(scene && {districtScene:scene,districtRules:params,...params.roomSettings})};
         }
         if (req.destroyed && !req.complete) return;
+        if (joining && room.route.mapHash && body.mapHash!==room.route.mapHash) {
+          throw new RoomError('地图包内容哈希不一致，请安装房主使用的同一份地图包。',409);
+        }
         const player = addPlayer(room,body.name,body);
         if (!joining) { room.host = player.id; rooms.set(room.code,room); }
         publish(room);
@@ -824,7 +847,7 @@ async function listenWithFallback(server,host,requestedPort,allowFallback) {
 const gameVersion = (page, assets) => /(?:FORZERO:\s*BUDGET[^<]*?|荔园环骑)\s+([0-9.]+)<\/title>/
   .exec(String(assets?.['/index.html']?.body ?? page))?.[1] ?? null;
 
-const desktopSaveVersions = ['3.1.13','3.1.12','3.1.11','3.1.10','3.1.9','3.1.8','3.1.7','3.1.6','3.1.5','3.1.4','3.1.3','3.1.2','3.1.1','3.1.0','3.0.2','3.0.1','3.0.0','2.6.6fork-b7','2.6.6fork-b6','2.6.6fork-b5','2.6.6','2.6.5','2.6.4','2.6.3','2.6.2','2.6.1','2.6.0','2.5.7','2.5.6','2.5.5','2.5.4','2.5.3','2.5.2','2.5.1.1','2.5.1','2.5.0','2.4.0','2.3.4','2.3.3.1','2.3.3','2.3.2','2.3.1',
+const desktopSaveVersions = ['3.1.14','3.1.13','3.1.12','3.1.11','3.1.10','3.1.9','3.1.8','3.1.7','3.1.6','3.1.5','3.1.4','3.1.3','3.1.2','3.1.1','3.1.0','3.0.2','3.0.1','3.0.0','2.6.6fork-b7','2.6.6fork-b6','2.6.6fork-b5','2.6.6','2.6.5','2.6.4','2.6.3','2.6.2','2.6.1','2.6.0','2.5.7','2.5.6','2.5.5','2.5.4','2.5.3','2.5.2','2.5.1.1','2.5.1','2.5.0','2.4.0','2.3.4','2.3.3.1','2.3.3','2.3.2','2.3.1',
   '2.1.0','2.0.0','1.9.1.1','1.9.1','1.9.0','1.8.8','1.8.7','1.8.6','1.8.5','1.8.1'];
 const legacySaveVersions = ['1.8.0','1.7.0','1.6.6','1.6.5','1.6.4','1.6.3','1.6.2','1.6.1','1.6.0','1.5.0'];
 
@@ -849,7 +872,7 @@ async function appInstanceId(saveDir, htmlFile) {
   return createHash('sha256').update(canonical).digest('hex');
 }
 
-export function createAppShell({page,assets,soundDir,saveDir,instanceId=null,previousSaveFile,iceServers,turn,roomPort=8787,roomHost='0.0.0.0',allowPortFallback=true,idleMs=8000,bootTimeoutMs=60_000,onShutdown}={}) {
+export function createAppShell({page,assets,soundDir,saveDir,instanceId=null,previousSaveFile,iceServers,turn,mapPackageDir,roomPort=8787,roomHost='0.0.0.0',allowPortFallback=true,idleMs=8000,bootTimeoutMs=60_000,onShutdown}={}) {
   const staticFiles = buildStaticFiles({page,assets,instanceId});
   const version = gameVersion(page, assets);
   const clients = new Set();
@@ -1012,7 +1035,11 @@ export function createAppShell({page,assets,soundDir,saveDir,instanceId=null,pre
     hostOp = hostOp.then(async ()=>{
       if (closing) throw new RoomError('游戏正在退出。',503);
       if (hostServer) return {ok:true,...hostInfo()};
-      const srv = createRideServer({page,assets,soundDir,iceServers,turn});
+      const maps = sharedRules.mapDefinitions();
+      const hostedMaps = await loadHostedMaps(mapPackageDir, maps).catch(error => {
+        throw new RoomError('无法加载联机地图包：' + error.message, 400);
+      });
+      const srv = createRideServer({page,assets,soundDir,iceServers,turn,maps:[...maps,...hostedMaps]});
       const port = await listenWithFallback(srv,roomHost,roomPort,allowPortFallback);
       hostServer = srv;
       hostPort = port;
@@ -1181,6 +1208,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
   const turn = process.env.RIDE_TURN_URLS && process.env.RIDE_TURN_SECRET ?
     {urls:process.env.RIDE_TURN_URLS.split(',').map(url=>url.trim()).filter(Boolean),secret:process.env.RIDE_TURN_SECRET} : undefined;
   const host = process.env.HOST ?? '0.0.0.0';
+  const mapPackageDir = process.env.FORZERO_LAN_MAPS ?? fileURLToPath(new URL('./map-packs', import.meta.url));
   const requestedPort = Number(process.env.PORT ?? 8787);
   const version = gameVersion(page, assets);
 
@@ -1194,14 +1222,16 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
     }
     const idleMs = Number(process.env.RIDE_IDLE_MS ?? 8000);
     const shell = createAppShell({
-      page,assets,soundDir,saveDir,instanceId,previousSaveFile,iceServers,turn,roomPort:requestedPort,roomHost:host,allowPortFallback:!process.env.PORT,
+      page,assets,soundDir,saveDir,instanceId,previousSaveFile,iceServers,turn,mapPackageDir,roomPort:requestedPort,roomHost:host,allowPortFallback:!process.env.PORT,
       idleMs,onShutdown:()=>process.exit(0),
     });
     const appPort = await listenWithFallback(shell.server,'127.0.0.1',appStartPort,!process.env.APP_PORT);
     const localUrl = `http://127.0.0.1:${appPort}/`;
     if (process.argv.includes('--open') || process.env.RIDE_OPEN==='1') openBrowser(localUrl);
   } else {
-    const server = createRideServer({page,assets,soundDir,iceServers,turn});
+    const maps = sharedRules.mapDefinitions();
+    const hostedMaps = await loadHostedMaps(mapPackageDir, maps);
+    const server = createRideServer({page,assets,soundDir,iceServers,turn,maps:[...maps,...hostedMaps]});
     const port = await listenWithFallback(server,host,requestedPort,!process.env.PORT);
     const localUrl = `http://127.0.0.1:${port}/`;
     console.log(`\nFORZERO: BUDGET（有限竞速：地贫线）${version?' '+version:''} 房主联机服务已启动（端口 ${port}）`);
