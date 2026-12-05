@@ -10,7 +10,7 @@ import { hasDistrictClockOrigin, makeDistrictReplayRecord, readDistrictRoundTrac
 /** @typedef {ReturnType<typeof makeDistrictReplayRecord>} Record */
 /** @typedef {{format:string,matchId:string,phase:string,districtScene?:DistrictResult['scene'],districtResult?:DistrictResult | null,
  *   round?:DistrictRound | null,history:DistrictRound[],players:DistrictResult['participants'],roster?:DistrictResult['participants']}} Room */
-/** @typedef {{id:string, scene:DistrictResult['scene'], participants:DistrictResult['participants'], enabled:boolean,
+/** @typedef {{id:string, mode?: 'chase', scene:DistrictResult['scene'], participants:DistrictResult['participants'], enabled:boolean,
  *   rounds: Map<string,DistrictRound>, local: Map<string,RecordedRound>, remote: Map<string,RecordedRound>,
  *   finished: Set<string>, closing: Set<string>, readyPeers: Set<string>, sentPeers: Set<string>, terminal: DistrictResult | null}} Match */
 /** @typedef {{localId:string, enabled:()=>boolean, probeClock:()=>Promise<ClockSample | null>,
@@ -83,7 +83,7 @@ export function createDistrictReplaySession({localId,enabled,probeClock,send,pub
       if (!match) {
         if (state.phase!=='race' || !state.round) return;
         match = {
-          id:state.matchId,scene:state.districtScene,participants:state.roster?.length?state.roster:state.players,
+          id:state.matchId,mode:state.format==='chase'?'chase':undefined,scene:state.districtScene,participants:state.roster?.length?state.roster:state.players,
           enabled:enabled(),rounds:new Map(),local:new Map(),remote:new Map(),finished:new Set(),
           closing:new Set(),readyPeers:new Set(),sentPeers:new Set(),terminal:null,
         };
@@ -101,7 +101,7 @@ export function createDistrictReplaySession({localId,enabled,probeClock,send,pub
       for (const round of state.history) finishRound(match,round);
       if (liveRound) observeRound(match,liveRound);
       if (state.districtResult && !match.terminal) {
-        match.terminal = state.districtResult;
+        match.terminal = match.mode==='chase' ? { ...state.districtResult, participants:match.participants } : state.districtResult;
         showRecord(match);
         for (const {id} of match.participants) if (id!==localId) announce(match,id);
       }
@@ -115,7 +115,7 @@ export function createDistrictReplaySession({localId,enabled,probeClock,send,pub
       if (track) {
         if (lastFrame!==null && (now<lastFrame || now-lastFrame>rules.maxFrameClockGapMs)) track.interrupted=true;
         lastFrame=now;
-        sampleDistrictTrack(track,now,position);
+        sampleDistrictTrack(track,now,position,active.mode==='chase'?rules.chaseSampleIntervalMs:rules.sampleIntervalMs);
       }
     },
     interrupt() {
@@ -152,7 +152,7 @@ export function createDistrictReplaySession({localId,enabled,probeClock,send,pub
     leave() {
       if (!active || active.terminal || !active.rounds.size) return;
       active.terminal = {
-        matchId:active.id,scene:active.scene,participants:active.participants,rounds:[...active.rounds.values()],
+        matchId:active.id,mode:active.mode,scene:active.scene,participants:active.participants,rounds:[...active.rounds.values()],
         endReason:'unconfirmed',
       };
       showRecord(active);

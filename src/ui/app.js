@@ -66,6 +66,7 @@ import { createFirstTurnGuide } from './first-turn-guide.js';
 import { createSettingsController } from './settings-dialog.js';
 import { createRideSession, loadTravelDestination } from './ride-session.js';
 import { createCareerRuntime } from './career-runtime.js';
+import { installStoryWorkshop } from './story-workshop.js';
 import { createCourierControls, registerCourierActivity } from './courier-activity.js';
 import { initCustomSounds, playCustomSound, playSonarEcho, updateRideAudio } from './audio.js';
 import { renderCampusMap, setShowMapComparison } from './minimap.js';
@@ -138,7 +139,7 @@ const ui = Object.fromEntries([
   'sectorFeedback','sectorLabel','sectorGap','exitFeedback','raceReview','reviewReference',
   'slopeGrade','elevationPanel','elevationStats','elevationChart',
   'sectorRows','cornerReview','reviewCornerName','reviewCornerDetail','reviewCornerSpeed',
-  'reviewFeedback','reviewFeedbackText',
+  'reviewFeedback','reviewFeedbackText','reviewAdvice','reviewAdviceText','reviewGarage',
   'friendButton','friendDialog','friendFile','friendDrop','friendStatus','friendClose','friendReady','friendExport','friendTag',
   'onlineButton','onlineDialog','onlineSetup','onlineLobby','onlineFormat','onlineVehicleRule','onlineWeather','onlineCreate','onlineHostInput','onlineJoinForm','onlineCodeInput',
   'onlineJoin','onlineClose','onlineLeave','onlineTitle','onlineCode','onlinePlayers','onlineStanding','onlineRounds',
@@ -508,6 +509,7 @@ function beginTrialWithReason(selection) {
   race.aiCount = aiCount;
   const attempt = race.gameplay.requestWithReason('time-trial', {
     ...rideSession.timedContext(blind ? 'blind' : launchMode), options: environmentOptions, profileId: selection.profileId,
+    storyBudget: selection.storyBudget,
   }, { beforeStart: selection.beforeStart });
   if ('reason' in attempt) {
     if (race.phase === 'free') {
@@ -515,7 +517,7 @@ function beginTrialWithReason(selection) {
       BlindNav.setEnabled(false);
     }
     if (race.startFailure === 'environment') showFriendStartMismatch();
-    else {
+    else if (selection.storyBudget === undefined) {
       openSettings('bike');
       workshop.highlightBudgetParts();
     }
@@ -758,7 +760,7 @@ const career = createCareerRuntime({
     updateHud();
   },
   selectRoute: ({ event }) => selectCourse(event),
-  launchTrial: (profileId, beforeStart) => beginTrialWithReason({ mode: 'solo', profileId, beforeStart }),
+  launchTrial: (profileId, beforeStart, storyBudget) => beginTrialWithReason({ mode: 'solo', profileId, beforeStart, storyBudget }),
 });
 
 export const openCareerPackage = career.open;
@@ -927,6 +929,7 @@ function run() {
     focusStage();
   });
   settings.initSettings(initMapReplay);
+  installStoryWorkshop({ career, race, openSettings, closeSettings });
   const guide = createFirstTurnGuide({
     race, stage, canvas, clearInput,
     resetCamera: () => { cameraRevision++; },
@@ -1358,6 +1361,7 @@ bindOnlineApp({
   beginTrial,
   beginOnlineChaseRound,
   enterOnlineRoom: rideSession.enterRoom,
+  returnToLocalMap: destination => { pendingCampus = { destination, at:performance.now() }; },
   exitOnlineRoom: roomId => {
     if (!rideSession.leaveRoom(roomId)) return;
     refreshBicycleModels?.();

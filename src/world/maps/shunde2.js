@@ -4,7 +4,7 @@ import { Shape } from '../../core/shape.js';
 import { requestSurfaceMeshes } from './shunde2/surface-worker.js';
 import { worldState } from '../../core/state.js';
 import { shunde2English, shunde2Names as names } from '../../data/shunde2-places.js';
-import { shunde2Road } from '../../data/shunde2-road.js';
+import { shunde2Road, shunde2SeedRoutes } from '../../data/shunde2-road.js';
 import {
   emitDeciduous, emitLeapingCarp, emitLowTree, emitMountainTree, emitPagoda, emitPagodaBase, emitPalm,
   emitParkBackdropBuilding, emitParkBackdropHill, emitParkBackdropHouse, emitParkBench, emitParkDirectionSign, emitParkGate, emitRailFence,
@@ -1158,6 +1158,7 @@ registerCampus('shunde2', {
   buildScene: buildShunde2World,
   prepareScene: preparePark2Surfaces,
   buildNetwork: buildShunde2Network,
+  getSeedRoutes: () => shunde2SeedRoutes,
   pitchRemoteRiders: true,
   getCourses: () => shunde2Courses,
   getReplayPaths: () => park2RidingPaths,

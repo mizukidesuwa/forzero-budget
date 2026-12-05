@@ -52,8 +52,8 @@ export function deriveCourseVariant(event, { direction = 'forward', laps = 1 } =
   if (base.networkRevision) {
     derived.networkRevision = base.networkRevision;
     derived.networkEdges = base.networkEdges?.map(edge => ({ ...edge }));
-    if (base.networkApproach) Object.assign(derived, base.networkApproach[variant.direction]);
   }
+  if (base.networkApproach) Object.assign(derived, base.networkApproach[variant.direction]);
   derived.variant = variant;
   derived.environment = base.environment;
   derived.shortcut = base.shortcut;

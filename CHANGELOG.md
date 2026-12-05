@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## 3.1.16
+
+- 房主可从游戏内已导入的地图包创建固定赛道房间。服务端按体积、格式和场景校验后通过邀请下发本房间的地图，客机在离房时清除临时地图。准备和发车继续检查修订、SHA-256 与路线布局。同修订不同内容会被拒绝。实现位于 `server/{server,map-packages}.mjs`、`src/online/map-package-transfer.js` 和 `src/world/map-packages.js`。
+- 新增柳闸渡口示例包 `willow-lock-crossing.json`，随发行构建和地图作者套件提供。地图采用格式 2、目录 6，包含水域、落崖、定点投递、固定赛道 AI、立交桥面与桥下计时、建筑立面、六角亭和岸边植物。附带 `willow-lock-story.json`。
+- 「设置 → 剧情工坊」可导入外部剧情。支持对话、选项、旅行、定点闪送、计时限额和结果分支。正式游玩和试演分别恢复进度，试演成绩与正式存档隔离。核心路径为 `src/race/story-package.js` 和 `src/ui/{career-runtime,story-workshop}.js`。
+- 完赛复盘根据实际碎石和上坡用时给出适合本车的配件，按共享配件价格计算更换后的总价或缺口。「车库改装」打开对应槽位。联机结算可打开计时走线；街区捉人与 1 追 N 在对局结算后提供整场走线及抓捕时刻跳转。核心路径为 `src/race/{feedback,workshop-advice}.js`、`src/ui/{race-review-ui,map-review}.js` 和 `src/online/chase-replay-state.js`。
+- Pages 构建提供安装清单和离线缓存。同一 Pages 地址更新时保留浏览器存档，缓存按构建内容替换。实现位于 `scripts/build-pages.mjs` 和 `src/pages/`。
+- 栖霭湖开放 `Q1` 种子与每周挑战，从 `shunde2-network-v1` 的三个已验收路段按种子选择路线和方向。联机保持固定赛道。地图注册回归摘要加入 Q1 布局及周赛环境，固定赛线、历史影子、驾驶物理和资产基线沿用原快照。
+- 柳闸渡口三条固定赛道正反向共六次原装自行车完赛，三条栖霭湖种子路线的六个方向及一个周码均完赛。已通过 `npm test -- --skip-build`、`node scripts/verify-shunde2.mjs`、`npm run verify:map-assets-perf`、`node scripts/verify-map-author-editor.mjs` 和 `node scripts/verify-career-browser.mjs`。Chrome 验证了地图自动下发与离房清理、超限和同修订冲突拒绝、剧情预算与双档恢复，以及复盘跳到轮胎槽。
+- 原装自行车实跑叠岫岭登高赛完成全部九道计时门，复盘记录 31% 的用时为上坡，建议 ¥140 的短链低齿比。
+- `npm run build -- --pages` 与 `node scripts/verify-pages-pwa.mjs --prebuilt` 验证 Chromium 可安装、断网启动、更新缓存后保留语言和配装。`npm run build:release` 生成并核对了作者套件和两份地图包的文件哈希。
+- 已通过 `npm run lint`、`npm run typecheck`、`node server/verify.mjs`、`node scripts/verify-deterministic-race.mjs` 和 `node scripts/verify-browser.mjs`。`node scripts/verify-four-player.mjs --network-only --shunde2 --drive` 验证栖霭湖四名玩家完赛、计时赛结算回看，以及 1 追 N 和街区捉人的走线交换与抓捕时刻跳转。
+
 ## 3.1.15
 
 - 作者套件附带 `map-editor.html`。双击即可使用 v1–v6 资产目录，在二维视图编辑道路、高度网格、资产、赛线和复位点。摆放器复用游戏的地图格式与场景校验，随套件可离线导入和导出 JSON。

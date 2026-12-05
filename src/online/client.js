@@ -4,10 +4,12 @@ import { desktopInstallId } from '../core/browser-storage.js';
 import { getActiveCampus, getPreferences, getStorage, worldState } from '../core/state.js';
 import { districtChaseRules, districtChaseZoneAt, districtRules, districtScene, districtScenes, districtSceneReference, UCL_DISTRICT_SCENE } from '../data/modes.js';
 import { districtReplayRules } from '../data/district-replay.js';
+import { chaseReplayState } from './chase-replay-state.js';
 import { createDistrictReplaySession } from './district-replay-session.js';
-import { hasSeedCourses, readSeedCode } from '../race/seed-code.js';
+import { readSeedCode } from '../race/seed-code.js';
 import { mapDefinition, mapDefinitions } from '../data/maps.js';
-import { installedMapPackageContent } from '../world/map-packages.js';
+import { releaseRoomMapPackages, roomMapNeedsRestore, selectRoomMapPackage } from '../world/map-packages.js';
+import { hostedMapFields, readMapTransferBody, verifyTransferredMap } from './map-package-transfer.js';
 import { knownWeather, setActiveWeather, weatherChoices } from '../render/atmosphere.js';
 import { workshopBudget } from '../ride/budget.js';
 import { tuning190 } from '../ride/tuning-rules.js';
@@ -466,18 +468,10 @@ function onlineRoutePayload(event) {
   } : null;
 }
 
-async function verifyOnlineMapPackage(origin, route) {
-  if (!route) return undefined;
-  const content = installedMapPackageContent(route.campus, route.mapRevision);
-  if (!route.mapHash && content === null) return undefined;
-  if (content === null) throw new Error(translate('请先安装房主使用的地图包及修订。'));
-  const query = new URLSearchParams({ map:route.campus, revision:route.mapRevision });
-  const remote = await onlineRequest(origin+'/online/map-package?'+query);
-  if (remote.content !== content || !/^[a-f0-9]{64}$/.test(remote.mapHash) ||
-      (route.mapHash && remote.mapHash !== route.mapHash)) {
-    throw new Error(translate('地图包内容哈希不一致，请安装房主使用的同一份地图包。'));
-  }
-  return remote.mapHash;
+async function downloadOnlineMap(origin, code, route) {
+  const query = new URLSearchParams({ code, map:route.campus, revision:route.mapRevision });
+  const remote = await onlineRequest(origin+'/online/map-package?'+query, null, null, false, readMapTransferBody);
+  return verifyTransferredMap(route, remote);
 }
 
 function onlineVehicleForSession(session) {
@@ -501,7 +495,7 @@ function showOnlineMessage(message) {
   app.setText(worldState.ui.onlineStatus,onlineNoticeLabel(message));
 }
 
-function onlineRequest(url,body,token,keepalive=false) {
+function onlineRequest(url,body,token,keepalive=false,read=response=>response.json().catch(()=>null)) {
   let resolved;
   try { resolved = new URL(url, location.href); }
   catch { return Promise.reject(new Error('无法连接联机服务。')); }
@@ -521,7 +515,7 @@ function onlineRequest(url,body,token,keepalive=false) {
       ? '无法连接本机联机服务。请通过「启动游戏.bat」重启游戏，并检查代理是否绕过 127.0.0.1 或防火墙是否放行。'
       : '无法连接房主地址，请确认房主已开房、IP/端口正确，且未被防火墙或代理拦截。');
   }).then(async response=>{
-    const result = await response.json().catch(()=>null);
+    const result = await read(response);
     if (!response.ok || !result) {
       if (result?.error) throw Object.assign(new Error(translate(result.error)), { status: response.status });
       if (resolved.origin===location.origin && !onlineAppMode && onlineSite() &&
@@ -563,7 +557,8 @@ function updateOnlineLatency(session,now) {
   worldState.ui.onlineLatency.title = translate('本机与已测量骑手之间的最高往返延迟');
 }
 
-function onlineStandings(state) {
+function onlineStandings(session) {
+  const { state } = session;
   worldState.ui.onlineRounds.replaceChildren();
   worldState.ui.onlineStanding.replaceChildren();
   const rows = [...state.history];
@@ -598,6 +593,17 @@ function onlineStandings(state) {
         (names.get(id)??translate('已退出骑手'))+' '+(ms===null?translate('未完赛'):app.timeLabel(ms))).join(' / ');
     }
     line.textContent = message`第 ${round.number} 轮 · ${summary || translate('骑行中')}`;
+    if (state.phase!=='race') {
+      const local = session.roundReplays.get(round.id);
+      const replay = districtReplayArchive.get(state.matchId);
+      const segment = replay?.segments.find(item=>item.segmentId===round.id);
+      if (local || segment?.tracks.length) {
+        addReplayButton(line,'回看本轮走线',()=>local ? worldState.hooks.openReplayRecord?.(local)
+          : openChaseReplay(state.matchId,segment.startMs));
+      }
+      const capture = segment?.markers.find(marker=>marker.type==='catch');
+      if (capture) addReplayButton(line,'抓捕瞬间',()=>openChaseReplay(state.matchId,capture.tMs));
+    }
     worldState.ui.onlineRounds.append(line);
   }
   for (const player of state.standing) {
@@ -615,15 +621,44 @@ function onlineStandings(state) {
 const districtReplayArchive = new Map();
 let districtReplayUi;
 const getDistrictReplayRecord = matchId => structuredClone(districtReplayArchive.get(matchId) ?? null);
+const chaseReplayFormat = format => format==='chase' || format===districtChaseRules.format;
+
+function addReplayButton(parent,label,open) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'action';
+  button.textContent = translate(label);
+  button.addEventListener('click',open);
+  parent.append(' ',button);
+}
+
+function openChaseReplay(matchId, initialMs) {
+  const record = getDistrictReplayRecord(matchId);
+  if (!record || !worldState.hooks.openReplayRecord) return;
+  const { result } = record;
+  const status = translate(result.status === 'unconfirmed' ? '赛果未确认' : result.endReason === 'retired' ? '提前退房' : '已结算');
+  const points = result.standing.map(player => message`${player.name} · ${player.points} 分`).join(' / ');
+  const names = new Map(record.participants.map(({ participantId, name }) => [participantId, name]));
+  const rounds = result.rounds.map(({ id, number, results }) => {
+    const segment = record.segments.find(item => item.segmentId === id);
+    const roles = Object.entries(segment?.roles ?? {}).map(([participantId, role]) =>
+      `${names.get(participantId) ?? participantId} ${translate(role === 'hunter' ? '捉人者' : '逃跑者')}`);
+    const winner = results.find(row => row.won && Number.isFinite(row.ms));
+    if (winner) roles.push(`${names.get(winner.id) ?? translate('已退出骑手')} · ${app.timeLabel(winner.ms)}`);
+    return message`第 ${number} 轮 · ${roles.join(' / ')}`;
+  });
+  worldState.hooks.openReplayRecord(record, { initialMs, description: [status, points, ...rounds].filter(Boolean).join(' · ') });
+}
 
 function renderDistrictReplay(session) {
   if (!districtReplayUi) return;
-  const { recordingRow, recording, archive, list } = districtReplayUi;
+  const { recordingRow, recording, archive, list, current } = districtReplayUi;
   const phase = session?.state.phase;
   const inProgress = phase==='race' || phase==='between' || phase==='tuning';
-  recordingRow.hidden = (session?.state.format ?? worldState.ui.onlineFormat.value)!==districtChaseRules.format;
+  recordingRow.hidden = !chaseReplayFormat(session?.state.format ?? worldState.ui.onlineFormat.value);
   recording.disabled = inProgress;
   archive.hidden = !districtReplayArchive.size || inProgress;
+  current.hidden = phase!=='done' || !districtReplayArchive.has(session.state.matchId);
   if (archive.hidden) return;
   const selected = list.value;
   list.replaceChildren(...[...districtReplayArchive.values()].reverse().map(record=>{
@@ -651,7 +686,7 @@ function setupDistrictReplay(session) {
       if (!record) return;
       districtReplayArchive.set(record.matchId,record);
       if (districtReplayArchive.size>districtReplayRules.maxStoredMatches) districtReplayArchive.delete(districtReplayArchive.keys().next().value);
-      renderDistrictReplay(onlineRoom);
+      renderOnline();
     },
     label:event=>translate({
       trigger:'区域已触发',escape:'撤离成功',catch:'拦截成功',timeout:'守到超时',retire:'骑手已退场',
@@ -679,7 +714,7 @@ function playerGearSummary(player,rule) {
 
 function populateOnlineLobbyCourses(campus,currentId) {
   worldState.ui.onlineLobbyCourse.replaceChildren();
-  for (const event of availableCourses(campus)) {
+  for (const event of onlineCourseChoices(campus)) {
     const opt = document.createElement('option');
     opt.value = event.id;
     opt.textContent = courseTitle(event);
@@ -688,6 +723,11 @@ function populateOnlineLobbyCourses(campus,currentId) {
   if (currentId && Array.from(worldState.ui.onlineLobbyCourse.options).some(o=>o.value===currentId)) {
     worldState.ui.onlineLobbyCourse.value = currentId;
   }
+}
+
+function onlineCourseChoices(campus) {
+  const supported = mapDefinition(campus)?.online ?? [];
+  return availableCourses(campus).filter(event=>supported.includes(event.networkRevision?'network':event.seed?'seed':'fixed'));
 }
 
 function onlineTuningRemainingSec(session,now=performance.now()) {
@@ -872,7 +912,7 @@ function renderOnline() {
   worldState.ui.onlineGarage.hidden = state.phase==='race';
   worldState.ui.onlineGarage.disabled = onlineBusy || (waiting && Boolean(self?.ready));
   worldState.ui.onlineInvite.hidden = state.phase!=='lobby';
-  onlineStandings(state);
+  onlineStandings(session);
   updateOnlineTuningBanner(session,performance.now());
   if (onlineNotice) return;
   const guidance = !session.course?'正在载入房间赛道…':!session.clockReady?'正在同步发车时钟…':state.phase==='done'?
@@ -924,6 +964,7 @@ function checkOnlineMap(route) {
     throw new Error(translate('本机缺少所需地图或修订') + ' ' + route?.campus + '@' + (route?.mapRevision ?? '?'));
   }
 }
+const hasOnlineSeed = campus => mapDefinition(campus)?.online.includes('seed');
 
 function resolveOnlineDistrict(state) {
   if (state.format!==districtChaseRules.format) return null;
@@ -965,12 +1006,17 @@ async function loadOnlineCourse(session) {
     const routeKey = onlineRouteKey(route);
     let event, district;
     try {
-      checkOnlineMap(route);
-      if (route.mapHash && session.verifiedMapHash !== route.mapHash) {
-        session.verifiedMapHash = await verifyOnlineMapPackage(session.origin, route);
+      if (route.mapHash && session.mapTransfer?.mapHash!==route.mapHash) {
+        const pack = await downloadOnlineMap(session.origin,session.state.code,route);
+        if (onlineRoom!==session) return;
+        if (routeKey!==onlineRouteKey(session.state.route)) continue;
+        session.mapTransfer = { mapHash:route.mapHash, pack };
       }
+      if (route.mapHash) selectRoomMapPackage(session.mapTransfer.pack);
+      checkOnlineMap(route);
       district = resolveOnlineDistrict(session.state);
-      event = route.campus===getActiveCampus() ? findOnlineCourse(route) : await new Promise((resolve,reject)=>{
+      event = route.campus===getActiveCampus() && (!route.mapHash || worldState.race.event.mapRevision===route.mapRevision)
+        ? findOnlineCourse(route) : await new Promise((resolve,reject)=>{
         worldState.hooks.setPendingCampus({destination:route.campus,at:performance.now()+30,online:{session,route,resolve,reject}});
       });
     } catch (error) {
@@ -1028,7 +1074,8 @@ function receiveOnlineRoom(session,state) {
   }
   const previous = session.state;
   session.state = state;
-  session.districtReplay?.observe(state);
+  if (state.matchId !== previous.matchId) session.roundReplays.clear();
+  session.districtReplay?.observe(state.format==='chase' ? chaseReplayState(state) : state);
   const players = new Set(state.players.map(player=>player.id));
   for (const [id,peer] of session.peers) {
     if (players.has(id)) continue;
@@ -1066,7 +1113,7 @@ function receiveOnlineRoom(session,state) {
     if (state.phase==='between' && previous.phase==='race' && state.format==='random' && session.id===state.host) {
       const campus = state.route?.campus ?? getActiveCampus();
       let nextCourse;
-      if (!hasSeedCourses(campus)) {
+      if (!hasOnlineSeed(campus)) {
         const list = coursesByCampus[campus];
         nextCourse = list[Math.floor(Math.random()*list.length)];
       } else {
@@ -1132,7 +1179,7 @@ async function joinOnline(code) {
     const entry = {...onlineProfilePayload(),protocol:tuning190.protocol,roundIdentity:true,raceProgress:true,districtChase:true};
     const format = worldState.ui.onlineFormat.value;
     const district = format===districtChaseRules.format;
-    let routeEvent = event;
+    let routeEvent = onlineCourseChoices(event.campus).some(item=>item.id===event.id) ? event : coursesByCampus[event.campus][0];
     const chosenSceneId = worldState.ui.onlineDistrictScene?.value;
     const selectedDistrictScene = district
       ? (districtScenes().find(scene => scene.sceneId === chosenSceneId) ?? districtScene(UCL_DISTRICT_SCENE))
@@ -1141,7 +1188,7 @@ async function joinOnline(code) {
     if (!code && district && selectedDistrictScene) {
       routeEvent = coursesByCampus[selectedDistrictScene.mapId].find(course=>course.id===selectedDistrictScene.courseId);
     } else if (!code && format==='random') {
-      if (!hasSeedCourses(event.campus)) {
+      if (!hasOnlineSeed(event.campus)) {
         const list = coursesByCampus[event.campus];
         routeEvent = list[Math.floor(Math.random()*list.length)];
       } else {
@@ -1150,21 +1197,19 @@ async function joinOnline(code) {
         worldState.seedCourses[event.campus] = routeEvent;
       }
     }
-    let mapHash;
-    let route;
+    let mapTransfer;
+    let routeFields;
     if (code) {
       const preview = await onlineRequest(origin+'/online/room-route?'+new URLSearchParams({ code }))
         .catch(error => { if (error.status !== 404) throw error; return null; });
       if (preview?.route?.mapHash) {
-        checkOnlineMap(preview.route);
-        mapHash = await verifyOnlineMapPackage(origin, preview.route);
+        const pack = await downloadOnlineMap(origin, code, preview.route);
+        mapTransfer = { mapHash:preview.route.mapHash, pack };
       }
     } else {
-      route = onlineRoutePayload(routeEvent);
-      mapHash = await verifyOnlineMapPackage(origin, route);
-      if (mapHash) route.mapHash = mapHash;
+      routeFields = await hostedMapFields(onlineRoutePayload(routeEvent));
     }
-    const details = code ? {code,mapHash} : {
+    const details = code ? {code,mapHash:mapTransfer?.mapHash} : {
       format,
       vehicleRule:format==='triathlon'?'bike':worldState.ui.onlineVehicleRule.value,
       weather:worldState.ui.onlineWeather.value,
@@ -1174,13 +1219,15 @@ async function joinOnline(code) {
       tuningSeconds:Math.max(0,Math.min(180,Math.round(Number(worldState.ui.onlineTuningTime?.value??30)||0))),
       collision:worldState.ui.onlineCollision?.value==='on',traffic:worldState.ui.onlineTraffic.value,
       ...(district && {districtScene:selectedDistrictRef,...districtChaseRules.roomSettings}),
-      route,
+      ...routeFields,
     };
     const {id,token,room,iceServers} = await onlineRequest(origin+ONLINE_API,{...entry,...details});
+    const returnCampus = getActiveCampus();
     const rideSessionId = app.enterOnlineRoom();
     onlineRoom = worldState.onlineRoom = session = {id,token,origin,ownedHost,hostLease,state:room,iceServers,url:origin+ONLINE_API+'/'+room.code,peers:new Map(),
-      hostAddresses:initialAddresses,rideSessionId,roomBike:worldState.race.bike,roomVehicle:worldState.race.vehicle,verifiedMapHash:mapHash};
-    if (room.format===districtChaseRules.format) setupDistrictReplay(session);
+      hostAddresses:initialAddresses,rideSessionId,returnCampus,roomBike:worldState.race.bike,roomVehicle:worldState.race.vehicle,mapTransfer,
+      roundReplays:new Map()};
+    if (chaseReplayFormat(room.format)) setupDistrictReplay(session);
     subscribeOnline(session);
     if (!ownedHost) void loadOnlineHostInfo(session);
     await Promise.all([setOnlineCourse(session),syncOnlineClock(session)]);
@@ -1209,6 +1256,9 @@ function leaveOnline(notify=true, session=onlineRoom) {
     worldState.hooks.setPendingCampus?.(null);
   }
   app.exitOnlineRoom(session.rideSessionId);
+  const returnToLocalMap = roomMapNeedsRestore(getActiveCampus());
+  releaseRoomMapPackages();
+  if (returnToLocalMap) app.returnToLocalMap(session.returnCampus);
   showOnlineMessage(session.ownedHost?'已关闭房间。':'已退出房间。');
   renderOnline();
 }
@@ -1228,9 +1278,9 @@ async function onlineLobbyCommand(body) {
       if (onlineRoom!==session || !hasOnlineCourse(session) || onlineRouteKey(route)!==session.routeKey) return;
       body = { ...body, routeCode:route.code, routeLayout:route.layout, mapRevision:route.mapRevision, mapHash:route.mapHash };
     } else if (body.action==='config' && body.route) {
-      const mapHash = await verifyOnlineMapPackage(session.origin, body.route);
+      const routeFields = await hostedMapFields(body.route);
       if (onlineRoom!==session) return;
-      if (mapHash) body = { ...body, route:{ ...body.route, mapHash } };
+      body = { ...body, ...routeFields };
     }
     await onlineCommand(session,body);
   } catch (error) { showOnlineMessage(error.message); }
@@ -1248,12 +1298,12 @@ async function hostSelectOnlineCourse(campus,courseId,randomSeed=false) {
   if (!session || session.id!==session.state.host || session.state.phase==='race' || session.state.format===districtChaseRules.format) return;
   let event;
   if (randomSeed) {
-    if (!hasSeedCourses(campus)) return;
+    if (!hasOnlineSeed(campus)) return;
     const code = readSeedCode(Math.random().toString(36).slice(2,7).toUpperCase(), campus);
     event = makeSeedCourse(code,campus);
     worldState.seedCourses[campus] = event;
   } else {
-    event = availableCourses(campus).find(c=>c.id===courseId) ?? coursesByCampus[campus][0];
+    event = onlineCourseChoices(campus).find(c=>c.id===courseId) ?? coursesByCampus[campus][0];
   }
   await hostUpdateOnlineConfig({
     route:onlineRoutePayload(event),
@@ -1364,6 +1414,8 @@ function tickOnline(now) {
   if (worldState.race.phase==='done'&&!session.reported) {
     session.reported = true;
     const ms = Math.round(worldState.race.elapsed);
+    const replay = worldState.race.lastRun?.replayRecord;
+    if (replay) session.roundReplays.set(round.id,replay);
     void onlineCommand(session,{action:'finish',...roundCommand,ms}).catch(error=>{
       if (onlineRoom!==session || session.state.phase!=='race'||roundIdentity(session.state.round)!==identity) return;
       showOnlineMessage(error.message);
@@ -1379,30 +1431,15 @@ function initOnline() {
     archive:document.getElementById('districtReplayArchive'),
     list:document.getElementById('districtReplayList'),
     open:document.getElementById('districtReplayOpen'),
+    current:document.getElementById('onlineCurrentReplay'),
   };
-  const {recording,list,open} = districtReplayUi;
+  const {recording,list,open,current} = districtReplayUi;
   try { recording.checked=getStorage()?.getItem(districtReplayRules.recordingKey)!=='off'; } catch {}
   recording.addEventListener('change',()=>{
     try { getStorage()?.setItem(districtReplayRules.recordingKey,recording.checked?'on':'off'); } catch {}
   });
-  open.addEventListener('click',()=>{
-    const record = getDistrictReplayRecord(list.value);
-    if (!record || !worldState.hooks.openReplayRecord) return;
-    const { result } = record;
-    const status = translate(result.status === 'unconfirmed' ? '赛果未确认' : result.endReason === 'retired' ? '提前退房' : '已结算');
-    const points = result.standing.map(player => message`${player.name} · ${player.points} 分`).join(' / ');
-    const names = new Map(record.participants.map(({ participantId, name }) => [participantId, name]));
-    const rounds = result.rounds.map(({ id, number, results }) => {
-      const segment = record.segments.find(item => item.segmentId === id);
-      const roles = Object.entries(segment?.roles ?? {}).map(([participantId, role]) =>
-        `${names.get(participantId) ?? participantId} ${translate(role === 'hunter' ? '捉人者' : '逃跑者')}`);
-      const winner = results.find(row => row.won && Number.isFinite(row.ms));
-      if (winner) roles.push(`${names.get(winner.id) ?? translate('已退出骑手')} · ${app.timeLabel(winner.ms)}`);
-      return message`第 ${number} 轮 · ${roles.join(' / ')}`;
-    });
-    worldState.ui.onlineDialog.close();
-    worldState.hooks.openReplayRecord(record, { description: [status, points, ...rounds].filter(Boolean).join(' · ') });
-  });
+  open.addEventListener('click',()=>openChaseReplay(list.value));
+  current.addEventListener('click',()=>openChaseReplay(onlineRoom?.state.matchId));
   document.addEventListener('visibilitychange',()=>{ if (document.hidden) onlineRoom?.districtReplay?.interrupt(); });
   document.addEventListener('freeze',()=>onlineRoom?.districtReplay?.interrupt());
   const params = new URLSearchParams(location.hash.slice(1));

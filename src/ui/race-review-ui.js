@@ -29,6 +29,21 @@ export function createRaceReviewController({
   syncWeather,
   setActiveWeather,
 }) {
+  ui.reviewGarage.addEventListener('click', () => {
+    const run = race.lastRun;
+    if (!run?.advice || getOnlineRoom() || getPendingCampus() || race.phase !== 'done') return;
+    openSettings('bike');
+    if (run.vehicle !== race.rider.vehicle) return;
+    const { slot } = run.advice;
+    const control = run.vehicle === 'bike' ? ui[slot === 'tyres' ? 'bikeTyres' : 'bikeGears']
+      : document.getElementById('vehSlot-' + slot);
+    if (control) {
+      const group = control.closest('details');
+      if (group) group.open = true;
+      control.focus();
+    }
+  });
+
   function updateCoach(hideBrakeLine) {
     const running = race.phase === 'race' && !race.paused && race.onGuide;
     const track = race.event;
@@ -106,6 +121,15 @@ export function createRaceReviewController({
     const highlights = race.lastRun?.feedback?.highlights ?? [];
     ui.reviewFeedback.hidden = !highlights.length;
     setRawText(ui.reviewFeedbackText, highlights.map(feedbackLabel).join(' · '));
+    const advice = race.lastRun?.advice;
+    ui.reviewAdvice.hidden = !advice || Boolean(getOnlineRoom());
+    if (advice && !ui.reviewAdvice.hidden) {
+      const { reason, name, share, total, cap, excess } = advice;
+      const terrain = reason === 'gravel' ? message`碎石占用时 ${share}%` : message`上坡占用时 ${share}%`;
+      setRawText(ui.reviewAdviceText, excess
+        ? message`${terrain}，可换「${translate(name)}」；要控制在 ¥${cap}，还需省 ¥${excess}。`
+        : message`${terrain}，可换「${translate(name)}」，换后配装 ¥${total} / ¥${cap}。`);
+    }
   }
 
   function startSectorPractice(fromGate, toGate) {

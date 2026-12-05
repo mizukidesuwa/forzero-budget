@@ -3,7 +3,7 @@ import { getActiveCampus, worldState } from '../core/state.js';
 import { blindNavRules } from '../data/modes.js';
 import { routeRules } from '../data/routes.js';
 import { brakingCorners, makeBenchmark } from '../race/records.js';
-import { readSeedCode, seedRandom } from '../race/seed-code.js';
+import { isWeeklySeed, readSeedCode, seedRandom } from '../race/seed-code.js';
 import { mapDefinition } from '../data/maps.js';
 import { getCampusProvider } from './registry.js';
 import { seedRoadNetwork } from './road-network.js';
@@ -369,6 +369,23 @@ export function makeSeedCourse(code, campus, mapRevision) {
   if (!map?.seed || readSeedCode(code, campus, map.mapRevision) !== code) return null;
   const provider = getCampusProvider(campus, map.mapRevision);
   if (provider?.makeSeedCourse) return provider.makeSeedCourse(code);
+  if (provider?.getSeedRoutes) {
+    const pool = provider.getSeedRoutes(), random = seedRandom(code);
+    const selection = Math.floor(random() * pool.length * 2);
+    const ids = pool[selection % pool.length];
+    if (!ids?.length) return null;
+    const direction = selection < pool.length ? 1 : -1;
+    const refs = direction === 1 ? ids : [...ids].reverse();
+    const generated = makeNetworkCourse({
+      campus, mapRevision:map.mapRevision, source:'network', networkRevision:map.workshop?.revision,
+      variant:{direction:'forward',laps:1}, edges:refs.map(id=>({id,direction})),
+    });
+    if (!generated) return null;
+    delete generated.networkRevision;
+    delete generated.networkEdges;
+    const environment = weeklyEnvironment(code);
+    return Object.assign(generated,{ id:'seed-' + code, seed:code, environment, name:(environment ? '每周挑战 ' : '种子赛 ') + code });
+  }
   const current = mapDefinition(campus);
   const buildNetwork = seedNetworks[map.seed.generator];
   if (map !== current || !buildNetwork || getActiveCampus() !== campus) return null;
@@ -376,7 +393,7 @@ export function makeSeedCourse(code, campus, mapRevision) {
   if (!loadedSeedNetworks.has(key)) loadedSeedNetworks.set(key, buildNetwork());
   const network = loadedSeedNetworks.get(key);
   let candidate = searchSeedTrack(network, seedRandom(code), campus);
-  const weekly = /^W\d{8}$/.test(code.split('-')[1]);
+  const weekly = isWeeklySeed(code);
   if (weekly && !candidate) candidate = searchSeedTrack(network, seedRandom(readSeedCode('326', campus)), campus);
   if (!candidate) return null;
   const { path, route, starts, start, goal } = candidate;

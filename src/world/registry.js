@@ -34,6 +34,14 @@ export function getCampusProvider(id, mapRevision) {
   return campusProviders.get(id)?.get(revision) ?? null;
 }
 
+/** @param {string} id @param {string} revision */
+export function unregisterCampus(id, revision) {
+  const versions = campusProviders.get(id);
+  if (!versions?.delete(revision)) return;
+  if (!versions.size) campusProviders.delete(id);
+  mapViews.delete(id + '@' + revision);
+}
+
 /**
  * @param {Readonly<MapBounds>} bounds
  * @param {number} rotation

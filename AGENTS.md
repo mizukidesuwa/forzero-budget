@@ -84,7 +84,7 @@
 华南的栖霭湖山道在 `v2.6.6`（`031cf5e`）基线上接入。同步时保留地图及其挂接。
 
 - 地图源码位于 `src/world/maps/shunde2.js`、`src/world/maps/shunde2/` 和 `src/data/shunde2-road.js`，虚构地名和双语文案集中在 `src/data/shunde2-places.js`。门楼、湖心雕塑、远景和双塔发射器位于 `src/world/assets/{park-gate,lake-sculpture,park-backdrop,pagodas}.js`，从资产索引导出。地图键为 `shunde2`，四条赛线沿用 `shunde2-loop-3:` 成绩前缀。原版 `shunde` 使用自己的地图和成绩键。
-- 核对世界注册、场景上传、碰撞与高程、碎石物理、风场、计时与闪送、导览与旅行、勋章与好友影子、中英文、联机和测试导出。联机和路线代码共用客户端与服务端的地图资料。栖霭湖山道使用固定赛道。
+- 核对世界注册、场景上传、碰撞与高程、碎石物理、风场、计时与闪送、导览与旅行、勋章与好友影子、中英文、联机和测试导出。联机和路线代码共用客户端与服务端的地图资料。栖霭湖山道的局域网房间使用固定赛道。
 - `scripts/fixtures/runtime-baseline.json` 的课程快照共 **24 条**。上游的 20 条来自 v2.6.0 的发布快照，另外 4 条来自 fork 的 b5 基线。同步后按目标版验证并记录合法差异。
 - 栖霭湖山道随主线正式版交付。开发阶段在独立分支记录阶段提交，整版验收后更新 `package.json`、锁文件、构建版本、CHANGELOG 和存档迁移入口，统一发行 3.0.0。桌面、手机、服务端说明和包名从同一正式版本生成。
 - 必需门禁包括 `npm run lint`、`npm run typecheck`、`npm run build` 和 `node scripts/verify-shunde2.mjs`。改动面较大时运行 `npm run verify:all`，并用 `node scripts/verify-four-player.mjs --shunde2` 验证新图联机。

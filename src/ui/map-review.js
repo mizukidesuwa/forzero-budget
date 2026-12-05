@@ -40,11 +40,11 @@ export function createMapReview({ ui, race, getMapOpen, openMap, redraw, timeLab
     selector.hidden = choices.length <= 1;
     selector.replaceChildren(...choices.map(({ label }, index) => new Option(label, String(index))));
     const splits = player?.record.result?.splitsMs ?? run?.splits;
-    splitPicker.hidden = !Array.isArray(splits) || !splits.length;
-    splitPicker.replaceChildren(new Option(translate('定位分段'), ''));
-    if (!splitPicker.hidden) {
-      splitPicker.append(...splits.map((split, index) => new Option(`${index + 1} · ${timeLabel(split)}`, String(split))));
-    }
+    const positions = Array.isArray(splits) ? splits.map((split, index) => new Option(`${index + 1} · ${timeLabel(split)}`, String(split))) : [];
+    const events = player?.record.segments.flatMap(segment => segment.markers.map(marker =>
+      new Option(`${translate(marker.label)} · ${timeLabel(marker.tMs)}`, String(marker.tMs)))) ?? [];
+    splitPicker.hidden = !positions.length && !events.length;
+    splitPicker.replaceChildren(new Option(translate(events.length ? '定位分段或事件' : '定位分段'), ''), ...positions, ...events);
   }
 
   function openReplayRecord(record, options = {}) {
@@ -54,6 +54,7 @@ export function createMapReview({ ui, race, getMapOpen, openMap, redraw, timeLab
       ? [timeLabel(timeMs),splitsMs.map(timeLabel).join(' / ')].filter(Boolean).join(' · ') : '';
     mapReplay.external = { player, description: [options.description,times].filter(Boolean).join(' · ') };
     reset(player);
+    if (Number.isFinite(options.initialMs)) mapReplay.time = options.initialMs;
     if (ui.onlineDialog.open) ui.onlineDialog.close();
     openMap(true);
     update(0);

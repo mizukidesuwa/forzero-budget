@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { rideCourse } from './lib/drive-course.mjs';
 import { CampusCourier, courierLandmarkAt } from '../src/race/courier.js';
+import { loadStoryPackage } from '../src/race/story-package.js';
 import { verifyCycleCrossing } from './lib/verify-cycle-crossing.mjs';
 import { createCycleFootbridge, emitSashWindow, emitCantedBay, emitSteppedGable } from '../src/world/assets/index.js';
 import { facadeMaterials } from '../src/data/map-authoring.js';
@@ -382,6 +383,43 @@ for (const mode of ['duel','team']) {
   assert.equal(trial.nextGate,authoredEvent.gates.length);
 }
 console.log('Map format v2 passed fixed delivery, both hazard recoveries and fixed-course AI starts.');
+
+const willow = installMapPackage(files.get('willow-lock-crossing.json'));
+const willowPack = parseMapPackage(files.get('willow-lock-crossing.json'));
+assert.equal(willowPack.schemaVersion,2);
+assert.equal(willowPack.assetVersion,6);
+setActiveCampus(willow.id);
+buildRidingScene(willow.id);
+const willowQuery = createWorldQuery(willow.id,willow.mapRevision);
+assert.equal(willowQuery.waterHazardAt(-82,-12),true);
+assert.equal(willowQuery.cliffHazardAt(109,108),true);
+assert.ok(!willowQuery.safeToRide(81,72),'Flowering tree trunk must have collision');
+const [lock,deck] = coursesByCampus[willow.id];
+assert.ok(Math.hypot(lock.gates[1].p[0]-deck.gates[1].p[0],lock.gates[1].p[2]-deck.gates[1].p[2]) < .05);
+assert.ok(willowQuery.courseGround(deck,deck.gates[1].p)[1] - willowQuery.courseGround(lock,lock.gates[1].p)[1] > 5);
+for (const route of coursesByCampus[willow.id]) {
+  for (const direction of ['forward','reverse']) {
+    const run = rideCourse(getCourseVariant(route,{ direction }),false,75);
+    assert.equal(run.phase,'done',JSON.stringify(run));
+    assert.equal(run.passed,route.gates.length);
+    console.log(`Willow Lock ${route.id} ${direction}: ${(run.elapsed/1000).toFixed(3)} s.`);
+  }
+}
+for (const [mode,count] of [['duel',1],['team',3]]) {
+  const trial = new TimeTrial(lock);
+  trial.raceMode = mode;
+  trial.start();
+  assert.equal(trial.rivals.length,count);
+  for (let i=0;i<120*60 && ['count','race'].includes(trial.phase);i++) trial.step({gas:true});
+  assert.equal(trial.phase,'done');
+  assert.equal(trial.lastRun.advice?.name,'越野胎');
+  assert.equal(trial.lastRun.advice?.total,180);
+}
+assert.equal(loadStoryPackage(JSON.parse(files.get('willow-lock-story.json')),{
+  map:(id,revision)=>Boolean(resolveMap(id,revision)),
+  route:({routeCode})=>Boolean(resolveRouteRef(routeCode)),
+  landmark:({mapId,mapRevision,landmarkId})=>Boolean(courierLandmarkAt(mapId,landmarkId,mapRevision)),
+}).id,'willow-lock-dispatch');
 
 const browserCase = process.argv.slice(2).find(arg => arg.startsWith('--browser-case='))?.split('=')[1];
 assert.ok(browserCase === undefined || ['contract', 'handoff', 'quarry', 'published'].includes(browserCase), 'Unknown map browser case');

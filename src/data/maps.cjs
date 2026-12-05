@@ -61,6 +61,14 @@ function selectMapRevision(id, mapRevision) {
   return true;
 }
 
+/** @param {string} id @param {string} mapRevision */
+function unregisterMapDefinition(id, mapRevision) {
+  const versions = revisions.get(id);
+  if (!versions?.delete(mapRevision)) return;
+  if (current.get(id)?.mapRevision === mapRevision) current.delete(id);
+  if (!versions.size) revisions.delete(id);
+}
+
 function mapDefinitions() {
   return [...current.values()];
 }
@@ -106,7 +114,7 @@ registerMapDefinition({
     bounds: { minX: -175, maxX: 420, minZ: -75, maxZ: 725 } },
   labels: { title: '栖霭湖山道导览图', button: '栖霭湖山道导览', free: '栖霭湖山道周边道路', zoom: '看全园', stationHint: '旅行站位于雾楹门广场' },
   fixedCourses: ['shunde2-lake', 'shunde2-climb', 'shunde2-descent', 'shunde2-grand'],
-  workshop: { revision: 'shunde2-network-v1' },
+  workshop: { revision: 'shunde2-network-v1' }, seed: { prefix:'Q',version:1,generator:'workshop' },
   online: ['fixed'], recordPrefix: 'shunde2-loop-3:',
 });
 
@@ -114,4 +122,4 @@ const CAMPUS_NETWORKS = Object.freeze(Object.fromEntries(mapDefinitions().map(ma
   map.id, map.workshop?.revision ?? map.legacyNetworkRevision ?? null,
 ])));
 
-module.exports = { CAMPUS_NETWORKS, mapDefinition, mapDefinitions, registerMapDefinition, selectMapRevision, supportsRouteSource };
+module.exports = { CAMPUS_NETWORKS, mapDefinition, mapDefinitions, registerMapDefinition, selectMapRevision, unregisterMapDefinition, supportsRouteSource };

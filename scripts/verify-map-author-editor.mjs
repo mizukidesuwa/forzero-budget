@@ -104,6 +104,14 @@ try {
   assert.ok(Math.abs(exported.roads[0].points[1][0]-85)<.5,JSON.stringify(exported.roads[0].points));
   assert.ok(Math.abs(exported.terrain.heights[0]-1.5)<.05);
 
+  await editor.evaluate(`(() => {
+    const transfer = new DataTransfer(), select = document.getElementById('map-file');
+    transfer.items.add(new File([${JSON.stringify(files.get('willow-lock-crossing.json').toString())}],'willow-lock-crossing.json'));
+    select.files=transfer.files; select.dispatchEvent(new Event('change'));
+  })()`);
+  await editor.wait(`document.getElementById('validation').textContent.includes('校验通过') &&
+    [...document.querySelectorAll('#inspector input')].some(input=>input.value==='willow-lock-crossing')`,'Open the official v6 map in the offline editor');
+
   const storage = new Map();
   setStorage({getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value)});
   installMapPackage(JSON.stringify(exported));
@@ -116,13 +124,14 @@ try {
   const assets = await loadStaticAssets(pathToFileURL(resolve(process.env.FORZERO_RELEASE_DIR ?? 'dist-v2/desktop','index.html')));
   const hosted = prepareHostedMap(JSON.stringify(exported));
   const builtIn = mapDefinitions().filter(map => map.id!==hosted.id);
-  server = createRideServer({assets,maps:[...builtIn,hosted],iceServers:[]});
+  server = createRideServer({assets,maps:builtIn,iceServers:[]});
   server.listen(0,'127.0.0.1');
   await once(server,'listening');
   const origin = 'http://127.0.0.1:'+server.address().port;
   async function game(pack) {
     const app = await page(origin,true);
     await app.wait('globalThis.__FORZERO__?.ready===true','Game startup');
+    if (!pack) return app;
     await app.evaluate(`(() => {
       const f=__FORZERO__; f.stage.style.display='none'; f.openSettings();
       const upload=new DataTransfer();
@@ -148,6 +157,15 @@ try {
   const route = await host.evaluate('__FORZERO__.onlineRoom.state.route');
   assert.equal(route.mapHash,hosted.mapHash);
   const code = await host.evaluate('__FORZERO__.onlineRoom.state.code');
+  const protocol = await host.evaluate('__FORZERO__.onlineRoom.state.protocol');
+  const postPackage = mapPackage => fetch(origin+'/online/rooms',{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({protocol,format:'bo1',route,mapPackage}),
+  });
+  assert.equal((await postPackage({...exported,roads:[]})).status,400,'Reject a map with invalid scene data');
+  assert.equal((await postPackage({...exported,name:'x'.repeat(280_000)})).status,413,'Enforce the upload size limit');
+  const mapQuery = new URLSearchParams({map:route.campus,revision:route.mapRevision});
+  assert.equal((await fetch(origin+'/online/map-package?'+mapQuery)).status,404,'The uploaded map is scoped to the room');
   async function submitJoin(app) {
     await app.evaluate(`(() => {
       const u=__FORZERO__.ui;u.onlineButton.click();u.onlineCodeInput.value=${JSON.stringify(code)};u.onlineJoinForm.requestSubmit();
@@ -159,9 +177,11 @@ try {
   await submitJoin(wrong);
   await wrong.wait("document.getElementById('onlineStatus').textContent.includes('哈希不一致')",'Reject different same-revision content');
   assert.equal(await host.evaluate('__FORZERO__.onlineRoom.state.players.length'),1);
-  const peer = await game(exported);
+  const peer = await game();
+  await peer.evaluate("Object.defineProperty(crypto,'subtle',{value:undefined})");
   await submitJoin(peer);
-  await peer.wait('__FORZERO__.onlineRoom?.course && __FORZERO__.onlineRoom.clockReady','Matching map joins and rebuilds');
+  await peer.wait('__FORZERO__.onlineRoom?.course && __FORZERO__.onlineRoom.clockReady','Guest receives and rebuilds the room map');
+  assert.equal(await peer.evaluate("localStorage.getItem('szu-litchi-map-content-v1')"),null);
   for (const app of [host,peer]) {
     await app.wait("__FORZERO__.onlineRoom.peers.size===1 && [...__FORZERO__.onlineRoom.peers.values()].some(p=>p.channel?.readyState==='open')",'Authored room WebRTC');
     await app.evaluate('__FORZERO__.ui.onlineReady.click()');
@@ -169,7 +189,10 @@ try {
   await host.wait('__FORZERO__.onlineRoom.state.players.every(p=>p.ready)','Both verified maps are ready');
   await host.evaluate('__FORZERO__.ui.onlineStart.click()');
   await peer.wait("__FORZERO__.onlineRoom.state.phase==='race' && __FORZERO__.race.online",'Launch authored online round');
-  console.log('Offline editor passed file:// catalogue and pointer edits, game import and finish, and same-revision LAN joins, rejection and launch.');
+  await peer.evaluate('__FORZERO__.ui.onlineLeave.click()');
+  await peer.wait("!__FORZERO__.onlineRoom && __FORZERO__.activeCampus==='szu' && !__FORZERO__.pendingCampus",'Guest returns to their local map');
+  assert.equal(await peer.evaluate("localStorage.getItem('szu-litchi-map-content-v1')"),null);
+  console.log('Offline editor passed file:// editing, import and finish, and room map upload, automatic guest load, conflict rejection, launch and cleanup.');
 } finally {
   await browser?.close();
   if (server) await new Promise(resolveClose => server.close(resolveClose));

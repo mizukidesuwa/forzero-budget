@@ -67,6 +67,13 @@ export const shunde2Workshop = /** @type {const} */ ({
   },
 });
 
+// Pool order and edges are part of the Q1 seed contract. Both directions are rideable.
+export const shunde2SeedRoutes = /** @type {const} */ ([
+  ['e11','e14'],
+  ['e1','e11','e12','e15','e20','e18','e19'],
+  ['e9','e22','e23','e24'],
+]);
+
 export const shunde2Road = /** @type {const} */ ({
   // Reference road chainage, before the local alignments in shunde2/layout.js.
   mountainGravel: { from: 2459, to: 2599 },

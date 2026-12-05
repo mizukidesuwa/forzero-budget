@@ -334,6 +334,11 @@ try {
   assert.ok(standing.every(p => p.finishes === 1));
   if (!drive) assert.deepEqual(standing.map(p => p.points), [4, 3, 2, 1]);
   console.log(drive ? 'PASS: four accelerated driven laps and room settlement' : 'PASS: four simulated finish submissions and ranking');
+  if (drive) {
+    await pages[0].evalPage("__FORZERO__.ui.onlineRounds.querySelector('button').click()");
+    await wait(pages[0],"!__FORZERO__.ui.mapScreen.hidden && !__FORZERO__.ui.mapReplay.hidden",'open finished local round replay');
+    await pages[0].evalPage('__FORZERO__.ui.mapReturn.click(); __FORZERO__.ui.onlineButton.click()');
+  }
 
   const weather = original.weather==='rain' ? 'day' : 'rain';
   await pages[0].evalPage(`(()=>{const select=__FORZERO__.ui.onlineLobbyWeather;select.value=${JSON.stringify(weather)};select.dispatchEvent(new Event('change'))})()`);
@@ -393,6 +398,45 @@ try {
   })()`,'online chase activity replaces the timing panel',20_000)));
   assert.match(await host.evalPage('__FORZERO__.ui.activityTitle.textContent'),/^联机捉人/);
   assert.match(await guest.evalPage('__FORZERO__.ui.activityTitle.textContent'),/^Online Chase/);
+  const chaseMatchId = await host.evalPage('__FORZERO__.onlineRoom.state.matchId');
+  for (let number=1;number<=3;number++) {
+    if (number>1) {
+      for (const page of [host,guest]) {
+        await wait(page,'!__FORZERO__.ui.onlineReady.disabled','next chase round ready');
+        await page.evalPage('__FORZERO__.ui.onlineReady.click()');
+      }
+      await wait(host,'!__FORZERO__.ui.onlineStart.disabled','start the next chase round');
+      await host.evalPage('__FORZERO__.ui.onlineStart.click()');
+      await Promise.all([host,guest].map(page=>wait(page,`__FORZERO__.onlineRoom.state.round?.number===${number} &&
+        __FORZERO__.onlineRoom.state.phase==='race'`,'new chase round')));
+    }
+    const hunter = await host.evalPage('__FORZERO__.onlineRoom.state.round.chase.hunterId===__FORZERO__.onlineRoom.id') ? host : guest;
+    await wait(hunter,`(() => {
+      const s=__FORZERO__.onlineRoom;
+      return s.state.phase!=='race' || performance.now()+s.serverOffset>=s.state.round.goAt+s.state.round.chase.headStartMs;
+    })()`,'chase head start ends');
+    const tagged = await hunter.evalPage(`(async()=>{
+      const s=__FORZERO__.onlineRoom, round=s.state.round;
+      if (s.state.phase!=='race') return true;
+      const response=await fetch(s.url+'/command?id='+s.id,{
+        method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+s.token},
+        body:JSON.stringify({action:'tag',round:round.number,roundId:round.id,targetId:s.state.players.find(p=>p.id!==s.id).id})
+      });
+      return response.ok || s.state.phase!=='race';
+    })()`);
+    assert.equal(tagged,true);
+    await Promise.all([host,guest].map(page=>wait(page,`__FORZERO__.onlineRoom.state.history.length===${number}`,'chase round is settled')));
+  }
+  const chaseArchive = `__FORZERO__.getDistrictReplayRecord(${JSON.stringify(chaseMatchId)})`;
+  for (const page of [host,guest]) await wait(page,`${chaseArchive}?.segments.every(seg=>seg.tracks.length===2)`,'both riders share chase tracks after settlement');
+  assert.deepEqual(await host.evalPage(`${chaseArchive}.segments.map(seg=>seg.markers.map(marker=>marker.type))`),[['catch'],['catch'],['catch']]);
+  await host.evalPage("document.getElementById('onlineCurrentReplay').click()");
+  await wait(host,'!__FORZERO__.ui.mapScreen.hidden && !__FORZERO__.ui.mapReplay.hidden','open current chase replay');
+  await host.evalPage('__FORZERO__.ui.mapReturn.click(); __FORZERO__.ui.onlineButton.click()');
+  await host.evalPage("[...__FORZERO__.ui.onlineRounds.querySelectorAll('button')].find(btn=>btn.textContent==='抓捕瞬间').click()");
+  await wait(host,`Number(__FORZERO__.ui.replayDetail.dataset.timeMs)===${chaseArchive}.segments[0].markers[0].tMs`,'seek to the exact chase capture time');
+  await host.evalPage('__FORZERO__.ui.mapReturn.click(); __FORZERO__.ui.onlineButton.click()');
+  console.log('PASS: three 1-vs-N rounds exchange tracks, open the match directly, and seek to capture timestamps.');
   await Promise.all([host,guest].map(async page=>{
     await page.evalPage('__FORZERO__.ui.onlineLeave.click()');
     await wait(page,`(()=>{
@@ -546,6 +590,9 @@ try {
     assert.deepEqual(observation.map(round=>round.markers),[['trigger','escape'],['catch']]);
     console.log('District replay browser clock and sample evidence:',JSON.stringify(observation));
   }
+  await host.evalPage("[...__FORZERO__.ui.onlineRounds.querySelectorAll('button')].find(btn=>btn.textContent==='抓捕瞬间').click()");
+  await wait(host,`Number(__FORZERO__.ui.replayDetail.dataset.timeMs)===${recorded}.segments[1].markers[0].tMs`,'district capture opens exactly on round two');
+  await host.evalPage('__FORZERO__.ui.mapReturn.click(); __FORZERO__.ui.onlineButton.click()');
   if (districtClock) {
     const basis = await host.evalPage(`(() => {
       const state=__FORZERO__.onlineRoom.state;

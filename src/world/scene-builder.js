@@ -18,6 +18,12 @@ worldState.campuses = campuses;
 worldState.coursesByCampus = coursesByCampus;
 
 export function refreshPlayableMaps() {
+  for (const id of Object.keys(campuses)) {
+    if (mapDefinition(id)) continue;
+    delete campuses[id];
+    delete coursesByCampus[id];
+    delete courseByCampus[id];
+  }
   for (const map of mapDefinitions()) {
     const provider = getCampusProvider(map.id);
     if (!provider || coursesByCampus[map.id]?.[0]?.mapRevision === map.mapRevision) continue;

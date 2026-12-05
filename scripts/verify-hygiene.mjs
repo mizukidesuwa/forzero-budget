@@ -112,7 +112,7 @@ assert.equal(missingLabels.length, 0, `Missing English translations for src/inde
 const pagesWorkflowPath = path.join(ROOT, '.github', 'workflows', 'pages.yml');
 assert(fs.existsSync(pagesWorkflowPath), 'Missing .github/workflows/pages.yml');
 const pagesWorkflow = fs.readFileSync(pagesWorkflowPath, 'utf8');
-for (const token of ['npm run verify:hygiene', 'npm run build', 'dist-v2/desktop/index.html', 'dist-v2/desktop/style.css', 'dist-v2/desktop/game.js']) {
+for (const token of ['npm run verify:hygiene', 'npm run build -- --pages', 'dist-v2/pages', 'actions/upload-pages-artifact']) {
   assert(pagesWorkflow.includes(token), `.github/workflows/pages.yml missing "${token}"`);
 }
 

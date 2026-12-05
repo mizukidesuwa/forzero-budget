@@ -1,6 +1,7 @@
 // @ts-check
 import { randomSource } from '../core/math.js';
-import { mapDefinition } from '../data/maps.js';
+import { WEEKLY_SEED_PATTERN } from '../data/environment.js';
+import { mapDefinition, mapDefinitions } from '../data/maps.js';
 
 /** @param {string} campus */
 export function hasSeedCourses(campus) {
@@ -36,6 +37,12 @@ export function weeklySeed(campus, now = new Date()) {
   const monday = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
   monday.setUTCDate(monday.getUTCDate() - (monday.getUTCDay() + 6) % 7);
   return readSeedCode('W' + monday.toISOString().slice(0, 10).replaceAll('-', ''), campus);
+}
+
+/** @param {unknown} code @returns {code is string} */
+export function isWeeklySeed(code) {
+  return typeof code === 'string' && WEEKLY_SEED_PATTERN.test(code) &&
+    mapDefinitions().some(({id}) => readSeedCode(code,id) === code);
 }
 
 /**

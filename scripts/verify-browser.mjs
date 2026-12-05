@@ -113,7 +113,7 @@ try {
     assert.deepEqual(await evaluate("[...__FORZERO__.ui.coursePicker.options].map(option=>option.textContent)"),
       ['Mistperch Lake Circuit', 'Layercrag Ridge Climb', 'Layercrag Ridge Downhill', 'Mistperch Lake and Ridge Endurance']);
     assert.equal(await evaluate('__FORZERO__.ui.campusName.textContent'), 'South China · Mistperch Lake & Ridge Road');
-    assert.equal(await evaluate('__FORZERO__.ui.seedButton.hidden'), true);
+    assert.equal(await evaluate('__FORZERO__.ui.seedButton.hidden'), false);
     await evaluate('__FORZERO__.ui.miniButton.click()');
     assert.equal(await evaluate('__FORZERO__.ui.mapScreen.hidden'), false);
     assert.equal(await evaluate("__FORZERO__.ui.miniButton.getAttribute('aria-expanded')"), 'true');
@@ -136,6 +136,11 @@ try {
       ui.startTrial.click();
     })()`);
     await wait("__FORZERO__.race.event.id==='shunde2-climb' && ['count','race'].includes(__FORZERO__.race.phase)", 'Shunde2 climb did not start');
+    await evaluate('__FORZERO__.ui.exitActivity.click()');
+    const week = await evaluate('__FORZERO__.ui.seedButton.click(); __FORZERO__.ui.weeklyCode.value');
+    assert.match(week,/^Q1-W\d{8}$/);
+    await evaluate('__FORZERO__.ui.weeklyPlay.click(); __FORZERO__.ui.startTrial.click()');
+    await wait(`__FORZERO__.race.event.seed===${JSON.stringify(week)} && __FORZERO__.race.phase==='count'`,'Shunde2 weekly challenge starts');
     await evaluate('__FORZERO__.ui.exitActivity.click()');
   }
 
@@ -179,9 +184,9 @@ try {
       const { ui } = __FORZERO__;
       ui.coursePicker.value = 'shunde2-lake';
       ui.coursePicker.dispatchEvent(new Event('change'));
-      ui.routeCodeButton.click();
+      ui.seedButton.click();
     })()`);
-    assert.equal(await evaluate('__FORZERO__.ui.weeklySection.hidden && __FORZERO__.ui.seedRandom.hidden'), true);
+    assert.equal(await evaluate('!__FORZERO__.ui.weeklySection.hidden && !__FORZERO__.ui.seedRandom.hidden'), true);
     await rpc('Input.insertText', { text: shareCode }, sessionId);
     await evaluate('__FORZERO__.ui.seedForm.requestSubmit()');
     await wait(`!__FORZERO__.ui.seedDialog.open && __FORZERO__.race.event.id===${JSON.stringify(generated)}`,

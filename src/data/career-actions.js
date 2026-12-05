@@ -6,3 +6,7 @@ export const careerActions = Object.freeze({
   courier: Object.freeze({ parameter: 'landmarkId', facts: Object.freeze(['landmarkId', 'timeMs']) }),
   travel: Object.freeze({ parameter: null, facts: Object.freeze(['mapId']) }),
 });
+
+export const storyPackageRules = Object.freeze({
+  format:'forzero-story', maxBytes:128_000, chapters:16, nodes:256, choices:12, branches:16, idLength:64, textLength:1200,
+});

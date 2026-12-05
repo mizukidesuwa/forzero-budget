@@ -23,14 +23,11 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run verify:hygiene
-      - run: npm run build
-      - name: Prepare static site
-        run: |
-          mkdir -p pages-dist
-          cp dist-v2/desktop/index.html dist-v2/desktop/style.css dist-v2/desktop/game.js pages-dist/
+      - run: npm run build -- --pages
+      - run: node scripts/verify-pages-pwa.mjs --prebuilt
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: pages-dist
+          path: dist-v2/pages
 
   deploy:
     needs: build

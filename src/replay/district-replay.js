@@ -7,10 +7,12 @@ import { districtReplayRules as rules } from '../data/district-replay.js';
  *   open: ClockSample | null, close: ClockSample | null, samples: LocalSample[]}} RecordedRound */
 /** @typedef {{id: string, name: string}} Rider */
 /** @typedef {{type: string, ms: number, actorId: string, zoneId?: string}} RoundEvent */
+/** @typedef {{mapId:string, mapRevision:string, rulesRevision:string}} ReplayVenue */
 /** @typedef {{id: string, number: number, goAt?: number | null, deadline?: number,
+ *   map?: Pick<ReplayVenue, 'mapId' | 'mapRevision'>,
  *   chase: {hunterId: string, durationMs: number, events: readonly RoundEvent[]},
  *   results: readonly {ms: number | null}[]}} DistrictRound */
-/** @typedef {{matchId: string, scene: import('../data/district-scenes.cjs').DistrictSceneRef, participants: readonly Rider[],
+/** @typedef {{matchId: string, mode?: 'chase', scene: ReplayVenue, participants: readonly Rider[],
  *   rounds: readonly DistrictRound[], standing?: readonly unknown[], winners?: readonly string[], endReason: 'completed' | 'retired' | 'unconfirmed'}} DistrictResult */
 
 /** @param {ClockSample | null} sample */
@@ -92,7 +94,7 @@ export function makeDistrictReplayRecord(game,localId,sources,label) {
   const participants = game.participants.map(({id,name})=>({participantId:id,name}));
   let previousEndMs = 0;
   return {
-    schemaVersion:1,matchId:game.matchId,mode:'district-chase',rulesRevision:game.scene.rulesRevision,participants,
+    schemaVersion:1,matchId:game.matchId,mode:game.mode ?? 'district-chase',rulesRevision:game.scene.rulesRevision,participants,
     result:{status:confirmed?'confirmed':'unconfirmed',endReason:game.endReason,scene:game.scene,
       standing:game.standing??[],winners:game.winners??[],rounds:game.rounds.map(({id,number,results})=>({id,number,results}))},
     segments:game.rounds.map((round,index)=>{
@@ -120,7 +122,8 @@ export function makeDistrictReplayRecord(game,localId,sources,label) {
         tracks.length < 2 ? null : tracks.some(track=>track.timeBasis === 'local') ? 'clock-not-aligned' :
           combinedError > rules.alignmentToleranceMs ? 'combined-clock-error' : null;
       return {
-        segmentId:round.id,mapId:game.scene.mapId,mapRevision:game.scene.mapRevision,startMs,endMs,tracks,missingTracks,overlayIssue,
+        segmentId:round.id,mapId:round.map?.mapId ?? game.scene.mapId,mapRevision:round.map?.mapRevision ?? game.scene.mapRevision,
+        startMs,endMs,tracks,missingTracks,overlayIssue,
         ...(overlayIssue === 'combined-clock-error' && { combinedClockErrorMs: combinedError }),
         roles:Object.fromEntries(participants.map(({participantId})=>[participantId,participantId===round.chase.hunterId?'hunter':'runner'])),
         markers:round.chase.events.map(event=>({tMs:startMs+event.ms,type:event.type,label:label(event),participantId:event.actorId})),
@@ -134,13 +137,13 @@ export function startDistrictTrack(round,matchId,participantId,enabled) {
   return {matchId,roundId:round.id,participantId,disabled:!enabled,interrupted:false,open:null,close:null,samples:[]};
 }
 
-/** @param {RecordedRound} track @param {number} now @param {readonly number[]} position */
-export function sampleDistrictTrack(track,now,position) {
+/** @param {RecordedRound} track @param {number} now @param {readonly number[]} position @param {number} [interval] */
+export function sampleDistrictTrack(track,now,position,interval=rules.sampleIntervalMs) {
   if (track.disabled || track.samples.length>=rules.maxSamples || !Number.isFinite(now) ||
       !position.slice(0,3).every(Number.isFinite) || position.length<3) return;
   const previous = track.samples.at(-1)?.[0] ?? -Infinity;
   if (now<previous) {track.interrupted=true;return;}
-  if (now-previous<rules.sampleIntervalMs) return;
+  if (now-previous<interval) return;
   const [x,y,z] = position;
   track.samples.push([now,Math.round(x*1000)/1000,Math.round(y*1000)/1000,Math.round(z*1000)/1000]);
 }

@@ -7,7 +7,7 @@
 /** @typedef {Readonly<GameplayAttempt & { status: GameplayStatus, facts: GameplayFields }>} GameplayResult */
 /** @typedef {'unknown-action' | 'request-rejected' | 'game-not-ready' | 'online-room-active' | 'activity-active' |
  *  'map-revision-unavailable' | 'wrong-map' | 'route-unavailable' | 'landmark-unavailable' |
- *  'environment-mismatch' | 'budget-exceeded' | 'invalid-challenge' |
+ *  'environment-mismatch' | 'budget-exceeded' | 'story-illegal-parts' | 'invalid-challenge' |
  *  'preview-requires-rehearsal' | 'view-unavailable' | 'task-pending'} GameplayStartReason */
 /** @typedef {Readonly<{ reason: GameplayStartReason }>} GameplayStartRejection */
 /** @typedef {GameplayAttempt | GameplayStartRejection} GameplayLaunchResult */
