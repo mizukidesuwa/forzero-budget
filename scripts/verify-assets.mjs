@@ -195,7 +195,7 @@ assert.deepEqual([materialProbe.vertices[9],materialProbe.vertices[10],materialP
 const preExtraction = {
   szu: '198a23355f1bd938b822b5019fbbe1fb54fbf6ddbfa31b43b52f30ee6a24bf1a',
   ucl: JSON.parse(readFileSync(new URL('./fixtures/ucl-streetscape-3.1.13.json', import.meta.url), 'utf8')).geometryHash,
-  shunde: '9b7bbef85f0a9d002af41ec6609b927fc768ab55e77428f95174ede4c6dfdc0f',
+  shunde: JSON.parse(readFileSync(new URL('./fixtures/shunde-park-3.1.14.json', import.meta.url), 'utf8')).geometryHash,
 };
 for (const campus of ['shunde', 'szu', 'ucl']) {
   game.setActiveCampus(campus);

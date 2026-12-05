@@ -204,6 +204,21 @@ assert.deepEqual(scenery.vertices.slice(0,3),[50,raised,17]);
 assert.deepEqual(scenery.vertices.slice(22,25),[50,raised+9,7]);
 assert.ok(scenery.vertices[10]<0 && scenery.vertices[32]<scenery.vertices[10]);
 
+const shelter = { id: 'park-pavilion', x: 88, z: 12, yaw: Math.PI / 6 };
+const parkKit = { ...sample, id: 'park-kit-test', assetVersion: 6, assets: [shelter, {id:'flowering-tree',x:74,z:14}, {id:'reed-clump',x:68,z:15}] };
+assert.throws(() => parseMapPackage(JSON.stringify({ ...parkKit, assetVersion: 5 })), /version 6/);
+installMapPackage(JSON.stringify(parkKit));
+setActiveCampus(parkKit.id);
+buildRidingScene(parkKit.id);
+const parkQuery = createWorldQuery(parkKit.id);
+assert.ok(parkQuery.safeToRide(shelter.x, shelter.z));
+assert.ok(parkQuery.buildingAt(74,14) && parkQuery.safeToRide(68,15));
+for (let i = 0; i < 6; i++) {
+  const a = i * Math.PI / 3 - shelter.yaw;
+  assert.ok(parkQuery.buildingAt(shelter.x + Math.cos(a) * 3.18, shelter.z + Math.sin(a) * 3.18));
+}
+assert.ok(scenery.indices.length > 100 && scenery.vertices.every(Number.isFinite));
+
 const packDir = resolve(root, releaseMapDirectory);
 const packFiles = (await readdir(packDir)).filter(file => file.endsWith('.json'));
 for (const file of releaseMapPacks) {

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 3.1.14
+
+- 顺峰山公园的神步山观景亭移到 34 米山脊，接入平齐的石板入口，六角瓦亭、柱础和坐凳构成可骑入的观景台。379 棵山树按实际渲染三角面扎根，陡崖和亭檐留出净空。青云湖闭合牌坊一侧的水面接缝，伏波桥水道两岸使用连续浅水色，湖心亭保留原栈道。
+- 桂海芳丛增加双出入口的粤剧园游廊，伏波桥外增加宫粉紫荆花岛和滨水蒲苇，顺峰山导览同步绘出支线、岛形和山顶亭位置。景观按游戏比例布局，游廊宫灯和临桥花岛分别参考[羊城晚报现场报道](https://ep.ycwb.com/epaper/ywdf/html/2019-07/30/content_33757_167820.htm)与[广州日报公园实景](https://huacheng.gz-cmc.com/pages/2024/09/29/SF12696300cfca7548cedf4a86a7929f.html)。
+- 通用地图作者套件资产目录 6 新增 `park-pavilion`、`flowering-tree`、`reed-clump`。旧目录 1–5 仍可导入，独立地图包已验收亭柱、亭内通行、树干和水岸植物。实现见 `src/world/assets/{park-pavilion,trees}.js`、`src/world/maps/shunde.js` 和 `src/world/maps/shunde/{gardens,overlook}.js`。
+- 已通过 `npm run lint`、`npm run typecheck`、`npm run build`、`node scripts/verify-assets.mjs`、`node scripts/verify-map-packages.mjs`、`node scripts/verify-maps.mjs shunde`、`node scripts/verify-esm-parity.mjs` 和 `npm run verify:map-assets-perf`。4 条固定赛道正反向全部实跑完赛，亭台入口与桂海游廊分别双向骑通。顺峰山为 111,204 个三角面、350 个分块。与 v3.1.13 比较，3,025 个路面及碰撞采样中 4 个变为铺装，固定赛道与旧影子均匹配。按实际网格和新增地物更新顺峰山专项快照及地图采样摘要，沿用原硬件及几何预算。
+
 ## 3.1.13
 
 - 重制 Bloomsbury 全图普通街楼的四面立面。Euston Road、Gower Street、Tottenham Court Road 与相邻支路补入 98 处带碰撞的临街建筑，保留医院后场、Euston Square Gardens 和 Malet Place 抄近线。Russell Square 酒店切分后的窄楼体补齐转角窗。外围设置连续石基铁栏与出口远景。

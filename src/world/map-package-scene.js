@@ -4,9 +4,9 @@ import { clamp, ROAD_Y } from '../core/math.js';
 import { flyoverClearance } from '../data/traffic.js';
 import { terrainStepRules } from '../data/surfaces.js';
 import { facadeMaterials, mapAuthoringLimits as limits, mapColliderMargin, mapTerrainAppearance } from '../data/map-authoring.js';
-import { emitFrontageCourse, emitBoundaryRail, emitSashWindow, emitCantedBay, emitSteppedGable, createCycleFootbridge, emitCycleFootbridge, emitCampusPortal, emitBarrier, emitParkBench, emitQuarryBlock, emitStreetLamp, emitStreetTreeBed } from './assets/index.js';
+import { emitFloweringTree, emitReedClump, emitParkPavilion, emitFrontageCourse, emitBoundaryRail, emitSashWindow, emitCantedBay, emitSteppedGable, createCycleFootbridge, emitCycleFootbridge, emitCampusPortal, emitBarrier, emitParkBench, emitQuarryBlock, emitStreetLamp, emitStreetTreeBed } from './assets/index.js';
 import {
-  along, campusFootprint, closeToBlock, emitTerrain, indexStreets, joinTrack,
+  along, foliage, campusFootprint, closeToBlock, emitTerrain, indexStreets, joinTrack,
   makeCourse, nearestPathSpot, ribbon, road, scenery, street, streetCell, streetGapSquared,
 } from './geometry.js';
 import { MapPackageError } from './map-package-format.js';
@@ -16,7 +16,7 @@ import { courseDeckRiseAt } from './query.js';
 /** @typedef {import('./map-package-format.js').MapAsset} MapAsset */
 /** @typedef {import('./map-package-format.js').MapSpawn} MapSpawn */
 /** @typedef {ReturnType<typeof street>} RoadPath */
-/** @typedef {{scenery: Pick<typeof scenery, 'box' | 'quad' | 'tube' | 'triangle'>, footprint?: (x: number, z: number, width: number, depth: number, yaw: number, height: number) => void}} MapAssetSinks */
+/** @typedef {{scenery: Pick<typeof scenery, 'box' | 'quad' | 'tube' | 'triangle'>, foliage: Pick<typeof foliage, 'ellipsoid'|'tube'|'triangle'>, footprint?: (x: number, z: number, width: number, depth: number, yaw: number, height: number) => void}} MapAssetSinks */
 
 /** @param {MapAsset} spec @param {MapAssetSinks} sinks */
 function emitMapAsset(spec, sinks) {
@@ -29,6 +29,11 @@ function emitMapAsset(spec, sinks) {
       sinks.footprint?.(x,z,width,.39,yaw,londonBoundaryRail.height);
       return emitBoundaryRail({from:[x-dx,z-dz],to:[x+dx,z+dz],style:londonBoundaryRail,endPost:true},sinks);
     }
+    case 'flowering-tree':
+      sinks.footprint?.(spec.x, spec.z, .46, .46, 0, 2.4);
+      return emitFloweringTree({ ...spec, y: 0, size: 1 }, sinks);
+    case 'reed-clump': return emitReedClump({ ...spec, y: -.08 }, sinks);
+    case 'park-pavilion': return emitParkPavilion(spec, sinks);
     case 'campus-portal': return emitCampusPortal(spec,sinks);
     case 'tree-planter': return emitStreetTreeBed(spec,sinks);
     case 'barrier': return emitBarrier(spec, sinks);
@@ -96,6 +101,7 @@ export function createMapPackageScene(pack) {
     if (!spec.collides) continue;
     emitMapAsset(spec, {
       scenery: { box() {}, quad() {}, tube() {}, triangle() {} },
+      foliage: { ellipsoid() {}, tube() {}, triangle() {} },
       footprint: (x, z, w, depth, yaw, top) => footprints.push(campusFootprint(x, z, w, depth, yaw, y + top)),
     });
   }
@@ -227,6 +233,11 @@ export function createMapPackageScene(pack) {
         continue;
       }
       emitMapAsset(spec, {
+        foliage: {
+          ellipsoid(p,r,color,lon,lat,roll,yaw) { foliage.ellipsoid(lift(p),r,color,lon,lat,roll,yaw); },
+          tube(a,b,r1,r2,color,sides,capped) { foliage.tube(lift(a),lift(b),r1,r2,color,sides,capped); },
+          triangle(a,b,c,color,normal) { foliage.triangle(lift(a),lift(b),lift(c),color,normal); },
+        },
         scenery: {
           box(center, size, color, yaw) { scenery.box(lift(center), size, color, yaw); },
           triangle(a,b,c,color,normal) { scenery.triangle(lift(a),lift(b),lift(c),color,normal); },

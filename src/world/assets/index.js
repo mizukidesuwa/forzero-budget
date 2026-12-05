@@ -1,6 +1,6 @@
 // @ts-check
 
-export { emitDeciduous, emitPalm, emitLowTree, emitMountainTree, emitGatePalm } from './trees.js';
+export { emitDeciduous, emitFloweringTree, emitReedClump, emitPalm, emitLowTree, emitMountainTree, emitGatePalm } from './trees.js';
 export { emitBoundaryRail, emitRailFence, emitStoneRail, emitIronGateRail, emitLowHedgeBorder, emitSlopedCourtRail } from './rail-fence.js';
 export { emitBarrier } from './barriers.js';
 export { emitQuarryBlock } from './quarry-block.js';
@@ -12,6 +12,7 @@ export { emitLondonTrafficVehicle, emitCityTrafficVehicle, emitParkShuttleVehicl
 export { emitLeapingCarp } from './lake-sculpture.js';
 export { emitPagoda, emitPagodaBase, pagodaPalettes } from './pagodas.js';
 export { emitParkBackdropBuilding, emitParkBackdropHill, emitParkBackdropHouse } from './park-backdrop.js';
+export { emitParkPavilion } from './park-pavilion.js';
 export { emitParkGate } from './park-gate.js';
 export {
   emitUclGardenDetails,

@@ -51,11 +51,11 @@ export function emitStreetTreeBed({x,z,yaw,includeTree=true},{scenery,footprint}
 
 /**
  * Emit a wooden park bench with dark metal legs and three backrest slats.
- * @param {{ x: number, z: number, yaw?: number }} spec
+ * @param {{ x: number, z: number, y?: number, yaw?: number }} spec
  * @param {{ scenery: FurnitureBoxSink }} sinks
  */
-export function emitParkBench({ x, z, yaw = 0 }, { scenery }) {
-  const m = placement([x, 0, z], 0, yaw);
+export function emitParkBench({ x, z, y = 0, yaw = 0 }, { scenery }) {
+  const m = placement([x, y, z], 0, yaw);
   /**
    * @param {readonly [number, number, number]} p
    * @param {readonly [number, number, number]} size

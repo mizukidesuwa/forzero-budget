@@ -110,6 +110,43 @@ export function emitMountainTree({ x, y, z, height, roadside = false, withTrunk 
   if (withTrunk) scenery.tube([x, y - .13, z], [x, y + height * .73, z], .15, .07, '#756750', 4, false);
 }
 
+/** A spreading pink orchid tree with blossom clusters at the ends of forked branches.
+ * @param {{x:number,y:number,z:number,size:number,yaw:number}} spec
+ * @param {{scenery:Pick<PropScenerySink,'tube'>,foliage:Pick<PropFoliageSink,'ellipsoid'>}} sinks
+ */
+export function emitFloweringTree({ x, y, z, size, yaw }, { scenery, foliage }) {
+  const fork = [x, y + 2.4 * size, z];
+  scenery.tube([x, y - .08, z], fork, .24 * size, .15 * size, '#736251', 7);
+  const colors = ['#c28da4', '#d9a7ba', '#bf829b', '#cf9eb0', '#b8839a'];
+  for (let i = 0; i < 5; i++) {
+    const a = yaw + i * TAU / 5, dx = Math.cos(a) * size, dz = Math.sin(a) * size;
+    const tip = [x + dx * 1.7, y + (3.7 + (i % 2) * .45) * size, z + dz * 1.7];
+    scenery.tube(fork, tip, .11 * size, .05 * size, '#786452', 5, false);
+    foliage.ellipsoid(tip, [1.45 * size, .95 * size, 1.6 * size], '#718a64', 7, 4);
+    foliage.ellipsoid([tip[0]+dx*.24,tip[1]+size*.45,tip[2]+dz*.24],
+      [1.45*size,.84*size,1.46*size], colors[i], 7, 4);
+  }
+}
+
+/** Emergent marsh plants; the base is just below the water surface.
+ * @param {{x:number,y:number,z:number,yaw:number}} spec
+ * @param {{foliage:Pick<import('../../core/shape.js').Shape,'triangle'|'tube'>}} sinks
+ */
+export function emitReedClump({ x, y, z, yaw }, { foliage }) {
+  for (let i = 0; i < 9; i++) {
+    const a = yaw + i * 2.4, c = Math.cos(a), s = Math.sin(a);
+    const radius = .15 + (i % 4) * .16, h = .62 + (i % 3) * .18;
+    const px = x + c * radius, pz = z + s * radius;
+    foliage.triangle([px - s * .055, y, pz + c * .055], [px + s * .055, y, pz - c * .055],
+      [px + c * .35, y + h, pz + s * .35], i % 2 ? '#7e914f' : '#687e49');
+    if (i % 3 === 0) {
+      const tip = [px + c * .12, y + h + .33, pz + s * .12];
+      foliage.tube([px, y, pz], tip, .022, .017, '#738044', 4, false);
+      foliage.tube(tip, [tip[0], tip[1] + .19, tip[2]], .036, .028, '#876742', 5);
+    }
+  }
+}
+
 /**
  * Emit a symmetrical entrance palm using a local frame projection function.
  * @param {{ point: (u: number, y: number, v: number) => number[], u: number, v: number, height: number }} spec
