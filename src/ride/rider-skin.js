@@ -56,12 +56,45 @@ const { SKIN_CONSTANTS: { riderHip: RIDER_HIP }, skinModelEnvelope } = sharedRul
 const BUILTIN_SKINS = Object.freeze({ default: defaultRiderSkin });
 const REMOVED_SKIN_IDS = new Set(sharedRules.SKIN_CONSTANTS.retiredIds);
 export const CUSTOM_SKIN_KEY = 'forzero-rider-skins-v1';
+export const DELETED_SKIN_KEY = 'forzero-deleted-rider-skins-v1';
 /** @type {Readonly<Record<string, Readonly<SkinSpec>>>} */
 let riderSkinRegistry = BUILTIN_SKINS;
 
 /** @returns {Readonly<SkinSpec>[]} */
 function readCustomSkinSpecs() {
-  try { return parseCustomSkinSpecs(getStorage()?.getItem(CUSTOM_SKIN_KEY)); } catch { return []; }
+  const storage = getStorage();
+  if (!storage) return Object.values(riderSkinRegistry).filter(spec => spec.class === 'model');
+  try {
+    const deleted = mergeDeletedSkinIds(storage.getItem(DELETED_SKIN_KEY));
+    return parseCustomSkinSpecs(storage.getItem(CUSTOM_SKIN_KEY)).filter(spec => !deleted.has(spec.id));
+  } catch { return []; }
+}
+
+/**
+ * @param {...(string | null | undefined)} records
+ * @returns {Set<string>}
+ */
+export function mergeDeletedSkinIds(...records) {
+  const ids = new Set();
+  for (const raw of records) {
+    try {
+      const value = JSON.parse(raw ?? '[]');
+      if (!Array.isArray(value)) continue;
+      for (const id of value) {
+        if (typeof id === 'string' && ID_PATTERN.test(id) && !Object.hasOwn(BUILTIN_SKINS, id)) ids.add(id);
+      }
+    } catch {}
+  }
+  return ids;
+}
+
+/**
+ * @param {unknown} id
+ * @returns {boolean}
+ */
+export function isDeletedLocalSkin(id) {
+  if (typeof id !== 'string' || Object.hasOwn(BUILTIN_SKINS, id)) return false;
+  try { return mergeDeletedSkinIds(getStorage()?.getItem(DELETED_SKIN_KEY)).has(id); } catch { return false; }
 }
 
 /**
@@ -161,8 +194,10 @@ export function refreshRiderSkinRegistry() {
  * @param {string | null | undefined} existing
  * @param {{skinId?: unknown, skinSpec?: unknown} | null} profile
  * @param {boolean} preferIncoming
+ * @param {ReadonlySet<string>} [deleted]
+ * @returns {string | null}
  */
-export function restoredRiderSkinLibrary(raw, existing, profile, preferIncoming) {
+export function restoredRiderSkinLibrary(raw, existing, profile, preferIncoming, deleted = new Set()) {
   const incoming = parseCustomSkinSpecs(raw);
   const embedded = skinForProfile(profile);
   const custom = new Map(parseCustomSkinSpecs(existing).map(spec => [spec.id, spec]));
@@ -170,7 +205,45 @@ export function restoredRiderSkinLibrary(raw, existing, profile, preferIncoming)
   if (embedded.class === 'model' && embedded.id === profile?.skinId && !custom.has(embedded.id) && !Object.hasOwn(BUILTIN_SKINS, embedded.id)) {
     custom.set(embedded.id, embedded);
   }
+  for (const id of deleted) custom.delete(id);
   return custom.size ? JSON.stringify([...custom.values()]) : null;
+}
+
+/**
+ * @param {readonly Readonly<SkinSpec>[]} custom
+ * @param {{id: string, deleted: boolean}} [deletion]
+ * @returns {boolean}
+ */
+function persistCustomSkinSpecs(custom, deletion) {
+  const storage = getStorage();
+  if (storage) {
+    let previous = null, changed = false;
+    try {
+      if (deletion) {
+        previous = storage.getItem(DELETED_SKIN_KEY);
+        const deleted = mergeDeletedSkinIds(previous);
+        if (deletion.deleted !== deleted.has(deletion.id)) {
+          if (deletion.deleted) deleted.add(deletion.id);
+          else deleted.delete(deletion.id);
+          if (deleted.size) storage.setItem(DELETED_SKIN_KEY, JSON.stringify([...deleted]));
+          else storage.removeItem(DELETED_SKIN_KEY);
+          changed = true;
+        }
+      }
+      if (custom.length) storage.setItem(CUSTOM_SKIN_KEY, JSON.stringify(custom));
+      else storage.removeItem(CUSTOM_SKIN_KEY);
+    } catch {
+      if (changed) {
+        try {
+          if (previous === null) storage.removeItem(DELETED_SKIN_KEY);
+          else storage.setItem(DELETED_SKIN_KEY, previous);
+        } catch { rebuildRegistry(); }
+      }
+      return false;
+    }
+  }
+  rebuildRegistry(custom);
+  return true;
 }
 
 /**
@@ -183,11 +256,26 @@ export function registerSkinSpec(input) {
   if (!spec || spec.class !== 'model' || REMOVED_SKIN_IDS.has(spec.id) || Object.hasOwn(BUILTIN_SKINS, spec.id)) return null;
   const custom = readCustomSkinSpecs().filter(item => item.id !== spec.id);
   custom.push(spec);
-  const storage = getStorage();
-  if (storage) {
-    try { storage.setItem(CUSTOM_SKIN_KEY, JSON.stringify(custom)); } catch { return null; }
-  }
-  rebuildRegistry(custom);
+  if (!persistCustomSkinSpecs(custom, { id: spec.id, deleted: false })) return null;
+  return Object.freeze({ spec, hash: skinSpecHash(spec) });
+}
+
+/**
+ * Rename a saved custom skin and recompute its canonical hash.
+ * @param {unknown} id
+ * @param {unknown} label
+ * @returns {Readonly<{ spec: Readonly<SkinSpec>, hash: string | null }> | null}
+ */
+export function renameSkinSpec(id, label) {
+  if (typeof id !== 'string' || Object.hasOwn(BUILTIN_SKINS, id) || typeof label !== 'string') return null;
+  const name = label.trim();
+  if (!name || name.length > riderSkinRules.maxLabelLength) return null;
+  const custom = readCustomSkinSpecs();
+  const index = custom.findIndex(spec => spec.id === id);
+  if (index === -1) return null;
+  const spec = Object.freeze({ ...custom[index], label: name });
+  custom[index] = spec;
+  if (!persistCustomSkinSpecs(custom)) return null;
   return Object.freeze({ spec, hash: skinSpecHash(spec) });
 }
 
@@ -198,11 +286,9 @@ export function registerSkinSpec(input) {
  */
 export function removeSkinSpec(id) {
   if (typeof id !== 'string' || Object.hasOwn(BUILTIN_SKINS, id)) return false;
-  const custom = readCustomSkinSpecs().filter(spec => spec.id !== id);
-  const storage = getStorage();
-  try { storage?.setItem(CUSTOM_SKIN_KEY, JSON.stringify(custom)); } catch { return false; }
-  rebuildRegistry(custom);
-  return true;
+  const custom = readCustomSkinSpecs();
+  const remaining = custom.filter(spec => spec.id !== id);
+  return remaining.length < custom.length && persistCustomSkinSpecs(remaining, { id, deleted: true });
 }
 
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
@@ -488,7 +574,8 @@ function parseSkinSpec(input) {
   if (schemaVersion !== riderSkinRules.schemaVersion) errors.push(error('schemaVersion', '版本不支持'));
   const id = typeof raw.id === 'string' ? raw.id.trim().toLowerCase() : '';
   if (!ID_PATTERN.test(id)) errors.push(error('id', '格式不合法'));
-  const label = typeof raw.label === 'string' && raw.label.trim().length <= riderSkinRules.maxLabelLength
+  // Keep imported labels and their canonical hashes compatible with the LAN protocol.
+  const label = typeof raw.label === 'string' && raw.label.trim().length <= riderSkinRules.maxModelLabelLength
     ? raw.label.trim() : id;
   const skinClass = raw.class;
   if (!skinClasses.includes(skinClass)) errors.push(error('class', '类型不支持'));

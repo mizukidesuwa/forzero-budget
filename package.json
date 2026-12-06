@@ -1,6 +1,6 @@
 {
   "name": "forzero-budget",
-  "version": "3.1.17",
+  "version": "3.1.18",
   "private": true,
   "description": "FORZERO: BUDGET (有限竞速：地贫线) build tooling",
   "scripts": {

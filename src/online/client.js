@@ -4,6 +4,7 @@ import { desktopInstallId } from '../core/browser-storage.js';
 import { getActiveCampus, getPreferences, getStorage, worldState } from '../core/state.js';
 import { districtChaseRules, districtChaseZoneAt, districtRules, districtScene, districtScenes, districtSceneReference, UCL_DISTRICT_SCENE } from '../data/modes.js';
 import { districtReplayRules } from '../data/district-replay.js';
+import { defaultRiderSkin } from '../data/rider-skins.js';
 import { chaseReplayState } from './chase-replay-state.js';
 import { createDistrictReplaySession } from './district-replay-session.js';
 import { readSeedCode } from '../race/seed-code.js';
@@ -17,7 +18,7 @@ import {
   bicycleStyle, brakeChoices, buildBike, buildVehicleTuning, frameChoices, gearChoices, knownPaint, knownVehicle, sprintChoices,
   tyreChoices, vehicleChoices, vehicleTuningChoices,
 } from '../ride/vehicles.js';
-import { knownSkinId, skinForProfile, skinSpecHash } from '../ride/rider-skin.js';
+import { knownSkinId, normalizeSkinSpec, skinSpecHash } from '../ride/rider-skin.js';
 import { WIND_LABELS, knownWindMode } from '../world/environment.js';
 import { pointDistance } from '../world/geometry.js';
 import { coursesByCampus } from '../world/scene-builder.js';
@@ -250,6 +251,27 @@ function receiveOnlinePose(session,peer,packet) {
   return true;
 }
 
+const defaultSkinHash = skinSpecHash(defaultRiderSkin);
+
+export function onlinePlayerSkin(remoteSkins, player) {
+  const spec = remoteSkins.get(player?.skinSpecHash);
+  return spec && spec.id===player.skinId ? spec : null;
+}
+
+function cacheOnlineSkins(remoteSkins, state) {
+  const players = state.players.map(({skinSpec,...player})=>{
+    if (skinSpec == null) return player;
+    const spec = normalizeSkinSpec(skinSpec);
+    if (spec?.class!=='model' || spec.id==='default' || spec.id!==player.skinId ||
+        skinSpecHash(spec)!==player.skinSpecHash) return {...player,skinSpecHash:null};
+    remoteSkins.set(player.skinSpecHash,spec);
+    return player;
+  });
+  const referenced = new Set(players.filter(player=>onlinePlayerSkin(remoteSkins,player)).map(player=>player.skinSpecHash));
+  for (const hash of remoteSkins.keys()) if (!referenced.has(hash)) remoteSkins.delete(hash);
+  return {...state,players};
+}
+
 function onlineRiderPoses(now) {
   const session = onlineRoom;
   if (!session?.startedRound || session.state.phase!=='race' || session.startedRound!==roundIdentity(session.state.round)) return [];
@@ -275,12 +297,11 @@ function onlineRiderPoses(now) {
     const info = session.state.players.find(player=>player.id===id);
     const rule = session.state.vehicleRule ?? 'bike';
     const vehicle = rule==='any' ? knownVehicle(info?.vehicle) : knownVehicle(rule);
-    const remoteProfile = { skinId: info?.skinId, skinVersion: Number(info?.skinVersion) || 1, skinSpec: info?.skinSpec };
-    const remoteSkin = skinForProfile(remoteProfile);
-    // Derive the cache key from the validated model received in the profile.
-    // A stale or malformed advertised hash must never select an old rig.
+    const spec = onlinePlayerSkin(session.remoteSkins,info);
+    const skin = spec ?? defaultRiderSkin;
     riders.push({id,name:info?.name??'',paint:knownPaint(info?.paint),vehicle,
-      ...remoteProfile, skin: remoteSkin, skinSpecHash: skinSpecHash(remoteSkin), ...pose, poseAt:last.at});
+      skinId:skin.id, skinVersion:skin.schemaVersion, skinSpec:spec, skin,
+      skinSpecHash:spec ? info.skinSpecHash : defaultSkinHash, ...pose, poseAt:last.at});
   }
   return riders;
 }
@@ -787,6 +808,7 @@ function renderOnline() {
   worldState.ui.onlineHostInput.disabled = onlineBusy;
   worldState.ui.onlineLeave.disabled = onlineBusy;
   if (!session) {
+    worldState.ui.onlinePlayers.replaceChildren();
     worldState.ui.onlineHostHint.hidden = true;
     worldState.ui.onlineHostControls.hidden = true;
     const district = worldState.ui.onlineFormat.value===districtChaseRules.format;
@@ -886,9 +908,11 @@ function renderOnline() {
       tuning?(player.ready?'改装完成':'改装中'):
       (player.ready&&waiting?'已准备':'已连接');
     const chaseRoleLabel = nextHunterId ? (player.id===nextHunterId?'捉人者':'逃跑者') : '';
+    const skinLabel = player.skinId && player.skinId!=='default'
+      ? message`皮肤：${onlinePlayerSkin(session.remoteSkins,player)?.label || player.skinId}` : '';
     row.textContent = [player.name+(player===self?translate('（你）'):''),player.id===state.host?translate('房主'):'',
       chaseRoleLabel?translate(chaseRoleLabel):'',
-      translate(readyLabel),playerGearSummary(player,rule)].filter(Boolean).join(' · ');
+      translate(readyLabel),playerGearSummary(player,rule),skinLabel].filter(Boolean).join(' · ');
     if (player!==self) {
       const label = document.createElement('span');
       label.className = 'online-peer-latency';
@@ -1073,7 +1097,7 @@ function receiveOnlineRoom(session,state) {
     return;
   }
   const previous = session.state;
-  session.state = state;
+  state = session.state = cacheOnlineSkins(session.remoteSkins,state);
   if (state.matchId !== previous.matchId) session.roundReplays.clear();
   session.districtReplay?.observe(state.format==='chase' ? chaseReplayState(state) : state);
   const players = new Set(state.players.map(player=>player.id));
@@ -1224,7 +1248,9 @@ async function joinOnline(code) {
     const {id,token,room,iceServers} = await onlineRequest(origin+ONLINE_API,{...entry,...details});
     const returnCampus = getActiveCampus();
     const rideSessionId = app.enterOnlineRoom();
-    onlineRoom = worldState.onlineRoom = session = {id,token,origin,ownedHost,hostLease,state:room,iceServers,url:origin+ONLINE_API+'/'+room.code,peers:new Map(),
+    const remoteSkins = new Map();
+    const state = cacheOnlineSkins(remoteSkins,room);
+    onlineRoom = worldState.onlineRoom = session = {id,token,origin,ownedHost,hostLease,state,iceServers,url:origin+ONLINE_API+'/'+room.code,peers:new Map(),remoteSkins,
       hostAddresses:initialAddresses,rideSessionId,returnCampus,roomBike:worldState.race.bike,roomVehicle:worldState.race.vehicle,mapTransfer,
       roundReplays:new Map()};
     if (chaseReplayFormat(room.format)) setupDistrictReplay(session);
@@ -1249,6 +1275,7 @@ function leaveOnline(notify=true, session=onlineRoom) {
   const cleanup = notify ? onlineCommand(session,{action:'leave'},true).catch(()=>{}) : Promise.resolve();
   if (session.hostLease !== null) void cleanup.finally(()=>desktopHost.release(session.hostLease, true));
   session.events?.close();
+  session.remoteSkins.clear();
   for (const peer of session.peers.values()) peer.pc.close();
   const travel = worldState.hooks.getPendingCampus?.()?.online;
   if (travel?.session === session) {
@@ -1539,6 +1566,7 @@ function initOnline() {
   worldState.ui.onlineLeave.addEventListener('click',()=>leaveOnline());
   window.addEventListener('pagehide',()=>{
     if (onlineRoom) {
+      onlineRoom.remoteSkins.clear();
       void onlineCommand(onlineRoom,{action:'leave'},true).catch(()=>{});
       if (onlineRoom.ownedHost) void stopAppHost(true);
     }

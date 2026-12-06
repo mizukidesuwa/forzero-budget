@@ -7,7 +7,9 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { openTestBrowser } from './browser-runner.mjs';
 import { districtChaseRules, districtScene } from '../src/data/modes.js';
 import { districtReplayRules } from '../src/data/district-replay.js';
+import { skinSpecHash } from '../src/ride/rider-skin.js';
 import tuning190 from '../server/tuning-190.cjs';
+import { lanRiderSkin } from './fixtures/lan-rider-skin.mjs';
 
 const { protocol } = tuning190;
 
@@ -145,15 +147,6 @@ try {
   assert.equal(await pages[1].evalPage('__FORZERO__.ui.onlineReady.textContent'), 'Ready');
   assert.equal(await pages[1].evalPage('/[\\p{Script=Han}]/u.test(__FORZERO__.ui.onlineBike.textContent)'), false);
   console.log(`PASS: real HTTP room, protocol v${protocol}, four browsers and 12 connected peer channels`);
-  console.log('[5/7] Interrupting one signaling stream and checking reconnection...');
-  const reconnectId = await pages[3].evalPage('__FORZERO__.onlineRoom.id');
-  const stream = eventStreams.get(reconnectId);
-  assert.ok(stream, 'participant event stream is missing');
-  stream.destroy();
-  await wait(pages[0], `__FORZERO__.onlineRoom.state.players.find(p=>p.id===${JSON.stringify(reconnectId)})?.online===false`, 'participant offline', 20_000);
-  await wait(pages[3], `__FORZERO__.onlineRoom.id===${JSON.stringify(reconnectId)} && __FORZERO__.onlineRoom.events?.readyState===1`, 'participant event stream reconnect', 30_000);
-  await wait(pages[0], `__FORZERO__.onlineRoom.state.players.find(p=>p.id===${JSON.stringify(reconnectId)})?.online===true`, 'participant online', 30_000);
-  console.log('PASS: interrupted event stream reconnected under the same player identity');
   const [host, guest] = pages;
   if (shunde2) {
     await host.evalPage(`(() => {
@@ -208,6 +201,62 @@ try {
       __FORZERO__.race.event.id===${JSON.stringify(originalRoute.id)}`, 'restore the original course');
   }
   console.log('PASS: overlapping cross-campus course changes converge and stale readiness is rejected');
+
+  const skins = pages.map((_,i)=>lanRiderSkin(`lan-rider-qa-${i+1}`,i===3?'':`LAN QA Rider ${i+1}`));
+  const skinHashes = skins.map(skinSpecHash);
+  for (const [index,page] of pages.entries()) {
+    const spec = skins[index];
+    const status = await page.evalPage(`(async()=>{
+      const s=__FORZERO__.onlineRoom;
+      const self=s.state.players.find(player=>player.id===s.id);
+      const response=await fetch(s.url+'/command?id='+s.id,{method:'POST',headers:{
+        'content-type':'application/json',authorization:'Bearer '+s.token},
+        body:JSON.stringify({...self,action:'profile',skinId:${JSON.stringify(spec.id)},skinSpec:${JSON.stringify(spec)}})});
+      return response.status;
+    })()`);
+    assert.equal(status,200);
+  }
+  for (const [index,page] of pages.entries()) {
+    await wait(page,`${JSON.stringify(skinHashes)}.every(hash=>__FORZERO__.onlineRoom.remoteSkins.get(hash)?.model.parts.length===72)`,
+      'four verified room skins');
+    const roster = await page.evalPage('__FORZERO__.ui.onlinePlayers.textContent');
+    const prefix = index%2 ? 'Skin: ' : '皮肤：';
+    for (const spec of skins) assert.ok(roster.includes(prefix+(spec.label || spec.id)),roster);
+  }
+
+  console.log('[5/7] Interrupting one signaling stream and checking reconnection...');
+  const reconnecting = pages[3];
+  const acceptedBadHash = await reconnecting.evalPage(`(()=>{
+    const room=__FORZERO__.onlineRoom, badHash='fnv1a-00000000';
+    const players=room.state.players.map(player=>player.skinSpecHash===${JSON.stringify(skinHashes[0])}
+      ? {...player,skinSpecHash:badHash,skinSpec:room.remoteSkins.get(player.skinSpecHash)} : player);
+    room.events.dispatchEvent(new MessageEvent('room',{data:JSON.stringify({...room.state,players})}));
+    return room.remoteSkins.has(badHash);
+  })()`);
+  assert.equal(acceptedBadHash,false,'The browser must reject a model whose advertised hash does not match');
+  const reconnectId = await reconnecting.evalPage(`(()=>{
+    const room=__FORZERO__.onlineRoom;
+    room.events.addEventListener('room',event=>{
+      const players=JSON.parse(event.data).players;
+      globalThis.qaSkinReconnect={bytes:new TextEncoder().encode(event.data).length,
+        models:players.filter(player=>player.skinSpec?.model.parts.length===72).length};
+    },{once:true});
+    return room.id;
+  })()`);
+  const stream = eventStreams.get(reconnectId);
+  assert.ok(stream, 'participant event stream is missing');
+  stream.destroy();
+  await wait(host, `__FORZERO__.onlineRoom.state.players.find(p=>p.id===${JSON.stringify(reconnectId)})?.online===false`, 'participant offline', 20_000);
+  await wait(reconnecting, `__FORZERO__.onlineRoom.id===${JSON.stringify(reconnectId)} && __FORZERO__.onlineRoom.events?.readyState===1`, 'participant event stream reconnect', 30_000);
+  await wait(host, `__FORZERO__.onlineRoom.state.players.find(p=>p.id===${JSON.stringify(reconnectId)})?.online===true`, 'participant online', 30_000);
+  await wait(reconnecting,'Boolean(globalThis.qaSkinReconnect)','full skin snapshot after reconnect');
+  const reconnectedSkins = await reconnecting.evalPage('qaSkinReconnect');
+  assert.equal(reconnectedSkins.models,4);
+  assert.ok(reconnectedSkins.bytes>65_536);
+  assert.equal(await reconnecting.evalPage(`__FORZERO__.onlineRoom.remoteSkins.has(${JSON.stringify(skinHashes[0])})`),true);
+  console.log('PASS: interrupted event stream reconnected under the same player identity');
+  console.log(`PASS: four browsers verified four 72-part skins and localized labels; reconnect delivered ${reconnectedSkins.bytes} SSE data bytes`);
+
   console.log('[6/7] Readying players and starting the race...');
   for (const page of pages) {
     await wait(page, '!__FORZERO__.ui.onlineReady.disabled', 'ready button');
@@ -363,10 +412,16 @@ try {
   assert.equal(staleFinish,false,'A delayed finish for round 1 must not settle the next match');
   console.log('PASS: same-course BO1 rematch restarted every browser and rejected a previous finish');
 
-  await Promise.all(pages.map(page=>page.evalPage('__FORZERO__.ui.onlineLeave.click()')));
+  for (const page of pages) await page.evalPage('globalThis.qaDepartedSkinCache=__FORZERO__.onlineRoom.remoteSkins');
+  await guest.evalPage('__FORZERO__.ui.onlineLeave.click()');
+  await wait(host,`!__FORZERO__.onlineRoom.remoteSkins.has(${JSON.stringify(skinHashes[1])}) &&
+    __FORZERO__.onlineRoom.remoteSkins.size===3`,'remaining host prunes the departed rider skin');
+  await Promise.all([host,...pages.slice(2)].map(page=>page.evalPage('__FORZERO__.ui.onlineLeave.click()')));
   await wait(host, '!__FORZERO__.onlineRoom', 'host left the rematch');
   await wait(guest, '!__FORZERO__.onlineRoom', 'guest left the rematch');
   await wait(pages[2], '!__FORZERO__.onlineRoom && __FORZERO__.race.phase===\'free\'', 'night rider left the rematch');
+  for (const page of pages) assert.equal(await page.evalPage('qaDepartedSkinCache.size'),0);
+  console.log('PASS: leaving pruned the departed model for peers and cleared all four room caches');
   assert.equal(await pages[2].evalPage('__FORZERO__.race.bike.gears'), 'short', 'Room tuning replaced the original personal build');
   await host.evalPage(`(()=>{
     const u=__FORZERO__.ui;

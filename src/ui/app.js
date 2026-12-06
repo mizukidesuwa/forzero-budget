@@ -44,7 +44,7 @@ import { knownTraffic, raceTrafficTime, trialTraffic } from '../world/traffic.js
 import { prepareTraffic } from '../render/traffic.js';
 import {
   bindOnlineApp, findOnlineCourse, getOnlineAppMode, getOnlineChaseSnapshot, getOnlineChaseView, getOnlineRoom, initOnline,
-  onlineRaceRank, onlineRiderPoses, renderOnline, tickOnline, triggerOnlineChaseCloak,
+  onlinePlayerSkin, onlineRaceRank, onlineRiderPoses, renderOnline, tickOnline, triggerOnlineChaseCloak,
 } from '../online/client.js';
 import { draftRenderSpan } from '../ride/drafting.js';
 import { interfaceScale, knownCameraView, knownHudScale, knownSoundVolume, knownTouchSize, soundVolumeRange } from '../data/interface.js';
@@ -971,16 +971,16 @@ function run() {
     friendSkin=opponent?resolveSkinEntry(opponent):null;
     prepareMotor(race.rider.vehicle);
     if(opponent) prepareMotor(opponent.vehicle);
-    const state=getOnlineRoom()?.state;
-    const peers=state?.players.filter(player=>player.id!==getOnlineRoom().id)??[];
+    const room=getOnlineRoom(), state=room?.state;
+    const peers=state?.players.filter(player=>player.id!==room.id)??[];
     remoteBicycles=new Map();
     remoteSkins=new Map();
     for(const player of peers) {
       const vehicle=state.vehicleRule==='any'?knownVehicle(player.vehicle):knownVehicle(state.vehicleRule);
       if(vehicle==='bike') remoteBicycles.set(player.id,bicycleRigs.prepare(bicycleAppearance(player,player.bike)));
       else prepareMotor(vehicle);
-      const entry=resolveSkinEntry(player);
-      if(entry) remoteSkins.set(player.id,entry);
+      const skin=onlinePlayerSkin(room.remoteSkins,player);
+      remoteSkins.set(player.id,skin?riderSkins.prepare(skin):standardSkinEntry);
     }
     if (!getOnlineRoom()) {
       for (const [idx, extra] of (race.extraOpponents ?? []).entries()) {

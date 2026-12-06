@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 3.1.18
+
+- 车库自定义骑手皮肤可改名、二次确认删除、导出 JSON 和载入精修，预览支持鼠标与触屏 360° 拖拽旋转。删除当前皮肤后恢复默认骑手，旧备份不会重新加入已删除的皮肤。核心路径为 `src/ride/rider-skin.js`、`src/ui/{workshop-ui,settings-dialog,workshop-skin-preview,save-sync}.js`。验证记录为 `npm run build:release:win`、`npm test`（`Built 3.1.18 (standard)`，23 项通过）、`npm run lint`（`0 untranslated UI labels`）、`npm run typecheck`（退出码 0）、`node scripts/verify-rider-skins.mjs`（`Rider skin validation, library management, prompt tiers, mesh budgets, animated joints and ghost round trip passed.`）、`node server/verify.mjs`（`LAN skin: 40936-byte guest profile, 72 parts, 16 colors, 3200 triangles; skin dedup, reconnect, pruning and oversize fallback passed.`）、`node scripts/verify-browser.mjs`（`Garage skin rename, reload, draft, JSON export, drag rotation, and confirmed deletion passed.`）及 `node scripts/verify-save.mjs`（迁移和启动器待写存档通过）。沿用原运行时基线。
+
+- 修复局域网客机提交大型自定义骑手皮肤失败的问题。客机命令体上限为 66,384 字节，皮肤仍以 50,000 UTF-8 字节为限。SSE 按连接去重模型，重连补发，客户端校验哈希、显示双语皮肤名并在离房时清理缓存。核心路径为 `server/server.mjs`、`src/online/client.js`、`src/ui/app.js` 和 `src/data/english-text.js`。`npm run build:release:win`、`npm run lint`（0 条未翻译标签）、`npm run typecheck`、`node scripts/verify-rider-skins.mjs`、`node server/verify.mjs`（40,936 字节客机请求通过，72 图元、16 色、3,200 三角面）和 `node scripts/verify-four-player.mjs`（14 个检查通过，四模型重连数据 93,811 字节，四客户端离房后缓存清空）全部通过。沿用原运行时基线。
+
 ## 3.1.17
 
 - 移除「双馆穿行」发车区的首弯导览，清理独立演示、样式和场景渲染分支。入口原位于 `src/ui/launch-menus.js`，主场景由 `src/ui/app.js` 直接渲染。已通过 `npm run lint`、`npm run typecheck`、`npm run build`、`node scripts/verify-browser-startup.mjs`、`node scripts/verify-browser.mjs` 和 `node scripts/verify-esm-parity.mjs`。沿用原运行时基线。
