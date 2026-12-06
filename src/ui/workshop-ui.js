@@ -1,11 +1,12 @@
 import { clamp } from '../core/math.js';
 import { getStorage } from '../core/state.js';
+import { defaultRiderSkin } from '../data/rider-skins.js';
 import { weatherTraction } from '../data/surfaces.js';
 import { getOnlineRoom, syncOnlineProfile } from '../online/client.js';
 import { coursePaintStats, isPaintUnlocked } from '../race/records.js';
 import { workshopBudget } from '../ride/budget.js';
 import {
-  knownSkinId, registerSkinSpec, riderSkinChoices, skinSpecHash,
+  knownSkinId, registerSkinSpec, removeSkinSpec, renameSkinSpec, riderSkinChoices, skinSpecHash,
 } from '../ride/rider-skin.js';
 import { tuning190 } from '../ride/tuning-rules.js';
 import {
@@ -54,7 +55,7 @@ export function createWorkshopController({
   const bicycleSlots = new Map(bicyclePartKeys.map((slot, index) => [slot, bicycleSelects[index]]));
   const poweredSlots = new Map();
   let renderedPoweredVehicle, renderedPoweredLanguage;
-  let refreshGarage;
+  let refreshGarage, refreshSkinManagement;
 
   function applyBikeSlot(slot) {
     if (race.rider.vehicle !== 'bike' || race.phase === 'race' || race.phase === 'count') return;
@@ -225,7 +226,8 @@ export function createWorkshopController({
       ui.riderSkin.append(option);
     }
     ui.riderSkin.value = selectedSkin;
-    ui.riderSkin.disabled = locked;
+    ui.riderSkin.disabled = locked || getOnlineRoom()?.state.phase === 'race';
+    refreshSkinManagement?.();
     if (!bicycle) {
       const tuned = locked ? race.rider.tuning : buildVehicleTuning(vehicle, vehicleTunings[vehicle]);
       if (!locked) race.rider.tuning = tuned;
@@ -295,6 +297,36 @@ export function createWorkshopController({
     return registered;
   }
 
+  function renameRiderSkin(id, label) {
+    const renamed = renameSkinSpec(id, label);
+    if (!renamed) return null;
+    const equipped = driverProfile.skinId === id;
+    if (equipped) {
+      driverProfile.skinSpec = renamed.spec;
+      driverProfile.skinSpecHash = renamed.hash;
+      storeDriverProfile(driverProfile);
+    } else scheduleLocalSave();
+    showBikeSetup();
+    const room = getOnlineRoom();
+    if (equipped && room && room.state.phase !== 'race') syncOnlineProfile();
+    return renamed;
+  }
+
+  function deleteRiderSkin(id) {
+    if (!removeSkinSpec(id)) return false;
+    const equipped = driverProfile.skinId === id;
+    if (equipped) {
+      Object.assign(driverProfile, {
+        skinId: 'default', skinVersion: defaultRiderSkin.schemaVersion, skinSpec: null, skinSpecHash: null,
+      });
+      storeDriverProfile(driverProfile);
+    } else scheduleLocalSave();
+    showBikeSetup();
+    const room = getOnlineRoom();
+    if (equipped && room && room.state.phase !== 'race') syncOnlineProfile();
+    return true;
+  }
+
   function initWorkshopAbility(panel, names) {
     for (const name of names) {
       const row = document.createElement('div');
@@ -305,7 +337,8 @@ export function createWorkshopController({
     }
   }
 
-  function initWorkshop() {
+  function initWorkshop(onSkinRefresh) {
+    refreshSkinManagement = onSkinRefresh;
     refreshGarage = installGarage(race, getOnlineRoom);
     for (const [slot, select] of bicycleSlots) {
       select.replaceChildren(...Object.entries(bikePartOptions[slot]).map(([key, { name }]) => {
@@ -352,6 +385,8 @@ export function createWorkshopController({
     showBikeSetup,
     installBikeParts,
     applyImportedRiderSkin,
+    renameRiderSkin,
+    deleteRiderSkin,
     initWorkshop,
   };
 }

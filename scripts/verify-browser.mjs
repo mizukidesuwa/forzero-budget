@@ -1036,7 +1036,152 @@ try {
     })()`);
     assert.equal(await evaluate('__FORZERO__.ui.riderSkin.value'), proposal.spec.id, 'The ' + tier + ' reference-generated skin did not apply');
   }
+  const savedDriver = "JSON.parse(localStorage.getItem('szu-litchi-driver-1'))";
+  const managedSkin = await evaluate(`(() => {
+    const f = __FORZERO__, name = document.getElementById('riderSkinName');
+    const before = ${savedDriver}.skinSpecHash;
+    if (name.value !== f.ui.riderSkin.selectedOptions[0].textContent) throw Error('Skin name did not follow the selection');
+    name.value = '   ';
+    document.getElementById('riderSkinRename').click();
+    if (f.ui.riderSkinStatus.textContent !== 'Enter a skin name between 1 and 32 characters.') {
+      throw Error('Unexpected blank-name status: ' + f.ui.riderSkinStatus.textContent);
+    }
+    name.value = '  Garage QA Renamed  ';
+    document.getElementById('riderSkinRename').click();
+    const { skinId: id, skinSpec: spec, skinSpecHash: hash } = ${savedDriver};
+    if (hash === before || name.value !== spec.label || f.ui.riderSkin.selectedOptions[0].textContent !== spec.label) {
+      throw Error('Renamed skin did not update the equipped profile and garage options');
+    }
+    return { id, label: spec.label, hash };
+  })()`);
+  assert.equal(managedSkin.label, 'Garage QA Renamed');
+  assert.deepEqual(await evaluate('qaErrors'), [], 'desktop rider skin preview and rename errors');
+  const garageTimeOrigin = await evaluate('performance.timeOrigin');
   await evaluate('__FORZERO__.closeSettings()');
+  await rpc('Page.reload', {}, sessionId);
+  await wait(`globalThis.__FORZERO__?.ready === true && performance.timeOrigin !== ${garageTimeOrigin}`, 'Desktop garage did not reload');
+  assert.deepEqual(await evaluate(`(() => {
+    const f = __FORZERO__;
+    f.openSettings('bike');
+    document.getElementById('riderSkinGroup').open = true;
+    return { id: f.ui.riderSkin.value, label: document.getElementById('riderSkinName').value, hash: ${savedDriver}.skinSpecHash };
+  })()`), managedSkin, 'The renamed skin and equipped hash must survive a page reload');
+  assert.equal(await evaluate(`(() => {
+    const f = __FORZERO__, { phase } = f.race;
+    f.closeSettings();
+    f.race.phase = 'count';
+    f.openSettings('bike');
+    const locked = f.ui.riderSkin.disabled && document.getElementById('riderSkinManage').hidden;
+    f.closeSettings();
+    f.race.phase = phase;
+    f.openSettings('bike');
+    return locked && !document.getElementById('riderSkinManage').hidden;
+  })()`), true, 'Active skin management should hide during countdown');
+  const dragPreviewRect = await evaluate(`(async () => {
+    const f = __FORZERO__, canvas = document.getElementById('riderSkinCanvas');
+    document.getElementById('riderSkinLoadDraft').click();
+    const draft = f.ui.riderSkinImport.value;
+    if (draft !== JSON.stringify(${savedDriver}.skinSpec, null, 2) || document.getElementById('riderSkinPreview').hidden) {
+      throw Error('Loading the saved model did not open its draft preview');
+    }
+    if (getComputedStyle(canvas).touchAction !== 'none') throw Error('Touch drag can scroll the preview canvas');
+    canvas.scrollIntoView({ block: 'center', behavior: 'instant' });
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const { left, top, width, height } = canvas.getBoundingClientRect();
+    return { x: Math.round(left), y: Math.round(top), width: Math.round(width), height: Math.round(height), scale: 1 };
+  })()`);
+  const previewFrame = async () => (await rpc('Page.captureScreenshot', { format: 'png', clip: dragPreviewRect }, sessionId)).data;
+  const beforeDrag = await previewFrame();
+  assert.ok(pngColorCount(beforeDrag) >= 8, 'Loaded draft must render model geometry');
+  const dragStart = { x: dragPreviewRect.x + Math.round(dragPreviewRect.width / 4), y: dragPreviewRect.y + Math.round(dragPreviewRect.height / 2) };
+  const dragEnd = { ...dragStart, x: dragStart.x + Math.round(dragPreviewRect.width / 4) };
+  await rpc('Input.dispatchMouseEvent', { type: 'mousePressed', ...dragStart, button: 'left', buttons: 1, clickCount: 1 }, sessionId);
+  await rpc('Input.dispatchMouseEvent', { type: 'mouseMoved', ...dragEnd, buttons: 1 }, sessionId);
+  await rpc('Input.dispatchMouseEvent', { type: 'mouseReleased', ...dragEnd, button: 'left', clickCount: 1 }, sessionId);
+  await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+  const afterDrag = await previewFrame();
+  assert.ok(pngColorCount(afterDrag) >= 8);
+  assert.notEqual(afterDrag, beforeDrag, 'Pointer drag must change the idle preview frame');
+  await evaluate(`(async () => {
+    document.getElementById('riderSkinPreviewRotate').click();
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  })()`);
+  const afterRotateButton = await previewFrame();
+  assert.notEqual(afterRotateButton, afterDrag, 'The rotate button must still change the frame after dragging');
+  await evaluate(`(async () => {
+    const canvas = document.getElementById('riderSkinCanvas');
+    const dispatch = (type, clientX) => canvas.dispatchEvent(new PointerEvent(type, {
+      pointerId: 42, pointerType: 'touch', isPrimary: true, button: 0, clientX,
+    }));
+    dispatch('pointerdown', ${dragEnd.x});
+    dispatch('pointermove', ${dragStart.x});
+    dispatch('pointercancel', ${dragStart.x});
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  })()`);
+  const afterTouch = await previewFrame();
+  assert.notEqual(afterTouch, afterRotateButton, 'Touch drag must change the idle preview frame');
+  await evaluate(`(async () => {
+    document.getElementById('riderSkinCanvas').dispatchEvent(new PointerEvent('pointermove', {
+      pointerId: 42, pointerType: 'touch', clientX: ${dragEnd.x},
+    }));
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  })()`);
+  assert.equal(await previewFrame(), afterTouch, 'A cancelled pointer must stop rotating the preview');
+
+  assert.deepEqual(await evaluate(`(async () => {
+    const f = __FORZERO__, click = HTMLAnchorElement.prototype.click;
+    let download;
+    HTMLAnchorElement.prototype.click = function () {
+      download = fetch(this.href).then(async response => ({
+        filename: this.download, type: response.headers.get('Content-Type'), matches: await response.text() === f.ui.riderSkinImport.value,
+      }));
+    };
+    try { document.getElementById('riderSkinExport').click(); return await download; }
+    finally { HTMLAnchorElement.prototype.click = click; }
+  })()`), { filename: `${managedSkin.id}.json`, type: 'application/json', matches: true }, 'Garage export must download plain SkinSpec JSON');
+
+  const staleSkinSave = await evaluate('__FORZERO__.buildSaveSnapshot()');
+  assert.deepEqual(await evaluate(`(() => {
+    const f = __FORZERO__, remove = document.getElementById('riderSkinDelete'), select = f.ui.riderSkin;
+    const id = select.value;
+    remove.click();
+    const armed = [remove.textContent, ${savedDriver}.skinId, select.value];
+    select.value = 'default';
+    select.dispatchEvent(new Event('change'));
+    const switched = [remove.textContent, document.getElementById('riderSkinManage').hidden];
+    select.value = id;
+    select.dispatchEvent(new Event('change'));
+    remove.click();
+    f.closeSettings();
+    f.openSettings('bike');
+    const reopened = remove.textContent;
+    remove.click();
+    return { armed, switched, reopened };
+  })()`), {
+    armed: ['Confirm Delete', managedSkin.id, managedSkin.id], switched: ['Delete Skin', true], reopened: 'Delete Skin',
+  });
+  await wait("document.getElementById('riderSkinDelete').textContent === 'Delete Skin'", 'Delete confirmation did not expire');
+  assert.deepEqual(await evaluate(`(() => {
+    const f = __FORZERO__, remove = document.getElementById('riderSkinDelete');
+    remove.click();
+    remove.click();
+    const { skinId, skinVersion, skinSpec, skinSpecHash } = ${savedDriver};
+    return { skinId, skinVersion, skinSpec, skinSpecHash, value: f.ui.riderSkin.value,
+      hasDeleted: Array.from(f.ui.riderSkin.options, option => option.value).includes(${JSON.stringify(managedSkin.id)}),
+      hidden: document.getElementById('riderSkinManage').hidden, status: f.ui.riderSkinStatus.textContent };
+  })()`), {
+    skinId: 'default', skinVersion: defaultRiderSkin.schemaVersion, skinSpec: null, skinSpecHash: null, value: 'default',
+    hasDeleted: false, hidden: true, status: 'Skin deleted.',
+  });
+  assert.equal(await evaluate(`(async () => {
+    const f = __FORZERO__;
+    await f.applySaveSnapshot(${JSON.stringify(staleSkinSave)}, { preferIncoming: true });
+    return f.ui.riderSkin.value === 'default' && !Array.from(f.ui.riderSkin.options).some(option => option.value === ${JSON.stringify(managedSkin.id)});
+  })()`), true, 'An older backup must keep the deleted skin out of the garage');
+  await evaluate('__FORZERO__.closeSettings()');
+  assert.deepEqual(await evaluate('qaErrors'), [], 'desktop rider skin management errors');
+  console.log('Garage skin rename, reload, draft, JSON export, drag rotation, and confirmed deletion passed.');
+
   const model = {
     ...defaultRiderSkin, id:'qa_save_skin', label:'Save QA', class:'model',
     headMode:'integrated', limbMode:'full', accessories:[],

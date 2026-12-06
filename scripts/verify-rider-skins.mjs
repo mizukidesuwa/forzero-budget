@@ -42,6 +42,58 @@ export function verifyRiderSkins() {
   const camelResult = game.validateSkinSpec(baseSkin);
   assert.equal(camelResult.valid, true, JSON.stringify(camelResult.errors));
   {
+    const previous = game.worldState.storage;
+    const data = new Map();
+    game.setStorage({
+      getItem: key => data.get(key) ?? null,
+      setItem: (key, value) => data.set(key, value),
+      removeItem: key => data.delete(key),
+    });
+    try {
+      const original = game.registerSkinSpec(baseSkin);
+      const extra = game.registerSkinSpec({ ...baseSkin, id: 'qa_extra_skin', label: 'x'.repeat(sharedRules.SKIN_CONSTANTS.maxLabelLength) });
+      assert.equal(extra.spec.label.length, sharedRules.SKIN_CONSTANTS.maxLabelLength, 'Existing import and LAN label limits must be preserved');
+      assert.equal(game.riderSkinRules.maxLabelLength, 32);
+      const { id } = original.spec;
+      const library = () => data.get(game.CUSTOM_SKIN_KEY);
+      const before = library();
+      for (const label of [null, 42, '', ' \t ', 'x'.repeat(game.riderSkinRules.maxLabelLength + 1)]) {
+        assert.equal(game.renameSkinSpec(id, label), null);
+      }
+      assert.equal(game.renameSkinSpec('default', 'Default rename'), null);
+      assert.equal(game.renameSkinSpec('unknown-skin', 'Unknown rename'), null);
+      assert.equal(library(), before, 'Invalid renames must preserve storage');
+      const label = 'x'.repeat(game.riderSkinRules.maxLabelLength);
+      const renamed = game.renameSkinSpec(id, `  ${label}  `);
+      assert.ok(Object.isFrozen(renamed) && Object.isFrozen(renamed.spec));
+      assert.deepEqual(renamed.spec, { ...original.spec, label });
+      assert.notEqual(renamed.hash, original.hash);
+      assert.equal(renamed.hash, game.skinSpecHash(renamed.spec));
+      assert.equal(game.riderSkinChoices()[id], label);
+      assert.deepEqual(JSON.parse(library()), [renamed.spec, extra.spec]);
+      assert.equal(game.refreshRiderSkinRegistry()[id].label, label);
+
+      assert.equal(game.removeSkinSpec('default'), false);
+      assert.equal(game.removeSkinSpec('unknown-skin'), false);
+      assert.equal(game.removeSkinSpec(extra.spec.id), true);
+      assert.deepEqual(JSON.parse(library()), [renamed.spec]);
+      assert.equal(game.removeSkinSpec(id), true);
+      assert.equal(data.has(game.CUSTOM_SKIN_KEY), false, 'The last removal should clear the library key');
+      assert.deepEqual(Object.keys(game.refreshRiderSkinRegistry()), ['default']);
+      const deleted = game.mergeDeletedSkinIds(data.get(game.DELETED_SKIN_KEY));
+      const profile = { skinId: id, skinSpec: original.spec };
+      assert.equal(game.restoredRiderSkinLibrary(before, null, profile, true, deleted), null);
+      assert.equal(game.restoredRiderSkinLibrary(null, null, profile, true, deleted), null);
+      data.set(game.DRIVER_KEY, JSON.stringify(profile));
+      assert.equal(game.readDriverProfile().skinId, 'default', 'A stale embedded model must stay unequipped on startup');
+      assert.ok(game.registerSkinSpec(baseSkin), 'A deliberate model import can reinstall a deleted skin');
+      assert.equal(game.mergeDeletedSkinIds(data.get(game.DELETED_SKIN_KEY)).has(id), false);
+    } finally {
+      game.setStorage(previous);
+      game.refreshRiderSkinRegistry();
+    }
+  }
+  {
     const retired = { ...baseSkin, id: 'forzero-club-rider' };
     const profile = { skinId: retired.id, skinSpec: retired };
     assert.equal(game.skinForProfile(profile).id, 'default');
@@ -386,7 +438,7 @@ export function verifyRiderSkins() {
     assert.equal(ghost.rider.skinId, camelResult.spec.id);
     assert.equal(ghost.rider.skinSpec.id, camelResult.spec.id);
   }
-  console.log('Rider skin validation, prompt tiers, mesh budgets, animated joints and ghost round trip passed.');
+  console.log('Rider skin validation, library management, prompt tiers, mesh budgets, animated joints and ghost round trip passed.');
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) verifyRiderSkins();

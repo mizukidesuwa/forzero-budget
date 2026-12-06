@@ -19,7 +19,9 @@ import { restoreInstalledMapPackages } from '../world/map-packages.js';
 import saveRules from '../data/shared-rules.cjs';
 import { friendArchiveTransaction, friendScoreKey, readFriendScores, readSavedFriendGhost, recordingRules, validReplay } from '../replay/ghost.js';
 import { setActiveWeather } from '../world/weather.js';
-import { CUSTOM_SKIN_KEY, refreshRiderSkinRegistry, restoredRiderSkinLibrary } from '../ride/rider-skin.js';
+import {
+  CUSTOM_SKIN_KEY, DELETED_SKIN_KEY, mergeDeletedSkinIds, refreshRiderSkinRegistry, restoredRiderSkinLibrary,
+} from '../ride/rider-skin.js';
 import { DRIVER_KEY, knownVehicle, readDriverProfile, savedBike, savedVehicleTunings } from '../ride/vehicles.js';
 import { message, translate } from './language.js';
 
@@ -86,7 +88,8 @@ export function applyPendingSaveVehicle({ restarting = false } = {}) {
   saveCallbacks.showBikeSetup();
 }
 
-const standaloneSaveKeys = new Set([CUSTOM_SKIN_KEY, blindNavRules.storageKey, chaseRules.storageKey]);
+const skinSaveKeys = new Set([CUSTOM_SKIN_KEY, DELETED_SKIN_KEY]);
+const standaloneSaveKeys = new Set([...skinSaveKeys, blindNavRules.storageKey, chaseRules.storageKey]);
 const isSaveKey = key => standaloneSaveKeys.has(key) || key.startsWith('szu-litchi-') || key.startsWith('checkpoints:');
 
 function pendingRecordImports(raw) {
@@ -225,6 +228,28 @@ async function restoreSaveSnapshot(snapshot, {
       applied.push({ key, value, previous });
     }
   };
+  const restoreSkinLibrary = pending => {
+    const previousDeleted = storage.getItem(DELETED_SKIN_KEY);
+    const deleted = mergeDeletedSkinIds(
+      launcherPendingKeys.has(DELETED_SKIN_KEY) && !pending?.has(DELETED_SKIN_KEY) ? null : previousDeleted,
+      pending?.has(DELETED_SKIN_KEY) ? null : snapshot.storage[DELETED_SKIN_KEY],
+    );
+    if (!pending?.has(DELETED_SKIN_KEY)) {
+      const value = deleted.size ? JSON.stringify([...deleted]) : null;
+      writeChange(DELETED_SKIN_KEY, value, previousDeleted);
+      if (rememberImport && (value !== null || previousDeleted !== null)) importKeys.push(DELETED_SKIN_KEY);
+    }
+    if (pending?.has(CUSTOM_SKIN_KEY)) return;
+    const previousLibrary = storage.getItem(CUSTOM_SKIN_KEY);
+    const raw = snapshot.storage[CUSTOM_SKIN_KEY];
+    const launcherLibrary = launcherPendingKeys.has(CUSTOM_SKIN_KEY);
+    let profile = null;
+    try { profile = JSON.parse(storage.getItem(DRIVER_KEY)); } catch {}
+    const library = launcherLibrary && raw === undefined ? null :
+      restoredRiderSkinLibrary(raw, launcherLibrary ? null : previousLibrary, profile, preferIncoming, deleted);
+    writeChange(CUSTOM_SKIN_KEY, library, previousLibrary);
+    if (rememberImport && (library !== null || previousLibrary !== null)) importKeys.push(CUSTOM_SKIN_KEY);
+  };
   const write = () => {
     try {
       if (!currentView()) return;
@@ -268,6 +293,8 @@ async function restoreSaveSnapshot(snapshot, {
           updatedRecords.get(owner.profileId).add(owner.key);
         }
       }
+      // Resolve the skin library against the latest local deletions at write time.
+      restoreSkinLibrary(pending);
       if (rememberImport) {
         // Journal deliberate imports in the same rollback as their data.
         const previous = storage.getItem(pendingDesktopSaveKey);
@@ -295,7 +322,7 @@ async function restoreSaveSnapshot(snapshot, {
       const owner = gameplaySaveKeyOwner(key);
       const grouped = owner && personalGroupConditions(owner.key);
       const nightProgress = owner?.key === blindNavRules.storageKey;
-      if (!owner || key === CUSTOM_SKIN_KEY || pending?.has(key) && owner.key !== BUDGET_CHALLENGE_KEY && !nightProgress && !grouped) continue;
+      if (!owner || skinSaveKeys.has(key) || pending?.has(key) && owner.key !== BUDGET_CHALLENGE_KEY && !nightProgress && !grouped) continue;
       const existing = storage.getItem(key);
       if (grouped) {
         if (readGroupedPersonalResult(value, owner.key)) stage(key, value, existing);
@@ -337,17 +364,9 @@ async function restoreSaveSnapshot(snapshot, {
       }
     }
     for (const key of launcherPendingKeys) {
-      if (isSaveKey(key) && !pending?.has(key) && !Object.hasOwn(snapshot.storage, key)) stage(key, null, storage.getItem(key));
-    }
-    let profile = null;
-    const driverChange = changes.find(change => change.key === DRIVER_KEY);
-    try { profile = JSON.parse(driverChange ? driverChange.value : storage.getItem(DRIVER_KEY)); } catch {}
-    const raw = snapshot.storage[CUSTOM_SKIN_KEY];
-    const previousLibrary = storage.getItem(CUSTOM_SKIN_KEY);
-    const launcherLibrary = launcherPendingKeys.has(CUSTOM_SKIN_KEY);
-    if (!pending?.has(CUSTOM_SKIN_KEY) && (!launcherLibrary || raw !== undefined)) {
-      const library = restoredRiderSkinLibrary(raw, launcherLibrary ? null : previousLibrary, profile, preferIncoming);
-      if (library !== null) stage(CUSTOM_SKIN_KEY, library, previousLibrary);
+      if (isSaveKey(key) && !skinSaveKeys.has(key) && !pending?.has(key) && !Object.hasOwn(snapshot.storage, key)) {
+        stage(key, null, storage.getItem(key));
+      }
     }
   } catch { throw new Error('无法写入浏览器存档。'); }
 

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { Readable, Writable } from 'node:stream';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { validateSkinSpec } from '../src/ride/rider-skin.js';
+import { skinSpecHash, validateSkinSpec } from '../src/ride/rider-skin.js';
+import { lanRiderSkin } from '../scripts/fixtures/lan-rider-skin.mjs';
 import { createRideServer } from './server.mjs';
 import sharedRules from './shared-rules.cjs';
 import tuning190 from './tuning-190.cjs';
@@ -175,6 +176,7 @@ try {
   const overBudgetSkin = { ...tiltedSkin, triangleBudget: maxTriangleBudget + 1 };
   assert.equal(validateSkinSpec(overBudgetSkin).valid, false);
   await command(b, 'profile', { skinId: overBudgetSkin.id, skinSpec: overBudgetSkin });
+  assert.equal(a.stream.state().players.find(player => player.id === b.id).skinId, 'default');
   assert.equal(a.stream.state().players.find(player => player.id === b.id).skinSpec, null);
 
   const oversizedSkin = {
@@ -185,6 +187,62 @@ try {
   const rejectedSkin = a.stream.state().players.find(player => player.id === b.id);
   assert.equal(rejectedSkin.skinId, 'default');
   assert.equal(rejectedSkin.skinSpec, null);
+
+  const { maxSpecBytes } = sharedRules.SKIN_CONSTANTS;
+  // Optional authoring metadata contributes to the upload size and is stripped from the room model.
+  const fullSkin = { ...lanRiderSkin('lan-large-qa', 'Large QA rider'), authorNotes: '测'.repeat(6000) };
+  const profileSize = skinSpec => Buffer.byteLength(JSON.stringify({ action: 'profile', skinId: skinSpec.id, skinSpec }));
+  assert.ok(profileSize(fullSkin)>33_000 && profileSize(fullSkin)<maxSpecBytes);
+  assert.equal(fullSkin.model.parts.length,72);
+  assert.equal(validateSkinSpec(fullSkin).valid,true);
+  const guestIn = room => room.players.find(player=>player.id===b.id);
+  await command(b,'profile',{skinId:fullSkin.id,skinSpec:fullSkin,skinSpecHash:'untrusted'});
+  const firstDelivery = guestIn(a.stream.state());
+  assert.equal(firstDelivery.skinId,fullSkin.id);
+  assert.equal(firstDelivery.skinSpecHash,skinSpecHash(fullSkin));
+  assert.deepEqual(firstDelivery.skinSpec,validateSkinSpec(fullSkin).spec);
+  await command(b,'ready',{ready:true});
+  const readyProfile = guestIn(a.stream.state());
+  assert.equal(readyProfile.ready,true);
+  assert.equal(readyProfile.skinSpecHash,firstDelivery.skinSpecHash);
+  assert.equal(Object.hasOwn(readyProfile,'skinSpec'),false);
+
+  const replacement = lanRiderSkin('lan-replacement-qa', 'Second QA rider');
+  await command(b,'profile',{skinId:replacement.id,skinSpec:replacement});
+  const secondDelivery = guestIn(a.stream.state());
+  assert.equal(secondDelivery.skinId,replacement.id);
+  assert.notEqual(secondDelivery.skinSpecHash,firstDelivery.skinSpecHash);
+  assert.equal(secondDelivery.skinSpecHash,skinSpecHash(replacement));
+  assert.deepEqual(secondDelivery.skinSpec,validateSkinSpec(replacement).spec);
+  const snapshotHost = await enter('Skin snapshot','bo1',null,{skinId:replacement.id,skinSpec:replacement});
+  assert.deepEqual(snapshotHost.room.players[0].skinSpec,secondDelivery.skinSpec);
+  await command(snapshotHost,'leave');
+  await command(c,'profile',{skinId:replacement.id,skinSpec:replacement});
+  assert.ok(a.stream.state().players.filter(player=>player.skinSpecHash===secondDelivery.skinSpecHash)
+    .every(player=>!Object.hasOwn(player,'skinSpec')));
+  const watchAgain = emit('GET',d.eventURL);
+  assert.equal(watchAgain.status,200);
+  d.stream = watchAgain;
+  assert.equal(d.stream.state().players.filter(player=>player.skinSpec?.id===replacement.id).length,1);
+  await command(c,'profile');
+  await command(b,'profile',{skinId:fullSkin.id,skinSpec:fullSkin});
+  assert.deepEqual(guestIn(a.stream.state()).skinSpec,firstDelivery.skinSpec);
+
+  const overSpecLimit = {...fullSkin,authorNotes:'测'.repeat(11_000)};
+  const overCommandLimit = {...fullSkin,authorNotes:'测'.repeat(20_000)};
+  assert.ok(Buffer.byteLength(JSON.stringify(overSpecLimit))>maxSpecBytes && JSON.stringify(overSpecLimit).length<maxSpecBytes);
+  assert.ok(profileSize(overCommandLimit)>maxSpecBytes+16_384);
+  await command(b,'profile',{skinId:overCommandLimit.id,skinSpec:overCommandLimit},413);
+  assert.equal(guestIn(a.stream.state()).skinSpecHash,firstDelivery.skinSpecHash);
+  await command(b,'profile',{skinId:overSpecLimit.id,skinSpec:overSpecLimit});
+  assert.equal(guestIn(a.stream.state()).skinId,'default');
+  assert.equal(guestIn(a.stream.state()).skinSpec,null);
+  assert.equal(guestIn(a.stream.state()).skinSpecHash,null);
+  await command(b,'ready',{ready:false});
+  const triangles = fullSkin.model.parts.reduce((sum,part)=>sum+sharedRules.SKIN_CONSTANTS.modelTriangleCosts[part.primitive],0);
+  assert.equal(triangles,3200);
+  assert.equal(Object.keys(fullSkin.palette).length,16);
+  console.log(`LAN skin: ${profileSize(fullSkin)}-byte guest profile, 72 parts, 16 colors, ${triangles} triangles; skin dedup, reconnect, pruning and oversize fallback passed.`);
 
   assert.match(a.iceServers[0].username,new RegExp(':'+a.id+'$'));
   assert.ok(a.iceServers[0].credential);

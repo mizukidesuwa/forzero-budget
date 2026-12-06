@@ -3,13 +3,14 @@ import { getStorage } from '../core/state.js';
 import { cameraViews, knownSoundVolume, soundVolumeRange } from '../data/interface.js';
 import { fixedShortEdges, knownShortEdge } from '../data/display-resolution.js';
 import { riderSkinPrompt, riderSkinRefinePrompt } from '../data/rider-skin-prompt.js';
+import { riderSkinRules, skinDeleteConfirmMs } from '../data/rider-skins.js';
 import { getOnlineRoom, showOnlineDialog, syncOnlineProfile } from '../online/client.js';
 import { BlindNav } from '../race/blind-nav.js';
 import { ShadowChase } from '../race/chase.js';
 import { isPaintUnlocked } from '../race/records.js';
 import { knownWeather } from '../data/weather.js';
 import { setActiveWeather } from '../world/weather.js';
-import { knownSkinId, skinForProfile, skinSpecHash } from '../ride/rider-skin.js';
+import { knownSkinId, riderSkinRegistry, skinForProfile, skinSpecHash } from '../ride/rider-skin.js';
 import { bicyclePaints, knownPaint, riderName, storeDriverProfile, vehicleChoices } from '../ride/vehicles.js';
 import { knownWindMode } from '../world/environment.js';
 import { knownTraffic } from '../world/traffic.js';
@@ -46,7 +47,91 @@ export function createSettingsController({
   workshop,
 }) {
   const cameraOrder = Object.keys(cameraViews);
+  const skinGroup = document.getElementById('riderSkinGroup');
+  const skinManage = document.getElementById('riderSkinManage');
+  const skinName = document.getElementById('riderSkinName');
+  const skinDelete = document.getElementById('riderSkinDelete');
+  const skinControlsLocked = () => race.phase === 'race' || race.phase === 'count' || getOnlineRoom()?.state.phase === 'race';
   let skinPreview;
+  let managedSkin = null, skinDeleteTimer = null;
+
+  function resetSkinDelete() {
+    if (skinDeleteTimer === null) return;
+    clearTimeout(skinDeleteTimer);
+    skinDeleteTimer = null;
+    setText(skinDelete, '删除皮肤');
+    setText(ui.riderSkinStatus, '');
+  }
+
+  function refreshSkinManagement() {
+    const id = knownSkinId(ui.riderSkin.value);
+    const spec = id === 'default' ? null : riderSkinRegistry[id];
+    skinManage.hidden = !spec || skinControlsLocked();
+    if (skinManage.hidden || managedSkin?.id !== spec?.id) resetSkinDelete();
+    if (managedSkin?.id !== spec?.id || managedSkin?.label !== spec?.label) skinName.value = spec?.label ?? '';
+    managedSkin = spec;
+  }
+
+  function installSkinManagement() {
+    bindText(skinDelete, () => translate(skinDeleteTimer === null ? '删除皮肤' : '确认删除'));
+    function selectedSkin() {
+      refreshSkinManagement();
+      return ui.settingsDialog.open && skinGroup.open && !skinManage.hidden ? managedSkin : null;
+    }
+
+    document.getElementById('riderSkinRename').addEventListener('click', () => {
+      const spec = selectedSkin();
+      if (!spec) return;
+      resetSkinDelete();
+      const label = skinName.value.trim();
+      if (!label || label.length > riderSkinRules.maxLabelLength) {
+        setText(ui.riderSkinStatus, message`请输入 1–${riderSkinRules.maxLabelLength} 个字符的皮肤名称。`);
+        return;
+      }
+      const renamed = workshop.renameRiderSkin(spec.id, label);
+      if (renamed) skinName.value = renamed.spec.label;
+      setText(ui.riderSkinStatus, renamed ? message`皮肤已改名为 ${renamed.spec.label}。` : '无法保存皮肤名称。');
+    });
+
+    skinDelete.addEventListener('click', () => {
+      const spec = selectedSkin();
+      if (!spec) return;
+      if (skinDeleteTimer === null) {
+        skinDeleteTimer = setTimeout(resetSkinDelete, skinDeleteConfirmMs);
+        setText(skinDelete, '确认删除');
+        setText(ui.riderSkinStatus, '再次点击确认删除此皮肤。');
+        return;
+      }
+      resetSkinDelete();
+      const deleted = workshop.deleteRiderSkin(spec.id);
+      if (deleted) ui.riderSkin.focus({ preventScroll: true });
+      setText(ui.riderSkinStatus, deleted ? '皮肤已删除。' : '无法删除皮肤。');
+    });
+
+    document.getElementById('riderSkinLoadDraft').addEventListener('click', () => {
+      const spec = selectedSkin();
+      if (!spec) return;
+      resetSkinDelete();
+      ui.riderSkinImport.value = JSON.stringify(spec, null, 2);
+      ui.riderSkinImport.select();
+      skinPreview.previewDraft();
+    });
+
+    document.getElementById('riderSkinExport').addEventListener('click', () => {
+      const spec = selectedSkin();
+      if (!spec) return;
+      resetSkinDelete();
+      const url = URL.createObjectURL(new Blob([JSON.stringify(spec, null, 2)], { type: 'application/json' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${spec.id}.json`;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+    skinGroup.addEventListener('toggle', () => { if (!skinGroup.open) resetSkinDelete(); });
+  }
 
   function showResolutionControls() {
     for (const value of ['sharp', 'fast']) {
@@ -149,6 +234,7 @@ export function createSettingsController({
     ui.settingsUnfullscreen.hidden = !isFullscreen();
     setText(ui.settingsState, environmentLocked ? '比赛已暂停，环境设置将在下一场生效' : active ? '比赛已暂停，计时停止' : '');
     ui.settingsState.hidden = !active && !environmentLocked;
+    refreshSkinManagement();
   }
 
   function updateSettingsLabels() {
@@ -193,6 +279,8 @@ export function createSettingsController({
     if (!getSettingsOpen()) return;
     if (!ui.displaySettings.hidden) commitDriverName();
     setSettingsOpen(false); setPriorTimestamp(undefined); clearInput();
+    resetSkinDelete();
+    managedSkin = null;
     skinPreview?.reset();
     ui.settingsDialog.close();
     if (getOnlineRoom()) {
@@ -235,7 +323,7 @@ export function createSettingsController({
   }
 
   function initSettings(initMapReplay) {
-    workshop.initWorkshop();
+    workshop.initWorkshop(refreshSkinManagement);
     initMapReplay();
     for (const edge of fixedShortEdges) ui.fixedResolution.add(new Option(String(edge), String(edge)));
     fillPreferences();
@@ -270,7 +358,8 @@ export function createSettingsController({
       if (typeof getOnlineRoom() !== 'undefined' && getOnlineRoom()?.state.phase === 'tuning') syncOnlineProfile();
     });
     ui.riderSkin.addEventListener('change', () => {
-      if (race.phase === 'race' || race.phase === 'count') { workshop.showBikeSetup(); return; }
+      resetSkinDelete();
+      if (skinControlsLocked()) { workshop.showBikeSetup(); return; }
       const skinId = knownSkinId(ui.riderSkin.value);
       const selectedSkin = skinForProfile({ skinId });
       driverProfile.skinId = skinId;
@@ -291,8 +380,9 @@ export function createSettingsController({
     });
     skinPreview = installWorkshopSkinPreview({ ui,race,driverProfile,
       apply:workshop.applyImportedRiderSkin,
-      canApply:() => race.phase!=='race' && race.phase!=='count' && getOnlineRoom()?.state.phase!=='race',
+      canApply:() => !skinControlsLocked(),
     });
+    installSkinManagement();
     async function copySkinPrompt(promptText, successStatus) {
       try {
         await navigator.clipboard.writeText(promptText);
@@ -357,6 +447,8 @@ export function createSettingsController({
     ui.settingsDialog.addEventListener('close', () => {
       // A queued close event can arrive after the player has opened the dialog again.
       if (!ui.settingsDialog.open && getSettingsOpen()) {
+        resetSkinDelete();
+        managedSkin = null;
         setSettingsOpen(false); setPriorTimestamp(undefined); clearInput(); focusStage();
       }
     });

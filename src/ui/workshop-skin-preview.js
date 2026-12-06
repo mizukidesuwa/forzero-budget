@@ -1,3 +1,4 @@
+import { TAU } from '../core/math.js';
 import { createWorkshopPreview } from '../render/workshop-preview.js';
 import { vehicleChoices } from '../ride/vehicles.js';
 import { bindText, message, setLabel, translate } from './language.js';
@@ -14,12 +15,14 @@ export function installWorkshopSkinPreview({ ui, race, driverProfile, apply, can
   const save = document.getElementById('riderSkinApply');
   const input = ui.riderSkinImport;
   let pending, render, frame, previewDisabled = false, view = 'full', angle = 1.03, started = 0, lastDraw = 0;
+  let drag = null;
 
   function syncFocusLabel() {
     setLabel(focus, view === 'face' ? '全身视角' : '面部特写');
   }
 
   function reset() {
+    if (drag) stopDrag(drag.pointerId);
     pending = null;
     view = 'full';
     syncFocusLabel();
@@ -80,7 +83,7 @@ export function installWorkshopSkinPreview({ ui, race, driverProfile, apply, can
     issues.hidden = !items.length;
   }
 
-  ui.riderSkinImportButton.addEventListener('click',() => {
+  function previewDraft() {
     reset();
     const inspection = inspectSkinImport(input.value);
     if (inspection.text !== input.value) input.value = inspection.text;
@@ -101,8 +104,30 @@ export function installWorkshopSkinPreview({ ui, race, driverProfile, apply, can
     save.disabled = !canApply();
     setLabel(ui.riderSkinStatus,message`已通过校验：${pending.label}。保存后应用。`);
     refresh();
-  });
+  }
 
+  function stopDrag(pointerId) {
+    if (drag?.pointerId !== pointerId) return;
+    drag = null;
+    if (canvas.hasPointerCapture?.(pointerId)) canvas.releasePointerCapture(pointerId);
+  }
+
+  canvas.addEventListener('pointerdown', event => {
+    if (drag || event.button !== 0 || !pending || previewDisabled) return;
+    drag = { pointerId: event.pointerId, x: event.clientX, turnPerPixel: TAU / Math.max(canvas.clientWidth, 1) };
+    try { canvas.setPointerCapture?.(event.pointerId); } catch {}
+  });
+  canvas.addEventListener('pointermove', event => {
+    if (drag?.pointerId !== event.pointerId) return;
+    angle = (angle + (event.clientX - drag.x) * drag.turnPerPixel) % TAU;
+    drag.x = event.clientX;
+    refresh();
+  });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    canvas.addEventListener(type, event => stopDrag(event.pointerId));
+  }
+
+  ui.riderSkinImportButton.addEventListener('click',previewDraft);
   bindText(focus, () => translate(view === 'face' ? '全身视角' : '面部特写'));
   input.addEventListener('input',reset);
   save.addEventListener('click',() => {
@@ -115,7 +140,7 @@ export function installWorkshopSkinPreview({ ui, race, driverProfile, apply, can
   });
   vehicle.addEventListener('change',refresh);
   action.addEventListener('change',() => { started = performance.now(); refresh(); });
-  document.getElementById('riderSkinPreviewRotate').addEventListener('click',() => { angle += Math.PI/4; refresh(); });
+  document.getElementById('riderSkinPreviewRotate').addEventListener('click',() => { angle = (angle + TAU/8) % TAU; refresh(); });
   focus.addEventListener('click',() => {
     view = view === 'face' ? 'full' : 'face';
     angle = view === 'face' ? 0.38 : 1.03;
@@ -126,5 +151,5 @@ export function installWorkshopSkinPreview({ ui, race, driverProfile, apply, can
   ui.settingsDialog.addEventListener('close',() => { if (!ui.settingsDialog.open) reset(); });
   document.addEventListener('visibilitychange',refresh);
   new ResizeObserver(() => { if (pending) refresh(); }).observe(canvas);
-  return { reset };
+  return { previewDraft, reset };
 }

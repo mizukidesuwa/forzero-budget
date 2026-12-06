@@ -343,6 +343,18 @@
         </div>
         <details class="workshop-group" id="riderSkinGroup"><summary>骑手皮肤</summary>
           <div class="setting-line"><label for="riderSkin">当前皮肤</label><select id="riderSkin"></select></div>
+          <div id="riderSkinManage" hidden>
+            <div class="setting-line">
+              <label for="riderSkinName">皮肤名称</label>
+              <input id="riderSkinName" type="text" maxlength="32" placeholder="输入皮肤名称">
+            </div>
+            <div class="skin-actions">
+              <button class="action" type="button" id="riderSkinRename">保存改名</button>
+              <button class="action" type="button" id="riderSkinLoadDraft">载入精修</button>
+              <button class="action" type="button" id="riderSkinExport">导出模型</button>
+              <button class="action" type="button" id="riderSkinDelete">删除皮肤</button>
+            </div>
+          </div>
           <label for="riderSkinImport">导入 AI 皮肤模型文件</label>
           <textarea id="riderSkinImport" rows="4" spellcheck="false" placeholder="粘贴 AI 生成的 SkinModelSpec JSON"></textarea>
           <div class="setting-line">

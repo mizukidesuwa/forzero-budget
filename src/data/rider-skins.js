@@ -10,7 +10,8 @@ export const riderSkinRules = Object.freeze({
   maxModelParts: skinSpec.maxModelParts,
   maxSpecBytes: skinSpec.maxSpecBytes,
   maxIdLength: skinSpec.maxIdLength,
-  maxLabelLength: skinSpec.maxLabelLength,
+  maxLabelLength: 32,
+  maxModelLabelLength: skinSpec.maxLabelLength,
   maxPaletteEntries: skinSpec.maxPaletteEntries,
   maxUnresolvedEntries: skinSpec.maxUnresolvedEntries,
   modelTriangleCosts: skinSpec.modelTriangleCosts,
@@ -30,6 +31,7 @@ export const skinBoundsRules = skinSpec.boundsRules;
 
 export const skinGeometryRules = skinSpec.geometryRules;
 export const skinBoxBevelFraction = .16;
+export const skinDeleteConfirmMs = 5000;
 
 export const defaultRiderSkin = Object.freeze({
   schemaVersion: riderSkinRules.schemaVersion,

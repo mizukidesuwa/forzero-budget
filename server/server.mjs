@@ -45,6 +45,9 @@ const FORBIDDEN_SKIN_PART = /helmet|backpack/i;
 const SKIN_GEOMETRY_RULES = SKIN_CONSTANTS.geometryRules;
 const RIDER_HIP = SKIN_CONSTANTS.riderHip;
 const MAX_SKIN_SPEC_BYTES = SKIN_CONSTANTS.maxSpecBytes;
+const guestCommandRequestBytes = Math.max(32_768, MAX_SKIN_SPEC_BYTES + 16_384);
+// A fresh stream can receive a full room of models plus room and signaling data.
+const streamBacklogBytes = LIMIT * MAX_SKIN_SPEC_BYTES + 65_536;
 const BICYCLE_LOOK = {
   category:['campus','road','climb','gravel'], rim:['auto','spokes','deep'], sidewall:['black','tan'],
   accessory:['none','bottle','basket','computer'], trim:['coal','brown','orange'],
@@ -61,7 +64,7 @@ function sanitizeSkinSpec(value, requestedId) {
   if (!value || typeof value!=='object' || Array.isArray(value)) return null;
   let json;
   try { json=JSON.stringify(value); } catch { return null; }
-  if (json.length>MAX_SKIN_SPEC_BYTES || value.schemaVersion!==SKIN_VERSION || value.rig!==SKIN_CONSTANTS.rig || value.class!=='model') return null;
+  if (Buffer.byteLength(json)>MAX_SKIN_SPEC_BYTES || value.schemaVersion!==SKIN_VERSION || value.rig!==SKIN_CONSTANTS.rig || value.class!=='model') return null;
   if (typeof value.id!=='string' || !SKIN_ID_PATTERN.test(value.id) || value.id!==requestedId) return null;
   const label=typeof value.label==='string'&&value.label.trim().length<=SKIN_CONSTANTS.maxLabelLength?value.label.trim():value.id;
   const palette=value.palette;
@@ -122,14 +125,15 @@ function sanitizeSkinSpec(value, requestedId) {
     const anchor=part.anchor==null?null:part.anchor;
     const yaw=part.yaw??0, roll=part.roll??0;
     if (!Number.isFinite(yaw)||!Number.isFinite(roll)||Math.abs(yaw)>Math.PI*4||Math.abs(roll)>Math.PI*4) return null;
-    const common={id,primitive,material,...(anchor?{anchor}: {})};
+    // Keep the part key order used by the browser's canonical skin hash.
+    const common={id,primitive,material,yaw,roll,...(anchor?{anchor}: {})};
     if (primitive==='tube') {
       const radius=part.radius, radius2=part.radius2??part.radius;
       if (!vector(part.from)||!vector(part.to)||!Number.isFinite(radius)||!Number.isFinite(radius2)||radius<.004||radius>.45||radius2<.004||radius2>.45) return null;
-      parts.push({...common,from:part.from.slice(),to:part.to.slice(),radius,radius2,yaw,roll});
+      parts.push({...common,from:part.from.slice(),to:part.to.slice(),radius,radius2});
     } else {
       if (!vector(part.center)||!vector(part.size,[.004,1.2])||part.size.some(number=>Number(number)<.004)) return null;
-      parts.push({...common,center:part.center.slice(),size:part.size.slice(),yaw,roll});
+      parts.push({...common,center:part.center.slice(),size:part.size.slice()});
     }
   }
   if (!partIds.has('body')||!partIds.has('head')) return null;
@@ -391,8 +395,8 @@ function addPlayer(room,name,profile={}) {
 
 function event(player,type,value) {
   const stream = player.stream;
-  if (!stream) return false;
-  if (stream.writableLength>65_536) { stream.destroy(); return false; }
+  if (!stream || stream.destroyed) return false;
+  if (stream.writableLength>streamBacklogBytes) { stream.destroy(); return false; }
   stream.write(`event: ${type}\ndata: ${JSON.stringify(value)}\n\n`);
   return true;
 }
@@ -419,7 +423,19 @@ function roomState(room) {
 
 function publish(room) {
   const state = roomState(room);
-  for (const player of room.players.values()) event(player,'room',state);
+  for (const player of room.players.values()) {
+    if (!player.stream) continue;
+    const currentHashes = new Set();
+    const players = state.players.map(({skinSpec,...profile})=>{
+      if (!skinSpec) return {...profile,skinSpec:null};
+      const hash = profile.skinSpecHash;
+      const sent = player.sentSkinHashes.has(hash) || currentHashes.has(hash);
+      currentHashes.add(hash);
+      return sent ? profile : {...profile,skinSpec};
+    });
+    // Clients prune hashes when the last rider using them leaves or switches.
+    if (event(player,'room',{...state,players})) player.sentSkinHashes = currentHashes;
+  }
 }
 
 function removePlayer(room,player) {
@@ -714,7 +730,7 @@ export function createRideServer({page,assets,soundDir,iceServers=[{urls:'stun:s
   },500).unref();
   const heartbeat = setInterval(()=>{
     for (const room of rooms.values()) for (const player of room.players.values()) {
-      if (player.stream?.writableLength>65_536) player.stream.destroy();
+      if (player.stream?.writableLength>streamBacklogBytes) player.stream.destroy();
       else player.stream?.write(': ping\n\n');
     }
   },10_000).unref();
@@ -819,6 +835,7 @@ export function createRideServer({page,assets,soundDir,iceServers=[{urls:'stun:s
         }
         player.stream?.end();
         player.stream = res;
+        player.sentSkinHashes = new Set();
         res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-cache, no-transform',
           'X-Accel-Buffering':'no',...CORS_HEADERS});
         res.flushHeaders();
@@ -828,6 +845,7 @@ export function createRideServer({page,assets,soundDir,iceServers=[{urls:'stun:s
         res.on('close',()=>{
           if (player.stream!==res) return;
           player.stream = null;
+          player.sentSkinHashes.clear();
           player.expires=Date.now()+RECONNECT;
           publish(room);
         });
@@ -835,7 +853,7 @@ export function createRideServer({page,assets,soundDir,iceServers=[{urls:'stun:s
       }
       if (match[2]==='command' && req.method==='POST') {
         if (!player || req.headers.authorization!=='Bearer '+player.token) throw new RoomError('房间连接已失效。',403);
-        const body = await readRequest(req,room.host===player.id ? hostedMapRequestBytes : undefined);
+        const body = await readRequest(req,room.host===player.id ? hostedMapRequestBytes : guestCommandRequestBytes);
         if (rooms.get(room.code)!==room || room.players.get(id)!==player) throw new RoomError('房间连接已失效。',403);
         applyCommand(room,player,body);
         json(res,200,{ok:true});
@@ -875,7 +893,7 @@ async function listenWithFallback(server,host,requestedPort,allowFallback) {
 const gameVersion = (page, assets) => /(?:FORZERO:\s*BUDGET[^<]*?|荔园环骑)\s+([0-9.]+)<\/title>/
   .exec(String(assets?.['/index.html']?.body ?? page))?.[1] ?? null;
 
-const desktopSaveVersions = ['3.1.16','3.1.15','3.1.14','3.1.13','3.1.12','3.1.11','3.1.10','3.1.9','3.1.8','3.1.7','3.1.6','3.1.5','3.1.4','3.1.3','3.1.2','3.1.1','3.1.0','3.0.2','3.0.1','3.0.0','2.6.6fork-b7','2.6.6fork-b6','2.6.6fork-b5','2.6.6','2.6.5','2.6.4','2.6.3','2.6.2','2.6.1','2.6.0','2.5.7','2.5.6','2.5.5','2.5.4','2.5.3','2.5.2','2.5.1.1','2.5.1','2.5.0','2.4.0','2.3.4','2.3.3.1','2.3.3','2.3.2','2.3.1',
+const desktopSaveVersions = ['3.1.17','3.1.16','3.1.15','3.1.14','3.1.13','3.1.12','3.1.11','3.1.10','3.1.9','3.1.8','3.1.7','3.1.6','3.1.5','3.1.4','3.1.3','3.1.2','3.1.1','3.1.0','3.0.2','3.0.1','3.0.0','2.6.6fork-b7','2.6.6fork-b6','2.6.6fork-b5','2.6.6','2.6.5','2.6.4','2.6.3','2.6.2','2.6.1','2.6.0','2.5.7','2.5.6','2.5.5','2.5.4','2.5.3','2.5.2','2.5.1.1','2.5.1','2.5.0','2.4.0','2.3.4','2.3.3.1','2.3.3','2.3.2','2.3.1',
   '2.1.0','2.0.0','1.9.1.1','1.9.1','1.9.0','1.8.8','1.8.7','1.8.6','1.8.5','1.8.1'];
 const legacySaveVersions = ['1.8.0','1.7.0','1.6.6','1.6.5','1.6.4','1.6.3','1.6.2','1.6.1','1.6.0','1.5.0'];
 
