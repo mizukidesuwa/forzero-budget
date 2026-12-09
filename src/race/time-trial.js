@@ -27,7 +27,7 @@ import { workshopAdvice } from './workshop-advice.js';
 import { matchRecordedEnvironment, raceEnvironmentKey } from './environment-key.js';
 import { createGameplaySession } from './gameplay-session.js';
 import { courseLayoutFingerprint } from './route-layout.js';
-import { earnedMedal, mergeRaceMedals, validResultTiming } from './personal-results.js';
+import { commitGroupedPersonalResult, earnedMedal, validResultTiming } from './personal-results.js';
 
 /** @param {ReturnType<typeof captureRideEnvironment>} environment */
 function freezeLaunchEnvironment(environment) {
@@ -85,14 +85,22 @@ export class TimeTrial {
     return true;
   }
 
-  get ghost() { return this.phase === 'race' ? replayAt(this.reference, this.elapsed) : null; }
+  practiceOriginMs(run = this.reference) {
+    const fromGate = this.practice?.fromGate;
+    return fromGate > 0 ? (run?.splits?.[fromGate] ?? 0) : 0;
+  }
+
+  get ghost() {
+    if (this.phase !== 'race') return null;
+    return replayAt(this.reference, this.practiceOriginMs(this.reference) + this.elapsed);
+  }
 
   get extraGhosts() {
     if (this.phase !== 'race' || !this.extraOpponents.length) return [];
     const list = [];
     for (let i = 0; i < this.extraOpponents.length; i++) {
       const op = this.extraOpponents[i];
-      const pose = replayAt(op, this.elapsed);
+      const pose = replayAt(op, this.practiceOriginMs(op) + this.elapsed);
       if (pose) list.push({ ...pose, id: 'extra-' + i, name: op.name, vehicle: op.vehicle });
     }
     return list;
@@ -100,7 +108,8 @@ export class TimeTrial {
 
   get lastGap() {
     const i = this.splits.length - 1;
-    return i < 0 ? null : this.splits[i] - this.reference.splits[i];
+    if (i < 0 || this.splits[i] == null || this.reference?.splits?.[i] == null) return null;
+    return this.splits[i] - (this.reference.splits[i] - this.practiceOriginMs(this.reference));
   }
 
   get progressEstimate() { return this.routeAnchor; }
@@ -199,8 +208,11 @@ export class TimeTrial {
   sector(index, from = index - 1, name = index === 0 ? '起步' : this.event.gates[index]?.name) {
     const end = this.splits[index];
     if (end === undefined) return null;
-    const duration = end - (this.splits[from] ?? 0);
-    const target = this.reference.splits[index] - (this.reference.splits[from] ?? 0);
+    const practiceStart = Boolean(this.practice && this.practice.fromGate > 0 && from <= this.practice.fromGate);
+    const startSplit = practiceStart ? 0 : (this.splits[from] ?? 0);
+    const refFrom = practiceStart ? this.practice.fromGate : from;
+    const duration = end - startSplit;
+    const target = this.reference.splits[index] - (this.reference.splits[refFrom] ?? 0);
     return { duration, delta: duration - target, name };
   }
 
@@ -288,8 +300,8 @@ export class TimeTrial {
       rider.surfaceKind = query.courseSurfaceKind(this.event, rider.position);
       rider.paved = rider.surfaceKind === 'paved';
     }
-    this.nextGate = fromGate + 1;
-    this.routeAnchor = startGate.distance;
+    this.nextGate = fromGate > 0 ? fromGate + 1 : 0;
+    this.routeAnchor = fromGate > 0 ? startGate.distance : 0;
     this.practice = {
       fromGate, toGate,
       entrySpeed: fromGate > 0 ? Math.min(drive.roadSpeed * .86, plannedSpeed(this.event, startGate.distance) * .80) : 0,
@@ -320,6 +332,7 @@ export class TimeTrial {
     this.unranked = false;
     this.rivals = [];
     this.rider.rivalPoses = [];
+    this.rider.onRivalContact = null;
     this.rider.draft = null;
     this.rider.drafting = false;
     this.aiWinCount = null;
@@ -337,7 +350,8 @@ export class TimeTrial {
     this.routeAnchor = 0;
     this.countdown = this.countdownTicks = this.accumulator = 0;
     this.previousRiderPose = null;
-    this.paused = this.record = this.onGuide = false;
+    this.paused = this.record = this.onGuide = this.saveCompacted = false;
+    this.saveError = null;
     this.splits = [];
     this.frames = [];
     this.lastRejoin = -Infinity;
@@ -385,7 +399,7 @@ export class TimeTrial {
     this.missedGate = false;
     const split = this.elapsed + fraction * STEP_MS;
     const passedIndex = this.nextGate;
-    this.splits.push(split);
+    this.splits[passedIndex] = split;
     this.routeAnchor = gate.distance;
     this.nextGate++;
     const stageDone = passedIndex >= 1 ? this.event.stages?.find(s => s.finishGate === passedIndex) : null;
@@ -411,7 +425,7 @@ export class TimeTrial {
     const from = last?.distance ?? 0;
     const at = Math.max(from, Math.min(this.routeAnchor - 3.1, gates[this.nextGate].distance - 6.1));
     const query = this.worldQuery;
-    if (last) {
+    if (last && this.nextGate > 0) {
       const frame = courseFrame(this.event.path, at);
       ride.position = query.courseGround(this.event, frame.p);
       ride.heading = Math.atan2(frame.f[2], frame.f[0]);
@@ -555,15 +569,41 @@ export class TimeTrial {
     });
     const medal = standardCourse ? earnedMedal(attemptId, time, courseMedalThresholds(this.event, vehicle)) : null;
     this.lastRun.medals = medal ? [medal] : [];
-    const medals = mergeRaceMedals(this.bestRun?.medals, this.lastRun.medals);
-    this.record = this.best === null || time < this.best;
-    if (!this.record && JSON.stringify(medals) === JSON.stringify(this.bestRun?.medals ?? [])) return;
-    const best = this.record ? this.lastRun : this.bestRun;
-    this.bestRun = { ...best, medals, kind: '个人最佳影子' };
-    this.best = best.time;
     const key = checkpointRecordKey(this.event, vehicle, environmentKey, rulesRevision);
-    this.recordsForProfile(this.attemptProfile.id).set(key, this.bestRun);
-    try { this.attemptProfile.storage?.setItem(key, JSON.stringify(this.bestRun)); } catch {}
+    const outcome = commitGroupedPersonalResult({
+      storage: this.attemptProfile.storage,
+      key,
+      incomingRun: this.lastRun,
+      inMemoryBest: this.bestRun,
+      currentEvent: this.event,
+    });
+    this.record = outcome.isNewRecord;
+    this.saveError = outcome.saved ? null : (outcome.error ?? 'write-failed');
+    this.saveCompacted = Boolean(outcome.quotaCompacted);
+    const profileRecords = this.recordsForProfile(this.attemptProfile.id);
+    if (outcome.bestRun) {
+      this.bestRun = outcome.bestRun;
+      this.best = outcome.bestRun.time;
+      profileRecords.set(key, outcome.bestRun);
+    } else {
+      this.bestRun = null;
+      this.best = null;
+      profileRecords.delete(key);
+    }
+    if (!outcome.saved && outcome.unsavedBestRun) {
+      worldState.hooks.onSaveWriteFailed?.({
+        profileId: this.attemptProfile.id,
+        key,
+        run: outcome.unsavedBestRun,
+        error: this.saveError,
+      });
+      return;
+    }
+    worldState.hooks.onRecordCommitted?.({
+      profileId: this.attemptProfile.id,
+      key,
+      compacted: outcome.quotaCompacted,
+    });
     worldState.hooks.scheduleSave?.();
   }
 

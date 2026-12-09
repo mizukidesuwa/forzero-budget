@@ -1,9 +1,19 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
 import { Readable, Writable } from 'node:stream';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
+import { resolve } from 'node:path';
 import { skinSpecHash, validateSkinSpec } from '../src/ride/rider-skin.js';
+import { encodeRouteCode, parseRouteCode } from '../src/race/route-code.js';
 import { lanRiderSkin } from '../scripts/fixtures/lan-rider-skin.mjs';
 import { createRideServer } from './server.mjs';
+import { prepareHostedMap } from './map-packages.mjs';
+import { createMapPackageScene } from '../src/world/map-package-scene.js';
+import { courseLayoutFingerprint } from '../src/race/route-layout.js';
+import { worldState } from '../src/core/state.js';
+import routeRules from './route-rules.cjs';
 import sharedRules from './shared-rules.cjs';
 import tuning190 from './tuning-190.cjs';
 
@@ -671,7 +681,137 @@ try {
   assert.equal(districtState.history[0].results.find(result=>result.won).id,districtHost.id);
   console.log('District Chase API passed fixed room rules, location and role checks, both exits, role rotation, tie, rematch and timeout.');
 
-  console.log('Room API: capacity and auth, signal routing, BO1 tie, BO3 2–0 and 2–1, five league rounds, reconnect, host transfer, timeout, tuning phase, shunde route, collision rule, CORS, host-info and static assets passed.');
+  // B10: 3-way exact chase tie returns all tied winners and uses deterministic tie-break ordering.
+  const ugcPack = JSON.parse(readFileSync(resolve('scripts/fixtures/harbor-ugc.json'), 'utf8'));
+  for (const k of ['minX', 'maxX']) ugcPack.bounds[k] += 3000;
+  for (const point of [ugcPack.spawn.point, ...ugcPack.resetPoints.map(p => p.point), ...ugcPack.roads.flatMap(r => r.points)]) point[0] += 3000;
+  for (const asset of ugcPack.assets) asset.x += 3000;
+  const hostedPack = prepareHostedMap(JSON.stringify(ugcPack));
+  const shiftedCourse = createMapPackageScene(JSON.parse(hostedPack.content)).provider.getCourses()[0];
+  const shiftedRoute = {
+    campus: hostedPack.id,
+    mapRevision: hostedPack.mapRevision,
+    id: shiftedCourse.id,
+    seed: null,
+    layout: courseLayoutFingerprint(shiftedCourse),
+    mapHash: hostedPack.mapHash,
+  };
+  const tieA = await enter('TieA', 'chase', null, { route: shiftedRoute, mapPackage: ugcPack });
+  const tieB = await enter('TieB', null, tieA.room.code, { mapHash: hostedPack.mapHash });
+  const tieC = await enter('TieC', null, tieA.room.code, { mapHash: hostedPack.mapHash });
+  let lastRound;
+  for (let i = 0; i < 3; i++) {
+    for (const p of [tieA, tieB, tieC]) await command(p, 'ready', { ready: true, mapHash: hostedPack.mapHash });
+    await command(tieA, 'start', { mapHash: hostedPack.mapHash });
+    lastRound = tieA.stream.state().round;
+    time = lastRound.deadline + 1;
+    await sleep(550);
+  }
+  const tieResult = tieA.stream.state();
+  assert.equal(tieResult.phase, 'done');
+  assert.equal(tieResult.winners.length, 3, 'Three-way chase tie must include all three tied winners');
+  assert.deepEqual(new Set(tieResult.winners), new Set([tieA.id, tieB.id, tieC.id]));
+
+  // B03 & B04: client pose bounds validate against course/map bounds rather than hardcoded +-2500,
+  // and failed retire requests retry across transient network failure until acknowledged.
+  registerHooks({
+    load(url, context, next) {
+      const loaded = next(url, context);
+      if (!url.includes('/src/online/client.js')) return loaded;
+      return {
+        ...loaded,
+        source: readFileSync(new URL(url), 'utf8') +
+          '\nexport function qaAttachSession(s) { s.routeKey = onlineRouteKey(s.state.route); onlineRoom = s; }\nexport { receiveOnlinePose as qaReceivePose, onlineRouteKey as qaRouteKey };',
+      };
+    },
+  });
+  const clientModUrl = pathToFileURL(resolve('src/online/client.js')).href + '?verify=b03b04';
+  const { qaAttachSession, qaReceivePose, tickOnline, bindOnlineApp } = await import(clientModUrl);
+  const poseSession = {
+    id: tieB.id,
+    token: tieB.token,
+    url: '/online/rooms/' + tieA.room.code,
+    state: { format: 'bo1', phase: 'race', round: lastRound, route: shiftedRoute },
+    course: shiftedCourse,
+    clockReady: true,
+    serverOffset: 0,
+    nextProbeAt: Infinity,
+    startedRound: lastRound.id,
+  };
+  qaAttachSession(poseSession);
+  for (const frameSize of [32, 36]) {
+    const peer = { samples: [] };
+    const accepted = [2500, shiftedCourse.gates[0].p[0], 3100].map((x, idx) => {
+      const buf = new ArrayBuffer(frameSize);
+      const view = new DataView(buf);
+      view.setUint16(0, lastRound.poseNumber);
+      view.setUint16(2, idx + 1);
+      view.setFloat32(8, x);
+      return Boolean(qaReceivePose(poseSession, peer, buf));
+    });
+    assert.deepEqual(accepted, [false, true, true], `Pose bounds mismatch for ${frameSize}-byte frames`);
+  }
+  const prevLocation = globalThis.location;
+  const prevFetch = globalThis.fetch;
+  const prevRace = worldState.race;
+  const prevUi = worldState.ui;
+  try {
+    globalThis.location = new URL('http://localhost/');
+    let networkUp = false;
+    const actions = [];
+    globalThis.fetch = async (_url, options) => {
+      const body = JSON.parse(options.body);
+      actions.push(body.action);
+      if (!networkUp) throw new Error('temporary network loss');
+      return new Response(JSON.stringify({ ok: true }));
+    };
+    worldState.race = { event: shiftedCourse, phase: 'race', abandon() { this.phase = 'free'; } };
+    worldState.ui = { onlineStatus: {} };
+    bindOnlineApp({ getPriorTimestamp: () => lastRound.goAt });
+    tickOnline(lastRound.goAt + 4000);
+    await sleep(0);
+    networkUp = true;
+    tickOnline(lastRound.goAt + 5000);
+    await sleep(0);
+    assert.ok(actions.filter(a => a === 'retire').length >= 2, 'Expected retire retry after initial network loss');
+    assert.equal(poseSession.retired, true);
+  } finally {
+    if (prevLocation === undefined) delete globalThis.location; else globalThis.location = prevLocation;
+    globalThis.fetch = prevFetch;
+    worldState.race = prevRace;
+    worldState.ui = prevUi;
+  }
+
+  {
+    const canonicalSamples = [
+      { campus: 'szu', source: 'fixed', id: 'loop', variant: { direction: 'reverse', laps: 2 } },
+      { campus: 'ucl', source: 'seed', seed: 'U2-326', variant: { direction: 'forward', laps: 1 } },
+      { campus: 'szu', source: 'network', edges: [{ id: 'south-main', direction: 1 }, { id: 'lake-loop', direction: -1 }], variant: { direction: 'forward', laps: 1 } },
+    ];
+    for (const sample of canonicalSamples) {
+      const clientCode = encodeRouteCode(sample);
+      const serverCode = routeRules.encodeRoute(sample);
+      assert.ok(clientCode && clientCode === serverCode, `Route code parity mismatch for ${JSON.stringify(sample)}`);
+      assert.deepEqual(routeRules.parseRouteCode(clientCode), {
+        schemaVersion: 1,
+        campus: parseRouteCode(clientCode).campus,
+        source: parseRouteCode(clientCode).source,
+        id: parseRouteCode(clientCode).id,
+        seed: parseRouteCode(clientCode).seed,
+        networkRevision: parseRouteCode(clientCode).networkRevision,
+        edges: parseRouteCode(clientCode).edges,
+        variant: parseRouteCode(clientCode).variant,
+      });
+    }
+    const baseSpec = validateSkinSpec(lanRiderSkin('qa_parity_skin', 'Parity Skin')).spec;
+    assert.ok(baseSpec, 'Parity fixture must validate cleanly');
+    const omittedUnlock = { ...baseSpec };
+    delete omittedUnlock.unlock;
+    assert.equal(sharedRules.computeSkinSpecHash(omittedUnlock), skinSpecHash(baseSpec),
+      'Shared canonical skin hash must normalize omitted unlock to null');
+  }
+
+  console.log('Room API: capacity and auth, signal routing, BO1 tie, BO3 2–0 and 2–1, five league rounds, reconnect, host transfer, timeout, tuning phase, shunde route, collision rule, CORS, host-info, 3-way chase tie, pose bounds, retire retry and static assets passed.');
 } finally {
   Date.now = realNow;
   server.emit('close');

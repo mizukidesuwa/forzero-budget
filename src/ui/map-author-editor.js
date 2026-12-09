@@ -118,7 +118,8 @@ function check() {
     preview = createMapPackageScene(pack);
     checked = pack;
     byId('export-map').disabled = false;
-    report(pack.name + ' · ' + pack.mapRevision + ' · 校验通过');
+    const forwardOnly = preview.events.filter(event => event.supportsReverse === false).map(event => event.id);
+    report(pack.name + ' · ' + pack.mapRevision + ' · 校验通过' + (forwardOnly.length ? ` · 仅正向(${forwardOnly.join('、')})` : ''));
   } catch (error) {
     checked = null;
     preview = null;

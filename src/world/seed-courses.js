@@ -2,12 +2,12 @@ import { ROAD_Y, add, clamp, dot, mix, scale } from '../core/math.js';
 import { getActiveCampus, worldState } from '../core/state.js';
 import { blindNavRules } from '../data/modes.js';
 import { routeRules } from '../data/routes.js';
-import { brakingCorners, makeBenchmark } from '../race/records.js';
+import { brakingCorners, makeBenchmark } from '../race/course-benchmarks.js';
 import { isWeeklySeed, readSeedCode, seedRandom } from '../race/seed-code.js';
 import { mapDefinition } from '../data/maps.js';
 import { getCampusProvider } from './registry.js';
 import { seedRoadNetwork } from './road-network.js';
-import { referenceCornerScores } from '../replay/ghost.js';
+import { referenceCornerScores } from '../replay/replay-core.js';
 import { canonicalRouteKey, routeHash } from '../race/route-key.js';
 import { weeklyEnvironment } from './environment.js';
 import {

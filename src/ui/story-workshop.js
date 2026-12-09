@@ -2,10 +2,10 @@ import { personalProfileId } from '../core/gameplay-profiles.js';
 import { getStorage, worldState } from '../core/state.js';
 import { storyPackageRules } from '../data/career-actions.js';
 import { mapDefinition } from '../data/maps.js';
+import { storyFileKey } from '../race/career-store.js';
 import { parseStoryFile } from '../race/story-package.js';
 import { message, setText, translate } from './language.js';
 
-const storyFileKey = 'szu-litchi-story-package-v1';
 const activityNames = { 'time-trial':'计时赛', courier:'定点投递', travel:'旅行' };
 const startErrors = {
   'game-not-ready':'游戏仍在加载。',
@@ -24,7 +24,7 @@ export function installStoryWorkshop({ career, race, openSettings, closeSettings
   const panel = byId('storyWorkshop'), upload = byId('storyImport'), input = byId('storyFile');
   const formal = byId('storyFormal'), rehearsal = byId('storyRehearsal'), continueButton = byId('storyContinue');
   const status = byId('storyStatus'), dialogue = byId('storyDialogue'), actions = byId('storyActions');
-  let story = null, runner = null, mode = personalProfileId;
+  let story = null, runner = null, mode = personalProfileId, loadedRaw = null, pendingSaveReload = false;
 
   function action(label, handler) {
     const button = document.createElement('button');
@@ -91,13 +91,32 @@ export function installStoryWorkshop({ career, race, openSettings, closeSettings
     } catch (error) { render(error.message); }
   }
 
-  function restore() {
-    if (story) return;
+  function syncFromStorage({ force = false } = {}) {
     try {
-      const raw = getStorage()?.getItem(storyFileKey);
-      if (raw) story = career.validate(parseStoryFile(raw));
+      const raw = getStorage()?.getItem(storyFileKey) ?? null;
+      if (!force && raw === loadedRaw && (story !== null || raw === null)) return;
+      if (runner?.readView().task) {
+        pendingSaveReload = true;
+        return;
+      }
+      pendingSaveReload = false;
+      loadedRaw = raw;
+      story = raw ? career.validate(parseStoryFile(raw)) : null;
+      runner?.close();
+      runner = null;
       render();
-    } catch (error) { render(error.message); }
+    } catch (error) {
+      pendingSaveReload = false;
+      runner?.close();
+      runner = null;
+      story = null;
+      loadedRaw = null;
+      render(error.message);
+    }
+  }
+
+  function restore() {
+    syncFromStorage();
   }
 
   panel.addEventListener('toggle', () => { if (panel.open) restore(); });
@@ -118,12 +137,24 @@ export function installStoryWorkshop({ career, race, openSettings, closeSettings
       worldState.hooks.scheduleSave?.();
       runner?.close();
       runner = null;
+      loadedRaw = content;
+      pendingSaveReload = false;
       story = imported;
       render();
     } catch (error) { render(message`剧情导入失败 · ${error.message}`); }
   });
+  const previousSaveHook = worldState.hooks.onSaveRestored;
+  worldState.hooks.onSaveRestored = info => {
+    previousSaveHook?.(info);
+    if (info?.storyChanged) syncFromStorage({ force: true });
+  };
   formal.addEventListener('click', () => activate(personalProfileId));
   rehearsal.addEventListener('click', () => activate('rehearsal'));
   continueButton.addEventListener('click',showWorkshop);
-  race.gameplay.subscribe(() => { if (runner) queueMicrotask(() => render()); });
+  race.gameplay.subscribe(() => {
+    queueMicrotask(() => {
+      if (pendingSaveReload && !runner?.readView().task) syncFromStorage({ force: true });
+      else if (runner) render();
+    });
+  });
 }

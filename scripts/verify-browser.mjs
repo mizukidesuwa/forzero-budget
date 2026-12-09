@@ -161,8 +161,12 @@ try {
     }
     assert.equal(await evaluate('__FORZERO__.ui.mapTitle.textContent'), 'Mistperch Lake & Ridge Road Map');
     assert.equal(await evaluate('__FORZERO__.ui.mapCourse.textContent'), 'Roads Around Mistperch Lake');
-    if (workshop) await verifyShunde2Workshop();
-    else await evaluate('__FORZERO__.ui.mapReturn.click()');
+    if (workshop) {
+      await verifyShunde2Workshop();
+      await evaluate("document.getElementById('rcNav-explore').click()");
+      assert.equal(await evaluate("document.getElementById('rcRoute').disabled"), false, 'Shunde2 must enable route workshop shortcut in explore drawer');
+      await evaluate("document.getElementById('rcNav-run').click()");
+    } else await evaluate('__FORZERO__.ui.mapReturn.click()');
     await evaluate(`(() => {
       const { ui } = __FORZERO__;
       ui.coursePicker.value = 'shunde2-climb';
@@ -802,6 +806,33 @@ try {
   console.log('Budget challenge workshop issue, rain launch, real checkpoint sequence, retry and duplicate backup restore passed.');
   console.log('Shared HUD passed mode switching, route warnings and paused chase map transitions.');
 
+  // B08 & B09: native form controls keep arrow navigation/text keys, and one Escape closes drawer without opening Settings.
+  await evaluate(`(() => {
+    const f = __FORZERO__, u = f.ui;
+    u.raceMode.value = 'solo';
+    u.raceMode.focus();
+  })()`);
+  await rpc('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 }, sessionId);
+  await rpc('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 }, sessionId);
+  assert.deepEqual(await evaluate('__FORZERO__.updateDrive().brake'), false, 'ArrowDown on raceMode select must not engage brake');
+  await evaluate("document.getElementById('rcNav-explore').click()");
+  assert.equal(await evaluate("document.querySelector('.rcDrawer').hidden"), false);
+  await rpc('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, sessionId);
+  await rpc('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, sessionId);
+  assert.deepEqual(await evaluate("[document.querySelector('.rcDrawer').hidden, __FORZERO__.ui.settingsDialog.open]"),
+    [true, false], 'Single Escape must close drawer without opening Settings');
+  await rpc('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, sessionId);
+  await rpc('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, sessionId);
+  assert.equal(await evaluate('__FORZERO__.ui.settingsDialog.open'), true, 'Second Escape from stage opens Settings');
+  await evaluate(`(() => {
+    const f = __FORZERO__;
+    f.ui.driverName.focus();
+  })()`);
+  await rpc('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'w', code: 'KeyW', windowsVirtualKeyCode: 87 }, sessionId);
+  await rpc('Input.dispatchKeyEvent', { type: 'keyUp', key: 'w', code: 'KeyW', windowsVirtualKeyCode: 87 }, sessionId);
+  assert.equal(await evaluate('__FORZERO__.updateDrive().gas'), false, 'KeyW inside driverName input must not engage throttle');
+  await evaluate('__FORZERO__.closeSettings()');
+
   await evaluate(`(()=>{
     const f=__FORZERO__,u=f.ui,r=f.race;
     const originalCourse=u.coursePicker.value;
@@ -1301,6 +1332,9 @@ try {
     if (campus === 'shunde') {
       await verifyShunde2Ui({ workshop: true });
       await travelTo('shunde');
+      await evaluate("document.getElementById('rcNav-explore').click()");
+      assert.equal(await evaluate("document.getElementById('rcRoute').disabled"), true, 'Shunde without workshop network must disable route workshop shortcut');
+      await evaluate("document.getElementById('rcNav-run').click()");
       console.log('Shunde2 desktop travel, English map, course selector and start passed.');
       continue;
     }
@@ -1430,6 +1464,130 @@ try {
   await evaluate('__FORZERO__.closeSettings();__FORZERO__.updateHud()');
   assert.equal(await evaluate('__FORZERO__.ui.callTitle.textContent'), '完赛');
   assert.deepEqual(await evaluate('__FORZERO__.race.event.variant'), { direction: 'reverse', laps: 3 });
+
+  // Verify every gate sector in RaceReview (including the final sector) can launch practice,
+  // and non-zero fromGate practice anchors the ghost at practice origin and aligns split deltas.
+  const reviewPracticeProbe = await evaluate(`(() => {
+    const f = __FORZERO__, u = f.ui, r = f.race;
+    const savedCourse = u.coursePicker.value;
+    const savedMode = u.raceMode.value;
+    const savedDirection = u.courseDirection.value;
+    const savedLaps = u.courseLaps.value;
+    const savedCheckpoints = Object.entries(localStorage).filter(([k]) => k.startsWith('checkpoints:'));
+    try {
+      const stageRows = [...u.sectorRows.querySelectorAll('tr')];
+      if (r.event.stages && (stageRows.length !== r.event.stages.length || stageRows.some(tr => !tr.querySelector('.practice-btn')))) {
+        throw Error('Staged race review practice buttons missing');
+      }
+      u.exitActivity.click();
+      for (const k of Object.keys(localStorage)) {
+        if (k.startsWith('checkpoints:')) localStorage.removeItem(k);
+      }
+      u.raceMode.value = 'solo';
+      u.raceMode.dispatchEvent(new Event('change'));
+      u.coursePicker.disabled = false;
+      if (u.courseDirection.value !== 'forward') {
+        u.courseDirection.value = 'forward';
+        u.courseDirection.dispatchEvent(new Event('change'));
+      }
+      if (u.courseLaps.value !== '1') {
+        u.courseLaps.value = '1';
+        u.courseLaps.dispatchEvent(new Event('change'));
+      }
+      if (r.event.stages || r.event.gates.length < 4) {
+        throw Error('Expected non-staged multi-gate course, got ' + JSON.stringify({ id: r.event.id, gates: r.event.gates.length, stages: Boolean(r.event.stages) }));
+      }
+      const totalGates = r.event.gates.length;
+      r.start({ weather: 'day' }, { recordReplay: true });
+      while (r.phase === 'count') r.step({ gas: false, brake: false, left: false, right: false, sprint: false });
+      f.updateHud();
+      const rowSamples = r.event.path.rows.map((row, idx, arr) => [
+        Math.round(90000 * idx / Math.max(1, arr.length - 1)),
+        row.p[0], row.p[1], row.p[2], 0, 8, 0, 0,
+      ]);
+      const gateSplits = r.event.gates.map((gate, i) => {
+        if (i === 0) return 0;
+        if (i === totalGates - 1) return 90000;
+        const frac = gate.distance / r.event.length;
+        const sample = rowSamples[Math.min(rowSamples.length - 1, Math.round(frac * (rowSamples.length - 1)))];
+        sample[1] = gate.p[0]; sample[2] = gate.p[1]; sample[3] = gate.p[2];
+        return sample[0];
+      });
+      r.splits = gateSplits;
+      r.replay = { finish: () => rowSamples };
+      r.nextGate = totalGates;
+      r.finishAt(90000);
+      f.updateHud();
+
+      const reviewRows = [...u.sectorRows.querySelectorAll('tr')];
+      const buttons = reviewRows.map(tr => tr.querySelector('.practice-btn'));
+      if (reviewRows.length !== totalGates || buttons[0] !== null || buttons.slice(1).some(b => !b)) {
+        throw Error('Race review practice buttons missing: ' + JSON.stringify({
+          id: r.event.id, reviewRows: reviewRows.length, totalGates, phase: r.phase,
+          hidden: u.raceReview.hidden, stages: Boolean(r.event.stages), buttons: buttons.map(Boolean),
+        }));
+      }
+      buttons.at(-1).click();
+      const lastPractice = { ...r.practice };
+      if (lastPractice.fromGate !== totalGates - 2 || lastPractice.toGate !== totalGates - 1) {
+        throw Error('Final sector practice launched wrong gates: ' + JSON.stringify(lastPractice));
+      }
+      u.practiceExit.click();
+
+      u.miniButton.click();
+      const mapButtons = [...u.stationList.querySelectorAll('.practice-btn')];
+      if (!u.mapScreen.hidden) {
+        mapButtons[1].click();
+      }
+      if (!r.practice || r.practice.fromGate !== 1 || r.practice.toGate !== 2) {
+        throw Error('Expected gate 1->2 practice, got ' + JSON.stringify(r.practice));
+      }
+      while (r.phase === 'count') r.step({ gas: false, brake: false, left: false, right: false, sprint: false });
+      r.step({ gas: false, brake: false, left: false, right: false, sprint: false });
+      const ghostPos = r.ghost.position;
+      const riderPos = r.rider.position;
+      const ghostGapDist = Math.hypot(ghostPos[0] - riderPos[0], ghostPos[2] - riderPos[2]);
+      const g2 = r.event.gates[2];
+      const expectedSector = r.reference.splits[2] - r.reference.splits[1];
+      const deltaMs = 175;
+      r.elapsed = expectedSector + deltaMs;
+      const at = off => {
+        const px = g2.p[0] + g2.f[0] * off;
+        const pz = g2.p[2] + g2.f[2] * off;
+        const py = r.worldQuery.courseGround(r.event, [px, g2.p[1], pz], g2.rise)[1];
+        return [px, py, pz];
+      };
+      r.rider.position = at(0.4);
+      if (!r.recordCheckpoint(at(-0.4))) {
+        throw Error('Failed synthetic Gate 2 checkpoint pass on ' + r.event.id);
+      }
+      f.updateHud();
+      const sectorDelta = r.sector(2).delta;
+      const lastGap = r.lastGap;
+      const gapMatch = Math.abs(lastGap - sectorDelta) < 1e-6 && Math.abs(lastGap - deltaMs) < 20;
+      u.practiceExit.click();
+      if (!u.mapScreen.hidden) u.mapReturn.click();
+      return { lastPractice, ghostGapDist, gapMatch, lastGap, sectorDelta, expectedSector, refTime: r.reference?.time ?? null };
+    } finally {
+      if (r.phase !== 'free') r.abandon();
+      if (!u.mapScreen.hidden) u.mapReturn.click();
+      for (const k of Object.keys(localStorage)) {
+        if (k.startsWith('checkpoints:')) localStorage.removeItem(k);
+      }
+      for (const [k, v] of savedCheckpoints) localStorage.setItem(k, v);
+      u.raceMode.value = savedMode;
+      u.raceMode.dispatchEvent(new Event('change'));
+      u.coursePicker.value = savedCourse;
+      u.coursePicker.dispatchEvent(new Event('change'));
+      u.courseDirection.value = savedDirection;
+      u.courseDirection.dispatchEvent(new Event('change'));
+      u.courseLaps.value = savedLaps;
+      u.courseLaps.dispatchEvent(new Event('change'));
+    }
+  })()`);
+  assert.ok(reviewPracticeProbe.ghostGapDist < 3, `Expected practice ghost near rider (<3m), got ${reviewPracticeProbe.ghostGapDist}`);
+  assert.equal(reviewPracticeProbe.gapMatch, true, JSON.stringify(reviewPracticeProbe));
+
   assert.deepEqual(await evaluate('qaErrors'), [], 'desktop errors');
 
   const {course:archiveCourse,rider:archiveRider,run:archiveRun} = fixtures.szu.ghost;

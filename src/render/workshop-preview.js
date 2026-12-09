@@ -1,5 +1,7 @@
-import { identity, multiply, perspective, placement, scale, transform, viewAt } from '../core/math.js';
-import { FRONT, REAR, TYRE_RADIUS, bicycleRigCache, poweredPose, riderSkinBodyCache, uploadPoweredRig } from '../ride/models.js';
+import { identity, multiply, perspective, transform, viewAt } from '../core/math.js';
+import { bicycleRigCache, poweredPose, riderSkinBodyCache, uploadPoweredRig } from '../ride/models.js';
+import { bicycleMotion } from '../data/ride-presentation.js';
+import { bicycleRenderPose } from './bicycle-presentation.js';
 import { scaleSkinPart } from '../ride/skin-animation.js';
 import { bicycleAppearance } from '../ride/vehicles.js';
 import { createRiderPoseMesh } from './pose-stream.js';
@@ -92,7 +94,7 @@ function createPreviewRenderer(canvas) {
         if (!mesh?.count) continue;
         gl.bindVertexArray(mesh.vao);
         gl.uniformMatrix4fv(model,false,matrix);
-        gl.drawElements(gl.TRIANGLES,mesh.count,gl.UNSIGNED_INT,0);
+      gl.drawElements(gl.TRIANGLES,mesh.count,gl.UNSIGNED_INT,mesh.offset ?? 0);
       }
       gl.bindVertexArray(null);
     },
@@ -124,15 +126,12 @@ export function createWorkshopPreview(canvas) {
     let items, bodyMatrix;
     if (vehicle==='bike') {
       const rig = bicycles.prepare(bicycleAppearance(profile,bike));
-      const turn = -.253*steering;
-      const facing = placement(rig.pivot,0,turn);
-      const steer = multiply(facing,placement(scale(rig.pivot,-1)));
-      const pose = limbs.bicycle(rig,entry.skin,turn,steer,travel,{brakePitch});
-      const spin = -travel/TYRE_RADIUS;
-      bodyMatrix = pose;
-      items = [[rig.frame,root],[rig.wheel,placement(REAR,0,0,spin)],
-        [rig.wheel,placement(transform(steer,FRONT),0,turn,spin)],[rig.fork,facing],
-        [entry.bikeBodyMesh,pose],[limbs.mesh,root]];
+      const pose = bicycleRenderPose(rig, limbs, root, {
+        turn: -.253 * steering, travel, skin: entry.skin, body: entry.bikeBodyMesh, options: { brakePitch },
+        forkTravel: Math.min(bicycleMotion.maxForkTravel, brakePitch * bicycleMotion.brakeDive),
+      });
+      items = pose.items;
+      bodyMatrix = pose.bodyPose;
     } else {
       if (!powered.has(vehicle)) powered.set(vehicle,uploadPoweredRig(gpu,vehicle));
       const rig = powered.get(vehicle);

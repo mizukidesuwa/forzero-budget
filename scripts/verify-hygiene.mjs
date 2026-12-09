@@ -83,20 +83,59 @@ for (const file of assetFiles) {
 }
 
 const runtimeFiles = [
-  ...walkFiles(path.join(ROOT, 'src'), ['.js']),
+  ...walkFiles(path.join(ROOT, 'src'), ['.js', '.cjs']),
   ...walkFiles(path.join(ROOT, 'server'), ['.mjs', '.cjs']),
 ];
+const srcGraph = new Map();
 for (const file of runtimeFiles) {
   const source = fs.readFileSync(file, 'utf8');
   const rel = path.relative(ROOT, file);
+  const isSrc = file.startsWith(path.join(ROOT, 'src') + path.sep);
+  const deps = [];
   for (const match of source.matchAll(/(?:^|\n)\s*import\s+(?:[\s\S]*?\s+from\s+)?['"]([^'"]+)['"]/g)) {
     const spec = match[1];
     assert(spec.startsWith('./') || spec.startsWith('../') || spec.startsWith('node:'), `${rel} has non-local import "${spec}"`);
+    if (isSrc && spec.startsWith('.')) deps.push(path.resolve(path.dirname(file), spec));
   }
   for (const match of source.matchAll(/\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)/g)) {
     const spec = match[1];
     assert(spec.startsWith('./') || spec.startsWith('../') || spec.startsWith('node:'), `${rel} has non-local require "${spec}"`);
+    if (isSrc && spec.startsWith('.')) deps.push(path.resolve(path.dirname(file), spec));
   }
+  if (isSrc) srcGraph.set(file, [...new Set(deps)].filter(dep => fs.existsSync(dep)));
+}
+
+{
+  let index = 0;
+  const indices = new Map(), low = new Map(), stack = [], onStack = new Set(), cycles = [];
+  function strongConnect(node) {
+    indices.set(node, index);
+    low.set(node, index);
+    index++;
+    stack.push(node);
+    onStack.add(node);
+    for (const next of srcGraph.get(node) ?? []) {
+      if (next === node) cycles.push([path.relative(ROOT, node)]);
+      if (!indices.has(next)) {
+        strongConnect(next);
+        low.set(node, Math.min(low.get(node), low.get(next)));
+      } else if (onStack.has(next)) {
+        low.set(node, Math.min(low.get(node), indices.get(next)));
+      }
+    }
+    if (low.get(node) === indices.get(node)) {
+      const scc = [];
+      while (true) {
+        const w = stack.pop();
+        onStack.delete(w);
+        scc.push(w);
+        if (w === node) break;
+      }
+      if (scc.length > 1) cycles.push(scc.map(p => path.relative(ROOT, p)).sort());
+    }
+  }
+  for (const node of srcGraph.keys()) if (!indices.has(node)) strongConnect(node);
+  assert.equal(cycles.length, 0, `src/ static import graph must be acyclic, found SCC(s): ${JSON.stringify(cycles)}`);
 }
 
 const englishText = fs.readFileSync(path.join(ROOT, 'src', 'data', 'english-text.js'), 'utf8');
@@ -118,31 +157,33 @@ for (const token of ['npm run verify:hygiene', 'npm run build -- --pages', 'dist
 
 const releaseWorkflow = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'release.yml'), 'utf8');
 for (const token of ['workflow_call:', 'npm run build:release', 'npm run release:stage', 'verify-desktop-start.mjs',
-  'verify-desktop-start.mjs --portable', 'needs: [scope, build]', 'publish-release.mjs', 'FORZERO_SOURCE_COMMIT',
-  "needs.scope.result == 'success'", "needs.build.result == 'success'"]) {
+  'verify-desktop-start.mjs --portable', 'needs: [scope, build]', 'uses: ./.github/workflows/browser-checks.yml',
+  'forzero-release-candidate', 'needs: [scope, build, browser]', 'publish-release.mjs', 'FORZERO_SOURCE_COMMIT',
+  "needs.scope.result == 'success'", "needs.build.result == 'success'",
+  "(needs.browser.result == 'success' || needs.browser.result == 'skipped')"]) {
   assert(releaseWorkflow.includes(token), '.github/workflows/release.yml missing ' + token);
 }
-assert(!releaseWorkflow.includes('uses: ./.github/workflows/browser-checks.yml'), 'Release workflow must not run hosted GPU browser jobs');
 assert(!releaseWorkflow.includes('--clobber'), 'Release uploads must preserve existing attachments');
 
 const browserWorkflow = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'browser-checks.yml'), 'utf8');
 for (const token of ['workflow_call:', 'fromJSON(inputs.checks)', 'actions/download-artifact@v4',
-  'git diff --exit-code', 'sourceCommit', 'verify-all.mjs --skip-build --check=']) {
+  'git diff --exit-code', 'sourceCommit', 'FORZERO_BROWSER_FUNCTIONAL_ONLY', 'verify-all.mjs --skip-build --check=']) {
   assert(browserWorkflow.includes(token), 'Browser workflow missing ' + token);
 }
 assert(!browserWorkflow.includes('npm run build'), 'Browser jobs must share the uploaded build');
 
 const ciWorkflow = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
 for (const token of ['windows-latest', 'npm run lint:ast', 'npm run typecheck', 'npm run build', 'node scripts/ci-scope.mjs',
-  'node scripts/verify-ci-scope.mjs', 'node scripts/verify-all.mjs --skip-build --checks=']) {
+  'node scripts/verify-ci-scope.mjs', 'node scripts/verify-all.mjs --skip-build --checks=',
+  'needs.scope.outputs.tools', 'forzero-ci-build', 'uses: ./.github/workflows/browser-checks.yml']) {
   assert(ciWorkflow.includes(token), '.github/workflows/ci.yml missing ' + token);
 }
-assert(!ciWorkflow.includes('uses: ./.github/workflows/browser-checks.yml'), 'CI workflow must not run hosted GPU browser jobs');
 const acceptance = ciWorkflow.match(/^  acceptance:\r?\n((?:    [^\r\n]*\r?\n)+)/m)?.[1] ?? '';
-for (const token of ['name: Required checks', 'always()', 'needs: [scope, source, windows]',
-  'needs.scope.result', 'needs.source.result', 'needs.windows.result', 'test "$PLAN" = success',
+for (const token of ['name: Required checks', 'always()', 'needs: [scope, source, browser, windows]',
+  'needs.scope.result', 'needs.source.result', 'needs.browser.result', 'needs.windows.result', 'test "$PLAN" = success',
   'test "$2" = success', 'test "$2" = skipped', 'require_result "$SOURCE_SELECTED" "$SOURCE"',
-  'require_result "$WINDOWS_SELECTED" "$WINDOWS"', 'node scripts/verify-reviewed-source.mjs']) {
+  'require_result "$BROWSER_SELECTED" "$BROWSER"', 'require_result "$WINDOWS_SELECTED" "$WINDOWS"',
+  'node scripts/verify-reviewed-source.mjs']) {
   assert(acceptance.includes(token), 'Required checks missing ' + token);
 }
 for (const [job, workflow] of [['pages',pagesWorkflow],['release',releaseWorkflow]]) {
@@ -153,4 +194,9 @@ for (const [job, workflow] of [['pages',pagesWorkflow],['release',releaseWorkflo
     `${job} must depend on verification of the exact reviewed source tree`);
 }
 
-console.log(`verify-hygiene passed: v${version}, app.js ${appLineCount} lines, ${assetFiles.length} asset modules, ${runtimeFiles.length} runtime files, 0 untranslated UI labels.`);
+const workGuide = fs.readFileSync(path.join(ROOT, 'FORZERO-WORK-GUIDE.md'), 'utf8');
+for (const retiredScript of ['verify-210.mjs', 'verify-212.mjs']) {
+  assert(!workGuide.includes(retiredScript), `FORZERO-WORK-GUIDE.md must not reference retired script ${retiredScript}`);
+}
+
+console.log(`verify-hygiene passed: v${version}, app.js ${appLineCount} lines, ${assetFiles.length} asset modules, ${runtimeFiles.length} runtime files, 0 src SCC cycles, 0 untranslated UI labels.`);

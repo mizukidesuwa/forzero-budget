@@ -1,6 +1,7 @@
 // @ts-check
 
 export const careerSaveKey = 'szu-litchi-career-1';
+export const storyFileKey = 'szu-litchi-story-package-v1';
 
 /** @typedef {import('./gameplay-session.js').GameplayResult} GameplayResult */
 /** @typedef {{ id: string, nodeId: string, attemptId: string | null, simulated: boolean }} CareerTask */

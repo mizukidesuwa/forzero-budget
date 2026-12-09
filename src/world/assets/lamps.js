@@ -3,9 +3,9 @@
 /**
  * Emit a curved-arm campus street lamp facing `direction`.
  * @param {{ x: number, z: number, direction: readonly [number, number, number] }} spec
- * @param {{ scenery: { box: Function, tube: Function } }} sinks
+ * @param {{ scenery: { box: Function, tube: Function }, lamp?: (position: number[]) => void }} sinks
  */
-export function emitStreetLamp({ x, z, direction: dir }, { scenery }) {
+export function emitStreetLamp({ x, z, direction: dir }, { scenery, lamp }) {
   /**
    * @param {number} u
    * @param {number} y
@@ -19,15 +19,17 @@ export function emitStreetLamp({ x, z, direction: dir }, { scenery }) {
   const yaw = -Math.atan2(dir[2], dir[0]);
   scenery.box(at(.76, 3.615), [.36, .11, .21], '#54635a', yaw);
   scenery.box(at(.80, 3.555), [.25, .045, .15], '#ded9b9', yaw);
+  lamp?.(at(.80, 3.527));
 }
 
 /**
  * Emit a London-style square topped street lantern.
  * @param {{ x: number, z: number }} spec
- * @param {{ scenery: { box: Function, tube: Function } }} sinks
+ * @param {{ scenery: { box: Function, tube: Function }, lamp?: (position: number[]) => void }} sinks
  */
-export function emitLondonLantern({ x, z }, { scenery }) {
+export function emitLondonLantern({ x, z }, { scenery, lamp }) {
   scenery.tube([x,0,z],[x,3.13,z],.093,.046,'#444a49',6,false);
   scenery.box([x,3.37,z],[.34,.42,.34],'#d8c9a4',Math.PI/4);
   scenery.tube([x,3.54,z],[x,3.78,z],.26,.05,'#484e4c',4,false);
+  lamp?.([x, 3.37, z]);
 }

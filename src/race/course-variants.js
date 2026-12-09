@@ -1,6 +1,6 @@
 import { courseVariantRules } from '../data/race.js';
 import { along, makeCourse, travelTable } from '../world/geometry.js';
-import { initCourseBenchmarks } from './records.js';
+import { initCourseBenchmarks } from './course-benchmarks.js';
 
 const variants = new WeakMap();
 
@@ -9,13 +9,18 @@ export function courseIsLoop(event) {
   return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) <= courseVariantRules.loopTolerance;
 }
 
+export function courseSupportsReverse(event) {
+  const base = event?.baseCourse ?? event;
+  return Boolean(base) && base.supportsReverse !== false;
+}
+
 export function courseVariantSuffix({ direction, laps } = {}) {
   return (direction === 'reverse' ? ':rev' : '') + (laps > 1 ? ':' + laps + 'lap' : '');
 }
 
 export function deriveCourseVariant(event, { direction = 'forward', laps = 1 } = {}) {
   const base = event.baseCourse ?? event;
-  const reverse = direction === 'reverse';
+  const reverse = direction === 'reverse' && courseSupportsReverse(base);
   const count = courseIsLoop(base) && courseVariantRules.laps.includes(laps) ? laps : 1;
   if (!reverse && count === 1) return base;
   const length = base.length;
@@ -48,6 +53,8 @@ export function deriveCourseVariant(event, { direction = 'forward', laps = 1 } =
     flyover: base.flyover, thresholds: base.thresholds, revision: base.revision,
   });
   derived.baseCourse = base;
+  if (base.hasPhysicalStartGate) derived.hasPhysicalStartGate = true;
+  if (base.supportsReverse === false) derived.supportsReverse = false;
   if (base.seed) derived.seed = base.seed;
   if (base.networkRevision) {
     derived.networkRevision = base.networkRevision;

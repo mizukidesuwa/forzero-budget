@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { bindGameplayProfile } from '../src/core/gameplay-profiles.js';
 import { LEGACY_RIDE_RULES_REVISION, RIDE_RULES_REVISION } from '../src/data/ride-controls.js';
 import { readGroupedPersonalResult } from '../src/race/personal-results.js';
+import { MAX_RETAINED_RESULTS, createGameplaySession } from '../src/race/gameplay-session.js';
 import {
   bestCourseAchievement, checkpointRecordKey, courseMedalThresholds, coursePaintStats, deferCourseBenchmarks, hasVehicleBenchmark,
   isPaintUnlocked, legacyCheckpointRecordKey, loadBest, personalResultHistory,
@@ -217,5 +218,114 @@ pauseTrial.paused = true;
 assert.equal(pauseTrial.gameplay.setPaused(pauseTrial.attemptId, false), true);
 assert.equal(pauseTrial.paused, false, 'gameplay.setPaused resynchronizes unpause even after direct paused mutation');
 pauseTrial.abandon();
+
+// Concurrent stale slower finishes must not overwrite faster disk records or corrupt in-memory best.
+storage.clear();
+const fastRun = finish(91000);
+assert.equal(fastRun.record, true);
+assert.equal(fastRun.best, 91000);
+const fastKey = checkpointRecordKey(course, 'bike', fastRun.environmentKey);
+const staleTab = empty();
+staleTab.start({ weather: 'rain' }, { recordReplay: false });
+staleTab.splits = course.gates.map((_, index, gates) => 94000 * index / (gates.length - 1));
+staleTab.finishAt(94000);
+assert.equal(staleTab.record, false, 'Slower concurrent finish must not claim a new record');
+assert.equal(staleTab.best, 91000, 'Slower concurrent finish must sync in-memory best to faster persisted record');
+assert.equal(readGroupedPersonalResult(storage.get(fastKey), fastKey, course).run.time, 91000);
+
+// QuotaExceededError compacts replay samples to fit when possible, and when storage is completely full
+// preserves disk truth, honest saveError/record/best flags, and surfaces unsaved best in snapshot backup.
+const baseSetItem = backing.setItem;
+let byteLimit = Infinity;
+backing.setItem = (key, value) => {
+  if (String(value).length > byteLimit) {
+    const err = new Error('QuotaExceededError');
+    err.name = 'QuotaExceededError';
+    throw err;
+  }
+  return baseSetItem(key, value);
+};
+try {
+  const sampleRun = empty();
+  sampleRun.start({ weather: 'rain' }, { recordReplay: true });
+  sampleRun.splits = course.gates.map((_, index, gates) => 89000 * index / (gates.length - 1));
+  const paddedSamples = Array.from({ length: 600 }, (_, i) => [i * 50, i * 0.5, 0, i * 0.2, 0, 5, 0, 0]);
+  sampleRun.replay = { finish: () => paddedSamples };
+  const sampleRawSize = JSON.stringify({ runs: { [sampleRun.environmentKey]: { time: 89000, samples: paddedSamples } } }).length;
+  byteLimit = Math.min(24000, Math.floor(sampleRawSize * 0.45));
+  sampleRun.finishAt(89000);
+  assert.equal(sampleRun.saveError, null, 'Quota pressure should succeed after compacting replay samples');
+  assert.equal(sampleRun.best, 89000);
+  assert.equal(readGroupedPersonalResult(storage.get(fastKey), fastKey, course).run.time, 89000);
+
+  byteLimit = 0;
+  const unsavedFaster = empty();
+  unsavedFaster.start({ weather: 'rain' }, { recordReplay: false });
+  unsavedFaster.splits = course.gates.map((_, index, gates) => 85000 * index / (gates.length - 1));
+  unsavedFaster.finishAt(85000);
+  assert.equal(unsavedFaster.saveError, 'quota');
+  assert.equal(unsavedFaster.record, false, 'Full quota must not mark an unpersisted run as saved');
+  assert.equal(unsavedFaster.best, 89000, 'Full quota leaves in-memory best aligned with disk record');
+  assert.equal(readGroupedPersonalResult(storage.get(fastKey), fastKey, course).run.time, 89000);
+  const emergencyBackup = await buildSaveSnapshot();
+  assert.equal(readGroupedPersonalResult(emergencyBackup.storage[fastKey], fastKey, course).run.time, 85000,
+    'Emergency save snapshot must include unsaved faster record');
+
+  const freshLake = new TimeTrial(lake, stockBike);
+  freshLake.start({ weather: 'rain' }, { recordReplay: false });
+  const lakeKey = checkpointRecordKey(lake, 'bike', freshLake.environmentKey);
+  freshLake.splits = lake.gates.map((_, index, gates) => 86000 * index / (gates.length - 1));
+  freshLake.finishAt(86000);
+  assert.equal(freshLake.saveError, 'quota');
+  assert.equal(freshLake.record, false);
+  assert.equal(freshLake.best, null);
+  assert.equal(storage.get(lakeKey), undefined);
+  const freshBackup = await buildSaveSnapshot();
+  assert.equal(readGroupedPersonalResult(freshBackup.storage[lakeKey], lakeKey, lake).run.time, 86000);
+  byteLimit = Infinity;
+  const flushLake = new TimeTrial(lake, stockBike);
+  flushLake.start({ weather: 'rain' }, { recordReplay: false });
+  flushLake.splits = lake.gates.map((_, index, gates) => 84000 * index / (gates.length - 1));
+  flushLake.finishAt(84000);
+  const clearFast = empty();
+  clearFast.start({ weather: 'rain' }, { recordReplay: false });
+  clearFast.splits = course.gates.map((_, index, gates) => 83000 * index / (gates.length - 1));
+  clearFast.finishAt(83000);
+} finally {
+  backing.setItem = baseSetItem;
+  storage.clear();
+}
+
+// T02: Bounded gameplay session retention (10,000 cycles) + late-settlement deduplication.
+{
+  let seq = 0, settleCalls = 0, releaseCalls = 0, listenerCalls = 0;
+  const session = createGameplaySession({ createId: () => `attempt-${++seq}` });
+  session.subscribe(() => { listenerCalls++; });
+  session.register('bench', req => ({
+    profileId: 'personal',
+    snapshot: { n: req.n, payload: 'x'.repeat(256) },
+    start() {},
+    settle() { settleCalls++; },
+    release() { releaseCalls++; },
+  }));
+  const first = session.request('bench', { n: 1 });
+  const r1 = session.finish(first.attemptId, 'completed', { ok: true });
+  const r2 = session.finish(first.attemptId, 'failed', { ok: false });
+  assert.equal(r1, r2, 'Duplicate finish in retention window must return exact original frozen result');
+  assert.equal(settleCalls, 1);
+  assert.equal(releaseCalls, 1);
+  assert.equal(listenerCalls, 1);
+
+  for (let i = 2; i <= 10_000; i++) {
+    const attempt = session.request('bench', { n: i });
+    assert.ok(attempt);
+    session.cancel(attempt.attemptId, 'replaced-benchmark');
+  }
+  assert.equal(session.getResult(first.attemptId), null, 'Old attempts beyond MAX_RETAINED_RESULTS must be evicted');
+  assert.equal(session.finish(first.attemptId, 'completed', { late: true }), null,
+    'Late finish for evicted attempt must be an inert no-op');
+  assert.equal(session.getResult(`attempt-${10_000 - MAX_RETAINED_RESULTS}`) , null);
+  assert.equal(session.getResult('attempt-10000')?.snapshot.n, 10_000);
+}
 
 console.log('Personal score groups preserve raw splits, legacy times, attempt identities and earlier medal thresholds across scoped restore.');

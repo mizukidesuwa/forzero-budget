@@ -85,7 +85,8 @@ export function describeRaceCallout(race, { clock, online, blindNote, timeLabel,
     const rank = ai ? message`第 ${ai.rank} / ${ai.total} 名` : translate(trialMedal(race));
     const practiceBest = race.practice ? race.practiceBest.get(race.practice.key) : null;
     const record = race.practice ? (race.record ? translate('刷新本段最佳') : message`本段最佳 ${timeLabel(practiceBest)}`) :
-      race.blindRun ? blindNote : online || race.record || race.best === null ?
+      race.blindRun ? blindNote : race.saveError === 'quota' ? translate('存储空间已满 · 成绩未保存，可导出备份') :
+      online || race.record || race.best === null ?
         translate(online ? '房间成绩' : race.record ? '刷新当前规则最佳' : '挑战完成') : message`当前规则最佳 ${timeLabel(race.best)}`;
     let duel = race.opponent ? friendResult(race.opponent, race.elapsed) : '';
     if (race.opponent && race.extraOpponents?.length) {

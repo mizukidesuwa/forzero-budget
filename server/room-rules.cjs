@@ -88,9 +88,10 @@ function tally(room) {
         }
       }
     }
-    const compare = (a, b) => (b.points - a.points) || (b.wins - a.wins) || (b.finishes - a.finishes) || (a.time - b.time) || a.id.localeCompare(b.id);
-    room.standing = [...totals.values()].sort(compare);
-    return room.standing.filter(player => (player.points > 0 || player.finishes > 0) && compare(player, room.standing[0]) === 0).map(player => player.id);
+    const comparePerformance = (a, b) => (b.points - a.points) || (b.wins - a.wins) || (b.finishes - a.finishes) || (a.time - b.time);
+    const compareDisplay = (a, b) => comparePerformance(a, b) || a.id.localeCompare(b.id);
+    room.standing = [...totals.values()].sort(compareDisplay);
+    return room.standing.filter(player => (player.points > 0 || player.finishes > 0) && comparePerformance(player, room.standing[0]) === 0).map(player => player.id);
   }
   for (const round of room.history) {
     const finishers = round.results.filter(result=>result.ms!==null).sort((a,b)=>a.ms-b.ms);

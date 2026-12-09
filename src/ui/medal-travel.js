@@ -118,10 +118,22 @@ export function createMedalTravelController({
     const obsidian = translate(obsOk ? '（已解锁）' : '（需 1 枚紫牌）');
     setRawText(ui.medalUnlocks, message`限定车漆：紫水晶${amethyst} · 暗曜金${obsidian}`);
     const canJump = !getOnlineRoom() && !getPendingCampus() && race.phase !== 'race' && race.phase !== 'count';
-    renderMedalSection(ui.medalListSzu, stats.rows.szu, canJump);
-    renderMedalSection(ui.medalListUcl, stats.rows.ucl, canJump);
-    renderMedalSection(document.getElementById('medalListPark'), stats.rows.shunde, canJump);
-    renderMedalSection(document.getElementById('medalListPark2'), stats.rows.shunde2, canJump);
+    if (!ui.medalSections) return;
+    const sections = [];
+    for (const [campusId, rows] of Object.entries(stats.rows)) {
+      if (!rows?.length) continue;
+      const def = mapDefinition(campusId);
+      const baseName = translate(def?.display.name ?? campusId);
+      const customRevision = def && !['szu', 'ucl', 'shunde', 'shunde2'].includes(campusId) ? ` · ${def.mapRevision}` : '';
+      const heading = document.createElement('h3');
+      heading.className = 'medal-group-title';
+      heading.textContent = message`${baseName}${customRevision}（${rows.length} 条）`;
+      const list = document.createElement('ul');
+      list.className = 'medal-list';
+      renderMedalSection(list, rows, canJump);
+      sections.push(heading, list);
+    }
+    ui.medalSections.replaceChildren(...sections);
   }
 
   function openMedalDialog() {

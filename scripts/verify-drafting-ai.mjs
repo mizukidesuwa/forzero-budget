@@ -157,8 +157,17 @@ assert.ok(ace.draft.charge > 0, 'AI recognizes the player wake');
 assert.ok(ace.clock - previousClock > game.PHYSICS_STEP * 1000, 'Riding in the wake raises the AI pace');
 
 // Bidirectional contact impulse & smooth recovery
+assert.equal('_actor' in ace.pose, false, 'Rival pose must not leak internal _actor object');
+assert.equal(typeof duel.rider.onRivalContact, 'function', 'Active rival race exposes rider contact callback');
 assert.equal(game.rivalYieldsContact(ace.pose, duel.rider, ace.pose.position[0], ace.pose.position[2]), false, 'Post-start contact is bidirectional');
-assert.equal(game.applyRivalContactImpulse(duel.rivals, ace.id, 1, .4, 8000), true);
+{
+  const beforeVel = ace.lateralVel;
+  duel.rider.position = [ace.pose.position[0] - ace.pose.side[0] * .4, ace.pose.position[1], ace.pose.position[2] - ace.pose.side[2] * .4];
+  game.resolveVehicleCollisions(duel.rider, duel.rider.position[0], duel.rider.position[2], duel.rider.position[1], 8, () => true, [], null, true, undefined, 8000);
+  assert.ok(ace.lateralVel > beforeVel && ace.contactShake === 1, 'resolveVehicleCollisions drives AI impulse via onRivalContact');
+  assert.equal(game.applyRivalContactImpulse(duel.rivals, ace.id, 1, .4, 8100), false, 'Contact cooldown prevents double impulse');
+}
+assert.equal(game.applyRivalContactImpulse(duel.rivals, ace.id, 1, .4, 9000), true);
 assert.ok(ace.lateralVel > 0 && ace.speedOffset < 0 && ace.contactShake === 1);
 for (let k = 0; k < 20; k++) game.stepRivals(duel, game.PHYSICS_STEP);
 assert.ok(Math.abs(ace.contactOffset) > 0 && ace.contactShake < 1, 'Contact displaces AI laterally and shakes');
@@ -209,4 +218,6 @@ for (let k = 0; k < 120 * 140 && paceAce.finished === null; k++) {
 }
 assert.ok(Number.isFinite(paceAce.finished) && Math.abs(paceAce.finished - paceAce.target) <= 600,
   `Honest AI pace within 600ms of target (diff=${paceAce.finished - paceAce.target})`);
+paceRace.freeRide('qa-cleanup');
+assert.equal(paceRace.rider.onRivalContact, null, 'freeRide clears rival contact callback');
 console.log('Reverse-lap timing, ghost round-trip, tuned AI grids, PB pace, bidirectional contact, apex lines, tactics and wake isolation passed.');

@@ -1617,5 +1617,10 @@ export const englishText = {
   "室内灵巧竞速": "Indoor Agile Racer",
   "陡坡脉冲爬升": "Steep Climb Pulse",
   "雨湿户外越野": "Wet Outdoor Grip",
-  "原厂均衡轮椅": "Stock Balanced Chair"
+  "原厂均衡轮椅": "Stock Balanced Chair",
+  "存储空间已满，本场成绩未写入浏览器存档，请导出备份。": "Browser storage is full; this result was not saved locally. Please export a backup.",
+  "存储空间较紧，已精简轨迹保存本次个人最佳。": "Browser storage is tight; your new personal best was saved with a compact replay.",
+  "存储空间已满 · 成绩未保存，可导出备份": "Storage full · Result unsaved; export a backup",
+  "已登记路线勋章": "Registered course medals",
+  "{0}（{1} 条）": "{0} ({1})"
 };

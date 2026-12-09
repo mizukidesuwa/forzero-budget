@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { buildManifestName, describeBuildFile, releaseMapPacks } from './build-manifest.mjs';
 
 const sandbox = mkdtempSync(join(tmpdir(), 'forzero-release-stage-'));
@@ -54,11 +55,15 @@ try {
   assert.equal(existsSync(join(retainPortable,windowsZip)),false);
   assert.deepEqual(JSON.parse(readFileSync(join(retainPortable,'MANIFEST.json'),'utf8')).artifacts.map(entry=>entry.file),
     standardFiles);
+  const missingWinInitial = run(join(sandbox, 'github-missing-initial'));
+  assert.notEqual(missingWinInitial.status, 0);
+  assert.match(missingWinInitial.stderr, /requires forzero-budget-windows-x64-0\.0\.1\.zip/);
   write(`dist-v2/${desktopZip}`,'mismatched file');
   const mismatch = stage(join(sandbox,'mismatch'),'--skip-build');
   assert.notEqual(mismatch.status,0);
   assert.match(mismatch.stderr,/does not match its manifest/);
   write(`dist-v2/${desktopZip}`);
+  write(`dist-v2/${buildManifestName}`,JSON.stringify(buildManifest(true)));
 
   for (const target of [root, sandbox, join(root, 'src', 'new')]) {
     const result = run(target);
@@ -119,7 +124,7 @@ try {
     ...releaseMapPacks,
   ];
   const nextOut = join(sandbox, 'next-stage');
-  write('package.json',JSON.stringify({...metadata, version: nextVersion}));
+  write('package.json',JSON.stringify({...metadata, version: nextVersion, scripts:{test:'node scripts/test-export.mjs'}}));
   write('CHANGELOG.md',`## Unreleased\n\n## ${nextVersion} — Current\n\nCurrent changes.\n\n## ${version} — Previous\n\nPrevious changes.\n`);
   const stale = stage(nextOut,'--skip-build');
   assert.notEqual(stale.status,0);
@@ -137,6 +142,32 @@ try {
   const notes = readFileSync(join(nextOut,'RELEASE-NOTES.md'),'utf8');
   assert.match(notes,/Current changes\./);
   assert.doesNotMatch(notes,/Previous changes\./);
+
+  const missingWin = run(join(sandbox, 'github-missing-win'));
+  assert.notEqual(missingWin.status, 0);
+  assert.match(missingWin.stderr, /requires forzero-budget-windows-x64-0\.0\.2\.zip/);
+
+  const lightGithubOut = join(sandbox, 'github-light');
+  const lightGithub = spawnSync(process.execPath, [stageScript, '--github', '--skip-build', '--light', '--out', lightGithubOut], { encoding: 'utf8' });
+  assert.equal(lightGithub.status, 0, lightGithub.stderr);
+  assert.deepEqual(JSON.parse(readFileSync(join(lightGithubOut, 'release-assets', 'MANIFEST.json'), 'utf8')).artifacts.map(entry => entry.file),
+    nextFiles);
+
+  const buildScript = fileURLToPath(new URL('./build.mjs', import.meta.url));
+  const missingNode = spawnSync(process.execPath, [buildScript, '--release', '--bundle-node'], {
+    env: { ...process.env, FORZERO_NODE_EXE: join(sandbox, 'missing-node.exe') },
+    encoding: 'utf8',
+  });
+  assert.notEqual(missingNode.status, 0);
+  assert.match(missingNode.stderr, /Cannot bundle Windows x64 Node\.js runtime/);
+
+  const missingLicense = spawnSync(process.execPath, [buildScript, '--release', '--bundle-node'], {
+    env: { ...process.env, FORZERO_NODE_EXE: process.execPath, FORZERO_NODE_LICENSE: join(sandbox, 'missing-LICENSE') },
+    encoding: 'utf8',
+  });
+  assert.notEqual(missingLicense.status, 0);
+  assert.match(missingLicense.stderr, /Missing Node\.js LICENSE/);
+
   console.log('Release staging verified player builds, the author kit, map downloads, and safe repeatable exports.');
 } finally {
   rmSync(sandbox, { recursive: true, force: true });

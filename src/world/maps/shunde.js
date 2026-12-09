@@ -6,7 +6,7 @@ import { Shape } from '../../core/shape.js';
 import { worldState } from '../../core/state.js';
 import { treeBlocks } from '../collision-index.js';
 import {
-  bench, campusFixtures, cityVehicles, closeToBlock, courseFrame, deciduous, emitTerrain, foliage,
+  addLampSite, bench, campusFixtures, cityVehicles, closeToBlock, courseFrame, deciduous, emitTerrain, foliage,
   masonry, nearestPathSpot, offsetVertex, palm, pavement, placeTravelSign, plate, road,
   scenery, signs, street, streetCell, streetGapSquared, water,
 } from '../geometry.js';
@@ -402,7 +402,7 @@ export function buildParkWorld() {
     }
   }
   parkGateModel();
-  emitShundeGateDetails({ center: [0, 0], style: shundeGateDetailStyle }, { pavement, scenery });
+  emitShundeGateDetails({ center: [0, 0], style: shundeGateDetailStyle }, { pavement, scenery, lamp: addLampSite });
   parkBridge();
   const [tx, tz] = parkTower;
   scenery.ellipsoid([tx, -1, tz], [26, 14, 23], '#678553', 18, 8);

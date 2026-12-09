@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
+export { SOFTWARE_RENDERER_PATTERN, isSoftwareRenderer } from './lib/performance-budget.mjs';
 
 async function closeTestBrowser(child, profile, requestClose) {
   if (child.pid && child.exitCode === null && child.signalCode === null) {

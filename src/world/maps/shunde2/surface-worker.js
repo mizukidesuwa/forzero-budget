@@ -1,25 +1,103 @@
 // @ts-check
 /** @typedef {{vertices:Float64Array,indices:Uint32Array}} SurfaceMesh */
+/** @typedef {Pick<Worker, 'onmessage' | 'onerror' | 'onmessageerror' | 'postMessage' | 'terminate'>} SurfaceWorkerLike */
+/** @typedef {new (url: string) => SurfaceWorkerLike} SurfaceWorkerConstructor */
+/**
+ * @typedef {object} SurfaceWorkerOptions
+ * @property {number} [timeoutMs]
+ * @property {AbortSignal | null} [signal]
+ * @property {SurfaceWorkerConstructor} [WorkerCtor]
+ * @property {(blob: Blob) => string} [createUrl]
+ * @property {(url: string) => void} [revokeUrl]
+ */
+
+export const SURFACE_WORKER_TIMEOUT_MS = 15_000;
+
 /** @type {(() => Blob) | undefined} */
 let source;
+let latestRequestId = 0;
+
 /** @param {() => Blob} create */
 export function setSurfaceWorkerSource(create) { source = create; }
 
-/** @returns {Promise<SurfaceMesh[]> | null} */
-export function requestSurfaceMeshes() {
-  if (!source || typeof Worker === 'undefined') return null;
-  const url = URL.createObjectURL(source());
+/**
+ * Request off-thread pre-generation of shunde2 surface meshes with timeout,
+ * cancellation, and superseding-request safety.
+ * @param {SurfaceWorkerOptions} [options]
+ * @returns {Promise<SurfaceMesh[]> | null}
+ */
+export function requestSurfaceMeshes({
+  timeoutMs = SURFACE_WORKER_TIMEOUT_MS,
+  signal = null,
+  WorkerCtor = typeof Worker === 'function' ? Worker : undefined,
+  createUrl = URL.createObjectURL,
+  revokeUrl = URL.revokeObjectURL,
+} = {}) {
+  if (!source || typeof WorkerCtor !== 'function') return null;
+  if (signal?.aborted) return Promise.reject(new Error('Surface worker cancelled'));
+  const requestId = ++latestRequestId;
+  const url = createUrl(source());
   return new Promise((resolve, reject) => {
+    /** @type {SurfaceWorkerLike | undefined} */
     let worker;
-    try { worker = new Worker(url); }
-    catch (error) { URL.revokeObjectURL(url); reject(error); return; }
-    const finish = () => { worker.terminate(); URL.revokeObjectURL(url); };
-    worker.onmessage = ({ data }) => {
-      finish();
-      if (Array.isArray(data) && data.length === 2) resolve(data);
-      else reject(new Error(data?.error ?? 'Invalid surface mesh'));
+    /** @type {ReturnType<typeof setTimeout> | undefined} */
+    let timer;
+    let settled = false;
+
+    const cleanup = () => {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+      if (signal) signal.removeEventListener('abort', onAbort);
+      if (worker) {
+        worker.onmessage = null;
+        worker.onerror = null;
+        worker.onmessageerror = null;
+        try { worker.terminate(); } catch {}
+        worker = undefined;
+      }
+      revokeUrl(url);
     };
-    worker.onerror = worker.onmessageerror = () => { finish(); reject(new Error('Surface worker failed')); };
-    worker.postMessage(null);
+
+    /** @param {boolean} ok @param {SurfaceMesh[] | Error} value */
+    const finish = (ok, value) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (ok) resolve(/** @type {SurfaceMesh[]} */ (value));
+      else reject(/** @type {Error} */ (value));
+    };
+
+    const onAbort = () => finish(false, new Error('Surface worker cancelled'));
+
+    try {
+      worker = new WorkerCtor(url);
+    } catch (error) {
+      settled = true;
+      revokeUrl(url);
+      reject(error);
+      return;
+    }
+
+    if (signal) signal.addEventListener('abort', onAbort, { once: true });
+    if (Number.isFinite(timeoutMs) && timeoutMs > 0) {
+      timer = setTimeout(() => finish(false, new Error(`Surface worker timed out after ${timeoutMs} ms`)), timeoutMs);
+    }
+
+    worker.onmessage = ({ data }) => {
+      if (requestId !== latestRequestId) {
+        finish(false, new Error('Superseded surface worker response'));
+        return;
+      }
+      if (Array.isArray(data) && data.length === 2) finish(true, data);
+      else finish(false, new Error(data?.error ?? 'Invalid surface mesh'));
+    };
+    worker.onerror = worker.onmessageerror = () => finish(false, new Error('Surface worker failed'));
+    try {
+      worker.postMessage({ requestId });
+    } catch (error) {
+      finish(false, error instanceof Error ? error : new Error('Surface worker postMessage failed'));
+    }
   });
 }

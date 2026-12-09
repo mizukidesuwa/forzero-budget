@@ -4,13 +4,15 @@ import { groundMeshBatching } from '../data/map-assets.js';
 import { blindNavRules } from '../data/modes.js';
 import { brakingPaint } from '../race/records.js';
 import {
-  cityVehicles, clearWorldShapes, courseFrame, foliage, masonry, offsetVertex,
-  pavement, plannedSpeed, ribbon, road, scenery, signs, terrain, trackBanner, urban, water,
+  cityVehicles, clearWorldShapes, courseFrame, foliage, lampSites, masonry, offsetVertex,
+  pavement, plannedSpeed, ribbon, road, scenery, signs, terrain, trackBanner, treeSites, urban, water,
 } from '../world/geometry.js';
 import { getCampusProvider } from '../world/registry.js';
 import { courseDeckRiseAt } from '../world/query.js';
 import { shunde2Road } from '../data/shunde2-road.js';
 import { meshCells } from './bounds.js';
+import { sculptFoliageShape } from './foliage-sculpt.js';
+import { buildRoadsideProps } from './roadside-props.js';
 
 export function courseDecor(gpu, event, stage) {
   const paint = new Shape(), arches = new Shape(), decals = [];
@@ -28,9 +30,7 @@ export function courseDecor(gpu, event, stage) {
   const provider = getCampusProvider(event.campus, event.mapRevision);
   const gateBanner = provider?.gateBanner;
   for (const gate of event.gates) {
-    if (gate.distance < from || gate.distance > to ||
-        ((event.id === 'qingyun-lake' || event.id === 'shunde-endurance' ||
-          event.id === 'shunde2-lake' || event.id === 'shunde2-grand') && gate.index === 0)) continue;
+    if (gate.distance < from || gate.distance > to || (event.hasPhysicalStartGate && gate.index === 0)) continue;
     if (gateBanner) gateBanner(gate, arches, decals);
     else trackBanner(gate, arches, decals, event.gates.length);
   }
@@ -118,25 +118,48 @@ export function createNightSonarVisuals(gpu) {
   };
 }
 
+function releaseShapes(...shapes) {
+  for (const shape of shapes) {
+    shape.vertices.length = 0;
+    shape.indices.length = 0;
+    if (shape.lodEllipsoids) shape.lodEllipsoids.length = 0;
+  }
+}
+
 export function uploadRidingScene(gpu, campus) {
-  const solid = meshCells(gpu, [masonry, scenery, urban, foliage], 0, undefined, { model: IDENTITY }).map(mesh => [mesh, IDENTITY]);
+  const solid = meshCells(gpu, [masonry, scenery, urban], 0, undefined, { model: IDENTITY }).map(mesh => [mesh, IDENTITY]);
+  const sculptedFoliage = sculptFoliageShape(foliage);
+  const foliageMeshes = meshCells(gpu, [sculptedFoliage], 6, undefined, { model: IDENTITY }).map(mesh => [mesh, IDENTITY]);
+  releaseShapes(sculptedFoliage);
+  const shadowCasters = solid.concat(foliageMeshes);
+  gpu.bake(shadowCasters);
+  releaseShapes(masonry, scenery, urban, foliage);
   const labels = signs.map(({ shape, canvas }) => [new gpu.Mesh(shape, 5, canvas), IDENTITY]);
-  const ground = terrain.indices.length >= groundMeshBatching.minTriangles * 3
+  signs.length = 0;
+  const ground = (terrain.indices.length >= groundMeshBatching.minTriangles * 3
     ? meshCells(gpu, [terrain], 1, groundMeshBatching.cellWidth,
       campus === 'shunde2' ? { model: IDENTITY, terrainStep: shunde2Road.terrain.step } : null)
-    : [new gpu.Mesh(terrain, 1)];
+    : [new gpu.Mesh(terrain, 1)]).map(mesh => [mesh, IDENTITY]);
+  releaseShapes(terrain);
+  const roadsideProps = buildRoadsideProps(gpu, campus, road, treeSites);
+  const surfaces = [];
+  for (const [shape, material] of [[road, 2], [pavement, 4], [water, 3]]) {
+    for (const mesh of meshCells(gpu, [shape], material)) surfaces.push([mesh, IDENTITY]);
+    releaseShapes(shape);
+  }
   const world = {
     labels,
     solid,
-    surfaces: [
-      ...meshCells(gpu, [road], 2), ...meshCells(gpu, [pavement], 4), ...meshCells(gpu, [water], 3),
-    ].map(mesh => [mesh, IDENTITY]),
-    mirrored: solid.concat(labels),
-    ground: ground.map(mesh => [mesh, IDENTITY]),
+    foliage: foliageMeshes,
+    surfaces,
+    mirrored: shadowCasters.concat(labels),
+    shadowCasters,
+    ground,
+    roadsideProps,
+    lampSites: lampSites.slice(),
     hasWater: campus !== 'ucl',
     waterBounds: getCampusProvider(campus)?.getReflectionBounds?.(),
   };
-  gpu.bake(solid);
   clearWorldShapes();
   const cars = new Map();
   for (const actor of cityVehicles) {
@@ -148,10 +171,13 @@ export function uploadRidingScene(gpu, campus) {
 
 export function disposeRidingScene(world, cars, routeMeshes) {
   const meshes = new Set(cars.values());
-  for (const [mesh] of [...world.solid, ...world.surfaces, ...world.labels, ...(world.rainPuddles ?? []), ...world.ground]) meshes.add(mesh.owner ?? mesh);
+  for (const [mesh] of [
+    ...world.solid, ...(world.foliage ?? []), ...world.surfaces, ...world.labels, ...(world.rainPuddles ?? []), ...world.ground,
+  ]) meshes.add(mesh.owner ?? mesh);
   for (const { arrows, braking } of routeMeshes.values()) {
     for (const [mesh] of [...arrows, ...braking]) meshes.add(mesh.owner ?? mesh);
   }
   for (const mesh of meshes) mesh.dispose();
+  world.roadsideProps?.dispose?.();
   routeMeshes.clear();
 }

@@ -7,7 +7,7 @@ import {
   skinGeometryRules, skinVehicles,
 } from '../data/rider-skins.js';
 
-const { SKIN_CONSTANTS: { riderHip: RIDER_HIP }, skinModelEnvelope } = sharedRules;
+const { SKIN_CONSTANTS: { riderHip: RIDER_HIP }, computeSkinSpecHash, skinModelEnvelope } = sharedRules;
 
 /**
  * @typedef {import('../data/shared-rules.cjs').SkinPrimitiveKind} SkinPrimitiveKind
@@ -157,17 +157,6 @@ export function skinForProfile(profile, allowPalette = false) {
   return riderSkinRegistry[id] ?? defaultRiderSkin;
 }
 
-/** @param {Readonly<SkinSpec>} spec */
-function canonicalSkinText(spec) {
-  return JSON.stringify({
-    schemaVersion: spec.schemaVersion, id: spec.id, label: spec.label, class: spec.class,
-    rig: spec.rig, palette: spec.palette, proportions: spec.proportions, headMode: spec.headMode,
-    limbMode: spec.limbMode, animationProfile: spec.animationProfile, accessories: spec.accessories,
-    allowedVehicles: spec.allowedVehicles, bounds: spec.bounds, triangleBudget: spec.triangleBudget, model: spec.model ?? null,
-    unlock: spec.unlock,
-  });
-}
-
 /**
  * Compute the deterministic `fnv1a-xxxxxxxx` hash for a validated SkinSpec.
  * @param {unknown} input
@@ -175,13 +164,7 @@ function canonicalSkinText(spec) {
  */
 export function skinSpecHash(input) {
   const spec = normalizeSkinSpec(input);
-  if (!spec) return null;
-  let hash = 2166136261;
-  for (const char of canonicalSkinText(spec)) {
-    hash ^= char.codePointAt(0) ?? 0;
-    hash = Math.imul(hash, 16777619) >>> 0;
-  }
-  return `fnv1a-${hash.toString(16).padStart(8, '0')}`;
+  return spec ? computeSkinSpecHash(spec) : null;
 }
 
 export function refreshRiderSkinRegistry() {

@@ -1,14 +1,14 @@
 import { desktopInstallId } from '../core/browser-storage.js';
 import { changedDesktopSaveKeys, confirmDesktopProfileBatch, extendDesktopSaveJournal, pendingDesktopProfileBatch,
   pendingDesktopSaveKey, pendingDesktopSaveKeys } from '../core/desktop-save-journal.js';
-import { gameplaySaveKeyOwner, getGameplayProfileId } from '../core/gameplay-profiles.js';
+import { gameplaySaveKeyOwner, getGameplayProfileId, personalProfileId } from '../core/gameplay-profiles.js';
 import { getPreferences, getStorage, worldState } from '../core/state.js';
 import { desktopSaveTiming } from '../data/interface.js';
 import { blindNavRules, chaseRules } from '../data/modes.js';
 import { recordRules } from '../data/race.js';
 import { BlindNav } from '../race/blind-nav.js';
 import { BUDGET_CHALLENGE_KEY, mergeChallengeArchives, readChallengeArchive } from '../race/budget-challenge-archive.js';
-import { careerSaveKey, mergeCareerProgress } from '../race/career-store.js';
+import { careerSaveKey, mergeCareerProgress, storyFileKey } from '../race/career-store.js';
 import { ShadowChase } from '../race/chase.js';
 import { knownRaceEnvironmentKey } from '../race/environment-key.js';
 import { mergeNightProgress, parseNightProgress } from '../race/night-results.js';
@@ -17,7 +17,10 @@ import { mergeGroupedPersonalResults, personalGroupConditions, readGroupedPerson
 import { CampusCourier } from '../race/courier.js';
 import { restoreInstalledMapPackages } from '../world/map-packages.js';
 import saveRules from '../data/shared-rules.cjs';
-import { friendArchiveTransaction, friendScoreKey, readFriendScores, readSavedFriendGhost, recordingRules, validReplay } from '../replay/ghost.js';
+import {
+  bumpFriendArchiveRevision, friendArchiveTransaction, friendScoreKey, getFriendArchiveRevision,
+  readFriendScores, readSavedFriendGhost, recordingRules, validReplay,
+} from '../replay/ghost.js';
 import { setActiveWeather } from '../world/weather.js';
 import {
   CUSTOM_SKIN_KEY, DELETED_SKIN_KEY, mergeDeletedSkinIds, refreshRiderSkinRegistry, restoredRiderSkinLibrary,
@@ -45,6 +48,67 @@ let retryStatusText = null;
 let restoreVehiclePending = false;
 let pendingRestores = 0;
 let restoreQueue = Promise.resolve();
+const pendingUnsavedRecords = new Map();
+const quotaFullMessage = '存储空间已满，本场成绩未写入浏览器存档，请导出备份。';
+const quotaCompactedMessage = '存储空间较紧，已精简轨迹保存本次个人最佳。';
+const FRIEND_ARCHIVE_OVERFLOW = Object.freeze({ overflow: true });
+const friendEntryEncodeCache = new WeakMap();
+let friendArchiveCache = null;
+
+function encodePersonalSnapshot(snapshot) {
+  const personal = JSON.stringify({ ...snapshot, friends: null });
+  const personalBytes = saveEncoder.encode(personal).length;
+  if (personalBytes > MAX_SAVE_BYTES) throw new Error('个人存档过大。');
+  return { personal, personalBytes };
+}
+
+function serializedFriendEntry(item) {
+  if (!item || typeof item !== 'object') return null;
+  if (typeof item.replay === 'string' && item.score && typeof item.score === 'object' && Object.keys(item).length === 2) {
+    const scoreJson = JSON.stringify(item.score);
+    const cached = friendEntryEncodeCache.get(item);
+    if (cached && cached.replay === item.replay && cached.scoreJson === scoreJson) return cached;
+    const json = `{"score":${scoreJson},"replay":${JSON.stringify(item.replay)}}`;
+    const entry = { replay: item.replay, scoreJson, json, bytes: saveEncoder.encode(json).length };
+    friendEntryEncodeCache.set(item, entry);
+    return entry;
+  }
+  const json = JSON.stringify(item);
+  return { replay: null, scoreJson: null, json, bytes: saveEncoder.encode(json).length };
+}
+
+function encodeFriendsWithinBudget(friends, remainingBytes) {
+  const parts = [];
+  // Empty array `[]` replaces `null` (`-4` bytes), adding `2` bytes (`+` commas).
+  let totalBytes = 2;
+  const effectiveBudget = remainingBytes + 4;
+  if (effectiveBudget < 2) return null;
+  for (const item of friends) {
+    const sep = parts.length ? 1 : 0;
+    if (typeof item?.replay === 'string' && totalBytes + sep + item.replay.length > effectiveBudget) {
+      return null;
+    }
+    const encoded = serializedFriendEntry(item);
+    totalBytes += sep + encoded.bytes;
+    if (totalBytes > effectiveBudget) return null;
+    parts.push(encoded.json);
+  }
+  return { parts, totalBytes };
+}
+
+function physicalSaveKey(profileId, key) {
+  return profileId === personalProfileId ? key : `szu-litchi-profile-1:${profileId}:${key}`;
+}
+
+function mergePendingUnsavedStorage(storage) {
+  if (!pendingUnsavedRecords.size) return storage;
+  const merged = { ...storage };
+  for (const [physicalKey, entry] of pendingUnsavedRecords) {
+    const combined = mergeGroupedPersonalResults(entry.key, merged[physicalKey] ?? null, JSON.stringify(entry.run));
+    if (combined) merged[physicalKey] = combined;
+  }
+  return merged;
+}
 
 let saveCallbacks = {
   getOnlineRoom: () => worldState.onlineRoom,
@@ -162,35 +226,72 @@ export function collectLocalStorageSave() {
   return storage;
 }
 
-export async function collectFriendArchiveSave() {
+export async function collectFriendArchiveSave({
+  maxBytes = Infinity,
+  overflowValue = null,
+  readScores = readFriendScores,
+  readGhost = readSavedFriendGhost,
+  revision = getFriendArchiveRevision(),
+} = {}) {
+  if (Number.isFinite(maxBytes) && maxBytes <= 0) return overflowValue;
+  const usingCustom = readScores !== readFriendScores || readGhost !== readSavedFriendGhost;
+  const cached = !usingCustom ? friendArchiveCache : null;
+  if (cached && cached.revision === revision) {
+    if (!cached.overflow) {
+      return cached.bytes <= maxBytes ? cached.friends : overflowValue;
+    }
+    if (maxBytes < cached.minOverflowBytes) return overflowValue;
+  }
   const friends = [];
+  let bytes = 2;
   try {
-    const scores = await readFriendScores();
+    const scores = await readScores();
     for (const score of scores ?? []) {
-      const replay = await readSavedFriendGhost(score.id);
+      const replay = await readGhost(score.id);
       if (typeof replay !== 'string') return null;
-      friends.push({ score, replay });
+      const item = { score, replay };
+      const encoded = serializedFriendEntry(item);
+      bytes += (friends.length ? 1 : 0) + encoded.bytes;
+      if (bytes > maxBytes) {
+        if (!usingCustom) {
+          friendArchiveCache = { revision, overflow: true, minOverflowBytes: bytes, friends: null, bytes };
+        }
+        return overflowValue;
+      }
+      friends.push(item);
     }
   } catch { return null; }
+  if (!usingCustom) {
+    friendArchiveCache = { revision, overflow: false, minOverflowBytes: Infinity, friends, bytes };
+  }
   return friends;
 }
 
 export async function buildSaveSnapshot() {
-  return {
+  const base = {
     format: SAVE_FORMAT,
     version: SAVE_VERSION,
     updatedAt: new Date().toISOString(),
-    storage: collectLocalStorageSave(),
-    friends: await collectFriendArchiveSave(),
+    storage: mergePendingUnsavedStorage(collectLocalStorageSave()),
+    friends: null,
   };
+  const { personalBytes } = encodePersonalSnapshot(base);
+  const remainingBytes = Math.max(0, MAX_SAVE_BYTES - personalBytes + 4);
+  base.friends = await collectFriendArchiveSave({ maxBytes: remainingBytes, overflowValue: FRIEND_ARCHIVE_OVERFLOW });
+  return base;
 }
 
 export function encodeSaveSnapshot(snapshot) {
-  const complete = JSON.stringify(snapshot);
-  if (saveEncoder.encode(complete).length <= MAX_SAVE_BYTES) return { body:complete, archiveTooLarge:false };
-  const personal = JSON.stringify({ ...snapshot, friends:null });
-  if (saveEncoder.encode(personal).length > MAX_SAVE_BYTES) throw new Error('个人存档过大。');
-  return { body:personal, archiveTooLarge:Array.isArray(snapshot.friends) };
+  const { personal, personalBytes } = encodePersonalSnapshot(snapshot);
+  if (snapshot.friends === FRIEND_ARCHIVE_OVERFLOW) return { body: personal, archiveTooLarge: true };
+  if (!Array.isArray(snapshot.friends)) return { body: personal, archiveTooLarge: false };
+  const encoded = encodeFriendsWithinBudget(snapshot.friends, MAX_SAVE_BYTES - personalBytes);
+  if (!encoded) return { body: personal, archiveTooLarge: true };
+  const body = personal.endsWith(',"friends":null}')
+    ? `${personal.slice(0, -5)}[${encoded.parts.join(',')}]}`
+    : JSON.stringify(snapshot);
+  if (saveEncoder.encode(body).length <= MAX_SAVE_BYTES) return { body, archiveTooLarge: false };
+  return { body: personal, archiveTooLarge: true };
 }
 
 export function applySaveSnapshot(snapshot, options) {
@@ -394,6 +495,8 @@ async function restoreSaveSnapshot(snapshot, {
         }
         write();
       });
+      bumpFriendArchiveRevision();
+      friendArchiveCache = null;
     } else write();
   } catch (error) {
     try { rollback(); }
@@ -409,7 +512,12 @@ async function restoreSaveSnapshot(snapshot, {
   }
 
   refreshRiderSkinRegistry();
-  restoreInstalledMapPackages();
+  const mapPackages = restoreInstalledMapPackages();
+  const changedKeys = applied.map(entry => entry.key);
+  const storyChanged = changedKeys.some(key => {
+    const baseKey = gameplaySaveKeyOwner(key)?.key ?? key;
+    return baseKey === storyFileKey || baseKey === careerSaveKey;
+  });
   for (const [profileId, keys] of updatedRecords) worldState.race?.refreshRestoredRecords(keys, profileId);
   const updatedProfiles = new Set([getGameplayProfileId()]);
   for (const { key } of applied) {
@@ -433,7 +541,15 @@ async function restoreSaveSnapshot(snapshot, {
   race?.refreshPreviewRecords();
   saveCallbacks.rebuildCourseHud();
   saveCallbacks.updateHud();
-  return { challengeConflicts: [...challengeConflicts] };
+  const result = {
+    challengeConflicts: [...challengeConflicts],
+    mapPackages,
+    storyChanged,
+    recordsChanged: updatedRecords.size > 0 || updatedProfiles.size > 0,
+    changedKeys,
+  };
+  worldState.hooks.onSaveRestored?.(result);
+  return result;
 }
 
 function challengeConflictWarning(conflicts) {
@@ -447,7 +563,7 @@ async function writeLauncherProgress(keepalive) {
     if (desktopSaveRead) await desktopSaveRead;
     if (pendingRestores) await restoreQueue;
     if (saveRollbackFailed) throw new Error(rollbackSaveMessage);
-    const personal = collectLocalStorageSave();
+    const personal = mergePendingUnsavedStorage(collectLocalStorageSave());
     const revision = observePersonalSave(personal);
     const keys = pendingDesktopProfileBatch(revision);
     if (!keys.length) return;
@@ -504,10 +620,17 @@ export async function flushLocalSave(keepalive = false) {
     await saveLauncherProgress(keepalive);
     const storage = getStorage();
     const pendingImport = storage?.getItem(pendingRecordImportKey);
-    const personal = collectLocalStorageSave();
+    const personal = mergePendingUnsavedStorage(collectLocalStorageSave());
     const baseTag = saveViewTag;
-    const snapshot = { format: SAVE_FORMAT, version: SAVE_VERSION, updatedAt: new Date().toISOString(), storage: personal,
-      friends: keepalive ? null : await collectFriendArchiveSave() };
+    const baseSnapshot = { format: SAVE_FORMAT, version: SAVE_VERSION, updatedAt: new Date().toISOString(), storage: personal, friends: null };
+    const { personalBytes } = encodePersonalSnapshot(baseSnapshot);
+    const snapshot = {
+      ...baseSnapshot,
+      friends: keepalive ? null : await collectFriendArchiveSave({
+        maxBytes: Math.max(0, MAX_SAVE_BYTES - personalBytes + 4),
+        overflowValue: FRIEND_ARCHIVE_OVERFLOW,
+      }),
+    };
     let { body, archiveTooLarge } = encodeSaveSnapshot(snapshot);
     const post = body => {
       if (saveRollbackFailed) throw new Error(rollbackSaveMessage);
@@ -689,3 +812,37 @@ export async function importSaveFile(file) {
 }
 
 worldState.hooks.scheduleSave = scheduleLocalSave;
+worldState.hooks.onSaveWriteFailed = ({ profileId, key, run }) => {
+  if (!profileId || !key || !run) return;
+  const physicalKey = physicalSaveKey(profileId, key);
+  const existing = pendingUnsavedRecords.get(physicalKey);
+  const nextRaw = existing
+    ? mergeGroupedPersonalResults(key, JSON.stringify(existing.run), JSON.stringify(run))
+    : JSON.stringify(run);
+  try {
+    const parsed = nextRaw ? JSON.parse(nextRaw) : run;
+    pendingUnsavedRecords.set(physicalKey, { profileId, key, run: parsed });
+  } catch {
+    pendingUnsavedRecords.set(physicalKey, { profileId, key, run });
+  }
+  const ui = worldState.ui;
+  if (ui?.saveStatus) saveCallbacks.setText(ui.saveStatus, quotaFullMessage);
+};
+worldState.hooks.onRecordCommitted = ({ profileId, key, compacted }) => {
+  if (profileId && key) pendingUnsavedRecords.delete(physicalSaveKey(profileId, key));
+  const ui = worldState.ui;
+  if (compacted && ui?.saveStatus) saveCallbacks.setText(ui.saveStatus, quotaCompactedMessage);
+};
+
+if (typeof globalThis.addEventListener === 'function') {
+  globalThis.addEventListener('storage', event => {
+    if (!event.key) return;
+    const prefix = desktopInstallId ? `forzero-install:${desktopInstallId}:` : '';
+    if (prefix && !event.key.startsWith(prefix)) return;
+    const rawKey = prefix ? event.key.slice(prefix.length) : event.key;
+    const owner = gameplaySaveKeyOwner(rawKey);
+    if (!owner?.key.startsWith('checkpoints:')) return;
+    worldState.race?.refreshRestoredRecords(new Set([owner.key]), owner.profileId);
+    saveCallbacks.updateHud?.();
+  });
+}

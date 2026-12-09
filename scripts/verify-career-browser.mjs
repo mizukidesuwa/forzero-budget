@@ -230,6 +230,41 @@ try {
   assert.match(await evaluate("document.getElementById('storyDialogue').textContent"),/剧情已完成/);
   await click('storyFormal');
   assert.match(await evaluate("document.getElementById('storyDialogue').textContent"),/望水亭的灯还没点/);
+
+  // B12: importing a save snapshot refreshes open Story Workshop immediately (and defers across active tasks).
+  await evaluate(`(async () => {
+    const storyB = JSON.parse(${JSON.stringify(story)});
+    storyB.id = 'career-backup-refresh';
+    storyB.version = '1.0.1';
+    storyB.chapters[0].nodes[0].text = '备份导入后的新对白。';
+    await __FORZERO__.applySaveSnapshot({
+      format: 'litchi-save', version: 1,
+      storage: { 'szu-litchi-story-package-v1': JSON.stringify(storyB) }, friends: [],
+    }, { preferIncoming: true });
+    if (document.getElementById('storyRehearsal').disabled) {
+      await new Promise(r => setTimeout(r, 20));
+    }
+  })()`);
+  assert.match(await evaluate("document.getElementById('storyStatus').textContent"), /career-backup-refresh · 修订 1\.0\.1/);
+  await click('storyRehearsal');
+  assert.match(await evaluate("document.getElementById('storyDialogue').textContent"), /备份导入后的新对白/);
+  await choose('下一句');
+  await choose('下一句');
+  await choose('A');
+  await choose('下一句');
+  await choose('开始剧情任务');
+  await wait('Boolean(__FORZERO__.race.gameplay.active)', 'Story task did not become active for deferral check');
+  await evaluate(`(async () => {
+    await __FORZERO__.applySaveSnapshot({
+      format: 'litchi-save', version: 1,
+      storage: { 'szu-litchi-story-package-v1': ${JSON.stringify(story)} }, friends: [],
+    }, { preferIncoming: true });
+  })()`);
+  assert.match(await evaluate("document.getElementById('storyStatus').textContent"), /剧情任务进行中|career-backup-refresh/);
+  await evaluate("__FORZERO__.ui.courierButton.click()");
+  await wait("!__FORZERO__.race.gameplay.active && document.getElementById('storyStatus').textContent.includes('1.0.0')",
+    'Story Workshop did not refresh after active task exited');
+
   console.log('Story Workshop UI passed map dependencies, trial budget and illegal parts, timed branching, garage advice, courier completion and separate restored profiles.');
 
   const assets = await loadStaticAssets(new URL('./', pathToFileURL(join(desktop, 'index.html'))));

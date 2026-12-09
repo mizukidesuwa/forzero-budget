@@ -91,7 +91,7 @@ export function createShunde2Courses({ park2BridgePath, park2Height }) {
       lakePath.length,
       { absolute: true, campus: 'shunde2', revision: 7, thresholds: [.96, 1.11, 1.29] },
     ),
-    { elevation: buildElevation(lakePath, park2Height) },
+    { elevation: buildElevation(lakePath, park2Height), hasPhysicalStartGate: true },
   );
 
   // 2. 叠岫岭登高赛（含半山碎石段）
@@ -196,7 +196,7 @@ export function createShunde2Courses({ park2BridgePath, park2Height }) {
       grandPath.length,
       { absolute: true, campus: 'shunde2', revision: 7, thresholds: [.96, 1.12, 1.30] },
     ),
-    { elevation: buildElevation(grandPath, park2Height) },
+    { elevation: buildElevation(grandPath, park2Height), hasPhysicalStartGate: true },
   );
   /** @type {CourseStage[]} */
   const grandStages = [

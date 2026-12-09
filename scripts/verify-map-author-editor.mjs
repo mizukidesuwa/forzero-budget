@@ -89,7 +89,7 @@ try {
     dataTransfer.setData('application/x-forzero-asset','park-pavilion');
     document.getElementById('canvas').dispatchEvent(new DragEvent('drop',{clientX:${x},clientY:${y+28*scale},dataTransfer}));
   })()`);
-  await editor.wait("document.getElementById('validation')?.textContent.includes('校验通过')",'Offline edited scene validation');
+  await editor.wait("!document.getElementById('export-map').disabled && document.getElementById('validation')?.textContent.includes('校验通过')",'Offline edited scene validation');
   const exported = await editor.evaluate(`(async () => {
     const create=URL.createObjectURL, click=HTMLAnchorElement.prototype.click;
     let download;
@@ -189,8 +189,39 @@ try {
   await host.wait('__FORZERO__.onlineRoom.state.players.every(p=>p.ready)','Both verified maps are ready');
   await host.evaluate('__FORZERO__.ui.onlineStart.click()');
   await peer.wait("__FORZERO__.onlineRoom.state.phase==='race' && __FORZERO__.race.online",'Launch authored online round');
-  await peer.evaluate('__FORZERO__.ui.onlineLeave.click()');
-  await peer.wait("!__FORZERO__.onlineRoom && __FORZERO__.activeCampus==='szu' && !__FORZERO__.pendingCampus",'Guest returns to their local map');
+  await peer.evaluate(`(() => {
+    globalThis.qaLeaveErrors = [];
+    window.addEventListener('error', event => globalThis.qaLeaveErrors.push(event.message || String(event.error)));
+    window.addEventListener('unhandledrejection', event => globalThis.qaLeaveErrors.push(String(event.reason)));
+    const nativeRaf = window.requestAnimationFrame.bind(window);
+    let heldCallback = null;
+    globalThis.qaLeaveFrames = 0;
+    globalThis.qaLeaveBoundary = false;
+    window.requestAnimationFrame = callback => {
+      if (!globalThis.qaLeaveBoundary) {
+        heldCallback = callback;
+        globalThis.qaLeaveBoundary = true;
+        return 0;
+      }
+      globalThis.qaLeaveFrames++;
+      return nativeRaf(callback);
+    };
+    globalThis.qaResumeAfterLeave = () => {
+      window.requestAnimationFrame = callback => {
+        globalThis.qaLeaveFrames++;
+        return nativeRaf(callback);
+      };
+      if (heldCallback) {
+        const fn = heldCallback;
+        heldCallback = null;
+        nativeRaf(fn);
+      }
+    };
+  })()`);
+  await peer.wait('globalThis.qaLeaveBoundary===true','Hold peer at frame boundary before leaving room map');
+  await peer.evaluate('__FORZERO__.ui.onlineLeave.click(); globalThis.qaResumeAfterLeave();');
+  await peer.wait("!__FORZERO__.onlineRoom && __FORZERO__.activeCampus==='szu' && !__FORZERO__.pendingCampus && globalThis.qaLeaveFrames>=12",'Guest returns cleanly to their local map without stopping animation frames');
+  assert.deepEqual(await peer.evaluate('globalThis.qaLeaveErrors'),[]);
   assert.equal(await peer.evaluate("localStorage.getItem('szu-litchi-map-content-v1')"),null);
   console.log('Offline editor passed file:// editing, import and finish, and room map upload, automatic guest load, conflict rejection, launch and cleanup.');
 } finally {

@@ -39,6 +39,8 @@ node --input-type=module -e "import * as assets from './src/world/assets/index.j
 
 目录 2 的 `park-bench` 和 `street-lamp` 复用 `emitParkBench()` 与 `emitStreetLamp()`。可将地图包的弧度朝向转为路灯方向后交给发射器。两者经随地形抬升的 `scenery` 输出视觉几何。 [长椅](../assets/street-furniture.js) · [路灯](../assets/lamps.js)
 
+路灯和伦敦灯笼可通过可选的 `lamp(position)` 接收灯的三维位置。内置图用 `addLampSite` 登记，内容包把灯位与模型一起抬到路灯底座高程。灯位随场景切换，并在黄昏和夜间参与近处照明。
+
 ## 2. 接入场景和自由骑行
 
 深大和公开资产目录 3 共用骑行天桥、行道树花坛及校门门架。用 `createCycleFootbridge()` 生成一次桥面、坡脚和桥墩布局，再将同一份布局交给 `emitCycleFootbridge()` 和地图的 `flyoverAt()`。地面查询使用实际道路和坡脚铺装。已有树木可向 `emitStreetTreeBed()` 传入 `includeTree: false` 并登记花坛足迹。作者套件内的 `cycle-crossing.json` 提供可骑行的完整示例。[天桥](../assets/cycle-footbridge.js) · [花坛与门架](../assets/street-furniture.js)

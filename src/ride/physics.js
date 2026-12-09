@@ -4,7 +4,7 @@ import {
 import { flyoverClearance, trafficRules } from '../data/traffic.js';
 import { draftingRules, rivalRules } from '../data/race.js';
 import { advanceDraft, findWake } from './drafting.js';
-import { applyRivalContactImpulse, rivalYieldsContact } from '../race/rivals.js';
+import { rivalYieldsContact } from '../race/rivals.js';
 import { capturePhysicsStep, sampleOnlineRiders, selectedVehicleParts, vehicleCollisionEnabled } from './live-physics-context.js';
 import { rainPuddleAt, shelteredWind } from '../world/environment.js';
 import { cityVehicles } from '../world/geometry.js';
@@ -167,7 +167,7 @@ function collisionTime(trafficClock, now) {
 }
 
 export function resolveVehicleCollisions(rider, x, z, y, trafficClock, mayRide, actors = cityVehicles, worldQuery = null,
-  collision = vehicleCollisionEnabled(), onlinePoses = undefined, now = performance.now()) {
+  collision = vehicleCollisionEnabled(), onlinePoses = undefined, now = performance.now(), onRivalContact = rider.onRivalContact) {
   if (!collision) return [x, z, false];
   const query = worldQuery ?? createWorldQuery();
   const r = riderCollisionRadius(rider.vehicle);
@@ -255,7 +255,7 @@ export function resolveVehicleCollisions(rider, x, z, y, trafficClock, mayRide, 
         if (pose.rival) {
           applyPenalty(key, state.riderUntil, frontLoad, rivalRules.contact.playerFrontSpeedScale, rivalRules.contact.playerSideSpeedScale);
           const sideDir = pose.side ? Math.sign((pp[0] - x) * pose.side[0] + (pp[2] - z) * pose.side[2]) || 1 : 1;
-          applyRivalContactImpulse(pose, sideDir, frontLoad, timeline);
+          onRivalContact?.(pose.id, sideDir, frontLoad, timeline);
         } else {
           applyPenalty(key, state.riderUntil, frontLoad, rules.riderSpeedScale);
         }

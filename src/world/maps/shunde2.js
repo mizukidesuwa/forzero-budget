@@ -12,7 +12,7 @@ import {
 } from '../assets/index.js';
 import { OBSTACLE_MARGIN } from '../collision-index.js';
 import {
-  ROAD_CELL, along, campusFixtures, campusFootprint, closeToBlock, courseFrame, emitTerrain, foliage, indexStreets, masonry,
+  ROAD_CELL, addLampSite, along, campusFixtures, campusFootprint, closeToBlock, courseFrame, emitTerrain, foliage, indexStreets, masonry,
   namedSign, placeTravelSign, plate, pointDistance, road, scenery, streetCell, treeSites, travelTable, water,
 } from '../geometry.js';
 import { createShunde2Courses } from './shunde2/courses.js';
@@ -344,7 +344,14 @@ function corridorWindow(segs, span) {
   return win;
 }
 
-function corridorBranches(path, segs, heightAt, widthFn, shoulder, blend, x, z) {
+// Bound the interpolated half-widths by rounding up to the next whole meter.
+const mainCorridorHalfWidthCeiling = 1 + Math.floor(Math.max(...shunde2Detail.widthTransitions
+  .flatMap(({ before, after }) => [before, after])) * 0.5);
+const bridgeCorridorHalfWidthCeiling = 1 + Math.floor(Math.max(gardenStreet.width, park2BridgePath.width,
+  park2BridgePath.width + shunde2Detail.bridgeApron.extraHalfWidth));
+
+function corridorBranches(path, segs, heightAt, widthFn, shoulder, blend, x, z, widthCeiling) {
+  const maxGap = widthCeiling + shoulder + blend;
   const gx = Math.floor(x / ROAD_CELL), gz = Math.floor(z / ROAD_CELL);
   const span = Math.max(2, Math.ceil((blend + 12) / ROAD_CELL));
   const found = corridorWindow(segs, span).get(gx * 4096 + gz);
@@ -353,7 +360,10 @@ function corridorBranches(path, segs, heightAt, widthFn, shoulder, blend, x, z) 
   for (const seg of found) {
     const sx = x - seg.x, sz = z - seg.z;
     const t = clamp((sx * seg.dx + sz * seg.dz) * seg.ratio, 0, 1);
-    const gap = Math.hypot(sx - seg.dx * t, sz - seg.dz * t);
+    const deltaX = sx - seg.dx * t, deltaZ = sz - seg.dz * t;
+    if (Math.abs(deltaX) >= maxGap || Math.abs(deltaZ) >= maxGap) continue;
+    const gap = Math.hypot(deltaX, deltaZ);
+    if (gap >= maxGap) continue;
     const rows = path.rows;
     const d0 = rows[seg.row - 1].distance, d1 = rows[seg.row].distance;
     const distance = d0 + (d1 - d0) * t;
@@ -392,8 +402,10 @@ export function park2FootSide(x, z) {
 function park2GroundHeight(x, z) {
   const base = park2Pure(x, z);
   const list = [
-    ...corridorBranches(park2Path, park2Segments, park2RouteHeightAt, d => park2WidthAt(d) * 0.5, 3.0, shunde2Road.mainRoadBlend, x, z),
-    ...corridorBranches(park2BridgePath, park2BridgeSegments, park2BridgeHeightAt, park2BridgeHalfWidthAt, 2.0, 18.0, x, z),
+    ...corridorBranches(park2Path, park2Segments, park2RouteHeightAt, d => park2WidthAt(d) * 0.5,
+      3.0, shunde2Road.mainRoadBlend, x, z, mainCorridorHalfWidthCeiling),
+    ...corridorBranches(park2BridgePath, park2BridgeSegments, park2BridgeHeightAt, park2BridgeHalfWidthAt,
+      2.0, 18.0, x, z, bridgeCorridorHalfWidthCeiling),
   ];
   // 路堑封顶：靠近任一条路时，地面不得高于该路路面，且随离开路缘按 0.45 的坡度抬升。
   // 否则相邻且高差很大的两条路（例如环山道与东侧上山段）会把混合高度顶到低处路面之上，
@@ -505,7 +517,7 @@ function park2RoadCoverage() {
     { path: park2BridgePath, halfWidthAt: park2BridgeHalfWidthAt, materialAt: () => asphalt },
     { path: park2WestWalk, halfWidthAt: () => park2WestWalk.width, materialAt: () => walkGravel },
     ...park2LocalRoads.map(({ path, kind, step }) => ({
-      path, step, halfWidthAt: () => path.width, materialAt: () => kind === 'paved' ? asphalt : walkGravel,
+      path, step, markings: false, halfWidthAt: () => path.width, materialAt: () => kind === 'paved' ? asphalt : walkGravel,
     })),
   ], { heightAt: park2Height, step: shunde2Road.meshStep });
 }
@@ -713,7 +725,8 @@ function preparePark2Surfaces() {
       const request = requestSurfaceMeshes();
       if (!request) return null;
       preparingSurfaces = request.then(meshes => { park2SurfaceMeshes = meshes; })
-        .catch(() => { workerFailed = true; });
+        .catch(() => { workerFailed = true; })
+        .finally(() => { preparingSurfaces = null; });
     } catch { workerFailed = true; return null; }
   }
   return preparingSurfaces;
@@ -1081,7 +1094,7 @@ export function buildShunde2World() {
 
   // 牌坊与旅行站
   const gateBase = park2Height(park2Gate[0], park2Gate[1]);
-  emitParkGate({ x: park2Gate[0], z: park2Gate[1], yaw: 0, base: gateBase }, { masonry, campusFixtures });
+  emitParkGate({ x: park2Gate[0], z: park2Gate[1], yaw: 0, base: gateBase }, { masonry, campusFixtures, lamp: addLampSite });
   placeTravelSign(park2Gate[0] + 10, park2Gate[1] - 8.5, names.station, names.map, Math.PI / 2);
 }
 

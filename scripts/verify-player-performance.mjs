@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
-import { openTestBrowser } from './browser-runner.mjs';
+import { openTestBrowser, isSoftwareRenderer } from './browser-runner.mjs';
 import { readBuildManifest } from './build-manifest.mjs';
 
 const args = process.argv.slice(2);
@@ -32,7 +32,6 @@ const desktopBudget = {
 };
 const samplesPerRun = 360;
 const inputBursts = 8;
-const softwareRenderer = /swiftshader|software|llvmpipe|basic render/i;
 
 function percentile(samples, fraction) {
   const ascending = [...samples].sort((a, b) => a - b);
@@ -147,7 +146,7 @@ async function measure({ version, profile, file }) {
         canvas: [f.canvas.width, f.canvas.height], course: f.race.event.id,
         x: pedal.left + pedal.width / 2, y: pedal.top + pedal.height / 2, pedalWidth: pedal.width };
     })()`);
-    if (requireHardware) assert.ok(!softwareRenderer.test(target.renderer), 'A hardware WebGL renderer is required');
+    if (requireHardware) assert.ok(!isSoftwareRenderer(target.renderer), 'A hardware WebGL renderer is required');
     if (profile.mobile) assert.ok(target.pedalWidth > 0, 'Touch controls must be visible');
     assert.equal(await evaluate('document.visibilityState'), 'visible', 'Browser tab must remain visible');
     const taskBefore = await taskDuration();

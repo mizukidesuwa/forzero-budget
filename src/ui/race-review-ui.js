@@ -84,7 +84,8 @@ export function createRaceReviewController({
       time.textContent = (sector.duration / 1000).toFixed(2);
       gap.textContent = signedSeconds(sector.delta);
       gap.dataset.gap = gapTone(sector.delta);
-      if (!getOnlineRoom() && toGate < race.event.gates.length) {
+      if (!getOnlineRoom() && Number.isInteger(fromGate) && Number.isInteger(toGate) &&
+          fromGate >= 0 && toGate > fromGate && toGate < race.event.gates.length) {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'practice-btn';

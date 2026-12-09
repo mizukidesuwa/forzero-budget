@@ -92,7 +92,7 @@ export function rivalPose(event, actor) {
   const baseSkill = actor.run.bursts.some(({ start, end }) => actor.clock >= start && actor.clock < end) ? actor.run.skill : '';
   const tacticalSkill = actor.skillBoostName && actor.skillBoostRate > 1 ? actor.skillBoostName : '';
   /** @type {RivalPose} */
-  const pose = {
+  return {
     id: actor.id, name: actor.name, vehicle: actor.vehicle,
     position: courseGround(event, offsetSafe ? shifted : base),
     progress, heading: step.heading, travel: step.travel - actor.gridLead * merge,
@@ -101,37 +101,24 @@ export function rivalPose(event, actor) {
     style: /** @type {RivalStyle} */ (actor.style ?? 'steady'),
     contactShake: actor.contactShake ?? 0,
   };
-  Object.defineProperty(pose, '_actor', { value: actor, configurable: true });
-  return pose;
 }
 
 /**
  * Apply bidirectional lateral push, speed scrub, and shake onto an AI rival on rider contact.
- * Accepts either `(rivals, rivalId, sideDir, frontLoad, timelineMs)` or `(pose, sideDir, frontLoad, timelineMs)`.
- * @param {Rival[] | (RivalPose & { _actor?: Rival })} target
- * @param {string | number} rivalIdOrSide
- * @param {number} sideOrFront
- * @param {number} frontOrTime
- * @param {number} [maybeTime]
+ * @param {Rival[]} rivals
+ * @param {string} rivalId
+ * @param {number} [sideDir]
+ * @param {number} [frontLoad]
+ * @param {number} [timelineMs]
  */
-export function applyRivalContactImpulse(target, rivalIdOrSide, sideOrFront, frontOrTime, maybeTime) {
-  let actor = null, sideDir = 1, frontLoad = .5, timelineMs = 0;
-  if (Array.isArray(target)) {
-    actor = target.find(item => item.id === rivalIdOrSide) ?? null;
-    sideDir = Number(sideOrFront) || 1;
-    frontLoad = Number(frontOrTime) || 0;
-    timelineMs = Number(maybeTime) || 0;
-  } else {
-    actor = target?._actor ?? null;
-    sideDir = Number(rivalIdOrSide) || 1;
-    frontLoad = Number(sideOrFront) || 0;
-    timelineMs = Number(frontOrTime) || 0;
-  }
+export function applyRivalContactImpulse(rivals, rivalId, sideDir = 1, frontLoad = .5, timelineMs = 0) {
+  const actor = Array.isArray(rivals) ? rivals.find(item => item.id === rivalId) ?? null : null;
   if (!actor || actor.finished !== null || timelineMs < (actor.contactUntil ?? -Infinity)) return false;
   const { lateralImpulse, speedLoss, maxSpeedLoss, cooldownMs } = rivalRules.contact;
-  const dir = sideDir >= 0 ? 1 : -1;
-  actor.lateralVel += dir * lateralImpulse * (1 - clamp(frontLoad, 0, 1) * .35);
-  actor.speedOffset = Math.max(-maxSpeedLoss, (actor.speedOffset ?? 0) - speedLoss * (.5 + .5 * clamp(frontLoad, 0, 1)));
+  const dir = (Number(sideDir) || 1) >= 0 ? 1 : -1;
+  const load = clamp(Number(frontLoad) || 0, 0, 1);
+  actor.lateralVel += dir * lateralImpulse * (1 - load * .35);
+  actor.speedOffset = Math.max(-maxSpeedLoss, (actor.speedOffset ?? 0) - speedLoss * (.5 + .5 * load));
   actor.contactShake = 1;
   actor.contactUntil = timelineMs + cooldownMs;
   return true;
@@ -268,6 +255,8 @@ export function stepRivals(trial, dt) {
     }
   }
   trial.rider.rivalPoses = rivals.filter(actor => actor.finished === null).map(actor => actor.pose);
+  trial.rider.onRivalContact = (/** @type {string} */ rivalId, /** @type {number} */ sideDir, /** @type {number} */ frontLoad, /** @type {number} */ timelineMs) =>
+    applyRivalContactImpulse(rivals, rivalId, sideDir, frontLoad, timelineMs);
 }
 
 /** @param {TimeTrial} trial */

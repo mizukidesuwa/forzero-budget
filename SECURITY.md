@@ -4,13 +4,13 @@
 
 | Version | Supported |
 | --- | --- |
-| 2.5.x | Yes |
-| < 2.5.0 | No |
+| 3.1.x | Yes |
+| < 3.1.0 | No |
 
 ## Scope & Design Notes
 
 - 浏览器游玩端为纯前端静态页面（WebGL 2 / IndexedDB / `localStorage`），不主动上传任何玩家存档或遥测数据。
-- 桌面联机与本地存档服务（`server/server.mjs`）默认监听本地环回地址 `127.0.0.1`（局域网联机时按需开启并由房主控制房间码与配置校验）。
+- 桌面应用壳（`server/server.mjs --app`，即 `start-game.bat`）的本地存档与网页服务固定监听环回地址 `127.0.0.1`（默认端口 `18787`），仅当房主在界面点击启动房间时按配置开放联机端口；独立命令行房主服务（不传 `--app`）默认监听 `0.0.0.0`（可通过环境变量 `HOST` / `PORT` 覆盖，默认端口 `8787`）以供局域网/虚拟局域网玩家连接。
 
 ## Reporting a Vulnerability
 

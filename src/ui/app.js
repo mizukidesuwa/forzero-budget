@@ -1,6 +1,6 @@
 import { createAdaptiveQuality, defaultShortEdge, knownResolution, knownShortEdge, requestedRenderScale } from '../data/display-resolution.js';
 import { neutralDrive } from '../core/clock.js';
-import { add, clamp, length, multiply, normalize, placement, scale, subtract, transform } from '../core/math.js';
+import { add, clamp, length, normalize, placement, subtract, transform } from '../core/math.js';
 import { getActiveCampus, getStorage, setPreferences, worldState } from '../core/state.js';
 import { getGameplayProfileId } from '../core/gameplay-profiles.js';
 import { CampusCourier, makeCourierBeaconShape, nearestCourierLandmark } from '../race/courier.js';
@@ -20,12 +20,13 @@ import { knownWeather, rideWeather } from '../data/weather.js';
 import { setActiveWeather, subscribeWeather } from '../world/weather.js';
 import { rideCamera } from '../render/ride-camera.js';
 import { courseDecor, createNightCheckpointReflector, createNightSonarVisuals, disposeRidingScene, uploadRidingScene } from '../render/scene-upload.js';
+import { bicyclePresentation, bicycleRenderPose } from '../render/bicycle-presentation.js';
 import { renderer } from '../render/webgl-renderer.js';
 import { GhostFileError, loadFriendGhost } from '../replay/ghost.js';
 import { soloBudget } from '../ride/budget.js';
 import { createRideFeedback } from '../ride/ride-feedback.js';
 import {
-  FRONT, REAR, TYRE_RADIUS, bicycleRigCache, bicycleRock,
+  bicycleRigCache,
   poweredPose, riderSkinBodyCache, uploadPoweredRig,
 } from '../ride/models.js';
 import { tuning190 } from '../ride/tuning-rules.js';
@@ -35,6 +36,7 @@ import {
 } from '../ride/vehicles.js';
 import { knownWindMode, rainPuddleShape, windEffectLabel } from '../world/environment.js';
 import { mapDefinition } from '../data/maps.js';
+import { prepareRoomMapReturn, releaseRoomMapPackages } from '../world/map-packages.js';
 import { getCampusProvider } from '../world/registry.js';
 import { courseGround, riderGrade } from '../world/query.js';
 import { getRideLocation } from './ride-location.js';
@@ -151,7 +153,7 @@ const ui = Object.fromEntries([
   'vehTopSpeed','vehGravel','vehGrass','vehAbility','saveExport','saveImport','saveFile','saveStatus',
   'liveDelta','windPill','activityHud','activityTitle','activityDetail','courierTag','courierButton',
   'blindHint','touchBell',
-  'medalButton','medalDialog','medalClose','medalSummary','medalUnlocks','medalListSzu','medalListUcl',
+  'medalButton','medalDialog','medalClose','medalSummary','medalUnlocks','medalSections',
   'settingsSound','soundVolume','soundVolumeValue','settingsCollision','settingsTraffic','settingsTouchSize','settingsTouchSizeValue','settingsHudScale','settingsHudScaleValue','settingsHudAuto','settingsGuideBtn','guideSettings','onlineTraffic','onlineLobbyTraffic','friendMultiBar','friendMultiCount','friendMultiPlay',
   'friendFilters','friendCampus','gateFlash','friendCourse','friendVehicle','friendBoardNote','friendScores','friendScoreTemplate',
   'seedButton','routeCodeButton','seedDialog','seedForm','seedInput','seedCampus','seedStatus','seedRandom','seedClose',
@@ -829,14 +831,18 @@ function initInput() {
   ui.mapReturn.addEventListener('click',() => { openMap(false); focusStage(); });
   ui.cameraToggle.addEventListener('click',() => { settings.cycleCamera(); focusStage(); });
   ui.miniButton.addEventListener('click',() => { openMap(true); focusStage(); });
+  const isNativeFormControl = target => target instanceof Element &&
+    Boolean(target.closest('input, select, textarea, [contenteditable]:not([contenteditable="false"])'));
   window.addEventListener('keydown',event => {
-    if(ui.travelDialog.open||ui.seedDialog.open||ui.friendDialog.open||ui.onlineDialog.open||ui.medalDialog?.open) return;
+    if(ui.travelDialog.open||ui.seedDialog.open||ui.friendDialog.open||ui.onlineDialog.open||ui.medalDialog?.open||document.querySelector('dialog[open]')) return;
     if(event.code==='Escape'&&!event.repeat) {
+      if (event.defaultPrevented) return;
       event.preventDefault();
       if(settingsOpen) closeSettings(); else openSettings();
       return;
     }
-    if(settingsOpen||pendingCampus||event.target===ui.coursePicker) return;
+    if(settingsOpen||pendingCampus||event.defaultPrevented||isNativeFormControl(event.target)) return;
+    if(event.code==='Space'&&event.target instanceof Element&&event.target.closest('button, summary, a[href]')) return;
     if(driveInput.hasKey(event.code)) {
       if (event.altKey || event.ctrlKey || event.metaKey) return;
       event.preventDefault();
@@ -1027,17 +1033,12 @@ function run() {
       return poweredPose(rig,placement(add(ghost.position,[0,.006,0]),lean,-ghost.heading,pitch),ghost,customSkin,armed?limbMesh.mesh:null);
     }
     const rig=ghost.id?remoteBicycles.get(ghost.id)??ownBicycle:friendBicycle;
-    const turn=-.253*ghost.steering;
-    const forkPose=placement(rig.pivot,0,turn,0);
-    const steer=multiply(forkPose,placement(scale(rig.pivot,-1)));
-    const bodyPose=limbMesh.bicycle(rig,customSkin?skinEntry.skin:null,turn,steer,ghost.travel);
-    const spin=-ghost.travel/TYRE_RADIUS;
     const shake=(ghost.contactShake??0)*Math.sin(waterTime*42)*.16;
     const lean=ghost.steering*clamp(Math.abs(ghost.speed)*.026,0,.216)+shake;
     const root=placement(add(ghost.position,[0,.006,0]),lean,-ghost.heading,pitch);
-    return [[rig.frame,root],[rig.wheel,multiply(root,placement(REAR,0,0,spin))],
-      [rig.wheel,multiply(root,placement(transform(steer,FRONT),0,turn,spin))],
-      [rig.fork,multiply(root,forkPose)],[customSkin??rig.body,multiply(root,bodyPose)],[limbMesh.mesh,root]];
+    return bicycleRenderPose(rig, limbMesh, root, {
+      turn: -.253 * ghost.steering, travel: ghost.travel, skin: customSkin ? skinEntry.skin : null, body: customSkin,
+    }).items;
   }
   const routeMeshes = new Map(), noRoute = [];
   const nightReflector = createNightCheckpointReflector(gpu);
@@ -1045,7 +1046,7 @@ function run() {
   const adaptiveQuality = createAdaptiveQuality();
   let renderedSettings=-1,lastStageWidth=0,lastStageHeight=0;
   const rideFeedback = createRideFeedback();
-  let previousCamera, steering=Infinity, parts,bow,facing,waterTime=0,animationId,lastCameraRevision=-1,poseRig,poseSkin,posePhase,poseTuck,poseStand,poseBrakePitch;
+  let previousCamera, steering=Infinity, waterTime=0, animationId, lastCameraRevision=-1, poseRig, poseSkin;
 
   let lastHud = -Infinity, lastMapAt = -Infinity, lastMap;
 
@@ -1058,30 +1059,29 @@ function run() {
     lastStageWidth=width;lastStageHeight=height;renderedSettings=graphicsRevision;
     const rw = Math.max(1,Math.round(width*dpr)), rh = Math.max(1,Math.round(height*dpr));
     if (canvas.width !== rw || canvas.height !== rh) { canvas.width = rw; canvas.height = rh; }
-    const pitch=Math.atan(riderGrade(p,poseVisual.heading));
+    const grade = riderGrade(p, poseVisual.heading);
+    const pitch = Math.atan(grade);
     const cameraView = preferences.cameraView;
     const firstPerson = cameraView === 'first';
     const liveSteering = controlsLocked ? 0 : updateDrive().steering;
     const visual = rideFeedback(rider, liveSteering, race.paused ? 0 : dt, motion.matches);
-    const root=placement(add(p,[0,.004-visual.compression,0]),poseVisual.lean+(rider.vehicle==='bike'?bicycleRock(rider):0)+visual.vibration,-poseVisual.heading,pitch);
+    const bicycle = rider.vehicle === 'bike'
+      ? bicyclePresentation(rider, visual, grade, poseVisual.lean, motion.matches) : null;
+    const root = placement(add(p, [0, .004 - (bicycle ? 0 : visual.compression), 0]),
+      poseVisual.lean + (bicycle?.rock ?? 0) + visual.vibration, -poseVisual.heading, pitch);
     let riderMeshes,tagHeight=1.88;
     const skinEntry = vehicleSkin(ownSkin, rider.vehicle);
     const customSkin=activeSkinMesh(skinEntry,rider.vehicle);
     if (firstPerson) riderMeshes = noRoute;
-    else if(rider.vehicle==='bike') {
-      const rig=ownBicycle, angle=-.253*(visual.steering+visual.vibration), activeSkinSpec=skinEntry.skin;
+    else if (bicycle) {
+      const angle = -.253 * (visual.steering + visual.vibration);
       const phase=rider.pedalPhase??0, tuck=Math.round((rider.tuck??0)*256)/256, stand=Math.round((rider.stand??0)*256)/256;
       const brakePitch=Math.round(visual.brakePitch*1024)/1024;
-      if(!parts||poseRig!==rig||poseSkin!==activeSkinSpec||posePhase!==phase||poseTuck!==tuck||poseStand!==stand||poseBrakePitch!==brakePitch||steering!==angle) {
-        facing=placement(rig.pivot,0,angle,0);
-        bow=multiply(facing,placement(scale(rig.pivot,-1)));
-        parts=limbs.bicycle(rig,activeSkinSpec,angle,bow,poseVisual.travel,{pedalPhase:phase,tuck,stand,brakePitch});
-        poseRig=rig; poseSkin=activeSkinSpec; posePhase=phase; poseTuck=tuck; poseStand=stand; poseBrakePitch=brakePitch; steering=angle;
-      }
-      const wheel=-poseVisual.travel/TYRE_RADIUS;
-      riderMeshes=[[rig.frame,root],[rig.wheel,multiply(root,placement(REAR,0,0,wheel))],
-        [rig.wheel,multiply(root,placement(transform(bow,FRONT),0,angle,wheel))],
-        [rig.fork,multiply(root,facing)],[customSkin??rig.body,multiply(root,parts)],[limbs.mesh,root]];
+      riderMeshes = bicycleRenderPose(ownBicycle, limbs, root, {
+        turn: angle, travel: poseVisual.travel, skin: skinEntry.skin, body: customSkin, forkTravel: bicycle.forkTravel,
+        options: { pedalPhase: phase, tuck, stand, brakePitch, bodyRoll: bicycle.bodyRoll },
+      }).items;
+      poseRig = ownBicycle;
       tagHeight+=stand*.11-tuck*.16;
     } else {
       const steer=visual.steering+visual.vibration;
@@ -1151,7 +1151,13 @@ function run() {
     if(currentWeather().rain&&!world.rainPuddles) {
       world.rainPuddles=[[new gpu.Mesh(rainPuddleShape(getActiveCampus())),placement([0,0,0],0,0,0)]];
     }
-    const renderedFrame=gpu.draw(previousCamera,world,route,riderMeshes,p,waterTime,ghosts,trafficModels,preferences.aa === 'auto' ? adaptiveQuality.aa : preferences.aa,head,getOnlineRoom()?2:1,motion.matches?null:draftRenderSpan(rider),trafficBatches);
+    const rideFrame = {
+      rider, pose: poseVisual, root, query: race.worldQuery, event: race.event,
+      firstPerson, blind: hideRoute, reducedMotion: motion.matches, dt: race.paused ? 0 : dt,
+    };
+    const renderedFrame=gpu.draw(previousCamera,world,route,riderMeshes,p,waterTime,ghosts,trafficModels,
+      preferences.aa === 'auto' ? adaptiveQuality.aa : preferences.aa,head,getOnlineRoom()?2:1,
+      motion.matches?null:draftRenderSpan(rider),trafficBatches,rideFrame);
     if (currentWeather().rain) drawRainOverlay(ui.weatherOverlay, rider.speed, performance.now());
     settings.updateGraphicsStatus(renderedFrame, renderedFrame.width < Math.round(width * requestedScale) ||
       renderedFrame.height < Math.round(height * requestedScale));
@@ -1197,34 +1203,55 @@ function run() {
   }
 
   function completeTravel() {
-    const {destination,ghost,archive,online,extraGhosts,targetCourseId,attemptId}=pendingCampus;
+    const {destination,ghost,archive,online,extraGhosts,targetCourseId,attemptId,returnFromRoom}=pendingCampus;
     pendingCampus=null;
     if (online && online.session !== getOnlineRoom()) return;
     if (attemptId && race.gameplay.active?.attemptId !== attemptId) return;
     let challenge, challengeExtra=[], onlineCourse;
     let destinationScene;
+    const loadDestination = target => {
+      const rollbackReturn = returnFromRoom ? prepareRoomMapReturn(target) : () => {};
+      try {
+        return loadTravelDestination(target, () => {
+          if (ghost) {
+            challenge=loadFriendGhost(ghost);
+            if (extraGhosts?.length) challengeExtra=extraGhosts.map(item=>loadFriendGhost(item).opponent);
+            const error = friendEnvironmentError(challenge.event, [challenge.opponent, ...challengeExtra]);
+            if (error) throw new GhostFileError(error);
+          }
+          if (online) onlineCourse=findOnlineCourse(online.route);
+          return uploadRidingScene(gpu,target);
+        });
+      } catch (error) {
+        rollbackReturn();
+        throw error;
+      }
+    };
     try {
-      destinationScene = loadTravelDestination(destination, () => {
-        if (ghost) {
-          challenge=loadFriendGhost(ghost);
-          if (extraGhosts?.length) challengeExtra=extraGhosts.map(item=>loadFriendGhost(item).opponent);
-          const error = friendEnvironmentError(challenge.event, [challenge.opponent, ...challengeExtra]);
-          if (error) throw new GhostFileError(error);
-        }
-        if (online) onlineCourse=findOnlineCourse(online.route);
-        return uploadRidingScene(gpu,destination);
-      });
+      destinationScene = loadDestination(destination);
     } catch(error) {
-      if (!ghost) console.error(error);
-      rideSession.syncWeather();
-      if (attemptId) race.gameplay.finish(attemptId, 'failed', { reason: 'map-load-failed', mapId: destination });
-      if (ghost) friendImportFailed(error);
-      else if (online) online.reject(error);
-      else setText(ui.notice,'目的地暂时无法加载，请重试。');
-      return;
+      if (returnFromRoom && destination !== 'szu') {
+        try {
+          destinationScene = loadDestination('szu');
+        } catch (fallbackError) {
+          console.error(fallbackError);
+          rideSession.syncWeather();
+          setText(ui.notice,'目的地暂时无法加载，请重试。');
+          return;
+        }
+      } else {
+        if (!ghost) console.error(error);
+        rideSession.syncWeather();
+        if (attemptId) race.gameplay.finish(attemptId, 'failed', { reason: 'map-load-failed', mapId: destination });
+        if (ghost) friendImportFailed(error);
+        else if (online) online.reject(error);
+        else setText(ui.notice,'目的地暂时无法加载，请重试。');
+        return;
+      }
     }
     disposeRidingScene(world,cars,routeMeshes);
     ({world,cars}=destinationScene);
+    if (!getOnlineRoom()) releaseRoomMapPackages();
     updateCampusLabels();
     if (challenge) activateFriendChallenge(challenge,archive ? ghost : null,challengeExtra);
     else {
@@ -1351,7 +1378,7 @@ bindOnlineApp({
   beginTrial,
   beginOnlineChaseRound,
   enterOnlineRoom: rideSession.enterRoom,
-  returnToLocalMap: destination => { pendingCampus = { destination, at:performance.now() }; },
+  returnToLocalMap: destination => { pendingCampus = { destination, at:performance.now(), returnFromRoom: true }; },
   exitOnlineRoom: roomId => {
     if (!rideSession.leaveRoom(roomId)) return;
     refreshBicycleModels?.();

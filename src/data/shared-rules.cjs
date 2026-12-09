@@ -221,6 +221,170 @@ function skinModelEnvelope(parts, proportions) {
   return { low, high, partBounds };
 }
 
+const ROUTE_SOURCE_CODE = Object.freeze({ fixed: 'f', seed: 's', network: 'n' });
+/** @type {Readonly<Record<string, 'fixed' | 'seed' | 'network'>>} */
+const ROUTE_SOURCE_BY_CODE = Object.freeze({ f: 'fixed', s: 'seed', n: 'network' });
+const ROUTE_TOKEN_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const ROUTE_NETWORK_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/;
+
+/**
+ * @param {unknown} value
+ * @param {number} maxLength
+ * @returns {string | null}
+ */
+function decodeRouteToken(value, maxLength) {
+  if (typeof value !== 'string') return null;
+  let decoded;
+  try { decoded = decodeURIComponent(value); }
+  catch { return null; }
+  return decoded.length > 0 && decoded.length <= maxLength ? decoded : null;
+}
+
+/** @param {string} value @returns {string} */
+function encodeRouteToken(value) {
+  // Dot separates route fields and is left untouched by encodeURIComponent.
+  return encodeURIComponent(value).replaceAll('.', '%2E');
+}
+
+/** @param {unknown} value @returns {'forward' | 'reverse' | null} */
+function normalizeRouteDirection(value) {
+  if (value === 'reverse' || value === -1 || value === '-1') return 'reverse';
+  if (value === 'forward' || value === 1 || value === '1' || value == null) return 'forward';
+  return null;
+}
+
+/** @param {unknown} value @returns {1 | -1 | null} */
+function normalizeRouteEdgeDirection(value) {
+  if (value === -1 || value === 'reverse' || value === '-1') return -1;
+  if (value === 1 || value === 'forward' || value === '1' || value == null) return 1;
+  return null;
+}
+
+/**
+ * @param {unknown} edges
+ * @param {{ maxEdges: number, maxEdgeIdLength: number }} [rules]
+ * @returns {{ id: string, direction: 1 | -1 }[] | null}
+ */
+function normalizeRouteEdges(edges, rules = ROUTE_RULES) {
+  if (edges == null) return [];
+  if (!Array.isArray(edges) || edges.length > rules.maxEdges) return null;
+  const normalized = [];
+  for (const item of edges) {
+    const id = typeof item === 'string' ? item : item?.id;
+    const direction = normalizeRouteEdgeDirection(typeof item === 'string' ? 1 : item?.direction);
+    if (!direction || typeof id !== 'string' || !ROUTE_TOKEN_PATTERN.test(id) ||
+        id.length > rules.maxEdgeIdLength || id.includes('~')) {
+      return null;
+    }
+    normalized.push({ id, direction });
+  }
+  return normalized;
+}
+
+/**
+ * @param {string} value
+ * @param {{ maxEdges: number, maxEdgeIdLength: number }} [rules]
+ * @returns {{ id: string, direction: 1 | -1 }[] | null}
+ */
+function decodeRouteEdges(value, rules = ROUTE_RULES) {
+  if (!value) return [];
+  const parts = value.split(',');
+  if (parts.length > rules.maxEdges) return null;
+  return normalizeRouteEdges(parts.map(part => {
+    const split = part.lastIndexOf('~');
+    if (split <= 0) return null;
+    const id = decodeRouteToken(part.slice(0, split), rules.maxEdgeIdLength);
+    const direction = part.slice(split + 1);
+    return id == null ? null : { id, direction };
+  }), rules);
+}
+
+/**
+ * @template T
+ * @param {unknown} text
+ * @param {(value: string) => string | null} resolveCampus
+ * @param {(input: any) => T | null} normalizeRoute
+ * @param {string | undefined} [mapRevision]
+ * @param {{
+ *   schemaVersion: number,
+ *   codePrefix: string,
+ *   maxCodeLength: number,
+ *   maxRouteIdLength: number,
+ *   maxSeedLength: number,
+ *   maxNetworkRevisionLength: number,
+ *   maxEdges: number,
+ *   maxEdgeIdLength: number,
+ * }} [rules]
+ * @returns {T | null}
+ */
+function parseCanonicalRouteCode(text, resolveCampus, normalizeRoute, mapRevision, rules = ROUTE_RULES) {
+  if (typeof text !== 'string' || text.length > rules.maxCodeLength) return null;
+  const parts = text.trim().split('.');
+  if (parts.length < 6 || parts.length > 7 || parts[0] !== `${rules.codePrefix}${rules.schemaVersion}`) return null;
+  const campus = resolveCampus(parts[1]);
+  const source = ROUTE_SOURCE_BY_CODE[parts[2]];
+  if (!campus || !source) return null;
+  const max = source === 'network' ? rules.maxNetworkRevisionLength : source === 'seed' ? rules.maxSeedLength : rules.maxRouteIdLength;
+  const payload = decodeRouteToken(parts[3], max);
+  const direction = normalizeRouteDirection(parts[4]);
+  const laps = Number(parts[5]);
+  if (!payload || !direction || !Number.isInteger(laps)) return null;
+  const edges = parts.length === 7 ? decodeRouteEdges(parts[6], rules) : [];
+  if (!edges) return null;
+  return normalizeRoute(source === 'fixed'
+    ? { schemaVersion: rules.schemaVersion, campus, mapRevision, source, id: payload, edges, variant: { direction, laps } }
+    : source === 'seed'
+      ? { schemaVersion: rules.schemaVersion, campus, mapRevision, source, seed: payload, edges, variant: { direction, laps } }
+      : { schemaVersion: rules.schemaVersion, campus, mapRevision, source, networkRevision: payload, edges, variant: { direction, laps } });
+}
+
+/**
+ * @param {any} route
+ * @param {{ schemaVersion: number, codePrefix: string, maxCodeLength: number }} [rules]
+ * @returns {string | null}
+ */
+function encodeCanonicalRouteCode(route, rules = ROUTE_RULES) {
+  if (!route) return null;
+  const payload = route.source === 'fixed' ? route.id : route.source === 'seed' ? route.seed : route.networkRevision;
+  const edges = route.edges.length
+    ? '.' + route.edges.map((/** @type {{ id: string, direction: 1 | -1 }} */ edge) => `${encodeRouteToken(edge.id)}~${edge.direction}`).join(',')
+    : '';
+  const code = `${rules.codePrefix}${route.schemaVersion}.${route.campus}.${ROUTE_SOURCE_CODE[/** @type {keyof typeof ROUTE_SOURCE_CODE} */ (route.source)]}.${encodeRouteToken(payload)}.${route.variant.direction}.${route.variant.laps}${edges}`;
+  return code.length <= rules.maxCodeLength ? code : null;
+}
+
+/** @param {any} spec @returns {string} */
+function canonicalSkinText(spec) {
+  return JSON.stringify({
+    schemaVersion: spec.schemaVersion,
+    id: spec.id,
+    label: spec.label,
+    class: spec.class,
+    rig: spec.rig,
+    palette: spec.palette,
+    proportions: spec.proportions,
+    headMode: spec.headMode,
+    limbMode: spec.limbMode,
+    animationProfile: spec.animationProfile,
+    accessories: spec.accessories,
+    allowedVehicles: spec.allowedVehicles,
+    bounds: spec.bounds,
+    triangleBudget: spec.triangleBudget,
+    model: spec.model ?? null,
+    unlock: spec.unlock ?? null,
+  });
+}
+
+/** @param {any} spec @returns {string} */
+function computeSkinSpecHash(spec) {
+  let hash = 2166136261;
+  for (const char of canonicalSkinText(spec)) {
+    hash ^= char.codePointAt(0) ?? 0;
+    hash = Math.imul(hash, 16777619) >>> 0;
+  }
+  return `fnv1a-${hash.toString(16).padStart(8, '0')}`;
+}
+
 module.exports = {
   MAX_SAVE_BYTES: 10_000_000,
   ONLINE_CHASE_RULES,
@@ -228,7 +392,21 @@ module.exports = {
   ...districtSceneCatalog,
   isChaseFormat,
   ROUTE_RULES,
+  ROUTE_SOURCE_CODE,
+  ROUTE_SOURCE_BY_CODE,
+  ROUTE_TOKEN_PATTERN,
+  ROUTE_NETWORK_PATTERN,
+  decodeRouteToken,
+  encodeRouteToken,
+  normalizeRouteDirection,
+  normalizeRouteEdgeDirection,
+  normalizeRouteEdges,
+  decodeRouteEdges,
+  parseCanonicalRouteCode,
+  encodeCanonicalRouteCode,
   ...maps,
   SKIN_CONSTANTS,
   skinModelEnvelope,
+  canonicalSkinText,
+  computeSkinSpecHash,
 };

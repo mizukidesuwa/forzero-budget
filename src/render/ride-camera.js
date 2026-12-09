@@ -39,7 +39,7 @@ function avoidObstacle(origin, eye, hit) {
 
 function cameraProjection(eye, target, aspect, fov, near, postcard, stretch, roll = 0) {
   const view = viewAt(eye, target, roll), tan = Math.tan(fov/2);
-  return {...view,eye,target,postcard,speedFov:stretch,tangent:[tan*aspect,tan],
+  return {...view,eye,target,postcard,speedFov:stretch,tangent:[tan*aspect,tan],near,far:1200,
     vp:multiply(perspective(fov,aspect,near,1200),view.matrix)};
 }
 

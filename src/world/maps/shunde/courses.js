@@ -48,6 +48,7 @@ export function createShundeCourses({ mountainHeight, parkHeight }) {
     const event = makeCourse('shunde-endurance', '顺峰山环山耐力赛',
       '从牌坊出发经青云湖与九孔伏波桥，进山攀登神步山观景台再高速下山冲回牌坊，串联平路巡航、爬坡与碎石控车（也可尝试高风险窄切捷径）。',
       path, spec, path.length, { absolute: true, campus: 'shunde', thresholds: [.965, 1.12, 1.30] });
+    event.hasPhysicalStartGate = true;
     const profile = [];
     let gain = 0, loss = 0, previous = null;
     for (const { distance, p: [x, , z] } of path.rows) {
@@ -58,9 +59,9 @@ export function createShundeCourses({ mountainHeight, parkHeight }) {
     return Object.assign(event, { elevation: { profile, gain, loss } });
   }
 
-  const parkCourse = makeCourse('qingyun-lake', '青云湖环线', '穿过牌坊，经桂海芳丛环湖，过九孔伏波桥，沿青云塔山脚回到广场。',
+  const parkCourse = Object.assign(makeCourse('qingyun-lake', '青云湖环线', '穿过牌坊，经桂海芳丛环湖，过九孔伏波桥，沿青云塔山脚回到广场。',
     parkPath, parkStops.map(([i, label]) => [parkPath.rows[i * 24].distance, label]), parkPath.length,
-    { absolute: true, campus: 'shunde', thresholds: [.965, 1.11, 1.29] });
+    { absolute: true, campus: 'shunde', thresholds: [.965, 1.11, 1.29] }), { hasPhysicalStartGate: true });
 
   const mountainCourses = [
     makeMountainCourse(0, 'shenbu-climb', '神步山爬坡赛', '从伏波桥侧上山，稳踩林荫碎石坡，过两组折返弯，在观景台冲线。',

@@ -7,13 +7,13 @@ module.exports = {
   "class": "model",
   "rig": "shared-rider-v1",
   "palette": {
-    "shirt": "#748b8d",
-    "pants": "#484a49",
-    "skin": "#c78e70",
-    "hair": "#372d2a",
-    "lips": "#b17d72",
-    "socks": "#d1c7b4",
-    "shoe": "#766655"
+    "shirt": "#f3f4f6",
+    "pants": "#2e3d59",
+    "skin": "#f6d7c4",
+    "hair": "#433447",
+    "lips": "#e2888e",
+    "socks": "#f5f4f0",
+    "shoe": "#d46470"
   },
   "proportions": {
     "heightScale": 1,
@@ -90,17 +90,17 @@ module.exports = {
         "material": "skin",
         "anchor": "neck",
         "from": [-0.015, 1.405, 0],
-        "to": [0.058, 1.532, 0],
-        "radius": 0.057,
-        "radius2": 0.05
+        "to": [0.058, 1.545, 0],
+        "radius": 0.042,
+        "radius2": 0.038
       },
       {
         "id": "head",
         "primitive": "ellipsoid",
         "material": "skin",
         "anchor": "head",
-        "center": [0.079, 1.595, 0],
-        "size": [0.115, 0.145, 0.11],
+        "center": [0.076, 1.608, 0],
+        "size": [0.156, 0.180, 0.154],
         "roll": -0.03
       },
       {
@@ -169,8 +169,8 @@ module.exports = {
         "anchor": "leftHand",
         "from": [-0.063, 1.378, -0.103],
         "to": [0.16, 1.218, -0.198],
-        "radius": 0.068,
-        "radius2": 0.054
+        "radius": 0.052,
+        "radius2": 0.042
       },
       {
         "id": "left_forearm",
@@ -179,8 +179,8 @@ module.exports = {
         "anchor": "leftHand",
         "from": [0.148, 1.227, -0.196],
         "to": [0.401, 1.061, -0.23],
-        "radius": 0.046,
-        "radius2": 0.031
+        "radius": 0.034,
+        "radius2": 0.024
       },
       {
         "id": "left_hand",
@@ -194,32 +194,32 @@ module.exports = {
       {
         "id": "left_upper_leg",
         "primitive": "tube",
-        "material": "pants",
+        "material": "skin",
         "anchor": "leftFoot",
         "from": [-0.225, 1.019, -0.091],
         "to": [0.047, 0.76, -0.133],
-        "radius": 0.09,
-        "radius2": 0.06
+        "radius": 0.064,
+        "radius2": 0.046
       },
       {
         "id": "left_knee",
         "primitive": "tube",
-        "material": "pants",
+        "material": "skin",
         "anchor": "leftFoot",
         "from": [0.047, 0.76, -0.108],
         "to": [0.047, 0.76, -0.158],
-        "radius": 0.057,
-        "radius2": 0.056
+        "radius": 0.044,
+        "radius2": 0.043
       },
       {
         "id": "left_lower_leg",
         "primitive": "tube",
-        "material": "pants",
+        "material": "socks",
         "anchor": "leftFoot",
         "from": [0.047, 0.76, -0.133],
         "to": [-0.09, 0.559, -0.142],
-        "radius": 0.062,
-        "radius2": 0.041
+        "radius": 0.045,
+        "radius2": 0.033
       },
       {
         "id": "left_ankle",
@@ -277,8 +277,8 @@ module.exports = {
         "anchor": "rightHand",
         "from": [-0.063, 1.378, 0.103],
         "to": [0.16, 1.218, 0.198],
-        "radius": 0.068,
-        "radius2": 0.054
+        "radius": 0.052,
+        "radius2": 0.042
       },
       {
         "id": "right_forearm",
@@ -287,8 +287,8 @@ module.exports = {
         "anchor": "rightHand",
         "from": [0.148, 1.227, 0.196],
         "to": [0.401, 1.061, 0.23],
-        "radius": 0.046,
-        "radius2": 0.031
+        "radius": 0.034,
+        "radius2": 0.024
       },
       {
         "id": "right_hand",
@@ -302,32 +302,32 @@ module.exports = {
       {
         "id": "right_upper_leg",
         "primitive": "tube",
-        "material": "pants",
+        "material": "skin",
         "anchor": "rightFoot",
         "from": [-0.225, 1.019, 0.091],
         "to": [0.047, 0.76, 0.133],
-        "radius": 0.09,
-        "radius2": 0.06
+        "radius": 0.064,
+        "radius2": 0.046
       },
       {
         "id": "right_knee",
         "primitive": "tube",
-        "material": "pants",
+        "material": "skin",
         "anchor": "rightFoot",
         "from": [0.047, 0.76, 0.108],
         "to": [0.047, 0.76, 0.158],
-        "radius": 0.057,
-        "radius2": 0.056
+        "radius": 0.044,
+        "radius2": 0.043
       },
       {
         "id": "right_lower_leg",
         "primitive": "tube",
-        "material": "pants",
+        "material": "socks",
         "anchor": "rightFoot",
         "from": [0.047, 0.76, 0.133],
         "to": [-0.09, 0.559, 0.142],
-        "radius": 0.062,
-        "radius2": 0.041
+        "radius": 0.045,
+        "radius2": 0.033
       },
       {
         "id": "right_ankle",

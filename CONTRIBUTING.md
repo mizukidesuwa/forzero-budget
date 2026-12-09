@@ -22,11 +22,12 @@ npm test -- --skip-build
 完整发版验收（需本机安装 Chrome/Edge，涵盖桌面/手机端到端、4 人 WebRTC 联机及 GPU 性能基线）：
 
 ```powershell
-npm run verify:all
+npm run verify:all           # 默认 --release-all 整版校验
+npm run verify:all -- --daily
 ```
 
 ## Pull Request 规范
 
 1. 从 `main` 拉取功能分支完成修改，保持 `CHANGELOG.md` 顶部同步更新。
-2. 确保 `.github/workflows/ci.yml` 中的静态门禁、构建与测试全部通过，不得通过弱化断言绕过验证。改动涉及 `src/ui/app.js` 时，按职责边界复核本次变更。 [开发指导](AGENTS.md#修改原则)
+2. 确保 `.github/workflows/ci.yml`（含静态门禁、构建、Windows 及托管 `browser-checks.yml` 并集验收与 `Required checks` 汇总）全部通过，不得通过弱化断言绕过验证。改动涉及 `src/ui/app.js` 时，按职责边界复核本次变更。 [开发指导](AGENTS.md#修改原则)
 3. 请勿提交 `save/`、`player-data.json`、`dist-v2/`、构建归档 ZIP 或调试截图。

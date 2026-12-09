@@ -1,5 +1,5 @@
 // @ts-check
-import { ROAD_CELL, streetCell } from './geometry.js';
+import { ROAD_CELL, streetCell } from './spatial-grid.js';
 
 /**
  * @typedef {{ x: number, y: number, z: number, dx: number, dz: number, ex: number, ez: number,

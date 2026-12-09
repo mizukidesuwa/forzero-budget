@@ -14,9 +14,9 @@
 
 `RouteRef` 的 `schemaVersion` 为 1，包含 `campus`、`source`、`variant`，以及与类型对应的 `id`、`seed` 或 `networkRevision` 和 `edges`。完整引用可以附带 `mapRevision` 和 `layout`。R1 字符串编码路线与变体，地图修订和布局由房间、备份或影子元数据另行携带。只提供字符串时按当前地图修订解析。网络路线的边序列始终定义正向底线，路线的反向和多圈由重建后的赛道变体应用。
 
-共享地图目录为每个地图修订登记固定赛道、工坊、种子生成器和房间支持的路线类型。深大和 UCL 支持三类路线。栖霭湖山道支持固定赛道和单机路线工坊，房间仍用固定赛道。顺峰山和导入的 JSON 地图包提供固定赛道，各地图的房间资格由共享目录决定。工坊最多串联 64 段、3000 米，分享码最多 1024 字符。发布过的边 ID 由道路顺序确定。
+共享地图目录为每个地图修订登记固定赛道、工坊、种子生成器和房间支持的路线类型。深大和 UCL 的单机与联机均支持 `fixed`/`seed`/`network` 三类路线。栖霭湖山道支持固定赛道、单机路线工坊以及 `Q1-...` 种子规则，联机房间固定仅支持 `fixed` 赛线。顺峰山和导入的 JSON 地图包仅提供固定赛道，各地图的房间资格由共享目录决定。工坊最多串联 64 段、3000 米，分享码最多 1024 字符。发布过的边 ID 由道路顺序确定。
 
-`route-code.js` 和 `server/route-rules.cjs` 依据 `src/data/maps.cjs` 与 `src/data/shared-rules.cjs` 校验和编解码。客户端 `route-validation.js` 复核网络修订、边 ID、连接顺序和路线长度，`route-resolver.js` 重建对应赛道并核对实际方向、圈数和布局。布局指纹来自赛线采样点及计时门的里程、方向、升高量和通行宽度。投影界面、文件名和皮肤外观独立于这一身份。成绩还按地图修订、物理修订、车辆和环境归档。
+`route-code.js` 和 `server/route-rules.cjs` 共用 `src/data/shared-rules.cjs` 中的规范 `R1` 编解码与边/方向归一化逻辑，并依据 `src/data/maps.cjs` 校验能力范围。客户端 `route-validation.js` 复核网络修订、边 ID、连接顺序和路线长度，`route-resolver.js` 重建对应赛道并核对实际方向、圈数和布局。布局指纹来自赛线采样点及计时门的里程、方向、升高量和通行宽度。投影界面、文件名和皮肤外观独立于这一身份。成绩还按地图修订、物理修订、车辆和环境归档。
 
 ## 2. 联机与影子
 
@@ -28,7 +28,9 @@
 
 ## 3. 皮肤创作与接入
 
-在车库的骑手皮肤区复制提示词，导入 JSON 文本或模型文件并预览。共享白名单在 `src/data/shared-rules.cjs`，`src/ride/rider-skin.js` 处理校验、本地注册和规范哈希，`src/ride/models.js` 与 `src/ride/skin-animation.js` 负责网格、四种载具挂点和四肢姿态。游戏内三档双语提示词由 `src/data/rider-skin-prompt.js` 提供。
+在车库的骑手皮肤区复制提示词，导入 JSON 文本或模型文件并预览。共享白名单与规范哈希（`computeSkinSpecHash`，统一将缺失的 `unlock` 归一为 `null`）位于 `src/data/shared-rules.cjs`；`src/ride/rider-skin.js` 与 `server/server.mjs` 复用同一单源哈希函数，`src/ride/rider-skin.js` 还负责校验与本地注册，`src/ride/models.js` 与 `src/ride/skin-animation.js` 负责网格、四种载具挂点和四肢姿态。游戏内三档双语提示词由 `src/data/rider-skin-prompt.js` 提供。
+
+（注：`SKIN_CONSTANTS` 校验器硬上限为 `palette` 最多 16 键、`model.parts` 最多 72 个图元、`triangleBudget` 上限 3200 面、`label` 最多 64 字、单个模型 JSON 最大 50 KB；下文第 4.2 节提示词模板中的 8 键 / 32 图元 / 2400 面为推荐给外部 AI 的保守安全生成配额，以确保稳定通过导入检验。）
 
 ### 3.1 `SkinModelSpec` 标准字段
 
