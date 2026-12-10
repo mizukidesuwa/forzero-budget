@@ -263,7 +263,7 @@ try {
   await wait('rideAudioProbe.attach()', 'Web Audio did not connect the rider mixer to its running output');
   const measure = (options = {}) => evaluate(`rideAudioProbe.measure(${JSON.stringify(options)})`);
   const measureBell = () => evaluate(`(() => {
-    __FORZERO__.ui.touchBell.click();
+    dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyB' }));
     return rideAudioProbe.measure({ settle: 0, duration: 300 });
   })()`);
   const changeSound = (volume, enabled) => evaluate(`(({ volume, enabled }) => {

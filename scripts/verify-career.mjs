@@ -5,8 +5,9 @@ import { createCareerRunner } from '../src/race/career-runner.js';
 import { careerSaveKey, createCareerStore } from '../src/race/career-store.js';
 import { createGameplaySession } from '../src/race/gameplay-session.js';
 import { loadStoryPackage } from '../src/race/story-package.js';
-import { BlindNav, blindNavRules, buildRidingScene, chaseRules, checkpointRecordKey, coursesByCampus, createShadowChase, getActiveWeatherId, loadBest,
+import { buildRidingScene, chaseRules, checkpointRecordKey, coursesByCampus, createShadowChase, getActiveWeatherId, loadBest,
   setActiveCampus, setStorage, stockBike, TimeTrial, worldState } from '../src/test-exports.js';
+import { archivedNightProgressKey } from '../src/race/night-results.js';
 import { createRideSession } from '../src/ui/ride-session.js';
 import { applySaveSnapshot } from '../src/ui/save-sync.js';
 
@@ -227,17 +228,18 @@ const previewStorageKey = backing.keys().find(key => gameplaySaveKeyOwner(key)?.
 assert.equal(gameplaySaveKeyOwner(previewStorageKey).profileId, 'rehearsal');
 
 setGameplayProfileId('rehearsal');
-race.start({ weather: 'night' }, ride.timedContext('blind'));
+race.start({ weather: 'night' }, ride.timedContext('solo'));
 assert.equal(getActiveWeatherId(), 'night');
 setGameplayProfileId(personalProfileId);
-BlindNav.refreshProgress();
 race.splits = course.gates.map((_, index) => 89_000 * index / (course.gates.length - 1));
 const night = race.finishAt(89_000);
-assert.equal(BlindNav.progress.clears, 0);
-assert.equal(storage.getItem(blindNavRules.storageKey), null);
-const nightProgress = JSON.parse(bindGameplayProfile('rehearsal').storage.getItem(blindNavRules.storageKey));
-assert.equal(nightProgress.clears, 1);
-assert.deepEqual(nightProgress.attempts[night.attemptId].splitsMs, night.facts.splitsMs);
+const rehearsalStorage = bindGameplayProfile('rehearsal').storage;
+assert.equal(storage.getItem(archivedNightProgressKey), null);
+assert.equal(rehearsalStorage.getItem(archivedNightProgressKey), null);
+assert.equal(loadBest(course, 'bike', race.environmentKey, storage), null);
+const rehearsalNight = loadBest(course, 'bike', race.environmentKey, rehearsalStorage);
+assert.equal(rehearsalNight?.time, 89_000);
+assert.deepEqual(rehearsalNight?.splits, night.facts.splitsMs);
 
 const chase = createShadowChase();
 setGameplayProfileId('rehearsal');

@@ -49,7 +49,8 @@ try {
     throw new Error(`Localhost HTTP cannot be reached: ${error.cause?.code ?? error.message}`);
   }
   console.log('[1/7] Local HTTP is reachable. Starting Chrome...');
-  browser = await openTestBrowser({timeoutMs:45_000});
+  const timeoutMs = Math.max(45_000, Number(process.env.FORZERO_BROWSER_RPC_TIMEOUT_MS ?? 0));
+  browser = await openTestBrowser({ timeoutMs });
   const { rpc } = browser;
   async function open() {
     const { browserContextId } = await rpc('Target.createBrowserContext', { disposeOnDetach: true });
@@ -87,12 +88,21 @@ try {
     console.log(`[2/7] Starting browser ${i + 1}/4...`);
     const page = await open();
     await wait(page, "globalThis.__FORZERO__?.ready===true", 'game initialization');
-    // Keep the frame loop, physics and WebRTC active when the runner only renders the host.
-    if (networkOnly || hostRenderOnly && i > 0) {
+    // Let each guest initialize before the host starts submitting frames on software-rendered runners.
+    if (networkOnly || hostRenderOnly) {
       await page.evalPage("__FORZERO__.stage.style.setProperty('display','none','important')");
     }
     if (i % 2) await page.evalPage("(()=>{const f=__FORZERO__;f.openSettings();f.ui.settingsLanguage.value='en';f.ui.settingsLanguage.dispatchEvent(new Event('change'));f.closeSettings()})()");
     pages.push(page);
+  }
+  if (hostRenderOnly && !networkOnly) {
+    await pages[0].evalPage(`(() => {
+      const { preferences, stage } = __FORZERO__;
+      preferences.resolution = 'fast';
+      preferences.aa = 'fxaa';
+      stage.style.removeProperty('display');
+    })()`);
+    await wait(pages[0], '__FORZERO__.stage.clientWidth > 0 && __FORZERO__.canvas.width > 0', 'host viewport');
   }
   console.log('[3/7] Creating the test room...');
   await pages[0].evalPage("(()=>{const u=__FORZERO__.ui;u.onlineButton.click();u.onlineFormat.value='bo1';u.onlineTuningTime.value='0';u.onlineCreate.click()})()");
@@ -106,17 +116,19 @@ try {
     ui.startTrial.click();
     if(ui.activityHud.dataset.mode!=='shadow-chase') throw Error('Failed to launch Shadow Chase for participant 2');
   })()`);
-  const nightAttempt = await pages[2].evalPage(`(()=>{
+  const localAttempt = await pages[2].evalPage(`(()=>{
     const {ui,race,openSettings,closeSettings}=__FORZERO__;
     openSettings('bike');
     ui.bikeGears.value='short';
     ui.bikeGears.dispatchEvent(new Event('change'));
     closeSettings();
-    ui.raceMode.value='blind';
+    ui.raceMode.value='solo';
     ui.raceMode.dispatchEvent(new Event('change'));
     ui.startTrial.click();
-    if(!race.blindRun || race.bike.gears!=='short') throw Error('Failed to launch a night ride in the original build');
-    return race.attemptId;
+    if(race.phase!=='count' || race.bike.gears!=='short' || !ui.onlineButton.disabled) throw Error('Timed ride must lock room entry');
+    const attempt = race.attemptId;
+    ui.exitActivity.click();
+    return attempt;
   })()`);
   for (const page of pages.slice(1)) {
     console.log(`[4/7] Joining participant ${pages.indexOf(page) + 1}/4...`);
@@ -124,8 +136,7 @@ try {
     await wait(page, '__FORZERO__.onlineRoom&&__FORZERO__.onlineRoom.course&&__FORZERO__.onlineRoom.clockReady', 'join room');
   }
   assert.equal(await pages[1].evalPage('__FORZERO__.ui.activityHud.hidden'), true, 'Room entry kept the shadow-chase HUD');
-  assert.equal(await pages[2].evalPage(`__FORZERO__.race.gameplay.getResult(${JSON.stringify(nightAttempt)})?.status`), 'cancelled');
-  assert.equal(await pages[2].evalPage('__FORZERO__.ui.blindHint.hidden'), true);
+  assert.equal(await pages[2].evalPage(`__FORZERO__.race.gameplay.getResult(${JSON.stringify(localAttempt)})?.status`), 'cancelled');
   await pages[2].evalPage(`(()=>{
     const {ui,race,openSettings,closeSettings}=__FORZERO__;
     ui.onlineClose.click();
@@ -449,7 +460,7 @@ try {
     const {onlineRoom,ui}=__FORZERO__;
     return onlineRoom.state.phase==='race' && onlineRoom.state.round?.chase?.hunterId &&
       !ui.activityHud.hidden && ui.activityHud.dataset.mode==='online-chase' &&
-      ui.timing.hidden && ui.next.hidden && ui.routeWarning.hidden && ui.blindHint.hidden;
+      ui.timing.hidden && ui.next.hidden && ui.routeWarning.hidden;
   })()`,'online chase activity replaces the timing panel',20_000)));
   assert.match(await host.evalPage('__FORZERO__.ui.activityTitle.textContent'),/^联机捉人/);
   assert.match(await guest.evalPage('__FORZERO__.ui.activityTitle.textContent'),/^Online Chase/);

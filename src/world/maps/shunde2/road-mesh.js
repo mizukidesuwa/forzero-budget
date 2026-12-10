@@ -3,13 +3,14 @@ import { ROAD_Y, cross, mix, normalize, subtract } from '../../../core/math.js';
 import { ROAD_CELL, courseFrame, putObstacle, streetCell } from '../../geometry.js';
 
 /** @typedef {[number, number]} Point */
+/** @typedef {[number, number]} UV */
 /** @typedef {[number, number, number]} Point3 */
 /** @typedef {Point[]} Polygon */
 /** @typedef {{ minX: number, maxX: number, minZ: number, maxZ: number }} Bounds */
 /** @typedef {{ kind: 'paved' | 'gravel', color: string, shoulder?: string }} Material */
 /** @typedef {ReturnType<typeof import('../../geometry.js').travelTable>} RoadPath */
-/** @typedef {{ path: RoadPath, halfWidthAt: (distance: number) => number, materialAt: (distance: number) => Material, breaks?: number[], step?: number }} RoadStrip */
-/** @typedef {{ polygon: Polygon, bounds: Bounds, material: Material, color: string, heights?: number[] }} RoadFace */
+/** @typedef {{ path: RoadPath, halfWidthAt: (distance: number) => number, materialAt: (distance: number) => Material, breaks?: number[], step?: number, markings?: boolean }} RoadStrip */
+/** @typedef {{ polygon: Polygon, uvs?: UV[], bounds: Bounds, material: Material, color: string, heights?: number[] }} RoadFace */
 /** @typedef {Pick<import('../../../core/shape.js').Shape, 'triangle'>} MeshSink */
 
 const epsilon = 1e-7;
@@ -33,48 +34,67 @@ function area2(polygon) {
   return sum;
 }
 
-/** @param {Polygon} polygon @param {Point} a @param {Point} b */
-function splitAtEdge(polygon, a, b) {
+/** @param {Polygon} polygon @param {Point} a @param {Point} b @param {UV[]} uvs */
+function splitAtEdge(polygon, a, b, uvs) {
   /** @type {Polygon} */
   const inside = [], outside = [];
+  /** @type {UV[]} */
+  const insideUvs = [], outsideUvs = [];
   let previous = polygon[polygon.length - 1], previousSide = turn(a, b, previous);
-  for (const p of polygon) {
+  let previousUv = uvs[uvs.length - 1];
+  for (let idx = 0; idx < polygon.length; idx++) {
+    const p = polygon[idx], uv = uvs[idx];
     const side = turn(a, b, p);
     if ((side > epsilon && previousSide < -epsilon) || (side < -epsilon && previousSide > epsilon)) {
       const t = previousSide / (previousSide - side);
       /** @type {Point} */
       const intersection = [mix(previous[0], p[0], t), mix(previous[1], p[1], t)];
+      /** @type {UV} */
+      const interUv = [mix(previousUv[0], uv[0], t), mix(previousUv[1], uv[1], t)];
       inside.push(intersection);
       outside.push(intersection);
+      insideUvs.push(interUv);
+      outsideUvs.push(interUv);
     }
-    if (side >= -epsilon) inside.push(p);
-    if (side <= epsilon) outside.push(p);
+    if (side >= -epsilon) {
+      inside.push(p);
+      insideUvs.push(uv);
+    }
+    if (side <= epsilon) {
+      outside.push(p);
+      outsideUvs.push(uv);
+    }
     previous = p;
     previousSide = side;
+    previousUv = uv;
   }
-  return { inside, outside };
+  return { inside, insideUvs, outside, outsideUvs };
 }
 
 // Clip convex fragments against previously emitted faces. Preserve the original
 // polygon if the triangles only touch, so adjacent road strips stay cheap.
-/** @param {Polygon} polygon @param {Polygon} triangle @returns {Polygon[]} */
-function subtractFace(polygon, triangle) {
-  /** @type {Polygon[]} */
+/** @param {Polygon} polygon @param {UV[]} uvs @param {Polygon} triangle @returns {{ poly: Polygon, uvs: UV[] }[]} */
+function subtractFace(polygon, uvs, triangle) {
+  /** @type {{ poly: Polygon, uvs: UV[] }[]} */
   const pieces = [];
-  let inside = polygon;
+  let inside = polygon, curUvs = uvs;
   for (let i = 0; i < 3; i++) {
-    const split = splitAtEdge(inside, triangle[i], triangle[(i + 1) % 3]);
-    if (area2(split.inside) <= epsilon) return [polygon];
-    if (area2(split.outside) > epsilon) pieces.push(split.outside);
+    const split = splitAtEdge(inside, triangle[i], triangle[(i + 1) % 3], curUvs);
+    if (area2(split.inside) <= epsilon) return [{ poly: polygon, uvs }];
+    if (area2(split.outside) > epsilon) pieces.push({ poly: split.outside, uvs: split.outsideUvs });
     inside = split.inside;
+    curUvs = split.insideUvs;
   }
   return pieces;
 }
 
-/** @param {RoadPath} path @param {number} distance @param {number} half @param {number[]} lanes @returns {Polygon} */
-function section(path, distance, half, lanes) {
+/** @param {RoadPath} path @param {number} distance @param {number} half @param {number[]} lanes @param {number} vTag @returns {{ points: Polygon, uvs: UV[] }} */
+function section(path, distance, half, lanes, vTag) {
   const { p, side } = courseFrame(path, distance);
-  return lanes.map(lane => [p[0] + side[0] * half * lane, p[2] + side[2] * half * lane]);
+  return {
+    points: lanes.map(lane => [p[0] + side[0] * half * lane, p[2] + side[2] * half * lane]),
+    uvs: lanes.map(lane => [lane, vTag]),
+  };
 }
 
 /** @param {RoadStrip[]} strips @param {{ heightAt: (x: number, z: number) => number, step: number }} options */
@@ -84,8 +104,8 @@ export function buildRoadCoverage(strips, { heightAt, step }) {
   /** @type {RoadFace[]} */
   const faces = [];
 
-  /** @param {Polygon} polygon */
-  function uncovered(polygon) {
+  /** @param {Polygon} polygon @param {UV[]} uvs */
+  function uncoveredWithUvs(polygon, uvs) {
     const bounds = boundsOf(polygon);
     const candidates = new Set();
     for (let x = Math.floor(bounds.minX / ROAD_CELL); x <= Math.floor(bounds.maxX / ROAD_CELL); x++) {
@@ -95,23 +115,36 @@ export function buildRoadCoverage(strips, { heightAt, step }) {
         }
       }
     }
-    let pieces = [area2(polygon) < 0 ? polygon.slice().reverse() : polygon];
+    const flip = area2(polygon) < 0;
+    let pieces = [{
+      poly: flip ? polygon.slice().reverse() : polygon,
+      uvs: flip ? uvs.slice().reverse() : uvs,
+    }];
     for (const face of candidates) {
-      pieces = pieces.flatMap(piece => overlaps(boundsOf(piece), face.bounds) ? subtractFace(piece, face.polygon) : [piece]);
+      pieces = pieces.flatMap(piece => overlaps(boundsOf(piece.poly), face.bounds)
+        ? subtractFace(piece.poly, piece.uvs, face.polygon)
+        : [piece]);
       if (!pieces.length) break;
     }
     return pieces;
   }
 
-  /** @param {Polygon} polygon @param {Material} material @param {string} color */
-  function cover(polygon, material, color) {
+  /** @param {Polygon} polygon @returns {Polygon[]} */
+  function uncovered(polygon) {
+    return uncoveredWithUvs(polygon, polygon.map(() => /** @type {UV} */ ([0, 0]))).map(piece => piece.poly);
+  }
+
+  /** @param {Polygon} polygon @param {Material} material @param {string} color @param {UV[]} uvs */
+  function cover(polygon, material, color, uvs) {
     if (Math.abs(area2(polygon)) <= epsilon) return;
-    for (const piece of uncovered(polygon)) {
+    for (const { poly: piece, uvs: pieceUvs } of uncoveredWithUvs(polygon, uvs)) {
       for (let i = 2; i < piece.length; i++) {
         const triangle = [piece[0], piece[i - 1], piece[i]];
         if (area2(triangle) <= epsilon) continue;
+        /** @type {UV[]} */
+        const triUvs = [pieceUvs[0], pieceUvs[i - 1], pieceUvs[i]];
         const bounds = boundsOf(triangle);
-        const face = { polygon: triangle, bounds, material, color };
+        const face = { polygon: triangle, uvs: triUvs, bounds, material, color };
         faces.push(face);
         const { minX, maxX, minZ, maxZ } = bounds;
         putObstacle(cells, face, (minX + maxX) / 2, (minZ + maxZ) / 2, (maxX - minX) / 2, (maxZ - minZ) / 2);
@@ -119,21 +152,32 @@ export function buildRoadCoverage(strips, { heightAt, step }) {
     }
   }
 
-  for (const { path, halfWidthAt, materialAt, breaks = [], step: sampleStep = step } of strips) {
+  for (const { path, halfWidthAt, materialAt, breaks = [], step: sampleStep = step, markings = true } of strips) {
     const endpoints = [0, ...breaks, path.length];
     for (let i = 1; i < endpoints.length; i++) {
       const from = endpoints[i - 1], to = endpoints[i];
       const material = materialAt((from + to) / 2);
+      const vTagAt = (/** @type {number} */ d) => (material.kind !== 'paved' ? -1.0 : markings === false ? -2.0 : d + 1.0);
       const lanes = material.shoulder ? [-1, -.81, 0, .81, 1] : [-1, 0, 1];
       const count = Math.ceil((to - from) / sampleStep);
-      let a = section(path, from, halfWidthAt(from), lanes);
+      let a = section(path, from, halfWidthAt(from), lanes, vTagAt(from));
       for (let j = 1; j <= count; j++) {
         const d = mix(from, to, j / count);
-        const b = section(path, d, halfWidthAt(d), lanes);
+        const b = section(path, d, halfWidthAt(d), lanes, vTagAt(d));
         for (let lane = 1; lane < lanes.length; lane++) {
           const color = (lane === 1 || lane === lanes.length - 1) && material.shoulder || material.color;
-          cover([a[lane - 1], b[lane - 1], b[lane]], material, color);
-          cover([a[lane - 1], b[lane], a[lane]], material, color);
+          cover(
+            [a.points[lane - 1], b.points[lane - 1], b.points[lane]],
+            material,
+            color,
+            [a.uvs[lane - 1], b.uvs[lane - 1], b.uvs[lane]],
+          );
+          cover(
+            [a.points[lane - 1], b.points[lane], a.points[lane]],
+            material,
+            color,
+            [a.uvs[lane - 1], b.uvs[lane], a.uvs[lane]],
+          );
         }
         a = b;
       }
@@ -182,19 +226,24 @@ export function buildRoadCoverage(strips, { heightAt, step }) {
         return height;
       });
       face.heights = heights;
-      return { polygon: face.polygon, color: face.color, heights };
+      return { polygon: face.polygon, uvs: face.uvs ?? /** @type {UV[]} */ ([[0, 0], [0, 0], [0, 0]]), color: face.color, heights };
     });
 
-    for (const { polygon, color, heights } of preparedFaces) {
+    for (const { polygon, uvs, color, heights } of preparedFaces) {
       const [a, b, c] = polygon.map(([x, z], i) => /** @type {Point3} */ ([x, heights[i], z]));
       const normal = normalize(cross(subtract(c, a), subtract(b, a)));
       // A shallow base under the deck seals sub-pixel joints on sloped crossings.
       bed.triangle([a[0], a[1] - bedDepth, a[2]], [c[0], c[1] - bedDepth, c[2]], [b[0], b[1] - bedDepth, b[2]], color, normal);
       /** @type {Point3[]} */
       const outline = [];
+      /** @type {UV[]} */
+      const outlineUvs = [];
       for (let i = 0; i < polygon.length; i++) {
-        const p = polygon[i], q = polygon[(i + 1) % polygon.length];
+        const nextIdx = (i + 1) % polygon.length;
+        const p = polygon[i], q = polygon[nextIdx];
+        const uvP = uvs[i], uvQ = uvs[nextIdx];
         outline.push([p[0], heights[i], p[1]]);
+        outlineUvs.push(uvP);
         const dx = q[0] - p[0], dz = q[1] - p[1], span = dx * dx + dz * dz;
         const bounds = boundsOf([p, q]), candidates = new Set();
         for (let x = Math.floor(bounds.minX / ROAD_CELL); x <= Math.floor(bounds.maxX / ROAD_CELL); x++) {
@@ -208,19 +257,25 @@ export function buildRoadCoverage(strips, { heightAt, step }) {
           if (t > epsilon && t < 1 - epsilon && Math.abs(turn(p, q, point)) < epsilon) inserts.push({ t, point });
         }
         inserts.sort((left, right) => left.t - right.t);
-        for (const { point: [x, z], t } of inserts) outline.push([x, mix(heights[i], heights[(i + 1) % 3], t), z]);
+        for (const { point: [x, z], t } of inserts) {
+          outline.push([x, mix(heights[i], heights[nextIdx], t), z]);
+          outlineUvs.push([mix(uvP[0], uvQ[0], t), mix(uvP[1], uvQ[1], t)]);
+        }
       }
 
       if (outline.length === 3) {
-        mesh.triangle(a, c, b, color, normal);
+        mesh.triangle(a, c, b, color, normal, [uvs[0], uvs[2], uvs[1]]);
         continue;
       }
       // Keep both sides of an edge split at matching stations. This removes
       // raster gaps when a clipped road segment meets an existing face.
       /** @type {Point3} */
       const center = [(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3];
+      /** @type {UV} */
+      const centerUv = [(uvs[0][0] + uvs[1][0] + uvs[2][0]) / 3, (uvs[0][1] + uvs[1][1] + uvs[2][1]) / 3];
       for (let i = 0; i < outline.length; i++) {
-        mesh.triangle(center, outline[(i + 1) % outline.length], outline[i], color, normal);
+        const nextIdx = (i + 1) % outline.length;
+        mesh.triangle(center, outline[nextIdx], outline[i], color, normal, [centerUv, outlineUvs[nextIdx], outlineUvs[i]]);
       }
     }
   }

@@ -18,7 +18,9 @@ export function raceReviewRows(race) {
       sector: race.stageSector(stage), fromGate: stage.startGate, toGate: stage.finishGate,
     }))
     : race.splits.map((_, index) => ({
-      sector: race.sector(index), fromGate: index, toGate: index + 1,
+      sector: race.sector(index),
+      fromGate: index > 0 ? index - 1 : null,
+      toGate: index > 0 ? index : null,
     }));
   return rows.filter(row => row.sector !== null);
 }

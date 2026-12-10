@@ -15,7 +15,7 @@ import { hostedMapRequestBytes, loadHostedMaps, prepareHostedMap } from './map-p
 
 const {ROOM_ROUNDS,ALL_ROUND_VEHICLES,lockRoomVehicle,tally,settle,settleChaseRound,settleDistrictRound,tagChaseRunner,retire,beginTuning,beginRoomRound,nextChaseHunterId,
   roomVehicle,roomParts,roomBuildProblem,roomBudgetProblems,blindBudget,roomPlayerOnline,roomRosterOnline} = rules;
-const {DISTRICT_CHASE_RULES,districtRules,districtScene,districtSceneReference,isChaseFormat} = sharedRules;
+const {DISTRICT_CHASE_RULES,computeSkinSpecHash:skinSpecHash,districtRules,districtScene,districtSceneReference,isChaseFormat} = sharedRules;
 const {districtZoneEvent,districtMatchResult} = district;
 
 const LIMIT = 4;
@@ -171,21 +171,6 @@ function sanitizeSkinSpec(value, requestedId) {
     proportions,headMode:value.headMode,limbMode:value.limbMode,animationProfile:value.animationProfile,
     accessories,allowedVehicles,bounds,triangleBudget,model:{version:1,parts},unlock,
   };
-}
-
-function canonicalSkinText(spec) {
-  return JSON.stringify({
-    schemaVersion:spec.schemaVersion,id:spec.id,label:spec.label,class:spec.class,rig:spec.rig,
-    palette:spec.palette,proportions:spec.proportions,headMode:spec.headMode,limbMode:spec.limbMode,
-    animationProfile:spec.animationProfile,accessories:spec.accessories,allowedVehicles:spec.allowedVehicles,
-    bounds:spec.bounds,triangleBudget:spec.triangleBudget,model:spec.model??null,unlock:spec.unlock??null,
-  });
-}
-
-function skinSpecHash(spec) {
-  let hash=2166136261;
-  for (const char of canonicalSkinText(spec)) { hash^=char.codePointAt(0); hash=Math.imul(hash,16777619)>>>0; }
-  return `fnv1a-${hash.toString(16).padStart(8,'0')}`;
 }
 
 function sanitizeProfile(body,rule) {
@@ -893,7 +878,7 @@ async function listenWithFallback(server,host,requestedPort,allowFallback) {
 const gameVersion = (page, assets) => /(?:FORZERO:\s*BUDGET[^<]*?|荔园环骑)\s+([0-9.]+)<\/title>/
   .exec(String(assets?.['/index.html']?.body ?? page))?.[1] ?? null;
 
-const desktopSaveVersions = ['3.1.17','3.1.16','3.1.15','3.1.14','3.1.13','3.1.12','3.1.11','3.1.10','3.1.9','3.1.8','3.1.7','3.1.6','3.1.5','3.1.4','3.1.3','3.1.2','3.1.1','3.1.0','3.0.2','3.0.1','3.0.0','2.6.6fork-b7','2.6.6fork-b6','2.6.6fork-b5','2.6.6','2.6.5','2.6.4','2.6.3','2.6.2','2.6.1','2.6.0','2.5.7','2.5.6','2.5.5','2.5.4','2.5.3','2.5.2','2.5.1.1','2.5.1','2.5.0','2.4.0','2.3.4','2.3.3.1','2.3.3','2.3.2','2.3.1',
+const desktopSaveVersions = ['3.1.19','3.1.18','3.1.17','3.1.16','3.1.15','3.1.14','3.1.13','3.1.12','3.1.11','3.1.10','3.1.9','3.1.8','3.1.7','3.1.6','3.1.5','3.1.4','3.1.3','3.1.2','3.1.1','3.1.0','3.0.2','3.0.1','3.0.0','2.6.6fork-b7','2.6.6fork-b6','2.6.6fork-b5','2.6.6','2.6.5','2.6.4','2.6.3','2.6.2','2.6.1','2.6.0','2.5.7','2.5.6','2.5.5','2.5.4','2.5.3','2.5.2','2.5.1.1','2.5.1','2.5.0','2.4.0','2.3.4','2.3.3.1','2.3.3','2.3.2','2.3.1',
   '2.1.0','2.0.0','1.9.1.1','1.9.1','1.9.0','1.8.8','1.8.7','1.8.6','1.8.5','1.8.1'];
 const legacySaveVersions = ['1.8.0','1.7.0','1.6.6','1.6.5','1.6.4','1.6.3','1.6.2','1.6.1','1.6.0','1.5.0'];
 

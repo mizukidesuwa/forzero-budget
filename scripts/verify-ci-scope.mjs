@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { planVerification } from './ci-scope.mjs';
-import { checks } from './verification-catalog.mjs';
+import { checks, fastChecks, legacyBrowserChecks, localPerformanceChecks, releaseAllChecks, staticChecks } from './verification-catalog.mjs';
+import { PERFORMANCE_BUDGET, assertPerformanceReport, isSoftwareRenderer } from './lib/performance-budget.mjs';
 import { verificationModules } from './verification-modules.mjs';
 
 const root = resolve(import.meta.dirname, '..');
@@ -23,7 +24,10 @@ planned(['scripts/verify-ride-audio.mjs'], ['ride-audio']);
 planned(['src/ride/skin-animation.js', 'scripts/fixtures/rider-skin-quarry-models.json'], ['rider-skins']);
 planned(['src/world/maps/shunde2/layout.js'], ['maps-shunde2']);
 planned(['src/world/maps/packs/grey-ridge-quarry.json'], ['map-packages']);
-assert.equal(planned(['src/world/maps/packs/new-map.json'], ['map-packages']).build, false);
+const jsonOnlyPlan = planned(['src/world/maps/packs/new-map.json'], ['map-packages']);
+assert.equal(jsonOnlyPlan.build, false);
+assert.equal(jsonOnlyPlan.lint, false);
+assert.equal(jsonOnlyPlan.tools, true, 'Checks importing build tools (e.g. map-packages -> esbuild) must request CI npm install');
 planned(['src/world/maps/packs/new-map.json'], ['map-published-browser'], { release: true });
 planned(['src/world/maps/packs/grey-ridge-quarry.json'], ['map-quarry-browser'], { release: true });
 planned(['src/world/maps/packs/grey-ridge-quarry.json', 'src/ui/audio.js'], ['map-packages', 'ride-audio']);
@@ -32,7 +36,7 @@ planned(['src/ui/save-sync.js'], ['personal-results', 'save', 'desktop-start']);
 planned(['src/ride/physics.js'], ['terrain-transition', 'ride-controls', 'deterministic-race', 'runtime-parity']);
 planned(['src/ui/audio.js', 'scripts/verify-map-packages.mjs'], [], { release: true });
 assert.deepEqual(planned(['src/ride/physics.js'], ['browser'], { release: true }).localPerformance, ['player-performance']);
-assert.deepEqual(planned(['src/render/webgl-renderer.js'], ['browser-startup'], { release: true }).localPerformance,
+assert.deepEqual(planned(['src/render/webgl-renderer.js'], ['browser-startup', 'ride-presentation'], { release: true }).localPerformance,
   ['player-performance', 'performance']);
 assert.deepEqual(planned(['scripts/verify-performance.mjs'], []).localPerformance, ['performance']);
 assert.deepEqual(planned(['scripts/fixtures/hardware-perf.json'], []).localPerformance, ['player-performance', 'performance']);
@@ -91,14 +95,70 @@ for (const { name, source, release, windows } of verificationModules) {
 for (const [id, check] of Object.entries(checks)) assert.ok(existsSync(resolve(root, check.args[0])), id + ' has no entry point');
 const runner = ['scripts/verify-all.mjs', '--skip-build', '--dry-run'];
 const dryRun = (...options) => JSON.parse(execFileSync(process.execPath, [...runner, ...options], { cwd: root, encoding: 'utf8' }));
+const checkNeedsTools = (entryPath, seen = new Set()) => {
+  const fullPath = resolve(root, entryPath);
+  if (seen.has(fullPath) || !existsSync(fullPath)) return false;
+  seen.add(fullPath);
+  const code = readFileSync(fullPath, 'utf8');
+  for (const match of code.matchAll(/^\s*import\s+(?:[^'"]*?\sfrom\s+)?['"]([^'"]+)['"]|['"](scripts\/build-map-author-kit\.mjs)['"]/gm)) {
+    const dep = match[1] ?? match[2];
+    if (!dep.startsWith('.') && !dep.startsWith('node:')) return true;
+    if (dep.startsWith('.') && checkNeedsTools(resolve(dirname(fullPath), dep), seen)) return true;
+    if (dep.startsWith('scripts/') && checkNeedsTools(dep, seen)) return true;
+  }
+  return false;
+};
+for (const [id, entry] of Object.entries(checks)) {
+  if (checkNeedsTools(entry.args[0])) {
+    assert.equal(entry.tools, true, `${id} depends on npm packages and must declare tools: true`);
+  }
+}
 assert.deepEqual(dryRun('--check=ride-audio').map(step => step.id), ['ride-audio']);
 assert.deepEqual(dryRun('--checks=player-performance,performance').map(step => step.id), full.localPerformance);
 assert.deepEqual(dryRun('--module=skins').map(step => step.id), ['rider-skins','browser']);
-assert.equal(dryRun('--fast').length, 22);
-assert.equal(dryRun('--e2e').length, 10);
-assert.equal(dryRun().length, 35);
+const dailyIds = dryRun('--daily').map(step => step.id);
+assert.deepEqual(dailyIds, dryRun('--fast').map(step => step.id));
+assert.deepEqual(dailyIds, fastChecks);
+assert.equal(new Set(dailyIds).size, dailyIds.length);
+assert.deepEqual(dryRun('--e2e').map(step => step.id), legacyBrowserChecks);
+const releaseIds = dryRun('--release-all').map(step => step.id);
+assert.deepEqual(releaseIds, dryRun().map(step => step.id));
+assert.deepEqual(releaseIds, releaseAllChecks);
+assert.equal(new Set(releaseIds).size, releaseIds.length);
+for (const required of [...staticChecks, 'maps-shunde2', ...legacyBrowserChecks, 'pages-pwa']) {
+  assert.ok(releaseIds.includes(required), `Full release suite must include ${required}`);
+}
+assert.deepEqual(dryRun('--hardware').map(step => step.id), [...localPerformanceChecks]);
 assert.deepEqual(dryRun('--e2e', '--e2e-check=four-player')[0].args, checks['multiplayer-host'].args);
 for (const option of ['--check=invalid', '--module=invalid', '--cehck=ride-audio']) {
   assert.notEqual(spawnSync(process.execPath, [...runner, option], { cwd: root }).status, 0);
 }
-console.log('Verification module ownership, changed-file plans, release boundaries, and legacy entry points passed.');
+assert.equal(isSoftwareRenderer('Microsoft Basic Render Driver'), true);
+assert.equal(isSoftwareRenderer('Google SwiftShader'), true);
+assert.equal(isSoftwareRenderer('ANGLE (AMD, AMD Radeon(TM) 610M Direct3D11, D3D11)'), false);
+const perfVersion = '3.1.18';
+assertPerformanceReport([{
+  version: perfVersion,
+  renderer: 'ANGLE (AMD, AMD Radeon(TM) 610M)',
+  scenes: [{
+    campus: 'shunde2',
+    cycle: 1,
+    glError: 0,
+    p95: 12,
+    sampledJsHeapPeak: PERFORMANCE_BUDGET.steadyJsHeapBytes - 1024,
+    switchHeap: { peak: PERFORMANCE_BUDGET.switchJsHeapBytes - 1024 },
+  }],
+}], { currentVersion: perfVersion });
+assert.throws(() => assertPerformanceReport([{
+  version: perfVersion,
+  renderer: 'ANGLE (AMD, AMD Radeon(TM) 610M)',
+  scenes: [{
+    campus: 'shunde2',
+    cycle: 2,
+    glError: 0,
+    p95: 12,
+    sampledJsHeapPeak: PERFORMANCE_BUDGET.steadyJsHeapBytes - 1024,
+    switchHeap: { peak: PERFORMANCE_BUDGET.switchJsHeapBytes + 1 },
+  }],
+}], { currentVersion: perfVersion }), /transient JS heap peak/);
+console.log('Verification module ownership, changed-file plans, release boundaries, performance budget rules, and legacy entry points passed.');

@@ -1,3 +1,4 @@
+import { supportsRouteSource } from '../data/maps.js';
 import { bikePartOptions, vehicleChoices } from '../ride/vehicles.js';
 import { workshopBudget } from '../ride/budget.js';
 import { translate } from '../ui/language.js';
@@ -144,7 +145,7 @@ export function installMenus(race, getActiveCampus) {
       label.textContent = zh ? z : e;
       if (caption) b.textContent = caption[zh ? 0 : 1];
     }
-    workshop.disabled = !['szu', 'ucl'].includes(getActiveCampus()) || phase !== 'free';
+    workshop.disabled = !supportsRouteSource(getActiveCampus(), 'network') || phase !== 'free';
     $('rcCourier').disabled = $('courierButton').disabled || $('courierButton').hidden;
     if ($('courierButton').getAttribute('aria-pressed') === 'true')
       $('rcCourier').textContent = lang('结束闪送', 'End delivery');
@@ -171,7 +172,11 @@ export function installMenus(race, getActiveCampus) {
   }
   drawer.addEventListener('click', leaveMenuWhenOpened);
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && pane !== 'run' && !document.querySelector('dialog[open]')) choose('run');
+    if (e.key === 'Escape' && !e.repeat && !e.defaultPrevented && pane !== 'run' && !document.querySelector('dialog[open]')) {
+      e.preventDefault();
+      e.stopPropagation();
+      choose('run');
+    }
   });
   const refreshSoon = () => queueMicrotask(refresh);
   document.addEventListener('change', refreshSoon);

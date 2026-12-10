@@ -42,8 +42,10 @@ jobs:
           TAGGED_COMMIT=$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")
           test "$TAGGED_COMMIT" = "$(node -p 'require("./dist-v2/build-manifest.json").sourceCommit')"
           git diff --exit-code "$TAGGED_COMMIT" HEAD -- src server package.json package-lock.json
-      - name: Install Harbor browser verification dependencies
-        if: matrix.check == 'harbor-browser'
+      - name: Install verification tool dependencies
+        if: >-
+          matrix.check == 'harbor-browser' || matrix.check == 'pages-pwa' ||
+          matrix.check == 'map-author-editor' || startsWith(matrix.check, 'map-')
         run: npm ci
       - name: Locate Chrome or Chromium binary
         run: |
@@ -54,4 +56,4 @@ jobs:
         env:
           CHECK: ${{ matrix.check }}
           FORZERO_BROWSER_FUNCTIONAL_ONLY: '1'
-          FORZERO_BROWSER_RPC_TIMEOUT_MS: ${{ (inputs.release_tag != '' || startsWith(matrix.check, 'map-')) && '120000' || '20000' }}
+          FORZERO_BROWSER_RPC_TIMEOUT_MS: ${{ (inputs.release_tag != '' || matrix.check == 'browser' || matrix.check == 'multiplayer-host' || startsWith(matrix.check, 'map-')) && '120000' || '20000' }}

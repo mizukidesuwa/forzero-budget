@@ -1,6 +1,5 @@
 // @ts-check
 import { chaseRules, onlineChaseRules } from '../data/modes.js';
-import { relativeBearing } from '../race/blind-nav.js';
 import { message, translate } from './language.js';
 import { courierSummary } from './presentation-text.js';
 
@@ -8,19 +7,12 @@ import { courierSummary } from './presentation-text.js';
  * @typedef {import('./scene-hud.js').HudActivity} ActivityHud
  * @typedef {import('./scene-hud.js').HudCallout} CalloutHud
  * @typedef {{activity: ActivityHud, warning: string, callout: CalloutHud | null}} ChaseHud
- * @typedef {import('./scene-hud.js').HudNotice} BlindHud
  * @typedef {{
  *   active: boolean, phase: string, headStartRemainingMs: number, elapsedMs: number,
  *   lastPing: {atMs: number, landmark?: string | null} | null,
  *   lockMs: number, visible: boolean, rejoinAtMs: number,
  *   unranked: boolean, isBest: boolean, bestMs: number | null, progress: {wins: number},
  * }} ShadowChaseState
- * @typedef {{
- *   active: boolean, bellPulseUntilMs: number,
- *   bellTarget: {arrow: string, label: string, distance?: number | null, name?: string | null} | null,
- *   roadbookUntilMs?: number, roadbook?: {distance: number, turn: string, surface?: string} | null,
- *   hazardUntilMs: number, hazardLabel: string,
- * }} BlindState
  * @typedef {{
  *   active: boolean, target: {p: number[], name: string, district: string} | null,
  *   activeOrders?: () => readonly {id: string, p: readonly number[], name: string, district: string}[],
@@ -172,30 +164,7 @@ export function getOnlineChaseHud(view, timeLabel) {
   return {activity: {mode: 'online-chase', title: translate(title), detail}, warning: '', callout};
 }
 
-/**
- * @param {BlindState | null | undefined} blind
- * @param {number} nowMs
- * @param {boolean} online
- * @param {boolean} touch
- * @returns {BlindHud | null}
- */
-export function getBlindHud(blind, nowMs, online, touch) {
-  if (!blind?.active || online) return null;
-  if (nowMs < blind.bellPulseUntilMs && blind.bellTarget) {
-    const { arrow, label, distance, name } = blind.bellTarget;
-    const distPart = distance != null ? ` ${distance}m` : '';
-    const namePart = name ? ` · ${translate(name)}` : '';
-    return {text: message`回声 · ${arrow} ${translate(label)}${distPart}${namePart}`, tone: 'success'};
-  }
-  if (nowMs < blind.hazardUntilMs && blind.hazardLabel) {
-    return {text: message`注意 · ${translate(blind.hazardLabel)}`, tone: 'warning'};
-  }
-  if (nowMs < (blind.roadbookUntilMs ?? -Infinity) && blind.roadbook) {
-    const surface = blind.roadbook.surface ? ` · ${translate(blind.roadbook.surface)}` : '';
-    return {text: message`路书 · 前 ${blind.roadbook.distance}m ${translate(blind.roadbook.turn)}${surface}`, tone: 'info'};
-  }
-  return {text: translate(touch ? '夜骑盲区 · 点按摇铃听方位' : '夜骑盲区 · 按 B/H 摇铃听方位'), tone: 'info'};
-}
+const courierArrows = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
 
 /**
  * @param {CourierState} courier
@@ -208,9 +177,12 @@ export function getCourierHud(courier, rider, campus, nowMs) {
   const showSummary = nowMs < courier.summaryUntil;
   if (courier.active && courier.target) {
     const { p, name, district } = courier.target;
-    const bearing = relativeBearing(rider, p);
-    if (!bearing) return null;
-    const { arrow, distance } = bearing;
+    if (!rider?.position || !p) return null;
+    const dx = p[0] - rider.position[0], dz = p[2] - rider.position[2];
+    const distance = Math.round(Math.hypot(dx, dz));
+    const bearing = Math.atan2(dz, dx) - (rider.heading ?? 0);
+    const relative = Math.atan2(Math.sin(bearing), Math.cos(bearing));
+    const arrow = courierArrows[((Math.round(relative / (Math.PI / 4)) % 8) + 8) % 8];
     const orderCount = courier.activeOrders?.().length ?? 1;
     const ordersTag = orderCount > 1 ? ` · ${message`待送 ${orderCount} 单`}` : '';
     const flash = showSummary ? ' · ' + courierSummary(courier.summaryText) : '';

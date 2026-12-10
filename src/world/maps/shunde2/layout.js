@@ -33,9 +33,10 @@ export const park2WestWalk = travelTable(referenceRoad.slice(westBankWalk.from, 
 function translateDistance(distance, invert) {
   let offset = 0;
   for (const span of editedSpans) {
-    const [from, to, targetFrom, targetTo] = invert
-      ? [span.newFrom, span.newTo, span.oldFrom, span.oldTo]
-      : [span.oldFrom, span.oldTo, span.newFrom, span.newTo];
+    const from = invert ? span.newFrom : span.oldFrom;
+    const to = invert ? span.newTo : span.oldTo;
+    const targetFrom = invert ? span.oldFrom : span.newFrom;
+    const targetTo = invert ? span.oldTo : span.newTo;
     if (distance < from) break;
     if (distance <= to) return targetFrom + (distance - from) * (targetTo - targetFrom) / (to - from);
     offset = targetTo - to;
@@ -101,6 +102,3 @@ export const park2Qingyun = [71, 54];
 export const park2Bridge = [399, 88];
 // 雾楹门立于北岸主路中轴，门洞正对东西向的行车方向。
 export const park2Gate = [0, -14.3];
-
-export const park2Stops = [[0, names.bridge], [501, names.gate], [772, names.lakeTower],
-  [1781, names.ridgeTower], [3419, names.bridge]].map(([distance, label]) => [park2RoadDistance(distance), label]);

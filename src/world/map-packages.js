@@ -17,6 +17,8 @@ const desired = new Map();
 const temporary = new Map();
 /** @type {Map<string, string | null>} */
 const roomSelections = new Map();
+/** @type {Map<string, {id: string, revision: string}>} */
+const pendingUninstalled = new Map();
 
 /** @param {MapPackage} pack */
 const identity = pack => pack.id + '@' + pack.mapRevision;
@@ -85,24 +87,69 @@ export function roomMapNeedsRestore(id) {
   return previous !== undefined && (previous ?? desired.get(id)) !== mapDefinition(id)?.mapRevision;
 }
 
-export function releaseRoomMapPackages() {
-  for (const { id, revision } of temporary.values()) {
+/**
+ * Prepare local revision when returning to a map ID that also exists locally (e.g. harbor@2 -> harbor@1).
+ * Returns a rollback callback in case building the local revision fails.
+ * @param {string} id
+ */
+export function prepareRoomMapReturn(id) {
+  const previous = roomSelections.get(id);
+  if (previous === undefined) return () => {};
+  const currentRevision = mapDefinition(id)?.mapRevision ?? null;
+  const targetRevision = previous ?? desired.get(id);
+  if (!targetRevision || targetRevision === currentRevision) return () => {};
+  selectMapRevision(id, targetRevision);
+  refreshPlayableMaps();
+  return () => {
+    if (currentRevision) {
+      selectMapRevision(id, currentRevision);
+      refreshPlayableMaps();
+    }
+  };
+}
+
+/** Unregister installed packages removed during a save restore once they are no longer active.
+ * @param {string | null} [preserveCampus]
+ */
+export function releaseDeferredMapPackages(preserveCampus = getActiveCampus()) {
+  let released = false;
+  for (const [key, { id, revision }] of pendingUninstalled) {
+    if ((preserveCampus && id === preserveCampus) || roomSelections.has(id)) continue;
+    pendingUninstalled.delete(key);
+    if (installed.has(key) || temporary.has(key)) continue;
+    unregisterCampus(id, revision);
+    unregisterMapDefinition(id, revision);
+    if (!mapDefinition(id) && desired.has(id) && mapDefinition(id, desired.get(id))) {
+      selectMapRevision(id, /** @type {string} */ (desired.get(id)));
+    }
+    released = true;
+  }
+  return released;
+}
+
+/** @param {{ preserveCampus?: string | null }} [options] */
+export function releaseRoomMapPackages({ preserveCampus = null } = {}) {
+  for (const [key, { id, revision }] of temporary) {
+    if (preserveCampus && id === preserveCampus) continue;
+    temporary.delete(key);
+    if (installed.has(key)) continue;
     unregisterCampus(id, revision);
     unregisterMapDefinition(id, revision);
   }
-  temporary.clear();
   for (const [id, previous] of roomSelections) {
+    if (preserveCampus && id === preserveCampus) continue;
     const revision = previous ?? desired.get(id);
     if (revision) selectMapRevision(id, revision);
+    roomSelections.delete(id);
   }
-  roomSelections.clear();
+  releaseDeferredMapPackages(preserveCampus ?? getActiveCampus());
   refreshPlayableMaps();
 }
 
 /** Activate newly installed revisions on maps that do not have a running scene. */
 export function refreshInstalledMapRevisions() {
   const active = getActiveCampus();
-  let updated = false;
+  let updated = releaseDeferredMapPackages(active);
   for (const [id, revision] of desired) {
     if (id !== active && !roomSelections.has(id) && mapDefinition(id)?.mapRevision !== revision && selectMapRevision(id, revision)) updated = true;
   }
@@ -118,25 +165,92 @@ function storedPackages(text) {
   } catch { return []; }
 }
 
-/** Restore installation metadata after the launcher or browser applies the player's saved library. */
+/** Reconcile in-memory installed map revisions against storage, deferring teardown only for the active map. */
 export function restoreInstalledMapPackages() {
   const storage = getStorage();
   let raw;
-  try { raw = storedPackages(storage?.getItem(installedMapPackagesKey)); } catch { return; }
+  try { raw = storedPackages(storage?.getItem(installedMapPackagesKey)); }
+  catch { return { changed: false, added: /** @type {string[]} */ ([]), removed: /** @type {string[]} */ ([]), deferred: /** @type {string[]} */ ([]) }; }
+
+  /** @type {Map<string, { pack: MapPackage, text: string }>} */
+  const incoming = new Map();
+  /** @type {Map<string, string>} */
+  const incomingDesired = new Map();
   for (const item of raw) {
     try {
       const pack = validateMapPackage(item);
-      const prepared = preparePackage(pack);
-      if (prepared) registerPackage(pack, prepared);
-      temporary.delete(identity(pack));
-      installed.set(identity(pack), JSON.stringify(pack));
-      desired.set(pack.id, pack.mapRevision);
+      const key = identity(pack);
+      incoming.set(key, { pack, text: JSON.stringify(pack) });
+      incomingDesired.set(pack.id, pack.mapRevision);
     } catch (error) {
       if (!(error instanceof MapPackageError)) throw error;
     }
   }
+
+  const active = getActiveCampus();
+  /** @type {string[]} */
+  const added = [];
+  /** @type {string[]} */
+  const removed = [];
+  /** @type {string[]} */
+  const deferred = [];
+  let changed = false;
+
+  for (const key of [...installed.keys()]) {
+    if (incoming.has(key)) continue;
+    installed.delete(key);
+    removed.push(key);
+    changed = true;
+    const split = key.lastIndexOf('@');
+    const id = key.slice(0, split);
+    const revision = key.slice(split + 1);
+    if (temporary.has(key)) continue;
+    if (id === active || roomSelections.has(id)) {
+      pendingUninstalled.set(key, { id, revision });
+      deferred.push(key);
+    } else {
+      pendingUninstalled.delete(key);
+      unregisterCampus(id, revision);
+      unregisterMapDefinition(id, revision);
+    }
+  }
+
+  for (const [id, previousRevision] of [...desired.entries()]) {
+    if (!incomingDesired.has(id)) {
+      desired.delete(id);
+      if (roomSelections.get(id) === previousRevision) roomSelections.set(id, null);
+    }
+  }
+
+  for (const [key, { pack, text }] of incoming) {
+    pendingUninstalled.delete(key);
+    try {
+      const prepared = preparePackage(pack);
+      if (prepared) {
+        registerPackage(pack, prepared);
+        added.push(key);
+        changed = true;
+      }
+      temporary.delete(key);
+      if (installed.get(key) !== text) changed = true;
+      installed.set(key, text);
+      if (desired.get(pack.id) !== pack.mapRevision) {
+        desired.set(pack.id, pack.mapRevision);
+        changed = true;
+      }
+    } catch (error) {
+      if (!(error instanceof MapPackageError)) throw error;
+    }
+  }
+
+  for (const [id, revision] of desired) {
+    if (id !== active && !roomSelections.has(id) && mapDefinition(id)?.mapRevision !== revision) {
+      if (selectMapRevision(id, revision)) changed = true;
+    }
+  }
   refreshInstalledMapRevisions();
   refreshPlayableMaps();
+  return { changed, added, removed, deferred };
 }
 
 /** Validate and persist a complete map before exposing it to route, travel, and replay lookups. @param {string} text */
@@ -155,6 +269,7 @@ export function installMapPackage(text) {
   }
   try { storage.setItem(installedMapPackagesKey, combined); }
   catch { throw new MapPackageError(identity(pack), 'could not save the map on this installation'); }
+  pendingUninstalled.delete(identity(pack));
   if (prepared) registerPackage(pack, prepared);
   temporary.delete(identity(pack));
   installed.set(identity(pack), JSON.stringify(pack));

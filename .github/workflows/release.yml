@@ -103,10 +103,20 @@ jobs:
             dist-v2/forzero-budget-mobile-${{ steps.meta.outputs.version }}.html
             dist-v2/release/v${{ steps.meta.outputs.version }}/
 
-  publish:
+  browser:
     needs: [scope, build]
+    if: ${{ !cancelled() && needs.scope.outputs.browser != '[]' && needs.build.result == 'success' }}
+    uses: ./.github/workflows/browser-checks.yml
+    with:
+      checks: ${{ needs.scope.outputs.browser }}
+      artifact: forzero-release-candidate
+      release_tag: ${{ inputs.release_tag }}
+
+  publish:
+    needs: [scope, build, browser]
     if: >-
-      ${{ !cancelled() && needs.scope.result == 'success' && needs.build.result == 'success' }}
+      ${{ !cancelled() && needs.scope.result == 'success' && needs.build.result == 'success' &&
+          (needs.browser.result == 'success' || needs.browser.result == 'skipped') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

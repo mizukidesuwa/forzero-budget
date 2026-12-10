@@ -30,6 +30,7 @@ jobs:
       windows: ${{ steps.select.outputs.windows }}
       lint: ${{ steps.select.outputs.lint }}
       build: ${{ steps.select.outputs.build }}
+      tools: ${{ steps.select.outputs.tools }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -44,26 +45,46 @@ jobs:
 
   source:
     needs: scope
-    if: needs.scope.outputs.lint == 'true' || needs.scope.outputs.build == 'true' || needs.scope.outputs.node != '[]'
+    if: >-
+      needs.scope.outputs.lint == 'true' || needs.scope.outputs.build == 'true' ||
+      needs.scope.outputs.node != '[]' || needs.scope.outputs.browser != '[]'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: ${{ (needs.scope.outputs.lint == 'true' || needs.scope.outputs.build == 'true') && 'npm' || '' }}
-      - if: needs.scope.outputs.lint == 'true' || needs.scope.outputs.build == 'true'
+          cache: ${{ (needs.scope.outputs.lint == 'true' || needs.scope.outputs.build == 'true' || needs.scope.outputs.tools == 'true') && 'npm' || '' }}
+      - if: needs.scope.outputs.lint == 'true' || needs.scope.outputs.build == 'true' || needs.scope.outputs.tools == 'true'
         run: npm ci
       - if: needs.scope.outputs.lint == 'true'
         run: |
           npm run lint:ast
           npm run typecheck
-      - if: needs.scope.outputs.build == 'true'
+      - if: needs.scope.outputs.build == 'true' || needs.scope.outputs.browser != '[]'
         run: npm run build
+      - if: needs.scope.outputs.browser != '[]'
+        uses: actions/upload-artifact@v4
+        with:
+          name: forzero-ci-build
+          if-no-files-found: error
+          overwrite: true
+          path: |
+            dist-v2/desktop/
+            dist-v2/build-manifest.json
+            dist-v2/forzero-budget-mobile.html
       - if: needs.scope.outputs.node != '[]'
         run: node scripts/verify-all.mjs --skip-build --checks="$CHECKS"
         env:
           CHECKS: ${{ join(fromJSON(needs.scope.outputs.node), ',') }}
+
+  browser:
+    needs: [scope, source]
+    if: ${{ !cancelled() && needs.scope.outputs.browser != '[]' && (needs.source.result == 'success' || needs.source.result == 'skipped') }}
+    uses: ./.github/workflows/browser-checks.yml
+    with:
+      checks: ${{ needs.scope.outputs.browser }}
+      artifact: forzero-ci-build
 
   windows:
     needs: scope
@@ -83,7 +104,7 @@ jobs:
   acceptance:
     name: Required checks
     if: ${{ always() }}
-    needs: [scope, source, windows]
+    needs: [scope, source, browser, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -95,7 +116,11 @@ jobs:
         env:
           PLAN: ${{ needs.scope.result }}
           SOURCE: ${{ needs.source.result }}
-          SOURCE_SELECTED: ${{ needs.scope.outputs.lint == 'true' || needs.scope.outputs.build == 'true' || needs.scope.outputs.node != '[]' }}
+          SOURCE_SELECTED: >-
+            ${{ needs.scope.outputs.lint == 'true' || needs.scope.outputs.build == 'true' ||
+                needs.scope.outputs.node != '[]' || needs.scope.outputs.browser != '[]' }}
+          BROWSER: ${{ needs.browser.result }}
+          BROWSER_SELECTED: ${{ needs.scope.outputs.browser != '[]' }}
           WINDOWS: ${{ needs.windows.result }}
           WINDOWS_SELECTED: ${{ needs.scope.outputs.windows != '[]' }}
         run: |
@@ -108,6 +133,7 @@ jobs:
             fi
           }
           require_result "$SOURCE_SELECTED" "$SOURCE"
+          require_result "$BROWSER_SELECTED" "$BROWSER"
           require_result "$WINDOWS_SELECTED" "$WINDOWS"
       - uses: actions/checkout@v4
         if: github.event_name == 'push' || inputs.release_tag

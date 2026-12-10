@@ -15,6 +15,9 @@ import { checkpointRecordKey, legacyCheckpointRecordKey, loadBest, personalResul
 import { pointDistance, putObstacle, streetCell } from '../src/world/geometry.js';
 import { resolveRouteRef, routeRefForCourse } from '../src/world/route-resolver.js';
 import { park2DirectionSigns } from '../src/world/maps/shunde2.js';
+import {
+  SURFACE_WORKER_TIMEOUT_MS, requestSurfaceMeshes, setSurfaceWorkerSource,
+} from '../src/world/maps/shunde2/surface-worker.js';
 import { park2NorthRoads, park2PerimeterRoads, park2RoadDistance, park2WestWalk } from '../src/world/maps/shunde2/layout.js';
 import { shunde2Detail, shunde2LakeSculpture, shunde2Neighborhoods } from '../src/world/maps/shunde2/details.js';
 import { campuses } from '../src/world/scene-builder.js';
@@ -29,9 +32,9 @@ import {
   courseIsLoop,
   coursesByCampus,
   courierLandmarks,
-  createBlindNav,
   createShadowChase,
   createWorldQuery,
+  foliage,
   getActiveWeatherId,
   guideProgressAt,
   liveDeltaMs,
@@ -85,6 +88,13 @@ setStorage({
 setActiveCampus('shunde2');
 buildRidingScene('shunde2');
 const query = createWorldQuery('shunde2');
+
+// The shared palm emitter gives its fronds these two facet normals.
+const foliageVertices = foliage.vertices;
+assert.ok(!foliageVertices.some((nx, i) => i % 11 === 3 && (
+  (nx === .07 && foliageVertices[i + 1] === .97 && foliageVertices[i + 2] === .20) ||
+  (nx === -.13 && foliageVertices[i + 1] === .95 && foliageVertices[i + 2] === -.20)
+)), 'Shunde2 foliage contains a palm frond');
 
 // 1. Qingyun Pagoda Hill mesh grounding
 {
@@ -405,17 +415,13 @@ const query = createWorldQuery('shunde2');
   assert.equal(chase.phase, 'headstart');
   chase.stop();
 
-  const blind = createBlindNav();
-  setActiveWeather('day');
-  blind.setEnabled(true);
-  assert.equal(blind.enter(getActiveWeatherId(), setActiveWeather), true);
+  setActiveWeather('night');
   assert.equal(getActiveWeatherId(), 'night');
-  blind.leave(setActiveWeather);
-  assert.equal(getActiveWeatherId(), 'day');
-
   const trial = new TimeTrial(event, stockBike, 'bike', null, query);
-  trial.start();
+  trial.start({ weather: 'night' });
   assert.equal(trial.phase, 'count');
+  assert.equal(trial.rideEnvironment.weather, 'night');
+  setActiveWeather('day');
 
   assert.equal(courierLandmarks('shunde2').length, 10, 'shunde2 must expose 10 courier landmarks');
 }
@@ -902,6 +908,77 @@ const query = createWorldQuery('shunde2');
   assert.deepEqual([road, terrain].map(mesh => [mesh.vertices.length, mesh.indices.length]), meshSizes);
   assert.deepEqual(probes.map(([px, pz]) => query.terrainMeshHeight(px, pz)), ground);
   assert.equal(otherMap.terrainMeshHeight(0, 0), null);
+}
+
+// T04: Worker timeout, cancellation, superseded response ignoring, and Blob URL cleanup.
+{
+  assert.ok(SURFACE_WORKER_TIMEOUT_MS >= 1000);
+  const instances = [];
+  const revoked = [];
+  let urlSeq = 0;
+  setSurfaceWorkerSource(() => new Blob(['/* qa worker stub */'], { type: 'text/javascript' }));
+
+  class FakeWorker {
+    constructor(url) {
+      this.url = url;
+      this.terminated = false;
+      this.onmessage = null;
+      this.onerror = null;
+      this.onmessageerror = null;
+      instances.push(this);
+    }
+    postMessage(msg) { this.lastMessage = msg; }
+    terminate() { this.terminated = true; }
+  }
+  const deps = {
+    WorkerCtor: FakeWorker,
+    createUrl: () => `blob:qa-worker-${++urlSeq}`,
+    revokeUrl: url => revoked.push(url),
+  };
+
+  // 1. Hung worker rejects on timeout, terminates worker, revokes URL once, and ignores late message.
+  await assert.rejects(
+    requestSurfaceMeshes({ ...deps, timeoutMs: 25 }),
+    /timed out/,
+  );
+  assert.equal(instances[0].terminated, true);
+  assert.deepEqual(revoked, ['blob:qa-worker-1']);
+
+  // 2. AbortSignal cancels worker cleanly and revokes Blob URL once.
+  const ac = new AbortController();
+  const aborted = requestSurfaceMeshes({ ...deps, timeoutMs: 5000, signal: ac.signal });
+  ac.abort();
+  await assert.rejects(aborted, /cancelled/);
+  assert.equal(instances[1].terminated, true);
+  assert.deepEqual(revoked, ['blob:qa-worker-1', 'blob:qa-worker-2']);
+
+  // 3. Stale requestId ignored when a newer request succeeds.
+  let holdFirst;
+  class OrderedWorker extends FakeWorker {
+    postMessage(msg) {
+      super.postMessage(msg);
+      if (instances.length === 3) {
+        holdFirst = () => this.onmessage?.({ data: [{ vertices: new Float64Array(11), indices: new Uint32Array(3) }, { vertices: new Float64Array(11), indices: new Uint32Array(3) }] });
+      } else if (instances.length === 4) {
+        queueMicrotask(() => this.onmessage?.({
+          data: [
+            { vertices: new Float64Array(22), indices: new Uint32Array(3) },
+            { vertices: new Float64Array(22), indices: new Uint32Array(3) },
+          ],
+        }));
+      }
+    }
+  }
+  const reqOld = requestSurfaceMeshes({ ...deps, WorkerCtor: OrderedWorker, timeoutMs: 5000 });
+  const reqNew = requestSurfaceMeshes({ ...deps, WorkerCtor: OrderedWorker, timeoutMs: 5000 });
+  holdFirst?.();
+  await assert.rejects(reqOld, /Superseded/);
+  const freshMeshes = await reqNew;
+  assert.equal(freshMeshes[0].vertices.length, 22);
+  assert.equal(instances[2].terminated, true);
+  assert.equal(instances[3].terminated, true);
+  assert.equal(revoked.length, 4);
+  setSurfaceWorkerSource(undefined);
 }
 
 console.log('verify-shunde2 passed: 4 routes, perimeter loops, neighborhood footprints, shared terrain, switchback crossings, slope exploration, road/ground junctions, gravel, water, rail impacts, cliff recovery, sculpture, gameplay modes, scoped records and fixed route codes.');

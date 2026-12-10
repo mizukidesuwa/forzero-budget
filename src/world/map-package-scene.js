@@ -1,12 +1,12 @@
 // @ts-check
 import { frontageMaterial as finish, londonBoundaryRail } from '../data/map-assets.js';
-import { clamp, ROAD_Y } from '../core/math.js';
+import { add, clamp, ROAD_Y, scale } from '../core/math.js';
 import { flyoverClearance } from '../data/traffic.js';
 import { terrainStepRules } from '../data/surfaces.js';
 import { facadeMaterials, mapAuthoringLimits as limits, mapColliderMargin, mapTerrainAppearance } from '../data/map-authoring.js';
 import { emitFloweringTree, emitReedClump, emitParkPavilion, emitFrontageCourse, emitBoundaryRail, emitSashWindow, emitCantedBay, emitSteppedGable, createCycleFootbridge, emitCycleFootbridge, emitCampusPortal, emitBarrier, emitParkBench, emitQuarryBlock, emitStreetLamp, emitStreetTreeBed } from './assets/index.js';
 import {
-  along, foliage, campusFootprint, closeToBlock, emitTerrain, indexStreets, joinTrack,
+  addLampSite, along, courseFrame, foliage, campusFootprint, closeToBlock, emitTerrain, indexStreets, joinTrack,
   makeCourse, nearestPathSpot, ribbon, road, scenery, street, streetCell, streetGapSquared,
 } from './geometry.js';
 import { MapPackageError } from './map-package-format.js';
@@ -16,7 +16,7 @@ import { courseDeckRiseAt } from './query.js';
 /** @typedef {import('./map-package-format.js').MapAsset} MapAsset */
 /** @typedef {import('./map-package-format.js').MapSpawn} MapSpawn */
 /** @typedef {ReturnType<typeof street>} RoadPath */
-/** @typedef {{scenery: Pick<typeof scenery, 'box' | 'quad' | 'tube' | 'triangle'>, foliage: Pick<typeof foliage, 'ellipsoid'|'tube'|'triangle'>, footprint?: (x: number, z: number, width: number, depth: number, yaw: number, height: number) => void}} MapAssetSinks */
+/** @typedef {{scenery: Pick<typeof scenery, 'box' | 'quad' | 'tube' | 'triangle'>, foliage: Pick<typeof foliage, 'ellipsoid'|'tube'|'triangle'>, footprint?: (x: number, z: number, width: number, depth: number, yaw: number, height: number) => void, lamp?: (position: number[]) => void}} MapAssetSinks */
 
 /** @param {MapAsset} spec @param {MapAssetSinks} sinks */
 function emitMapAsset(spec, sinks) {
@@ -199,15 +199,27 @@ export function createMapPackageScene(pack) {
     }
     const event = makeCourse(course.id, course.name, course.description, path,
       course.gates.map(gate => [gate.at, gate.name, gate.halfWidth]), path.length,
-      { campus: pack.id, mapRevision: pack.mapRevision, flyover: course.flyover, surfaces });
-    const [x, , z] = event.spawn;
-    const deck = course.flyover ? flyoverAt(x, z) : null;
-    if (!inside(x, z) || (deck === null
-      ? !safeToRide(x, z) || surfaceKindAt(x, z) === 'grass'
-      : waterHazardAt(x, z, deck) || cliffHazardAt(x, z, deck, deck) || Boolean(buildingAt(x, z, mapColliderMargin, deck)))) {
+      { campus: pack.id, mapRevision: pack.mapRevision, flyover: course.flyover, surfaces, bounds });
+    /** @param {readonly number[]} origin @param {readonly number[]} forwardTangent */
+    const safeStartApproach = (origin, forwardTangent) => {
+      for (const backOffset of [1.6, 5.2]) {
+        const [x, , z] = add(origin, scale(forwardTangent, -backOffset));
+        const deck = course.flyover ? flyoverAt(x, z) : null;
+        const ok = inside(x, z) && (deck === null
+          ? safeToRide(x, z) && surfaceKindAt(x, z) !== 'grass'
+          : !waterHazardAt(x, z, deck) && !cliffHazardAt(x, z, deck, deck) && !buildingAt(x, z, mapColliderMargin, deck));
+        if (!ok) return false;
+      }
+      return true;
+    };
+    const firstFrame = courseFrame(path, 0);
+    if (!safeStartApproach(firstFrame.p, firstFrame.f)) {
       throw new MapPackageError(course.id, 'allow room for a paved or gravel start approach');
     }
-    return event;
+    const lastFrame = courseFrame(path, path.length);
+    return Object.assign(event, {
+      supportsReverse: safeStartApproach(lastFrame.p, scale(lastFrame.f, -1)),
+    });
   });
 
   const eventById = new Map(events.map(event => [event.id, event]));
@@ -254,6 +266,7 @@ export function createMapPackageScene(pack) {
         continue;
       }
       emitMapAsset(spec, {
+        lamp: position => addLampSite(lift(position)),
         foliage: {
           ellipsoid(p,r,color,lon,lat,roll,yaw) { foliage.ellipsoid(lift(p),r,color,lon,lat,roll,yaw); },
           tube(a,b,r1,r2,color,sides,capped) { foliage.tube(lift(a),lift(b),r1,r2,color,sides,capped); },

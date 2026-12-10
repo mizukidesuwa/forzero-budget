@@ -9,6 +9,8 @@ const ROOT = path.resolve(import.meta.dirname, '..');
 const argv = process.argv.slice(2);
 const skipBuild = argv.includes('--skip-build');
 const githubMode = argv.includes('--github');
+const lightMode = argv.includes('--light');
+const requireWindows = argv.includes('--require-windows') || (githubMode && !lightMode);
 const outIndex = argv.indexOf('--out');
 if (outIndex >= 0 && (!argv[outIndex + 1] || argv[outIndex + 1].startsWith('--'))) {
   throw new Error('--out requires a directory path');
@@ -24,7 +26,9 @@ const githubOut = githubMode ? checkedGitHubOutput(outDir) : null;
 const buildDir = path.join(ROOT,'dist-v2');
 
 if (!skipBuild) {
-  const buildResult = spawnSync(process.execPath, ['scripts/build.mjs', '--release', ...argv.filter(arg=>arg==='--bundle-node')], {
+  const buildArgs = ['scripts/build.mjs', '--release'];
+  if (requireWindows || argv.includes('--bundle-node')) buildArgs.push('--bundle-node');
+  const buildResult = spawnSync(process.execPath, buildArgs, {
     cwd: ROOT,
     stdio: 'inherit',
   });
@@ -64,6 +68,9 @@ const winZipFile = `forzero-budget-windows-x64-${version}.zip`;
 const build = readBuildManifest(buildDir,pkg);
 assert.equal(build.kind,'release','Staging requires a completed release build.');
 const releaseFiles = build.artifacts.map(entry=>entry.file);
+if (requireWindows && !releaseFiles.includes(winZipFile)) {
+  throw new Error(`Full release staging requires ${winZipFile} (rebuild with --bundle-node, Windows runtime and matching LICENSE, or pass --light for lightweight staging).`);
+}
 const allowedReleaseFiles = releaseFiles.includes(winZipFile) ? [...requiredReleaseFiles,winZipFile] : requiredReleaseFiles;
 assert.deepEqual([...releaseFiles].sort(),[...allowedReleaseFiles].sort(),'Unexpected files in the release build manifest.');
 for (const entry of build.artifacts) checkBuildFile(buildDir,entry);
@@ -353,7 +360,7 @@ function publishGitHubExport(target) {
     return stats;
   } finally {
     try {
-      if (temp && !retainPrevious) fs.rmSync(temp, { recursive: true, force: true });
+      if (temp && !retainPrevious) fs.rmSync(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 250 });
       if (retainPrevious) console.error(`Previous GitHub export retained in ${path.join(temp, 'previous')}`);
     } finally {
       fs.rmdirSync(lock);

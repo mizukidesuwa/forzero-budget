@@ -6,13 +6,13 @@ import { worldState } from '../../core/state.js';
 import { shunde2English, shunde2Names as names } from '../../data/shunde2-places.js';
 import { shunde2Road, shunde2SeedRoutes } from '../../data/shunde2-road.js';
 import {
-  emitDeciduous, emitLeapingCarp, emitLowTree, emitMountainTree, emitPagoda, emitPagodaBase, emitPalm,
+  emitDeciduous, emitLeapingCarp, emitLowTree, emitMountainTree, emitPagoda, emitPagodaBase,
   emitParkBackdropBuilding, emitParkBackdropHill, emitParkBackdropHouse, emitParkBench, emitParkDirectionSign, emitParkGate, emitRailFence,
   emitTrailPost, pagodaPalettes,
 } from '../assets/index.js';
 import { OBSTACLE_MARGIN } from '../collision-index.js';
 import {
-  ROAD_CELL, along, campusFixtures, campusFootprint, closeToBlock, courseFrame, emitTerrain, foliage, indexStreets, masonry,
+  ROAD_CELL, addLampSite, along, campusFixtures, campusFootprint, closeToBlock, courseFrame, emitTerrain, foliage, indexStreets, masonry,
   namedSign, placeTravelSign, plate, pointDistance, road, scenery, streetCell, treeSites, travelTable, water,
 } from '../geometry.js';
 import { createShunde2Courses } from './shunde2/courses.js';
@@ -192,25 +192,21 @@ export const park2FootRoadDist = (x, z) => park2FootSide(x, z).gap;
 // ===== 高度系统：平滑山体 + 每条路的走廊（最近一条生效） =====
 function nearestOnPath(path, segs, x, z) {
   const gx = Math.floor(x / ROAD_CELL), gz = Math.floor(z / ROAD_CELL);
-  let list = null;
+  let best = null, bestT = 0, bd = Infinity;
   for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
     const found = segs.get((gx + dx) * 4096 + (gz + dz));
     if (!found) continue;
-    if (!list) list = [];
-    for (const seg of found) list.push(seg);
-  }
-  if (!list) return null;
-  let best = null, bd = Infinity;
-  for (const seg of list) {
-    const dx = x - seg.x, dz = z - seg.z;
-    const t = clamp((dx * seg.dx + dz * seg.dz) * seg.ratio, 0, 1);
-    const d2 = (dx - seg.dx * t) ** 2 + (dz - seg.dz * t) ** 2;
-    if (d2 < bd) { bd = d2; best = { seg, t }; }
+    for (const seg of found) {
+      const sx = x - seg.x, sz = z - seg.z;
+      const t = clamp((sx * seg.dx + sz * seg.dz) * seg.ratio, 0, 1);
+      const d2 = (sx - seg.dx * t) ** 2 + (sz - seg.dz * t) ** 2;
+      if (d2 < bd) { bd = d2; best = seg; bestT = t; }
+    }
   }
   if (!best) return null;
   const rows = path.rows;
-  const d0 = rows[best.seg.row - 1].distance, d1 = rows[best.seg.row].distance;
-  return { gap: Math.sqrt(bd), distance: d0 + (d1 - d0) * best.t };
+  const d0 = rows[best.row - 1].distance, d1 = rows[best.row].distance;
+  return { gap: Math.sqrt(bd), distance: d0 + (d1 - d0) * bestT };
 }
 
 // 阶段开关：先把路搭准，山体后做。true = 暂时关掉山。
@@ -344,33 +340,56 @@ function corridorWindow(segs, span) {
   return win;
 }
 
-function corridorBranches(path, segs, heightAt, widthFn, shoulder, blend, x, z) {
+// Bound the interpolated half-widths by rounding up to the next whole meter.
+const mainCorridorHalfWidthCeiling = 1 + Math.floor(Math.max(...shunde2Detail.widthTransitions
+  .flatMap(({ before, after }) => [before, after])) * 0.5);
+const bridgeCorridorHalfWidthCeiling = 1 + Math.floor(Math.max(gardenStreet.width, park2BridgePath.width,
+  park2BridgePath.width + shunde2Detail.bridgeApron.extraHalfWidth));
+
+// Reuse candidate storage across synchronous height queries. The callbacks read fixed road profiles.
+const corridorCandidates = { gaps: [], edges: [], distances: [] };
+
+function addCorridorBranches(branches, path, segs, heightAt, widthFn, shoulder, blend, x, z, widthCeiling) {
+  const maxGap = widthCeiling + shoulder + blend;
   const gx = Math.floor(x / ROAD_CELL), gz = Math.floor(z / ROAD_CELL);
   const span = Math.max(2, Math.ceil((blend + 12) / ROAD_CELL));
   const found = corridorWindow(segs, span).get(gx * 4096 + gz);
-  if (!found) return [];
-  const hits = [];
+  if (!found) return;
+  const { gaps, edges, distances } = corridorCandidates;
+  const rows = path.rows;
+  let hits = 0;
   for (const seg of found) {
     const sx = x - seg.x, sz = z - seg.z;
     const t = clamp((sx * seg.dx + sz * seg.dz) * seg.ratio, 0, 1);
-    const gap = Math.hypot(sx - seg.dx * t, sz - seg.dz * t);
-    const rows = path.rows;
+    const deltaX = sx - seg.dx * t, deltaZ = sz - seg.dz * t;
+    if (Math.abs(deltaX) >= maxGap || Math.abs(deltaZ) >= maxGap) continue;
+    const gap = Math.hypot(deltaX, deltaZ);
+    if (gap >= maxGap) continue;
     const d0 = rows[seg.row - 1].distance, d1 = rows[seg.row].distance;
     const distance = d0 + (d1 - d0) * t;
     const edge = widthFn(distance) + shoulder;
-    if (gap < edge + blend) hits.push({ gap, edge, blend, distance });
+    if (gap < edge + blend) {
+      gaps[hits] = gap;
+      edges[hits] = edge;
+      distances[hits++] = distance;
+    }
   }
-  if (!hits.length) return [];
-  hits.sort((a, b) => a.gap - b.gap || a.distance - b.distance);
-  const branches = [];
-  for (const h of hits) {
-    if (branches.some(b => Math.abs(b.distance - h.distance) < 45)) continue;
-    branches.push({
-      gap: h.gap, edge: h.edge, blend: h.blend, distance: h.distance,
-      height: heightAt(h.distance),
-    });
+  // Match the previous gap-first sort and chainage tie break without allocating a record per hit.
+  while (hits) {
+    let closest = -1, gap = Infinity, distance = Infinity;
+    for (let i = 0; i < hits; i++) {
+      if (gaps[i] < gap || (closest >= 0 && gaps[i] === gap && distances[i] < distance)) {
+        closest = i;
+        gap = gaps[i];
+        distance = distances[i];
+      }
+    }
+    if (closest < 0) break;
+    branches.push({ gap, edge: edges[closest], blend, distance, height: heightAt(distance) });
+    for (let i = 0; i < hits; i++) {
+      if (Math.abs(distances[i] - distance) < 45) gaps[i] = Infinity;
+    }
   }
-  return branches;
 }
 
 // 湖滨主路山脚段的湖侧判定。
@@ -391,10 +410,11 @@ export function park2FootSide(x, z) {
 
 function park2GroundHeight(x, z) {
   const base = park2Pure(x, z);
-  const list = [
-    ...corridorBranches(park2Path, park2Segments, park2RouteHeightAt, d => park2WidthAt(d) * 0.5, 3.0, shunde2Road.mainRoadBlend, x, z),
-    ...corridorBranches(park2BridgePath, park2BridgeSegments, park2BridgeHeightAt, park2BridgeHalfWidthAt, 2.0, 18.0, x, z),
-  ];
+  const list = [];
+  addCorridorBranches(list, park2Path, park2Segments, park2RouteHeightAt, d => park2WidthAt(d) * 0.5,
+    3.0, shunde2Road.mainRoadBlend, x, z, mainCorridorHalfWidthCeiling);
+  addCorridorBranches(list, park2BridgePath, park2BridgeSegments, park2BridgeHeightAt, park2BridgeHalfWidthAt,
+    2.0, 18.0, x, z, bridgeCorridorHalfWidthCeiling);
   // 路堑封顶：靠近任一条路时，地面不得高于该路路面，且随离开路缘按 0.45 的坡度抬升。
   // 否则相邻且高差很大的两条路（例如环山道与东侧上山段）会把混合高度顶到低处路面之上，
   // 5 m 地形网格就会从路面里穿出来，表现为路面上跳动/闪烁的深色块。
@@ -505,7 +525,7 @@ function park2RoadCoverage() {
     { path: park2BridgePath, halfWidthAt: park2BridgeHalfWidthAt, materialAt: () => asphalt },
     { path: park2WestWalk, halfWidthAt: () => park2WestWalk.width, materialAt: () => walkGravel },
     ...park2LocalRoads.map(({ path, kind, step }) => ({
-      path, step, halfWidthAt: () => path.width, materialAt: () => kind === 'paved' ? asphalt : walkGravel,
+      path, step, markings: false, halfWidthAt: () => path.width, materialAt: () => kind === 'paved' ? asphalt : walkGravel,
     })),
   ], { heightAt: park2Height, step: shunde2Road.meshStep });
 }
@@ -713,7 +733,8 @@ function preparePark2Surfaces() {
       const request = requestSurfaceMeshes();
       if (!request) return null;
       preparingSurfaces = request.then(meshes => { park2SurfaceMeshes = meshes; })
-        .catch(() => { workerFailed = true; });
+        .catch(() => { workerFailed = true; })
+        .finally(() => { preparingSurfaces = null; });
     } catch { workerFailed = true; return null; }
   }
   return preparingSurfaces;
@@ -884,7 +905,6 @@ function park2TreeSinks(x, z) {
     },
     foliage: {
       ellipsoid: (p, ...args) => foliage.ellipsoid(lift(p), ...args),
-      triangle: (a, b, c, ...args) => foliage.triangle(lift(a), lift(b), lift(c), ...args),
     },
   };
 }
@@ -893,8 +913,9 @@ function park2Deciduous(x, z, size, variant) {
   emitDeciduous({ x, z, size, variant }, park2TreeSinks(x, z));
 }
 
-function park2Palm(x, z, size) {
-  emitPalm({ x, z, size }, park2TreeSinks(x, z));
+function skipRetiredPalmPlacement() {
+  // Keep the original size draw and the bearing and reach draws for each of the 12 fronds.
+  for (let draws = 1 + 2 * 12; draws > 0; draws--) random();
 }
 
 function plantPark2Shore() {
@@ -998,7 +1019,7 @@ export function buildShunde2World() {
     d += mountain ? treeSpacing.mountain : treeSpacing.lake;
     if (lakeside || !park2TreePlantable(x, z, 4.0)) continue;
     const h = park2Height(x, z);
-    if (!mountain && i % 5 === 0) park2Palm(x, z, .86 + random() * .28);
+    if (!mountain && i % 5 === 0) skipRetiredPalmPlacement();
     else if (i % 3 === 0) park2Deciduous(x, z, .95 + random() * .28, h > 34 ? 1 : 2);
     else plantPark2Canopy(x, z, 2.1 + random() * 1.6, true);
   }
@@ -1008,7 +1029,7 @@ export function buildShunde2World() {
     const x = -70 + random() * 200, z = -46 + random() * 62;
     if (park2InWater(x, z)) continue;
     if (!park2TreePlantable(x, z, 3.4)) continue;
-    if (random() < .34) park2Palm(x, z, .9 + random() * .5);
+    if (random() < .34) skipRetiredPalmPlacement();
     else if (random() < .5) emitLowTree({ x, z, size: 2.0 + random() * 1.3, crown: random() < .5 ? '#6f8a4e' : '#7d9455' }, park2TreeSinks(x, z));
     else plantPark2Canopy(x, z, 2.2 + random() * 2.4, true);
   }
@@ -1081,7 +1102,7 @@ export function buildShunde2World() {
 
   // 牌坊与旅行站
   const gateBase = park2Height(park2Gate[0], park2Gate[1]);
-  emitParkGate({ x: park2Gate[0], z: park2Gate[1], yaw: 0, base: gateBase }, { masonry, campusFixtures });
+  emitParkGate({ x: park2Gate[0], z: park2Gate[1], yaw: 0, base: gateBase }, { masonry, campusFixtures, lamp: addLampSite });
   placeTravelSign(park2Gate[0] + 10, park2Gate[1] - 8.5, names.station, names.map, Math.PI / 2);
 }
 

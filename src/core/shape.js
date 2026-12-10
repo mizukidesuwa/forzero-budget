@@ -30,11 +30,26 @@ export class Shape {
     return index;
   }
 
-  triangle(a, b, c, color, normal = UP) {
+  /**
+   * @param {number[]} a
+   * @param {number[]} b
+   * @param {number[]} c
+   * @param {string | number[]} color
+   * @param {number[]} [normal]
+   * @param {[number, number][] | null} [uvs]
+   */
+  triangle(a, b, c, color, normal = UP, uvs = null) {
     const tint = rgb(color);
-    const start = this.vertex(a, normal, tint);
-    this.vertex(b, normal, tint);
-    this.vertex(c, normal, tint);
+    const start = uvs
+      ? this.vertex(a, normal, tint, uvs[0][0], uvs[0][1])
+      : this.vertex(a, normal, tint);
+    if (uvs) {
+      this.vertex(b, normal, tint, uvs[1][0], uvs[1][1]);
+      this.vertex(c, normal, tint, uvs[2][0], uvs[2][1]);
+    } else {
+      this.vertex(b, normal, tint);
+      this.vertex(c, normal, tint);
+    }
     this.indices.push(start, start + 1, start + 2);
   }
 

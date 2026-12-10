@@ -11,9 +11,9 @@
 /**
  * Emit the Shunfengshan memorial archway with stone columns, lintels and tiled eaves.
  * @param {{ x?: number, z?: number, yaw?: number, base?: number }} spec
- * @param {{ masonry: MasonrySink, campusFixtures: CampusFixture[] }} sinks
+ * @param {{ masonry: MasonrySink, campusFixtures: CampusFixture[], lamp?: (position: number[]) => void }} sinks
  */
-export function emitParkGate(spec, { masonry, campusFixtures }) {
+export function emitParkGate(spec, { masonry, campusFixtures, lamp }) {
   const { x = 0, z = 0, yaw = 0, base = 0 } = spec;
   const stone = '#bda990', trim = '#e4cda3', roof = '#97522f';
   const c = Math.cos(yaw), s = Math.sin(yaw);
@@ -30,6 +30,10 @@ export function emitParkGate(spec, { masonry, campusFixtures }) {
       masonry.box([px, base + .82, pz], [1.8, .44, 1.8], trim);
       masonry.tube([px, base + 1.0, pz], [px, base + h, pz], .85, .72, trim, 8);
       campusFixtures.push({ name: '牌坊龙柱', x: px, z: pz, w: 2.2, depth: 2.2, height: base + h, c: 1, s: 0 });
+      if (Math.abs(gz) === 8.75 && lamp) {
+        const [lx, lz] = at(gx, gz - Math.sign(gz) * .94);
+        lamp([lx, base + 2.65, lz]);
+      }
     }
     if (!tall) continue;
     const [bx, bz] = at(0, gz);

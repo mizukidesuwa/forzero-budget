@@ -61,6 +61,7 @@ function projectVehicle(spec, project) {
   const meshes = mounts.map(mount => [mount.caster ? model.casters : model.wheels, mount.center]);
   meshes.push([model.frame, [0, 0, 0]]);
   if (model.steering) meshes.push([model.steering, model.pivot]);
+  if (model.forkLower) meshes.push([model.forkLower, model.pivot]);
 
   const depth = vehicle === 'chair'
     ? ([x, y, z]) => z - .52 * x + .31 * y

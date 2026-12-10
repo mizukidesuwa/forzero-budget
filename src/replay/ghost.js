@@ -1,6 +1,5 @@
 import { desktopInstallId } from '../core/browser-storage.js';
-import { MAX_RUN_MS, SAMPLE_MS } from '../core/clock.js';
-import { clamp, dot, lerpPoint, mix, subtract } from '../core/math.js';
+import { clamp, mix } from '../core/math.js';
 import { getActiveCampus, worldState } from '../core/state.js';
 import { mapDefinition } from '../data/maps.js';
 import { recordRules } from '../data/race.js';
@@ -13,44 +12,28 @@ import { courseVariantRules } from '../data/race.js';
 import { readSeedCode } from '../race/seed-code.js';
 import { knownRaceEnvironmentKey, legacyRaceEnvironmentKey } from '../race/environment-key.js';
 import {
-  bicycleAppearance, bicycleStyle, frameChoices, knownPaint, maxBikeSpeed,
+  bicycleAppearance, bicycleStyle, frameChoices, knownPaint,
   riderName, tyreChoices, vehicleChoices,
 } from '../ride/vehicles.js';
 import { normalizeSkinSpec, skinForProfile, skinSpecHash } from '../ride/rider-skin.js';
-import { onCampusGround, rideElevation } from '../world/query.js';
+import { onCampusGround } from '../world/query.js';
 import { getCampusProvider } from '../world/registry.js';
 import { resolveRouteRef, routeRefForCourse } from '../world/route-resolver.js';
 import { makeNetworkCourse, networkForCampus } from '../world/seed-courses.js';
 import { poseJump } from './pose-jump.js';
+import {
+  MAX_REPLAY_SAMPLES, crossesGate, packPose, recordingRules,
+  referenceCornerScores, validCornerScores, validGhostRun, validReplay, validReplayTiming,
+} from './replay-core.js';
+
+export {
+  MAX_REPLAY_SAMPLES, crossesGate, packPose, recordingRules,
+  referenceCornerScores, validCornerScores, validGhostRun, validReplay, validReplayTiming,
+};
 
 export const GHOST_FORMAT = 'litchi-ghost';
 export const GHOST_VERSION = 1;
 export const MAX_GHOST_BYTES = recordRules.maxBytes;
-export const MAX_REPLAY_SAMPLES = 8200;
-
-export function recordingRules(vehicle) {
-  return {
-    limit: vehicleChoices[vehicle].recordLimit ?? MAX_RUN_MS,
-    interval: vehicleChoices[vehicle].recordInterval ?? SAMPLE_MS,
-  };
-}
-
-export function crossesGate(gate, previous, next, margin = 0) {
-  const a = dot(subtract(previous, gate.p), gate.f), b = dot(subtract(next, gate.p), gate.f);
-  if (a > 0 || b <= 0) return null;
-  const at = -a / (b - a), hit = lerpPoint(previous, next, at);
-  if (gate.rise > .4 && Math.abs(hit[1] - gate.p[1] - gate.rise) > .85) return null;
-  const offset = dot(subtract(hit, gate.p), gate.side);
-  return offset >= (gate.minCross ?? -gate.half) - margin && offset <= (gate.maxCross ?? gate.half) + margin ? at : null;
-}
-
-export function packPose(t, r, heightAt = (x, z) => rideElevation(x, z)) {
-  const q = (x, f) => Math.round(x * f) / f;
-  return [
-    q(t, 1000), q(r.position[0], 1000), q(r.position[1] - heightAt(r.position[0], r.position[2]), 1000), q(r.position[2], 1000),
-    q(r.heading, 10000), q(r.speed, 1000), q(r.travel, 1000), q(r.steering, 1000),
-  ];
-}
 
 export function replayAt(record, time, campus = getActiveCampus()) {
   if (!record || time < 0 || time > record.time + 1400) return null;
@@ -69,59 +52,6 @@ export function replayAt(record, time, campus = getActiveCampus()) {
     position: onCampusGround([mix(a[1], b[1], q), mix(a[2], b[2], q), mix(a[3], b[3], q)], campus),
     heading: a[4] + angle * q, speed: mix(a[5], b[5], q), travel: mix(a[6], b[6], q), steering: mix(a[7], b[7], q),
   };
-}
-
-export function validReplayTiming(record, gateCount) {
-  return record && Number.isFinite(record.time) && record.time > 0 && Number.isSafeInteger(Math.ceil(record.time)) &&
-    gateCount >= 2 && Array.isArray(record.splits) && record.splits.length === gateCount &&
-    record.splits.every((time, i) => Number.isFinite(time) && time >= 0 && time <= record.time && (i === 0 || time > record.splits[i - 1]));
-}
-
-export function validReplay(record, gateCount) {
-  return validReplayTiming(record, gateCount) &&
-    Array.isArray(record.samples) && record.samples.length >= 2 && record.samples.length <= MAX_REPLAY_SAMPLES &&
-    record.samples.every((sample, i) => Array.isArray(sample) && sample.length === 8 && sample.every(Number.isFinite) &&
-      sample[0] >= 0 && sample[0] <= record.time + 1 && (i === 0 || sample[0] > record.samples[i - 1][0]));
-}
-
-/** @param {any} run @param {import('../data/maps.cjs').MapBounds | undefined} bounds */
-export function validGhostRun(run, bounds) {
-  return Boolean(bounds && validReplay(run, run?.splits?.length) && run.samples[0][0]===0 &&
-    Math.abs(run.samples.at(-1)[0]-run.time)<=1 && Math.abs(run.splits.at(-1)-run.time)<=1 &&
-    run.samples.every(([,x,y,z,heading,speed,travel,steer])=>
-      x>=bounds.minX-10 && x<=bounds.maxX+10 && z>=bounds.minZ-10 && z<=bounds.maxZ+10 &&
-      Math.abs(y)<=40 && Math.abs(heading)<=Math.PI+.01 && Math.abs(speed)<=50 &&
-      Math.abs(travel)<=run.time*.05+10 && Math.abs(steer)<=1.01));
-}
-
-export function referenceCornerScores(event, record, vehicle = 'bike') {
-  const sampleGap = Math.max(300, recordingRules(vehicle).interval * 1.75);
-  const locate = mark => {
-    const i = event.gates.findIndex(gate => gate.distance >= mark.distance);
-    const earliest = (record.splits[i - 1] ?? 0) - 350;
-    const latest = record.splits[i] + 350;
-    const samples = record.samples;
-    for (let j = 1; j < samples.length; j++) {
-      const a = samples[j - 1], b = samples[j];
-      if (b[0] < earliest) continue;
-      if (a[0] > latest) break;
-      if (b[0] - a[0] > sampleGap || b[6] <= a[6]) continue;
-      const fraction = crossesGate(mark, [a[1], a[2], a[3]], [b[1], b[2], b[3]]);
-      if (fraction !== null) return { time: mix(a[0], b[0], fraction), speed: mix(a[5], b[5], fraction) };
-    }
-    return null;
-  };
-  return event.corners.map(corner => {
-    const entry = locate(corner.entry), exit = locate(corner.exit);
-    if (!exit) return null;
-    return { speed: exit.speed, duration: entry && exit.time > entry.time ? exit.time - entry.time : null };
-  });
-}
-
-export function validCornerScores(scores, count, total) {
-  return Array.isArray(scores) && scores.length === count && scores.every(score => score === null ||
-    (score && Number.isFinite(score.speed) && score.speed >= 0 && score.speed <= maxBikeSpeed + 1 &&
-      (score.duration === null || Number.isFinite(score.duration) && score.duration > 0 && score.duration <= total)));
 }
 
 export function makeGhostFile(event, run, profile) {
@@ -268,6 +198,16 @@ export function loadFriendGhost({ course, rider, run }, activeCampus = getActive
 
 export const friendScoreKey = ['campus', 'courseId', 'layout', 'vehicle', 'name', 'time'];
 let friendArchive;
+let friendArchiveRevision = 0;
+
+export function getFriendArchiveRevision() {
+  return friendArchiveRevision;
+}
+
+export function bumpFriendArchiveRevision() {
+  friendArchiveRevision++;
+  return friendArchiveRevision;
+}
 
 export function openFriendArchive() {
   if (!friendArchive) {
@@ -336,6 +276,7 @@ export async function saveFriendGhost(ghost) {
       existing.onsuccess = () => { if (existing.result !== replay) match.continue(); };
     };
   });
+  bumpFriendArchiveRevision();
   worldState.hooks.scheduleSave?.();
   return result;
 }
@@ -353,6 +294,7 @@ export async function removeSavedFriendGhost(id) {
     transaction.objectStore('scores').delete(id);
     transaction.objectStore('replays').delete(id);
   });
+  bumpFriendArchiveRevision();
   worldState.hooks.scheduleSave?.();
   return result;
 }

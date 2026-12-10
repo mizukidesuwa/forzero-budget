@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import { pathToFileURL } from 'node:url';
-import { encodeSaveSnapshot } from '../src/ui/save-sync.js';
+import { collectFriendArchiveSave, encodeSaveSnapshot } from '../src/ui/save-sync.js';
 import { readGhostFile } from '../src/replay/ghost.js';
 import saveRules from '../src/data/shared-rules.cjs';
 import { campuses, coursesByCampus } from '../src/world/scene-builder.js';
@@ -38,6 +38,21 @@ const personal = encodeSaveSnapshot(oversized);
 assert.equal(personal.archiveTooLarge,true);
 assert.ok(Buffer.byteLength(personal.body)<=saveRules.MAX_SAVE_BYTES);
 assert.deepEqual(JSON.parse(personal.body),{...saved,friends:null});
+{
+  let ghostReads = 0;
+  const marker = Symbol('overflow');
+  const stopped = await collectFriendArchiveSave({
+    maxBytes: saveRules.MAX_SAVE_BYTES,
+    overflowValue: marker,
+    readScores: async () => Array.from({ length: 40 }, (_, i) => ({ id: i + 1 })),
+    readGhost: async () => {
+      ghostReads++;
+      return replay;
+    },
+  });
+  assert.equal(stopped, marker, 'Oversized friend archive must stop reading upon crossing remaining budget');
+  assert.ok(ghostReads > 0 && ghostReads < 40, `Expected early-stop ghost reads (<40), got ${ghostReads}`);
+}
 assert.throws(()=>encodeSaveSnapshot({...saved,storage:{'szu-litchi-test':'骑'.repeat(3_500_000)}}),/个人存档过大/);
 const temp = await mkdtemp(join(tmpdir(), 'forzero-save-check-'));
 class Response extends Writable {

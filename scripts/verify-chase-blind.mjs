@@ -1,25 +1,20 @@
 import assert from 'node:assert/strict';
 import { getCourseVariant } from '../src/race/course-variants.js';
 import { createDesktopHostLeases } from '../src/online/desktop-host.js';
-import { BlindNav, nightBellTarget } from '../src/race/blind-nav.js';
+import { archivedNightProgressKey, parseNightProgress } from '../src/race/night-results.js';
 import { ShadowChase } from '../src/race/chase.js';
 import { LEGACY_RIDE_RULES_REVISION } from '../src/data/ride-controls.js';
 import { scoreGroupKey } from '../src/race/score-group.js';
-import { createNightCheckpointReflector } from '../src/render/scene-upload.js';
-import { randomNightCourse } from '../src/world/seed-courses.js';
-import { seedRandom } from '../src/race/seed-code.js';
 import { createRideSession, loadTravelDestination } from '../src/ui/ride-session.js';
 import { applySaveSnapshot, buildSaveSnapshot } from '../src/ui/save-sync.js';
 import {
   TimeTrial,
-  blindNavRules,
   buildRidingScene,
   buildBike,
   chaseCourseKey,
   chaseRules,
   courseIsLoop,
   coursesByCampus,
-  createBlindNav,
   createShadowChase,
   createWorldQuery,
   getActiveCampus,
@@ -27,7 +22,6 @@ import {
   knownLaunchMode,
   loadBest,
   nearestCourierLandmark,
-  relativeBearing,
   sampleChaseRunner,
   setActiveCampus,
   setActiveWeather,
@@ -50,7 +44,8 @@ assert.equal(knownLaunchMode('solo'), 'solo');
 assert.equal(knownLaunchMode('team'), 'team');
 assert.equal(knownLaunchMode('duel'), 'duel');
 assert.equal(knownLaunchMode('chase'), 'chase');
-assert.equal(knownLaunchMode('blind'), 'blind');
+assert.equal(knownLaunchMode('blind'), 'solo');
+assert.equal(knownLaunchMode('blind-random'), 'solo');
 assert.equal(knownLaunchMode('turf-war'), 'solo');
 assert.equal(knownLaunchMode(null), 'solo');
 
@@ -101,20 +96,6 @@ setActiveCampus('szu');
 buildRidingScene('szu');
 assert.ok(p2pBenchmark?.samples?.length > 2, 'Point-to-point benchmark should have samples');
 assert.ok(loopBenchmark?.samples?.length > 2, 'Loop benchmark should have samples');
-
-{
-  const random = seedRandom('night test');
-  const first = randomNightCourse('szu', null, random);
-  const second = randomNightCourse('szu', first, random);
-  assert.ok(first?.seed && second?.seed, 'Two playable seed courses');
-  assert.notDeepEqual(first.gates.map(gate => gate.p), second.gates.map(gate => gate.p), 'A new seed changes the route');
-  const gate = { distance: 50, p: [50, 0, 0], name: 'QA checkpoint' };
-  const bend = { entry: { distance: 15, p: [15, 0, 0], f: [1, 0, 0] }, exit: { f: [0, 0, 1] } };
-  const race = { phase: 'race', nextGate: 1, progressEstimate: 0, onGuide: true,
-    event: { gates: [null, gate], corners: [bend] } };
-  assert.deepEqual(nightBellTarget(race), { position: bend.entry.p, label: '右急弯' });
-  assert.deepEqual(nightBellTarget({ ...race, onGuide: false }), { position: gate.p, label: gate.name });
-}
 
 // 1. Shadow Chase lifecycle, observed sightings, continuous lock and ranked storage isolation
 {
@@ -263,137 +244,15 @@ assert.ok(loopBenchmark?.samples?.length > 2, 'Loop benchmark should have sample
   assert.equal(chase.phase, 'escaped');
 }
 
-// 3. BlindNav weather save/restore, visibility flags, bell cooldown, hazard detection, storage isolation
-{
-  class TestMesh {
-    constructor(shape) { assert.ok(shape.indices.length > 0); }
-  }
-  const reflector = createNightCheckpointReflector({ Mesh: TestMesh });
-  const gate = { p: [0, 0, 0], f: [1, 0, 0], rise: 4 };
-  const race = {
-    phase: 'race', nextGate: 0, event: { gates: [gate] },
-    worldQuery: { courseGround: (_event, [x, y, z], rise) => [x, y + 2 + rise, z] },
-  };
-  const head = { pos: [-9, 6.9, 0], dir: [1, 0, 0] };
-  const visible = reflector(race, head);
-  assert.ok(visible, 'A nearby illuminated checkpoint has a reflector');
-  assert.ok(visible[1][13] > 6, 'Reflector follows the road elevation and deck rise');
-  assert.equal(reflector(race, { ...head, pos: [-20, 6.9, 0] }), null, 'Outside range');
-  assert.equal(reflector(race, { ...head, dir: [0, 0, 1] }), null, 'Outside beam');
-  assert.equal(reflector(race, { ...head, pos: [-9, 1, 0] }), null, 'On a lower road deck');
-  assert.equal(reflector({ ...race, phase: 'done' }, head), null, 'After finish');
-}
+// Ordinary night timing uses personal records. Archived Night Blind results still merge on import.
 {
   backing.clear();
-  setActiveWeather('rain');
-  assert.equal(getActiveWeatherId(), 'rain');
-
-  const blind = createBlindNav();
-  assert.deepEqual(blind.visibility(), {
-    hideMinimap: false,
-    hideBigMap: false,
-    hideRoute: false,
-    hideBrakeLine: false,
-    showTouchBell: false,
-  });
-
-  // Enabled false -> enter does nothing
-  assert.equal(blind.enter(getActiveWeatherId(), setActiveWeather), false);
-  assert.equal(getActiveWeatherId(), 'rain');
-
-  blind.setEnabled(true);
-  assert.equal(blind.enter(getActiveWeatherId(), setActiveWeather), true);
-  assert.equal(blind.active, true);
-  assert.equal(getActiveWeatherId(), 'night');
-  assert.deepEqual(blind.visibility(), {
-    hideMinimap: true,
-    hideBigMap: true,
-    hideRoute: true,
-    hideBrakeLine: true,
-    showTouchBell: true,
-  });
-
-  // Relative bearing directions
-  const rider = { position: [0, 0, 0], heading: 0, speed: 9.0, steering: 0.9, paved: true };
-  assert.equal(relativeBearing(rider, [20, 0, 0]).label, '正前');
-  assert.equal(relativeBearing(rider, [0, 0, 20]).label, '右侧');
-  assert.equal(relativeBearing(rider, [-20, 0, 0]).label, '正后');
-  assert.equal(relativeBearing(rider, [0, 0, -20]).label, '左侧');
-
-  // Bell pulse and cooldown (updated 2000ms cooldown / 3500ms pulse)
-  assert.equal(blindNavRules.bellCooldownMs, 2000);
-  assert.equal(blindNavRules.bellPulseMs, 3500);
-  const firstBell = blind.triggerBell(1000, rider, { position: [0, 0, 35], label: '演会厅' });
-  assert.equal(firstBell.triggered, true);
-  assert.equal(firstBell.bearing.label, '右侧');
-  assert.equal(firstBell.bearing.distance, 35);
-  assert.equal(blind.bellPulseUntilMs, 1000 + blindNavRules.bellPulseMs);
-
-  // Active bell echo must never be overwritten by hazard tick
-  const sounds = [];
-  assert.equal(blind.tick(2200, rider, szuQuery, 'szu', key => sounds.push(key)), null, 'Bell pulse window must suppress hazards');
-
-  // Cooldown press extends pulse instead of dropping to warning
-  const blockedBell = blind.triggerBell(2200, rider, { position: [0, 0, 35], label: '演会厅' });
-  assert.equal(blockedBell.triggered, false);
-  assert.ok(blockedBell.cooldownMs > 0);
-  assert.ok(blind.bellPulseUntilMs >= 2200 + 1500);
-
-  const secondBell = blind.triggerBell(1000 + blindNavRules.bellCooldownMs + 1, rider, { position: [30, 0, 0], label: '南门' });
-  assert.equal(secondBell.triggered, true);
-  assert.equal(secondBell.bearing.label, '正前');
-
-  // Hazard audio probe fires only after bell pulse expires, and triggerBell clears active hazard immediately
-  const hazard = blind.tick(10_000, rider, szuQuery, 'szu', key => sounds.push(key));
-  assert.ok(hazard, 'Sharp turn at speed should report a blind navigation hazard');
-  assert.ok(sounds.includes('hazard'));
-  assert.equal(blind.tick(10_500, rider, szuQuery, 'szu', key => sounds.push(key)), null, 'Hazard cooldown should suppress immediate repeat');
-  blind.triggerBell(10_600, rider, { position: [30, 0, 0], label: '南门' });
-  assert.equal(blind.hazardLabel, '', 'Pressing bell must immediately clear any displayed hazard');
-  assert.equal(blind.hazardUntilMs, -Infinity);
-
-  blind.clearBellPulse();
-  assert.equal(blind.bellTarget, null, 'Passing checkpoint clearBellPulse resets target');
-  assert.equal(blind.bellPulseUntilMs, -Infinity);
-  assert.equal(blind.bellCooldownUntilMs, -Infinity);
-
-  // A real Night finish writes progress once and leaves the standard best clean.
-  const trial = new TimeTrial(p2pCourse, stockBike, 'bike', szuQuery);
-  let progress;
-  function finishBlind(time) {
-    const onTerminal = (result, event, profile) => { progress = blind.recordClear(result, event, profile); };
-    assert.notEqual(trial.start({ weather: 'night' }, { mode: 'blind', onTerminal }), false);
-    trial.splits = p2pCourse.gates.map((_, index) => time * index / (p2pCourse.gates.length - 1));
-    return trial.finishAt(time);
-  }
-  const clear = finishBlind(42_000);
-  assert.deepEqual(progress, { clears: 1, isBest: true, bestMs: 42_000 });
-  assert.equal(trial.phase, 'done');
-  assert.equal(trial.lastRun.unranked, true);
-  assert.equal(trial.lastRun.blind, true);
-  assert.equal(loadBest(p2pCourse, 'bike'), null, 'Blind TimeTrial run must not write standard best');
-  trial.freeRide();
-  trial.setBike(buildBike('glue'));
-  assert.equal(finishBlind(30_000).facts.nightEligible, false);
-  assert.deepEqual(progress, { clears: 1, isBest: false, bestMs: null });
-  assert.equal(JSON.parse(backing.get(blindNavRules.storageKey)).bestByKey[scoreGroupKey('night', clear.snapshot)], 42_000);
-
-  // Leave restores previous weather
-  assert.equal(blind.leave(setActiveWeather), true);
-  assert.equal(blind.active, false);
-  assert.equal(getActiveWeatherId(), 'rain');
-}
-
-// Gameplay results settle a normal night launch without rendering.
-{
-  backing.clear();
-  BlindNav.refreshProgress();
   setActiveWeather('day');
   const trial = new TimeTrial(p2pCourse, stockBike, 'bike', szuQuery);
   const ride = createRideSession({ race: trial, clearInput: () => {} });
   const startNight = () => {
-    assert.notEqual(trial.start({ weather: 'night' }, ride.timedContext('blind')), false);
-    assert.equal(BlindNav.active, true);
+    assert.notEqual(trial.start({ weather: 'night' }, ride.timedContext('solo')), false);
+    assert.equal(getActiveWeatherId(), 'night');
     return trial.attemptId;
   };
   const finish = (attemptId, time) => {
@@ -403,18 +262,11 @@ assert.ok(loopBenchmark?.samples?.length > 2, 'Loop benchmark should have sample
   const first = startNight();
   const clear = finish(first, 89_017);
   assert.equal(clear.status, 'completed');
-  assert.equal(clear.facts.nightEligible, true);
-  assert.equal(clear.facts.personalEligible, false);
-  assert.equal(trial.blindResult.bestMs, 89_017);
+  assert.equal(clear.facts.personalEligible, true);
   assert.ok(Object.isFrozen(clear.facts.splitsMs) && Object.isFrozen(clear.snapshot.parts));
   assert.deepEqual(clear.snapshot.parts, { tyres: 'stock', gears: 'stock', brakes: 'stock', frame: 'stock', sprint: 'stock' });
-  assert.equal(JSON.parse(backing.get(blindNavRules.storageKey)).clears, 1);
-  const group = scoreGroupKey('night', clear.snapshot);
-  assert.deepEqual(BlindNav.progress.attempts[first], { group, timeMs: 89_017, splitsMs: clear.facts.splitsMs });
-  assert.deepEqual(BlindNav.recordClear(clear, p2pCourse), { clears: 1, bestMs: 89_017, isBest: false });
-  assert.equal(BlindNav.active, false);
-  assert.equal(getActiveWeatherId(), 'day');
-  assert.ok(![...backing.keys()].some(key => key.startsWith('checkpoints:')));
+  assert.equal(loadBest(p2pCourse, 'bike', clear.snapshot.environmentKey)?.time, 89_017);
+  assert.equal(backing.has(archivedNightProgressKey), false);
 
   const cancelled = startNight();
   trial.freeRide();
@@ -424,53 +276,48 @@ assert.ok(loopBenchmark?.samples?.length > 2, 'Loop benchmark should have sample
   assert.equal(trial.finishAt(87_000, first), clear);
   assert.equal(trial.attemptId, illegal);
   assert.equal(trial.phase, 'count');
-  assert.equal(finish(illegal, 86_000).facts.nightEligible, false);
+  assert.equal(finish(illegal, 86_000).facts.personalEligible, false);
   trial.freeRide();
   trial.setBike(stockBike);
   trial.raceMode = 'duel';
   const ai = startNight();
   assert.equal(finish(ai, 85_000).facts.hasAi, true);
-  const progress = JSON.parse(backing.get(blindNavRules.storageKey));
-  assert.equal(progress.clears, 1);
-  assert.deepEqual(Object.values(progress.bestByKey), [89_017]);
+  assert.equal(backing.has(archivedNightProgressKey), false);
   assert.equal(trial.gameplay.getResult(first), clear);
 
-  const current = await buildSaveSnapshot();
-  const oldKey = `${p2pCourse.campus}:${p2pCourse.id}:bike:${clear.snapshot.environmentKey}`;
+  const backup = await buildSaveSnapshot();
+  const group = scoreGroupKey('night', clear.snapshot);
+  const oldKey = [p2pCourse.campus, p2pCourse.id, 'bike', clear.snapshot.environmentKey].join(':');
   const oldGroup = scoreGroupKey('night', { ...clear.snapshot, rulesRevision: LEGACY_RIDE_RULES_REVISION });
   const oldSplits = trial.event.gates.map((_, index) => 88_000 * (index / (trial.event.gates.length - 1)) ** 1.1);
   const oldId = '1'.repeat(32);
-  const legacy = { ...current, storage: { [blindNavRules.storageKey]: JSON.stringify({
-    clears: 2, bestByKey: { [oldKey]: 87_000 },
-  }) } };
-  const old = { ...current, storage: { [blindNavRules.storageKey]: JSON.stringify({
-    clears: 1, legacyClears: 0,
-    attempts: { [oldId]: { group: oldGroup, timeMs: 88_000, splitsMs: oldSplits } },
-  }) } };
+  const savedId = '2'.repeat(32);
+  const archivedSave = progress => ({ ...backup, storage: { [archivedNightProgressKey]: JSON.stringify(progress) } });
+  const readArchive = () => parseNightProgress(backing.get(archivedNightProgressKey));
+  const legacy = archivedSave({ clears: 2, bestByKey: { [oldKey]: 87_000 } });
+  const old = archivedSave({ clears: 1, legacyClears: 0,
+    attempts: { [oldId]: { group: oldGroup, timeMs: 88_000, splitsMs: oldSplits } } });
+  const current = archivedSave({ clears: 1, legacyClears: 0,
+    attempts: { [savedId]: { group, timeMs: 89_017, splitsMs: clear.facts.splitsMs } } });
   for (const [firstSave, secondSave] of [[old, current], [current, old]]) {
     backing.clear();
-    BlindNav.refreshProgress();
     await applySaveSnapshot(legacy, { preferIncoming: true });
-    assert.deepEqual(BlindNav.progress.bestByKey, { [oldKey]: 87_000 });
-    assert.equal(BlindNav.progress.clears, 2);
+    assert.deepEqual(readArchive().bestByKey, { [oldKey]: 87_000 });
+    assert.equal(readArchive().clears, 2);
     await applySaveSnapshot(firstSave, { preferIncoming: true });
     await applySaveSnapshot(secondSave, { fromDisk: true });
     await applySaveSnapshot(old, { preferIncoming: true });
     await applySaveSnapshot(current, { preferIncoming: true });
     await applySaveSnapshot(legacy, { preferIncoming: true });
-    BlindNav.refreshProgress();
-    const restored = BlindNav.progress;
+    const restored = readArchive();
     assert.equal(restored.clears, 4);
     assert.deepEqual(restored.bestByKey, { [group]: 89_017, [oldGroup]: 88_000, [oldKey]: 87_000 });
     assert.deepEqual(restored.attempts[oldId].splitsMs, oldSplits);
-    assert.deepEqual(restored.attempts[first].splitsMs, clear.facts.splitsMs);
+    assert.deepEqual(restored.attempts[savedId].splitsMs, clear.facts.splitsMs);
+    assert.equal((await buildSaveSnapshot()).storage[archivedNightProgressKey], backing.get(archivedNightProgressKey));
   }
   trial.freeRide();
-  trial.raceMode = 'solo';
-  const next = startNight();
-  finish(next, 88_910);
-  assert.deepEqual(trial.blindResult, { clears: 5, bestMs: 88_910, isBest: true });
-  assert.equal(BlindNav.progress.bestByKey[oldGroup], 88_000);
+  setActiveWeather('day');
 }
 
 // Room ownership and a failed destination load cannot reset a later activity.
@@ -479,11 +326,10 @@ assert.ok(loopBenchmark?.samples?.length > 2, 'Loop benchmark should have sample
   const trial = new TimeTrial(p2pCourse, originalBike, 'ebike', szuQuery);
   let cleared = 0;
   const ride = createRideSession({ race: trial, clearInput: () => cleared++ });
-  trial.start({ weather: 'night' }, ride.timedContext('blind'));
-  const nightId = trial.attemptId;
+  trial.start({}, ride.timedContext('solo'));
+  const timedId = trial.attemptId;
   const firstRoom = ride.enterRoom();
-  assert.equal(trial.gameplay.getResult(nightId).status, 'cancelled');
-  assert.equal(BlindNav.active, false);
+  assert.equal(trial.gameplay.getResult(timedId).status, 'cancelled');
   trial.setVehicle('bike');
   trial.setBike(stockBike);
   assert.equal(ride.leaveRoom(firstRoom), true);
@@ -510,93 +356,25 @@ assert.ok(loopBenchmark?.samples?.length > 2, 'Loop benchmark should have sample
   assert.equal(worldState.trafficSceneRevision, previous.revision);
 }
 
-// 4. Combo mode: ShadowChase + BlindNav simultaneously
-{
-  setActiveWeather('sunset');
-  const chase = createShadowChase();
-  const blind = createBlindNav();
-  blind.setEnabled(true);
-  chase.start({
-    event: p2pCourse,
-    vehicle: 'bike',
-    difficulty: 'standard',
-    reference: p2pBenchmark,
-    campus: 'szu',
-  });
-  blind.enter(getActiveWeatherId(), setActiveWeather);
-  assert.equal(chase.active, true);
-  assert.equal(blind.active, true);
-  assert.equal(getActiveWeatherId(), 'night');
-  chase.stop();
-  blind.leave(setActiveWeather);
-  assert.equal(chase.active, false);
-  assert.equal(blind.active, false);
-  assert.equal(getActiveWeatherId(), 'sunset');
-}
-
-// The real record writers keep course variants separate and round-trip through a backup.
+// Shadow Chase keeps course variants separate through backup and restore.
 {
   backing.clear();
-  const twoLaps = getCourseVariant(loopCourse,{direction:'forward',laps:2});
-  const reverse = getCourseVariant(loopCourse,{direction:'reverse',laps:1});
+  const twoLaps = getCourseVariant(loopCourse, { direction: 'forward', laps: 2 });
+  const reverse = getCourseVariant(loopCourse, { direction: 'reverse', laps: 1 });
   ShadowChase.refreshProgress();
-  BlindNav.refreshProgress();
-  for (const [event,time] of [[loopCourse,94_894],[twoLaps,188_164],[reverse,104_650]]) {
-    Object.assign(ShadowChase,{phase:'active',event,vehicle:'bike',elapsedMs:time,unranked:false});
+  for (const [event, time] of [[loopCourse, 94_894], [twoLaps, 188_164], [reverse, 104_650]]) {
+    Object.assign(ShadowChase, { phase: 'active', event, vehicle: 'bike', elapsedMs: time, unranked: false });
     ShadowChase.finishCaught();
-    assert.equal(ShadowChase.bestMs,time);
-    const race = new TimeTrial(event, stockBike, 'bike', szuQuery);
-    const ride = createRideSession({ race, clearInput() {} });
-    assert.notEqual(race.start({ weather: 'night' }, ride.timedContext('blind')), false);
-    race.splits = event.gates.map((_, index) => time * index / (event.gates.length - 1));
-    const result = race.finishAt(time);
-    assert.equal(race.blindResult.bestMs, time);
-    assert.equal(BlindNav.progress.bestByKey[scoreGroupKey('night', result.snapshot)], time);
+    assert.equal(ShadowChase.bestMs, time);
   }
   const backup = await buildSaveSnapshot();
-  assert.equal(JSON.parse(backup.storage[chaseRules.storageKey]).wins,3);
-  assert.equal(JSON.parse(backup.storage[blindNavRules.storageKey]).clears,3);
+  assert.equal(JSON.parse(backup.storage[chaseRules.storageKey]).wins, 3);
   backing.clear();
   ShadowChase.refreshProgress();
-  BlindNav.refreshProgress();
-  await applySaveSnapshot(backup,{preferIncoming:true});
-  assert.equal(ShadowChase.progress.wins,3);
-  assert.equal(ShadowChase.progress.attempts,3);
-  assert.equal(BlindNav.progress.clears,3);
-  assert.deepEqual(Object.values(ShadowChase.progress.bestByKey),[94_894,188_164,104_650]);
-  assert.deepEqual(Object.values(BlindNav.progress.bestByKey),[94_894,188_164,104_650]);
-}
-
-// Stereo pan, 3D sonar ring lifecycle, and auto roadbook deduplication
-{
-  const blind = createBlindNav();
-  blind.setEnabled(true);
-  blind.enter('day', setActiveWeather);
-  const rider = { position: [0, 0, 0], heading: 0, speed: 9, steering: 0 };
-  const rightEcho = blind.triggerBell(1000, rider, { position: [0, 0, 40], label: '右' });
-  assert.equal(rightEcho.triggered, true);
-  assert.ok(rightEcho.pan > .9, 'Target to the right produces positive stereo pan');
-  assert.ok(blind.sonarState(1400)?.ringActive && blind.sonarState(1400)?.beaconActive);
-  assert.ok(!blind.sonarState(1000 + blindNavRules.sonarDurationMs)?.ringActive);
-  assert.ok(!blind.sonarState(1000 + Math.max(blindNavRules.sonarDurationMs, blindNavRules.sonarBeaconMs) + 1));
-
-  const leftEcho = blind.triggerBell(1000 + blindNavRules.bellCooldownMs + 5, rider, { position: [0, 0, -40], label: '左' });
-  assert.ok(leftEcho.pan < -.9, 'Target to the left produces negative stereo pan');
-
-  const bendCourse = loopCourse.corners.find(c => {
-    const [ax, , az] = c.entry.f, [bx, , bz] = c.exit.f;
-    return Math.abs(Math.atan2(ax * bz - az * bx, ax * bx + az * bz)) >= blindNavRules.roadbookTurnFloor;
-  });
-  assert.ok(bendCourse);
-  const mockRace = {
-    phase: 'race', onGuide: true, nextGate: 1,
-    progressEstimate: Math.max(0, bendCourse.entry.distance - 20),
-    event: loopCourse, worldQuery: szuQuery,
-  };
-  const note = blind.updateRoadbook(5000, mockRace, szuQuery);
-  assert.ok(note && note.distance <= blindNavRules.roadbookAheadMeters, 'Auto roadbook announces upcoming bend');
-  assert.equal(blind.updateRoadbook(5100, mockRace, szuQuery), null, 'Auto roadbook deduplicates same corner');
-  blind.leave(setActiveWeather);
+  await applySaveSnapshot(backup, { preferIncoming: true });
+  assert.equal(ShadowChase.progress.wins, 3);
+  assert.equal(ShadowChase.progress.attempts, 3);
+  assert.deepEqual(Object.values(ShadowChase.progress.bestByKey), [94_894, 188_164, 104_650]);
 }
 
 // Dynamic road-network evader for SZU / UCL solo Shadow Chase
@@ -628,4 +406,4 @@ assert.ok(loopBenchmark?.samples?.length > 2, 'Loop benchmark should have sample
   chase.stop();
 }
 
-console.log('Shadow Chase and Blind Nav passed, including per-variant records and backup restoration.');
+console.log('Shadow Chase, ordinary night timing and archived Night Blind backup restoration passed.');

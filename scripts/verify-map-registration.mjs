@@ -15,7 +15,7 @@ import {
   readGhostFile, resolveMap, resolveRouteRef, routeRefForCourse, setActiveCampus, setStorage, tuning190,
 } from '../src/test-exports.js';
 import { installHarbor } from './fixtures/harbor-map.mjs';
-import { openTestBrowser } from './browser-runner.mjs';
+import { isSoftwareRenderer, openTestBrowser } from './browser-runner.mjs';
 
 const missingBudget = spawnSync(process.execPath, ['--input-type=module', '-e', `
   import { mapDefinition, registerMapDefinition } from './src/data/maps.js';
@@ -335,7 +335,7 @@ try {
   assert.equal(result.splits.at(-1), result.time);
   if (process.env.FORZERO_BROWSER_FUNCTIONAL_ONLY !== '1') {
     const renderer = await evaluate("(()=>{const gl=__FORZERO__.canvas.getContext('webgl2');const ext=gl.getExtension('WEBGL_debug_renderer_info');return ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER)})()");
-    const budget = /swiftshader|software|llvmpipe/i.test(renderer) ? 250 : 120;
+    const budget = isSoftwareRenderer(renderer) ? 250 : 120;
     const p95 = await evaluate("new Promise(resolve => { const samples=[]; let previous=performance.now(); const step=now=>{samples.push(now-previous);previous=now;if(samples.length<60)requestAnimationFrame(step);else resolve(samples.slice(1).sort((a,b)=>a-b).at(55))};requestAnimationFrame(step) })");
     assert.ok(p95 <= budget, 'Harbor browser frame p95 exceeded ' + budget + ' ms budget: ' + p95);
     console.log('Harbor frame p95: ' + p95.toFixed(1) + ' ms on ' + renderer + '.');

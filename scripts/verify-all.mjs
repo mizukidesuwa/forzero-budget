@@ -1,13 +1,17 @@
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
-import { checks, allChecks, fastChecks, legacyBrowserChecks, staticChecks } from './verification-catalog.mjs';
+import {
+  checks, allChecks, fastChecks, legacyBrowserChecks, localPerformanceChecks, releaseAllChecks,
+} from './verification-catalog.mjs';
 import { verificationModules } from './verification-modules.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const args = process.argv.slice(2);
 const has = flag => args.includes(flag);
 const option = name => args.find(arg => arg.startsWith(name + '='))?.slice(name.length + 1);
-const flags = new Set(['--list', '--fast', '--e2e', '--skip-build', '--dry-run', '--release-build']);
+const flags = new Set([
+  '--list', '--fast', '--daily', '--release-all', '--hardware', '--e2e', '--skip-build', '--dry-run', '--release-build',
+]);
 const selectors = new Set(['--check', '--checks', '--module', '--e2e-group', '--e2e-check']);
 for (const arg of args) {
   const separator = arg.indexOf('=');
@@ -15,11 +19,14 @@ for (const arg of args) {
     throw Error('Unknown verification option: ' + arg);
   }
 }
-if (option('--check') !== undefined && option('--checks') !== undefined || has('--fast') && has('--e2e')) {
+const suiteModeFlags = [has('--fast') || has('--daily'), has('--release-all'), has('--hardware'), has('--e2e')].filter(Boolean).length;
+if (option('--check') !== undefined && option('--checks') !== undefined || suiteModeFlags > 1) {
   throw Error('Choose one verification selector');
 }
 
-const fast = has('--fast');
+const fast = has('--fast') || has('--daily');
+const releaseAll = has('--release-all');
+const hardware = has('--hardware');
 const e2e = has('--e2e');
 const selected = option('--check') ?? option('--checks');
 const moduleName = option('--module');
@@ -28,14 +35,15 @@ const e2eCheck = option('--e2e-check');
 
 if (has('--list')) {
   for (const id of allChecks) console.log(id + '\t' + checks[id].args.join(' '));
+  console.log('Suites: --daily (--fast), --release-all (default), --hardware');
   console.log('Modules: ' + verificationModules.map(entry => entry.name).join(', '));
   process.exit(0);
 }
 const exclusiveOptions = [selected, moduleName, e2eGroup, e2eCheck].filter(value => value !== undefined);
-if (exclusiveOptions.length > 1 || ((selected !== undefined || moduleName !== undefined) && (fast || e2e))) {
+if (exclusiveOptions.length > 1 || ((selected !== undefined || moduleName !== undefined) && suiteModeFlags > 0)) {
   throw Error('Choose one check, checks or module selector');
 }
-if ((e2eGroup !== undefined || e2eCheck !== undefined) && (!e2e || fast)) {
+if ((e2eGroup !== undefined || e2eCheck !== undefined) && (!e2e || fast || releaseAll || hardware)) {
   throw Error('Use --e2e with --e2e-group or --e2e-check');
 }
 const module = verificationModules.find(entry => entry.name === moduleName);
@@ -51,9 +59,10 @@ let requested;
 if (selected !== undefined) requested = selected.split(',');
 else if (module) requested = [...module.source, ...module.release, ...module.windows];
 else if (fast) requested = fastChecks;
+else if (hardware) requested = [...localPerformanceChecks];
 else if (e2eCheck !== undefined) requested = [e2eCheck];
 else if (e2e) requested = legacyBrowserChecks.filter(id => e2eGroup === undefined || checks[id].group === e2eGroup);
-else requested = [...staticChecks, ...legacyBrowserChecks];
+else requested = releaseAllChecks;
 
 const ids = [...new Set(requested)];
 for (const id of ids) if (!Object.hasOwn(checks, id)) throw Error('Unknown check: ' + id);

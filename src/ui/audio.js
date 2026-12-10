@@ -1,5 +1,5 @@
 import { getPreferences, worldState } from '../core/state.js';
-import { clamp, randomSource } from '../core/math.js';
+import { randomSource } from '../core/math.js';
 import { knownSoundVolume, soundVolumeRange } from '../data/interface.js';
 import { rideFeedback } from '../data/ride-controls.js';
 import { rideAudioTargets } from '../ride/ride-feedback.js';
@@ -359,39 +359,6 @@ export function playCustomSound(key) {
     });
     return true;
   } catch { return playBuiltInTone(key); }
-}
-
-export function playSonarEcho(pan = 0, distance = 50) {
-  if (!isSoundEnabled()) return false;
-  try {
-    const ctx = getToneContext(true);
-    if (!ctx) return false;
-    const clampedPan = clamp(Number.isFinite(pan) ? pan : 0, -1, 1);
-    const dist = clamp(Number.isFinite(distance) ? distance : 50, 5, 160);
-    const echoDelay = clamp(dist / 320, .055, .24);
-    const basePitch = clamp(1340 - dist * 4.5, 620, 1380);
-    const dest = typeof ctx.createStereoPanner === 'function' ? (() => {
-      const panner = ctx.createStereoPanner();
-      panner.pan.setValueAtTime(clampedPan, ctx.currentTime);
-      panner.connect(soundOutput);
-      return panner;
-    })() : soundOutput;
-    const start = ctx.currentTime + 0.005;
-    for (const [offset, freq, peak, dur] of [[0, basePitch, .08, .09], [echoDelay, basePitch * 1.18, .055, .14]]) {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, start + offset);
-      gain.gain.setValueAtTime(0.0001, start + offset);
-      gain.gain.linearRampToValueAtTime(peak, start + offset + 0.01);
-      gain.gain.exponentialRampToValueAtTime(0.0001, start + offset + dur);
-      osc.connect(gain);
-      gain.connect(dest);
-      osc.start(start + offset);
-      osc.stop(start + offset + dur + 0.02);
-    }
-    return true;
-  } catch { return false; }
 }
 
 worldState.hooks.playSound = playCustomSound;

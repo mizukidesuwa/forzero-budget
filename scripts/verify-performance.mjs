@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { openTestBrowser } from './browser-runner.mjs';
+import { PERFORMANCE_BUDGET, assertPerformanceReport, isSoftwareRenderer } from './lib/performance-budget.mjs';
 import { mapDefinitions } from '../src/data/maps.js';
 
 const args = process.argv.slice(2);
@@ -27,9 +28,6 @@ const measureMemory = args.includes('--memory');
 const followRoute = args.includes('--route');
 const measureTravelInput = args.includes('--travel-input');
 const cycles = args.includes('--repeat-maps') ? 4 : 1;
-const mib = 1024 ** 2;
-const currentBudget = { hardwareP95Ms: 120, softwareP95Ms: 250, jsHeapBytes: 640 * mib, processBytes: 3072 * mib };
-const usesSoftware = renderer => /swiftshader|software|llvmpipe/i.test(renderer);
 
 async function sampleProcessMemory(ids) {
   if (process.platform !== 'win32') {
@@ -120,7 +118,7 @@ for (const [version, file] of editions) {
     const coldMs = performance.now() - started;
     const renderer = await evalPage(`(()=>{const c=globalThis.__FORZERO__?globalThis.__FORZERO__.canvas:canvas;const g=c.getContext('webgl2'), e=g.getExtension('WEBGL_debug_renderer_info');return e?g.getParameter(e.UNMASKED_RENDERER_WEBGL):g.getParameter(g.RENDERER)})()`);
     console.log(version, 'renderer:', renderer);
-    if (baselineDir && usesSoftware(renderer)) throw Error('Browser selected software rendering; historical hardware GPU comparison requires a hardware renderer');
+    if (baselineDir && isSoftwareRenderer(renderer)) throw Error('Browser selected software rendering; historical hardware GPU comparison requires a hardware renderer');
     await evalPage("(()=>{const f=globalThis.__FORZERO__;if(f){f.preferences.aa='fxaa';f.preferences.resolution='fast';f.setActiveWeather('day');f.race.freeRide()}else{preferences.aa='fxaa';preferences.resolution='fast';setActiveWeather('day');race.freeRide()}})()");
     const scenes = [];
     const campuses = version === currentVersion || baselineCurrentMaps
@@ -202,7 +200,10 @@ for (const [version, file] of editions) {
     await memoryMonitor;
     const sampledProcessPeak = memorySamples.length ? Math.max(...memorySamples.map(sample => sample.bytes)) : null;
     if (measureMemory && sampledProcessPeak === null) throw Error('No browser process memory samples obtained');
-    output.push({ version, browserVersion, renderer, coldMs, scenes, ...(measureMemory ? { sampledProcessPeak, memorySamples } : {}) });
+    output.push({
+      version, browserVersion, renderer, coldMs, budgets: PERFORMANCE_BUDGET, scenes,
+      ...(measureMemory ? { sampledProcessPeak, memorySamples } : {}),
+    });
     if (measureMemory) console.log(version, 'sampled total working-set peak:', sampledProcessPeak, 'bytes; samples:', memorySamples.length);
   } finally {
     stopMemory = true;
@@ -215,17 +216,4 @@ mkdirSync(dirname(outFile), { recursive: true });
 writeFileSync(outFile, JSON.stringify(output, null, 2) + '\n');
 console.log('Saved', outFile);
 
-for (const result of output) {
-  assert.equal(result.renderer, output[0].renderer, 'Versions must run on the same GPU renderer');
-  assert.ok(result.scenes.every(scene => scene.glError === 0), result.version + ' WebGL errors');
-  if (result.version !== currentVersion) continue;
-  const p95Limit = usesSoftware(result.renderer) ? currentBudget.softwareP95Ms : currentBudget.hardwareP95Ms;
-  for (const scene of result.scenes) {
-    const label = `${scene.campus} map cycle ${scene.cycle}`;
-    assert.ok(Number.isFinite(scene.p95) && scene.p95 <= p95Limit, `${label}: p95 ${scene.p95}ms exceeds ${p95Limit}ms`);
-    assert.ok(Number.isFinite(scene.sampledJsHeapPeak) && scene.sampledJsHeapPeak <= currentBudget.jsHeapBytes,
-      `${label}: JS heap peak ${scene.sampledJsHeapPeak} bytes exceeds ${currentBudget.jsHeapBytes}`);
-  }
-  if (measureMemory) assert.ok(result.sampledProcessPeak <= currentBudget.processBytes,
-    `Browser memory peak ${result.sampledProcessPeak} bytes exceeds ${currentBudget.processBytes}`);
-}
+assertPerformanceReport(output, { currentVersion, measureMemory });

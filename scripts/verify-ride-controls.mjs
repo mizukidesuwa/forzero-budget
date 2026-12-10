@@ -290,7 +290,7 @@ if (captureFrom) {
   assert.ok(alternateCamera.third.maxRoll <= .8 * Math.PI / 180 && alternateCamera.third.maxElasticOffset <= .35);
 
   const playerWinCallout = describeRaceCallout({
-    phase: 'done', paused: false, blindRun: false, practice: null, unranked: false,
+    phase: 'done', paused: false, practice: null, unranked: false,
     elapsed: 46480, best: 45000, record: false, opponent: null, extraOpponents: [],
     rivals: [{ id: 'a', finished: 48000, progress: 100 }], aiWinCount: 3,
     rider: { vehicle: 'bike' }, event,

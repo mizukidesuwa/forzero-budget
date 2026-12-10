@@ -13,7 +13,10 @@ assert.ok(option('baseline'), 'Supply --baseline=<previous desktop directory>');
 const riders = Number(option('riders') ?? 1);
 assert.ok(riders===1 || riders===4, 'Use --riders=1 or --riders=4');
 const weather = option('weather') ?? 'rain';
-assert.ok(['rain', 'day'].includes(weather), 'Use --weather=rain or --weather=day');
+assert.ok(['rain', 'day', 'sunset', 'night'].includes(weather), 'Use --weather=rain, day, sunset or night');
+const scenario = weather === 'sunset' || weather === 'night'
+  ? { start: 2, metersPerFrame: .016, speed: .96 }
+  : { start: 1395, metersPerFrame: .23, speed: 13.8 };
 const imagesOnly = process.argv.includes('--images-only');
 const directories = { before: resolve(option('baseline')), after: resolve(option('candidate') ?? 'dist-v2/desktop') };
 const output = resolve(option('out') ?? 'dist-v2/render-comparison');
@@ -53,7 +56,9 @@ function instrument() {
     if (lab.frame && timeLocations.has(location)) value=lab.sequence/60;
     return uniform.call(this,location,value);
   };
-  for (const [name,countIndex,instances] of [['drawElements',1,false],['drawArrays',2,false],['drawElementsInstanced',1,true]]) {
+  for (const [name,countIndex,instanceIndex] of [
+    ['drawElements',1,0], ['drawArrays',2,0], ['drawElementsInstanced',1,4], ['drawArraysInstanced',2,3],
+  ]) {
     const original = proto[name];
     proto[name] = function(...args) {
       if (lab.frame) {
@@ -61,7 +66,9 @@ function instrument() {
           lab.query=this.createQuery(); this.beginQuery(lab.timer.TIME_ELAPSED_EXT,lab.query);
         }
         lab.frame.calls++;
-        if (args[0]===this.TRIANGLES) lab.frame.triangles+=args[countIndex]*(instances?args[4]:1)/3;
+        const instances = instanceIndex ? args[instanceIndex] : 1;
+        if (args[0] === this.TRIANGLES) lab.frame.triangles += args[countIndex] * instances / 3;
+        else if (args[0] === this.TRIANGLE_STRIP) lab.frame.triangles += Math.max(0, args[countIndex] - 2) * instances;
       }
       return original.apply(this,args);
     };
@@ -100,7 +107,7 @@ function instrument() {
   });
 }
 
-function ride(capture,riderCount) {
+function ride(capture,riderCount,scenario) {
   const f=window.__FORZERO__, lab=window.renderComparison, race=f.race;
   const gl=f.canvas.getContext('webgl2'), info=gl.getExtension('WEBGL_debug_renderer_info');
   const renderer=info && gl.getParameter(info.UNMASKED_RENDERER_WEBGL);
@@ -120,18 +127,18 @@ function ride(capture,riderCount) {
     sequence:0,origin:performance.now(),lastWall:performance.now(),capture});
   const advance=race.advance;
   race.advance=function() {
-    const distance=1395+.23*lab.sequence;
+    const distance=scenario.start+scenario.metersPerFrame*lab.sequence;
     const frame=f.courseFrame(this.event.path,distance);
     this.rider.position=f.courseGround(this.event,frame.p);
     this.rider.heading=Math.atan2(frame.f[2],frame.f[0]);
-    this.rider.speed=13.8; this.rider.travel=distance;
+    this.rider.speed=scenario.speed; this.rider.travel=distance;
     this.rider.pedalPhase=lab.sequence*.025;
-    const result=advance.call(this,1/60,{gas:true,brake:false,steering:0});
+    const result=advance.call(this,1/60,{gas:scenario.speed>1,brake:false,steering:0});
     for (const [i,rival] of (this.rivals??[]).entries()) {
       const offset=f.courseFrame(this.event.path,distance+5+i*3);
       const p=offset.p.map((v,k)=>v+offset.side[k]*(i-1)*1.1);
       rival.pose={id:rival.id,vehicle:'bike',position:f.courseGround(this.event,p),heading:Math.atan2(offset.f[2],offset.f[0]),
-        speed:13.8,travel:distance+i,steering:Math.sin(lab.sequence*.02+i)*.1};
+        speed:scenario.speed,travel:distance+i,steering:Math.sin(lab.sequence*.02+i)*.1};
     }
     return result;
   };
@@ -165,6 +172,7 @@ try {
   };
   await call('Page.enable');
   await call('Emulation.setDeviceMetricsOverride',{width:1280,height:720,mobile:false,deviceScaleFactor:1});
+  await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
   await call('Page.addScriptToEvaluateOnNewDocument',{source:'('+instrument.toString()+')()'});
   await rpc('Target.activateTarget',{targetId});
   const browser=(await rpc('Browser.getVersion')).product;
@@ -181,7 +189,7 @@ try {
     const meta=await evaluate('({startupMs:renderComparison.readyAt,travelMs:renderComparison.arrivedAt-renderComparison.clicked,workers:renderComparison.workers})');
     await evaluate('window.__FORZERO__.setActiveWeather(' + JSON.stringify(weather) + ')');
     if (!imagesOnly) {
-      const sample = await evaluate('(' + ride.toString() + ')(false,' + riders + ')');
+      const sample = await evaluate('(' + ride.toString() + ')(false,' + riders + ',' + JSON.stringify(scenario) + ')');
       assert.equal(sample.glError, 0);
       assert.equal(sample.frameCount, 360);
       delete sample.images;
@@ -189,7 +197,7 @@ try {
       console.log(version, JSON.stringify(results.at(-1)));
     }
     if(!images[version].length) {
-      const visual=await evaluate('('+ride.toString()+')(true,'+riders+')');
+      const visual=await evaluate('('+ride.toString()+')(true,'+riders+','+JSON.stringify(scenario)+')');
       assert.equal(visual.glError,0);
       assert.equal(visual.images.length, 3);
       images[version]=visual.images;
@@ -210,7 +218,7 @@ try {
       let total=0,p99=0;for(;p99<255;p99++){total+=hist[p99];if(total>=pixels*.99)break;}
       return {mae:sum/(pixels*3),psnrDb:squared?10*Math.log10(255*255*pixels*3/squared):null,p99,changedOver8Percent:100*changed8/pixels};
     })()`);
-    quality.push({distanceMeters:1395+.23*[80,220,370][i],...score});
+    quality.push({distanceMeters:scenario.start+scenario.metersPerFrame*[80,220,370][i],...score});
   }
   await writeFile(join(output,'comparison.json'),JSON.stringify({browser,bundleSha256,riders,viewport:[1280,720],settings:weather + ', sharp 125%, FXAA, third person',results,quality},null,2)+'\n');
   console.log('Image comparison',JSON.stringify(quality));

@@ -11,6 +11,7 @@ import { mapDefinition } from '../data/maps.js';
 import { emitStreetLamp } from './assets/lamps.js';
 import { emitParkBench } from './assets/street-furniture.js';
 import { emitDeciduous, emitPalm } from './assets/trees.js';
+import { ROAD_CELL, streetCell } from './spatial-grid.js';
 
 export const terrain = new Shape();
 export const masonry = new Shape();
@@ -27,6 +28,8 @@ scenery.lodEllipsoids = [];
 
 export const signs = [];
 export const treeSites = [];
+/** @type {number[][]} */
+export const lampSites = [];
 export const cityJunctions = [];
 export const cityVehicles = [];
 export const citySolid = [];
@@ -49,7 +52,7 @@ export function emitTerrain(draw, mesh = terrain) {
 }
 
 export const worldShapes = [masonry, scenery, urban, foliage, road, pavement, water, terrain];
-export const sceneLists = [cityJunctions, cityVehicles, citySolid, campusFixtures, treeSites, lawnSpans, uclFixtures];
+export const sceneLists = [cityJunctions, cityVehicles, citySolid, campusFixtures, treeSites, lawnSpans, uclFixtures, lampSites];
 
 export function clearWorldShapes() {
   for (const shape of worldShapes) shape.vertices.length = shape.indices.length = 0;
@@ -58,8 +61,7 @@ export function clearWorldShapes() {
   terrainSpans.length = 0;
 }
 
-export const ROAD_CELL = 12;
-export const streetCell = (x, z) => Math.floor(x / ROAD_CELL) * 4096 + Math.floor(z / ROAD_CELL);
+export { ROAD_CELL, streetCell };
 
 export function putObstacle(index, entry, x, z, halfWidth, halfDepth) {
   const minX = Math.floor((x - halfWidth) / ROAD_CELL), maxX = Math.floor((x + halfWidth) / ROAD_CELL);
@@ -119,7 +121,12 @@ export function bench(x, z, yaw) {
 }
 
 export function lamppost(x, z, dir) {
-  emitStreetLamp({ x, z, direction: dir }, { scenery });
+  emitStreetLamp({ x, z, direction: dir }, { scenery, lamp: addLampSite });
+}
+
+/** @param {number[]} position */
+export function addLampSite(position) {
+  lampSites.push(position);
 }
 
 // The scene supplies its current random stream and retains map-specific placement guards.
@@ -489,7 +496,7 @@ export function makeCourse(id, name, description, path, spec, finish, options = 
     };
   }, { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity });
   const first = labels[0];
-  return {
+  const course = {
     id, name, description, path, length: finish, gates: labels, extent, markerStep: 6.2, oldKey: options.oldKey ?? null,
     markers: Array.from({ length: Math.floor(finish / 6.2) + 1 }, (_, i) => {
       const distance = i * 6.2, p = along(path, distance);
@@ -499,6 +506,14 @@ export function makeCourse(id, name, description, path, spec, finish, options = 
     plan: coursePlan(path, finish), heading: Math.atan2(first.f[2], first.f[0]), spawn: add(first.p, scale(first.f, -5.2)),
     thresholds: options.thresholds ?? [.93, 1.04, 1.22], cityAccess: options.cityAccess ?? false
   };
+  if (options.bounds) {
+    Object.defineProperty(course, 'bounds', {
+      value: Object.freeze({ ...options.bounds }),
+      configurable: true,
+      enumerable: false,
+    });
+  }
+  return course;
 }
 
 export function nearestPathSpot(paths, x, z, elevFn) {

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import path, { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import esbuild from 'esbuild';
 import { mapAssetCatalogVersion, mapAssetDefinitions, mapAuthoringLimits, mapPackageFormat, mapPackageVersion } from '../src/data/map-authoring.js';
@@ -8,6 +9,27 @@ import { buildIdentity, releaseMapDirectory, releaseMapPacks } from './build-man
 import { createDeterministicZip } from './deterministic-zip.mjs';
 
 const root = resolve(import.meta.dirname, '..');
+
+function collectRelativeModules(entries) {
+  const visited = new Set();
+  const stack = [...entries];
+  while (stack.length) {
+    const rel = stack.pop().split(path.sep).join('/');
+    if (visited.has(rel)) continue;
+    visited.add(rel);
+    const code = readFileSync(join(root, rel), 'utf8');
+    const dir = path.posix.dirname(rel);
+    for (const match of code.matchAll(/(?:import|export)\s+(?:[^'"]*?\sfrom\s+)?['"](\.[^'"]+)['"]|import\s*\(\s*['"](\.[^'"]+)['"]\s*\)/g)) {
+      const target = match[1] ?? match[2];
+      const next = path.posix.normalize(path.posix.join(dir, target));
+      if (!next.startsWith('src/')) {
+        throw new Error(`Unexpected module dependency outside src/: ${rel} -> ${next}`);
+      }
+      stack.push(next);
+    }
+  }
+  return [...visited].sort();
+}
 
 export async function makeMapAuthorKit(version) {
   const assetCatalog = { version: mapAssetCatalogVersion, assets: mapAssetDefinitions };
@@ -48,9 +70,7 @@ export async function makeMapAuthorKit(version) {
     ...releaseMapPacks.map(file => [file, join(releaseMapDirectory, file)]),
     ['willow-lock-story.json', 'src/data/stories/willow-lock-story.json'],
     ['LICENSE', 'LICENSE'],
-    ['src/core/math.js', 'src/core/math.js'],
-    ['src/data/map-authoring.js', 'src/data/map-authoring.js'],
-    ...[...new Set(Object.values(mapAssetDefinitions).map(asset => asset.source))].map(path => [path, path]),
+    ...collectRelativeModules(Object.values(mapAssetDefinitions).map(asset => asset.source)).map(file => [file, file]),
   ];
   for (const [name, file] of sources) data.push([name, await readFile(join(root, file))]);
   const checked = data.map(([name, contents]) => ({ name, data: Buffer.from(contents) }));

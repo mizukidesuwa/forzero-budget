@@ -3,7 +3,6 @@ import { setText } from './language.js';
 
 /** @typedef {{mode: 'courier' | 'shadow-chase' | 'online-chase', title: string, detail: string}} HudActivity */
 /** @typedef {{mode: 'paused' | 'count' | 'race' | 'done', title: string, value: string, detail?: string, action?: string, large?: boolean, review?: boolean}} HudCallout */
-/** @typedef {{text: string, tone: 'info' | 'success' | 'warning'}} HudNotice */
 /** @typedef {{text: string, tone: '' | 'even' | 'ahead' | 'behind'}} HudCheckpoint */
 /**
  * @typedef {object} SceneHudState
@@ -12,8 +11,7 @@ import { setText } from './language.js';
  * @property {string} warning
  * @property {HudCheckpoint | null} checkpoint
  * @property {boolean} checkpointPulse
- * @property {HudNotice | null} blind
- * @property {boolean} [touchBell]
+ * @property {boolean} touchBell
  * @property {HudCallout | null} callout
  */
 
@@ -40,7 +38,7 @@ export function createSceneHud(ui) {
       syncCalloutVisibility();
     },
     /** @param {SceneHudState} view */
-    render({ panel, route, warning, checkpoint, checkpointPulse, blind, touchBell, callout: currentCallout }) {
+    render({ panel, route, warning, checkpoint, checkpointPulse, touchBell, callout: currentCallout }) {
       const timed = panel?.mode === 'timed';
       const activity = panel?.mode !== 'timed' ? panel : null;
       ui.timing.hidden = !timed;
@@ -56,11 +54,7 @@ export function createSceneHud(ui) {
       showText(ui.gateFlash, checkpoint?.text ?? '');
       if (checkpoint) ui.gateFlash.dataset.gap = checkpoint.tone;
       else delete ui.gateFlash.dataset.gap;
-      showText(ui.blindHint, blind?.text ?? '');
-      if (blind) ui.blindHint.dataset.tone = blind.tone;
-      else delete ui.blindHint.dataset.tone;
-      ui.miniButton.hidden = Boolean(blind);
-      ui.touchBell.hidden = !(touchBell ?? blind);
+      ui.touchBell.hidden = !touchBell;
 
       callout = currentCallout;
       syncCalloutVisibility();

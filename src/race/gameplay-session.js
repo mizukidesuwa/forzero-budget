@@ -34,8 +34,13 @@ export function createGameplayId() {
   return Array.from(bytes, number => number.toString(16).padStart(8, '0')).join('');
 }
 
-/** @param {{ createId?: () => string }} [options] */
-export function createGameplaySession({ createId = createGameplayId } = {}) {
+export const MAX_RETAINED_RESULTS = 128;
+
+/** @param {{ createId?: () => string, maxRetainedResults?: number }} [options] */
+export function createGameplaySession({ createId = createGameplayId, maxRetainedResults = MAX_RETAINED_RESULTS } = {}) {
+  if (!Number.isInteger(maxRetainedResults) || maxRetainedResults < 1) {
+    throw new RangeError(`maxRetainedResults must be a positive integer, got ${maxRetainedResults}`);
+  }
   /** @type {Map<string, PrepareGameplay>} */
   const actions = new Map();
   /** @type {Map<string, GameplayResult>} */
@@ -54,6 +59,11 @@ export function createGameplaySession({ createId = createGameplayId } = {}) {
     const result = Object.freeze({ ...attempt, status, facts: /** @type {GameplayFields} */ (freezeValue(facts)) });
     active = null;
     results.set(attemptId, result);
+    while (results.size > maxRetainedResults) {
+      const oldest = results.keys().next().value;
+      if (oldest === undefined) break;
+      results.delete(oldest);
+    }
     try {
       prepared.settle?.(result);
     } finally {

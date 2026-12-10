@@ -2,18 +2,20 @@
 
 /**
  * @typedef {'fast'|'extra'|'browser'|'activities'|'multiplayer'|'performance'|'focused'} CheckGroup
- * @typedef {{ group: CheckGroup, args: string[], build: boolean, browser: boolean, env?: Record<string, string> }} Check
- * @typedef {{ args?: string[], build?: boolean, browser?: boolean, env?: Record<string, string> }} CheckOptions
+ * @typedef {{ group: CheckGroup, args: string[], build: boolean, browser: boolean, tools: boolean, env?: Record<string, string> }} Check
+ * @typedef {{ args?: string[], build?: boolean, browser?: boolean, tools?: boolean, env?: Record<string, string> }} CheckOptions
  */
 
 /** @param {string} file @param {CheckGroup} [group] @param {CheckOptions} [options] @returns {Check} */
 function check(file, group = 'fast', options = {}) {
   const browser = options.browser ?? !['fast', 'extra', 'focused'].includes(group);
+  const build = options.build ?? browser;
   return {
     group,
     args: [file, ...(options.args ?? [])],
     browser,
-    build: options.build ?? browser,
+    build,
+    tools: options.tools ?? false,
     env: options.env,
   };
 }
@@ -28,8 +30,8 @@ export const checks = Object.freeze({
   'legacy-replay': check('scripts/verify-legacy-replay.mjs'),
   assets: check('scripts/verify-assets.mjs'),
   maps: check('scripts/verify-maps.mjs'),
-  'map-registration': check('scripts/verify-map-registration.mjs'),
-  'map-packages': check('scripts/verify-map-packages.mjs'),
+  'map-registration': check('scripts/verify-map-registration.mjs', 'fast', { tools: true }),
+  'map-packages': check('scripts/verify-map-packages.mjs', 'fast', { tools: true }),
   'terrain-transition': check('scripts/verify-terrain-transition.mjs'),
   'ride-controls': check('scripts/verify-ride-controls.mjs'),
   'chase-blind': check('scripts/verify-chase-blind.mjs'),
@@ -49,11 +51,11 @@ export const checks = Object.freeze({
 
   browser: check('scripts/verify-browser.mjs', 'browser'),
   'budget-browser': check('scripts/verify-budget-browser.mjs', 'activities'),
-  'harbor-browser': check('scripts/verify-map-registration.mjs', 'activities', { args: ['--browser'] }),
+  'harbor-browser': check('scripts/verify-map-registration.mjs', 'activities', { args: ['--browser'], tools: true }),
   'career-browser': check('scripts/verify-career-browser.mjs', 'activities'),
-  'pages-pwa': check('scripts/verify-pages-pwa.mjs', 'focused', { build:false, browser:true }),
-  'map-package-browser': check('scripts/verify-map-packages.mjs', 'activities', { args: ['--browser'] }),
-  'map-author-editor': check('scripts/verify-map-author-editor.mjs', 'activities'),
+  'pages-pwa': check('scripts/verify-pages-pwa.mjs', 'focused', { build: false, browser: true, tools: true }),
+  'map-package-browser': check('scripts/verify-map-packages.mjs', 'activities', { args: ['--browser'], tools: true }),
+  'map-author-editor': check('scripts/verify-map-author-editor.mjs', 'activities', { tools: true }),
   'four-player': check('scripts/verify-four-player.mjs', 'multiplayer'),
   'ride-audio': check('scripts/verify-ride-audio.mjs', 'performance'),
   'player-performance': check('scripts/verify-player-performance.mjs', 'performance'),
@@ -69,10 +71,11 @@ export const checks = Object.freeze({
   'maps-shunde': check('scripts/verify-maps.mjs', 'focused', { args: ['shunde'] }),
   'maps-shunde2': check('scripts/verify-shunde2.mjs', 'focused'),
   'browser-startup': check('scripts/verify-browser-startup.mjs', 'focused', { browser: true }),
-  'map-published-browser': check('scripts/verify-map-packages.mjs', 'focused', { browser: true, args: ['--browser-case=published'] }),
-  'map-quarry-browser': check('scripts/verify-map-packages.mjs', 'focused', { browser: true, args: ['--browser-case=quarry'] }),
-  'map-handoff-browser': check('scripts/verify-map-packages.mjs', 'focused', { browser: true, args: ['--browser-case=handoff'] }),
-  'map-contract-browser': check('scripts/verify-map-packages.mjs', 'focused', { browser: true, args: ['--browser-case=contract'] }),
+  'ride-presentation': check('scripts/verify-ride-presentation.mjs', 'focused', { browser: true }),
+  'map-published-browser': check('scripts/verify-map-packages.mjs', 'focused', { browser: true, tools: true, args: ['--browser-case=published'] }),
+  'map-quarry-browser': check('scripts/verify-map-packages.mjs', 'focused', { browser: true, tools: true, args: ['--browser-case=quarry'] }),
+  'map-handoff-browser': check('scripts/verify-map-packages.mjs', 'focused', { browser: true, tools: true, args: ['--browser-case=handoff'] }),
+  'map-contract-browser': check('scripts/verify-map-packages.mjs', 'focused', { browser: true, tools: true, args: ['--browser-case=contract'] }),
   'multiplayer-network': check('scripts/verify-four-player.mjs', 'focused', { browser: true, args: ['--network-only'] }),
   'multiplayer-host': check('scripts/verify-four-player.mjs', 'focused', { browser: true, args: ['--host-render-only'] }),
 });
@@ -82,3 +85,4 @@ export const fastChecks = allChecks.filter(id => checks[id].group === 'fast');
 export const staticChecks = allChecks.filter(id => ['fast', 'extra'].includes(checks[id].group));
 export const legacyBrowserChecks = allChecks.filter(id => checks[id].browser && checks[id].group !== 'focused');
 export const localPerformanceChecks = new Set(['player-performance', 'performance']);
+export const releaseAllChecks = [...new Set([...staticChecks, 'maps-shunde2', ...legacyBrowserChecks, 'pages-pwa'])];

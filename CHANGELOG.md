@@ -2,6 +2,55 @@
 
 ## Unreleased
 
+- **后续打磨**。
+  - 平滑 `shunde2` 起点/桥头近景路宽突变矩形台与支路平切接缝，微调开阔草坡中景宏观对比度并强化雨天车轮正下方接地阴影。
+  - 补齐 `sunset`/`night` 天气与 `szu`、`ucl`、`shunde` 另三张内置图的实机画面巡检，并复核手机离线单文件触屏画面。
+  - 在二级设置菜单补充画质分级/低端机节能开关（支持关闭 SSAO/Bloom）。若后续四图切换稳态 JS 堆峰值逼近 640 MiB，再评估 `Shape` 44B → 28B 顶点压缩。
+
+## 4.0.0
+
+- **场景与玩法**。栖霭湖山道移除 83 株棕榈及其碰撞登记，场景三角面由 286,573 降至 265,657。对照核对其余树位、灯位与道路网格，7,360 个地形和碰撞探针沿用原基线。发车区下线「夜骑盲区」和「随机夜线」，夜间灯光可用于普通骑行和计时，既有盲区成绩随存档备份导入和合并（`src/world/maps/shunde2.js`、`src/ui/app.js`、`src/race/night-results.js`）。
+
+- **栖霭湖切图和阴影性能**。
+  - 栖霭湖地形查询按道路最大半宽、路肩和过渡带提前剔除无贡献的路段，里程换算减少临时数组（`src/world/maps/shunde2.js`、`src/world/maps/shunde2/layout.js`）。Radeon 610M、Chrome 158 下，预热地形 Worker 后每版三次交错点选，深大到栖霭湖的切图中位数从 1,199.6 降至 896.2 毫秒。场景几何、树灯布点和 5,106 个高程采样的联合哈希一致。
+  - 级联软阴影预计算 8 个 Vogel 圆盘偏移，每个片元只计算一次旋转（`src/render/shaders.js`）。同显卡雨天栖霭湖清晰 125% / FXAA 各三轮交错对照，原型 GPU 耗时中位数从 10.49 降至 9.94 毫秒，三张原尺寸截图的最大通道差 P99 均为 0。
+  - 通过 `npm run lint`、`npm run typecheck`、`npm run build`、`node scripts/verify-shunde2.mjs`、`node scripts/verify-esm-parity.mjs`、`node scripts/verify-assets.mjs` 和 `npm run verify:map-assets-perf`。沿用运行时、地图及资产基线。
+  - CI 将开发构建生成的 `forzero-budget-mobile.html` 随桌面工件传给浏览器验证（`.github/workflows/ci.yml`）。
+  - 托管软件渲染的四人专项在参与者就绪后开启房主画面，并为浏览器功能检查单独配置 CDP 调用超时（`scripts/verify-four-player.mjs`、`.github/workflows/browser-checks.yml`）。
+  - 手机 HUD 布局验收固定采样骑手的风场遮挡系数，并记录状态文字和边界，核对 150% 缩放时的状态布局和显示风速（`scripts/verify-browser.mjs`）。
+  - 栖霭湖高程查询复用道路候选数据，林木上传按顶点编号使用紧凑索引，并在相应网格上传或重塑后释放源数组，降低四图切换的临时内存开销（`src/world/maps/shunde2.js`、`src/render/foliage-sculpt.js`、`src/render/scene-upload.js`）。
+  - Radeon 610M 上两次 `node scripts/verify-performance.mjs --repeat-maps --route --memory --travel-input` 均通过，每次循环四图四轮。稳态 JS 堆最高 321.9 MiB，切图暂态最高 571.4 MiB。通过 `node scripts/verify-player-performance.mjs --hardware --desktop-only --require-target`，雨天快渲染帧间隔 P95 为 6.1 毫秒，输入到首次 WebGL 提交 P95 为 13.1 毫秒。
+
+- **骑行表现（原 4.1 计划）**。
+  - **轮胎反馈**。自行车、电助力、越野摩托与轮椅按前后轮接地点、路面和湿度产生尘土、飞石与水花。固定容量的 WebGL2 Transform Feedback 缓冲在 GPU 上生成并更新粒子，分轮实例化的刹车和侧滑痕迹随时间消退（`src/data/ride-presentation.js`、`src/render/tire-{effects,particles,tracks}.js`）。
+  - **黄昏和夜间照明**。现有路灯、灯笼及门楼灯随场景上传光源，UBO 传递最近四盏环境灯与本车前灯、刹车尾灯。环境灯覆盖范围外跳过灯光计算，门楼范围剔除前后三张原尺寸 PNG 一致。地图包街灯走同一接口（`src/render/{local-lights,scene-upload,shaders}.js`、`src/world/assets/{lamps,park-gate,campus-v220}.js`）。
+  - **单车动态**。前叉响应刹车与路面冲击，车轮沿原有接地轨迹。上坡踩踏摇车，过弯调整肩部姿态。车库支持预览前叉收缩（`src/render/{bicycle-presentation,workshop-preview}.js`、`src/ride/models.js`、`src/ui/app.js`）。
+  - **同画质实测**。Radeon 610M、Chrome 158，`1534×648`、`sharp 125%`、`FXAA`。以已包含后处理优化的 4.0 开发构建为对照，晴天每版六轮的帧率中位数 `61.3 → 62.2 FPS`（范围 `55.9–88.7 → 54.9–68.1 FPS`），GPU 耗时中位数 `12.65 → 12.21 ms`。雨天每版三轮 `52.8 → 51.7 FPS`、`13.64 → 13.84 ms`。夜间门楼每版三轮 `101.9 → 90.7 FPS`、`8.66 → 9.71 ms`。晴天绘制次数一致，雨天粒子每帧增加两次绘制，门楼灯面增加一次绘制。所有采样 `glError = 0`。
+  - **验证**。通过 `npm run lint`、`npm run typecheck`、`node scripts/verify-browser.mjs`、`node scripts/verify-four-player.mjs --host-render-only` 和 `node scripts/verify-ride-presentation.mjs`（含 `--hardware`）。复用运行时、地图和资产基线。
+
+- **版本与存档**。上述骑行表现随 4.0.0 构建。`npm run build:release -- --bundle-node` 生成 Windows 免安装包、桌面轻量包与手机离线版，发行附件通过清单 SHA-256 校验。`node scripts/verify-browser-startup.mjs` 核对两端启动发车。`node scripts/verify-desktop-start.mjs` 验证从 3.1.19 导入旧桌面存档和启动后存档隔离，Windows 免安装包通过空 PATH 启动与建房。
+
+- **4.0 后处理性能**。 `src/render/post-process.js` 把 AgX 合成后的像素中心写入原分辨率的 `RGB10_A2` 纹理，供 FXAA 的五个探测点复用。亚像素边缘采样继续用 HDR、SSAO 和 Bloom 原公式。缓存目标不可用时走单次合成路径。
+  - Radeon 610M、Chrome 158、栖霭湖 `1534×648`（`sharp 125%` / `FXAA`）同轨迹各三轮交错对照。晴天 GPU 耗时中位数 `11.22 → 9.93 ms`、帧率中位数 `80.4 → 89.1 FPS`。雨天 `11.71 → 10.22 ms`、`73.8 → 84.2 FPS`。晴雨各三张截图的最大通道差 P99 为 `1/255`。四车雨天同场交错采样中，GPU 耗时中位数 `11.01 → 9.46 ms`。
+  - 通过 `npm run lint`、`npm run typecheck`、`npm run build`、`node scripts/compare-ride-rendering.mjs` 的晴雨与雨天四车对照，以及 `npm run verify:all -- --module=graphics --skip-build` 的 5 项检查。浏览器也核对了抗锯齿切换、画布缩放与缓存不受支持时的回退。沿用运行时、地图与资产基线。
+
+- **风格化渲染与主角工艺换代**。
+  - **渲染与光影管线**：新增线性 HDR（`R11F_G11F_B10F`）+ Dual Kawase Bloom + 半分辨率 Depth-Only SSAO（含路缘台阶过滤）+ AgX 色调映射与 FXAA（`src/render/post-process.js`）；升级 2 级天气同步动态 CSM、全天候单车 `uRiderPos` 解析接地接触阴影、26° 暖金斜阳与冷青暗部空气透视、晴空飘浮光尘与雨天风斜细雨丝（`src/render/{webgl-renderer,shaders,atmosphere,ride-camera}.js`）。
+  - **水体、地貌与绿道标线**：水体恢复清澈青蓝渐变与浅岸白浪；地形改用 15–40 m 宏观暖黄绿/冷鼠尾草绿大色块与 `dFdx/dFdy` 42% 半硬折面雕塑光影；扩展 `Shape.triangle` 可选 UV 与 `src/world/maps/shunde2/road-mesh.js` 横纵路面 UV 插值，在着色器以 `fwidth` 抗锯齿渲染不断裂、不闪烁的中心奶油虚线与两侧白边线（`shunde2.js` 对支路关闭跨线标线），并增强雨天纵向车辙与掠射 Fresnel 水膜反光（`src/core/shape.js`、`src/world/maps/shunde2/{road-mesh.js,../shunde2.js}`、`src/render/shaders.js`）。
+  - **林木、微地景与主角工艺**：新增上传期雕塑模块将孤立球状树冠重塑为五档和谐色相云团（含顶暖底冷渐变），并将悬空碎三角棕榈重建为连贯 V 形弯折羽叶（`src/render/foliage-sculpt.js`）；以 96 m 分块实例化带底座 AO 的弯道外侧、树根基座与路肩组团微地景并及时释放已上传 `Shape`（`src/render/{roadside-props,scene-upload}.js`）；重塑默认通勤骑手为约 1:5 二次元双马尾水手服比例，并为单车补齐碟刹、气嘴、飞轮、后拨、拉线与尾包灯（`src/data/everyday-rider.cjs`、`src/ride/{everyday-rider-mesh,models}.js`）。
+  - **美术指南与工程索引**：新增 [美术与渲染指南](src/render/README.md) 明确 LMD 风格红线、核显性能/内存预算与待改路线，并同步接入 `AGENTS.md` 与 `FORZERO-WORK-GUIDE.md`。
+  - **基线与实测记录**：沿用 `3.1.19` 运行时、地图及资产快照基线（`verify-assets.mjs` 三图哈希零变化）。已通过 `npm run lint`（`0 src SCC cycles`、`0 untranslated UI labels`）、`npm run typecheck`、`npm run build`、`node scripts/verify-data.mjs`、`node scripts/verify-assets.mjs`、`node scripts/verify-rider-skins.mjs`、`node scripts/verify-esm-parity.mjs`、`node scripts/verify-shunde2.mjs` 与 `node scripts/verify-browser-startup.mjs`（桌面与手机离线页面启动渲染及发车倒计时通过）。在 `AMD Radeon(TM) 610M` / Chrome 158 同显卡 `1534×648`（`sharp 125%` / `FXAA`）交错 A/B 对比中：晴天 `76.6–79.8 FPS`、`gpuMs 11.25–11.62 ms`、`113.7` Draws、`travelMs 1.20–1.25 s`、`glError = 0`；雨天 `74.5–75.8 FPS`、`gpuMs 11.51–11.69 ms`、`111.0` Draws、`travelMs 1.22–1.24 s`、`glError = 0`；独立盲审较 `3.1.19`（综合 `3.9`）提升至 `7.0 / 10`（晴 `7.1` / 雨 `6.9`）。
+
+## 3.1.19
+
+- 系统性完成 3.1.18 工程审计四阶段整改（修复 `B01`–`B18` 18 项缺陷、落地 `A01`–`A07` 7 项架构治理与 `T01`–`T06` 6 项工程技术债，完成 `T07` 按需评估并清理 `dist-v2/` 中 14 个重复发行产物归档与 3 个废弃导出）：
+  - **存档与成绩链路**：修正个人最佳跨存储介质写竞争（`src/ui/save-sync.js`、`src/race/personal-results.js`），为 `collectFriendArchiveSave`/`encodeSaveSnapshot` 增加基于好友档案修订号的缓存与剩余字节预算提前截断（40 份 × 8,100 帧超限档案编码耗时由 23.21–28.56 ms 降至冷启动 13.59 ms / 缓存命中 0.01–0.04 ms，同时保持个人档优先与不覆盖降级语义），并在存档恢复后统一对账地图内容包安装/延期卸载（`src/world/map-packages.js`）及剧情工坊热重载（`src/ui/story-workshop.js`）。
+  - **竞速、练习与联机语义**：修复三人同局积分并列排名顺序及全轮并列判定（`server/room-rules.cjs`）、房规越界位姿边界校验与弱网退赛重试（`server/server.mjs`、`src/online/client.js`）、终点提示门按钮与非首门单练鬼车时间偏移及实时差值（`src/race/{time-trial,records,race-review}.js`、`src/ui/race-review-ui.js`）、逆向/无实体起点门判定（`src/render/scene-upload.js`、`src/world/maps/shunde{,2}/courses.js`、`src/world/map-package-scene.js`、`src/race/course-variants.js`）以及房间动态下发临时地图离房与帧循环切换生命周期竞争（`src/ui/app.js`、`src/online/client.js`）；限定 `createGameplaySession` 终端结果保留窗口为 128 条并保持迟到结算幂等去重（`src/race/gameplay-session.js`）。
+  - **界面、工坊、Worker 与渲染释放**：统一网络路线能力源与动态勋章分组统计（`src/ui/{launch-menus,medal-travel,race-options}.js`、`src/index.html`、`src/data/english-text.js`），修正表单焦点与单层 `Escape` 拦截（`src/ui/{app,map-author-editor}.js`）；为 `shunde2` 地形预生成 Worker（`src/world/maps/shunde2/surface-worker.js`、`src/world/maps/shunde2.js`）补充有限超时、Abort 取消、`requestId` 防串台、`worker.terminate()` 与 Blob URL 回收，并保留同步回退；在 `src/render/scene-upload.js` 各批次网格上传后即时释放已消费 `Shape` 顶点/索引数组。
+  - **模块去环与单源共享**：拆分提取 `src/replay/replay-core.js`、`src/race/course-benchmarks.js` 并将 `ROAD_CELL`/`streetCell` 迁入 `src/world/spatial-grid.js`，消除 `src/` 全部循环依赖并在 `scripts/verify-hygiene.mjs` 增加 Tarjan 强连通环路门禁；将规范 `R1` 路线编解码与标准化 `computeSkinSpecHash` 合入 `src/data/shared-rules.cjs`，由 `src/race/route-code.js`、`server/route-rules.cjs`、`src/ride/rider-skin.js` 与 `server/server.mjs` 共用；去除 `src/race/rivals.js` 的 `_actor` 隐式挂载，改经 `rider.onRivalContact` 回调与 `src/ride/physics.js` 交互，清理 `client.js` / `shunde2/layout.js` 的 3 个零引用死导出。
+  - **工程化、CI 与性能口径**：补齐作者套件相对模块递归收集（`scripts/build-map-author-kit.mjs`），默认强制 Windows x64 完整包与工具依赖校验（`scripts/stage-release.mjs`、`scripts/ci-scope.mjs`），将 `.github/workflows/browser-checks.yml` 接入 PR 与发布门禁，`scripts/verify-all.mjs` 划分 `--daily` / `--release-all`（含 `maps-shunde2` 与 `pages-pwa`）/ `--hardware` 选择器；抽取 `scripts/lib/performance-budget.mjs` 区分 640 MiB 稳态采样窗口与 768 MiB 切图暂态窗口，并统一五份脚本的软件渲染识别（含 `Basic Render`）。同步更新 `AGENTS.md`、`CONTRIBUTING.md`、`FORZERO-WORK-GUIDE.md`、`FORZERO-ROUTE-SKIN-DESIGN.md`、`SECURITY.md` 与 `server/server.mjs` 版本兼容列表（加入 `'3.1.18'`）。
+  - **基线与验收记录**：运行时与地图/资产快照基线（`scripts/fixtures/{runtime-baseline,map-regression,map-assets-2.1.2}.json`）保持不变（含 `T07` 保留深大固定水面反射以维持原绘制开销）。已完成 `npm run build:release:win`、`npm run lint`（`0 src SCC cycles`、`0 untranslated UI labels`）、`npm run typecheck`、`node scripts/verify-ci-scope.mjs`、`npm run verify:all -- --skip-build`（37 项全过）、`verify-desktop-start.mjs --portable` 及 `AMD Radeon(TM) 610M` / Chrome 158 同显卡对比：四图切图稳态堆峰值 `618.0 MiB`（`3.1.18` 为 `635.5 MiB`）、暂态峰值 `681.2 MiB`、帧间隔 `p95 = 6.60 ms`、进程工作集峰值 `2360.4 MiB`；实跑 `shunde2-lake` 雨天 `p50 = 5.60 ms`、`p95 = 6.10 ms`、`p99 = 6.50 ms`、`inputResponseP95 = 10.10 ms`（`3.1.18` 为 `10.40 ms`）。
+
 ## 3.1.18
 
 - 车库自定义骑手皮肤可改名、二次确认删除、导出 JSON 和载入精修，预览支持鼠标与触屏 360° 拖拽旋转。删除当前皮肤后恢复默认骑手，旧备份不会重新加入已删除的皮肤。核心路径为 `src/ride/rider-skin.js`、`src/ui/{workshop-ui,settings-dialog,workshop-skin-preview,save-sync}.js`。验证记录为 `npm run build:release:win`、`npm test`（`Built 3.1.18 (standard)`，23 项通过）、`npm run lint`（`0 untranslated UI labels`）、`npm run typecheck`（退出码 0）、`node scripts/verify-rider-skins.mjs`（`Rider skin validation, library management, prompt tiers, mesh budgets, animated joints and ghost round trip passed.`）、`node server/verify.mjs`（`LAN skin: 40936-byte guest profile, 72 parts, 16 colors, 3200 triangles; skin dedup, reconnect, pruning and oversize fallback passed.`）、`node scripts/verify-browser.mjs`（`Garage skin rename, reload, draft, JSON export, drag rotation, and confirmed deletion passed.`）及 `node scripts/verify-save.mjs`（迁移和启动器待写存档通过）。沿用原运行时基线。

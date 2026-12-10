@@ -151,6 +151,7 @@ export function planVerification(files, read = () => [null, null], { release = f
     full: useFull,
     lint: !release && (lint || sourceChanged || useFull),
     build: !release && (sourceChanged || useFull || hosted.some(id => checks[id].build)),
+    tools: !release && (lint || sourceChanged || useFull || hosted.some(id => checks[id].build || checks[id].tools)),
     node: hosted.filter(id => !checks[id].browser),
     browser: hosted.filter(id => checks[id].browser),
     windows: allChecks.filter(id => windows.has(id) && !localPerformanceChecks.has(id)),
@@ -218,7 +219,7 @@ async function main() {
   console.log(JSON.stringify(plan, null, 2));
   const output = process.env.GITHUB_OUTPUT;
   if (output) {
-    for (const name of ['node', 'browser', 'windows', 'build', 'lint']) {
+    for (const name of ['node', 'browser', 'windows', 'build', 'lint', 'tools']) {
       appendFileSync(output, name + '=' + JSON.stringify(plan[name]) + '\n');
     }
   }

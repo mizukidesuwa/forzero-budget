@@ -5,14 +5,14 @@ import {
 import { Shape } from '../../core/shape.js';
 import { worldState } from '../../core/state.js';
 import { cityVehicles } from '../geometry.js';
-import { brakingCorners, buildCornerCuts } from '../../race/records.js';
-import { referenceCornerScores } from '../../replay/ghost.js';
+import { brakingCorners, buildCornerCuts } from '../../race/course-benchmarks.js';
+import { referenceCornerScores } from '../../replay/replay-core.js';
 import { emitLondonLantern } from '../assets/lamps.js';
 import { emitBoundaryRail, emitIronGateRail, emitRailFence, emitSlopedCourtRail } from '../assets/rail-fence.js';
 import { emitUclArrivalCourtDetails, emitUclGardenDetails, emitUclStreetWall, emitUclUrbanInfill } from '../assets/campus-v220.js';
 import { OBSTACLE_MARGIN, treeBlocks, uclFixtureAt } from '../collision-index.js';
 import {
-  bench, campusFootprint, closeToBlock, courseFrame, deciduous, emitTerrain, facadeName, facadeOf,
+  addLampSite, bench, campusFootprint, closeToBlock, courseFrame, deciduous, emitTerrain, facadeName, facadeOf,
   fitsBetweenBuildings, foliage, footprintCorners, inOutline,
   londonPaving, lotBox, lotPart, lotPoint, masonry, namedSign,
   offsetVertex, pavement, placeTravelSign, plate, pointDistance, ribbon, road,
@@ -2055,7 +2055,7 @@ function renderLondonBuilding(lot,shopLabels) {
 }
 
 function londonLantern(x, z) {
-  emitLondonLantern({ x, z }, { scenery });
+  emitLondonLantern({ x, z }, { scenery, lamp: addLampSite });
 }
 
 registerCampus('ucl', {

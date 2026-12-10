@@ -3,7 +3,7 @@ import { mapDefinition } from '../data/maps.js';
 import { recordRules } from '../data/race.js';
 import { RIDE_RULES_REVISION, isKnownRideRulesRevision } from '../data/ride-controls.js';
 import tuning from '../ride/tuning-rules.js';
-import { recordingRules, validReplay } from '../replay/ghost.js';
+import { recordingRules, validReplay } from '../replay/replay-core.js';
 import { resolveRouteRef, routeRefForCourse } from '../world/route-resolver.js';
 import { makeNetworkCourse, makeSeedCourse, networkForCampus } from '../world/seed-courses.js';
 import { rideEnvironmentFromKey } from './environment-key.js';
@@ -157,11 +157,11 @@ export function readGroupedPersonalResult(raw, key, currentEvent) {
   } catch { return null; }
 }
 
-/** @param {string} key @param {string | null} current @param {string} incoming */
-export function mergeGroupedPersonalResults(key, current, incoming) {
-  const candidate = readGroupedPersonalResult(incoming, key);
+/** @param {string} key @param {string | null} current @param {string} incoming @param {any} [currentEvent] */
+export function mergeGroupedPersonalResults(key, current, incoming, currentEvent = null) {
+  const candidate = readGroupedPersonalResult(incoming, key, currentEvent);
   if (!candidate) return current;
-  const existing = readGroupedPersonalResult(current, key);
+  const existing = readGroupedPersonalResult(current, key, currentEvent);
   if (!existing) return incoming;
   if (candidate.reason || existing.run.score.attemptId === candidate.run.score.attemptId &&
       (existing.run.time !== candidate.run.time || JSON.stringify(existing.run.splits) !== JSON.stringify(candidate.run.splits))) return current;
@@ -169,4 +169,147 @@ export function mergeGroupedPersonalResults(key, current, incoming) {
   const best = candidate.run.time < existing.run.time ? candidate.run : existing.run;
   const medals = mergeRaceMedals(existing.medals, candidate.medals);
   return JSON.stringify({ ...best, medals });
+}
+
+/**
+ * Downsample replay samples cleanly while preserving start and finish points.
+ * @param {readonly number[][]} samples
+ * @param {number} maxSamples
+ * @returns {number[][]}
+ */
+export function compactReplaySamples(samples, maxSamples) {
+  if (!Array.isArray(samples) || samples.length === 0 || maxSamples <= 0) return [];
+  if (samples.length <= maxSamples) return samples.map(sample => [...sample]);
+  if (maxSamples === 1) return [[...samples[0]]];
+  if (maxSamples === 2) return [[...samples[0]], [...samples[samples.length - 1]]];
+  const result = [];
+  const lastIndex = samples.length - 1;
+  for (let i = 0; i < maxSamples; i++) {
+    const index = i === maxSamples - 1 ? lastIndex : Math.round(i * lastIndex / (maxSamples - 1));
+    const point = samples[index];
+    if (!result.length || point[0] > result[result.length - 1][0]) {
+      result.push([...point]);
+    }
+  }
+  const end = samples[lastIndex];
+  if (result.length < 2 || result[result.length - 1][0] !== end[0]) {
+    if (result[result.length - 1]?.[0] >= end[0]) result[result.length - 1] = [...end];
+    else result.push([...end]);
+  }
+  return result;
+}
+
+/**
+ * Read current storage at commit time, merge competing runs/medals, and persist atomically with quota-safe trace fallback.
+ * @param {{
+ *   storage: import('../core/browser-storage.js').PlayerStorage | null | undefined,
+ *   key: string,
+ *   incomingRun: ScoredRun,
+ *   inMemoryBest?: ScoredRun | null,
+ *   currentEvent?: any,
+ * }} params
+ * @returns {{
+ *   saved: boolean,
+ *   persisted: boolean,
+ *   isNewRecord: boolean,
+ *   quotaCompacted: boolean,
+ *   bestRun: ScoredRun | null,
+ *   unsavedBestRun?: ScoredRun,
+ *   error?: 'quota' | 'write-failed',
+ * }}
+ */
+export function commitGroupedPersonalResult({ storage, key, incomingRun, inMemoryBest = null, currentEvent = null }) {
+  let diskRaw = null;
+  if (storage) {
+    try { diskRaw = storage.getItem(key); } catch { diskRaw = null; }
+  }
+  const diskScore = diskRaw ? readGroupedPersonalResult(diskRaw, key, currentEvent) : null;
+  let memoryScore = null;
+  if (!diskScore && !storage && inMemoryBest) {
+    memoryScore = readGroupedPersonalResult(JSON.stringify(inMemoryBest), key, currentEvent);
+  }
+  const existing = diskScore ?? memoryScore;
+  const previousBest = existing && !existing.reason ? existing.run : null;
+  const incomingScore = readGroupedPersonalResult(JSON.stringify(incomingRun), key, currentEvent);
+  const incomingMedals = incomingScore?.medals ?? incomingRun.medals ?? [];
+  const existingMedals = existing?.medals ?? [];
+  const mergedMedals = mergeRaceMedals(existingMedals, incomingMedals);
+  const sameAttemptConflict = Boolean(
+    existing && existing.run?.score?.attemptId === incomingRun.score.attemptId &&
+    (existing.run.time !== incomingRun.time || JSON.stringify(existing.run.splits) !== JSON.stringify(incomingRun.splits)),
+  );
+  if (sameAttemptConflict && previousBest) {
+    const retained = { ...previousBest, medals: existingMedals, kind: '个人最佳影子' };
+    return { saved: true, persisted: Boolean(diskScore), isNewRecord: false, quotaCompacted: false, bestRun: retained };
+  }
+  const isNewRecord = !previousBest || incomingRun.time < previousBest.time;
+  const winner = isNewRecord ? incomingRun : previousBest;
+  const medalsChanged = JSON.stringify(mergedMedals) !== JSON.stringify(existingMedals);
+  const committed = { ...winner, medals: mergedMedals, kind: '个人最佳影子' };
+
+  if (!isNewRecord && !medalsChanged) {
+    return {
+      saved: true,
+      persisted: Boolean(diskScore),
+      isNewRecord: false,
+      quotaCompacted: false,
+      bestRun: committed,
+    };
+  }
+  if (!storage) {
+    return {
+      saved: true,
+      persisted: false,
+      isNewRecord,
+      quotaCompacted: false,
+      bestRun: committed,
+    };
+  }
+
+  /** @param {ScoredRun} payload */
+  const writeAttempt = payload => {
+    storage.setItem(key, JSON.stringify(payload));
+  };
+  try {
+    writeAttempt(committed);
+    return {
+      saved: true,
+      persisted: true,
+      isNewRecord,
+      quotaCompacted: false,
+      bestRun: committed,
+    };
+  } catch {
+    if (Array.isArray(committed.samples) && committed.samples.length) {
+      const limits = [...new Set([
+        Math.min(128, Math.floor(committed.samples.length / 4)),
+        32,
+        8,
+        2,
+        0,
+      ].filter(limit => limit >= 0 && limit < committed.samples.length))];
+      for (const limit of limits) {
+        const compacted = { ...committed, samples: compactReplaySamples(committed.samples, limit) };
+        try {
+          writeAttempt(compacted);
+          return {
+            saved: true,
+            persisted: true,
+            isNewRecord,
+            quotaCompacted: true,
+            bestRun: compacted,
+          };
+        } catch {}
+      }
+    }
+    return {
+      saved: false,
+      persisted: false,
+      isNewRecord: false,
+      quotaCompacted: false,
+      bestRun: previousBest ? { ...previousBest, kind: '个人最佳影子' } : null,
+      unsavedBestRun: committed,
+      error: 'quota',
+    };
+  }
 }

@@ -9,6 +9,7 @@
 3. 只看 CHANGELOG.md 顶部条目，了解最近改动和已完成的验证。
 4. 需要了解玩家功能时再看 README.md。
 5. 涉及地图制作或地图资产时，按指南核对 `src/world/assets/index.js` 的当前导出和相关分类模块的参数、依赖。 [地图制作指南](src/world/maps/README.md)
+6. 涉及渲染管线、色彩光照、林木/微地景、路面着色或骑手/载具视觉改动时，先查阅 [美术与渲染指南](src/render/README.md)。
 
 除非用户明确要求追溯历史，不要读取 HISTORY.md。
 
@@ -40,7 +41,8 @@
 - 新增资产分类或改变共享资产的接入方式时，在同一次改动中核对受影响的地图调用和资产验证，并同步地图制作指南中的相关用法。
 - 地图特有逻辑通过地图注册和查询接口接入。独立子系统放在对应模块，由地图主文件或 `src/ui/app.js` 等入口装配。`app.js` 还负责帧循环调度。修改 `app.js` 时，随相关改动增量抽取能通过清晰接口独立维护的逻辑，并运行浏览器验收。
 - 已稳定的地图主文件和 src/online/client.js 不做没有收益的强行拆分。
-- 客户端与服务端共用的配件、价格、预算和协议规则必须同时检查两侧。违禁配件成绩不得进入正式存档、勋章或官方影子。
+- 客户端与服务端共用的配件、价格、预算、皮肤规范哈希与 `R1` 路线编解码规则集中在 `src/data/tuning-190.cjs` 与 `src/data/shared-rules.cjs`（并由 `verify-hygiene.mjs` 核对双端一致性）；违禁配件成绩不得进入正式存档、勋章或官方影子。
+- 维持 `src/` 静态依赖图无强连通循环（由 `verify-hygiene.mjs` Tarjan SCC 检查强约束）。
 - 浏览器端和联机服务端保持零第三方运行时依赖。非用户明确要求，不在一级菜单或顶栏新增按钮，新开关放在发车区或二级设置。
 - **渐进式 JSDoc 类型检查（`// @ts-check`）**：保持 `jsconfig.json` 中 `"checkJs": false`，不将 `.js` 源码迁移为 `.ts`，也不对旧 WebGL 渲染器、地图主文件或 `src/ui/app.js` 强行开启全局 `checkJs`。
 - 新增或大幅修改纯逻辑与契约模块（如 `src/data/`、`src/race/`、`src/ride/` 纯规则、路线/皮肤校验、状态机或协议桥接）时，在文件首行添加 `// @ts-check` 并用 JSDoc（`@typedef` / `@param` / `@returns`）声明公开数据结构与函数签名；修改已开启 `// @ts-check` 的文件时，禁止通过移除 `// @ts-check` 或添加 `@ts-ignore` 绕过类型错误。
@@ -50,7 +52,7 @@
 ## 构建和验证
 
 - 按交付物和实际差异划定验收。独立地图包优先使用现有导入格式和标准资产，验本包的导入、资产引用和约定赛线的实际完赛。仅文档、工作流或版本标识变化时，做对应静态检查。
-- 模块与检查的对应关系由 scripts/verification-modules.mjs 和 scripts/verification-catalog.mjs 维护。改一个模块时，验其行为、受影响的调用入口与共享契约。修改生效源码后运行 npm run build。可用 npm run verify:all -- --module=<模块> 或 --check=<检查> 直达模块或单项。共享构建链或影响无法界定时才扩大到整版回归。
+- 模块与检查的对应关系由 scripts/verification-modules.mjs 和 scripts/verification-catalog.mjs 维护。改一个模块时，验其行为、受影响的调用入口与共享契约。修改生效源码后运行 npm run build。可用 `npm run verify:all -- --daily` / `--release-all` / `--hardware` 选择验收档位，或用 `--module=<模块>` / `--check=<检查>` 直达模块或单项。共享构建链或影响无法界定时才扩大到整版回归。
 - 复用受测输入和验证条件一致的通过记录。失败先复现和定位，修复后复验失败项及实际受影响的检查。以导入、完赛、协议、预算等可核对的结果记录验收。
 - 静态检查与类型门禁运行 `npm run lint` 与 `npm run typecheck`（`tsc -p jsconfig.json --noEmit`）。
 - `npm run verify:hygiene` 报告 `src/ui/app.js` 的行数。超过 1700 行时提示复核改动的职责边界，校验继续执行。

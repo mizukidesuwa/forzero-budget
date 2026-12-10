@@ -202,7 +202,7 @@ export function emitSzuFrontageDetails(spec, sinks) {
 // The real Shunfengshan gate opens onto a broad paved forecourt with low stone
 // bridge rails. These visual rails stop short of the three arch openings.
 export function emitShundeGateDetails({ center: [x, z], style }, sinks) {
-  const { pavement, scenery } = sinks;
+  const { pavement, scenery, lamp } = sinks;
   pavement.box([x, .028, z], [34, .056, 46], '#c7bba6');
   for (const side of [-1, 1]) {
     emitStoneRail({ from: [x + side * 11.8, z - 17], to: [x + side * 11.8, z - 3], height: 1.05, rail: style.rail }, sinks);
@@ -213,6 +213,7 @@ export function emitShundeGateDetails({ center: [x, z], style }, sinks) {
     scenery.box([bx, .21, z], [2.8, .42, 6.1], style.stone);
     scenery.box([bx, .48, z], [2.35, .12, 5.65], style.trim);
     scenery.box([bx, .62, z - 2.72], [2.55, .16, .18], style.roof);
+    lamp?.([bx, .75, z - 2.72]);
   }
   for (const side of [-1, 1]) {
     scenery.box([x + side * 3.05, 10.62, z], [.12, .16, 9.8], style.roof);

@@ -8,6 +8,7 @@ import { defaultRiderSkin } from '../data/rider-skins.js';
 import { chaseReplayState } from './chase-replay-state.js';
 import { createDistrictReplaySession } from './district-replay-session.js';
 import { readSeedCode } from '../race/seed-code.js';
+import { mapAuthoringLimits } from '../data/map-authoring.js';
 import { mapDefinition, mapDefinitions } from '../data/maps.js';
 import { releaseRoomMapPackages, roomMapNeedsRestore, selectRoomMapPackage } from '../world/map-packages.js';
 import { hostedMapFields, readMapTransferBody, verifyTransferredMap } from './map-package-transfer.js';
@@ -228,6 +229,9 @@ function sendOnlinePose(session,now) {
   }
 }
 
+const POSE_BOUNDS_MARGIN = 48;
+const MAX_POSE_HEIGHT = mapAuthoringLimits.terrainHeight + 50;
+
 function receiveOnlinePose(session,peer,packet) {
   if (onlineRoom!==session || session.state.phase!=='race' || !(packet instanceof ArrayBuffer) ||
       (packet.byteLength!==ONLINE_POSE_BYTES && packet.byteLength!==ONLINE_PROGRESS_POSE_BYTES)) return;
@@ -239,10 +243,18 @@ function receiveOnlinePose(session,peer,packet) {
   const last = peer.samples.at(-1);
   if (last?.round===round && sequence<=last.sequence) return;
   const pose = Array.from({length:6},(_,index)=>view.getFloat32(8+index*4));
-  if (pose.some(value=>!Number.isFinite(value)) || pose.slice(0,3).some(value=>Math.abs(value)>2500) ||
-      Math.abs(pose[3])>Math.PI+.01 || Math.abs(pose[4])>30 || Math.abs(pose[5])>50_000) return;
-  if (last?.round!==round || last.epoch!==epoch) peer.samples.length = 0;
+  const route = session.state?.route;
+  const bounds = (route?.campus ? mapDefinition(route.campus, route.mapRevision)?.display?.bounds : null) ??
+    session.bounds ?? session.course?.bounds ?? null;
   const [x,y,z,heading,speed,travel] = pose;
+  const inHorizontalBounds = bounds
+    ? x >= bounds.minX - POSE_BOUNDS_MARGIN && x <= bounds.maxX + POSE_BOUNDS_MARGIN &&
+      z >= bounds.minZ - POSE_BOUNDS_MARGIN && z <= bounds.maxZ + POSE_BOUNDS_MARGIN
+    : Math.abs(x) <= mapAuthoringLimits.mapCoordinate + POSE_BOUNDS_MARGIN &&
+      Math.abs(z) <= mapAuthoringLimits.mapCoordinate + POSE_BOUNDS_MARGIN;
+  if (pose.some(value=>!Number.isFinite(value)) || !inHorizontalBounds || Math.abs(y) > MAX_POSE_HEIGHT ||
+      Math.abs(heading)>Math.PI+.01 || Math.abs(speed)>30 || Math.abs(travel)>50_000) return;
+  if (last?.round!==round || last.epoch!==epoch) peer.samples.length = 0;
   const distance = packet.byteLength===ONLINE_PROGRESS_POSE_BYTES ? view.getFloat32(ONLINE_POSE_BYTES) : NaN;
   const length = session.course?.length;
   const progress = distance>=0 && distance<=Math.fround(length) ? Math.min(distance,length) : null;
@@ -630,7 +642,7 @@ function onlineStandings(session) {
   for (const player of state.standing) {
     const row = document.createElement('li');
     const name = state.winners.includes(player.id)
-      ? (state.winners.length>1 && state.format===districtChaseRules.format ? message`平局 · ${player.name}` : message`冠军 · ${player.name}`)
+      ? (state.winners.length>1 ? message`平局 · ${player.name}` : message`冠军 · ${player.name}`)
       : player.name;
     row.textContent = message`${name} · ${player.wins} 胜 · ${player.points} 分`;
     worldState.ui.onlineStanding.append(row);
@@ -950,8 +962,8 @@ function renderOnline() {
 
 function showOnlineDialog() {
   if (!app.isReady() || app.isSettingsOpen() || worldState.ui.seedDialog.open || worldState.ui.friendDialog.open || worldState.ui.onlineDialog.open) return;
-  const { phase, blindRun } = worldState.race;
-  if (!onlineRoom && (worldState.hooks.getPendingCampus?.() || (!blindRun && (phase==='race'||phase==='count')))) return;
+  const { phase } = worldState.race;
+  if (!onlineRoom && (worldState.hooks.getPendingCampus?.() || phase==='race'||phase==='count')) return;
   app.clearInput();
   if (!onlineRoom) {
     app.setPriorTimestamp(undefined);
@@ -1051,6 +1063,7 @@ async function loadOnlineCourse(session) {
     if (onlineRoom!==session) return;
     if (routeKey!==onlineRouteKey(session.state.route)) continue;
     session.course = event;
+    session.bounds = mapDefinition(route.campus, route.mapRevision)?.display?.bounds ?? event.bounds ?? null;
     session.district = district;
     session.routeKey = routeKey;
     worldState.race.online = true;
@@ -1099,6 +1112,11 @@ function receiveOnlineRoom(session,state) {
   const previous = session.state;
   state = session.state = cacheOnlineSkins(session.remoteSkins,state);
   if (state.matchId !== previous.matchId) session.roundReplays.clear();
+  if (session.pendingRetire) {
+    const sameRace = state.phase === 'race' && roundIdentity(state.round) === session.pendingRetire.identity;
+    const confirmed = sameRace && state.round?.results?.some(item => item.id === session.id);
+    if (!sameRace || confirmed) session.pendingRetire = null;
+  }
   session.districtReplay?.observe(state.format==='chase' ? chaseReplayState(state) : state);
   const players = new Set(state.players.map(player=>player.id));
   for (const [id,peer] of session.peers) {
@@ -1154,7 +1172,18 @@ function receiveOnlineRoom(session,state) {
 function subscribeOnline(session) {
   const events = new EventSource(session.url+'/events?id='+session.id+'&token='+session.token);
   session.events = events;
-  events.onopen = ()=>{if(onlineRoom===session){showOnlineMessage('');renderOnline();}};
+  events.onopen = ()=>{
+    if(onlineRoom!==session) return;
+    showOnlineMessage('');
+    if (session.pendingRetire && session.state.phase === 'race' &&
+        roundIdentity(session.state.round) === session.pendingRetire.identity &&
+        !session.state.round?.results?.some(item => item.id === session.id)) {
+      session.pendingRetire.acked = false;
+      session.pendingRetire.nextAttemptAt = 0;
+      sendPendingRetire(session, performance.now());
+    }
+    renderOnline();
+  };
   events.onerror = ()=>{
     if (onlineRoom!==session) return;
     session.districtReplay?.interrupt();
@@ -1283,8 +1312,9 @@ function leaveOnline(notify=true, session=onlineRoom) {
     worldState.hooks.setPendingCampus?.(null);
   }
   app.exitOnlineRoom(session.rideSessionId);
-  const returnToLocalMap = roomMapNeedsRestore(getActiveCampus());
-  releaseRoomMapPackages();
+  const activeCampus = getActiveCampus();
+  const returnToLocalMap = roomMapNeedsRestore(activeCampus) || !mapDefinition(activeCampus);
+  releaseRoomMapPackages({ preserveCampus: returnToLocalMap ? activeCampus : null });
   if (returnToLocalMap) app.returnToLocalMap(session.returnCampus);
   showOnlineMessage(session.ownedHost?'已关闭房间。':'已退出房间。');
   renderOnline();
@@ -1376,6 +1406,32 @@ function reachDistrictZone(session,snap,roundCommand,now) {
     .finally(()=>{ pending.sending = false; });
 }
 
+function sendPendingRetire(session, now) {
+  const pending = session.pendingRetire;
+  if (!pending || onlineRoom !== session || session.state.phase !== 'race') return;
+  if (roundIdentity(session.state.round) !== pending.identity ||
+      session.state.round?.results?.some(item => item.id === session.id)) {
+    session.pendingRetire = null;
+    return;
+  }
+  if (pending.acked || pending.inFlight || now < pending.nextAttemptAt) return;
+  pending.inFlight = true;
+  void onlineCommand(session, { action: 'retire', ...pending.roundCommand }).then(() => {
+    if (session.pendingRetire === pending) {
+      pending.inFlight = false;
+      pending.acked = true;
+    }
+  }, error => {
+    if (session.pendingRetire === pending) {
+      pending.inFlight = false;
+      pending.nextAttemptAt = now + 1000;
+      if (onlineRoom === session && roundIdentity(session.state.round) === pending.identity && session.state.phase === 'race') {
+        showOnlineMessage(error.message);
+      }
+    }
+  });
+}
+
 function tickOnline(now) {
   const session = onlineRoom;
   if (session&&now>=(session.nextProbeAt??0)) {
@@ -1400,6 +1456,7 @@ function tickOnline(now) {
     session.nextPose = 0;
     session.reported = false;
     session.retired = false;
+    session.pendingRetire = null;
     session.tagSent = new Set();
     session.chaseLock = null;
     session.districtZone = null;
@@ -1408,14 +1465,18 @@ function tickOnline(now) {
     else app.beginTrial({ online:true });
     app.setPriorTimestamp(countdownAt);
   }
-  if (session.retired) return;
+  if (session.retired) {
+    if (session.pendingRetire?.identity === identity) sendPendingRetire(session, now);
+    return;
+  }
   session.districtReplay?.sample(now,session.serverOffset,worldState.race.rider.position);
   if (now-(app.getPriorTimestamp()??now)>3500 && (worldState.race.phase==='count'||worldState.race.phase==='race'||isOnlineChaseRoom(session))) {
     session.retired = true;
     worldState.race.abandon();
-    void onlineCommand(session,{action:'retire',...roundCommand}).catch(error=>showOnlineMessage(error.message));
+    session.pendingRetire = { identity, roundCommand, inFlight: false, acked: false, nextAttemptAt: now };
     showOnlineDialog();
     showOnlineMessage('页面暂停太久，本轮计为未完赛。');
+    sendPendingRetire(session, now);
     return;
   }
   if (worldState.race.phase==='count'||worldState.race.phase==='race'||isOnlineChaseRoom(session)) sendOnlinePose(session,now);
@@ -1578,14 +1639,6 @@ function initOnline() {
 
 export function getOnlineRoom() {
   return onlineRoom;
-}
-
-export function getOnlineBusy() {
-  return onlineBusy;
-}
-
-export function getOnlineNotice() {
-  return onlineNotice;
 }
 
 export function getOnlineAppMode() {

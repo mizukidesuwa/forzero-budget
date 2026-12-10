@@ -9,8 +9,9 @@ import { Shape } from '../src/core/shape.js';
 import { scenery } from '../src/world/geometry.js';
 import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { readFile, readdir } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { inflateRawSync } from 'node:zlib';
 import { pathToFileURL } from 'node:url';
@@ -22,14 +23,20 @@ import { getCourseVariant } from '../src/race/course-variants.js';
 import { crossesRaceLine, courseMedalThresholds } from '../src/race/records.js';
 import { replayFromArchivedGhost } from '../src/replay/ghost-replay.js';
 import { open as openReplay } from '../src/replay/replay-player.js';
+import { getStorage } from '../src/core/state.js';
+import { courseDecor } from '../src/render/scene-upload.js';
+import { applySaveSnapshot } from '../src/ui/save-sync.js';
 import {
   ROAD_Y, TimeTrial, buildRidingScene, checkpointRecordKey, coursesByCampus, createWorldQuery, meshCells, resolveMap, resolveRouteRef,
   setActiveCampus, setStorage, worldShapes,
 } from '../src/test-exports.js';
-import { installMapPackage, installedMapPackagesKey, refreshInstalledMapRevisions, restoreInstalledMapPackages } from '../src/world/map-packages.js';
+import {
+  installMapPackage, installedMapPackageContent, installedMapPackagesKey, refreshInstalledMapRevisions, releaseRoomMapPackages,
+  restoreInstalledMapPackages,
+} from '../src/world/map-packages.js';
 import { parseMapPackage } from '../src/world/map-package-format.js';
 import { buildIdentity, releaseMapDirectory, releaseMapPacks } from './build-manifest.mjs';
-import { openTestBrowser } from './browser-runner.mjs';
+import { isSoftwareRenderer, openTestBrowser } from './browser-runner.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const pkg = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8'));
@@ -62,6 +69,22 @@ for (const { source } of Object.values(mapAssetDefinitions)) {
   assert.equal(files.get(source), await readFile(resolve(root, source), 'utf8'));
 }
 assert.equal(files.get('src/core/math.js'), await readFile(resolve(root, 'src/core/math.js'), 'utf8'));
+const uniqueEmitterSources = [...new Set(Object.values(mapAssetDefinitions).map(asset => asset.source))];
+assert.equal(uniqueEmitterSources.length, 10, 'Expected 10 distinct asset emitter modules');
+const kitSmokeDir = await mkdtemp(join(tmpdir(), 'forzero-kit-smoke-'));
+try {
+  for (const [entryPath, content] of files) {
+    const dest = join(kitSmokeDir, entryPath);
+    await mkdir(dirname(dest), { recursive: true });
+    await writeFile(dest, content, 'utf8');
+  }
+  for (const source of uniqueEmitterSources) {
+    const imported = await import(pathToFileURL(join(kitSmokeDir, source)).href);
+    assert.ok(Object.keys(imported).length > 0, `Empty export in extracted author kit module ${source}`);
+  }
+} finally {
+  await rm(kitSmokeDir, { recursive: true, force: true });
+}
 
 const sample = JSON.parse(files.get('harbor.json'));
 const name = sample.name;
@@ -421,6 +444,97 @@ assert.equal(loadStoryPackage(JSON.parse(files.get('willow-lock-story.json')),{
   landmark:({mapId,mapRevision,landmarkId})=>Boolean(courierLandmarkAt(mapId,landmarkId,mapRevision)),
 }).id,'willow-lock-dispatch');
 
+// B13: reverse start approach near boundary/obstacle disables reverse instead of spawning out-of-bounds.
+{
+  const oneWay = structuredClone(sample);
+  oneWay.id = 'end-of-pier-v2';
+  oneWay.bounds.maxX = 240;
+  oneWay.assets = [];
+  oneWay.courses[0].sections[0].end = 1;
+  installMapPackage(JSON.stringify(oneWay));
+  setActiveCampus(oneWay.id);
+  buildRidingScene(oneWay.id);
+  const oneWayEvent = coursesByCampus[oneWay.id][0];
+  assert.equal(oneWayEvent.supportsReverse, false);
+  assert.notEqual(getCourseVariant(oneWayEvent, { direction: 'reverse' }).variant?.direction, 'reverse');
+  assert.equal(resolveRouteRef(`R1.${oneWay.id}.f.${oneWayEvent.id}.reverse.1`, { mapRevision: oneWay.mapRevision }), null);
+  assert.equal(getCourseVariant(coursesByCampus.harbor[0], { direction: 'reverse' }).variant?.direction, 'reverse');
+  const unsafeForward = structuredClone(sample);
+  unsafeForward.id = 'unsafe-forward-v2';
+  unsafeForward.assets = [];
+  unsafeForward.courses[0].sections[0].start = 0;
+  assert.throws(() => installMapPackage(JSON.stringify(unsafeForward)), /start approach/);
+}
+
+// B15: physical start-arch flag lives on the built-in course, never suppressing identically named UGC courses.
+{
+  const renamed = structuredClone(sample);
+  renamed.id = 'harbor-qingyun-alias';
+  renamed.courses[0].id = 'qingyun-lake';
+  installMapPackage(JSON.stringify(renamed));
+  setActiveCampus(renamed.id);
+  buildRidingScene(renamed.id);
+  const aliasCourse = coursesByCampus[renamed.id][0];
+  assert.notEqual(aliasCourse.hasPhysicalStartGate, true);
+  let aliasDecals = 0;
+  courseDecor({ Mesh: class { constructor(_geom, _mat, canvas) { if (canvas) aliasDecals++; } } }, aliasCourse);
+  setActiveCampus('shunde');
+  buildRidingScene('shunde');
+  const shundeCourse = coursesByCampus.shunde.find(course => course.id === 'qingyun-lake');
+  assert.equal(shundeCourse.hasPhysicalStartGate, true);
+  let shundeDecals = 0;
+  courseDecor({ Mesh: class { constructor(_geom, _mat, canvas) { if (canvas) shundeDecals++; } } }, shundeCourse);
+  assert.equal(aliasDecals, aliasCourse.gates.length * 2);
+  assert.equal(shundeDecals, (shundeCourse.gates.length - 1) * 2);
+}
+
+// B11: save restore reconciles removed map packages immediately or after leaving the active map.
+{
+  const mem = new Map();
+  const prevWorldStorage = getStorage();
+  setStorage({
+    getItem: k => mem.get(k) ?? null,
+    setItem: (k, v) => mem.set(k, v),
+    removeItem: k => mem.delete(k),
+    keys: () => [...mem.keys()],
+  });
+  try {
+    setActiveCampus('szu');
+    buildRidingScene('szu');
+    const tempPack = structuredClone(sample);
+    tempPack.id = 'b11-temp';
+    installMapPackage(JSON.stringify(tempPack));
+    assert.equal(mapDefinition('b11-temp')?.mapRevision, '1');
+    await applySaveSnapshot({ format: 'litchi-save', version: 1, storage: { [installedMapPackagesKey]: '[]' }, friends: [] },
+      { preferIncoming: true });
+    assert.equal(mapDefinition('b11-temp'), null);
+    assert.equal(coursesByCampus['b11-temp'], undefined);
+    assert.equal(installedMapPackageContent('b11-temp', '1'), null);
+
+    const activePack = structuredClone(sample);
+    activePack.id = 'b11-deferred';
+    installMapPackage(JSON.stringify(activePack));
+    setActiveCampus('b11-deferred');
+    buildRidingScene('b11-deferred');
+    const restoreResult = await applySaveSnapshot(
+      { format: 'litchi-save', version: 1, storage: { [installedMapPackagesKey]: '[]' }, friends: [] },
+      { preferIncoming: true },
+    );
+    assert.ok(restoreResult.mapPackages.deferred.includes('b11-deferred@1'));
+    assert.equal(mapDefinition('b11-deferred')?.mapRevision, '1');
+    setActiveCampus('szu');
+    buildRidingScene('szu');
+    releaseRoomMapPackages();
+    assert.equal(mapDefinition('b11-deferred'), null);
+    assert.equal(coursesByCampus['b11-deferred'], undefined);
+  } finally {
+    setStorage(prevWorldStorage);
+    setActiveCampus('szu');
+    buildRidingScene('szu');
+    restoreInstalledMapPackages();
+  }
+}
+
 const browserCase = process.argv.slice(2).find(arg => arg.startsWith('--browser-case='))?.split('=')[1];
 assert.ok(browserCase === undefined || ['contract', 'handoff', 'quarry', 'published'].includes(browserCase), 'Unknown map browser case');
 if (browserCase === undefined && !process.argv.includes('--browser')) process.exit(0);
@@ -604,7 +718,7 @@ try {
       }
       requestAnimationFrame(step);
     })`);
-    const software = /swiftshader|software|llvmpipe/i.test(frame.gpu);
+    const software = isSoftwareRenderer(frame.gpu);
     assert.ok(frame.p95 < (software ? budget.softwareP95Ms : budget.hardwareP95Ms), JSON.stringify(frame));
     console.log(label + ' frame p95: ' + frame.p95.toFixed(1) + ' ms on ' + frame.gpu + '.');
   };
@@ -613,6 +727,19 @@ try {
     await importPackage(files.get('harbor.json'), true);
     await travelTo('harbor');
     assert.equal(await evaluate('__FORZERO__.ui.campusName.textContent'), name);
+    // B14: medal dialog dynamically renders installed UGC courses matching total denominator.
+    const medalProbe = await evaluate(`(() => {
+      const { ui } = __FORZERO__;
+      ui.medalButton.click();
+      const summary = ui.medalSummary.textContent;
+      const items = ui.medalSections.querySelectorAll('.medal-list li').length;
+      const headings = [...ui.medalSections.querySelectorAll('.medal-group-title')].map(h => h.textContent);
+      ui.medalClose.click();
+      return { summary, items, headings };
+    })()`);
+    const summaryTotal = Number(/\/(\d+)/.exec(medalProbe.summary)?.[1] ?? 0);
+    assert.equal(medalProbe.items, summaryTotal, 'Medal dialog rows must equal summary denominator');
+    assert.ok(medalProbe.headings.some(text => text.includes(name)), 'Installed UGC map must appear in medal dialog');
     await evaluate('__FORZERO__.ui.startTrial.click()');
     await wait("__FORZERO__.race.phase==='race'", 'Harbor race did not start');
     await evaluate(`(() => {

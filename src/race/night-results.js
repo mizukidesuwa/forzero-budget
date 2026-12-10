@@ -1,16 +1,16 @@
 // @ts-check
-import { blindNavRules } from '../data/modes.js';
 import { vehicleChoices } from '../ride/vehicles.js';
 import { readRaceEnvironmentKey } from './environment-key.js';
-import { personalConditions, validResultTiming } from './personal-results.js';
-import { readScoreGroupKey, scoreGroupKey } from './score-group.js';
+import { validResultTiming } from './personal-results.js';
+import { readScoreGroupKey } from './score-group.js';
 
-/** @typedef {import('./gameplay-session.js').GameplayResult} GameplayResult */
+export const archivedNightProgressKey = 'forzero-blind-v1';
+
 /** @typedef {{ group: string, timeMs: number, splitsMs: number[] }} NightAttempt */
 /** @typedef {{ clears: number, legacyClears: number, bestByKey: Record<string, number>, attempts: Record<string, NightAttempt> }} NightProgress */
 
 /** @returns {NightProgress} */
-export function defaultBlindProgress() {
+function emptyNightProgress() {
   return { clears: 0, legacyClears: 0, bestByKey: {}, attempts: {} };
 }
 
@@ -21,7 +21,7 @@ function validNightAttempt(attemptId, attempt) {
   const conditions = readScoreGroupKey('night', attempt.group);
   const environment = readRaceEnvironmentKey(conditions?.environmentKey);
   return Boolean(conditions && Object.hasOwn(vehicleChoices, conditions.vehicle) &&
-    environment?.campus === conditions.mapId && environment.weather === blindNavRules.weather);
+    environment?.campus === conditions.mapId && environment.weather === 'night');
 }
 
 /** @param {Record<string, number>} bestByKey @param {string} group @param {number} timeMs */
@@ -31,13 +31,11 @@ function keepBest(bestByKey, group, timeMs) {
 }
 
 /** @param {NightProgress} progress @param {string} attemptId @param {NightAttempt} attempt */
-export function appendNightAttempt(progress, attemptId, attempt) {
-  if (Object.hasOwn(progress.attempts, attemptId)) return false;
+function appendNightAttempt(progress, attemptId, attempt) {
+  if (Object.hasOwn(progress.attempts, attemptId)) return;
   progress.attempts[attemptId] = attempt;
-  const prior = progress.bestByKey[attempt.group] ?? Infinity;
   keepBest(progress.bestByKey, attempt.group, attempt.timeMs);
   progress.clears += 1;
-  return attempt.timeMs < prior;
 }
 
 /** @param {string | null | undefined} value @returns {NightProgress | null} */
@@ -46,7 +44,7 @@ export function parseNightProgress(value) {
   try {
     const raw = JSON.parse(value);
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-    const progress = defaultBlindProgress();
+    const progress = emptyNightProgress();
     const legacyClears = raw.legacyClears ?? (raw.attempts === undefined ? raw.clears : 0);
     if (Number.isSafeInteger(legacyClears) && legacyClears >= 0) progress.clears = progress.legacyClears = legacyClears;
     const bestByKey = raw.bestByKey && typeof raw.bestByKey === 'object' && !Array.isArray(raw.bestByKey) ? raw.bestByKey : {};
@@ -76,21 +74,4 @@ export function mergeNightProgress(previous, next) {
   }
   for (const [id, attempt] of Object.entries(incoming.attempts)) appendNightAttempt(progress, id, attempt);
   return JSON.stringify(progress);
-}
-
-/**
- * Use the shared run's actual launch conditions and terminal data.
- * @param {GameplayResult} result @param {Parameters<typeof personalConditions>[0]} event
- * @returns {NightAttempt | null}
- */
-export function nightAttemptFromResult({ status, facts, snapshot, attemptId }, event) {
-  const { vehicle, environmentKey, rulesRevision } = snapshot;
-  if (status !== 'completed' || facts.nightEligible !== true || typeof facts.timeMs !== 'number' ||
-      !Array.isArray(facts.splitsMs) || typeof vehicle !== 'string' || typeof environmentKey !== 'string' ||
-      typeof rulesRevision !== 'string') return null;
-  const conditions = personalConditions(event, vehicle, environmentKey, rulesRevision);
-  if (!conditions || Object.entries(conditions).some(([key, value]) => snapshot[key] !== value) ||
-      !validResultTiming(facts.timeMs, facts.splitsMs, event.gates.length)) return null;
-  const attempt = { group: scoreGroupKey('night', conditions), timeMs: facts.timeMs, splitsMs: [...facts.splitsMs] };
-  return validNightAttempt(attemptId, attempt) ? attempt : null;
 }

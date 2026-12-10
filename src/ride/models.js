@@ -277,13 +277,26 @@ export function makeBicycleWheel(wheel, look, tyres) {
     wheel.tube([Math.cos(angle + .35) * .032, Math.sin(angle + .35) * .032, side],
       [Math.cos(angle) * radius, Math.sin(angle) * radius, 0], .0026, .0028, '#b8bfb0', 5, false);
   }
+  // Restrained left-side disc brake rotor & brass presta valve stem
+  const rotorR = .088, rotorZ = -.044;
+  for (let i = 0; i < 12; i++) {
+    const a0 = TAU * i / 12, a1 = TAU * (i + 1) / 12;
+    wheel.tube([Math.cos(a0) * rotorR, Math.sin(a0) * rotorR, rotorZ],
+      [Math.cos(a1) * rotorR, Math.sin(a1) * rotorR, rotorZ], .0045, .0045, '#c0c9c1', 4, false);
+    if (i % 2 === 0) {
+      wheel.tube([Math.cos(a0) * .028, Math.sin(a0) * .028, rotorZ],
+        [Math.cos(a0 + .28) * (rotorR - .004), Math.sin(a0 + .28) * (rotorR - .004), rotorZ],
+        .0040, .0036, '#8d9890', 4, false);
+    }
+  }
+  wheel.tube([0, .255, 0], [0, .295, 0], .0030, .0030, '#c9be8a', 4, false);
   if (width >= .030) for (let i = 0; i < 36; i++) {
     const angle = TAU * i / 36;
     wheel.box([Math.cos(angle) * .343, Math.sin(angle) * .343, (i % 2 ? .010 : -.010)], [.010, .008, .020], '#333936', 0, angle);
   }
 }
 
-export function addBicycleAccessory(frame, steering, pivot, look, paint) {
+export function addBicycleAccessory(frame, steering, pivot, look, paint, forkLower = steering) {
   if (look.accessory === 'bottle') {
     frame.tube([-.09, .530, 0], [-.122, .667, .001], .033, .036, '#d5c995', 10);
     frame.tube([-.123, .658, 0], [-.125, .692, 0], .027, .019, '#4a5e53', 9);
@@ -295,7 +308,7 @@ export function addBicycleAccessory(frame, steering, pivot, look, paint) {
   }
   if (paint === 'shared' && look.category === 'campus') {
     mudguard(frame, REAR, .379, .08, '#d1a739');
-    mudguard(steering, subtract(FRONT, pivot), .379, .08, '#d1a739');
+    mudguard(forkLower, subtract(FRONT, pivot), .379, .08, '#d1a739');
     frame.box([-.531, .348, .052], [.293, .145, .049], '#d4a22b', 0, -.045);
   }
 }
@@ -351,8 +364,15 @@ export function bicycleRigCache(gpu, capacity = 8) {
       if (rig) rigs.delete(key);
       else {
         const shapes = makeRider(paint, look, tyres, frame, true, null);
+        const upperCount = shapes.steering.indices.length;
+        const lowerOffset = shapes.steering.vertices.length / 11;
+        shapes.steering.vertices.push(...shapes.forkLower.vertices);
+        for (const index of shapes.forkLower.indices) shapes.steering.indices.push(lowerOffset + index);
+        const fork = new gpu.Mesh(shapes.steering);
         rig = {
-          frame: new gpu.Mesh(shapes.frame), fork: new gpu.Mesh(shapes.steering), wheel: new gpu.Mesh(shapes.wheels),
+          frame: new gpu.Mesh(shapes.frame), fork, wheel: new gpu.Mesh(shapes.wheels),
+          forkUpper: { ...fork, count: upperCount, offset: 0 },
+          forkLower: { ...fork, count: fork.count - upperCount, offset: upperCount * Uint32Array.BYTES_PER_ELEMENT },
           body: new gpu.Mesh(shapes.body), pivot: shapes.pivot, grip: bicycleBars[look.category],
         };
       }
@@ -370,14 +390,10 @@ export function bicycleRigCache(gpu, capacity = 8) {
 export function bicycleBodyTransform(pose) {
   const hip = [-.222, .99, 0];
   return multiply(
-    placement(add(hip, [pose.tuck * .086 + pose.stand * .070, pose.bob + pose.stand * .125, 0]), 0, 0,
+    placement(add(hip, [pose.tuck * .086 + pose.stand * .070, pose.bob + pose.stand * .125, 0]), pose.bodyRoll ?? 0, 0,
       -.26 * pose.tuck + .055 * pose.stand - (pose.brakePitch ?? 0)),
     placement(scale(hip, -1)),
   );
-}
-
-export function bicycleRock(rider) {
-  return (rider.stand ?? 0) * Math.sin(rider.pedalPhase ?? 0) * .045;
 }
 
 function emitSkinAccessory(mesh, accessory, colors, points, height) {
@@ -444,7 +460,7 @@ function emitCustomRiderBody(mesh, spec, excludeLimbs = 'none') {
 }
 
 export function makeRider(paint = 'classic', look = bicycleStyle(), tyres = 'stock', geometry = 'stock', includeBody = true, skinSpec = null) {
-  const frame = new Shape(), wheels = new Shape(), steering = new Shape(), body = new Shape();
+  const frame = new Shape(), wheels = new Shape(), steering = new Shape(), forkLower = new Shape(), body = new Shape();
   const { color: teal, shade: tealShaded, highlight } = bicyclePaints[paint];
   const chrome = '#90a69c', rubber = '#242d2b', trim = bicycleTrim[look.trim];
   const aero = look.category === 'road' || geometry === 'aero', light = look.category === 'climb' || geometry === 'agile';
@@ -458,27 +474,43 @@ export function makeRider(paint = 'classic', look = bicycleStyle(), tyres = 'sto
   else frame.tube(CRANK, fork, light ? .032 : .051, light ? .027 : .038, teal, 11);
   frame.tube(head, fork, .044, .054, tealShaded, 12);
   frame.tube(seatTube, SEAT, .019, .019, chrome, 10);
+  frame.tube([seatTube[0], seatTube[1] - .015, 0], [seatTube[0], seatTube[1] + .022, 0], .035, .034, '#b8c3bb', 10);
   frame.tube([-.362, .905, 0], [-.157, .905, 0], .013, .013, chrome, 8);
   frame.ellipsoid([-.244, .928, 0], [.179, .027, .084], trim, 14, 6);
   frame.ellipsoid([-.333, .929, 0], [.083, .026, .105], trim, 12, 5);
+  frame.ellipsoid([-.322, .866, 0], [.082, .036, .048], '#313a38', 10, 6, -.15);
   for (const side of [-1, 1]) {
     frame.tube([seatTube[0], seatTube[1], side * .029], [REAR[0], REAR[1], side * .066], .018, .013, teal, 8);
     frame.tube([CRANK[0], CRANK[1], side * .046], [REAR[0], REAR[1], side * .061], .024, .013, tealShaded, 8);
+    frame.tube([.445, .94, side * .028], [.41, .79, side * .024], .004, .004, '#2a3230', 4, false);
   }
+  // Stepped rear cassette gear stack, compact derailleur cage & dual disc brake calipers
+  const cogs = [[.068, .036, .040, '#b8c2ba'], [.054, .041, .045, '#8f9a92'], [.042, .046, .051, '#b8c2ba'], [.032, .052, .058, '#8f9a92']];
+  for (const [r, z0, z1, col] of cogs) {
+    frame.tube([REAR[0], REAR[1], z0], [REAR[0], REAR[1], z1], r, r, col, 14);
+  }
+  frame.tube([REAR[0] - .012, REAR[1] - .02, .058], [REAR[0] - .038, REAR[1] - .105, .062], .012, .009, '#2e3734', 6);
+  for (const py of [.062, .102]) {
+    frame.tube([REAR[0] - .028, REAR[1] - py, .052], [REAR[0] - .028, REAR[1] - py, .068], .017, .017, '#47524e', 10);
+  }
+  frame.box([REAR[0] + .062, REAR[1] + .056, -.048], [.056, .040, .030], '#2c3532', 0, -.35);
   frame.tube([CRANK[0], CRANK[1], -.082], [CRANK[0], CRANK[1], .082], .041, .041, rubber, 11);
   frame.tube([CRANK[0], CRANK[1], .050], [CRANK[0], CRANK[1], .060], .103, .103, chrome, 21);
   frame.tube([CRANK[0], CRANK[1], .062], [CRANK[0], CRANK[1], .067], .077, .077, rubber, 19);
   frame.tube([-.075, .463, .064], [REAR[0], REAR[1] + .047, .065], .007, .007, '#656d61', 5);
   frame.tube([-.071, .286, .064], [REAR[0], REAR[1] - .045, .065], .007, .007, '#656d61', 5);
   frame.tube([-.002, .416, .037], [.336, .593, .033], .007, .007, '#b4bb92', 6);
-  frame.ellipsoid([-.427, .906, 0], [.018, .020, .039], '#c44838', 9, 5);
+  frame.box([-.404, .872, 0], [.020, .026, .064], '#232a28');
+  frame.box([-.416, .872, 0], [.009, .018, .054], '#f03b2a');
 
   const pivot = [.483, .756, 0];
   const toFork = (p) => subtract(p, pivot);
   for (const side of [-1, 1]) {
     steering.tube(toFork([.485, .766, side * .046]), toFork([.558, .541, side * .064]), .029, .022, teal, 8);
-    steering.tube(toFork([.558, .541, side * .064]), toFork([FRONT[0], FRONT[1], side * .067]), .022, .017, tealShaded, 8);
+    steering.tube(toFork([.546, .576, side * .061]), toFork([.582, .477, side * .065]), .014, .014, chrome, 8);
+    forkLower.tube(toFork([.566, .514, side * .064]), toFork([FRONT[0], FRONT[1], side * .067]), .022, .017, tealShaded, 8);
   }
+  forkLower.box(toFork([FRONT[0] - .066, FRONT[1] + .052, -.050]), [.052, .038, .028], '#2c3532', 0, .42);
   makeBicycleBar(steering, toFork, look);
   steering.tube(toFork([head[0], head[1] - .036, 0]), toFork([.392, 1.016, 0]), .024, .020, chrome, 10);
   steering.tube(toFork([.385, 1.015, 0]), toFork([.447, 1.010, 0]), .023, .019, tealShaded, 9);
@@ -486,11 +518,11 @@ export function makeRider(paint = 'classic', look = bicycleStyle(), tyres = 'sto
   steering.ellipsoid(toFork([.527, 1.001, 0]), [.030, .024, .035], '#e6d8ae', 10, 5);
 
   makeBicycleWheel(wheels, look, tyres);
-  addBicycleAccessory(frame, steering, pivot, look, paint);
+  addBicycleAccessory(frame, steering, pivot, look, paint, forkLower);
   if (includeBody) {
     if (skinSpec?.id && skinSpec.id !== 'default') {
       emitCustomRiderBody(body, skinSpec);
-      return { frame, wheels, steering, body, pivot };
+      return { frame, wheels, steering, forkLower, body, pivot };
     }
     const palette = skinSpec?.palette ?? {};
     const bodyShirt = palette.body ?? shirt;
@@ -512,7 +544,7 @@ export function makeRider(paint = 'classic', look = bicycleStyle(), tyres = 'sto
     }
     body.ellipsoid([.031, 1.592, 0], [.121, .093, .111], hair, 16, 9, -.16);
   }
-  return { frame, wheels, steering, body, pivot };
+  return { frame, wheels, steering, forkLower, body, pivot };
 }
 
 export function bendLeg(hip, ankle) {
@@ -600,7 +632,7 @@ export function movingParts(distance, steerTransform, grip = grips, rider, shape
   const spin = rider?.pedalPhase ?? (-distance / TYRE_RADIUS / WHEEL_TEETH_RATIO);
   const tuck = rider?.tuck ?? 0, stand = rider?.stand ?? 0;
   const bob = .009 * Math.cos(spin * 2) + stand * .012 * Math.sin(spin);
-  const bodyPose = bicycleBodyTransform({ tuck, stand, bob, brakePitch: rider?.brakePitch });
+  const bodyPose = bicycleBodyTransform({ tuck, stand, bob, brakePitch: rider?.brakePitch, bodyRoll: rider?.bodyRoll });
   if (rider?.skin?.model?.parts?.length) {
     emitBicycleCranks(shape, spin);
     emitAnimatedSkinLimbs(shape, rider.skin, {
