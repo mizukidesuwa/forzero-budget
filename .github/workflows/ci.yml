@@ -80,7 +80,9 @@ jobs:
 
   browser:
     needs: [scope, source]
-    if: ${{ !cancelled() && needs.scope.outputs.browser != '[]' && (needs.source.result == 'success' || needs.source.result == 'skipped') }}
+    if: >-
+      ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.browser != '[]' &&
+          (needs.source.result == 'success' || needs.source.result == 'skipped') }}
     uses: ./.github/workflows/browser-checks.yml
     with:
       checks: ${{ needs.scope.outputs.browser }}
