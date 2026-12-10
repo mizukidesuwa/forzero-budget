@@ -655,6 +655,20 @@ function park2VisualGround(x, z) {
     : h;
 }
 
+function park2GroundFacetHeight(x, z) {
+  const { step, east, south } = shunde2Road.terrain;
+  const { minX, minZ } = park2Bounds;
+  const x0 = minX + Math.floor((x - minX) / step) * step;
+  const z0 = minZ + Math.floor((z - minZ) / step) * step;
+  if (x0 < minX || z0 < minZ || x0 + step > east || z0 + step > south) return -.2;
+
+  // Use the same diagonal as emitPark2Terrain, including where the road clips a facet.
+  const u = (x - x0) / step, v = (z - z0) / step;
+  const cornerHeight = u >= v ? park2VisualGround(x0 + step, z0) : park2VisualGround(x0, z0 + step);
+  return park2VisualGround(x0, z0) * (1 - Math.max(u, v)) +
+    cornerHeight * Math.abs(u - v) + park2VisualGround(x0 + step, z0 + step) * Math.min(u, v);
+}
+
 function emitPark2Terrain(terrain, coverage) {
   const { step, east, south, seam } = shunde2Road.terrain;
   const { minX, minZ } = park2Bounds;
@@ -956,9 +970,13 @@ function plantPark2Canopy(x, z, size, roadside = false) {
 
 // 陡壁脚下的碎石与岩块：把路堑边坡的硬三角面读成石坡
 function plantPark2Rock(x, z, size) {
-  const y = park2VisualGround(x, z);
-  foliage.ellipsoid([x, y + size * .34, z], [size * 1.02, size * .58, size * .92],
-    ['#8b8271', '#7d7667', '#968d79'][Math.floor(random() * 3)], 6, 3);
+  const centerY = park2VisualGround(x, z) + size * .34;
+  const radiusY = size * .58;
+  // Keep the same random draw for rejected stones so later planting is stable.
+  const color = ['#8b8271', '#7d7667', '#968d79'][Math.floor(random() * 3)];
+  if (centerY - radiusY > park2GroundFacetHeight(x, z)) return;
+
+  foliage.ellipsoid([x, centerY, z], [size * 1.02, radiusY, size * .92], color, 6, 3);
   treeSites.push({ x, z, r: size * .9, color: 1 });
 }
 

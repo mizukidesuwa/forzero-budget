@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- 参考 v3.1.18 调整晴天光照。恢复较高的暖阳角度，减淡青灰远雾，调出暖白云层和青蓝天空。去掉平坦地形误用的岸边泥色，恢复草坪和岸线的地图配色（`src/render/atmosphere.js`、`src/render/shaders.js`）。在 Radeon 610M 上比较深大和栖霭湖的同机位画面，并核对四图晴天、深大黄昏和栖霭湖雨天。通过 `npm run build -- --pages`。
+
+- 栖霭湖山道按实际地形三角面移除 6 块失去支撑的碎石及其碰撞，保留 72 块接地岩石。场景三角面由 265,657 降至 265,513。通过 `node scripts/verify-shunde2.mjs`、`node scripts/verify-maps.mjs`、`node scripts/verify-assets.mjs`、`node scripts/verify-esm-parity.mjs` 和 `npm run verify:map-assets-perf`，沿用运行时、地图与资产基线（`src/world/maps/shunde2.js`）。
+
 - 场景色调映射改用 AgX 基础色彩，移除原有的 1.15 倍饱和增强。Radeon 610M 上同机位比较 1.15、1.06、1.00 和 0.94，以最终构建核对四图晴天、深大黄昏和栖霭湖雨天，以及 FXAA 与关闭抗锯齿两条路径。通过 `npm run lint`、`npm run typecheck`、`npm run build -- --pages` 和 `node scripts/verify-assets.mjs`，沿用地图资产基线（`src/render/post-process.js`）。
 
 - 移除自行车起步、冲刺和上坡时随踏板相位交替倾斜的动画，驾驶提示改为「站姿踩踏」。Radeon 610M 上以横屏触屏对照，平路和 8.1% 坡道的直行起步横滚幅度分别由 2.58° 和 5.60° 降至 0°。通过 `npm run lint`、`npm run typecheck`、`npm run build -- --pages`、`node scripts/verify-ride-presentation.mjs --hardware`、`node scripts/verify-ride-controls.mjs` 和 `node scripts/verify-esm-parity.mjs`，沿用驾驶与运行时基线（`src/render/bicycle-presentation.js`、`src/ui/app.js`）。

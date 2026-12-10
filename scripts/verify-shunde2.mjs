@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { rideCourse } from './lib/drive-course.mjs';
 import serverRouteRules from '../server/route-rules.cjs';
+import { rgb } from '../src/core/math.js';
 import { mapDefinition } from '../src/data/maps.js';
 import { englishText } from '../src/data/english-text.js';
 import { shunde2Names as names } from '../src/data/shunde2-places.js';
@@ -95,6 +96,22 @@ assert.ok(!foliageVertices.some((nx, i) => i % 11 === 3 && (
   (nx === .07 && foliageVertices[i + 1] === .97 && foliageVertices[i + 2] === .20) ||
   (nx === -.13 && foliageVertices[i + 1] === .95 && foliageVertices[i + 2] === -.20)
 )), 'Shunde2 foliage contains a palm frond');
+
+// Authored rocks must reach the baked terrain, including along the steep road cuts.
+{
+  const rockColors = ['#8b8271', '#7d7667', '#968d79'].map(rgb);
+  let rocks = 0;
+  for (const { start, lon, lat } of foliage.lodEllipsoids) {
+    if (lon !== 6 || lat !== 3) continue;
+    const bottom = (start + lat * (lon + 1)) * 11;
+    if (!rockColors.some(color => color.every((value, channel) => value === foliageVertices[bottom + 6 + channel]))) continue;
+    const [x, y, z] = foliageVertices.slice(bottom, bottom + 3);
+    const ground = query.terrainMeshHeight(x, z);
+    rocks++;
+    assert.ok(ground !== null && y <= ground + .001, `Rock at ${x}, ${z} floats ${y - ground} m above terrain`);
+  }
+  assert.ok(rocks > 0, 'The map still has grounded rocks');
+}
 
 // 1. Qingyun Pagoda Hill mesh grounding
 {
@@ -981,4 +998,4 @@ assert.ok(!foliageVertices.some((nx, i) => i % 11 === 3 && (
   setSurfaceWorkerSource(undefined);
 }
 
-console.log('verify-shunde2 passed: 4 routes, perimeter loops, neighborhood footprints, shared terrain, switchback crossings, slope exploration, road/ground junctions, gravel, water, rail impacts, cliff recovery, sculpture, gameplay modes, scoped records and fixed route codes.');
+console.log('verify-shunde2 passed: 4 routes, perimeter loops, neighborhood footprints, shared terrain, grounded rocks, switchback crossings, slope exploration, road/ground junctions, gravel, water, rail impacts, cliff recovery, sculpture, gameplay modes, scoped records and fixed route codes.');

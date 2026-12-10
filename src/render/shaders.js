@@ -304,11 +304,6 @@ void main() {
     color = mix(coolSage, warmMeadow, sunMeadow) * (0.93 + 0.14 * driftZone);
     vec3 cliffTint = vec3(0.145, 0.130, 0.112) * (0.88 + 0.22 * noise(vWorld.xz * 0.32));
     color = mix(color, cliffTint, slope * 0.84);
-
-    // Sandy-earth shoreline transition near lake water level.
-    float shoreBand = (1.0 - smoothstep(0.04, 0.62, vWorld.y)) * (1.0 - slope);
-    vec3 wetShore = mix(vec3(0.165, 0.148, 0.112), vec3(0.095, 0.088, 0.072), 1.0 - smoothstep(0.02, 0.24, vWorld.y));
-    color = mix(color, wetShore, shoreBand * 0.72);
   } else if (uMaterial == 2) {
     float du = clamp(fwidth(vUv.x), 0.0025, 0.06);
     float dv = clamp(fwidth(vUv.y), 0.02, 0.35);
