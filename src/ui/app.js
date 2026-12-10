@@ -1024,16 +1024,15 @@ function run() {
     lastStageWidth=width;lastStageHeight=height;renderedSettings=graphicsRevision;
     const rw = Math.max(1,Math.round(width*dpr)), rh = Math.max(1,Math.round(height*dpr));
     if (canvas.width !== rw || canvas.height !== rh) { canvas.width = rw; canvas.height = rh; }
-    const grade = riderGrade(p, poseVisual.heading);
-    const pitch = Math.atan(grade);
+    const pitch = Math.atan(riderGrade(p, poseVisual.heading));
     const cameraView = preferences.cameraView;
     const firstPerson = cameraView === 'first';
     const liveSteering = controlsLocked ? 0 : updateDrive().steering;
     const visual = rideFeedback(rider, liveSteering, race.paused ? 0 : dt, motion.matches);
     const bicycle = rider.vehicle === 'bike'
-      ? bicyclePresentation(rider, visual, grade, poseVisual.lean, motion.matches) : null;
+      ? bicyclePresentation(visual, poseVisual.lean, motion.matches) : null;
     const root = placement(add(p, [0, .004 - (bicycle ? 0 : visual.compression), 0]),
-      poseVisual.lean + (bicycle?.rock ?? 0) + visual.vibration, -poseVisual.heading, pitch);
+      poseVisual.lean + visual.vibration, -poseVisual.heading, pitch);
     let riderMeshes,tagHeight=1.88;
     const skinEntry = vehicleSkin(ownSkin, rider.vehicle);
     const customSkin=activeSkinMesh(skinEntry,rider.vehicle);

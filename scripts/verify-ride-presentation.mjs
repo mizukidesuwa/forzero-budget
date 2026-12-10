@@ -13,11 +13,13 @@ import { readBuildManifest } from './build-manifest.mjs';
 import { openTestBrowser } from './browser-runner.mjs';
 
 const telemetry = { vehicle: 'bike', speed: 12, throttle: 1, stand: .6, pedalPhase: Math.PI / 2 };
-const motion = bicyclePresentation(telemetry, { brakePitch: .04, compression: .02 }, .11, .24, false);
+const brakeFeedback = { brakePitch: .04, compression: .02 };
+const motion = bicyclePresentation(brakeFeedback, .24, false);
 assert.equal(motion.forkTravel, bicycleMotion.maxForkTravel);
-assert.ok(motion.rock > .08 && motion.bodyRoll > 0);
-assert.deepEqual(bicyclePresentation(telemetry, { brakePitch: .04, compression: .02 }, .11, .24, true),
-  { rock: 0, forkTravel: 0, bodyRoll: 0 });
+assert.ok(motion.bodyRoll > 0 && motion.bodyRoll < .24);
+assert.equal(bicyclePresentation(brakeFeedback, -.24, false).bodyRoll, -motion.bodyRoll);
+assert.equal(bicyclePresentation(brakeFeedback, 0, false).bodyRoll, 0);
+assert.deepEqual(bicyclePresentation(brakeFeedback, .24, true), { forkTravel: 0, bodyRoll: 0 });
 const rig = { pivot: [.483, .756, 0] };
 const limbs = { bicycle: identity };
 const level = bicycleRenderPose(rig, limbs, identity(), { turn: -.21, travel: 7 });
@@ -37,19 +39,30 @@ assert.ok(tireContactPoint({ root: identity(), query, event: {} }, [.65, 0]).poi
 
 function installProbe() {
   const stats = globalThis.presentationStats = {
-    feedback: 0, particles: 0, tracks: 0, lenses: 0, streetPasses: 0, closestLightCount: 0, errors: [],
+    feedback: 0, particles: 0, tracks: 0, lenses: 0, streetPasses: 0, closestLightCount: 0, errors: [], riderSample: null,
   };
   addEventListener('error', event => stats.errors.push(event.message));
   addEventListener('unhandledrejection', event => stats.errors.push(String(event.reason)));
   const proto = WebGL2RenderingContext.prototype;
-  const types = new WeakMap(), streetCounts = new WeakSet(), programs = new WeakMap();
-  const { getUniformLocation, getUniformBlockIndex, uniform1i, useProgram, beginTransformFeedback, drawArraysInstanced } = proto;
+  const types = new WeakMap(), streetCounts = new WeakSet(), programs = new WeakMap(), modelMatrices = new WeakSet();
+  const { getUniformLocation, getUniformBlockIndex, uniform1i, uniformMatrix4fv, useProgram, beginTransformFeedback, drawArraysInstanced } = proto;
   proto.getUniformLocation = function (program, name) {
     const location = getUniformLocation.call(this, program, name);
     if (name === 'uFill') types.set(program, 'particles');
     if (name === 'uClock') types.set(program, 'tracks');
     if (name === 'uStreetLightCount' && location) streetCounts.add(location);
+    if (name === 'uModel' && location) modelMatrices.add(location);
     return location;
+  };
+  proto.uniformMatrix4fv = function (location, transpose, matrix, ...range) {
+    const sample = stats.riderSample;
+    if (sample && modelMatrices.has(location) &&
+        Math.abs(matrix[12] - sample.position[0]) < .0001 && Math.abs(matrix[13] - sample.position[1]) < .0001 &&
+        Math.abs(matrix[14] - sample.position[2]) < .0001) {
+      sample.draws++;
+      sample.roll = Math.max(sample.roll, Math.abs(matrix[9]));
+    }
+    return uniformMatrix4fv.call(this, location, transpose, matrix, ...range);
   };
   proto.getUniformBlockIndex = function (program, name) {
     const result = getUniformBlockIndex.call(this, program, name);
@@ -78,6 +91,31 @@ function installProbe() {
     if (kind) stats[kind] += count;
     return drawArraysInstanced.call(this, mode, first, size, count);
   };
+}
+
+async function sampleBicycleStart() {
+  const { race } = globalThis.__FORZERO__;
+  const { rider } = race, stats = globalThis.presentationStats;
+  const [x, y, z] = rider.position;
+  const samples = [];
+  race.rider = { ...rider, speed: 2, throttle: 1, stand: 1, tuck: 0, lean: 0,
+    brakeDeceleration: 0, contactImpulse: 0, surfaceKind: 'paved' };
+  race.advance = () => {};
+  race.interpolatedRiderPose = () => race.rider;
+  try {
+    for (const [lean, pedalPhase] of [[0, Math.PI / 2], [0, -Math.PI / 2], [.2, 0]]) {
+      Object.assign(race.rider, { lean, pedalPhase });
+      const sample = stats.riderSample = { position: [x, y + .004, z], draws: 0, roll: 0 };
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      samples.push(sample);
+    }
+    return samples;
+  } finally {
+    stats.riderSample = null;
+    race.rider = rider;
+    delete race.advance;
+    delete race.interpolatedRiderPose;
+  }
 }
 
 async function sample(mode, frames) {
@@ -172,6 +210,14 @@ try {
       const f = __FORZERO__;
       Object.assign(f.preferences, { resolution: 'fast', aa: 'fxaa', sound: false, collision: false, cameraView: 'third' });
       f.race.freeRide();
+    })()`);
+    const [firstPedal, secondPedal, corner] = await evaluate('(' + sampleBicycleStart.toString() + ')()');
+    assert.ok([firstPedal, secondPedal, corner].every(sample => sample.draws > 0), entry.layout + ' bicycle frame draws');
+    assert.ok(Math.max(firstPedal.roll, secondPedal.roll) < .0001,
+      entry.layout + ' straight starts must have no pedal-driven roll ' + JSON.stringify([firstPedal, secondPedal]));
+    assert.ok(Math.abs(corner.roll - Math.sin(.2)) < .0001, entry.layout + ' lean when turning');
+    await evaluate(`(() => {
+      const f = __FORZERO__;
       f.arriveAtStation();
       f.ui.travel.click();
       f.ui.travelChoices.querySelector('[data-destination=shunde2]').click();
@@ -203,7 +249,7 @@ try {
     assert.equal(reduced.glError, 0);
     assert.equal(reduced.feedback + reduced.particles, 0, 'Reduced motion must suppress moving wheel particles');
     await rpc('Target.closeTarget', { targetId });
-    console.log(entry.layout + ' gravel and rain transform feedback, persistent braking marks, dusk/night lamps and reduced motion passed.');
+    console.log(entry.layout + ' stable straight starts, cornering lean, gravel and rain particles, braking marks, dusk/night lamps and reduced motion passed.');
   }
 } finally {
   await close();

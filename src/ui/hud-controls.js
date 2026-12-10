@@ -59,7 +59,7 @@ export function createDrivingHud(stage, ui) {
     ui.bikePosture.hidden = !showPosture;
     if (showPosture) {
       ui.bikePosture.dataset.posture = posture;
-      setLabel(ui.bikePosture, posture === 'tuck' ? '伏身破风' : '起身摇车');
+      setLabel(ui.bikePosture, posture === 'tuck' ? '伏身破风' : '站姿踩踏');
     } else delete ui.bikePosture.dataset.posture;
   };
 }

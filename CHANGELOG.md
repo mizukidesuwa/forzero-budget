@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 移除自行车起步、冲刺和上坡时随踏板相位交替倾斜的动画，驾驶提示改为「站姿踩踏」。Radeon 610M 上以横屏触屏对照，平路和 8.1% 坡道的直行起步横滚幅度分别由 2.58° 和 5.60° 降至 0°。通过 `npm run lint`、`npm run typecheck`、`npm run build -- --pages`、`node scripts/verify-ride-presentation.mjs --hardware`、`node scripts/verify-ride-controls.mjs` 和 `node scripts/verify-esm-parity.mjs`，沿用驾驶与运行时基线（`src/render/bicycle-presentation.js`、`src/ui/app.js`）。
+
 - 修复深大与顺峰山普通路面网格误触发程序标线，消除密集横纹并保留地图几何标线。Radeon 610M 在文山湖畔做触屏横屏对照，在栖霭湖核对中心线和边线。通过 `npm run lint`、`npm run typecheck`、`node scripts/verify-maps.mjs` 和 `node scripts/verify-assets.mjs`，沿用地图基线（`src/render/shaders.js`）。
 - 修复在线入口优先使用旧离线缓存的问题。在线时重新请求入口，离线时打开按内容哈希缓存的页面。新缓存安装后接管后续导航，已打开的页面继续运行。通过 `npm run build -- --pages` 和 `node scripts/verify-pages-pwa.mjs --prebuilt`，核对旧标签打开时的更新、离线启动及浏览器存档（`src/pages/sw.js`、`scripts/build-pages.mjs`）。
 

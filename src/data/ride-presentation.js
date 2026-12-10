@@ -4,10 +4,6 @@ export const bicycleMotion = Object.freeze({
   maxForkTravel: .058,
   brakeDive: 1.10,
   impactTravel: 1.20,
-  climbStart: .025,
-  climbRamp: .085,
-  climbRock: .080,
-  seatedRock: .045,
   cornerShoulderRoll: .28,
 });
 
