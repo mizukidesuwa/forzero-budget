@@ -56,4 +56,4 @@ jobs:
         env:
           CHECK: ${{ matrix.check }}
           FORZERO_BROWSER_FUNCTIONAL_ONLY: '1'
-          FORZERO_BROWSER_RPC_TIMEOUT_MS: ${{ (inputs.release_tag != '' || startsWith(matrix.check, 'map-')) && '120000' || '20000' }}
+          FORZERO_BROWSER_RPC_TIMEOUT_MS: ${{ (inputs.release_tag != '' || matrix.check == 'browser' || matrix.check == 'multiplayer-host' || startsWith(matrix.check, 'map-')) && '120000' || '20000' }}

@@ -49,7 +49,8 @@ try {
     throw new Error(`Localhost HTTP cannot be reached: ${error.cause?.code ?? error.message}`);
   }
   console.log('[1/7] Local HTTP is reachable. Starting Chrome...');
-  browser = await openTestBrowser({timeoutMs:45_000});
+  const timeoutMs = Math.max(45_000, Number(process.env.FORZERO_BROWSER_RPC_TIMEOUT_MS ?? 0));
+  browser = await openTestBrowser({ timeoutMs });
   const { rpc } = browser;
   async function open() {
     const { browserContextId } = await rpc('Target.createBrowserContext', { disposeOnDetach: true });
@@ -87,12 +88,21 @@ try {
     console.log(`[2/7] Starting browser ${i + 1}/4...`);
     const page = await open();
     await wait(page, "globalThis.__FORZERO__?.ready===true", 'game initialization');
-    // Keep the frame loop, physics and WebRTC active when the runner only renders the host.
-    if (networkOnly || hostRenderOnly && i > 0) {
+    // Let each guest initialize before the host starts submitting frames on software-rendered runners.
+    if (networkOnly || hostRenderOnly) {
       await page.evalPage("__FORZERO__.stage.style.setProperty('display','none','important')");
     }
     if (i % 2) await page.evalPage("(()=>{const f=__FORZERO__;f.openSettings();f.ui.settingsLanguage.value='en';f.ui.settingsLanguage.dispatchEvent(new Event('change'));f.closeSettings()})()");
     pages.push(page);
+  }
+  if (hostRenderOnly && !networkOnly) {
+    await pages[0].evalPage(`(() => {
+      const { preferences, stage } = __FORZERO__;
+      preferences.resolution = 'fast';
+      preferences.aa = 'fxaa';
+      stage.style.removeProperty('display');
+    })()`);
+    await wait(pages[0], '__FORZERO__.stage.clientWidth > 0 && __FORZERO__.canvas.width > 0', 'host viewport');
   }
   console.log('[3/7] Creating the test room...');
   await pages[0].evalPage("(()=>{const u=__FORZERO__.ui;u.onlineButton.click();u.onlineFormat.value='bo1';u.onlineTuningTime.value='0';u.onlineCreate.click()})()");
