@@ -5,21 +5,14 @@ import { bicycleMotion } from '../data/ride-presentation.js';
 import { FRONT, REAR, TYRE_RADIUS } from '../ride/models.js';
 
 /**
- * @param {{ stand?: number, pedalPhase?: number, throttle?: number }} rider
  * @param {{ brakePitch: number, compression: number }} feedback
- * @param {number} grade
  * @param {number} lean
  * @param {boolean} reducedMotion
  */
-export function bicyclePresentation(rider, feedback, grade, lean, reducedMotion) {
-  if (reducedMotion) return { rock: 0, forkTravel: 0, bodyRoll: 0 };
-  const climb = clamp((grade - bicycleMotion.climbStart) / bicycleMotion.climbRamp, 0, 1) *
-    clamp(rider.throttle ?? 0, 0, 1);
-  const rock = ((rider.stand ?? 0) * bicycleMotion.seatedRock + climb * bicycleMotion.climbRock) *
-    Math.sin(rider.pedalPhase ?? 0);
+export function bicyclePresentation(feedback, lean, reducedMotion) {
+  if (reducedMotion) return { forkTravel: 0, bodyRoll: 0 };
   return {
-    rock,
-    bodyRoll: Math.round((lean * bicycleMotion.cornerShoulderRoll - rock * .32) * 512) / 512,
+    bodyRoll: Math.round(lean * bicycleMotion.cornerShoulderRoll * 512) / 512,
     forkTravel: clamp(feedback.brakePitch * bicycleMotion.brakeDive +
       feedback.compression * bicycleMotion.impactTravel, 0, bicycleMotion.maxForkTravel),
   };
