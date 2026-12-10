@@ -194,7 +194,7 @@ void main() {
   pixel = vec4(mix(base, sum / 12.0, uBlend), 1.0);
 }`;
 
-// AgX's saturation can produce a channel slightly above one. Reserve headroom in RGB10_A2.
+// The FXAA tone cache uses the same RGB10_A2 scale when writing and reading samples.
 const toneCacheScale = 15 / 16;
 
 const PRESENT_FRAGMENT = `#version 300 es
@@ -242,13 +242,7 @@ vec3 toneAgx(vec2 uv) {
   vec3 val = agxMat * max(hdr, vec3(1e-6));
   val = clamp(log2(val), -12.47393, 4.026069);
   val = (val + 12.47393) / 16.5;
-  val = agxContrast(val);
-  val = clamp(agxMatInv * val, 0.0, 1.0);
-  // Warm natural AgX saturation without neon blowout or washed-out grey.
-  vec3 lin = pow(val, vec3(2.2));
-  float lum = dot(lin, vec3(0.2126, 0.7152, 0.0722));
-  lin = max(mix(vec3(lum), lin, 1.15), vec3(0.0));
-  return pow(lin, vec3(1.0 / 2.2));
+  return clamp(agxMatInv * agxContrast(val), 0.0, 1.0);
 }
 
 float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }

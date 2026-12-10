@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 场景色调映射改用 AgX 基础色彩，移除原有的 1.15 倍饱和增强。Radeon 610M 上同机位比较 1.15、1.06、1.00 和 0.94，以最终构建核对四图晴天、深大黄昏和栖霭湖雨天，以及 FXAA 与关闭抗锯齿两条路径。通过 `npm run lint`、`npm run typecheck`、`npm run build -- --pages` 和 `node scripts/verify-assets.mjs`，沿用地图资产基线（`src/render/post-process.js`）。
+
 - 移除自行车起步、冲刺和上坡时随踏板相位交替倾斜的动画，驾驶提示改为「站姿踩踏」。Radeon 610M 上以横屏触屏对照，平路和 8.1% 坡道的直行起步横滚幅度分别由 2.58° 和 5.60° 降至 0°。通过 `npm run lint`、`npm run typecheck`、`npm run build -- --pages`、`node scripts/verify-ride-presentation.mjs --hardware`、`node scripts/verify-ride-controls.mjs` 和 `node scripts/verify-esm-parity.mjs`，沿用驾驶与运行时基线（`src/render/bicycle-presentation.js`、`src/ui/app.js`）。
 
 - 修复深大与顺峰山普通路面网格误触发程序标线，消除密集横纹并保留地图几何标线。Radeon 610M 在文山湖畔做触屏横屏对照，在栖霭湖核对中心线和边线。通过 `npm run lint`、`npm run typecheck`、`node scripts/verify-maps.mjs` 和 `node scripts/verify-assets.mjs`，沿用地图基线（`src/render/shaders.js`）。
