@@ -1,10 +1,15 @@
 import { bakeCloudDensity } from './cloud-texture.js';
+import { createTerrainField } from './terrain-field.js';
+import { createLabelTextures, enableShapeAttributes, uploadStaticInstances } from './mesh-resources.js';
+import { nearShadowResolution } from '../data/display-resolution.js';
 import { createPostProcess } from './post-process.js';
 import { createWakeLines } from './wake-lines.js';
 import { signCanvas } from '../core/canvas.js';
+import { readShapeGeometry } from '../core/shape.js';
 import { WATER_Y, add, identity, multiply, ortho, randomSource, scale, viewAt } from '../core/math.js';
 import { currentWeather, getActiveWeatherId } from './atmosphere.js';
-import { frustumPlanes, reflectionCrop, seesBounds, shapeBounds, visibleStatic, waterReflectionArea } from './bounds.js';
+import { frustumPlanes, reflectionCrop, seesBounds, shapeBounds, waterReflectionArea } from './bounds.js';
+import { createStaticCuller } from './static-visibility.js';
 import { DEPTH_FRAGMENT, DEPTH_VERTEX, FRAGMENT, MOTE_FRAGMENT, MOTE_VERTEX, RAIN_FRAGMENT, RAIN_VERTEX, SKY_FRAGMENT, SKY_VERTEX, VERTEX } from './shaders.js';
 import { createTrafficBatchDrawer } from './traffic.js';
 import { createLocalLights } from './local-lights.js';
@@ -27,34 +32,58 @@ export function renderer(canvas, lakeBounds = []) {
     const compiled = gl.createShader(name);
     gl.shaderSource(compiled, source);
     gl.compileShader(compiled);
-    if (!gl.getShaderParameter(compiled, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(compiled));
+    if (!gl.getShaderParameter(compiled, gl.COMPILE_STATUS)) {
+      const message = gl.getShaderInfoLog(compiled);
+      gl.deleteShader(compiled);
+      throw new Error(message);
+    }
     return compiled;
   }
 
   function program(vertex, fragment, uniforms, feedback = null) {
     const p = gl.createProgram();
-    const sources = [shader(gl.VERTEX_SHADER, vertex), shader(gl.FRAGMENT_SHADER, fragment)];
-    sources.forEach(s => gl.attachShader(p, s));
-    if (feedback) gl.transformFeedbackVaryings(p, feedback, gl.INTERLEAVED_ATTRIBS);
-    gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
-    sources.forEach(s => gl.deleteShader(s));
+    const sources = [];
+    try {
+      sources.push(shader(gl.VERTEX_SHADER, vertex));
+      sources.push(shader(gl.FRAGMENT_SHADER, fragment));
+      sources.forEach(s => gl.attachShader(p, s));
+      if (feedback) gl.transformFeedbackVaryings(p, feedback, gl.INTERLEAVED_ATTRIBS);
+      gl.linkProgram(p);
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    } catch (error) {
+      gl.deleteProgram(p);
+      throw error;
+    } finally {
+      sources.forEach(s => gl.deleteShader(s));
+    }
     const u = Object.fromEntries(uniforms.map(name => [name, gl.getUniformLocation(p, name)]));
     return { p, u };
   }
 
   const surfaceUniforms = ['uVp', 'uModel', 'uLight', 'uNearLight', 'uEye', 'uSun', 'uDepth', 'uNearDepth',
-    'uReflection', 'uDecal', 'uGroundNoise', 'uSize', 'uTime', 'uMaterial', 'uMirror', 'uGhost', 'uReflect',
+    'uReflection', 'uDecal', 'uGroundNoise', 'uTerrainField', 'uTerrainDomain', 'uSize', 'uTime', 'uMaterial', 'uMirror', 'uGhost', 'uReflect',
     'uFogColor', 'uFillLow', 'uFillHigh', 'uSunColor', 'uHeadPos', 'uHeadDir', 'uRiderPos', 'uAtmosphere', 'uFogParams'];
   const localLights = createLocalLights(gl, program);
   function surfaceProgram(vertex, fragment) {
-    const unlit = program(vertex, fragment, surfaceUniforms);
+    function link(source, uniforms) {
+      const pipeline = program(vertex, source, uniforms);
+      gl.useProgram(pipeline.p);
+      const { u } = pipeline;
+      gl.uniform1i(u.uDepth, 0);
+      gl.uniform1i(u.uNearDepth, 1);
+      gl.uniform1i(u.uReflection, 2);
+      gl.uniform1i(u.uDecal, 3);
+      gl.uniform1i(u.uGroundNoise, 4);
+      gl.uniform1i(u.uTerrainField, 6);
+      return pipeline;
+    }
+    const unlit = link(fragment, surfaceUniforms);
     let lit;
     return {
       unlit,
       withLights() {
         if (!lit) {
-          lit = program(vertex, fragment.replace('precision highp float;', '#define LOCAL_LIGHTS\nprecision highp float;'),
+          lit = link(fragment.replace('precision highp float;', '#define LOCAL_LIGHTS\nprecision highp float;'),
             [...surfaceUniforms, 'uStreetLightCount']);
           localLights.connect(lit.p);
         }
@@ -69,6 +98,8 @@ export function renderer(canvas, lakeBounds = []) {
   const staticFragment = FRAGMENT.replace('precision highp float;',
     '#define OPAQUE_PASS\n#define STATIC_SCENE\nprecision highp float;');
   const solidSurface = surfaceProgram(staticVertex, staticFragment);
+  const terrainSurface = surfaceProgram(staticVertex,
+    FRAGMENT.replace('precision highp float;', '#define OPAQUE_PASS\n#define TERRAIN_PASS\nprecision highp float;'));
   const foliageSurface = surfaceProgram(
     VERTEX.replace('precision highp float;', '#define STATIC_SCENE\n#define FOLIAGE_PASS\nprecision highp float;'),
     FRAGMENT.replace('precision highp float;', '#define OPAQUE_PASS\n#define STATIC_SCENE\n#define FOLIAGE_PASS\nprecision highp float;'));
@@ -103,29 +134,24 @@ export function renderer(canvas, lakeBounds = []) {
     return tex;
   }
 
-  const labelTextures = new WeakMap();
+  const labelTextures = createLabelTextures(canvasTexture, texture => gl.deleteTexture(texture));
 
   class Mesh {
     constructor(shape, material = 0, image = null, dynamic = false) {
       this.material = material;
-      this.image = image;
-      if (image && !labelTextures.has(image)) labelTextures.set(image, { texture: canvasTexture(image), uses: 0 });
-      const label = image ? labelTextures.get(image) : null;
-      if (label) label.uses++;
-      this.texture = label?.texture ?? flatTexture;
+      this.label = image ? labelTextures.acquire(image) : null;
+      this.texture = this.label?.texture ?? flatTexture;
       this.usage = dynamic ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW;
       this.dynamic = dynamic;
       this.offset = 0;
       this.vertexCapacity = 0;
-      if (!dynamic && !ArrayBuffer.isView(shape.vertices)) this.bounds = shapeBounds(shape.vertices);
+      const source = readShapeGeometry(shape);
+      if (!dynamic && !(source.vertices instanceof Float32Array)) this.bounds = shapeBounds(source.vertices);
       this.vao = gl.createVertexArray();
       this.vbo = gl.createBuffer();
       this.index = gl.createBuffer();
-      this.update(shape);
-      for (const [pos, size, offset] of [[0, 3, 0], [1, 3, 12], [2, 3, 24], [3, 2, 36]]) {
-        gl.enableVertexAttribArray(pos);
-        gl.vertexAttribPointer(pos, size, gl.FLOAT, false, 44, offset);
-      }
+      this.update(source);
+      enableShapeAttributes(gl);
       gl.bindVertexArray(null);
     }
 
@@ -134,11 +160,9 @@ export function renderer(canvas, lakeBounds = []) {
       gl.deleteBuffer(this.vbo);
       gl.deleteBuffer(this.index);
       if (this.positions) gl.deleteBuffer(this.positions);
-      if (!this.image) return;
-      const label = labelTextures.get(this.image);
-      if (--label.uses === 0) {
-        gl.deleteTexture(label.texture);
-        labelTextures.delete(this.image);
+      if (this.label) {
+        labelTextures.release(this.label);
+        this.label = null;
       }
     }
 
@@ -179,32 +203,21 @@ export function renderer(canvas, lakeBounds = []) {
         }
         vertices = this.poseVertices;
       } else {
-        vertices = ArrayBuffer.isView(shape.vertices) ? shape.vertices : new Float32Array(shape.vertices);
+        vertices = shape.vertices instanceof Float32Array ? shape.vertices : new Float32Array(shape.vertices);
       }
       if (!this.dynamic) gl.bufferData(gl.ARRAY_BUFFER, vertices, this.usage);
       // The animated rider keeps the same mesh topology between poses.
       if (newTopology || this.count !== shape.indices.length) {
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.index);
-        const indices = ArrayBuffer.isView(shape.indices) ? shape.indices : new Uint32Array(shape.indices);
+        const indices = shape.indices instanceof Uint32Array ? shape.indices : new Uint32Array(shape.indices);
         gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
         this.count = shape.indices.length;
       }
     }
   }
 
-  function attachInstancedAttributes(mesh, data) {
-    const buffer = gl.createBuffer();
-    gl.bindVertexArray(mesh.vao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(4);
-    gl.vertexAttribPointer(4, 4, gl.FLOAT, false, 32, 0);
-    gl.vertexAttribDivisor(4, 1);
-    gl.enableVertexAttribArray(5);
-    gl.vertexAttribPointer(5, 4, gl.FLOAT, false, 32, 16);
-    gl.vertexAttribDivisor(5, 1);
-    gl.bindVertexArray(null);
-    return () => gl.deleteBuffer(buffer);
+  function instanceMeshes(entries) {
+    return uploadStaticInstances(gl, entries, shape => new Mesh(shape));
   }
 
   const flatTexture = canvasTexture(signCanvas(1, 1, ctx => {
@@ -232,6 +245,7 @@ export function renderer(canvas, lakeBounds = []) {
   }
 
   const groundNoise = groundNoiseTexture();
+  const terrainField = createTerrainField(gl, program, groundNoise);
 
   function depthTarget(size) {
     const target = gl.createFramebuffer(), texture = gl.createTexture();
@@ -248,7 +262,16 @@ export function renderer(canvas, lakeBounds = []) {
   }
 
   const worldDepth = depthTarget(Math.min(1536, maxTexSize));
-  const nearDepth = depthTarget(Math.min(1024, maxTexSize));
+  const nearDepth = depthTarget(Math.min(nearShadowResolution.full, maxTexSize));
+  function fitNearShadow(shortEdge) {
+    const { compact, full, enterCompact, leaveCompact } = nearShadowResolution;
+    const threshold = nearDepth.size === compact ? leaveCompact : enterCompact;
+    const size = Math.min(maxTexSize, shortEdge < threshold ? compact : full);
+    if (size === nearDepth.size) return;
+    gl.bindTexture(gl.TEXTURE_2D, nearDepth.texture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, size, size, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
+    nearDepth.size = size;
+  }
   const reflection = {
     target: gl.createFramebuffer(), texture: gl.createTexture(), depth: gl.createRenderbuffer(),
     width: 0, height: 0, valid: false, lastAt: -Infinity, lastWorld: null, lastWeather: null,
@@ -343,10 +366,12 @@ export function renderer(canvas, lakeBounds = []) {
   }
 
   function drawPropBatches(batches, setUniforms) {
+    let previous;
     for (const batch of batches) {
       gl.bindVertexArray(batch.mesh.vao);
-      setUniforms(batch.mesh, null, null, null);
+      setUniforms(batch.mesh, null, previous, null);
       gl.drawElementsInstanced(gl.TRIANGLES, batch.mesh.count, gl.UNSIGNED_INT, batch.mesh.offset, batch.count);
+      previous = batch.mesh;
     }
     gl.bindVertexArray(null);
   }
@@ -381,43 +406,51 @@ export function renderer(canvas, lakeBounds = []) {
     gl.bindTexture(gl.TEXTURE_2D, texture);
   }
 
+  function bindSurfaceInputs(reflectionSource) {
+    // The reflection pass and main scene have different framebuffers. Resize and post-processing
+    // also use these texture units, so rebind at the beginning of each set of surface draws.
+    bindTexture(0, worldDepth.texture);
+    bindTexture(1, nearDepth.texture);
+    bindTexture(2, reflectionSource);
+    bindTexture(4, groundNoise);
+  }
+
   function surfacePass(surface, projection, eye, farLight, nearLight, size, time, objects,
     { isReflection = false, ghost = false, reflect = true } = {}, drawMeshes = drawBatches) {
+    if (objects.length === 0) return;
     const useLamps = !isReflection && !ghost && localLights.streetCount > 0;
-    const { p, u } = useLamps ? surface.withLights() : surface.unlit;
+    const pipeline = useLamps ? surface.withLights() : surface.unlit;
+    const { p, u } = pipeline;
     gl.useProgram(p);
     if (useLamps) gl.uniform1i(u.uStreetLightCount, localLights.streetCount);
+    if (surface === terrainSurface) {
+      bindTexture(6, terrainField?.texture ?? flatTexture);
+      if (terrainField) gl.uniform3fv(u.uTerrainDomain, terrainField.domain);
+    }
     gl.uniformMatrix4fv(u.uVp, false, projection);
     gl.uniformMatrix4fv(u.uLight, false, farLight);
     gl.uniformMatrix4fv(u.uNearLight, false, nearLight);
     gl.uniform3fv(u.uEye, eye);
     const weather = currentWeather();
-    gl.uniform3fv(u.uSun, weather.sun);
-    gl.uniform3fv(u.uFogColor, weather.fog);
-    gl.uniform3fv(u.uFillLow, weather.fillLow);
-    gl.uniform3fv(u.uFillHigh, weather.fillHigh);
-    gl.uniform3fv(u.uSunColor, weather.sunColor);
+    if (pipeline.weather !== weather) {
+      gl.uniform3fv(u.uSun, weather.sun);
+      gl.uniform3fv(u.uFogColor, weather.fog);
+      gl.uniform3fv(u.uFillLow, weather.fillLow);
+      gl.uniform3fv(u.uFillHigh, weather.fillHigh);
+      gl.uniform3fv(u.uSunColor, weather.sunColor);
+      gl.uniform4f(u.uAtmosphere, weather.fogDensity, weather.headlight, weather.wetness, weather.cloudShadow ?? 0);
+      const scatter = weather.sunScatter ?? weather.fog;
+      gl.uniform4f(u.uFogParams, scatter[0], scatter[1], scatter[2], weather.fogHeight ?? .055);
+      pipeline.weather = weather;
+    }
     gl.uniform3fv(u.uHeadPos, headPos);
     gl.uniform3fv(u.uHeadDir, headDir);
     gl.uniform3fv(u.uRiderPos, riderPos);
-    gl.uniform4f(u.uAtmosphere, weather.fogDensity, weather.headlight, weather.wetness, weather.cloudShadow ?? 0);
-    const scatter = weather.sunScatter ?? weather.fog;
-    gl.uniform4f(u.uFogParams, scatter[0], scatter[1], scatter[2], weather.fogHeight ?? .055);
     gl.uniform2fv(u.uSize, size);
     gl.uniform1f(u.uTime, time);
     gl.uniform1i(u.uMirror, isReflection ? 1 : 0);
     gl.uniform1i(u.uGhost, ghost === 2 ? 2 : ghost ? 1 : 0);
     gl.uniform1i(u.uReflect, reflect ? 1 : 0);
-    bindTexture(0, worldDepth.texture);
-    bindTexture(1, nearDepth.texture);
-    // The reflection target cannot be bound as an input during its own pass.
-    bindTexture(2, isReflection || !reflect ? flatTexture : reflection.texture);
-    gl.uniform1i(u.uDepth, 0);
-    gl.uniform1i(u.uNearDepth, 1);
-    gl.uniform1i(u.uReflection, 2);
-    gl.uniform1i(u.uDecal, 3);
-    bindTexture(4, groundNoise);
-    gl.uniform1i(u.uGroundNoise, 4);
     drawMeshes(objects, (mesh, model, previous, previousModel) => {
       if (model !== previousModel && model) gl.uniformMatrix4fv(u.uModel, false, model);
       if (mesh.material !== previous?.material) gl.uniform1i(u.uMaterial, mesh.material);
@@ -453,12 +486,14 @@ export function renderer(canvas, lakeBounds = []) {
   }
 
   const drawWake = createWakeLines(gl, program);
+  const visibleStatic = createStaticCuller();
 
   function draw(camera, world, route, riderObjects, riderPosition, time, ghosts, traffic, aa, head = null, ghostStyle = 1,
     wake = null, trafficBatches = null, rideFrame = undefined) {
     if (head) { headPos = head.pos; headDir = head.dir; }
     if (riderPosition) riderPos = riderPosition;
     const width = gl.drawingBufferWidth, height = gl.drawingBufferHeight;
+    fitNearShadow(Math.min(width, height));
     const weather = currentWeather(), weatherId = getActiveWeatherId();
     localLights.update(world.lampSites ?? [], riderPosition, weatherId, rideFrame);
     const frustum = frustumPlanes(camera.vp);
@@ -466,6 +501,7 @@ export function renderer(canvas, lakeBounds = []) {
     const foliageList = world.foliage ? visibleStatic(world.foliage, frustum, camera.eye) : [];
     const surfaces = visibleStatic(world.surfaces, frustum);
     const ground = visibleStatic(world.ground, frustum, camera.eye);
+    if (ground.length) terrainField?.update(camera.eye);
     const course = [], decals = visibleStatic(world.labels, frustum);
     for (const entry of visibleStatic(route, frustum)) {
       (entry[0].material === 5 ? decals : course).push(entry);
@@ -522,6 +558,7 @@ export function renderer(canvas, lakeBounds = []) {
           const dz = ez < low[2] ? low[2] - ez : ez > high[2] ? ez - high[2] : 0;
           return dx * dx + dz * dz <= 75625 && seesBounds(crop.planes, mesh.bounds);
         });
+        bindSurfaceInputs(flatTexture);
         surfacePass(maskedSurface, reflectedProjection, reflectedEye, csm.farLight, nearLight, mirrorSize, time, mirrored, { isReflection: true });
         skyPass(camera, true);
         gl.disable(gl.SCISSOR_TEST);
@@ -534,13 +571,14 @@ export function renderer(canvas, lakeBounds = []) {
       }
     }
 
-    const target = post.beginScene(width, height, aa);
+    const target = post.beginScene(width, height, aa, nearDepth.size <= nearShadowResolution.compact);
     if (!target) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, width, height);
     }
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     const size = [width, height], lighting = { reflect };
+    bindSurfaceInputs(reflect ? reflection.texture : flatTexture);
     const actors = riderObjects.concat(traffic);
     surfacePass(opaqueSurface, camera.vp, camera.eye, csm.farLight, nearLight, size, time, actors, lighting);
     surfacePass(solidSurface, camera.vp, camera.eye, csm.farLight, nearLight, size, time, solid, lighting);
@@ -551,7 +589,8 @@ export function renderer(canvas, lakeBounds = []) {
     if (visibleProps.length) {
       surfacePass(propSurface, camera.vp, camera.eye, csm.farLight, nearLight, size, time, visibleProps, lighting, drawPropBatches);
     }
-    surfacePass(opaqueSurface, camera.vp, camera.eye, csm.farLight, nearLight, size, time, surfaces.concat(course, ground), lighting);
+    surfacePass(opaqueSurface, camera.vp, camera.eye, csm.farLight, nearLight, size, time, surfaces.concat(course), lighting);
+    if (ground.length) surfacePass(terrainSurface, camera.vp, camera.eye, csm.farLight, nearLight, size, time, ground, lighting);
     if (weather.rain && world.rainPuddles) {
       surfacePass(opaqueSurface, camera.vp, camera.eye, csm.farLight, nearLight, size, time, world.rainPuddles, { reflect: false });
     }
@@ -610,7 +649,7 @@ export function renderer(canvas, lakeBounds = []) {
   }
 
   return {
-    Mesh, draw, attachInstancedAttributes,
+    Mesh, draw, instanceMeshes,
     maxWidth: Math.min(viewportLimit[0], attachmentLimit),
     maxHeight: Math.min(viewportLimit[1], attachmentLimit),
     bake: () => { csm.dirty = true; },

@@ -26,14 +26,26 @@
 
 | 模块 | 职责与核心机制 |
 | :--- | :--- |
-| [post-process.js](post-process.js) | `R11F_G11F_B10F`（支持回退）线性 HDR 缓冲、`DEPTH_COMPONENT24` MSAA 解析、半分辨率 Depth-Only SSAO（带 `curbMask` 路缘台阶防黑边）+ 交叉双边滤波、4 级 Dual Kawase Bloom。FXAA 用全分辨率 `RGB10_A2` 缓存复用 AgX 色调映射后的像素中心，亚像素边缘按 HDR、AO 与 Bloom 计算 |
-| [webgl-renderer.js](webgl-renderer.js) | 2 级天气同步动态 CSM（近景 22m 随车锚定 + 远景 145m 按 10m 阈值增量刷新）、按需裁剪水面平面反射（30 Hz 节流）、96m 分块实例微地景裁剪、`uRiderPos` 实时接触阴影、3D 雨丝与晴空飘浮光尘 |
+| [post-process.js](post-process.js) | `R11F_G11F_B10F`（支持回退）线性 HDR 缓冲、`DEPTH_COMPONENT24` MSAA 解析、长宽各四分之一的 Depth-Only SSAO（含路缘遮罩和交叉双边滤波）与从同一尺寸开始的 Dual Kawase Bloom。FXAA 的边缘采样复用全分辨率 `RGB10_A2` 色调缓存，缓存不可用时使用原始 HDR 采样。小画布采用单次高光预滤、定向投影和材质接触阴影 |
+| [webgl-renderer.js](webgl-renderer.js) | 2 级天气同步动态 CSM（近景 22m 随车锚定，按画布短边用 640 或 1024 阴影图，远景 145m 按 10m 阈值增量刷新）、按需裁剪水面平面反射（30 Hz 节流）、96m 分块实例微地景裁剪、`uRiderPos` 实时接触阴影、3D 雨丝与晴空飘浮光尘 |
 | [shaders.js](shaders.js) | 线性 GGX + 天空半球补光、15–40m 宏观暖黄绿/冷鼠尾草绿草坡 + 42% `dFdx/dFdy` 半硬折面法线、清澈青蓝水体与浅岸白浪、`fwidth` 抗锯齿路面标线与车辙微暗、雨天纵向车辙水膜与掠射 Fresnel 反光、`uRiderPos` 车身椭圆 Contact AO |
 | [atmosphere.js](atmosphere.js) | `day` / `sunset` / `night` / `rain` 四天气太阳角度、冷暖天光、高度雾、`exposure`/`aoStrength` 参数表，以及 2D 风斜细雨叠加（`drawRainOverlay`） |
 | [foliage-sculpt.js](foliage-sculpt.js) | 上传阶段将孤立球状树冠重塑为 5 档和谐色相云团（暖橄榄、青玉绿、深松绿、暖鼠尾草、微赭石点缀）并叠加顶暖底冷垂直渐变；将悬空碎三角棕榈叶片重建为连贯 V 形弯折羽叶；原生阔叶树保留垂直暖冷分层 |
 | [roadside-props.js](roadside-props.js) | `96m×96m` 空间分块实例化 6 类纯视觉带底座 AO 微地景（`boulder`、`fernShrub`、`meadowGrass`、`wildflowers`、`roadPebbles`、`trailBollard`），按曲率外弯锚点、树根基座与克制路缘分布 |
+| [mesh-resources.js](mesh-resources.js) | 同图微地景按原型共用顶点与索引缓冲，整张地图共用一个实例缓冲。每个分块 VAO 记录自己的实例偏移，供主画面与近景阴影使用。路牌正反面按源画布共用 GPU 贴图，网格只持有贴图记录，最后一个使用者离开时释放贴图。上下文恢复时由现有页面重载流程重新构建场景 |
+| [distant-detail.js](distant-detail.js) | 为树冠与地形生成远景索引。第一次出现可简化网格时分配连续的近远景缓冲，原样区段整段复制，简化处直接写入。上传使用有效长度，各远景分块保留相邻偏移，供绘制合批使用 |
 | [scene-upload.js](scene-upload.js) 与 [road-mesh.js](../world/maps/shunde2/road-mesh.js) | 网格分块上传并即时释放 `Shape` 数组。路面覆盖三角化同步插值横纵 UV。专用路面使用里程加 1 或负值标签。<br>• `vUv.y > 1.0001`：标线绿道，绘制中心虚线和两侧边线。<br>• `vUv.y < -1.5`：无标线铺装支路和接驳口，渲染车辙和路缘。<br>• `-1.5 <= vUv.y < -0.5`：碎石步道。<br>• 普通网格的 `vUv.y` 落在 `[0, 1]`，使用路面基础着色及地图自带的几何标线。 |
-| 默认骑手与载具（[everyday-rider.cjs](../data/everyday-rider.cjs)、[everyday-rider-mesh.js](../ride/everyday-rider-mesh.js)、[models.js](../ride/models.js)） | 默认骑手采用 `~1:5` 二次元双马尾水手服比例与层次背面轮廓；单车细节涵盖左盘碟刹、金属气嘴、后飞轮齿盘、紧凑后拨、刹车拉线与坐垫下尾包红灯（兼容车库 72 图元自定义皮肤管线） |
+| 默认骑手与载具（[everyday-rider.cjs](../data/everyday-rider.cjs)、[everyday-rider-mesh.js](../ride/everyday-rider-mesh.js)、[models.js](../ride/models.js)） | 默认山地骑手由 890 个三角面组成。头盔有短帽檐和两道凹入的通风槽，脸部留白。蓝色短袖、炭灰及膝短裤与裸露四肢使用平面法线。服装色板和关节挂点位于 [rider-skin-trail.js](../data/rider-skin-trail.js)。仅内置模型及同一份规范使用该美术网格，声明式导入按原始比例显示。单车细节涵盖左盘碟刹、金属气嘴、后飞轮齿盘、紧凑后拨、刹车拉线与坐垫下尾包红灯（车库与联机共用 72 图元、4,000 三角面的单皮肤上限） |
+
+主相机与两级阴影按上传顺序为静态网格每 16 个绘制范围建立一个联合包围盒。整组进入视锥时直接沿用原有顺序，跨越边界的网格只检查与组相交的平面。单个网格仍按自己的包围盒距离选择 LOD。索引由渲染器弱引用，切图和切换赛线时随已释放的列表回收。地图或 UGC 上传后如需移动静态网格，应提供带新包围盒的新列表。使用 `node scripts/verify-render-visibility.mjs --benchmark` 可以在四张地图上对照逐网格扫描的可见对象、索引范围顺序及剔除耗时。 [分组剔除](static-visibility.js)
+
+场景着色程序在链接时分配固定纹理单元，在天气预设变化时更新光照与雾的 uniform。开始主场景或水面反射绘制时重新绑定该阶段的阴影、反射和地表噪声纹理。主相机、骑手和动态灯光继续随帧更新。 [场景渲染器](webgl-renderer.js)
+
+单车将手部锁在当前车把、鞋底锁在踏板，起身、收身和重刹只改变骑姿。路边回放从最近八秒的本机实骑采样还原骑手和车姿，复用主视口及当前车型与皮肤。可从自由骑行的设置或完赛复盘进入。 [骑姿](bicycle-presentation.js) · [路边取景](ride-camera.js) · [录制与插值](../replay/ride-clip.js)
+
+同一地图修订按标准场景种子生成时，微地景可复用已计算的 Float32 实例变换与批次边界。布局以已注册的 provider 为弱键。场景变体和未提供布局标识的调用继续计算摆放位置。每次进入地图独立创建批次的 GPU 资源并在离开时释放。Worker 提供的只读道路和地形缓冲可直接进入分块与碰撞路径。 [微地景](roadside-props.js) · [场景上传](scene-upload.js) · [地图制作](../world/maps/README.md)
+
+主场景的地形使用世界坐标和固定材质的专用程序。相机附近 256 × 256 米范围内，六次静态噪声采样的结果写入一张 512 × 512 的 RGBA8 纹理。相机离开中央区域时才重新生成，采样网格始终对齐半米世界坐标。纹理外、帧缓冲不可用或烘焙程序创建失败时，地形直接计算同一组噪声。面法线、日照、云影、雨天和骑手接触阴影继续逐帧求值。[地形材质缓存](terrain-field.js) · [后处理](post-process.js) · [实机报告](performance-study.md)
 
 ---
 
@@ -49,7 +61,7 @@
 
 1. **标杆核显实测（`AMD Radeon(TM) 610M` · Chrome 158 · `shunde2-lake` · `1534×648` `sharp 125%` / `FXAA`）**：
    - 红线目标：单帧 `gpuMs ≤ 12.0 ms`、切图耗时 `travelMs ≤ 2.2 s`、`glError === 0`；
-   - 当前 V8.0 实测：晴天 `76.6–79.8 FPS`（`gpuMs 11.25–11.62 ms`，`113.7` Draws，`travelMs 1.20–1.25 s`）；雨天 `74.5–75.8 FPS`（`gpuMs 11.51–11.69 ms`，`111.0` Draws，`travelMs 1.22–1.24 s`），`glError = 0`。
+   - V8.0 历史实测：晴天 `76.6–79.8 FPS`（`gpuMs 11.25–11.62 ms`，`113.7` Draws，`travelMs 1.20–1.25 s`）；雨天 `74.5–75.8 FPS`（`gpuMs 11.51–11.69 ms`，`111.0` Draws，`travelMs 1.22–1.24 s`），`glError = 0`。
 2. **玩家 60 Hz 输入延迟红线（`1280×720` `fast` / `FXAA`）**：
    - `p95 ≤ 18.67 ms`、`p99 ≤ 35.33 ms`、`inputResponseP95 ≤ 50 ms`、`firstFrameP95 ≤ 66.67 ms`。
 3. **JS 堆与发行兼容性**：
@@ -89,7 +101,7 @@ node scripts/verify-performance.mjs --repeat-maps --route --memory
 
 ### 发版必做收口
 - **几何接缝与中景微调**：消除 `shunde2` 起点/桥头近景路宽突变 90° 矩形台与支路平切缝；微调开阔草坡中景宏观对比度，适度增强雨天轮胎正下方接地阴影。
-- **跨图与全天气实机巡检**：补齐 `sunset` / `night` 天气以及 `szu`、`ucl`、`shunde` 另三张内置图的实机截图与光照核对，同时复核手机离线单文件触屏画面。
+- **跨图与全天气实机巡检**：深大晴天、UCL 黄昏、顺峰山雨天及栖霭湖晴雨夜间已有同机位对拍。扩展覆盖时可继续检查各图剩余天气组合，并在手机真机复核离线单文件。
 - **二级设置画质开关与完整硬件/内存验收**：在二级设置加入画质分级（兼容节能档支持关闭 SSAO/Bloom），并跑通 `verify-performance.mjs --repeat-maps --route --memory`（若稳态 JS 堆逼近 640 MiB 红线，则实施 `Shape` 44B → 28B 顶点压缩）及全套发行回归（`verify-browser`、`verify-save`、`verify-map-packages`、`verify-four-player`、`verify-player-performance --hardware`、`build:release:win`）。
 
 ## 7. 骑行视觉（原 4.1 计划）

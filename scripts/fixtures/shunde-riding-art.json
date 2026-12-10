@@ -1,0 +1,8 @@
+{
+  "geometryHash": "8f25e5551a2600679c40223feeeca533d95c419bab7e25d02ef4a3026ef88857",
+  "shapes": {
+    "scenery": { "verts": 82343, "tris": 44946 },
+    "foliage": { "verts": 68496, "tris": 54074 }
+  },
+  "totalStaticTris": 116402
+}

@@ -15,10 +15,11 @@ import { aiRank } from '../race/rivals.js';
 import { hasSeedCourses } from '../race/seed-code.js';
 import { TimeTrial } from '../race/time-trial.js';
 import { createRiderPoseMesh } from '../render/pose-stream.js';
-import { currentWeather, drawRainOverlay } from '../render/atmosphere.js';
+import { getActiveWeatherId, currentWeather, drawRainOverlay } from '../render/atmosphere.js';
 import { knownWeather, rideWeather } from '../data/weather.js';
 import { setActiveWeather, subscribeWeather } from '../world/weather.js';
-import { rideCamera } from '../render/ride-camera.js';
+import { createRideClipControls } from './ride-clip-controls.js';
+import { createRoadsideCamera, rideCamera } from '../render/ride-camera.js';
 import { courseDecor, disposeRidingScene, uploadRidingScene } from '../render/scene-upload.js';
 import { bicyclePresentation, bicycleRenderPose } from '../render/bicycle-presentation.js';
 import { renderer } from '../render/webgl-renderer.js';
@@ -177,11 +178,16 @@ subscribeWeather(weather => {
 });
 let refreshBicycleModels = () => {};
 const driveInput = createDriveInput(document.querySelector('.touch'), {
-  enabled: () => ready && !settingsOpen && !pendingCampus,
+  enabled: () => ready && !settingsOpen && !pendingCampus && !rideClips.playing,
   touchSize: () => preferences.touchSize,
 });
 export const updateDrive = driveInput.current;
 const clearInput = driveInput.clear;
+const rideClips = createRideClipControls({
+  stage, clearInput, closeMenus: () => { if (settingsOpen) closeSettings(); },
+  allowed: () => ready && !mapOpen && !pendingCampus && !getOnlineRoom() && !ShadowChase.active && !CampusCourier.active &&
+    (race.phase === 'free' || race.phase === 'done'),
+});
 const rideSession = createRideSession({ race, clearInput });
 const courierActivity=registerCourierActivity(race,()=>driverProfile.name);
 const courierControls=createCourierControls({
@@ -801,6 +807,10 @@ function initInput() {
   const isNativeFormControl = target => target instanceof Element &&
     Boolean(target.closest('input, select, textarea, [contenteditable]:not([contenteditable="false"])'));
   window.addEventListener('keydown',event => {
+    if (rideClips.playing) {
+      if (event.code === 'Escape') { event.preventDefault(); rideClips.stop(); }
+      return;
+    }
     if(ui.travelDialog.open||ui.seedDialog.open||ui.friendDialog.open||ui.onlineDialog.open||ui.medalDialog?.open||document.querySelector('dialog[open]')) return;
     if(event.code==='Escape'&&!event.repeat) {
       if (event.defaultPrevented) return;
@@ -1011,14 +1021,17 @@ function run() {
   const adaptiveQuality = createAdaptiveQuality();
   let renderedSettings=-1,lastStageWidth=0,lastStageHeight=0;
   const rideFeedback = createRideFeedback();
+  const roadsideCamera = createRoadsideCamera();
   let previousCamera, steering=Infinity, waterTime=0, animationId, lastCameraRevision=-1, poseRig, poseSkin;
 
+  let recordedRider, recordedSkin, recordedRig, recordedWeather;
   let lastHud = -Infinity, lastMapAt = -Infinity, lastMap;
 
   function drawScene(dt, width, height, dpr, requestedScale, controlsLocked) {
     if (!width || !height) return;
-    const rider = race.rider;
-    const poseVisual = race.interpolatedRiderPose();
+    const playback = rideClips.next(dt);
+    const rider = playback?.sample ?? race.rider;
+    const poseVisual = playback?.sample ?? race.interpolatedRiderPose();
     const p = poseVisual.position;
     if (width !== lastStageWidth || height !== lastStageHeight) settings.updateResolutionOptions(width, height);
     lastStageWidth=width;lastStageHeight=height;renderedSettings=graphicsRevision;
@@ -1026,9 +1039,9 @@ function run() {
     if (canvas.width !== rw || canvas.height !== rh) { canvas.width = rw; canvas.height = rh; }
     const pitch = Math.atan(riderGrade(p, poseVisual.heading));
     const cameraView = preferences.cameraView;
-    const firstPerson = cameraView === 'first';
+    const firstPerson = !playback && cameraView === 'first';
     const liveSteering = controlsLocked ? 0 : updateDrive().steering;
-    const visual = rideFeedback(rider, liveSteering, race.paused ? 0 : dt, motion.matches);
+    const visual = playback?.sample ?? rideFeedback(rider, liveSteering, race.paused ? 0 : dt, motion.matches);
     const bicycle = rider.vehicle === 'bike'
       ? bicyclePresentation(visual, poseVisual.lean, motion.matches) : null;
     const root = placement(add(p, [0, .004 - (bicycle ? 0 : visual.compression), 0]),
@@ -1056,6 +1069,21 @@ function run() {
       }
       riderMeshes=poweredPose(rig,root,{ steering:steer, brakePitch:visual.brakePitch, travel:poseVisual.travel },customSkin,armed?limbs.mesh:null);
       tagHeight=rig.tagHeight;
+    }
+    if (playback) {
+      const camera = roadsideCamera(playback.anchor, rider, playback.side, width / height);
+      const { models, batches } = prepareTraffic(camera, rider.trafficTime, trialTraffic(race).vehicles, cars,
+        race.worldQuery.rideElevation, getCampusProvider(getActiveCampus())?.pitchRemoteRiders ? race.worldQuery.riderGrade : null);
+      const headlight = { pos: add(p, [0,.92,0]), dir: normalize([Math.cos(rider.heading),-.10,Math.sin(rider.heading)]) };
+      gpu.draw(camera, world, noRoute, riderMeshes, p, rider.sceneTime, noRoute, models,
+        preferences.aa === 'auto' ? adaptiveQuality.aa : preferences.aa, headlight, 1, null, batches);
+      return;
+    }
+    if (!controlsLocked && !race.paused && !getOnlineRoom() && (race.phase === 'free' || race.phase === 'race') &&
+        rideClips.clip.due(dt, rider.speed)) {
+      rideClips.clip.push({ position:p, heading:poseVisual.heading, travel:poseVisual.travel, lean:poseVisual.lean,
+        speed:rider.speed, vehicle:rider.vehicle, pedalPhase:rider.pedalPhase ?? 0, stand:rider.stand ?? 0, tuck:rider.tuck ?? 0,
+        ...visual, sceneTime:waterTime, trafficTime:raceTrafficTime(race) });
     }
     if(lastCameraRevision!==cameraRevision){previousCamera=undefined;lastCameraRevision=cameraRevision;}
     previousCamera=rideCamera(race,width/height,previousCamera,dt,cameraView,motion.matches,preferences.cameraMotion===true);
@@ -1229,6 +1257,13 @@ function run() {
 
   function update(now) {
     updateFps(now);
+    if (recordedRider !== race.rider || recordedSkin !== ownSkin || recordedRig !== ownBicycle ||
+        recordedWeather !== getActiveWeatherId() || (rideClips.clip.available && (pendingCampus || getOnlineRoom()))) {
+      rideClips.reset();
+      recordedRider = race.rider; recordedSkin = ownSkin; recordedRig = ownBicycle; recordedWeather = getActiveWeatherId();
+    }
+    if (rideClips.playing && (settingsOpen || document.querySelector('dialog[open]'))) rideClips.stop();
+    rideClips.sync();
     const travelling = Boolean(pendingCampus);
     if (pendingCampus && !getCampusProvider(pendingCampus.destination)?.prepareScene?.() && now >= pendingCampus.at) completeTravel();
     tickOnline(now);
@@ -1238,14 +1273,14 @@ function run() {
     const dt = Math.min(wallTime, .16);
     if(mapOpen) updateMapReplay(dt);
     priorTimestamp = now;
-    if(!race.paused&&!settingsOpen) waterTime+=dt;
+    if(!race.paused&&!settingsOpen&&!rideClips.playing) waterTime+=dt;
     adaptiveQuality.sample(dt, travelling || mapOpen || settingsOpen || race.paused, preferences.aa, preferences.resolution);
     const width = stage.clientWidth, height = stage.clientHeight;
     const requestedScale = requestedRenderScale(preferences.resolution, preferences.fixedShortEdge, width, height, devicePixelRatio || 1, adaptiveQuality.scale);
     const dpr = Math.min(requestedScale, gpu.maxWidth / (width || 1), gpu.maxHeight / (height || 1));
     const chaseSnap = getOnlineRoom() ? getOnlineChaseSnapshot(now) : null;
     const roomRacing = getOnlineRoom()?.state.phase==='race' && !getOnlineRoom().retired && (race.phase!=='free' || Boolean(chaseSnap?.active));
-    const freeRunning = !getOnlineRoom()&&!settingsOpen&&!pendingCampus&&!ui.seedDialog.open&&!ui.friendDialog.open&&!ui.onlineDialog.open&&!ui.medalDialog?.open&&!ui.travelDialog.open;
+    const freeRunning = !rideClips.playing&&!getOnlineRoom()&&!settingsOpen&&!pendingCampus&&!ui.seedDialog.open&&!ui.friendDialog.open&&!ui.onlineDialog.open&&!ui.medalDialog?.open&&!ui.travelDialog.open;
     const chaseLocked = (!getOnlineRoom() && ShadowChase.phase === 'headstart') ||
       Boolean(chaseSnap && (chaseSnap.phase === 'count' || chaseSnap.hunterLocked || chaseSnap.isCaught));
     driveInput.pollGamepad(now, race.rider, (roomRacing || freeRunning) && !race.paused && !chaseLocked && !mapOpen);
@@ -1267,7 +1302,7 @@ function run() {
         }
       }
     }
-    if (typeof updateRideAudio === 'function') updateRideAudio(race.rider, dt, !settingsOpen && !race.paused && !mapOpen && !pendingCampus);
+    if (typeof updateRideAudio === 'function') updateRideAudio(race.rider, dt, !rideClips.playing && !settingsOpen && !race.paused && !mapOpen && !pendingCampus);
     const progressChanged = previousPhase !== race.phase || previousPaused !== race.paused || previousGate !== race.nextGate || previousChasePhase !== ShadowChase.phase;
     if (progressChanged || now - lastHud >= 30) {
       updateHud();

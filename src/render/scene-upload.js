@@ -1,5 +1,6 @@
 import { IDENTITY, ROAD_Y, add, scale } from '../core/math.js';
-import { Shape } from '../core/shape.js';
+import { Shape, readShapeGeometry } from '../core/shape.js';
+import { worldState } from '../core/state.js';
 import { groundMeshBatching } from '../data/map-assets.js';
 import { brakingPaint } from '../race/records.js';
 import {
@@ -68,8 +69,7 @@ export function courseDecor(gpu, event, stage) {
 
 function releaseShapes(...shapes) {
   for (const shape of shapes) {
-    shape.vertices.length = 0;
-    shape.indices.length = 0;
+    shape.clearGeometry();
     if (shape.lodEllipsoids) shape.lodEllipsoids.length = 0;
   }
 }
@@ -85,12 +85,14 @@ export function uploadRidingScene(gpu, campus) {
   gpu.bake(shadowCasters);
   const labels = signs.map(({ shape, canvas }) => [new gpu.Mesh(shape, 5, canvas), IDENTITY]);
   signs.length = 0;
-  const ground = (terrain.indices.length >= groundMeshBatching.minTriangles * 3
+  const ground = (readShapeGeometry(terrain).indices.length >= groundMeshBatching.minTriangles * 3
     ? meshCells(gpu, [terrain], 1, groundMeshBatching.cellWidth,
       campus === 'shunde2' ? { model: IDENTITY, terrainStep: shunde2Road.terrain.step } : null)
     : [new gpu.Mesh(terrain, 1)]).map(mesh => [mesh, IDENTITY]);
   releaseShapes(terrain);
-  const roadsideProps = buildRoadsideProps(gpu, campus, road, treeSites);
+  const provider = getCampusProvider(campus);
+  const layoutKey = worldState.seededLayout === provider ? provider : null;
+  const roadsideProps = buildRoadsideProps(gpu, campus, treeSites, layoutKey);
   const surfaces = [];
   for (const [shape, material] of [[road, 2], [pavement, 4], [water, 3]]) {
     for (const mesh of meshCells(gpu, [shape], material)) surfaces.push([mesh, IDENTITY]);
@@ -107,7 +109,7 @@ export function uploadRidingScene(gpu, campus) {
     roadsideProps,
     lampSites: lampSites.slice(),
     hasWater: campus !== 'ucl',
-    waterBounds: getCampusProvider(campus)?.getReflectionBounds?.(),
+    waterBounds: provider?.getReflectionBounds?.(),
   };
   clearWorldShapes();
   const cars = new Map();

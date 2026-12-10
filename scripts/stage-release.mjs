@@ -153,7 +153,7 @@ function buildReleaseNotes(checksumLines) {
     if (slice) changesBlock = slice;
   }
   return [
-    `# FORZERO: BUDGET · 有限竞速：地贫线 v${version}`,
+    `# FORZERO: BUDGET v${version}`,
     '',
     '## 玩家下载说明',
     '',

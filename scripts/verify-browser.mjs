@@ -365,6 +365,21 @@ try {
   })()`);
   await rpc('Emulation.setFocusEmulationEnabled', { enabled: false }, sessionId);
   assert.deepEqual(padInput, [50, .5, .25, 0, false, false], 'Standard gamepad axes, analog triggers and disconnect');
+  await evaluate('__FORZERO__.race.freeRide();__FORZERO__.stage.focus()');
+  await rpc('Input.dispatchKeyEvent', { type:'keyDown', key:'w', code:'KeyW' }, sessionId);
+  try {
+    await wait('!document.querySelector("#displaySettings [data-ride-clip]").disabled', 'A real ride should unlock roadside replay');
+    await evaluate('__FORZERO__.openSettings("display");document.querySelector("#displaySettings [data-ride-clip]").click()');
+    await wait('__FORZERO__.stage.classList.contains("show-ride-clip")', 'Replay opens from ride settings');
+    const stationary = await evaluate('(async()=>{const r=__FORZERO__.race.rider;const a=[...r.position];await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));return a.every((n,i)=>n===r.position[i]);})()');
+    assert.equal(stationary, true, 'Reviewing must not advance the live rider');
+    await rpc('Input.dispatchKeyEvent', {type:'keyDown',key:'Escape',code:'Escape'}, sessionId);
+    await rpc('Input.dispatchKeyEvent', {type:'keyUp',key:'Escape',code:'Escape'}, sessionId);
+    await wait('!__FORZERO__.stage.classList.contains("show-ride-clip") && !__FORZERO__.ui.settingsDialog.open', 'Escape returns to the ride');
+  } finally {
+    await rpc('Input.dispatchKeyEvent', {type:'keyUp',key:'w',code:'KeyW'}, sessionId);
+    await evaluate('document.getElementById("exitRideClip").click();__FORZERO__.race.abandon();__FORZERO__.updateHud()');
+  }
   await wait("__FORZERO__.ui.fpsCounter && !__FORZERO__.ui.fpsCounter.hidden && /^FPS [0-9]+$/.test(__FORZERO__.ui.fpsCounter.textContent)", 'FPS HUD did not update');
   assert.equal(await evaluate('document.documentElement.lang'), 'zh-CN');
   await verifyRideInterfaceCopy();

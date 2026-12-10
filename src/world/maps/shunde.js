@@ -11,6 +11,7 @@ import {
   scenery, signs, street, streetCell, streetGapSquared, water,
 } from '../geometry.js';
 import { registerCampus } from '../registry.js';
+import { cacheLastElevation } from '../query.js';
 import { emitShundeGateDetails } from '../assets/campus-v220.js';
 import { emitTrailPost } from '../assets/street-furniture.js';
 import { emitParkShuttleVehicle } from '../assets/traffic-vehicles.js';
@@ -62,11 +63,11 @@ export function parkPavilionDeck(x, z) {
 function onOrchidIsland(x, z) {
   return Math.abs(x - orchidIsland[0]) < 13 && Math.abs(z - orchidIsland[1]) < 9 && pointInPoly2D(x, z, orchidIslandRim);
 }
-export function parkHeight(x, z) {
+export const parkHeight = cacheLastElevation((x, z) => {
   if (onOrchidIsland(x, z)) return islandTop;
   const deck = parkPavilionDeck(x, z);
   return deck === null ? parkBridgeHeight(x, z) + mountainHeight(x, z) : deck - ROAD_Y;
-}
+});
 export function parkWidth(x, z) {
   if (onBridgeAxis(x, z)) return 3.35 + .8 * clamp((Math.abs(bridgeAxis(x, z)) - 36) / 13, 0, 1);
   return 4.15 - 1.13 * Math.max(0, 1 - Math.abs(z - 166) / 44) * clamp((-x - 80) / 45, 0, 1);

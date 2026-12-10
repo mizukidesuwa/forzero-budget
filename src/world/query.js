@@ -5,6 +5,25 @@ import { getActiveCampus, worldState } from '../core/state.js';
 import { sampleMeshSurface } from './mesh-surface.js';
 import { getCampusProvider } from './registry.js';
 
+/**
+ * Reuse consecutive samples from one immutable height field. Movement,
+ * cliff and obstacle checks can ask for exactly the same ground coordinate.
+ * @param {(x: number, z: number) => number} sample
+ * @returns {(x: number, z: number) => number}
+ */
+export function cacheLastElevation(sample) {
+  /** @type {number | undefined} */
+  let lastX;
+  let lastZ = 0, height = 0;
+  return (x, z) => {
+    if (Object.is(x, lastX) && Object.is(z, lastZ)) return height;
+    height = sample(x, z);
+    lastX = x;
+    lastZ = z;
+    return height;
+  };
+}
+
 /** @param {number} x @param {number} z */
 export function safeToRide(x, z, exploring = false, skipHazard = false, campus = getActiveCampus()) {
   const p = getCampusProvider(campus);

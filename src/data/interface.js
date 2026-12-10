@@ -23,6 +23,8 @@ export const alternateCamera = Object.freeze({
   first: { eye: { bike: 1.78, ebike: 1.72, trail: 1.82, chair: 1.42 }, forward: .18, look: 14, near: .20 },
   second: { forward: 6, side: .7, height: 2.65, lookHeight: 1.30 },
   third: Object.freeze({
+    distance: 6.3, portraitDistance: 6.7, height: 3.05, shoulder: .94,
+    lookAhead: 5.0, lookHeight: 1.82,
     apexOffset: .85,
     apexSteeringWeight: .36,
     apexSpeed: 9,

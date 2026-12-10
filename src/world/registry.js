@@ -2,10 +2,11 @@
 import { mapDefinition } from '../data/maps.js';
 
 /** @typedef {import('../data/maps.cjs').MapBounds} MapBounds */
-/** @typedef {{ rows: readonly { p: readonly number[] }[] }} ReplayPath */
+/** @typedef {{ length?: number, width?: number, rows: readonly { p: readonly number[] }[] }} ReplayPath */
 /**
  * @typedef {Record<string, any> & {
  *   getReplayPaths?: () => Iterable<ReplayPath>,
+ *   roadsideHalfWidth?: (path: ReplayPath, distance: number) => number,
  *   refineCourses?: () => void,
  *   rideElevation?: (x: number, z: number) => number,
  * }} CampusProvider

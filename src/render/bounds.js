@@ -1,6 +1,9 @@
 import { distantDetail } from '../data/map-assets.js';
 import { distantIndexBuffer } from './distant-detail.js';
 import { clamp, identity, mix, multiply, transform } from '../core/math.js';
+import { readShapeGeometry } from '../core/shape.js';
+import { seesBounds } from './static-visibility.js';
+export { seesBounds, visibleStatic } from './static-visibility.js';
 
 export function emptyBounds() {
   return { low: [Infinity, Infinity, Infinity], high: [-Infinity, -Infinity, -Infinity] };
@@ -31,39 +34,17 @@ export function frustumPlanes(matrix) {
   return planes;
 }
 
-export function seesBounds(planes, { low, high }) {
-  for (const [x, y, z, w] of planes) {
-    if (x * (x >= 0 ? high[0] : low[0]) + y * (y >= 0 ? high[1] : low[1]) +
-        z * (z >= 0 ? high[2] : low[2]) + w < -.001) return false;
-  }
-  return true;
-}
-
-export function visibleStatic(objects, planes, eye = null) {
-  const result = [];
-  for (const entry of objects) {
-    const mesh = entry[0], bounds = mesh.bounds;
-    if (!seesBounds(planes, bounds)) continue;
-    if (eye && mesh.distantEntry) {
-      const dx = Math.max(0, bounds.low[0]-eye[0], eye[0]-bounds.high[0]);
-      const dz = Math.max(0, bounds.low[2]-eye[2], eye[2]-bounds.high[2]);
-      if (dx*dx + dz*dz > distantDetail.distance ** 2) { result.push(mesh.distantEntry); continue; }
-    }
-    result.push(entry);
-  }
-  return result;
-}
-
 export function meshCells(gpu, shapes, material = 0, cellWidth = 32, lod = null) {
   const cellsByKey = new Map();
   const cells = [];
-  const vertices = new Float32Array(shapes.reduce((sum, shape) => sum + shape.vertices.length, 0));
-  const packedIndices = new Uint32Array(shapes.reduce((sum, shape) => sum + shape.indices.length, 0));
+  const sources = shapes.map(readShapeGeometry);
+  const vertices = new Float32Array(sources.reduce((sum, shape) => sum + shape.vertices.length, 0));
+  const packedIndices = new Uint32Array(sources.reduce((sum, shape) => sum + shape.indices.length, 0));
   if (!packedIndices.length) return [];
   const triangleCells = new Uint32Array(packedIndices.length / 3);
   let position = 0, triangle = 0;
   // Count each cell's indices and retain one cell number per triangle for the packing pass.
-  for (const shape of shapes) {
+  for (const shape of sources) {
     const { indices } = shape, base = position / 11;
     vertices.set(shape.vertices, position);
     position += shape.vertices.length;
@@ -95,7 +76,7 @@ export function meshCells(gpu, shapes, material = 0, cellWidth = 32, lod = null)
   });
   position = 0;
   triangle = 0;
-  for (const { indices, vertices: source } of shapes) {
+  for (const { indices, vertices: source } of sources) {
     const base = position / 11;
     for (let i = 0; i < indices.length; i += 3) {
       const cell = cells[triangleCells[triangle++]];
@@ -108,11 +89,12 @@ export function meshCells(gpu, shapes, material = 0, cellWidth = 32, lod = null)
   const crowns = new Map();
   if (lod) {
     let base = 0;
-    for (const shape of shapes) {
+    for (let i = 0; i < shapes.length; i++) {
+      const shape = shapes[i];
       for (const ring of shape.lodEllipsoids ?? []) {
         if (ring.lon > distantDetail.minColumns || ring.lat > distantDetail.minRows) crowns.set(base + ring.start, ring);
       }
-      base += shape.vertices.length / 11;
+      base += sources[i].vertices.length / 11;
     }
   }
   const buffers = crowns.size || lod?.terrainStep

@@ -136,10 +136,12 @@ async function measure({ version, profile, file }) {
     const browser = await rpc('Browser.getVersion');
     const target = await evaluate(`(async () => {
       const f = globalThis.__FORZERO__;
+      f.preferences.weather = 'rain';
       f.setActiveWeather('rain');
       f.race.freeRide();
       f.stage.focus();
       for (let i = 0; i < 20; i++) await new Promise(requestAnimationFrame);
+      if (f.ui.weatherOverlay.hidden) throw Error('Rain must remain active during the input benchmark');
       const gl = f.canvas.getContext('webgl2'), info = gl.getExtension('WEBGL_debug_renderer_info');
       const pedal = f.stage.querySelector('[data-drive="gas"]').getBoundingClientRect();
       return { renderer: info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),
@@ -150,6 +152,7 @@ async function measure({ version, profile, file }) {
     if (profile.mobile) assert.ok(target.pedalWidth > 0, 'Touch controls must be visible');
     assert.equal(await evaluate('document.visibilityState'), 'visible', 'Browser tab must remain visible');
     const taskBefore = await taskDuration();
+    const inputWindowStart = performance.now();
     await evaluate(`(${instrumentRide.toString()})(${samplesPerRun}, ${profile.mobile}, ${inputBursts})`);
 
     const gas = pressed => profile.mobile
@@ -173,10 +176,14 @@ async function measure({ version, profile, file }) {
     assert.ok(delays.every(value => typeof value === 'number' && value >= 0 && Number.isFinite(value)), 'Invalid input timestamp');
     assert.equal(intervals.length, samplesPerRun);
     const p95Ms = percentile(intervals, .95);
+    const mean = values => values.reduce((sum, value) => sum + value, 0) / values.length;
+    const slowest = intervals.slice().sort((a, b) => b - a).slice(0, Math.ceil(intervals.length * .01));
     const browserTaskMs = ((await taskDuration()) - taskBefore) * 1000;
+    const inputWindowMs = performance.now() - inputWindowStart;
     const result = { version, profile: name, viewport, browser: browser.product, renderer: target.renderer,
       canvas: target.canvas, course: target.course, weather: 'rain', resolution: 'fast', aa: 'fxaa',
-      samples: intervals.length, inputs: inputs.length, travel, browserTaskMs,
+      samples: intervals.length, inputs: inputs.length, travel, browserTaskMs, inputWindowMs,
+      meanMs: mean(intervals), fps: 1000 / mean(intervals), low1Fps: 1000 / mean(slowest),
       p50Ms: percentile(intervals, .50), p95Ms, p99Ms: percentile(intervals, .99),
       longestMs: Math.max(...intervals),
       lateFrameShare: intervals.filter(ms => ms > refreshMs + 2).length / intervals.length,
@@ -187,7 +194,7 @@ async function measure({ version, profile, file }) {
     assert.deepEqual(await evaluate('globalThis.playerErrors'), [], 'Browser runtime errors during ride');
     assert.ok(p95Ms <= 250, profile.name + ': player frame smoke budget exceeded');
     console.log(JSON.stringify(result));
-    return result;
+    return { ...result, intervals, inputEvents: inputs };
   } finally {
     await close();
   }
@@ -198,6 +205,9 @@ for (const scenario of scenarios) results.push(await measure(scenario));
 if (baseline) {
   const [first, second] = results.filter(result => result.profile === desktop.name);
   assert.equal(first.renderer, second.renderer, 'Compare builds on the same renderer');
+  assert.equal(first.browser, second.browser, 'Compare builds in the same browser');
+  assert.deepEqual(first.canvas, second.canvas, 'Compare builds at the same internal resolution');
+  assert.equal(first.course, second.course, 'Compare builds on the same course');
 }
 mkdirSync(dirname(output), { recursive: true });
 writeFileSync(output, JSON.stringify({ refreshMs, desktopBudget, results }, null, 2) + '\n');

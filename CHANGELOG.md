@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- **后续打磨**。
+  - 平滑 `shunde2` 起点/桥头近景路宽突变矩形台与支路平切接缝，微调开阔草坡中景宏观对比度并强化雨天车轮正下方接地阴影。
+  - 补齐 `sunset`/`night` 天气与 `szu`、`ucl`、`shunde` 另三张内置图的实机画面巡检，并复核手机离线单文件触屏画面。
+  - 在二级设置菜单补充画质分级/低端机节能开关（支持关闭 SSAO/Bloom）。若后续四图切换稳态 JS 堆峰值逼近 640 MiB，再评估 `Shape` 44B → 28B 顶点压缩。
+
+## 4.0.1
+
+- 优化四张内置地图与 UGC 共用的静态场景绘制。地形材质在相机附近复用世界坐标噪声，静态网格和阴影候选先按连续绘制范围做视锥剔除。微地景批次共享原型缓冲，路牌纹理按最后一个使用者释放，远景索引直接写入定长数组。栖霭湖使用道路实际影响半径查询高程，两张山地图复用最近一次静态高程采样。核心路径见 `src/render/{terrain-field,static-visibility,mesh-resources,distant-detail,webgl-renderer}.js`、`src/world/spatial-grid.js` 和 `src/world/query.js`。
+- 优化重复旅行时的内存分配。栖霭湖主线程直接借用 Worker 的双精度网格，完整不可变地形可复用尚未回收的碰撞索引。标准种子场景复用微地景摆放结果，树冠整形减少法线临时数组并预留保留环的空间。连续 32 轮四图旅行、每版 38,400 帧中，稳态堆峰值从 674.7 降至 610.1 MiB。优化版 128 个窗口均通过 640 MiB 门槛。另以原装车连续实骑各 15 分钟，两版均完成 4 场、行驶约 9.075 km，无赛中复位或 WebGL 错误。
+- Radeon 610M、Chrome 158、1534 × 648、FXAA 下，栖霭湖高清晴 / 雨两组各按双顺序采集每版 2,160 帧，平均 FPS 分别为 127.0 → 134.5 和 114.5 → 122.6，帧间隔分别降低 5.6% 和 6.6%。基础档四人同屏的平均 FPS 为 238.2 → 234.9，1% Low 为 153.5 → 111.8，双方该场景各 2,160 帧均未超过 16.67 ms。60 对同里程运动画面的像素差 P99 最高为 1 色阶。
+- 同机独立对照中，45 秒固定输入的 5,401 次物理与赛事步进从 298.36 降至 121.07 ms，94,520 个高程样本逐位一致。四图 3,072 次视锥查询的 183,861 个可见范围逐项相同。栖霭湖微地景的原型几何上传从 1,077,936 降至 23,640 字节。新增 `node scripts/verify-render-visibility.mjs`，扩展渲染对拍、真实输入及切图性能脚本，沿用运行时和地图资产基线。逐场景帧时、影像和复跑条件见[性能实测](src/render/performance-study.md)。
+- 通过 `npm run lint`、`npm run typecheck`、`npm run build`、`npm run build:release -- --bundle-node` 和 `node scripts/verify-all.mjs --release-all --skip-build`（38 项）。另验桌面与手机骑行表现、浏览器启动、栖霭湖四人联机、Harbor 上传释放，并在空 PATH 下以 Windows 便携包自带的 Node 完成启动、存档迁移隔离和建房。六个本地发行附件的 SHA-256 与清单一致。
+
+- 以《Lonely Mountains: Downhill》的块面语言重做默认山地骑手。短檐头盔有两道凹入的通风槽，面部留白，宽松蓝色骑行衫、炭灰及膝短裤与手套通过平面法线着色。收紧上身前倾轮廓，以同一套关节驱动车库、本地、影子及联机。完整静态骑手由上一轮预览的 2,809 面降至 890 面。肘、膝沿相邻肢段的角平分线共用截面，踩踏时袖口、裤脚与露出的四肢相接。造型数据位于 `src/data/rider-skin-trail.js`，网格与关节装配位于 `src/ride/everyday-rider-mesh.js`、`src/ride/models.js` 和 `src/ride/skin-animation.js`。沿用玩家存档、皮肤哈希及运行时快照。
+- 在 Radeon 610M（ANGLE / Direct3D 11）、Chrome 158 与基础档 FXAA（920×389）上，用 `node scripts/compare-ride-rendering.mjs` 的 `--baseline` 和 `--candidate` 指向前后两版桌面构建，固定 `--resolution=fast --weather=day`，分别以 `--riders=1` 和 `--riders=4` 在栖霭湖同段路线交替采样三轮，每轮 360 帧。相对上一轮骑手预览，单人 GPU 帧时从 3.30 到 3.29 ms，四人同屏从 3.54 到 3.25 ms。雨天实机 P95 帧间隔 4.30 ms，输入响应 P95 为 9.80 ms。通过 `npm run lint`、`npm run typecheck`、`npm run build`、`npm test -- --skip-build`（22 项）、`node scripts/verify-rider-skins.mjs`、`node scripts/verify-save.mjs`、`node scripts/verify-shunde2.mjs`、`node scripts/verify-browser.mjs` 与 `node scripts/verify-player-performance.mjs --hardware --desktop-only --require-target`。离线单文件使用默认山地骑手完成 110 米下行实骑。
+- 单只普通车轮从 2,224 减到 904 面，鞋底与手掌随踏板和车把定位。导入皮肤与联机共用的面数上限从 3,200 调至 4,000，生成提示词可按参考省略五官。
+- 四图共用较近的第三人称跟车机位、行进时的轻量 HUD 遮罩、分层树冠和按真实道路曲率布置的路肩植被。栖霭湖叠加有山鞍的远近山脊。自由骑行设置和本机完赛复盘可从路边回看最近八秒，回看期间暂停当前骑行。记录使用定长内存缓冲。核心路径为 `src/ride/everyday-rider-mesh.js`、`src/ride/models.js`、`src/render/ride-camera.js`、`src/replay/ride-clip.js`。
+- 调整阴影和 HDR 后处理开销。小画布使用 640 像素近景阴影图和一次高光预滤，较大画布使用 1024 像素近景阴影图、长宽各四分之一的 SSAO 和多级泛光。FXAA 亚像素采样复用色调缓存。顺德山道的分叉树更新视觉网格哈希和静态面数对拍，发布版的赛线、碰撞、物理及地图资产预算基线继续沿用。
+
+- 上一轮四图画面与跟车机位改动在 Radeon 610M、Chrome 158、基础档 FXAA（920×389）上，沿栖霭湖同一路段每版采样三轮，每轮 360 帧。相对 4.0.0，单人 GPU 帧时从 4.77 降到 4.51 ms，四人同屏从 4.70 降到 4.07 ms。单独对照 3.1.18，单人 GPU 帧时从 3.91 到 4.49 ms，两版 P95 帧间隔均为 6.10 ms。雨天实机输入响应 P95 为 9.60 ms。通过 lint、typecheck、build、日常 22 项回归、地图资产预算、栖霭湖专项、浏览器、栖霭湖四人联机及桌面真机输入门禁。
+
 - 参考 v3.1.18 调整晴天光照。恢复较高的暖阳角度，减淡青灰远雾，调出暖白云层和青蓝天空。去掉平坦地形误用的岸边泥色，恢复草坪和岸线的地图配色（`src/render/atmosphere.js`、`src/render/shaders.js`）。在 Radeon 610M 上比较深大和栖霭湖的同机位画面，并核对四图晴天、深大黄昏和栖霭湖雨天。通过 `npm run build -- --pages`。
 
 - 栖霭湖山道按实际地形三角面移除 6 块失去支撑的碎石及其碰撞，保留 72 块接地岩石。场景三角面由 265,657 降至 265,513。通过 `node scripts/verify-shunde2.mjs`、`node scripts/verify-maps.mjs`、`node scripts/verify-assets.mjs`、`node scripts/verify-esm-parity.mjs` 和 `npm run verify:map-assets-perf`，沿用运行时、地图与资产基线（`src/world/maps/shunde2.js`）。
@@ -15,10 +36,7 @@
 
 - 推送 `main` 或正式标签时跳过 PR 专用浏览器矩阵，复用已合入提交的验收结果（`.github/workflows/ci.yml`，`node scripts/verify-ci-scope.mjs`）。
 
-- **后续打磨**。
-  - 平滑 `shunde2` 起点/桥头近景路宽突变矩形台与支路平切接缝，微调开阔草坡中景宏观对比度并强化雨天车轮正下方接地阴影。
-  - 补齐 `sunset`/`night` 天气与 `szu`、`ucl`、`shunde` 另三张内置图的实机画面巡检，并复核手机离线单文件触屏画面。
-  - 在二级设置菜单补充画质分级/低端机节能开关（支持关闭 SSAO/Bloom）。若后续四图切换稳态 JS 堆峰值逼近 640 MiB，再评估 `Shape` 44B → 28B 顶点压缩。
+- 桌面版支持迁移 4.0.0 的本地存档。README 的玩家下载入口和构建版本同步至 4.0.1，发行标题使用英文（`package.json`、`server/server.mjs`、`README.md`、`scripts/stage-release.mjs`）。通过 `npm run lint`、`npm run typecheck`、`npm run build` 和 `npm run build:release -- --bundle-node`。用 `node scripts/verify-desktop-start.mjs --portable <解压目录>` 在空 PATH 下验证启动、存档迁移和建房。沿用既有基线。
 
 ## 4.0.0
 

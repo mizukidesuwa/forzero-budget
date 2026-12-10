@@ -1,5 +1,6 @@
 import { identity, multiply, perspective, transform, viewAt } from '../core/math.js';
-import { bicycleRigCache, poweredPose, riderSkinBodyCache, uploadPoweredRig } from '../ride/models.js';
+import { trailRiderArt } from '../data/rider-skin-trail.js';
+import { bicycleRigCache, isEverydayRider, poweredPose, riderSkinBodyCache, uploadPoweredRig } from '../ride/models.js';
 import { bicycleMotion } from '../data/ride-presentation.js';
 import { bicycleRenderPose } from './bicycle-presentation.js';
 import { scaleSkinPart } from '../ride/skin-animation.js';
@@ -76,7 +77,7 @@ function createPreviewRenderer(canvas) {
 
   return {
     Mesh,
-    draw(items,angle,focus,view='full') {
+    draw(items, angle, focus, view = 'full') {
       const width = canvas.width, resY = canvas.height;
       gl.viewport(0,0,width,resY);
       gl.enable(gl.DEPTH_TEST);
@@ -102,6 +103,7 @@ function createPreviewRenderer(canvas) {
 }
 
 function previewHeadCenter(skin) {
+  if (isEverydayRider(skin)) return trailRiderArt.headCenter;
   const head = skin?.model?.parts?.find(part => part.id === 'head');
   if (!head) return [0.08, 1.59, 0];
   return scaleSkinPart(head, skin.proportions ?? {}, skin.palette ?? {}).center ?? [0.08, 1.59, 0];

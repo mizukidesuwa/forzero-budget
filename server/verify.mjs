@@ -250,7 +250,7 @@ try {
   assert.equal(guestIn(a.stream.state()).skinSpecHash,null);
   await command(b,'ready',{ready:false});
   const triangles = fullSkin.model.parts.reduce((sum,part)=>sum+sharedRules.SKIN_CONSTANTS.modelTriangleCosts[part.primitive],0);
-  assert.equal(triangles,3200);
+  assert.equal(triangles, maxTriangleBudget);
   assert.equal(Object.keys(fullSkin.palette).length,16);
   console.log(`LAN skin: ${profileSize(fullSkin)}-byte guest profile, 72 parts, 16 colors, ${triangles} triangles; skin dedup, reconnect, pruning and oversize fallback passed.`);
 

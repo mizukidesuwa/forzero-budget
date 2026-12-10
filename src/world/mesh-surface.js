@@ -11,6 +11,34 @@ import { ROAD_CELL, streetCell } from './spatial-grid.js';
 /** @type {readonly SurfaceTriangle[]} */
 const noFaces = [];
 
+/** @type {WeakMap<Float64Array, WeakMap<Uint32Array, {maxCellsPerFace: number, index: WeakRef<SurfaceIndex>}>>} */
+const preparedTerrain = new WeakMap();
+
+/**
+ * Index a whole immutable terrain supplied by its scene producer. A different index
+ * stream or grid policy needs its own pass even when the vertex storage is shared.
+ * Idle maps can release their collision objects independently of the prepared mesh.
+ * @param {{vertices: Float64Array, indices: Uint32Array}} geometry
+ * @param {number} maxCellsPerFace
+ * @returns {SurfaceIndex}
+ */
+export function preparedTerrainIndex(geometry, maxCellsPerFace) {
+  const { vertices, indices } = geometry;
+  if (typeof WeakRef === 'undefined') {
+    return indexSurfaceTriangles(geometry, 0, indices.length, { maxCellsPerFace });
+  }
+  let byIndices = preparedTerrain.get(vertices);
+  if (!byIndices) preparedTerrain.set(vertices, byIndices = new WeakMap());
+  const previous = byIndices.get(indices);
+  if (previous?.maxCellsPerFace === maxCellsPerFace) {
+    const cached = previous.index.deref();
+    if (cached) return cached;
+  }
+  const index = indexSurfaceTriangles(geometry, 0, indices.length, { maxCellsPerFace });
+  byIndices.set(indices, { maxCellsPerFace, index: new WeakRef(index) });
+  return index;
+}
+
 /**
  * Index a range of triangles from the scene's actual mesh.
  * @param {{ vertices: ArrayLike<number>, indices: ArrayLike<number> }} mesh

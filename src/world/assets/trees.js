@@ -105,9 +105,39 @@ export function emitLowTree({ x, z, size, crown }, { scenery, foliage }) {
  * @param {{ scenery: Pick<PropScenerySink, 'tube'>, foliage: Pick<PropFoliageSink, 'ellipsoid'> }} sinks
  */
 export function emitMountainTree({ x, y, z, height, roadside = false, withTrunk = true }, { scenery, foliage }) {
-  foliage.ellipsoid([x, y + height * .73, z], [height * .52, height * .47, height * .51],
-    height > 5 ? '#4f7245' : '#668248', roadside ? 7 : 6, roadside ? 4 : 3);
-  if (withTrunk) scenery.tube([x, y - .13, z], [x, y + height * .73, z], .15, .07, '#756750', 4, false);
+  if (!roadside || !withTrunk || height < 1.6) {
+    foliage.ellipsoid([x, y + height * .73, z], [height * .52, height * .47, height * .51],
+      height > 5 ? '#4f7245' : '#668248', 6, 3);
+    if (withTrunk) scenery.tube([x, y - .13, z], [x, y + height * .73, z], .15, .07, '#756750', 4, false);
+    return;
+  }
+  const hash = Math.sin(x * 2.894 + z * 4.172) * 43758.5453;
+  const seed = hash - Math.floor(hash), yaw = seed * Math.PI * 2;
+  const c = Math.cos(yaw), s = Math.sin(yaw);
+  const wide = Math.sin(x * .12 + z * .083) + .45 * Math.cos(z * .33) > -.31;
+  const bark = seed < .48 ? '#716452' : '#665741';
+  const palettes = [['#618551','#51754a','#78914e'], ['#729051','#607e4a','#899b5c'], ['#587a4e','#4e704c','#769151']];
+  const palette = palettes[Math.floor(seed * palettes.length)];
+  /** @param {number} u @param {number} h @param {number} v */
+  const point = (u, h, v) => [x + height * (u*c - v*s), y + h*height, z + height * (u*s + v*c)];
+  const fork = point(.035, .43, -.018);
+  scenery.tube(point(0,-.026,0), fork, height*.045, height*.030, bark, 5, false);
+  /** @param {number} u @param {number} h @param {number} v @param {number} width @param {number} rise
+   * @param {number} hue @param {number} sides */
+  function branch(u, h, v, width, rise, hue, sides) {
+    const end = point(u, h, v);
+    scenery.tube(fork, end, height * .028, height * .013, bark, 4, false);
+    foliage.ellipsoid(end, [height * width, height * rise, height * width * .87], palette[hue], sides, 3, .055*s, yaw+u);
+  }
+  if (wide) {
+    branch(.15, .86, .05, .46, .26, 0, 7);
+    branch(-.33, .71, .10, .37, .22, 1, 5);
+    branch(.06, .66, -.35, .34, .19, 2, 5);
+  } else {
+    branch(.065, .91, .015, .31, .41, 0, 7);
+    branch(-.21, .67, .07, .29, .25, 1, 5);
+    branch(.12, .61, -.14, .23, .16, 2, 5);
+  }
 }
 
 /** A spreading pink orchid tree with blossom clusters at the ends of forked branches.

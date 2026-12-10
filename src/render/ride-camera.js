@@ -1,6 +1,8 @@
 import { add, clamp, dot, headingVector, lerpPoint, mix, multiply, normalize, perspective, scale, subtract, unitRight, viewAt } from '../core/math.js';
+import { roadsideReplay } from '../data/ride-presentation.js';
 import { alternateCamera } from '../data/interface.js';
 import { speedFov } from '../ride/physics.js';
+import { treeBlocks } from '../world/collision-index.js';
 import { along } from '../world/geometry.js';
 import { buildingAt, cityWallAt, rideElevation, terrainMeshHeight } from '../world/query.js';
 
@@ -43,6 +45,39 @@ function cameraProjection(eye, target, aspect, fov, near, postcard, stretch, rol
     vp:multiply(perspective(fov,aspect,near,1200),view.matrix)};
 }
 
+/** Fixed roadside eye. Try the other verge when a wall blocks the intended shot. */
+function placeRoadsideCamera(anchor, side) {
+  const right = unitRight(headingVector(anchor.heading));
+  const origin = add(anchor.position, [0, roadsideReplay.eyeHeight, 0]);
+  const distance = roadsideReplay.shoulder + Math.min(3.8, Math.abs(anchor.speed) * .23);
+  const blocked = (x, z, y) => cameraWallHit(x,z,y) || cameraTerrainHit(x,z,y) || treeBlocks(x,z,1.15);
+  const trySide = sign => {
+    const p = add(origin, scale(right, sign * distance));
+    p[1] = Math.max(p[1], cameraGround(p[0],p[2]) + 1.15);
+    return avoidObstacle(origin, p, blocked);
+  };
+  let eye = trySide(side);
+  if (Math.hypot(eye[0]-origin[0], eye[2]-origin[2]) < distance * .7) {
+    const other = trySide(-side);
+    if (Math.hypot(other[0]-origin[0], other[2]-origin[2]) > Math.hypot(eye[0]-origin[0], eye[2]-origin[2])) eye = other;
+  }
+  return eye;
+}
+
+export function createRoadsideCamera() {
+  let previousAnchor, tripod;
+  return (anchor, sample, side, aspect) => {
+    if (anchor !== previousAnchor) {
+      tripod = placeRoadsideCamera(anchor, side);
+      previousAnchor = anchor;
+    }
+    const subject = add(sample.position, [0, sample.vehicle === 'chair' ? .78 : 1.04, 0]);
+    const eye = avoidObstacle(subject, tripod, (x,z,y) => cameraWallHit(x,z,y) || cameraTerrainHit(x,z,y) || treeBlocks(x,z,.40));
+    const target = add(subject, scale(headingVector(sample.heading), .18));
+    return cameraProjection(eye, target, aspect, aspect < 1 ? .83 : .69, .08, false, 0);
+  };
+}
+
 export function rideCamera(race, aspect, prior, dt, mode, reducedMotion, cameraMotion = false) {
   const rider = race.rider;
   const f = headingVector(rider.heading), s = unitRight(f), p = rider.position;
@@ -66,16 +101,16 @@ export function rideCamera(race, aspect, prior, dt, mode, reducedMotion, cameraM
     eye = add(p,add(scale(f,2.35),add(scale(s,8.9),[0,4.15,0])));
     target = add(p,add(scale(f,portrait ? .0 : -1.05),add(scale(s,-3.12),[0,1.64,0])));
   } else {
-    const distance=portrait?8.0:8.25;
-    eye = add(p,add(scale(f,-distance),add(scale(s,portrait ? .6 : 1.24),[0,4.02,0])));
-    target=add(p,add(scale(f,6.25+Math.max(0,rider.speed)*.087),[0,2.49,0]));
+    const rules = alternateCamera.third;
+    const distance = portrait ? rules.portraitDistance : rules.distance;
+    eye = add(p,add(scale(f,-distance),add(scale(s,portrait ? .6 : rules.shoulder),[0,rules.height,0])));
+    target=add(p,add(scale(f,rules.lookAhead+Math.max(0,rider.speed)*.087),[0,rules.lookHeight,0]));
     if(race.phase==='race'&&race.onGuide&&race.nextGate>0) {
       const ahead = along(race.event.path, race.progressEstimate + 9.5 + Math.max(0, rider.speed) * .23);
       const look=normalize(subtract(ahead,p));
-      if(dot(f,look)>.72) target=lerpPoint(target,[ahead[0],p[1]+2.49,ahead[2]],.145);
+      if(dot(f,look)>.72) target=lerpPoint(target,[ahead[0],p[1]+rules.lookHeight,ahead[2]],.145);
     }
     if (cameraMotion && !reducedMotion) {
-      const rules = alternateCamera.third;
       const turn = clamp(mix(rider.yawRate ?? 0, rider.steering ?? 0, rules.apexSteeringWeight), -1, 1) *
         clamp(rider.speed / rules.apexSpeed, 0, 1);
       const acceleration = prior?.speed !== undefined && dt > 0 ? (rider.speed - prior.speed) / dt : 0;

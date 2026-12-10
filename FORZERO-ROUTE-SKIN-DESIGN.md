@@ -22,7 +22,7 @@
 
 联机使用协议 **v4**。桌面服务端入口是 `server/server.mjs`，浏览器入口是 `src/online/client.js`。建房时，服务端根据共享目录核对地图修订、路线类型和路线码，房间状态带规范路线码、方向、圈数和布局指纹。参与者解析同一引用、重建几何并核对布局，再按房间轮次身份发车。骑手姿态使用 WebRTC DataChannel，房间控制和信令由 HTTP 与 SSE 处理。
 
-本地骑手、旧档、影子和房间配置使用同一标准身份 `default`，当前显示通勤骑手。旧内置候选身份 `yellow-orb` 和 `forzero-club-rider` 也使用默认外观。自定义皮肤随低频 rider profile 传输。配置可带 `skinId`、`skinVersion`、自定义 `skinSpec` 和 `skinSpecHash`。客户端与服务端规范化模型并重新计算哈希，接收端可据此选择模型和缓存。
+本地骑手、旧档、影子和房间配置使用同一标准身份 `default`，当前显示蓝色短袖和短檐头盔的山地骑手。内置头盔由客户端绘制，既有皮肤声明与规范哈希继续用于识别自定义模型。旧内置候选身份 `yellow-orb` 和 `forzero-club-rider` 也使用默认外观。自定义皮肤随低频 rider profile 传输。配置可带 `skinId`、`skinVersion`、自定义 `skinSpec` 和 `skinSpecHash`。客户端与服务端规范化模型并重新计算哈希，接收端可据此选择模型和缓存。
 
 旧 `litchi-ghost` 文件仍可导入。缺少皮肤字段时使用默认骑手。已有赛线布局与可用地图修订匹配时，可正常复跑。只有档案数据可用时，友人回放保留原用时和分段。皮肤字段独立于路线、成绩和环境标识。
 
@@ -30,7 +30,7 @@
 
 在车库的骑手皮肤区复制提示词，导入 JSON 文本或模型文件并预览。共享白名单与规范哈希（`computeSkinSpecHash`，统一将缺失的 `unlock` 归一为 `null`）位于 `src/data/shared-rules.cjs`；`src/ride/rider-skin.js` 与 `server/server.mjs` 复用同一单源哈希函数，`src/ride/rider-skin.js` 还负责校验与本地注册，`src/ride/models.js` 与 `src/ride/skin-animation.js` 负责网格、四种载具挂点和四肢姿态。游戏内三档双语提示词由 `src/data/rider-skin-prompt.js` 提供。
 
-（注：`SKIN_CONSTANTS` 校验器硬上限为 `palette` 最多 16 键、`model.parts` 最多 72 个图元、`triangleBudget` 上限 3200 面、`label` 最多 64 字、单个模型 JSON 最大 50 KB；下文第 4.2 节提示词模板中的 8 键 / 32 图元 / 2400 面为推荐给外部 AI 的保守安全生成配额，以确保稳定通过导入检验。）
+（注：`SKIN_CONSTANTS` 校验器硬上限为 `palette` 最多 16 键、`model.parts` 最多 72 个图元、`triangleBudget` 上限 4000 面、`label` 最多 64 字、单个模型 JSON 最大 50 KB；下文第 4.2 节提示词模板中的 8 键 / 32 图元 / 2400 面为推荐给外部 AI 的保守安全生成配额，以确保稳定通过导入检验。）
 
 ### 3.1 `SkinModelSpec` 标准字段
 

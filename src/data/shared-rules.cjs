@@ -54,7 +54,7 @@ const SKIN_CONSTANTS = Object.freeze({
   schemaVersion: 1,
   rig: 'shared-rider-v1',
   maxAccessories: 6,
-  maxTriangleBudget: 3200,
+  maxTriangleBudget: 4000,
   maxModelParts: 72,
   maxIdLength: 48,
   maxLabelLength: 64,

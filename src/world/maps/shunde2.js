@@ -19,6 +19,7 @@ import { createShunde2Courses } from './shunde2/courses.js';
 import { shunde2Backdrop, shunde2Detail, shunde2LakeSculpture, shunde2Neighborhoods } from './shunde2/details.js';
 import { buildRoadCoverage } from './shunde2/road-mesh.js';
 import { registerCampus } from '../registry.js';
+import { cacheLastElevation } from '../query.js';
 import { buildShunde2Network } from './shunde2/workshop.js';
 import {
   park2Bounds, park2Bridge, park2BridgePath, park2BridgeRoad, park2CanalPoly, park2FootPath, park2FootStart, park2Gate,
@@ -307,53 +308,27 @@ function park2SwitchbackHeight(x, z, ground) {
   return mix(ground, mix(lower, upper, across), inBend);
 }
 
-// 每个道路单元格预存「窗口内候选线段」，避免每次高度查询扫描 21×21 个格子。
-const corridorWindows = new WeakMap();
-function corridorWindow(segs, span) {
-  let per = corridorWindows.get(segs);
-  if (!per) { per = new Map(); corridorWindows.set(segs, per); }
-  let win = per.get(span);
-  if (win) return win;
-  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
-  for (const key of segs.keys()) {
-    const gx = Math.floor(key / 4096), gz = key - gx * 4096;
-    if (gx < minX) minX = gx;
-    if (gx > maxX) maxX = gx;
-    if (gz < minZ) minZ = gz;
-    if (gz > maxZ) maxZ = gz;
-  }
-  win = new Map();
-  if (minX <= maxX) {
-    for (let gz = minZ - span; gz <= maxZ + span; gz++) {
-      for (let gx = minX - span; gx <= maxX + span; gx++) {
-        const out = [], seen = new Set();
-        for (let dz = -span; dz <= span; dz++) for (let dx = -span; dx <= span; dx++) {
-          const found = segs.get((gx + dx) * 4096 + (gz + dz));
-          if (!found) continue;
-          for (const seg of found) if (!seen.has(seg)) { seen.add(seg); out.push(seg); }
-        }
-        if (out.length) win.set(gx * 4096 + gz, out);
-      }
-    }
-  }
-  per.set(span, win);
-  return win;
-}
-
 // Bound the interpolated half-widths by rounding up to the next whole meter.
 const mainCorridorHalfWidthCeiling = 1 + Math.floor(Math.max(...shunde2Detail.widthTransitions
   .flatMap(({ before, after }) => [before, after])) * 0.5);
 const bridgeCorridorHalfWidthCeiling = 1 + Math.floor(Math.max(gardenStreet.width, park2BridgePath.width,
   park2BridgePath.width + shunde2Detail.bridgeApron.extraHalfWidth));
 
+function roadCorridor(path, heightAt, widthAt, widthCeiling, shoulder, blend) {
+  const maxGap = widthCeiling + shoulder + blend;
+  return { path, heightAt, widthAt, shoulder, blend, maxGap, segments: indexStreets([path], maxGap) };
+}
+const mainCorridor = roadCorridor(park2Path, park2RouteHeightAt, d => park2WidthAt(d) * .5,
+  mainCorridorHalfWidthCeiling, 3, shunde2Road.mainRoadBlend);
+const bridgeCorridor = roadCorridor(park2BridgePath, park2BridgeHeightAt, park2BridgeHalfWidthAt,
+  bridgeCorridorHalfWidthCeiling, 2, 18);
+
 // Reuse candidate storage across synchronous height queries. The callbacks read fixed road profiles.
 const corridorCandidates = { gaps: [], edges: [], distances: [] };
 
-function addCorridorBranches(branches, path, segs, heightAt, widthFn, shoulder, blend, x, z, widthCeiling) {
-  const maxGap = widthCeiling + shoulder + blend;
-  const gx = Math.floor(x / ROAD_CELL), gz = Math.floor(z / ROAD_CELL);
-  const span = Math.max(2, Math.ceil((blend + 12) / ROAD_CELL));
-  const found = corridorWindow(segs, span).get(gx * 4096 + gz);
+function addCorridorBranches(branches, corridor, x, z) {
+  const { path, heightAt, widthAt, shoulder, blend, maxGap, segments } = corridor;
+  const found = segments.get(streetCell(x, z));
   if (!found) return;
   const { gaps, edges, distances } = corridorCandidates;
   const rows = path.rows;
@@ -367,7 +342,7 @@ function addCorridorBranches(branches, path, segs, heightAt, widthFn, shoulder, 
     if (gap >= maxGap) continue;
     const d0 = rows[seg.row - 1].distance, d1 = rows[seg.row].distance;
     const distance = d0 + (d1 - d0) * t;
-    const edge = widthFn(distance) + shoulder;
+    const edge = widthAt(distance) + shoulder;
     if (gap < edge + blend) {
       gaps[hits] = gap;
       edges[hits] = edge;
@@ -409,12 +384,9 @@ export function park2FootSide(x, z) {
 }
 
 function park2GroundHeight(x, z) {
-  const base = park2Pure(x, z);
   const list = [];
-  addCorridorBranches(list, park2Path, park2Segments, park2RouteHeightAt, d => park2WidthAt(d) * 0.5,
-    3.0, shunde2Road.mainRoadBlend, x, z, mainCorridorHalfWidthCeiling);
-  addCorridorBranches(list, park2BridgePath, park2BridgeSegments, park2BridgeHeightAt, park2BridgeHalfWidthAt,
-    2.0, 18.0, x, z, bridgeCorridorHalfWidthCeiling);
+  addCorridorBranches(list, mainCorridor, x, z);
+  addCorridorBranches(list, bridgeCorridor, x, z);
   // 路堑封顶：靠近任一条路时，地面不得高于该路路面，且随离开路缘按 0.45 的坡度抬升。
   // 否则相邻且高差很大的两条路（例如环山道与东侧上山段）会把混合高度顶到低处路面之上，
   // 5 m 地形网格就会从路面里穿出来，表现为路面上跳动/闪烁的深色块。
@@ -436,6 +408,7 @@ function park2GroundHeight(x, z) {
     }
     return sumH / sumW;
   }
+  const base = park2Pure(x, z);
   if (!list.length) return base;
   let sumW = 0, sumH = 0, maxInf = 0;
   for (const c of list) {
@@ -454,14 +427,14 @@ function park2GroundHeight(x, z) {
 // 叠岫塔山顶平台：塔基与塔前广场整平到 46 m，外侧 3.3 m 斜坡落回周边地面。
 // 山顶主路路心距塔 11.2 m，位于平台影响范围之外，不影响路面高度。
 const park2TaipingPad = { y: 46, inner: 7.5, outer: 10.8 };
-export function park2Height(x, z) {
+export const park2Height = cacheLastElevation((x, z) => {
   const ground = park2GroundHeight(x, z);
   const h = park2SwitchbackHeight(x, z, park2NorthLandingHeight(x, z, ground));
   const pad = Math.hypot(x - park2Taiping[0], z - park2Taiping[1]);
   if (pad >= park2TaipingPad.outer) return h;
   const u = clamp((pad - park2TaipingPad.inner) / (park2TaipingPad.outer - park2TaipingPad.inner), 0, 1);
   return Math.max(h, mix(park2TaipingPad.y, h, u * u * (3 - 2 * u)));
-}
+});
 
 export function park2RoadNear(x, z) { return nearestOnPath(park2Path, park2Segments, x, z); }
 
@@ -756,14 +729,8 @@ function preparePark2Surfaces() {
 
 function emitPark2Surfaces(ground) {
   park2SurfaceMeshes ??= generatePark2SurfaceMeshes();
-  for (const [index, mesh] of [road, ground].entries()) {
-    const source = park2SurfaceMeshes[index];
-    const vertexStart = mesh.vertices.length, indexStart = mesh.indices.length;
-    mesh.vertices.length += source.vertices.length;
-    mesh.indices.length += source.indices.length;
-    for (let i = 0; i < source.vertices.length; i++) mesh.vertices[vertexStart + i] = source.vertices[i];
-    for (let i = 0; i < source.indices.length; i++) mesh.indices[indexStart + i] = source.indices[i] + vertexStart / 11;
-  }
+  road.appendPrepared(park2SurfaceMeshes[0]);
+  ground.appendPrepared(park2SurfaceMeshes[1]);
 }
 
 function emitPark2RoadsideDetails() {
@@ -1201,6 +1168,7 @@ registerCampus('shunde2', {
   pitchRemoteRiders: true,
   getCourses: () => shunde2Courses,
   getReplayPaths: () => park2RidingPaths,
+  roadsideHalfWidth: (path, d) => path === park2Path ? park2WidthAt(d) / 2 : path === park2BridgePath ? park2BridgeHalfWidthAt(d) : path.width,
   getSpawnPoints: () => shunde2SpawnPoints,
   chart: (width, height, dpr, compact, event, focused, exploring, _cityView, translate) =>
     shunde2Chart(width, height, dpr, compact, event, focused, exploring, translate),

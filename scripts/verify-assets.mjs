@@ -1,6 +1,9 @@
 import { emitFrontageCourse } from '../src/world/assets/index.js';
 import { frontageMaterial } from '../src/data/map-assets.js';
+import { createLabelTextures, uploadStaticInstances } from '../src/render/mesh-resources.js';
 import assert from 'node:assert/strict';
+import { createTerrainField } from '../src/render/terrain-field.js';
+import { sculptFoliageShape } from '../src/render/foliage-sculpt.js';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import * as game from '../src/test-exports.js';
@@ -26,6 +29,33 @@ import {
 
 const fence = game.gordonNorthFence;
 const fakeGpu = { Mesh: class { } };
+
+// A cache miss moves the texture on the same world lattice. Unsupported targets
+// and shader failures leave the analytic terrain path available.
+{
+  const origins = [], released = [];
+  const gl = new Proxy({
+    FRAMEBUFFER_COMPLETE: 1,
+    createTexture: () => ({}), createFramebuffer: () => ({}),
+    checkFramebufferStatus: () => 1,
+    deleteFramebuffer: handle => released.push(handle),
+    deleteTexture: handle => released.push(handle),
+    uniform2f: (_, x, z) => origins.push([x, z]),
+  }, { get: (target, key) => target[key] ?? (() => {}) });
+  const program = () => ({ p: {}, u: {} });
+  const field = createTerrainField(gl, program, {});
+  field.update([-.25, 0, 1.25]);
+  field.update([1, 0, 2]);
+  field.update([1000.6, 0, -2000.2]);
+  assert.equal(origins.length, 2);
+  assert.ok(origins.flat().every(x => Number.isInteger(x * 2)));
+  assert.equal(createTerrainField(gl, () => { throw Error('compile'); }, {}), null);
+  gl.checkFramebufferStatus = () => 0;
+  assert.equal(createTerrainField(gl, program, {}), null);
+  gl.createTexture = () => null;
+  assert.equal(createTerrainField(gl, program, {}), null);
+  assert.equal(released.filter(Boolean).length, 5);
+}
 const [x, z] = fence.from;
 const [xx, zz] = fence.to;
 const length = Math.hypot(xx - x, zz - z);
@@ -41,6 +71,82 @@ function digest(shape) {
   return createHash('sha256')
     .update(Buffer.from(Float64Array.from(shape.vertices).buffer))
     .update(Buffer.from(Uint32Array.from(shape.indices).buffer)).digest('hex');
+}
+
+// Keep the preallocation boundary between retained rings, indexed triangles and new crowns.
+{
+  const source = new game.Shape();
+  source.lodEllipsoids = [];
+  source.triangle([0, 0, 0], [1, 0, 0], [0, 0, 1], '#777777');
+  source.ellipsoid([10, 3, 2], [1.6, 1.6, 1.6], '#4a9059', 6, 3);
+  source.ellipsoid([20, 2, 1], [2, 1.3, 1], '#4b8a43', 8, 5);
+  const sculpted = sculptFoliageShape(source);
+  assert.deepEqual(sculpted.lodEllipsoids, [
+    { start: 0, lon: 8, lat: 5 }, { start: 57, lon: 7, lat: 4 }, { start: 97, lon: 6, lat: 3 },
+  ]);
+  assert.equal(digest(sculpted), 'e2ac3a5b1fbb99106c4235ce9dc2055e5fc2b24713a07dedc9ff818650d2bd90');
+}
+
+// Front and back signs share a texture. Reusing a canvas after the last mesh is
+// released must upload a fresh texture, including after a map round trip.
+{
+  const canvas = {}, removed = [];
+  const labels = createLabelTextures(() => ({}), texture => removed.push(texture));
+  const front = labels.acquire(canvas), back = labels.acquire(canvas);
+  assert.equal(front, back);
+  const original = front.texture;
+  labels.release(front);
+  assert.deepEqual(removed, []);
+  labels.release(back);
+  assert.deepEqual(removed, [original]);
+  const next = labels.acquire(canvas);
+  assert.notEqual(next.texture, original);
+  labels.release(next);
+  assert.equal(removed.length, 2);
+}
+
+// Nonadjacent cells share a prototype. Each VAO retains its instance offsets
+// and the disposal path releases both shared buffers and per-cell views.
+{
+  const a = { id: 'a' }, b = { id: 'b' }, layouts = [], elements = [], freed = [], buffer = { id: 'instances' };
+  let vao, upload, nextView = 0;
+  const gl = {
+    ARRAY_BUFFER: 1, ELEMENT_ARRAY_BUFFER: 2,
+    createBuffer: () => buffer,
+    createVertexArray: () => ({ view: nextView++ }),
+    bindVertexArray: value => { vao = value; },
+    bindBuffer: (target, value) => { if (target === gl.ELEMENT_ARRAY_BUFFER) elements.push([vao, value]); },
+    enableVertexAttribArray() {}, vertexAttribDivisor() {},
+    vertexAttribPointer: (attribute, size, type, normalized, stride, offset) => {
+      if (attribute === 4 || attribute === 5) layouts.push([vao, attribute, stride, offset]);
+    },
+    bufferData: (_target, data) => { assert.equal(upload, undefined); upload = data; },
+    deleteVertexArray: view => freed.push(view),
+    deleteBuffer: object => freed.push(object),
+  };
+  const entries = [[a, 8], [b, 16], [a, 8]].map(([shape, length], index) =>
+    ({ shape, instances: Array(length).fill(index + .125) }));
+  const created = [];
+  const resources = uploadStaticInstances(gl, entries, shape => {
+    created.push(shape);
+    return { index: shape.id, count: shape === a ? 6 : 3, offset: 0, dispose: () => freed.push(shape) };
+  });
+  const views = resources.meshes.map(mesh => mesh.vao);
+  assert.deepEqual(created, [a, b]);
+  assert.deepEqual([...upload], entries.flatMap(entry => entry.instances));
+  assert.deepEqual(resources.meshes.map(mesh => mesh.count), [6, 3, 6]);
+  const offsets = [0, 32, 96];
+  assert.deepEqual(elements, views.map((view, i) => [view, entries[i].shape.id]));
+  assert.deepEqual(layouts, views.flatMap((view, i) =>
+    [[view, 4, 32, offsets[i]], [view, 5, 32, offsets[i] + 16]]));
+  resources.dispose();
+  resources.dispose();
+  assert.deepEqual(freed, [...views, buffer, a, b]);
+  freed.length = 0;
+  upload = undefined;
+  assert.throws(() => uploadStaticInstances({ ...gl, createVertexArray: () => null }, entries,
+    shape => ({ dispose: () => freed.push(shape) })), /allocate the instance vertex array/);
+  assert.deepEqual(freed, [buffer, a]);
 }
 
 const railShape = new game.Shape();
@@ -75,6 +181,20 @@ assert.equal(railShape.indices.length / 3, 512);
   const [cell]=game.meshCells(gpu,[crown],0,32,{model});
   assert.ok(cell.distantEntry[0].count < cell.count);
   assert.ok([...cell.owner.indices].every(index=>index<crown.vertices.length/11));
+  // Unchanged cells on either side of a simplified crown retain both contiguous
+  // far offsets and their fine triangles, even with deferred copying.
+  for (const x of [-16, 64]) crown.triangle([x,0,0], [x+1,0,0], [x,0,1], '#445566');
+  const mixed = game.meshCells(gpu, [crown], 0, 32, { model });
+  assert.equal(mixed.length, 3);
+  let nextByte = mixed.reduce((sum, mesh) => sum + mesh.count * 4, 0);
+  for (const mesh of mixed) {
+    const far = mesh.distantEntry[0], indices = mesh.owner.indices;
+    assert.equal(far.offset, nextByte);
+    nextByte += far.count * 4;
+    if (mesh.count === 3) assert.deepEqual(indices.subarray(far.offset/4, nextByte/4),
+      indices.subarray(mesh.offset/4, mesh.offset/4 + mesh.count));
+  }
+  assert.equal(nextByte, mixed[0].owner.indices.byteLength);
 }
 
 // The sculpture is a self-contained prop with a deterministic transform.
@@ -195,7 +315,7 @@ assert.deepEqual([materialProbe.vertices[9],materialProbe.vertices[10],materialP
 const preExtraction = {
   szu: '198a23355f1bd938b822b5019fbbe1fb54fbf6ddbfa31b43b52f30ee6a24bf1a',
   ucl: JSON.parse(readFileSync(new URL('./fixtures/ucl-streetscape-3.1.13.json', import.meta.url), 'utf8')).geometryHash,
-  shunde: JSON.parse(readFileSync(new URL('./fixtures/shunde-park-3.1.14.json', import.meta.url), 'utf8')).geometryHash,
+  shunde: JSON.parse(readFileSync(new URL('./fixtures/shunde-riding-art.json', import.meta.url), 'utf8')).geometryHash,
 };
 for (const campus of ['shunde', 'szu', 'ucl']) {
   game.setActiveCampus(campus);
