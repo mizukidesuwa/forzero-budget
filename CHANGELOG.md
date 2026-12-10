@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- 修复深大与顺峰山普通路面网格误触发程序标线，消除密集横纹并保留地图几何标线。Radeon 610M 在文山湖畔做触屏横屏对照，在栖霭湖核对中心线和边线。通过 `npm run lint`、`npm run typecheck`、`node scripts/verify-maps.mjs` 和 `node scripts/verify-assets.mjs`，沿用地图基线（`src/render/shaders.js`）。
+- 修复在线入口优先使用旧离线缓存的问题。在线时重新请求入口，离线时打开按内容哈希缓存的页面。新缓存安装后接管后续导航，已打开的页面继续运行。通过 `npm run build -- --pages` 和 `node scripts/verify-pages-pwa.mjs --prebuilt`，核对旧标签打开时的更新、离线启动及浏览器存档（`src/pages/sw.js`、`scripts/build-pages.mjs`）。
+
 - 推送 `main` 或正式标签时跳过 PR 专用浏览器矩阵，复用已合入提交的验收结果（`.github/workflows/ci.yml`，`node scripts/verify-ci-scope.mjs`）。
 
 - **后续打磨**。

@@ -317,8 +317,10 @@ void main() {
     float cloud = noise(vWorld.xz * 0.46);
     float trackN = noise(vWorld.xz * 1.4);
     color *= mix(0.76, 0.90, isEarth) + 0.085 * grain + 0.090 * cloud + 0.035 * trackN;
-    bool hasRoadUv = abs(vUv.y) > 0.5;
-    bool markedPaved = vUv.y > 0.5;
+    // Ordinary mesh quads use [0, 1]. Marked road strips encode chainage + 1.
+    // Allow for interpolation rounding at the top of the ordinary UV range.
+    bool markedPaved = vUv.y > 1.0001;
+    bool hasRoadUv = markedPaved || vUv.y < -0.5;
     float absU = abs(vUv.x);
     float trackBand = exp(-pow((absU - 0.42) / 0.18, 2.0));
     if (hasRoadUv) {
