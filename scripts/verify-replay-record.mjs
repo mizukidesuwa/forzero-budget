@@ -1,3 +1,4 @@
+import { createRideClip } from '../src/replay/ride-clip.js';
 import assert from 'node:assert/strict';
 import { open } from '../src/replay/replay-player.js';
 import { readReplayRecord } from '../src/replay/replay-record.js';
@@ -96,3 +97,24 @@ for (const replay of [
   assert.deepEqual(replay.result, attempt.facts);
 }
 console.log('ReplayRecord playback passed three participants, disconnected tracks, round/local seeking, missing maps and exact legacy height.');
+
+const clip = createRideClip();
+const pose = { position:[0,0,0], heading:3.13, travel:0, speed:6, vehicle:'bike', lean:0, steering:0,
+  brakePitch:0, vibration:0, compression:0, stand:.2, tuck:.3, pedalPhase:-3.13, sceneTime:0, trafficTime:0 };
+for (let i = 0; i < 180; i++) {
+  if (clip.due(.1, pose.speed)) clip.push({ ...pose, position:[i*.6,0,0], travel:i*.6, sceneTime:i*.1 });
+}
+assert.equal(clip.available,true);
+assert.equal(clip.duration(),8);
+assert.ok(Math.abs(clip.sample(0).position[0] - 59.4) < .00001);
+assert.ok(Math.abs(clip.sample(7.95).travel - 107.1) < .00001);
+clip.clear();
+assert.equal(clip.sample(0),null);
+assert.equal(clip.due(.25,0),false);
+clip.due(.1,6); clip.push(pose);
+clip.due(.1,6); clip.push({ ...pose, heading:-3.13, pedalPhase:3.13 });
+assert.ok(Math.abs(clip.sample(.05).heading) > 3.13 && Math.abs(clip.sample(.05).pedalPhase) > 3.13);
+clip.due(.1,6); clip.push({ ...pose, position:[200,0,0] });
+assert.equal(clip.duration(),0,'Recovery must start a new clip');
+assert.deepEqual(clip.sample(0).position,[200,0,0]);
+console.log('Roadside clips bound memory and time, interpolate angle wraps, preserve idle stops and split at recovery.');

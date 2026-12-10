@@ -1,5 +1,6 @@
 // @ts-check
-// High-freedom shared-rider-v1 declaration, in metres.
+// Published shared-rider-v1 declaration, in metres. Its hash identifies existing saves and ghosts.
+// The built-in trail kit and its articulated limbs are authored in rider-skin-trail.js.
 module.exports = {
   "schemaVersion": 1,
   "id": "everyday-rider",

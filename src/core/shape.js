@@ -24,6 +24,10 @@ export class Shape {
     this.indices = [];
   }
 
+  clearGeometry() {
+    this.vertices.length = this.indices.length = 0;
+  }
+
   vertex(p, n, c, u = 0, v = 0) {
     const index = this.vertices.length / 11;
     this.vertices.push(p[0], p[1], p[2], n[0], n[1], n[2], c[0], c[1], c[2], u, v);
@@ -188,5 +192,58 @@ export class Shape {
         }
       }
     }
+  }
+}
+
+/** @typedef {{vertices: Float64Array, indices: Uint32Array}} PreparedGeometry */
+
+/**
+ * Read an immutable layer without expanding it into the editable Shape arrays.
+ * @template {{vertices: ArrayLike<number>, indices: ArrayLike<number>, borrowedGeometry?: PreparedGeometry | null}} T
+ * @param {T} shape
+ * @returns {T | PreparedGeometry}
+ */
+export function readShapeGeometry(shape) {
+  return shape.borrowedGeometry ?? shape;
+}
+
+// Complete prepared layers can borrow their retained source until a caller
+// requests editable arrays. Ordinary dynamically generated Shapes stay unchanged.
+export class PreparedShape extends Shape {
+  constructor() {
+    super();
+    /** @type {PreparedGeometry | null} */
+    this.borrowedGeometry = null;
+  }
+
+  get vertices() { this.makeWritable(); return this.editableVertices; }
+  set vertices(value) { this.makeWritable(); this.editableVertices = value; }
+  get indices() { this.makeWritable(); return this.editableIndices; }
+  set indices(value) { this.makeWritable(); this.editableIndices = value; }
+
+  makeWritable() {
+    const source = this.borrowedGeometry;
+    if (!source) return;
+    this.editableVertices = Array.from(source.vertices);
+    this.editableIndices = Array.from(source.indices);
+    this.borrowedGeometry = null;
+  }
+
+  /** Append an immutable source. Populated layers keep their existing vertex offsets.
+   * @param {PreparedGeometry} source */
+  appendPrepared(source) {
+    if (!this.borrowedGeometry && !this.editableVertices.length && !this.editableIndices.length) {
+      this.borrowedGeometry = source;
+      return;
+    }
+    this.makeWritable();
+    const base = this.editableVertices.length / 11;
+    for (const value of source.vertices) this.editableVertices.push(value);
+    for (const index of source.indices) this.editableIndices.push(base + index);
+  }
+
+  clearGeometry() {
+    this.borrowedGeometry = null;
+    super.clearGeometry();
   }
 }

@@ -3,7 +3,7 @@ import {
   ROAD_Y, add, clamp, dot, length, lerpPoint, mix,
   normalize, placement, random, range, scale, subtract, tint, transform, unitRight,
 } from '../core/math.js';
-import { Shape } from '../core/shape.js';
+import { PreparedShape, Shape, readShapeGeometry } from '../core/shape.js';
 import { getActiveCampus } from '../core/state.js';
 import { getCampusProvider } from './registry.js';
 import { courseDeckRiseAt } from './query.js';
@@ -13,10 +13,10 @@ import { emitParkBench } from './assets/street-furniture.js';
 import { emitDeciduous, emitPalm } from './assets/trees.js';
 import { ROAD_CELL, streetCell } from './spatial-grid.js';
 
-export const terrain = new Shape();
+export const terrain = new PreparedShape();
 export const masonry = new Shape();
 export const pavement = new Shape();
-export const road = new Shape();
+export const road = new PreparedShape();
 export const foliage = new Shape();
 export const scenery = new Shape();
 export const water = new Shape();
@@ -44,10 +44,11 @@ export const terrainSpans = [];
  * @param {Shape} [mesh]
  */
 export function emitTerrain(draw, mesh = terrain) {
-  const from = mesh.indices.length;
+  const from = readShapeGeometry(mesh).indices.length;
   draw(mesh);
-  if (mesh !== terrain && mesh.indices.length > from) {
-    terrainSpans.push({ mesh, from, to: mesh.indices.length });
+  if (mesh !== terrain) {
+    const to = readShapeGeometry(mesh).indices.length;
+    if (to > from) terrainSpans.push({ mesh, from, to });
   }
 }
 
@@ -55,7 +56,7 @@ export const worldShapes = [masonry, scenery, urban, foliage, road, pavement, wa
 export const sceneLists = [cityJunctions, cityVehicles, citySolid, campusFixtures, treeSites, lawnSpans, uclFixtures, lampSites];
 
 export function clearWorldShapes() {
-  for (const shape of worldShapes) shape.vertices.length = shape.indices.length = 0;
+  for (const shape of worldShapes) shape.clearGeometry();
   foliage.lodEllipsoids.length = scenery.lodEllipsoids.length = 0;
   signs.length = 0;
   terrainSpans.length = 0;
@@ -81,26 +82,7 @@ export function indexFootprint(index, entry, part, margin) {
   putObstacle(index, entry, part.x, part.z, c * w + s * d, s * w + c * d);
 }
 
-export function indexStreets(paths) {
-  const index = new Map();
-  for (const path of paths) for (let i = 1; i < path.rows.length; i++) {
-    const a = path.rows[i - 1].p, b = path.rows[i].p;
-    const dx = b[0] - a[0], dz = b[2] - a[2];
-    const ratio = 1 / Math.max(.000001, dx * dx + dz * dz);
-    const edge = path.width + 7.5;
-    const minX = Math.floor((Math.min(a[0], b[0]) - edge) / ROAD_CELL);
-    const maxX = Math.floor((Math.max(a[0], b[0]) + edge) / ROAD_CELL);
-    const minZ = Math.floor((Math.min(a[2], b[2]) - edge) / ROAD_CELL);
-    const maxZ = Math.floor((Math.max(a[2], b[2]) + edge) / ROAD_CELL);
-    const segment = { path, x: a[0], z: a[2], dx, dz, ratio, row: i };
-    for (let X = minX; X <= maxX; X++) for (let Z = minZ; Z <= maxZ; Z++) {
-      const key = X * 4096 + Z;
-      if (!index.has(key)) index.set(key, []);
-      index.get(key).push(segment);
-    }
-  }
-  return index;
-}
+export { indexStreets } from './spatial-grid.js';
 
 export function streetGapSquared(segment, x, z) {
   const dx = x - segment.x, dz = z - segment.z;

@@ -1,10 +1,11 @@
 import { getActiveCampus, worldState } from '../core/state.js';
+import { readShapeGeometry } from '../core/shape.js';
 import { terrainIndexCellLimit } from '../data/surfaces.js';
 import {
   campusFixtures, citySolid, closeToBlock, indexFootprint, indexStreets,
   putObstacle, streetCell, streetGapSquared, terrain, terrainSpans, treeSites, uclFixtures,
 } from './geometry.js';
-import { indexSurfaceTriangles } from './mesh-surface.js';
+import { indexSurfaceTriangles, preparedTerrainIndex } from './mesh-surface.js';
 import { getCampusProvider } from './registry.js';
 
 export const OBSTACLE_MARGIN = 2;
@@ -28,9 +29,13 @@ export function indexRidingObstacles(region, mapRevision = null) {
     else indexFootprint(city, b, b, .34);
   }
   const maxCellsPerFace = terrainIndexCellLimit;
-  const ground = indexSurfaceTriangles(terrain, 0, terrain.indices.length, { maxCellsPerFace });
+  const geometry = readShapeGeometry(terrain);
+  // A cached index is complete. Additional scene spans must be appended to a private index.
+  const ground = terrain.borrowedGeometry && !terrainSpans.length
+    ? preparedTerrainIndex(terrain.borrowedGeometry, maxCellsPerFace)
+    : indexSurfaceTriangles(geometry, 0, geometry.indices.length, { maxCellsPerFace });
   for (const { mesh, from, to } of terrainSpans) {
-    indexSurfaceTriangles(mesh, from, to, { index: ground, maxCellsPerFace });
+    indexSurfaceTriangles(readShapeGeometry(mesh), from, to, { index: ground, maxCellsPerFace });
   }
   return { region, mapRevision, buildings, trees, fixtures, city, ground };
 }

@@ -1,5 +1,7 @@
 // @ts-check
 import { TAU, WATER_Y, cross, normalize, randomSource, subtract } from '../core/math.js';
+import { along, courseFrame } from '../world/geometry.js';
+import { getCampusProvider } from '../world/registry.js';
 import { Shape } from '../core/shape.js';
 import { buildingAt, cityWallAt, rideElevation, surfaceKindAt, terrainMeshHeight, waterHazardAt } from '../world/query.js';
 
@@ -7,7 +9,7 @@ import { buildingAt, cityWallAt, rideElevation, surfaceKindAt, terrainMeshHeight
  * @typedef {'boulder' | 'fernShrub' | 'meadowGrass' | 'wildflowers' | 'roadPebbles' | 'trailBollard'} PropKind
  * @typedef {{ x: number, z: number, r: number }} TreeSite
  * @typedef {{ low: [number, number, number], high: [number, number, number] }} PropBounds
- * @typedef {{ kind: PropKind, mesh: any, count: number, bounds: PropBounds, castsShadow: boolean, isFoliage: boolean, disposeInstances: () => void }} PropBatch
+ * @typedef {{ kind: PropKind, mesh: any, count: number, bounds: PropBounds, castsShadow: boolean, isFoliage: boolean }} PropBatch
  */
 
 const CELL_SIZE = 96;
@@ -235,13 +237,11 @@ function createTrailBollardPrototype() {
 }
 
 /**
- * Build spatial-cell-partitioned LMD micro-scenery anchors at outer curves, tree bases, and quiet road edges.
- * @param {any} gpu
+ * Generate the deterministic positions once for a seeded scene revision.
  * @param {string} campus
- * @param {{ vertices: number[] }} roadShape
- * @param {TreeSite[]} [treeSites]
+ * @param {TreeSite[]} treeSites
  */
-export function buildRoadsideProps(gpu, campus, roadShape, treeSites = []) {
+function placeRoadsideProps(campus, treeSites) {
   const rand = randomSource(40417 + campus.length * 131);
   const cellLimits = campus === 'ucl' ? UCL_CELL_LIMITS : DEFAULT_CELL_LIMITS;
 
@@ -366,64 +366,30 @@ export function buildRoadsideProps(gpu, campus, roadShape, treeSites = []) {
     return null;
   };
 
-  // 1. Deduplicated continuous road path sampling across the entire track length
-  const roadGrid = new Set();
-  const verts = roadShape?.vertices ?? [];
-  /** @type {Array<[number, number]>} */
-  const roadSamples = [];
-  for (let i = 0; i < verts.length; i += 11) {
-    const x = verts[i], z = verts[i + 2];
-    const key = Math.round(x / 3.6) * 16384 + Math.round(z / 3.6);
-    if (roadGrid.has(key)) continue;
-    roadGrid.add(key);
-    roadSamples.push([x, z]);
-  }
-
-  for (let i = 0; i < roadSamples.length; i++) {
-    const [x, z] = roadSamples[i];
-    const prev = roadSamples[Math.max(0, i - 2)];
-    const next = roadSamples[Math.min(roadSamples.length - 1, i + 2)];
-    const u1x = x - prev[0], u1z = z - prev[1];
-    const u2x = next[0] - x, u2z = next[1] - z;
-    const l1 = Math.hypot(u1x, u1z) || 1;
-    const l2 = Math.hypot(u2x, u2z) || 1;
-    const ux1 = u1x / l1, uz1 = u1z / l1;
-    const ux2 = u2x / l2, uz2 = u2z / l2;
-    const turnAngle = Math.atan2(ux1 * uz2 - uz1 * ux2, ux1 * ux2 + uz1 * uz2);
-    const isCurve = Math.abs(turnAngle) > 0.14 || (i % 6 === 0 && Math.abs(turnAngle) > 0.06);
-
-    const perp = Math.atan2(ux1 + ux2, -(uz1 + uz2));
-    const dx = Math.cos(perp), dz = Math.sin(perp);
-    const cxTurn = ux2 - ux1, czTurn = uz2 - uz1;
-    const outerSign = (dx * cxTurn + dz * czTurn) < 0 ? 1 : -1;
-    const outDx = dx * outerSign, outDz = dz * outerSign;
-
-    if (isCurve) {
-      const bOut = findExactGrassBorder(x, z, outDx, outDz);
-      if (bOut) {
-        const distOut = 0.85 + rand() * 0.95;
-        emitStoryCluster(bOut.x + outDx * distOut, bOut.z + outDz * distOut, 1.0);
-        if (rand() < 0.38) {
-          const bx = bOut.x + outDx * 0.56, bz = bOut.z + outDz * 0.56;
-          if (placeProp('trailBollard', bx, bz, 0.94 + rand() * 0.12, perp)) {
-            placeProp('meadowGrass', bx - outDx * 0.18, bz - outDz * 0.18, 0.86 + rand() * 0.24);
-          }
-        }
-      }
-      continue;
-    }
-
-    // Restrained delicate roadside verge touches without cluttering open lawns.
-    if (rand() < 0.24) {
-      const sideSign = rand() < 0.5 ? 1 : -1;
-      const vDx = dx * sideSign, vDz = dz * sideSign;
-      const bV = findExactGrassBorder(x, z, vDx, vDz);
-      if (bV) {
-        const vx = bV.x + vDx * (0.28 + rand() * 0.34);
-        const vz = bV.z + vDz * (0.28 + rand() * 0.34);
-        if (rand() < 0.55) placeProp('wildflowers', vx, vz, 0.84 + rand() * 0.30);
-        else placeProp('meadowGrass', vx, vz, 0.80 + rand() * 0.32);
-        if (rand() < 0.42) placeProp('roadPebbles', bV.x + vDx * 0.22, bV.z + vDz * 0.22, 0.82 + rand() * 0.36);
+  const provider = getCampusProvider(campus);
+  const paths = provider?.getReplayPaths?.() ?? [];
+  for (const path of paths) {
+    if (!path.length || !path.width) continue;
+    let lastCluster = -Infinity;
+    for (let d = 8; d + 7 < path.length; d += 8) {
+      const { p, f, side } = courseFrame(path, d);
+      const before = along(path, d - 7), after = along(path, d + 7);
+      const ax = p[0] - before[0], az = p[2] - before[2];
+      const bx = after[0] - p[0], bz = after[2] - p[2];
+      const bend = Math.atan2(ax * bz - az * bx, ax * bx + az * bz);
+      const cluster = Math.abs(bend) > .19 && d - lastCluster > 27;
+      if (!cluster && rand() > .09) continue;
+      const sign = cluster ? -Math.sign(bend) : rand() < .5 ? 1 : -1;
+      const dx = side[0] * sign, dz = side[2] * sign;
+      const edge = Math.max(.1, (provider?.roadsideHalfWidth?.(path, d) ?? path.width) - .9);
+      const border = findExactGrassBorder(p[0] + dx * edge, p[2] + dz * edge, dx, dz);
+      if (!border) continue;
+      if (cluster) {
+        lastCluster = d;
+        emitStoryCluster(border.x + dx * 1.7, border.z + dz * 1.7, 1);
+        if (rand() < .16) placeProp('trailBollard', border.x + dx * .70, border.z + dz * .70, .98, Math.atan2(f[2], f[0]));
+      } else {
+        placeProp('meadowGrass', border.x + dx * .55, border.z + dz * .55, .94);
       }
     }
   }
@@ -434,13 +400,28 @@ export function buildRoadsideProps(gpu, campus, roadShape, treeSites = []) {
     const a = rand() * TAU;
     placeProp('meadowGrass', site.x + Math.cos(a) * 0.48, site.z + Math.sin(a) * 0.48, 0.92 + rand() * 0.36);
     placeProp('meadowGrass', site.x - Math.cos(a + 0.9) * 0.56, site.z - Math.sin(a + 0.9) * 0.56, 0.88 + rand() * 0.34);
-    if (rand() < 0.55) {
+    if (rand() < 0.12) {
       const r = 0.68 + rand() * 0.45;
       emitStoryCluster(site.x + Math.cos(a + 1.6) * r, site.z + Math.sin(a + 1.6) * r, 0.92);
     }
   }
 
-  const prototypes = [
+  const prototypes = propPrototypes ??= createPropPrototypes();
+  const entries = [];
+  for (const [bucketKey, record] of cellBuckets.entries()) {
+    for (const proto of prototypes) {
+      const raw = record[proto.kind];
+      if (!raw.length) continue;
+      const bounds = cellBounds.get(`${proto.kind}:${bucketKey}`);
+      if (!bounds) continue;
+      entries.push({ ...proto, instances: new Float32Array(raw), bounds });
+    }
+  }
+  return entries;
+}
+
+function createPropPrototypes() {
+  return [
     { kind: /** @type {const} */ ('boulder'), shape: createBoulderPrototype(), castsShadow: true, isFoliage: false },
     { kind: /** @type {const} */ ('fernShrub'), shape: createFernShrubPrototype(), castsShadow: true, isFoliage: true },
     { kind: /** @type {const} */ ('meadowGrass'), shape: createMeadowGrassPrototype(), castsShadow: false, isFoliage: true },
@@ -448,38 +429,34 @@ export function buildRoadsideProps(gpu, campus, roadShape, treeSites = []) {
     { kind: /** @type {const} */ ('roadPebbles'), shape: createRoadPebblesPrototype(), castsShadow: false, isFoliage: false },
     { kind: /** @type {const} */ ('trailBollard'), shape: createTrailBollardPrototype(), castsShadow: true, isFoliage: false },
   ];
+}
+/** @type {ReturnType<typeof createPropPrototypes> | undefined} */
+let propPrototypes;
+/** @type {WeakMap<object, ReturnType<typeof placeRoadsideProps>>} */
+const placements = new WeakMap();
 
-  /** @type {PropBatch[]} */
-  const batches = [];
-  for (const [bucketKey, record] of cellBuckets.entries()) {
-    for (const proto of prototypes) {
-      const raw = record[proto.kind];
-      const count = raw.length / 8;
-      if (!count) continue;
-      const bounds = cellBounds.get(`${proto.kind}:${bucketKey}`);
-      if (!bounds) continue;
-      const mesh = new gpu.Mesh(proto.shape);
-      const data = new Float32Array(raw);
-      const disposeInstances = gpu.attachInstancedAttributes(mesh, data);
-      batches.push({
-        kind: proto.kind,
-        mesh,
-        count,
-        bounds,
-        castsShadow: proto.castsShadow,
-        isFoliage: proto.isFoliage,
-        disposeInstances,
-      });
-    }
+/** Upload an independently disposable set of meshes for this renderer.
+ * @param {any} gpu
+ * @param {string} campus
+ * @param {TreeSite[]} [treeSites]
+ * @param {object | null} [layoutKey] Identity of the registered, seeded layout.
+ * Omit for mutable placements or an alternative scene build.
+ */
+export function buildRoadsideProps(gpu, campus, treeSites = [], layoutKey = null) {
+  let entries = layoutKey && placements.get(layoutKey);
+  if (!entries) {
+    entries = placeRoadsideProps(campus, treeSites);
+    if (layoutKey) placements.set(layoutKey, entries);
   }
-
+  const resources = gpu.instanceMeshes(entries);
+  /** @type {PropBatch[]} */
+  const batches = entries.map(({ kind, castsShadow, isFoliage, instances, bounds }, i) => ({
+    kind, castsShadow, isFoliage, count: instances.length / 8, bounds, mesh: resources.meshes[i],
+  }));
   return {
     batches,
     dispose() {
-      for (const batch of batches) {
-        batch.mesh.dispose();
-        batch.disposeInstances();
-      }
+      resources.dispose();
       batches.length = 0;
     },
   };

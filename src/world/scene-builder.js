@@ -50,6 +50,8 @@ export function buildRidingScene(campus, { legacyUclFence = false } = {}) {
   if (!provider?.buildScene) throw new Error('Missing map provider: ' + campus);
   worldState.trafficSceneRevision++;
   worldState.ridingObstacles = null;
+  worldState.seededLayout = null;
+  worldState.groundSurfaces = null;
   resetStreetIndex();
   clearWorldShapes();
   for (const items of sceneLists) items.length = 0;
@@ -59,4 +61,6 @@ export function buildRidingScene(campus, { legacyUclFence = false } = {}) {
     worldState.ridingObstacles = indexRidingObstacles(campus, definition?.mapRevision ?? null);
     provider.refineCourses?.();
   });
+  // The standard seed and provider revision determine immutable static placements.
+  worldState.seededLayout = legacyUclFence ? null : provider;
 }

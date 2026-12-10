@@ -4,17 +4,27 @@ import { distantDetail } from '../data/map-assets.js';
 /** @typedef {{lon:number,lat:number}} Rings */
 /** @typedef {{offset:number,count:number}} IndexRange */
 
-/** Keep the original poles, seam, vertex colors and normals. @param {number[]} out @param {number} start @param {Rings} rings */
-function appendCrown(out, start, { lon, lat }) {
+/** Keep the original poles, seam, vertex colors and normals.
+ * @param {Uint32Array} out @param {number} cursor @param {number} start @param {Rings} rings */
+function writeCrown(out, cursor, start, { lon, lat }) {
   const columns = Math.min(lon, Math.max(distantDetail.minColumns, Math.ceil(lon * distantDetail.ringScale)));
   const rows = Math.min(lat, Math.max(distantDetail.minRows, Math.ceil(lat * distantDetail.ringScale)));
   const vertex = (/** @type {number} */ i, /** @type {number} */ j) =>
     start + Math.round(j * lat / rows) * (lon + 1) + Math.round(i * lon / columns);
   for (let j = 1; j <= rows; j++) for (let i = 1; i <= columns; i++) {
     const a = vertex(i - 1, j - 1), d = vertex(i, j);
-    if (j > 1) out.push(a, vertex(i, j - 1), d);
-    if (j < rows) out.push(a, d, vertex(i - 1, j));
+    if (j > 1) {
+      out[cursor++] = a;
+      out[cursor++] = vertex(i, j - 1);
+      out[cursor++] = d;
+    }
+    if (j < rows) {
+      out[cursor++] = a;
+      out[cursor++] = d;
+      out[cursor++] = vertex(i - 1, j);
+    }
   }
+  return cursor;
 }
 
 /**
@@ -74,31 +84,59 @@ function terrainPatches(v, ix, first, end, step) {
 export function distantIndexBuffer(vertices, indices, ranges, crowns, terrainStep) {
   /** @type {Map<IndexRange,IndexRange>} */
   const distant = new Map();
-  const extra = [];
-  let reduced = false;
+  /** @type {Uint32Array | null} */
+  let combined = null;
+  let copyFrom = 0, cursor = indices.length;
+  // The far topology fits in one fine index stream. Copy unchanged spans in bulk and
+  // upload only the used subarray. Cells keep the same adjacency for batched draws.
+  /** @param {number} first @param {number} skip */
+  function startReplacement(first, skip) {
+    if (!combined) {
+      combined = new Uint32Array(indices.length * 2);
+      combined.set(indices);
+    }
+    if (first > copyFrom) {
+      combined.set(indices.subarray(copyFrom, first), cursor);
+      cursor += first - copyFrom;
+    }
+    copyFrom = first + skip;
+    return combined;
+  }
   for (const range of ranges) {
-    const first = range.offset/4, end = first+range.count, begin = extra.length;
+    const first = range.offset / 4, end = first + range.count;
+    const begin = cursor + first - copyFrom;
     const patches = terrainStep ? terrainPatches(vertices, indices, first, end, terrainStep) : null;
-    for (let i=first;i<end;) {
+    const scanEnd = crowns.size || patches?.size ? end : first;
+    for (let i = first; i < scanEnd;) {
       const patch = patches?.get(i);
-      if (patch) { extra.push(...patch); i+=6; continue; }
+      if (patch) {
+        const out = startReplacement(i, 6);
+        out.set(patch, cursor);
+        cursor += patch.length;
+        i += 6;
+        continue;
+      }
       const v = indices[i], ring = crowns.get(v);
       if (ring) {
-        const count = 6*ring.lon*(ring.lat-1), last = v+(ring.lat+1)*(ring.lon+1)-1;
+        const count = 6 * ring.lon * (ring.lat - 1), last = v + (ring.lat + 1) * (ring.lon + 1) - 1;
         // A crown split across cell boundaries keeps its fine topology on both sides.
-        if (i+count<=end && indices[i+1]===v+ring.lon+2 && indices[i+count-1]===last) {
-          appendCrown(extra,v,ring); i+=count; continue;
+        if (i + count <= end && indices[i + 1] === v + ring.lon + 2 && indices[i + count - 1] === last) {
+          const out = startReplacement(i, count);
+          cursor = writeCrown(out, cursor, v, ring);
+          i += count;
+          continue;
         }
       }
-      extra.push(indices[i++],indices[i++],indices[i++]);
+      i += 3;
     }
-    const count = extra.length-begin;
-    if (count < range.count) reduced = true;
-    distant.set(range,{offset:(indices.length+begin)*4,count});
+    distant.set(range, { offset: begin * 4, count: cursor + end - copyFrom - begin });
   }
-  if (!reduced) { distant.clear(); return { indices, distant }; }
-  // Keep unchanged far cells adjacent to their simplified neighbors in the same index buffer.
-  const combined = new Uint32Array(indices.length+extra.length);
-  combined.set(indices); combined.set(extra,indices.length);
-  return { indices:combined, distant };
+  const used = cursor + indices.length - copyFrom;
+  if (!combined || used === indices.length * 2) {
+    distant.clear();
+    return { indices, distant };
+  }
+  // Flush the final unchanged span after the last reduced cell.
+  const out = startReplacement(indices.length, 0);
+  return { indices: out.subarray(0, used), distant };
 }

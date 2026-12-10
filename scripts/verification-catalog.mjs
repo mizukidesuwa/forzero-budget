@@ -48,6 +48,7 @@ export const checks = Object.freeze({
   'drafting-ai': check('scripts/verify-drafting-ai.mjs', 'extra'),
   'deterministic-race': check('scripts/verify-deterministic-race.mjs', 'extra'),
   'map-assets-perf': check('scripts/verify-map-assets-perf.mjs', 'extra'),
+  'render-visibility': check('scripts/verify-render-visibility.mjs', 'extra'),
 
   browser: check('scripts/verify-browser.mjs', 'browser'),
   'budget-browser': check('scripts/verify-budget-browser.mjs', 'activities'),

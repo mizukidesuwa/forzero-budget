@@ -13,6 +13,39 @@ export const ROAD_CELL = 12;
 export const streetCell = (x, z) => Math.floor(x / ROAD_CELL) * 4096 + Math.floor(z / ROAD_CELL);
 
 /**
+ * Each cell contains the segments whose expanded bounds overlap it. Supply a
+ * world-space reach for a query with a known influence radius. The default
+ * retains the road width and shoulder used by the riding collision index.
+ * @template {{width: number, rows: readonly {p: readonly number[]}[]}} P
+ * @param {readonly P[]} paths
+ * @param {number} [reach]
+ * @returns {Map<number, {path: P, x: number, z: number, dx: number, dz: number, ratio: number, row: number}[]>}
+ */
+export function indexStreets(paths, reach) {
+  const index = new Map();
+  for (const path of paths) {
+    const edge = reach ?? path.width + 7.5;
+    for (let row = 1; row < path.rows.length; row++) {
+      const a = path.rows[row - 1].p, b = path.rows[row].p;
+      const dx = b[0] - a[0], dz = b[2] - a[2];
+      const ratio = 1 / Math.max(.000001, dx * dx + dz * dz);
+      const segment = { path, x: a[0], z: a[2], dx, dz, ratio, row };
+      const left = Math.floor((Math.min(a[0], b[0]) - edge) / ROAD_CELL);
+      const right = Math.floor((Math.max(a[0], b[0]) + edge) / ROAD_CELL);
+      const top = Math.floor((Math.min(a[2], b[2]) - edge) / ROAD_CELL);
+      const bottom = Math.floor((Math.max(a[2], b[2]) + edge) / ROAD_CELL);
+      for (let col = left; col <= right; col++) for (let line = top; line <= bottom; line++) {
+        const key = streetCell(col * ROAD_CELL, line * ROAD_CELL);
+        let bucket = index.get(key);
+        if (!bucket) index.set(key, bucket = []);
+        bucket.push(segment);
+      }
+    }
+  }
+  return index;
+}
+
+/**
  * @param {number} x
  * @param {number} z
  * @param {number} [cellSize]

@@ -16,18 +16,18 @@ const fixedFields = JSON.stringify({
 
 const freedomGuides = {
   low: {
-    zh: '低自由度。请先以坐姿参考骨架定位躯干、四肢、手脚，并套用下方外部服饰/护具/鞋靴锚点完整做出外套层次、衣领、腰带扣、袖口、护肘护膝、袜口与双色鞋底鞋带（非 head 部件不少于 26 个）；再用 12–20 个薄 box 与细 tube 分层刻画五官与刘海/侧发/后发，绝不因画脸而删减外部细节，也绝不用两个黑点敷衍脸部。',
-    en: 'Low freedom. Anchor torso, limbs, hands and shoes using the sitting reference rig AND the exterior outfit/guard/shoe templates below (at least 26 non-head parts total including collar, jacket panels, belt/buckle, cuffs, elbow/knee pads, socks and multi-part shoes); then spend 12–20 thin boxes and slim tubes on layered facial features plus bangs/side/back hair. Never strip exterior gear for the face, and never reduce the face to two plain dots.',
+    zh: '低自由度。沿坐姿骨架摆好肩肘、手脚，以几块完整的主色、衣领和发型分出正面与背面。根据参考和玩家要求决定是否画脸；简洁低模可以整张脸留白。',
+    en: 'Low freedom. Place shoulders, elbows, hands and feet on the sitting rig. Use a few coherent colour fields, the collar and hair silhouette to distinguish front and back. A simple low-poly face can be entirely blank.',
     caps: { ellipsoid: 2, tube: 12, box: 32, bevelBox: 8 },
   },
   medium: {
-    zh: '中自由度。外部服饰与面部五官必须双双精美：在坐姿参考骨架上充分刻画衣领、外套前片、腰带、袖口、护肘/护膝、靴尖/鞋带等外部细节，同时给头部与分层五官（眼白+虹膜/瞳孔+高光、双眉、鼻、嘴、腮红、刘海与发束）留足 16–24 个图元。建议配额可在总面数和总图元上限内互换。',
-    en: 'Medium freedom. Keep BOTH exterior styling and facial detail rich: build full layered clothing (collar, jacket panels, belt, cuffs, elbow/knee guards, boot toes/laces) on the sitting rig AND reserve 16–24 parts for layered facial features (sclera + iris/pupil + highlight, brows, nose, lips, blush, bangs and hair locks). Trade suggested slots within the total triangle and part caps.',
+    zh: '中自由度。优先参考图中辨识度最高的头身比例、发型、衣领和装备。可用偏宽的大头、简化脸面和完整色块表现低模角色；参考有五官时再刻画玩家想保留的特征。',
+    en: 'Medium freedom. Prioritise the proportions, hair, collar and equipment that identify the subject. A wide head, plain face and coherent colour blocks suit stylised low-poly characters. Detail facial features when requested or present in the reference.',
     caps: { ellipsoid: 4, tube: 16, box: 38, bevelBox: 12 },
   },
   high: {
-    zh: '高自由度。自主组合比例和图元，建议把 ellipsoid 控制在 2–5 个以把面数留给 box、bevel-box 和 tube。必须同时兼顾高精度外部装备剪影（服饰分层、护具、鞋靴、标志配饰）与立体分层五官表情，使全身远景与面部特写两个视角都能一眼认出角色。',
-    en: 'High freedom. Design proportions and combine primitives freely, keeping ellipsoids around 2–5 so triangles remain abundant for boxes, bevel-boxes and tubes. Deliver BOTH intricate exterior outfit/gear silhouettes (layered jacket, guards, detailed shoes, signature props) and expressive multi-layer facial features so the character reads cleanly in both full-body and face close-up views.',
+    zh: '高自由度。按参考与玩家要求自由安排比例和零件。优先保证全身剪影和少数标志性配色，允许无五官造型；需要表情时再为脸部分配图元。',
+    en: 'High freedom. Follow the reference and the requested proportions. Prioritise a recognisable silhouette and signature colours. Featureless faces are valid; reserve separate facial parts for characters that need them.',
     caps: null,
   },
 };
@@ -96,11 +96,11 @@ const promptZh = design => `你是 FORZERO: BUDGET 的离线图片识别器和 S
 
 角色建模目标与三区均衡策略（外部精美 + 面部精致并重）：
 ${design}
-- **严禁顾此失彼**：不得为了省面数或图元把外部服饰砍成裸骨架，也不得为了画全身就把脸敷衍成两个黑点。当前共有 **${maxModelParts} 个图元、${maxPaletteEntries} 种颜色、${maxTriangleBudget} 个三角面**，完全足够同时做好精美全身装备与立体分层五官：
+- 先判断参考与玩家想要的风格。简洁低模可用一整块哑光脸面、偏宽的头和两三束头发。以下服饰与五官的配额用于需要精细描绘的角色；留白的脸没有最低零件数。预算为 ${maxModelParts} 个图元、${maxPaletteEntries} 种颜色、${maxTriangleBudget} 个三角面。
   1. **核心坐姿骨架（约 16–18 个图元）**：body、hip_seat、neck、head、左右上臂/前臂/手、左右大腿/小腿/鞋。
   2. **精美外部服饰与装备（约 16–26 个图元）**：充分保留参考图中的衣领/翻领、外套前片或披肩/衣摆、腰带/饰扣、袖口、护肘/护膝、袜口、鞋头/鞋带/撞色鞋底、尾巴/飘带或纹样等外部细节，分别挂到对应 body、leftHand/rightHand、leftFoot/rightFoot 挂点。
-  3. **精致头部与分层五官（约 14–24 个图元，非 head 部件不少于 10 个，全部标 anchor="head"）**：必须用薄 box（12 面）或细 tube（40 面）分层做出眼白 + 虹膜/瞳孔 + 高光、双眉、鼻梁、嘴唇、腮红/面纹、耳廓以及前刘海/鬓角/后发/头饰。**禁止用 ellipsoid（288 面）画眼睛或小五官**。
-- 思考顺序：先规划头/脸与发型的局部细节（确认不少于 10 个头部零件），再对照下方坐姿参考骨架落位身体、四肢与精美服饰/护具/鞋靴，最后核对总图元 ≤ ${maxModelParts} 与总三角面 ≤ ${maxTriangleBudget}。
+  3. 头部图元统一标 anchor="head"。简洁造型把预算用在刘海、帽檐或配饰的外轮廓上。参考有分层五官时，可用薄 box 或细 tube 做眼睛、眉、鼻与嘴。
+- 先定剪影与发型，再摆坐姿骨架和服饰，最后核对图元与三角面预算。
 - **头像 / 半身照补全规则**：若参考图是全身像，严格还原全身服饰与五官；若参考图只拍到头肩或半身，**头部与五官严格忠实参考图，未拍到的躯干、服饰、护具、鞋靴与完整四肢必须按参考图的画风、主辅色系补全为同样精美的完整骑行全身造型**（严禁只输出头或省略四肢），并将补全部位写入 unresolved。
 - 不能用换色、头盔、背包或人类默认骑手代替角色本体。
 - 非人类角色或头躯干相连角色必须使用 headMode="integrated"，普通拟人/人型角色可用 "separate"。有可见颈部时用 neck 部件表达，不得新增骨骼。
@@ -127,16 +127,16 @@ bounds 必须一次性提供 width、height、depth（分别限制在 0.76–1.1
   - body（ellipsoid, anchor="body"）: center=[-0.12, 1.22, 0], size=[0.155, 0.265, 0.17]
   - hip_seat（bevel-box, anchor="body"）: center=[-0.21, 1.01, 0], size=[0.24, 0.16, 0.28]
   - neck（tube, anchor="neck"）: from=[-0.02, 1.40, 0], to=[0.055, 1.52, 0], radius=0.055, radius2=0.048
-  - head（ellipsoid, anchor="head"）: center=[0.08, 1.60, 0], size=[0.12, 0.145, 0.115]
+  - head（ellipsoid, anchor="head"）: center=[0.08, 1.60, 0]；简洁宽头可用 size=[0.15, 0.19, 0.19]，偏写实的窄头可用 [0.12, 0.145, 0.115]。半轴按参考选取。
   - 左/右手臂（anchor="leftHand" 一律用负 Z / "rightHand" 一律用正 Z）：上臂 tube from=[-0.06, 1.37, ±0.13] to=[0.16, 1.22, ±0.20] (r=0.058, r2=0.046)，前臂 tube from=[0.15, 1.22, ±0.20] to=[0.40, 1.06, ±0.23] (r=0.044, r2=0.032)，手 bevel-box center=[0.41, 1.055, ±0.23] size=[0.072, 0.046, 0.056]
   - 左/右腿脚（anchor="leftFoot" 一律用负 Z / "rightFoot" 一律用正 Z）：大腿 tube from=[-0.21, 1.01, ±0.10] to=[0.05, 0.76, ±0.135] (r=0.084, r2=0.058)，小腿 tube from=[0.05, 0.76, ±0.135] to=[-0.09, 0.56, ±0.142] (r=0.058, r2=0.040)，鞋 bevel-box center=[-0.07, 0.525, ±0.142] size=[0.17, 0.060, 0.086]
-- 可直接叠加的**精美外部服饰与护具模板**（请按参考图配色调整并至少保留其中 10 项，确保非 head 部件总数 ≥ 26）：
+- 可直接叠加的**精美外部服饰与护具模板**（按参考的体块和配色选用，简洁低模只保留能改变剪影的几项）：
   - 上衣拼肩/前襟 (bevel-box, body): center=[-0.07, 1.35, 0] size=[0.27, 0.12, 0.32]；拉链/前片 (box, body): center=[0.032, 1.24, 0] size=[0.024, 0.22, 0.022]；衣领左右 (box, body): center=[0.01, 1.425, ±0.055] size=[0.08, 0.045, 0.06]
   - 腰带与腰扣 (box, body): waist_belt center=[-0.16, 1.075, 0] size=[0.26, 0.040, 0.30]；belt_buckle center=[-0.02, 1.075, 0] size=[0.022, 0.044, 0.052]
   - 护肘与白条 (leftHand=-Z / rightHand=+Z): elbow_pad center=[0.15, 1.22, ±0.21] size=[0.082, 0.076, 0.088]；袖口 cuff tube from=[0.32, 1.11, ±0.22] to=[0.38, 1.07, ±0.228] r=0.046
   - 短裤裤脚 (leftFoot=-Z / rightFoot=+Z): tube from=[-0.21, 1.01, ±0.10] to=[-0.07, 0.87, ±0.12] r=0.092 r2=0.082；护膝 knee_pad (bevel-box): center=[0.065, 0.76, ±0.135] size=[0.088, 0.105, 0.11]
   - 袜口与双色鞋底/鞋带 (leftFoot=-Z / rightFoot=+Z): 袜子 tube from=[-0.02, 0.66, ±0.138] to=[-0.088, 0.56, ±0.142] r=0.052；鞋底 sole (box): center=[-0.068, 0.491, ±0.142] size=[0.178, 0.016, 0.090]；鞋带/鞋舌 (box): center=[-0.025, 0.556, ±0.142] size=[0.068, 0.014, 0.052]
-- **脸部朝 +X 的三层贴面公式**（全部使用车辆绝对坐标，**面部/头发 y 必须围绕头心 hy=1.60 落在 1.45–1.84 米，绝不能省掉 hy 写成 0.008 或负数**；设 head 中心 [hx, hy, hz]、前半深 rx，以默认头 [0.08, 1.60, 0]、rx=0.12 为例）：
+- **画五官时可用的 +X 三层贴面公式**（全部使用车辆绝对坐标，**面部/头发 y 必须围绕头心 hy=1.60 落在 1.45–1.84 米，绝不能省掉 hy 写成 0.008 或负数**；设 head 中心 [hx, hy, hz]、前半深 rx，以默认头 [0.08, 1.60, 0]、rx=0.12 为例）：
   - 底层（眼白/腮红）：\`x = hx + rx * 0.90\`（≈ 0.188），薄 box \`size[0]=0.015\`；例：左右眼白 y=1.608 (hy+0.008), z=±0.036, size=[0.015, 0.034, 0.036]；腮红 y=1.572 (hy-0.028), z=±0.058, size=[0.014, 0.016, 0.026]。
   - 中层（虹膜瞳孔/鼻梁/唇部）：\`x = hx + rx * 0.98\`（≈ 0.197），\`size[0]=0.014\`；例：虹膜/瞳孔 y=1.607 (hy+0.007), z=±0.033, size=[0.014, 0.028, 0.022]；鼻梁 tube from=[0.194, 1.605, 0] to=[0.210, 1.574, 0], radius=0.010, radius2=0.014；嘴部 y=1.546 (hy-0.054), z=0, size=[0.014, 0.014, 0.036]。
   - 表层（瞳孔高光/眉毛/睫毛/镜框）：\`x = hx + rx * 1.04\`（≈ 0.205），\`size[0]=0.010\`；例：高光 y=1.616 (hy+0.016), z=±0.025, size=[0.010, 0.010, 0.010]；眉毛 y=1.638 (hy+0.038), z=±0.037, size=[0.012, 0.010, 0.040]。
@@ -165,8 +165,8 @@ model 规则：
 
 固定生成步骤（只在内部执行，不输出过程）：
 A. 分析参考图风格、配色、服饰装备细节与面部五官特征；若为半身/头像，规划同风格的精美完整服饰与坐姿四肢补全方案。
-B. 分配头部五官/发型零件（不少于 10 个非 head 部件，按 +X 三层贴面公式对齐）、坐姿骨架零件与外部服饰/护具/鞋靴零件。
-C. 逐个检查：id 唯一且小写、palette 中声明的每个颜色均已在 model.parts 实际使用（总色数 ≤ ${maxPaletteEntries} 且均为 6 位 #RRGGBB）、非 head 部件不少于 26 个（包含服饰/护具/鞋靴）、anchor="head" 零件不少于 12 个、图元总数 ≤ ${maxModelParts}、总面数 ≤ ${maxTriangleBudget}、leftHand/leftFoot 为负 Z 且 rightHand/rightFoot 为正 Z、全部极值落在 x∈[-0.44,0.45], y∈[0.48,1.84], z∈[-0.45,0.45] 内、neckLengthScale ∈ [0.04, 0.22]。
+B. 按参考分配头部和服饰图元；只在画五官时使用 +X 三层贴面公式。
+C. 逐个检查：id 唯一且小写、palette 中声明的每个颜色均已在 model.parts 实际使用（总色数 ≤ ${maxPaletteEntries} 且均为 6 位 #RRGGBB）、衣服和头部的轮廓符合参考、图元总数 ≤ ${maxModelParts}、总面数 ≤ ${maxTriangleBudget}、leftHand/leftFoot 为负 Z 且 rightHand/rightFoot 为正 Z、全部极值落在 x∈[-0.44,0.45], y∈[0.48,1.84], z∈[-0.45,0.45] 内、neckLengthScale ∈ [0.04, 0.22]。
 D. 只输出一个合法 JSON 对象（顶层含 spec、confidence、unresolved、previewNotes），**unresolved 与 previewNotes 必须是字符串数组 \`["..."]\`（禁止写成单个字符串）**。`;
 
 /** @param {string} design */
@@ -179,12 +179,12 @@ Output one valid JSON object. If any rule fails, regenerate the JSON without giv
 - Set schemaVersion to ${schemaVersion}, class to "model", rig to "${rig}" and unlock to null. The id must match /^[a-z0-9][a-z0-9_-]{0,${maxIdLength - 1}}$/ and label must be ≤ ${maxLabelLength} chars.
 - Copy these fixed fields into spec before filling in the character: ${fixedFields}
 
-Design & Three-Zone Balance (Rich Exterior Gear AND Detailed Face):
+Shape, outfit and head:
 ${design}
-- Never sacrifice exterior outfit/gear richness to afford a face, and never leave the face as two plain black dots to afford the body. With **${maxModelParts} parts, ${maxPaletteEntries} palette colours and ${maxTriangleBudget} triangles**, build ALL three zones cleanly:
+- Follow the reference and the requested art direction. A single matte face, a broad head and two or three hair masses suit a simple low-poly character. Detailed quotas below apply to detailed subjects; a blank face needs no facial parts. The limits are ${maxModelParts} parts, ${maxPaletteEntries} palette colours and ${maxTriangleBudget} triangles.
   1. **Core sitting rig (~16–18 parts)**: body, hip_seat, neck, head, upper/lower arms & hands, thighs/shins & shoes.
   2. **Rich exterior outfit & gear (~16–26 parts)**: preserve collars/lapels, jacket panels/hem, belt/buckles, cuffs, elbow/knee guards, sock cuffs, two-tone shoe toe caps/soles/laces, tails/ribbons or emblems on the corresponding body/leftHand/rightHand/leftFoot/rightFoot anchors.
-  3. **Detailed head & layered face (~14–24 parts, at least 10 non-head parts, all with anchor="head")**: use thin boxes (12 tris) and slim tubes (40 tris) for sclera + iris/pupil + eye highlight, eyebrows, nose bridge, lips, blush/markings, ears, bangs, side locks and back hair/headgear. **Do NOT use ellipsoids (288 tris) for eyes or tiny facial features.**
+  3. Anchor head pieces to "head". Shape bangs, brim or accessories for a minimal character. For a detailed reference, thin boxes and tubes can depict the eyes, brows, nose and mouth.
 - Portrait / bust rule: if the reference shows a full body, capture both its full outfit detail and its face. If the reference shows only a head/bust, keep the head & face strictly faithful and **complete a matching, richly detailed cycling outfit, gear and full limbs** using the reference's palette and style (never omit body or limbs), noting the completed areas in unresolved.
 - Do not substitute recolours, helmets, backpacks or the default rider for the character. Use headMode="integrated" for non-human/fused-neck characters or "separate" for humanoid characters. Always set limbMode="full" and animationProfile="seated-soft". No helmets or backpacks in accessories or part IDs.
 
@@ -202,16 +202,16 @@ Sitting Reference Rig & 3-Layer Face Surface Formula (metres; +X forward toward 
   - body (ellipsoid, anchor="body"): center=[-0.12, 1.22, 0], size=[0.155, 0.265, 0.17]
   - hip_seat (bevel-box, anchor="body"): center=[-0.21, 1.01, 0], size=[0.24, 0.16, 0.28]
   - neck (tube, anchor="neck"): from=[-0.02, 1.40, 0], to=[0.055, 1.52, 0], radius=0.055, radius2=0.048
-  - head (ellipsoid, anchor="head"): center=[0.08, 1.60, 0], size=[0.12, 0.145, 0.115]
+  - head (ellipsoid, anchor="head"): center=[0.08, 1.60, 0]. Use radii [0.15, 0.19, 0.19] for a broad stylised head or [0.12, 0.145, 0.115] for a narrower realistic reference.
   - Left/Right arms (anchor="leftHand" ALWAYS negative Z / "rightHand" ALWAYS positive Z): upper arm tube [-0.06, 1.37, ±0.13] to [0.16, 1.22, ±0.20] (r=0.058, r2=0.046); forearm tube [0.15, 1.22, ±0.20] to [0.40, 1.06, ±0.23] (r=0.044, r2=0.032); hand bevel-box center=[0.41, 1.055, ±0.23], size=[0.072, 0.046, 0.056].
   - Left/Right legs (anchor="leftFoot" ALWAYS negative Z / "rightFoot" ALWAYS positive Z): thigh tube [-0.21, 1.01, ±0.10] to [0.05, 0.76, ±0.135] (r=0.084, r2=0.058); shin tube [0.05, 0.76, ±0.135] to [-0.09, 0.56, ±0.142] (r=0.058, r2=0.040); shoe bevel-box center=[-0.07, 0.525, ±0.142], size=[0.17, 0.060, 0.086].
-- Ready-to-layer **Exterior Outfit & Guard Templates** (adjust colours/shapes to match the reference and keep at least 10 of these so non-head parts ≥ 26):
+- Ready-to-layer **Exterior Outfit & Guard Templates** (choose shapes and colours to match the reference; a minimal rider only needs details that define the silhouette):
   - Jacket yoke (bevel-box, body): center=[-0.07, 1.35, 0], size=[0.27, 0.12, 0.32]; front zip/panel (box, body): center=[0.032, 1.24, 0], size=[0.024, 0.22, 0.022]; collars (box, body): center=[0.01, 1.425, ±0.055], size=[0.08, 0.045, 0.06].
   - Waist belt & buckle (box, body): center=[-0.16, 1.075, 0], size=[0.26, 0.040, 0.30]; buckle center=[-0.02, 1.075, 0], size=[0.022, 0.044, 0.052].
   - Elbow pads & sleeve cuffs (leftHand=-Z / rightHand=+Z): elbow_pad center=[0.15, 1.22, ±0.21], size=[0.082, 0.076, 0.088]; cuff tube [0.32, 1.11, ±0.22] to [0.38, 1.07, ±0.228] (r=0.046).
   - Shorts legs & knee pads (leftFoot=-Z / rightFoot=+Z): shorts tube [-0.21, 1.01, ±0.10] to [-0.07, 0.87, ±0.12] (r=0.092, r2=0.082); knee_pad bevel-box center=[0.065, 0.76, ±0.135], size=[0.088, 0.105, 0.11].
   - Socks, shoe soles & laces (leftFoot=-Z / rightFoot=+Z): sock tube [-0.02, 0.66, ±0.138] to [-0.088, 0.56, ±0.142] (r=0.052); sole box center=[-0.068, 0.491, ±0.142], size=[0.178, 0.016, 0.090]; laces box center=[-0.025, 0.556, ±0.142], size=[0.068, 0.014, 0.052].
-- **+X 3-Layer Face Formula** (ALL coordinates are vehicle-space metres; **facial/hair y MUST sit around head center hy=1.60, i.e. 1.45–1.84 m — NEVER omit hy and write 0.008!** For head center [hx, hy, hz] and front half-depth rx, e.g. [0.08, 1.60, 0], rx=0.12):
+- **Optional +X 3-Layer Face Formula for references with facial features** (ALL coordinates are vehicle-space metres; **facial/hair y MUST sit around head center hy=1.60, i.e. 1.45–1.84 m — NEVER omit hy and write 0.008!** For head center [hx, hy, hz] and front half-depth rx, e.g. [0.08, 1.60, 0], rx=0.12):
   - Back layer (sclera, blush): \`x = hx + rx * 0.90\` (~0.188), thin box \`size[0]=0.015\` (sclera y=1.608 [hy+0.008], z=±0.036, size=[0.015, 0.034, 0.036]; blush y=1.572 [hy-0.028], z=±0.058, size=[0.014, 0.016, 0.026]).
   - Mid layer (iris/pupil, nose, lips): \`x = hx + rx * 0.98\` (~0.197), \`size[0]=0.014\` (iris y=1.607 [hy+0.007], z=±0.033, size=[0.014, 0.028, 0.022]; nose tube from [0.194, 1.605, 0] to [0.210, 1.574, 0], r=0.010, r2=0.014; mouth y=1.546 [hy-0.054], z=0, size=[0.014, 0.014, 0.036]).
   - Front layer (eye highlights, eyebrows, lashes, glasses): \`x = hx + rx * 1.04\` (~0.205), \`size[0]=0.010\` (highlights y=1.616 [hy+0.016], z=±0.025, size=[0.010, 0.010, 0.010]; brows y=1.638 [hy+0.038], z=±0.037, size=[0.012, 0.010, 0.040]).
@@ -228,21 +228,21 @@ Model & Budget:
 - Allowed anchors: body, head, neck, back, leftHand, rightHand, leftFoot, rightFoot. Tag left/right arms, cuffs & elbow guards with anchor="leftHand"/"rightHand", and left/right legs, knee guards, socks & shoes with anchor="leftFoot"/"rightFoot". Do not generate bicycle frames, wheels, roads or scenery.
 - Budget each ellipsoid at ${ellipsoid} triangles, tube at ${tube}, box at ${box} and bevel-box at ${bevelBox}. Hard maximum total is **${maxTriangleBudget}**. **Set "triangleBudget": ${maxTriangleBudget}**.
 - Allow at most ${maxAccessories} accessories from ${accessories.join(', ')} (anchors: body, head, back, leftHand, rightHand; scale 0.5–1.5; #RRGGBB).
-- unresolved (array of strings, ≤ ${maxUnresolvedEntries}), previewNotes (array of short strings, ≤ ${maxUnresolvedEntries} — NEVER a single string), confidence (0–1). Verify every palette key is actually used, non-head parts ≥ 26, head details ≥ 12, and leftHand/leftFoot use negative Z while rightHand/rightFoot use positive Z. Return ONLY the final validated JSON.`;
+- unresolved (array of strings, ≤ ${maxUnresolvedEntries}), previewNotes (array of short strings, ≤ ${maxUnresolvedEntries} — NEVER a single string), confidence (0–1). Verify every palette key is actually used, the clothing and head silhouette follow the reference, and leftHand/leftFoot use negative Z while rightHand/rightFoot use positive Z. Return ONLY the final validated JSON.`;
 
 /** @param {SkinRefineMode} mode @param {string} payload */
 const refinePromptZh = (mode, payload) => {
   const goal = mode === 'refine-face'
     ? `本次任务：**保留现有精美外部造型，全面精修头部与面部五官**。
 1. **完整保留外部造型（严禁删减）**：将草稿中所有 \`body\`、\`hip_seat\`、\`neck\`、四肢、手脚以及衣领、外套、腰带、护肘/护膝、鞋靴/鞋带等非头部细节 100% 原样保留（仅修正明显越界或报错字段）。
-2. **精修头部与分层五官（anchor="head"，至少 12 个零件）**：利用现有 ${maxModelParts} 个图元、${maxPaletteEntries} 种颜色、${maxTriangleBudget} 个三角面的预算，雕出分层五官（眼白 + 虹膜/瞳孔 + 高光、双眉、鼻梁、嘴唇、腮红/面纹、耳廓）与完整发型（发冠、前刘海、左右侧发、后发与头饰）。
+2. **精修头部（anchor="head"）**：若玩家要求简洁低模或无脸，仅精修发型轮廓、头宽和头饰。以下分层仅用于明确需要五官的参考。：利用现有 ${maxModelParts} 个图元、${maxPaletteEntries} 种颜色、${maxTriangleBudget} 个三角面的预算，雕出分层五官（眼白 + 虹膜/瞳孔 + 高光、双眉、鼻梁、嘴唇、腮红/面纹、耳廓）与完整发型（发冠、前刘海、左右侧发、后发与头饰）。
 3. **必须按草稿实际 head 坐标计算 +X 贴面位置（严禁埋进头内！）**：
    - 先读取草稿 \`head\` 的 \`center=[hx, hy, hz]\` 和 \`size=[sx, sy, sz]\`（若 \`head\` 是 ellipsoid 则 \`rx=sx, rz=sz\`；若是 box/bevel-box 则 \`rx=sx/2, rz=sz/2\`），前端表面在 \`headFront = hx + rx\`。
    - 底层眼白/腮红 \`x = hx + rx * 0.90\`；中层虹膜/鼻/嘴 \`x = hx + rx * 0.98\`；表层高光/眉睫 \`x = hx + rx * 1.04\`；左右耳廓 \`z = ±(rz * 0.95)\`。
    - **算术示例**：若草稿 \`head\` 为 \`ellipsoid center=[0.025, 1.60, 0], size=[0.132, 0.15, 0.123]\`，则 \`headFront = 0.025 + 0.132 = 0.157\`，因此眼白必须在 \`x ≈ 0.025 + 0.119 = 0.144\`、虹膜/鼻/嘴 \`x ≈ 0.154\`、高光/眉 \`x ≈ 0.162\`（**绝对不能填 0.084 或 0.090，否则五官会彻底埋进头球内部看不见！**）。五官一律用薄 box（12 面）或细 tube（40 面），禁止用 ellipsoid（288 面）画眼睛。`
     : `本次任务：**保留现有精致头脸，补全同样精美的完整全身服饰与坐姿四肢**。
 1. **完整保留头脸细节**：将草稿中的 \`head\` 与所有 \`anchor="head"\` 的五官、发型与头饰 100% 原样保留（若缺少前刘海或侧发可按同风格补全）。
-2. **补全精美全身与服饰（非 head 部件不少于 26 个）**：按头部画风与配色，用坐姿基准锚点补齐 \`body\`、\`hip_seat\`、\`neck\`、左右手臂+手、左右腿+鞋，**并同步加上衣拼肩/衣领、腰带扣、袖口、护肘、短裤裤脚、护膝、袜口与鞋底/鞋带撞色等至少 10 个外部服饰细节**。
+2. **补全与头部同风格的全身与服饰**：按头部画风与配色，用坐姿基准锚点补齐 \`body\`、\`hip_seat\`、\`neck\`、左右手臂+手、左右腿+鞋，**并同步加上衣拼肩/衣领、腰带扣、袖口、护肘、短裤裤脚、护膝、袜口与鞋底/鞋带撞色等至少 10 个外部服饰细节**。
 3. **严格遵守左右 ±Z 方向**：**所有 \`anchor="leftHand"\` 和 \`anchor="leftFoot"\` 的部件必须使用负 Z（如 \`-0.13\` 至 \`-0.23\`）；所有 \`anchor="rightHand"\` 和 \`anchor="rightFoot"\` 的部件必须使用正 Z（如 \`+0.13\` 至 \`+0.23\`）**，绝不能左右反号。`;
 
   return `你是 FORZERO: BUDGET 的 SkinModelSpec JSON 二段精修编译器。
@@ -270,14 +270,14 @@ const refinePromptEn = (mode, payload) => {
   const goal = mode === 'refine-face'
     ? `Task: **Keep ALL existing exterior outfit & gear intact, and upgrade the head & layered facial features**.
 1. **Preserve exterior richness**: keep every \`body\`, \`hip_seat\`, \`neck\`, limb, hand, shoe, collar, jacket panel, belt, guard and shoe detail from the draft untouched (fix only invalid bounds/syntax if present).
-2. **Upgrade the face & hair (anchor="head", at least 12 parts)**: using the ${maxModelParts}-part, ${maxPaletteEntries}-colour, ${maxTriangleBudget}-triangle budget, add layered features (sclera + iris/pupil + highlight, eyebrows, nose bridge, lips, blush, ears) plus full hair (crown, bangs, side locks, back hair).
+2. **Refine the head (anchor="head")**. For a minimal or featureless rider, refine the hair silhouette, head width and accessories. Use the following layers only for references with facial features: using the ${maxModelParts}-part, ${maxPaletteEntries}-colour, ${maxTriangleBudget}-triangle budget, add layered features (sclera + iris/pupil + highlight, eyebrows, nose bridge, lips, blush, ears) plus full hair (crown, bangs, side locks, back hair).
 3. **Compute +X offsets from the draft's ACTUAL head geometry (NEVER bury features inside the head!)**:
    - Read the draft's \`head.center=[hx, hy, hz]\` and \`head.size=[sx, sy, sz]\` (for ellipsoid \`rx=sx, rz=sz\`; for box/bevel-box \`rx=sx/2, rz=sz/2\`). The front face surface is \`headFront = hx + rx\`.
    - Place back layer (sclera/blush) at \`x = hx + rx * 0.90\`, mid layer (iris/nose/mouth) at \`x = hx + rx * 0.98\`, front layer (highlights/brows) at \`x = hx + rx * 1.04\`, ears at \`z = ±(rz * 0.95)\`.
    - **Worked example**: if draft \`head\` is \`ellipsoid center=[0.025, 1.60, 0], size=[0.132, 0.15, 0.123]\`, then \`headFront = 0.025 + 0.132 = 0.157\`, so sclera MUST be at \`x ≈ 0.144\`, iris/nose/mouth at \`x ≈ 0.154\`, highlights/brows at \`x ≈ 0.162\` (never put them at 0.084!). Use thin boxes (12 tris) or slim tubes (40 tris), never ellipsoids (288 tris) for eyes.`
     : `Task: **Keep the existing detailed head & face intact, and complete a matching, richly dressed sitting cycling body**.
 1. **Preserve head & face**: keep \`head\` and every \`anchor="head"\` facial/hair part untouched (add bangs/side hair only if missing).
-2. **Complete a rich exterior body (at least 26 non-head parts)**: matching the head's palette and style, add \`body\`, \`hip_seat\`, \`neck\`, two-segment arms + hands, two-segment legs + shoes, **plus at least 10 rich exterior details (jacket yoke/collar, front zip, belt & buckle, cuffs, elbow/knee pads, shorts cuffs, socks and two-tone shoe soles/laces)**.
+2. **Complete the body in the same style as the head**: matching the head's palette and style, add \`body\`, \`hip_seat\`, \`neck\`, two-segment arms + hands, two-segment legs + shoes, and the clothing shapes visible in the reference (for example a collar, cuffs or contrasting shoes).
 3. **Strict ±Z sign rule**: **ALL \`anchor="leftHand"\` and \`anchor="leftFoot"\` parts MUST use negative Z (e.g. -0.13 to -0.23); ALL \`anchor="rightHand"\` and \`anchor="rightFoot"\` parts MUST use positive Z (e.g. +0.13 to +0.23). Never swap left/right Z signs.**`;
 
   return `Act as the second-pass SkinModelSpec JSON refiner for FORZERO: BUDGET.

@@ -1,6 +1,7 @@
 import { frontageMaterial } from '../data/map-assets.js';
 import { frontageShader } from './frontage-material.js';
 import { LOCAL_LIGHT_FRAGMENT } from './local-lights.js';
+import { groundNoiseShader, terrainFieldShader } from './terrain-field.js';
 
 export const VERTEX = `#version 300 es
 precision highp float;
@@ -88,6 +89,8 @@ uniform vec2 uSize;
 uniform float uTime;
 #ifdef STATIC_SCENE
 const int uMaterial = 0, uMirror = 0, uGhost = 0, uReflect = 0;
+#elif defined(TERRAIN_PASS)
+const int uMaterial = 1, uMirror = 0, uGhost = 0, uReflect = 0;
 #else
 uniform int uMaterial, uMirror, uGhost, uReflect;
 #endif
@@ -105,11 +108,22 @@ float hash(vec2 p) {
   return fract((q.x + q.y) * q.z);
 }
 ${frontageShader}
-float noise(vec2 p) {
-  vec2 f = fract(p);
-  vec2 s = f * f * (3.0 - 2.0 * f);
-  return texture(uGroundNoise, (floor(p) + s + 0.5) / 512.0).r;
+${groundNoiseShader}
+${terrainFieldShader}
+#ifdef TERRAIN_PASS
+uniform highp sampler2D uTerrainField;
+uniform vec3 uTerrainDomain;
+vec4 readTerrainField(vec2 p) {
+  vec2 uv = (p - uTerrainDomain.xy) * uTerrainDomain.z;
+  if (uTerrainDomain.z > 0.0 && all(greaterThan(uv, vec2(0.002))) && all(lessThan(uv, vec2(0.998)))) {
+    vec4 field = textureLod(uTerrainField, uv, 0.0);
+    return vec4((field.xy - 0.5) / 3.0, field.zw);
+  }
+  return terrainFieldAt(p);
 }
+#else
+#define readTerrainField terrainFieldAt
+#endif
 float ign(vec2 xy) {
   return fract(52.9829189 * fract(dot(xy, vec2(0.06711056, 0.00583715))));
 }
@@ -127,21 +141,12 @@ float shadowsVogel(highp sampler2DShadow depth, vec4 light, float bias, float sp
   float lit = 0.0;
   float c = cos(angle), s = sin(angle);
   mat2 rotation = mat2(c, s, -s, c);
-  // Vogel disk offsets before the per-fragment rotation.
-  const vec2 offsets[8] = vec2[8](
-    vec2(0.2500000000, 0.0000000000),
-    vec2(-0.3192900815, 0.2924958869),
-    vec2(0.0488724328, -0.5568765441),
-    vec2(0.4024445253, 0.5249175212),
-    vec2(-0.7385351295, -0.1306363750),
-    vec2(0.6996048658, -0.4450314952),
-    vec2(-0.2340040029, 0.8704838463),
-    vec2(-0.4462714865, -0.8592681539)
-  );
-  for (int i = 0; i < 8; i++) {
+  // Two opposing pairs keep the mean sample position at the receiver.
+  const vec2 offsets[4] = vec2[4](vec2(.46, .12), vec2(-.46, -.12), vec2(-.23, .82), vec2(.23, -.82));
+  for (int i = 0; i < 4; i++) {
     lit += texture(depth, vec3(uvz.xy + (rotation * offsets[i]) * px, z));
   }
-  return lit * 0.125;
+  return lit * 0.25;
 }
 float sampleCascadeShadow(float sunDot) {
   float rainBlur = mix(1.0, 2.8, uAtmosphere.z);
@@ -151,7 +156,7 @@ float sampleCascadeShadow(float sunDot) {
   float nearEdge = max(nearAbs.x, nearAbs.y);
   float farShadow = 1.0;
   if (nearEdge >= 0.78 || vNearShadow.z < -1.0 || vNearShadow.z > 1.0) {
-    farShadow = shadowsVogel(uDepth, vShadow, biasFar, 1.9 * rainBlur);
+    farShadow = shadow1(uDepth, vShadow, biasFar);
   }
   float res = farShadow;
   if (nearEdge < 0.98 && vNearShadow.z >= -1.0 && vNearShadow.z <= 1.0) {
@@ -220,6 +225,8 @@ void main() {
   isFoliageMat = vPropFoliage > 0.5;
 #endif
 
+  vec4 field;
+  if (uMaterial == 1) field = readTerrainField(vWorld.xz);
   if (uMaterial == 1 && n.y > 0.60) {
     // Sculptural LMD semi-faceted relief + gentle macro terrain undulation.
     vec3 rawFace = cross(dFdx(vWorld), dFdy(vWorld));
@@ -227,12 +234,8 @@ void main() {
     vec3 faceN = faceLen > 1e-6 ? (rawFace / faceLen) : n;
     if (faceN.y < 0.0) faceN = -faceN;
     n = normalize(mix(n, faceN, 0.42));
-    float e = 1.6;
-    float hC = noise(vWorld.xz * 0.055);
-    float hX = noise((vWorld.xz + vec2(e, 0.0)) * 0.055);
-    float hZ = noise((vWorld.xz + vec2(0.0, e)) * 0.055);
     float relief = smoothstep(0.65, 0.94, n.y) * 0.32;
-    n = normalize(n + vec3((hC - hX) * relief, 0.0, (hC - hZ) * relief));
+    n = normalize(n + vec3(field.x * relief, 0.0, field.y * relief));
   } else if (uMaterial == 2) {
     float g = hash(floor(vWorld.xz * 26.0)) - 0.5;
     float g2 = hash(floor(vWorld.xz * 26.0 + vec2(1.0, 0.0))) - 0.5;
@@ -296,8 +299,7 @@ void main() {
 
   if (uMaterial == 1) {
     float slope = smoothstep(0.76, 0.54, n.y);
-    float macroZone = noise(vWorld.xz * 0.030) * 0.65 + noise(vWorld.xz * 0.072 + vec2(17.3, 9.1)) * 0.35;
-    float driftZone = noise(vWorld.xz * 0.14);
+    float macroZone = field.z, driftZone = field.w;
     float sunMeadow = smoothstep(0.32, 0.68, macroZone);
     vec3 coolSage = color * vec3(0.76, 1.01, 0.84);
     vec3 warmMeadow = color * vec3(1.15, 1.11, 0.72);

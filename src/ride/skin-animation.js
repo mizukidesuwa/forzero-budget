@@ -5,6 +5,7 @@ import { skinBoxBevelFraction } from '../data/rider-skins.js';
 /**
  * @typedef {'leftHand' | 'rightHand' | 'leftFoot' | 'rightFoot'} SkinLimbRole
  * @typedef {'none' | 'all' | 'arms'} SkinLimbExclusion
+ * @typedef {(mesh: any, a: number[], b: number[], r1: number, r2: number, color: string, part: ScaledSkinPart) => void} SkinTube
  * @typedef {import('./rider-skin.js').SkinSpec} SkinSpec
  * @typedef {import('./rider-skin.js').SkinModelPrimitive} SkinModelPrimitive
  * @typedef {{ point: (p: readonly number[]) => number[], shoe: ScaledSkinPart, roll: number }} BicycleLegFit
@@ -200,16 +201,19 @@ export function analyzeSkinLimbs(spec) {
  * @param {[number, number, number]} [to]
  * @param {number} [yaw]
  * @param {number} [roll]
+ * @param {SkinTube | null} [drawTube]
  */
-function emitPartGeometry(mesh, part, center, from, to, yaw = part.yaw, roll = part.roll) {
+function emitPartGeometry(mesh, part, center, from, to, yaw = part.yaw, roll = part.roll, drawTube = null) {
   if (part.primitive === 'ellipsoid') {
     mesh.ellipsoid(center ?? part.center, part.size, part.color, 16, 10, roll, yaw);
   } else if (part.primitive === 'box') {
     mesh.box(center ?? part.center, part.size, part.color, yaw, roll);
   } else if (part.primitive === 'bevel-box') {
     mesh.beveledBox(center ?? part.center, part.size, part.color, skinBoxBevelFraction, yaw, roll);
-  } else if (part.primitive === 'tube') {
-    mesh.tube(from ?? part.from, to ?? part.to, part.radius, part.radius2, part.color, 10);
+  } else if (part.primitive === 'tube' && part.from && part.to) {
+    const a = from ?? part.from, b = to ?? part.to;
+    if (drawTube) drawTube(mesh, a, b, part.radius ?? 0, part.radius2 ?? 0, part.color, part);
+    else mesh.tube(a, b, part.radius, part.radius2, part.color, 10);
   }
 }
 
@@ -220,13 +224,16 @@ function emitPartGeometry(mesh, part, center, from, to, yaw = part.yaw, roll = p
  * @param {Readonly<SkinSpec> | null | undefined} spec
  * @param {SkinLimbExclusion} [excludeLimbs]
  * @param {((mesh: any, part: ScaledSkinPart, spec: Readonly<SkinSpec>) => boolean) | null} [partEmitter]
+ * @param {SkinTube | null} [drawTube]
  */
-export function emitStaticSkinParts(mesh, spec, excludeLimbs = 'none', partEmitter = null) {
+export function emitStaticSkinParts(mesh, spec, excludeLimbs = 'none', partEmitter = null, drawTube = null) {
   if (!spec?.model?.parts?.length) return;
   const analysis = analyzeSkinLimbs(spec);
   /** @param {ScaledSkinPart} part */
   const emit = part => {
-    if (!partEmitter?.(mesh, part, spec)) emitPartGeometry(mesh, part);
+    if (!partEmitter?.(mesh, part, spec)) {
+      emitPartGeometry(mesh, part, undefined, undefined, undefined, part.yaw, part.roll, drawTube);
+    }
   };
   if (excludeLimbs === 'none') {
     const proportions = spec.proportions ?? {};
@@ -238,8 +245,8 @@ export function emitStaticSkinParts(mesh, spec, excludeLimbs = 'none', partEmitt
   }
   for (const part of analysis.staticParts) emit(part);
   if (excludeLimbs === 'arms') {
-    for (const part of analysis.legParts.left) emitPartGeometry(mesh, part);
-    for (const part of analysis.legParts.right) emitPartGeometry(mesh, part);
+    for (const part of analysis.legParts.left) emit(part);
+    for (const part of analysis.legParts.right) emit(part);
   }
 }
 
@@ -256,6 +263,8 @@ export function emitStaticSkinParts(mesh, spec, excludeLimbs = 'none', partEmitt
  *   mode?: 'bike' | 'powered',
  *   crankRadius?: number,
  *   skinTransform?: Float32Array | number[] | null,
+ *   drawTube?: SkinTube | null,
+ *   fitArm?: ((parts: ScaledSkinPart[], side: number, grip: number[], bodyPose: Float32Array | number[] | null) => (point: readonly number[]) => number[]) | null,
  *   fitLeg?: ((parts: ScaledSkinPart[], side: number, angle: number, bodyPose: Float32Array | number[] | null) => BicycleLegFit | null) | null,
  * }} options
  */
@@ -267,6 +276,8 @@ export function emitAnimatedSkinLimbs(mesh, spec, {
   mode = 'bike',
   crankRadius = .158,
   skinTransform = null,
+  drawTube = null,
+  fitArm = null,
   fitLeg = null,
 }) {
   if (!spec?.model?.parts?.length) return;
@@ -285,19 +296,21 @@ export function emitAnimatedSkinLimbs(mesh, spec, {
       const gripYaw = Math.atan2(-deltaGrip[2], Math.max(.08, gripPoint[0] - RIDER_HIP[0]));
       const { minX, spanX } = info.armSpan[sideKey];
 
-      /** @param {readonly number[]} p */
-      const deformArmPoint = p => {
+      /** @type {(p: readonly number[]) => number[]} */
+      const deformArmPoint = fitArm?.(arms, side, skinTransform
+        ? steered.slice(0,3).map((v,i) => (v - skinTransform[12+i]) / skinScale)
+        : steered.slice(0,3), bodyPose) ?? (p => {
         const w = clamp((p[0] - minX) / spanX, 0, 1);
         const anchor = bodyPose ? transform(bodyPose, p).slice(0, 3) : p;
         const target = add(p, deltaGrip);
         return lerpPoint(anchor, target, w);
-      };
+      });
 
       for (const part of arms) {
         if (part.primitive === 'tube' && part.from && part.to) {
           emitPartGeometry(mesh, part, undefined,
             /** @type {[number, number, number]} */ (deformArmPoint(part.from)),
-            /** @type {[number, number, number]} */ (deformArmPoint(part.to)));
+            /** @type {[number, number, number]} */ (deformArmPoint(part.to)), part.yaw, part.roll, drawTube);
         } else if (part.center) {
           const w = clamp((part.center[0] - minX) / spanX, 0, 1);
           const center = /** @type {[number, number, number]} */ (deformArmPoint(part.center));
@@ -338,7 +351,7 @@ export function emitAnimatedSkinLimbs(mesh, spec, {
       if (part.primitive === 'tube' && part.from && part.to) {
         emitPartGeometry(mesh, part, undefined,
           /** @type {[number, number, number]} */ (deformLegPoint(part.from)),
-          /** @type {[number, number, number]} */ (deformLegPoint(part.to)));
+          /** @type {[number, number, number]} */ (deformLegPoint(part.to)), part.yaw, part.roll, drawTube);
       } else if (part.center) {
         const w = clamp((hipY - part.center[1]) / spanY, 0, 1);
         const center = /** @type {[number, number, number]} */ (deformLegPoint(part.center));

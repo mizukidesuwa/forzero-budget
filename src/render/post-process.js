@@ -257,6 +257,14 @@ vec3 fxaaProbe(vec2 offset) {
 #endif
 }
 
+vec3 edgeColor(vec2 p) {
+#ifdef FXAA_TONE_CACHE
+  return texture(uToneCache,p).rgb / ${toneCacheScale};
+#else
+  return toneAgx(p);
+#endif
+}
+
 void main() {
   if (uFxaa == 0) {
     pixel = vec4(toneAgx(vUv) * uOutputScale, 1.0);
@@ -277,15 +285,15 @@ void main() {
   vec2 direction = vec2(nw + sw - ne - se, nw + ne - sw - se);
   float softness = max(0.008, (nw + ne + sw + se) * 0.028);
   direction = clamp(direction / (min(abs(direction.x), abs(direction.y)) + softness), vec2(-6.0), vec2(6.0)) * uTexel;
-  // Fractional edge taps still tone-map the filtered HDR, AO and bloom samples.
-  vec3 a = (toneAgx(vUv - direction * 0.162) + toneAgx(vUv + direction * 0.162)) * 0.5;
-  vec3 b = a * 0.5 + (toneAgx(vUv - direction * 0.495) + toneAgx(vUv + direction * 0.495)) * 0.25;
+  // Reuse the filtered display color when the tone cache is available.
+  vec3 a = (edgeColor(vUv - direction * 0.162) + edgeColor(vUv + direction * 0.162)) * 0.5;
+  vec3 b = a * 0.5 + (edgeColor(vUv - direction * 0.495) + edgeColor(vUv + direction * 0.495)) * 0.25;
   float ba = luma(b);
   pixel = vec4(ba < lo || ba > hi ? a : b, 1.0);
 }`;
 
 /**
- * Create HDR render target + half-res Depth SSAO + restrained Dual Kawase Bloom + AgX/FXAA pipeline.
+ * Create HDR render target + quarter-res Depth SSAO + restrained Dual Kawase Bloom + AgX/FXAA pipeline.
  * @param {WebGL2RenderingContext} gl
  * @param {(v: string, f: string, u: string[]) => { p: WebGLProgram, u: Record<string, WebGLUniformLocation | null> }} program
  */
@@ -347,11 +355,11 @@ export function createPostProcess(gl, program) {
 
   const createMip = () => ({ fbo: gl.createFramebuffer(), tex: gl.createTexture(), w: 0, h: 0 });
   const bloom = {
-    half: createMip(),
-    quarter: createMip(),
-    eighth: createMip(),
-    upQuarter: createMip(),
-    upHalf: createMip(),
+    nearMip: createMip(),
+    middleMip: createMip(),
+    farMip: createMip(),
+    upMiddle: createMip(),
+    upNear: createMip(),
   };
   const ssao = {
     raw: createMip(),
@@ -361,6 +369,7 @@ export function createPostProcess(gl, program) {
   const toneCache = { ...createMip(), ready: false };
 
   const scene = {
+    compact: false,
     width: 0, height: 0, mode: '', samples: 0, valid: false,
     resolve: gl.createFramebuffer(), color: gl.createTexture(), depthTex: gl.createTexture(),
     msaa: gl.createFramebuffer(), sampleColor: gl.createRenderbuffer(), sampleDepth: gl.createRenderbuffer(),
@@ -398,11 +407,12 @@ export function createPostProcess(gl, program) {
     gl.bindTexture(gl.TEXTURE_2D, tex);
   }
 
-  /** @param {number} width @param {number} height @param {string} aa */
-  function beginScene(width, height, aa) {
+  /** @param {number} width @param {number} height @param {string} aa @param {boolean} [compact] */
+  function beginScene(width, height, aa, compact = false) {
     const mode = aa || 'off';
-    if (scene.width !== width || scene.height !== height || scene.mode !== mode || !scene.valid) {
-      const sizeChanged = scene.width !== width || scene.height !== height || !scene.valid;
+    if (scene.width !== width || scene.height !== height || scene.mode !== mode || scene.compact !== compact || !scene.valid) {
+      const sizeChanged = scene.width !== width || scene.height !== height || scene.compact !== compact || !scene.valid;
+      scene.compact = compact;
       scene.width = width; scene.height = height; scene.mode = mode; scene.samples = 0;
       if (sizeChanged) {
         configureTex(scene.color, width, height, hdrSpec.internalFormat, hdrSpec.format, hdrSpec.type, gl.LINEAR);
@@ -413,16 +423,18 @@ export function createPostProcess(gl, program) {
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, scene.depthTex, 0);
         scene.valid = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
 
-        const w2 = Math.max(2, width >> 1), h2 = Math.max(2, height >> 1);
         const w4 = Math.max(2, width >> 2), h4 = Math.max(2, height >> 2);
         const w8 = Math.max(2, width >> 3), h8 = Math.max(2, height >> 3);
-        ensureMip(bloom.half, w2, h2);
-        ensureMip(bloom.quarter, w4, h4);
-        ensureMip(bloom.eighth, w8, h8);
-        ensureMip(bloom.upQuarter, w4, h4);
-        ensureMip(bloom.upHalf, w2, h2);
-        ssao.ready = ensureMip(ssao.raw, w2, h2, gl.R8, gl.RED, gl.UNSIGNED_BYTE)
-          && ensureMip(ssao.blur, w2, h2, gl.R8, gl.RED, gl.UNSIGNED_BYTE);
+        ensureMip(bloom.nearMip, w4, h4);
+        ssao.ready = false;
+        if (!compact) {
+          ensureMip(bloom.middleMip, w8, h8);
+          ensureMip(bloom.farMip, Math.max(2, w8 >> 1), Math.max(2, h8 >> 1));
+          ensureMip(bloom.upMiddle, w8, h8);
+          ensureMip(bloom.upNear, w4, h4);
+          ssao.ready = ensureMip(ssao.raw, w4, h4, gl.R8, gl.RED, gl.UNSIGNED_BYTE)
+            && ensureMip(ssao.blur, w4, h4, gl.R8, gl.RED, gl.UNSIGNED_BYTE);
+        }
       }
       if (scene.valid && (mode === 'msaa' || mode === 'msaa2')) {
         gl.bindFramebuffer(gl.FRAMEBUFFER, scene.msaa);
@@ -502,9 +514,9 @@ export function createPostProcess(gl, program) {
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
 
-    // 1. Prefilter bright highlights -> bloom.half
-    gl.bindFramebuffer(gl.FRAMEBUFFER, bloom.half.fbo);
-    gl.viewport(0, 0, bloom.half.w, bloom.half.h);
+    // 1. Prefilter bright highlights -> bloom.nearMip
+    gl.bindFramebuffer(gl.FRAMEBUFFER, bloom.nearMip.fbo);
+    gl.viewport(0, 0, bloom.nearMip.w, bloom.nearMip.h);
     gl.useProgram(prefilterProg.p);
     bindTex(0, scene.color);
     gl.uniform1i(prefilterProg.u.uSource, 0);
@@ -512,34 +524,37 @@ export function createPostProcess(gl, program) {
     gl.uniform3f(prefilterProg.u.uParams, 1.35, 0.35, 0.0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-    // 2. Downsample -> bloom.quarter -> bloom.eighth
-    gl.useProgram(downProg.p);
-    for (const [src, dst] of [[bloom.half, bloom.quarter], [bloom.quarter, bloom.eighth]]) {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo);
-      gl.viewport(0, 0, dst.w, dst.h);
-      bindTex(0, src.tex);
-      gl.uniform1i(downProg.u.uSource, 0);
-      gl.uniform2f(downProg.u.uTexel, 1 / src.w, 1 / src.h);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-    }
+    // At small display sizes the quarter-size highlight prefilter already spans several output pixels.
+    if (!scene.compact) {
+      // 2. Downsample -> bloom.middleMip -> bloom.farMip
+      gl.useProgram(downProg.p);
+      for (const [src, dst] of [[bloom.nearMip, bloom.middleMip], [bloom.middleMip, bloom.farMip]]) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo);
+        gl.viewport(0, 0, dst.w, dst.h);
+        bindTex(0, src.tex);
+        gl.uniform1i(downProg.u.uSource, 0);
+        gl.uniform2f(downProg.u.uTexel, 1 / src.w, 1 / src.h);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      }
 
-    // 3. Upsample -> bloom.upQuarter -> bloom.upHalf
-    gl.useProgram(upProg.p);
-    /** @type {Array<[ReturnType<typeof createMip>, ReturnType<typeof createMip>, ReturnType<typeof createMip>, number]>} */
-    const ups = [
-      [bloom.eighth, bloom.quarter, bloom.upQuarter, 0.55],
-      [bloom.upQuarter, bloom.half, bloom.upHalf, 0.52],
-    ];
-    for (const [src, detail, dst, blend] of ups) {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo);
-      gl.viewport(0, 0, dst.w, dst.h);
-      bindTex(0, src.tex);
-      bindTex(1, detail.tex);
-      gl.uniform1i(upProg.u.uSource, 0);
-      gl.uniform1i(upProg.u.uDetail, 1);
-      gl.uniform2f(upProg.u.uTexel, 1 / src.w, 1 / src.h);
-      gl.uniform1f(upProg.u.uBlend, blend);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      // 3. Upsample -> bloom.upMiddle -> bloom.upNear
+      gl.useProgram(upProg.p);
+      /** @type {Array<[ReturnType<typeof createMip>, ReturnType<typeof createMip>, ReturnType<typeof createMip>, number]>} */
+      const ups = [
+        [bloom.farMip, bloom.middleMip, bloom.upMiddle, 0.55],
+        [bloom.upMiddle, bloom.nearMip, bloom.upNear, 0.52],
+      ];
+      for (const [src, detail, dst, blend] of ups) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo);
+        gl.viewport(0, 0, dst.w, dst.h);
+        bindTex(0, src.tex);
+        bindTex(1, detail.tex);
+        gl.uniform1i(upProg.u.uSource, 0);
+        gl.uniform1i(upProg.u.uDetail, 1);
+        gl.uniform2f(upProg.u.uTexel, 1 / src.w, 1 / src.h);
+        gl.uniform1f(upProg.u.uBlend, blend);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      }
     }
 
     // 4. Reuse tone-mapped pixel centers for the five FXAA edge probes.
@@ -551,7 +566,7 @@ export function createPostProcess(gl, program) {
     const presentAoStrength = runSsao ? aoStrength : 0.0;
     gl.viewport(0, 0, width, height);
     bindTex(0, scene.color);
-    bindTex(1, bloom.upHalf.tex);
+    bindTex(1, scene.compact ? bloom.nearMip.tex : bloom.upNear.tex);
     bindTex(2, runSsao ? ssao.blur.tex : whiteTex);
     if (useToneCache) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, toneCache.fbo);

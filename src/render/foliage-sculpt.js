@@ -1,5 +1,5 @@
 // @ts-check
-import { TAU, add, cross, lerpPoint, normalize, randomSource, scale, subtract } from '../core/math.js';
+import { TAU, cross, lerpPoint, normalize, randomSource, scale, subtract } from '../core/math.js';
 import { Shape } from '../core/shape.js';
 
 const CANOPY_TIERS = [
@@ -49,12 +49,15 @@ function emitSoftPuff(out, center, radii, treeCenter, crownCy, crownRy, color, l
   for (let v = startVert; v < endVert; v++) {
     const base = v * 11;
     const vx = verts[base], vy = verts[base + 1], vz = verts[base + 2];
-    const origN = [verts[base + 3], verts[base + 4], verts[base + 5]];
-    const radial = normalize(subtract([vx, vy, vz], treeCenter));
-    const n = normalize(add(scale(origN, 0.62), scale(radial, 0.38)));
-    verts[base + 3] = n[0];
-    verts[base + 4] = n[1];
-    verts[base + 5] = n[2];
+    const dx = vx - treeCenter[0], dy = vy - treeCenter[1], dz = vz - treeCenter[2];
+    const radialScale = 1 / Math.max(Math.hypot(dx, dy, dz), 1e-8);
+    const nx = verts[base + 3] * 0.62 + dx * radialScale * 0.38;
+    const ny = verts[base + 4] * 0.62 + dy * radialScale * 0.38;
+    const nz = verts[base + 5] * 0.62 + dz * radialScale * 0.38;
+    const normalScale = 1 / Math.max(Math.hypot(nx, ny, nz), 1e-8);
+    verts[base + 3] = nx * normalScale;
+    verts[base + 4] = ny * normalScale;
+    verts[base + 5] = nz * normalScale;
 
     const t = Math.max(0, Math.min(1, (vy - minY) / spanY));
     const shadeR = 0.64 + 0.52 * t;
@@ -265,15 +268,15 @@ export function sculptFoliageShape(source) {
     const i0 = indices[i], i1 = indices[i + 1], i2 = indices[i + 2];
     const j0 = indices[i + 3], j1 = indices[i + 4], j2 = indices[i + 5];
     if (replacedVertex[i0] || replacedVertex[j0]) continue;
-    const n0 = readVec3(verts, i0, 3);
-    const n1 = readVec3(verts, j0, 3);
-    if (Math.abs(n0[0] - 0.07) > 0.02 || n0[1] < 0.90) continue;
+    const firstNormal = i0 * 11 + 3;
+    if (Math.abs(verts[firstNormal] - 0.07) > 0.02 || verts[firstNormal + 1] < 0.90) continue;
+    const nextNormalX = verts[j0 * 11 + 3];
 
     const a0 = readVec3(verts, i0, 0), b0 = readVec3(verts, i1, 0), w0 = readVec3(verts, i2, 0);
     const a1 = readVec3(verts, j0, 0), b1 = readVec3(verts, j1, 0), w1 = readVec3(verts, j2, 0);
 
-    const isEmitPalmPair = Math.abs(n1[0] + 0.13) < 0.02 && distSq3(a0, b1) < 1e-8 && distSq3(b0, a1) < 1e-8;
-    const isGatePalmPair = Math.abs(n1[0] - 0.07) < 0.02 && distSq3(a0, a1) < 1e-8 && distSq3(b0, b1) < 1e-8;
+    const isEmitPalmPair = Math.abs(nextNormalX + 0.13) < 0.02 && distSq3(a0, b1) < 1e-8 && distSq3(b0, a1) < 1e-8;
+    const isGatePalmPair = Math.abs(nextNormalX - 0.07) < 0.02 && distSq3(a0, a1) < 1e-8 && distSq3(b0, b1) < 1e-8;
     if (isEmitPalmPair || isGatePalmPair) {
       palmSegs.push({
         a: a0,
@@ -288,12 +291,18 @@ export function sculptFoliageShape(source) {
   }
 
   const remap = new Uint32Array(vertexCount);
+  // Reserve the retained ring prefix once. Imported rings can share vertices.
+  let ringVertices = 0;
+  for (const ring of keptRingsByStart.values()) ringVertices += (ring.lon + 1) * (ring.lat + 1);
+  out.vertices.length = Math.min(ringVertices, vertexCount) * 11;
+  let copiedVertices = 0;
   const copyVertex = (/** @type {number} */ oldIdx) => {
     const mapped = remap[oldIdx];
     if (mapped) return mapped - 1;
-    const next = out.vertices.length / 11;
+    const next = copiedVertices++;
     const base = oldIdx * 11;
-    for (let k = 0; k < 11; k++) out.vertices.push(verts[base + k]);
+    const dest = next * 11;
+    for (let k = 0; k < 11; k++) out.vertices[dest + k] = verts[base + k];
     const grad = keptRingShadeByVertex[oldIdx];
     if (grad) {
       const vy = out.vertices[next * 11 + 1];
@@ -307,7 +316,7 @@ export function sculptFoliageShape(source) {
   };
 
   for (const ring of keptRingsByStart.values()) {
-    const newStart = out.vertices.length / 11;
+    const newStart = copiedVertices;
     const count = (ring.lon + 1) * (ring.lat + 1);
     for (let v = 0; v < count; v++) copyVertex(ring.start + v);
     keptLods.push({ start: newStart, lon: ring.lon, lat: ring.lat });
@@ -319,6 +328,7 @@ export function sculptFoliageShape(source) {
     if (replacedVertex[i0] && replacedVertex[i1] && replacedVertex[i2]) continue;
     out.indices.push(copyVertex(i0), copyVertex(i1), copyVertex(i2));
   }
+  out.vertices.length = copiedVertices * 11;
 
   // Emit continuous arched fronds grouped by connected stem spine.
   if (palmSegs.length) {
@@ -373,48 +383,23 @@ export function sculptFoliageShape(source) {
       continue;
     }
 
-    const tierCol = pickCanopyTier(seed);
-    const baseCol = [
-      color[0] * 0.25 + tierCol[0] * 0.75,
-      color[1] * 0.25 + tierCol[1] * 0.75,
-      color[2] * 0.25 + tierCol[2] * 0.75,
-    ];
-
-    emitSoftPuff(
-      out,
-      [cx + (rand() - 0.5) * 0.16 * rX, cy + 0.20 * rY, cz + (rand() - 0.5) * 0.16 * rZ],
-      [rX * 0.72, rY * 0.64, rZ * 0.72],
-      treeCenter,
-      cy,
-      rY,
-      [Math.min(1, baseCol[0] * 1.04), Math.min(1, baseCol[1] * 1.04), Math.min(1, baseCol[2] * 0.97)],
-      7,
-      5,
-      (rand() - 0.5) * 0.14,
-      baseYaw,
-    );
-
-    for (let k = 0; k < 4; k++) {
-      const a = baseYaw + (k / 4) * TAU + (rand() - 0.5) * 0.45;
-      const dist = rX * (0.34 + rand() * 0.16);
-      const lx = cx + Math.cos(a) * dist;
-      const lz = cz + Math.sin(a) * dist;
-      const ly = cy + rY * (k % 2 === 0 ? 0.04 : -0.18);
-      const s = 0.44 + rand() * 0.14;
-      const warm = 0.93 + (k % 2) * 0.09;
-      emitSoftPuff(
-        out,
-        [lx, ly, lz],
-        [rX * s, rY * s * 0.82, rZ * s],
-        treeCenter,
-        cy,
-        rY,
-        [Math.min(1, baseCol[0] * warm), Math.min(1, baseCol[1] * (warm + 0.01)), Math.min(1, baseCol[2] * (0.96 - (k % 2) * 0.04))],
-        6,
-        4,
-        (rand() - 0.5) * 0.18,
-        a,
-      );
+    const tier = pickCanopyTier(seed);
+    const leaf = color.map((v,i) => v * .42 + tier[i] * .58);
+    const wide = seed % 5 < 3;
+    const span = wide ? 1.22 : .81, rise = wide ? .80 : 1.18;
+    const dx = Math.cos(baseYaw) * rX, dz = Math.sin(baseYaw) * rZ;
+    const top = [cx + dx * .22, cy + rY * .26, cz + dz * .22];
+    const low = [cx - dx * .48, cy - rY * .14, cz - dz * .48];
+    /** @param {number[]} p @param {number[]} radii @param {number[]} value
+     * @param {number} lon @param {number} lat @param {number} yaw */
+    const leafMass = (p, radii, value, lon, lat, yaw) =>
+      emitSoftPuff(out,p,radii,treeCenter,cy,rY,leaf.map((v,i)=>v*value[i]),lon,lat,.08*Math.sin(yaw),yaw);
+    leafMass(top, [rX * .88 * span, rY * .70 * rise, rZ * .77 * span], [1.05,1.03,.98], 7,4,baseYaw);
+    leafMass(low, [rX * .66 * span, rY * .53 * rise, rZ * .60 * span], [.84,.92,.97], 6,3,baseYaw+.43);
+    if (wide) {
+      const branchAngle = baseYaw + 1.65;
+      leafMass([cx + Math.cos(branchAngle) * rX * .63,cy - rY * .20,cz + Math.sin(branchAngle) * rZ * .63],
+        [rX*.56,rY*.39,rZ*.63],[.93,.98,1.0],5,3,branchAngle);
     }
   }
 

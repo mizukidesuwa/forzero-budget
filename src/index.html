@@ -17,6 +17,7 @@
   </header>
   <section class="stage" tabindex="0" id="stage" data-phase="free" aria-label="FORZERO: BUDGET 有限竞速：地贫线">
     <canvas id="world" aria-label="FORZERO: BUDGET 三维骑行赛道"></canvas>
+    <button type="button" id="exitRideClip" class="float-button" hidden>退出路边回放</button>
     <canvas id="weatherOverlay" aria-hidden="true" hidden></canvas>
     <div class="boot-loader" id="bootLoader" role="status" aria-live="polite"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 150" role="img" aria-label="FORZERO: BUDGET 有限竞速：地贫线"><g transform="translate(14,0) skewX(-10)" font-family="Arial Black, Arial, sans-serif"><text x="10" y="65" font-size="59" font-weight="950" letter-spacing="-2" fill="#FFFFFF">FOR<tspan fill="#FF6433">ZERO</tspan>:</text><text x="15" y="96" font-size="26" font-weight="900" letter-spacing="9" fill="#FF6433">BUDGET</text><text class="brand-zh" x="15" y="134" font-size="24" font-weight="900" letter-spacing="3.5" fill="#FFFFFF" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', sans-serif">有限竞速：<tspan fill="#FF6433">地贫线</tspan></text></g></svg><span>正在构建三维赛道…</span></div>
     <div id="sceneHud">
@@ -138,6 +139,7 @@
         </div>
         <div class="review-feedback" id="reviewFeedback" hidden><strong>比赛反馈</strong><span id="reviewFeedbackText"></span></div>
         <div class="review-feedback" id="reviewAdvice" hidden><span id="reviewAdviceText"></span><button class="action" id="reviewGarage" type="button">车库改装</button></div>
+        <button type="button" class="action" data-ride-clip disabled>路边回放</button>
         <div class="review-title"><strong>分段用时</strong><span id="reviewReference"></span></div>
         <table class="review-table" aria-label="分段成绩">
           <thead><tr><th scope="col">路段</th><th scope="col">用时 (秒)</th><th scope="col">差距 (秒)</th><th scope="col">练习</th></tr></thead>
@@ -162,6 +164,7 @@
         </div>
       </div>
       <div id="displaySettings">
+      <div class="setting-line"><span>最近的骑行<small>骑行一秒后可看，最多回看八秒</small></span><button class="action" type="button" data-ride-clip disabled>路边回放</button></div>
       <div class="setting-line"><label for="settingsLanguage">界面语言</label><select id="settingsLanguage">
         <option value="zh-CN" lang="zh-CN">简体中文</option><option value="en" lang="en">English</option>
       </select></div>

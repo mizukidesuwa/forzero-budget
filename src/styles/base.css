@@ -237,3 +237,13 @@
   .friend-tag::before { background:#98d5d6; }
   .finish-actions { display:flex; flex-wrap:wrap; justify-content:center; gap:8px; }
   .finish-actions .action { min-width:0; }
+
+
+/* The station title uses a wide scrim. Give the road its daylight once the title folds away. */
+.stage[data-phase="free"]:has(#intro[hidden]) .shade, .stage[data-phase="race"] .shade {
+  background:linear-gradient(0deg, #14251c32, transparent 16%);
+}
+
+.stage.show-ride-clip > :not(#world):not(#exitRideClip) { visibility:hidden; pointer-events:none; }
+#exitRideClip { position:absolute; right:16px; bottom:16px; z-index:8; }
+#exitRideClip[hidden] { display:none; }

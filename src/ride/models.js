@@ -1,10 +1,12 @@
 import {
-  ORIGIN, TAU, add, clamp, lerpPoint, mix, multiply, normalize, placement, scale, subtract, transform,
+  ORIGIN, TAU, add, clamp, dot, lerpPoint, mix, multiply, normalize, placement, scale, subtract, transform,
 } from '../core/math.js';
 import { Shape } from '../core/shape.js';
 import { RIDER_SKIN_HIP, vehicleSkinMounts } from '../data/vehicles.js';
+import { bicycleMotion } from '../data/ride-presentation.js';
 import everydayRider from '../data/everyday-rider.cjs';
-import { emitEverydayPart } from './everyday-rider-mesh.js';
+import { trailRiderLimbs } from '../data/rider-skin-trail.js';
+import { createTrailTubes, emitTrailBody } from './everyday-rider-mesh.js';
 import { skinSpecHash } from './rider-skin.js';
 import { analyzeSkinLimbs, emitAnimatedSkinLimbs, emitStaticSkinParts } from './skin-animation.js';
 import { bicyclePaints, bicycleStyle } from './vehicles.js';
@@ -261,21 +263,24 @@ export function makeBicycleBar(shape, toFork, look) {
 export function makeBicycleWheel(wheel, look, tyres) {
   const depth = look.rim === 'deep' || look.rim === 'auto' && look.category === 'road';
   const width = tyres === 'traction' || look.category === 'gravel' ? .030 : tyres === 'race' ? .013 : .021;
-  wheel.torus(.325, .022, '#242d2b', 48, 8, width / .022);
-  if (look.sidewall === 'tan') wheel.torus(.320, .016, '#b77c46', 48, 7, (width + .003) / .016);
-  if (depth) {
-    wheel.torus(.277, .030, '#282e30', 48, 7, .45);
-    wheel.torus(.306, .007, '#747a75', 48, 6, 1.55);
-  } else {
-    wheel.torus(.304, .008, '#9ba79c', 48, 6, 1.2);
-    wheel.torus(.297, .004, '#4c5c56', 48, 5, 1.25);
+  const segments = 36, radius = depth ? .248 : .293;
+  wheel.torus(.325, .022, '#242d2b', segments, 6, width / .022);
+  if (look.sidewall === 'tan') wheel.torus(.320, .016, '#b77c46', segments, 6, (width + .003) / .016);
+  // Continuous rim faces read as a single band as the wheel turns.
+  for (const side of [-1, 1]) {
+    const point = (i, r, z) => [r * Math.cos(TAU * i / segments), r * Math.sin(TAU * i / segments), side * z];
+    for (let i = 0; i < segments; i++) {
+      const j = i + side;
+      const rim = depth ? '#384447' : '#889588';
+      wheel.quad(point(i, radius, .006), point(i, .312, .014), point(j, .312, .014), point(j, radius, .006),
+        depth && i === 2 ? '#c4c5ae' : rim, [0, 0, side]);
+    }
   }
   wheel.tube([0, 0, -.062], [0, 0, .062], .035, .035, '#596b61', 12);
-  const radius = depth ? .253 : .297;
-  for (let i = 0; i < 20; i++) {
-    const angle = TAU * i / 20, side = i % 2 === 0 ? -.038 : .038;
+  for (let i = 0; i < 16; i++) {
+    const angle = TAU * i / 16, side = i % 2 === 0 ? -.038 : .038;
     wheel.tube([Math.cos(angle + .35) * .032, Math.sin(angle + .35) * .032, side],
-      [Math.cos(angle) * radius, Math.sin(angle) * radius, 0], .0026, .0028, '#b8bfb0', 5, false);
+      [Math.cos(angle) * radius, Math.sin(angle) * radius, 0], .003, .003, '#a1ada5', 4, false);
   }
   // Restrained left-side disc brake rotor & brass presta valve stem
   const rotorR = .088, rotorZ = -.044;
@@ -389,9 +394,12 @@ export function bicycleRigCache(gpu, capacity = 8) {
 
 export function bicycleBodyTransform(pose) {
   const hip = [-.222, .99, 0];
+  const brake = clamp((pose.brakePitch ?? 0) / bicycleMotion.fullBrakePitch, 0, 1);
+  const shift = [pose.tuck * bicycleMotion.tuckReach + pose.stand * .070 - brake * bicycleMotion.brakeShift,
+    pose.bob + pose.stand * bicycleMotion.standRise, 0];
   return multiply(
-    placement(add(hip, [pose.tuck * .086 + pose.stand * .070, pose.bob + pose.stand * .125, 0]), pose.bodyRoll ?? 0, 0,
-      -.26 * pose.tuck + .055 * pose.stand - (pose.brakePitch ?? 0)),
+    placement(add(hip, shift), pose.bodyRoll ?? 0, 0,
+      bicycleMotion.tuckPitch * pose.tuck + .055 * pose.stand + brake * bicycleMotion.brakeRelief),
     placement(scale(hip, -1)),
   );
 }
@@ -413,12 +421,19 @@ function emitSkinAccessory(mesh, accessory, colors, points, height) {
 }
 
 function emitDeclaredSkinModel(mesh, spec, excludeLimbs = 'none') {
-  emitStaticSkinParts(mesh, spec, excludeLimbs, isEverydayRider(spec) ? emitEverydayPart : null);
+  if (isEverydayRider(spec)) {
+    emitTrailBody(mesh);
+    const tubes = createTrailTubes();
+    emitStaticSkinParts(mesh, trailRiderLimbs, excludeLimbs, null, tubes.append);
+    tubes.draw(mesh);
+  } else {
+    emitStaticSkinParts(mesh, spec, excludeLimbs);
+  }
 }
 
 function emitCustomRiderBody(mesh, spec, excludeLimbs = 'none') {
-  if (spec.model?.parts?.length) {
-    emitDeclaredSkinModel(mesh, spec, excludeLimbs);
+  if (!spec || isEverydayRider(spec) || spec.model?.parts?.length) {
+    emitDeclaredSkinModel(mesh, spec ?? everydayRider, excludeLimbs);
     return;
   }
   const palette = spec.palette ?? {}, p = spec.proportions ?? {};
@@ -520,29 +535,8 @@ export function makeRider(paint = 'classic', look = bicycleStyle(), tyres = 'sto
   makeBicycleWheel(wheels, look, tyres);
   addBicycleAccessory(frame, steering, pivot, look, paint, forkLower);
   if (includeBody) {
-    if (skinSpec?.id && skinSpec.id !== 'default') {
-      emitCustomRiderBody(body, skinSpec);
-      return { frame, wheels, steering, forkLower, body, pivot };
-    }
-    const palette = skinSpec?.palette ?? {};
-    const bodyShirt = palette.body ?? shirt;
-    const bodyBelly = palette.belly ?? bodyShirt;
-    const bodySkin = skinSpec?.headMode === 'integrated' ? bodyBelly : skin;
-    body.ellipsoid([-.223, .982, 0], [.139, .116, .177], shorts, 16, 9, -.18);
-    body.ellipsoid([-.128, 1.186, 0], [.139, .275, .183], bodyShirt, 18, 12, -.40);
-    body.ellipsoid([-.013, 1.351, 0], [.112, .088, .157], bodyBelly, 14, 8, -.38);
-    body.ellipsoid([-.178, 1.049, 0], [.109, .062, .165], bodyBelly, 13, 7, -.17);
-    body.tube([.006, 1.373, 0], [.066, 1.491, 0], .069, .063, bodySkin, 12);
-    body.ellipsoid([.062, 1.514, 0], [.103, .142, .096], bodySkin, 18, 11, -.14);
-    body.ellipsoid([.101, 1.481, 0], [.074, .074, .083], bodySkin, 13, 8, -.17);
-    body.ellipsoid([.155, 1.518, 0], [.030, .033, .026], bodySkin, 10, 7);
-    for (const side of [-1, 1]) {
-      body.ellipsoid([.038, 1.497, side * .091], [.024, .040, .014], '#c68c67', 10, 6, -.2);
-      body.ellipsoid([.136, 1.542, side * .053], [.011, .008, .011], '#3b3329', 8, 5);
-      body.tube([.076, 1.625, side * .100], [.041, 1.467, side * .078], .007, .006, '#374439', 6);
-      body.tube([.041, 1.470, side * .078], [-.006, 1.606, side * .088], .006, .006, '#374439', 6);
-    }
-    body.ellipsoid([.031, 1.592, 0], [.121, .093, .111], hair, 16, 9, -.16);
+    if (skinSpec?.id && skinSpec.id !== 'default') emitCustomRiderBody(body, skinSpec);
+    else emitTrailBody(body);
   }
   return { frame, wheels, steering, forkLower, body, pivot };
 }
@@ -564,19 +558,43 @@ function bicyclePedal(side, angle) {
 }
 
 const everydayEligibility = new WeakMap();
-function isEverydayRider(skin) {
-  if (skin === everydayRider) return true;
-  if (skin.id !== everydayRider.id) return false;
+export function isEverydayRider(skin) {
+  if (skin === everydayRider || skin?.id === 'default') return true;
+  if (skin?.id !== everydayRider.id) return false;
   if (!everydayEligibility.has(skin)) {
     everydayEligibility.set(skin, skinSpecHash(skin) === skinSpecHash(everydayRider));
   }
   return everydayEligibility.get(skin);
 }
 
+// Pin the hand to the selected bar. Flex both segments around the elbow as the torso moves.
+function fitEverydayArm(parts, side, grip, bodyPose) {
+  const sleeve = parts.find(part => part.id.endsWith('_sleeve'));
+  const hand = parts.find(part => part.id.endsWith('_hand'));
+  const shoulder = sleeve.from, wrist = hand.center;
+  const elbow = parts.find(part => part.id.endsWith('_forearm')).from;
+  const upper = bodyPose ? transform(bodyPose, shoulder).slice(0,3) : shoulder;
+  const d = subtract(grip, upper), length = Math.max(.001, Math.hypot(...d));
+  const upperLength = .30, lowerLength = .32;
+  const reach = Math.min(length, upperLength + lowerLength);
+  const mid = (upperLength ** 2 - lowerLength ** 2 + reach ** 2) / (2 * Math.max(.001, reach));
+  const bend = Math.sqrt(Math.max(0, upperLength ** 2 - mid ** 2));
+  const axis = scale(d, 1 / length), pole = [-.4, -.9, side * .35];
+  const projected = normalize(subtract(pole, scale(axis, dot(axis, pole))));
+  const joint = add(lerpPoint(upper, grip, clamp(mid / Math.max(.001, reach), 0, 1)), scale(projected, bend));
+  return p => {
+    const lower = p[0] >= elbow[0];
+    const a = lower ? elbow : shoulder, b = lower ? wrist : elbow;
+    const t = clamp((p[0] - a[0]) / (b[0] - a[0]), 0, 1);
+    const target = lower ? lerpPoint(joint, grip, t) : lerpPoint(upper, joint, t);
+    return add(target, subtract(p, lerpPoint(a,b,t)));
+  };
+}
+
 // The sole under the ball of the foot stays on the upper pedal face as the shoe pitches.
 function fitEverydayBicycleLeg(parts, side, angle, bodyPose) {
   const thigh = parts.find(part => part.id.endsWith('_upper_leg'));
-  const hip = thigh.from, knee = thigh.to;
+  const hip = thigh.from, knee = parts.find(part => part.id.endsWith('_lower_leg')).from;
   const ankle = parts.find(part => part.id.endsWith('_ankle')).to;
   const shoe = parts.find(part => part.id.endsWith('_shoe'));
   const pedal = bicyclePedal(side, angle);
@@ -613,11 +631,15 @@ function emitBicycleCranks(shape, spin) {
 }
 
 export function movingPoweredSkinArms(skinSpec, rig, steering = 0, shape = new Shape()) {
-  if (!skinSpec?.model?.parts?.length || !rig?.steering || !rig?.grip) return shape;
+  const standard = isEverydayRider(skinSpec);
+  if ((!standard && !skinSpec?.model?.parts?.length) || !rig?.steering || !rig?.grip) return shape;
   const angle = -.25 * steering;
   const turn = placement(rig.pivot, 0, angle, 0);
   const steer = multiply(turn, placement(scale(rig.pivot, -1)));
-  emitAnimatedSkinLimbs(shape, skinSpec, {
+  const tubes = standard ? createTrailTubes() : null;
+  emitAnimatedSkinLimbs(shape, standard ? trailRiderLimbs : skinSpec, {
+    drawTube: tubes?.append,
+    fitArm: standard ? fitEverydayArm : null,
     bodyPose: null,
     steerTransform: steer,
     grip: rig.grip,
@@ -625,6 +647,7 @@ export function movingPoweredSkinArms(skinSpec, rig, steering = 0, shape = new S
     mode: 'powered',
     skinTransform: rig.skinTransform ?? vehicleSkinTransform(rig.kind),
   });
+  tubes?.draw(shape);
   return shape;
 }
 
@@ -633,12 +656,17 @@ export function movingParts(distance, steerTransform, grip = grips, rider, shape
   const tuck = rider?.tuck ?? 0, stand = rider?.stand ?? 0;
   const bob = .009 * Math.cos(spin * 2) + stand * .012 * Math.sin(spin);
   const bodyPose = bicycleBodyTransform({ tuck, stand, bob, brakePitch: rider?.brakePitch, bodyRoll: rider?.bodyRoll });
-  if (rider?.skin?.model?.parts?.length) {
+  const standard = !rider?.skin || isEverydayRider(rider.skin);
+  if (standard || rider.skin.model?.parts?.length) {
     emitBicycleCranks(shape, spin);
-    emitAnimatedSkinLimbs(shape, rider.skin, {
+    const tubes = standard ? createTrailTubes() : null;
+    emitAnimatedSkinLimbs(shape, standard ? trailRiderLimbs : rider.skin, {
+      drawTube: tubes?.append,
       bodyPose, steerTransform, grip, spin, mode: 'bike', crankRadius: CRANK_RADIUS,
-      fitLeg: isEverydayRider(rider.skin) ? fitEverydayBicycleLeg : null,
+      fitArm: standard ? fitEverydayArm : null,
+      fitLeg: standard ? fitEverydayBicycleLeg : null,
     });
+    tubes?.draw(shape);
     return { shape, bodyPose };
   }
   const customSkin = rider?.skin?.id && rider.skin.id !== 'default';

@@ -24,17 +24,32 @@ for (const [version, file] of editions) assert.ok(existsSync(file), `${version}:
 if (process.env.FORZERO_PERF_ORDER === 'reverse') editions.reverse();
 const output = [];
 const execFileAsync = promisify(execFile);
-const measureMemory = args.includes('--memory');
+const gpuMemory = args.includes('--gpu-memory');
+const retainedHeap = args.includes('--retained-heap');
+assert.ok(!gpuMemory || process.platform === 'win32', '--gpu-memory uses Windows GPU Process Memory counters');
+const measureMemory = gpuMemory || args.includes('--memory');
 const followRoute = args.includes('--route');
 const measureTravelInput = args.includes('--travel-input');
-const cycles = args.includes('--repeat-maps') ? 4 : 1;
+const cyclesArg = args.find(arg => arg.startsWith('--cycles='));
+const cycles = cyclesArg ? Number(cyclesArg.slice('--cycles='.length)) : args.includes('--repeat-maps') ? 4 : 1;
+assert.ok(Number.isSafeInteger(cycles) && cycles > 0, '--cycles requires a positive integer');
 
 async function sampleProcessMemory(ids) {
   if (process.platform !== 'win32') {
     const { stdout } = await execFileAsync('ps', ['-o', 'rss=', '-p', ids.join(',')], { timeout: 5000 });
-    return stdout.trim().split(/\s+/).reduce((total, rss) => total + Number(rss) * 1024, 0);
+    return { bytes: stdout.trim().split(/\s+/).reduce((total, rss) => total + Number(rss) * 1024, 0) };
   }
-  const command = `Get-Process | Where-Object { $_.Id -in @(${ids.join(',')}) } | Measure-Object -Property WorkingSet64 -Sum | Select-Object -ExpandProperty Sum`;
+  const workingSet = `Get-Process | Where-Object { $_.Id -in @(${ids.join(',')}) } | Measure-Object -Property WorkingSet64 -Sum | Select-Object -ExpandProperty Sum`;
+  const command = gpuMemory ? `
+    $wanted = @(${ids.join(',')})
+    $bytes = ${workingSet}
+    $gpu = @(Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUProcessMemory -ErrorAction Stop |
+      Where-Object { $_.Name -match '^pid_(\\d+)_' -and [int]$Matches[1] -in $wanted })
+    [pscustomobject]@{ bytes=$bytes; adaptersAndProcesses=$gpu.Count;
+      dedicated=($gpu | Measure-Object DedicatedUsage -Sum).Sum;
+      shared=($gpu | Measure-Object SharedUsage -Sum).Sum;
+      committed=($gpu | Measure-Object TotalCommitted -Sum).Sum } | ConvertTo-Json -Compress
+  ` : workingSet;
   const options = ['-NoProfile', '-NonInteractive', '-Command', command];
   let result;
   try {
@@ -43,10 +58,11 @@ async function sampleProcessMemory(ids) {
     if (error.code !== 'ENOENT') throw error;
     result = await execFileAsync('powershell', options, { timeout: 5000 });
   }
-  return Number(result.stdout.trim());
+  return gpuMemory ? JSON.parse(result.stdout) : { bytes: Number(result.stdout.trim()) };
 }
 
 for (const [version, file] of editions) {
+  const editionStarted = performance.now();
   const { rpc, close } = await openTestBrowser({
     hardwarePreferred: !args.includes('--software'),
     launchArgs: ['--window-size=1280,720', '--enable-precise-memory-info'],
@@ -60,8 +76,8 @@ for (const [version, file] of editions) {
         const { processInfo } = await rpc('SystemInfo.getProcessInfo');
         const ids = processInfo.map(info => info.id).filter(Number.isSafeInteger);
         if (ids.length) {
-          const bytes = await sampleProcessMemory(ids);
-          if (Number.isFinite(bytes) && bytes > 0) memorySamples.push({ at: performance.now(), bytes, processes: ids.length });
+          const sample = await sampleProcessMemory(ids);
+          if (Number.isFinite(sample.bytes) && sample.bytes > 0) memorySamples.push({ at: performance.now(), ...sample, processes: ids.length });
         }
       } catch (error) {
         console.log('Memory sampling warning:', error.message);
@@ -79,7 +95,7 @@ for (const [version, file] of editions) {
     const metrics = async () => Object.fromEntries((await rpc('Performance.getMetrics', {}, sessionId)).metrics.map(item => [item.name, item.value]));
     await rpc('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false }, sessionId);
     await rpc('Page.addScriptToEvaluateOnNewDocument', { source: `
-      window.gpuAudit={created:0,deleted:0,draws:0,triangles:0};
+      window.gpuAudit={created:0,deleted:0,draws:0,triangles:0,meshSubmissions:0};
       if (${measureMemory}) {
         globalThis.sampleTravelHeap = () => {
           const span = globalThis.travelHeap, used = performance.memory?.usedJSHeapSize;
@@ -98,9 +114,18 @@ for (const [version, file] of editions) {
         const original=WebGL2RenderingContext.prototype[method];
         WebGL2RenderingContext.prototype[method]=function(...args){gpuAudit[key]++;return original.apply(this,args)};
       }
-      for(const method of ['drawElements','drawArrays']) {
+      for(const [method,countIndex,instancesIndex] of [
+        ['drawElements',1,0],['drawArrays',2,0],['drawElementsInstanced',1,4],['drawArraysInstanced',2,3]
+      ]) {
         const original=WebGL2RenderingContext.prototype[method];
-        WebGL2RenderingContext.prototype[method]=function(...args){gpuAudit.draws++;if(args[0]===this.TRIANGLES)gpuAudit.triangles+=(method==='drawElements'?args[1]:args[2])/3;return original.apply(this,args)};
+        WebGL2RenderingContext.prototype[method]=function(...args){
+          const count=args[countIndex], instances=instancesIndex?args[instancesIndex]:1;
+          gpuAudit.draws++;
+          if(method.startsWith('drawElements'))gpuAudit.meshSubmissions+=instances;
+          if(args[0]===this.TRIANGLES)gpuAudit.triangles+=instances*count/3;
+          else if(args[0]===this.TRIANGLE_STRIP)gpuAudit.triangles+=instances*Math.max(0,count-2);
+          return original.apply(this,args);
+        };
       }` }, sessionId);
     const evalPage = async expression => {
       const result = await rpc('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, sessionId);
@@ -174,7 +199,8 @@ for (const [version, file] of editions) {
         const f=globalThis.__FORZERO__, c=f?f.canvas:canvas, r=f?f.race:race, cf=f?f.courseFrame:courseFrame, cg=f?f.courseGround:courseGround;
         const gl=c.getContext('webgl2'), frame=()=>new Promise(res=>requestAnimationFrame(()=>{gl.finish();res(performance.now())}));
         for(let i=0;i<30;i++) await frame();
-        const before={...gpuAudit},times=[];let last=await frame(),peak=performance.memory?.usedJSHeapSize??null,low=peak;
+        let last=await frame(),peak=performance.memory?.usedJSHeapSize??null,low=peak;
+        const before={...gpuAudit},times=[];
         for(let i=0;i<300;i++){
           if(${followRoute}) {
             const framePos=cf(r.event.path, r.event.length * i / 300);
@@ -188,20 +214,35 @@ for (const [version, file] of editions) {
             low=Math.min(low,used);
           }
         }
-        times.sort((a,b)=>a-b);const delta=Object.fromEntries(Object.keys(before).map(k=>[k,gpuAudit[k]-before[k]]));
-        return {p95:times[284],p99:times[296],median:times[150],drawCallsPerFrame:delta.draws/301,trianglesPerFrame:delta.triangles/301,
+        const sorted=times.slice().sort((a,b)=>a-b);
+        const mean=xs=>xs.reduce((sum,value)=>sum+value,0)/xs.length;
+        const delta=Object.fromEntries(Object.keys(before).map(k=>[k,gpuAudit[k]-before[k]]));
+        return {intervals:times,meanMs:mean(times),fps:1000/mean(times),low1Fps:1000/mean(sorted.slice(-3)),
+          p95:sorted[284],p99:sorted[296],median:sorted[149],drawCallsPerFrame:delta.draws/times.length,
+          trianglesPerFrame:delta.triangles/times.length,meshSubmissions:delta.meshSubmissions/times.length,
           buffersCreated:delta.created,buffersDeleted:delta.deleted,buffersLive:gpuAudit.created-gpuAudit.deleted,
           sampledJsHeapPeak:peak,sampledJsHeapLow:low,glError:gl.getError(),canvas:[c.width,c.height]};
       })()`);
+      if (retainedHeap) {
+        // Separate diagnostic run. Forced collection can change later switch peaks.
+        await rpc('HeapProfiler.collectGarbage', {}, sessionId);
+        sample.retainedHeap = await rpc('Runtime.getHeapUsage', {}, sessionId);
+      }
       scenes.push({ campus, cycle: Math.floor(index / campuses.length) + 1, switchMs, switchToControlMs, switchWork, switchHeap, ...sample });
-      console.log(version, campus, JSON.stringify(scenes.at(-1)));
+      const { intervals, ...summary } = scenes.at(-1);
+      assert.equal(intervals.length, 300);
+      console.log(version, campus, JSON.stringify(summary));
     }
     stopMemory = true;
     await memoryMonitor;
     const sampledProcessPeak = memorySamples.length ? Math.max(...memorySamples.map(sample => sample.bytes)) : null;
     if (measureMemory && sampledProcessPeak === null) throw Error('No browser process memory samples obtained');
+    if (gpuMemory) assert.ok(memorySamples.some(sample => sample.adaptersAndProcesses > 0 && sample.committed > 0),
+      'No Windows GPU process memory counters for the test browser');
     output.push({
-      version, browserVersion, renderer, coldMs, budgets: PERFORMANCE_BUDGET, scenes,
+      version, browserVersion, renderer, coldMs, elapsedMs: performance.now() - editionStarted, budgets: PERFORMANCE_BUDGET,
+      settings: { viewport: [1280, 720], deviceScaleFactor: 1, weather: 'day', aa: 'fxaa', resolution: 'fast',
+        cycles, followRoute, measureTravelInput, measureMemory, gpuMemory, retainedHeap }, scenes,
       ...(measureMemory ? { sampledProcessPeak, memorySamples } : {}),
     });
     if (measureMemory) console.log(version, 'sampled total working-set peak:', sampledProcessPeak, 'bytes; samples:', memorySamples.length);

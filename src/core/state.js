@@ -3,6 +3,7 @@ import { browserPlayerStorage } from './browser-storage.js';
 export const worldState = {
   activeCampus: 'szu',
   ridingObstacles: null,
+  seededLayout: null,
   groundSurfaces: null,
   indexedRoads: null,
   trafficSceneRevision: 0,

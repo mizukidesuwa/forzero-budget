@@ -58,6 +58,7 @@
 | `src/race/gameplay-session.js`、`src/race/time-trial.js`、`src/ui/ride-session.js` | 尝试登记、冻结发车事实、一次性结算、重试归属与进退房状态恢复。旅行在场景就绪后报告结果 | `node scripts/verify-chase-blind.mjs`、`node scripts/verify-deterministic-race.mjs`、`node scripts/verify-browser.mjs`、`node scripts/verify-four-player.mjs` |
 | `src/race/night-results.js` | 合并已归档的夜骑盲区存档，保留原始分段、尝试编号和通关统计。 | `node scripts/verify-chase-blind.mjs` |
 | `src/replay/replay-core.js`、`src/replay/replay-record.js`、`src/replay/replay-player.js`、`src/replay/timed-replay.js`、`src/ui/map-review.js` | 无环回放基础校验/采样（`replay-core.js`）、复盘契约、分段与本机时间定位、复原旧轨迹高度、按修订查看地图 | `node scripts/verify-replay-record.mjs`、`node scripts/verify-browser.mjs` |
+| `src/replay/ride-clip.js`、`src/ui/ride-clip-controls.js`、`src/render/ride-camera.js` | 本机最近八秒骑姿的定频采样、路边机位、自由骑行与完赛回看 | `node scripts/verify-replay-record.mjs`、`node scripts/verify-browser.mjs` |
 | `src/online/{chase-replay-state,district-replay-session}.js` | 联机捉人本机和对端走线按对局与服务端抓捕时刻归档 | `node scripts/verify-district-replay.mjs`、`node scripts/verify-four-player.mjs --network-only` |
 | `src/pages/`、`scripts/build-pages.mjs` | Pages 安装清单、离线缓存、同站点更新和旧缓存回收 | `npm run build -- --pages`、`node scripts/verify-pages-pwa.mjs --prebuilt` |
 | `src/data/career-actions.js`、`src/race/{story-package,career-runner,career-store}.js`、`src/core/gameplay-profiles.js`、`src/ui/career-runtime.js` | 校验章节、分支与玩法引用，按尝试编号恢复节点和奖励，分开保存正式及试演进度。占位剧情验证跨图旅行、计时和定点闪送 | `node scripts/verify-career.mjs`、`node scripts/verify-career-browser.mjs` |
@@ -73,7 +74,7 @@
 
 ## 1. 当前构建产物与本地版
 
-发车主菜单位于 `src/ui/launch-menus.js`，四种载具的整车部件图位于 `src/ui/workshop-vehicle-view.js`，共用配件对比与安装界面位于 `src/ui/workshop-layout.js`。默认通勤骑手的数据位于 `src/data/everyday-rider.cjs`，面部曲面位于 `src/ride/everyday-rider-mesh.js`，装配入口为 `src/ride/models.js`。界面走 `node scripts/verify-browser.mjs`，模型走 `node scripts/verify-rider-skins.mjs`。
+发车主菜单位于 `src/ui/launch-menus.js`，四种载具的整车部件图位于 `src/ui/workshop-vehicle-view.js`，共用配件对比与安装界面位于 `src/ui/workshop-layout.js`。默认山地骑手沿用 `src/data/everyday-rider.cjs` 的公开身份。服装、比例与四肢挂点位于 `src/data/rider-skin-trail.js`，头盔、脸与上衣网格位于 `src/ride/everyday-rider-mesh.js`，装配入口为 `src/ride/models.js`。界面走 `node scripts/verify-browser.mjs`，模型走 `node scripts/verify-rider-skins.mjs`。
 
 - 分辨率模式、短边档位、旧档预算和自动画质采样位于 `src/data/display-resolution.js`。选项联动在 `src/ui/settings-dialog.js`，实际尺寸取自 WebGL 绘制结果。`scripts/lib/display-resolution-check.mjs` 随浏览器专项覆盖桌面与手机离线版、旧设置、旋转和设备尺寸限制。
 - Windows 便携版构建需要同一个官方 Node.js 22 Windows x64 归档内的 `node.exe` 和完整的 `LICENSE`。将 `FORZERO_NODE_EXE` 指向解压后的二进制，再执行 `npm run build:release:win`。构建器默认从二进制同目录读取 `LICENSE`，也可通过 `FORZERO_NODE_LICENSE` 指定该归档里的许可文件。
@@ -170,7 +171,14 @@ node szu-litchi-dev/online/verify.mjs                        # 联机服务端 A
 
 ## 3. 当前构建与运行时验证
 
+- 渲染和运行时优化的实测、指标定义与复跑条件见 [4.0.0 工作树性能报告](src/render/performance-study.md)。`scripts/compare-ride-rendering.mjs` 可指定 `--map`、`--weather`、`--resolution`、`--riders` 和 `--reverse`。每版测三轮，每轮预热 60 帧后记录 360 帧。GPU 时间从游戏画布首个绘制调用计到回调结束，只汇总已返回且有效的硬件查询，`gpuSamples` 是实际样本数。另一次骑行在三个相同机位读取原尺寸画布。
+- 要检查连续骑行的画面差异，运行 `node scripts/compare-ride-rendering.mjs --baseline=<优化前桌面目录> --candidate=<优化后桌面目录> --map=shunde2 --weather=day --resolution=sharp --riders=1 --images-only --motion --out=<动作对拍目录>`。按固定 60 Hz 模拟时钟每六帧保存一对 PNG，共 60 对，单张最大宽度 640 像素；像素差在该输出尺寸计算。省略 `--images-only` 可同时采性能，读回图片另跑一轮。`comparison.json` 记录源构建哈希、机位里程、源画布尺寸及浏览器。
+- `node scripts/verify-render-visibility.mjs --benchmark` 对拍四图视锥、阴影和 LOD 范围。`node scripts/verify-map-assets-perf.mjs --uploads --harbor` 核对静态实例缓冲和地图释放。`node scripts/verify-performance.mjs --cycles=32 --route --memory --travel-input` 可连续切图，报告逐帧间隔、实例绘制与采样堆峰。
+
 - 跨图对照使用 `node scripts/verify-performance.mjs --baseline=<3.1.10 桌面构建目录> --baseline-current-maps --repeat-maps --route --memory --travel-input`。调换 `FORZERO_PERF_ORDER` 的运行顺序，分别记录点选到切图完成、点选到油门响应、帧时 P95/P99、画布尺寸、浏览器进程内存与 JS 堆。`scripts/lib/drive-course.mjs` 复用对拍的原装车自动驾驶，与栖霭湖工坊和地图包的过门测试共用。
+- 在 Windows 上为上述跨图命令追加 `--gpu-memory`，会同时启用 `--memory`。监测器从浏览器进程清单采样工作集，并从 Windows GPU Process Memory 计数器汇总这些进程的专用、共享和已提交字节。进程和驱动也会占用这些内存。每条记录保存采样时间，峰值取实际采到的最大值。
+- 如需复核垃圾回收后的驻留量，另跑一轮 `node scripts/verify-performance.mjs --repeat-maps --route --retained-heap`，用 `FORZERO_PERF_OUTPUT` 指向单独的 JSON。每张图测完 300 帧后触发一次主页面 V8 垃圾回收，`scenes[].retainedHeap` 保存 CDP 返回的 `usedSize`、`totalSize` 及可用的后备存储等字段，单位为字节。这会影响下次切图的起始堆状态；自然 GC 下的切图峰值从单独的 `--memory` 运行读取。
+- 真实输入专项用 `verify-player-performance.mjs` 在雨天发出八次键盘或触屏踏板输入。报告保留 360 个 rAF 帧间隔、每次输入到物理油门变化及随后首个索引绘制提交的延迟。`browserTaskMs` 是含八次输入的整个观测窗口内的 Chrome 主线程任务时间，可结合 `inputWindowMs` 理解。实际扫描视角的跨图脚本每帧调用 `gl.finish()`，其帧间隔包含 GPU 同步。
 
 - 使用 `npm run build` 生成开发构建，用 `npm run build:release` 生成发行构建。依赖缺失时运行 `npm ci`。
 - `node scripts/verify-esm-parity.mjs` 使用 `scripts/fixtures/runtime-baseline.json` 中公开 v2.6.0 发布源码生成的固定快照。`npm test` 和 `npm run verify:all` 均执行这项检查。

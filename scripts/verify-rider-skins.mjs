@@ -4,8 +4,9 @@ import { createRiderPoseMesh } from '../src/render/pose-stream.js';
 import { Shape } from '../src/core/shape.js';
 import { riderSkinPrompt, riderSkinRefinePrompt } from '../src/data/rider-skin-prompt.js';
 import everydayRider from '../src/data/everyday-rider.cjs';
-import { CRANK, CRANK_RADIUS } from '../src/ride/models.js';
-import { emitEverydayFace } from '../src/ride/everyday-rider-mesh.js';
+import { bicycleBars, bicycleBodyTransform, CRANK, CRANK_RADIUS } from '../src/ride/models.js';
+import { trailKit, trailRiderArt, trailRiderLimbs } from '../src/data/rider-skin-trail.js';
+import { createTrailTubes, emitTrailHead } from '../src/ride/everyday-rider-mesh.js';
 import sharedRules from '../src/data/shared-rules.cjs';
 import { emitAnimatedSkinLimbs } from '../src/ride/skin-animation.js';
 import * as game from '../src/test-exports.js';
@@ -323,30 +324,121 @@ export function verifyRiderSkins() {
   assert.strictEqual(selected, builtIn, 'Default and imported commuter must use identical cached geometry');
   const actualMesh = builtIn.mesh.shape;
   assert.ok(actualMesh.vertices.every(Number.isFinite));
-  assert.ok(actualMesh.indices.length / 3 <= commuter.triangleBudget, 'Full anatomical mesh exceeds the rider budget');
+  assert.ok(actualMesh.indices.length / 3 <= trailRiderArt.meshTriangleLimit, 'Built-in presentation mesh exceeds its triangle budget');
+  assert.ok(trailRiderArt.meshTriangleLimit <= game.riderSkinRules.maxTriangleBudget, 'The built-in presentation must fit the shared rider ceiling');
+  assert.deepEqual(game.makeRiderSkinBody(game.defaultRiderSkin).vertices, actualMesh.vertices,
+    'The compact saved default must render the trail kit through the direct model entry too');
   const face = new Shape();
-  emitEverydayFace(face, commuter);
-  const head = commuter.model.parts.find(part => part.id === 'head').center;
-  const eyes = [], nose = [];
+  emitTrailHead(face);
+  const head = trailRiderArt.headCenter, local = game.placement(head, 0, 0, trailRiderArt.headPitch);
+  const skinColor = game.rgb(trailKit.skin), ventColor = game.rgb(trailKit.vent);
+  const skinPoints = [], shellPoints = [], vents = [], straps = new Set();
+  const liner = game.rgb(trailKit.liner);
+  const allowed = new Set(['skin','shell','crown','liner','vent'].map(k => game.rgb(trailKit[k]).join(',')));
   for (let i = 0; i < face.vertices.length; i += 11) {
-    const [x,y,z,nx,ny,nz,,green,blue] = face.vertices.slice(i, i + 9);
-    assert.ok(Math.abs(Math.hypot(nx,ny,nz) - 1) < .00001, 'Facial surfaces need unit lighting normals');
-    if (Math.abs(y - head[1]) < .008 && x > head[0] + .06 && green > .65 && blue > .57) eyes.push([x,y,z]);
-    if (Math.abs(z) < .009 && y > head[1] - .049 && y < head[1] - .018) nose.push(x);
+    const [x,y,z,nx,ny,nz,r,g,b] = face.vertices.slice(i, i + 9);
+    const color = [r,g,b];
+    assert.ok(Math.abs(Math.hypot(nx,ny,nz) - 1) < .00001, 'Facets need unit lighting normals');
+    assert.ok(allowed.has(color.join(',')), 'The head is bare skin, the strapped shell and its two vents');
+    const skin = color.every((c,j) => c === skinColor[j]);
+    (skin ? skinPoints : shellPoints).push([x,y,z]);
+    const forward = (x-head[0])*local[0] + (y-head[1])*local[1];
+    const up = (x-head[0])*local[4] + (y-head[1])*local[5];
+    if (up < -.07 && color.every((c,j) => c === liner[j])) {
+      const side = Math.sign(z);
+      assert.ok(side*nz > .7, 'The temple strap must face the light on its side of the head');
+      straps.add(side);
+    }
+    if (forward > .105 && up > -.085 && up < .033 && Math.abs(z) < .075) {
+      assert.ok(skin, 'The forward facial plane must be continuous bare skin');
+    }
+    if (color.every((c,j) => c === ventColor[j])) vents.push(z);
   }
-  assert.ok(eyes.some(p => p[2] < -.015) && eyes.some(p => p[2] > .015) && eyes.every(p => Math.abs(p[2]) >= .015),
-    'The eye surfaces must form two separate openings');
-  assert.ok(Math.max(...nose) > Math.max(...eyes.map(p => p[0])) + .012,
-    'The nose should have depth beyond the plane of the eyes');
+  const span = (points, axis) => Math.max(...points.map(p => p[axis])) - Math.min(...points.map(p => p[axis]));
+  // Test triangle interiors. A clipped cheek shares its corner coordinates with the front facet.
+  const frontNormals = new Set();
+  let frontTriangles = 0;
+  for (let i=0; i<face.indices.length; i+=3) {
+    const tri = face.indices.slice(i,i+3).map(j => face.vertices.slice(j*11,j*11+9));
+    const [x,y,z] = [0,1,2].map(axis => (tri[0][axis]+tri[1][axis]+tri[2][axis])/3);
+    const forward = (x-head[0])*local[0] + (y-head[1])*local[1];
+    const up = (x-head[0])*local[4] + (y-head[1])*local[5];
+    if (forward < .105 || Math.abs(z) >= .04 || up <= -.075 || up >= .015) continue;
+    frontTriangles++;
+    for (const vertex of tri) {
+      assert.deepEqual(vertex.slice(6,9),skinColor,'The middle of the face is bare skin');
+      frontNormals.add(vertex.slice(3,6).join(','));
+    }
+  }
+  assert.ok(frontTriangles >= 2);
+  assert.equal(frontNormals.size,1,'One flat plane spans the face between brow and chin');
+  assert.ok(span(skinPoints,2) > .20 && span(skinPoints,2) < .26, 'Jaw width must suit the athletic shoulders');
+  assert.ok(span(shellPoints,2) > span(skinPoints,2) + .05, 'Shell must clear the temples on both sides');
+  assert.ok(Math.max(...shellPoints.map(p => p[0])) > Math.max(...skinPoints.map(p => p[0])) + .075,
+    'The brim must project in front of the brow');
+  assert.ok(vents.some(z => z < -.035) && vents.some(z => z > .035), 'Both open vent channels need dark recessed floors');
+  assert.deepEqual([...straps].sort(),[-1,1],'Both temple straps must meet the jaw');
+  const clothed = new Set();
+  for (let i = 0; i < actualMesh.vertices.length; i += 11) clothed.add(actualMesh.vertices.slice(i+6, i+9).join(','));
+  for (const material of ['yoke','jersey','shorts','glove','sock','shoe']) {
+    assert.ok(clothed.has(game.rgb(trailKit[material]).join(',')), material + ' must be on the complete standard rider');
+  }
+  const standardLimbs = game.analyzeSkinLimbs(trailRiderLimbs);
+  for (const chain of [standardLimbs.armParts.right, standardLimbs.legParts.right]) {
+    const tubes = createTrailTubes(), limb = new Shape();
+    for (const part of chain.filter(part => part.primitive === 'tube')) {
+      tubes.append(limb,part.from,part.to,part.radius,part.radius2,part.color,part);
+    }
+    tubes.draw(limb);
+    const edges = new Map();
+    for (let i=0; i<limb.indices.length; i+=3) {
+      const tri=limb.indices.slice(i,i+3).map(j => limb.vertices.slice(j*11, j*11+3));
+      const twiceArea=Math.hypot(...game.cross(game.subtract(tri[1],tri[0]),game.subtract(tri[2],tri[0])));
+      assert.ok(twiceArea > 1e-8, 'Cuffs and elbows must not collapse into slivers');
+      const points=tri.map(p => p.map(v => v.toFixed(7)).join(','));
+      for (let k=0; k<3; k++) {
+        const key=[points[k],points[(k+1)%3]].sort().join('|');
+        edges.set(key,(edges.get(key) ?? 0)+1);
+      }
+    }
+    assert.ok(edges.size > 30 && [...edges.values()].every(count => count === 2),
+      'Every geometric edge of the articulated arm or leg must have two adjoining faces');
+  }
+  const handPart = trailRiderLimbs.model.parts.find(part => part.id === 'right_hand');
+  const basePose = { tuck:0, stand:0, bob:0, brakePitch:0 };
+  const hip = [-.222, .99, 0];
+  const seated = game.transform(bicycleBodyTransform(basePose), hip);
+  const standing = game.transform(bicycleBodyTransform({ ...basePose, stand:1 }), hip);
+  const braking = game.transform(bicycleBodyTransform({ ...basePose, brakePitch:.04 }), hip);
+  assert.ok(standing[1] - seated[1] > .15 && braking[0] < seated[0] - .07);
+  for (const grip of Object.values(bicycleBars)) {
+    const hands = [];
+    class HandProbe extends Shape {
+      beveledBox(p, size, color, bevel, yaw, roll) {
+        if (size[0] === handPart.size[0] && color === trailKit[handPart.material]) hands.push(p);
+        super.beveledBox(p, size, color, bevel, yaw, roll);
+      }
+    }
+    const steer = game.placement([0,0,0],0,-.18);
+    game.movingParts(2,steer,grip,{skin:commuter,tuck:.72,stand:.18,brakePitch:.02},new HandProbe());
+    assert.equal(hands.length,2);
+    for (const [index, hand] of hands.entries()) {
+      const expected = game.transform(steer,[grip[0],grip[1]+.016,(index ? 1 : -1)*grip[2]]);
+      assert.ok(hand.every((v,i) => Math.abs(v-expected[i]) < .00001), 'Both hands must meet the selected bar');
+    }
+  }
   game.removeSkinSpec(commuter.id);
-  const neutralShoe = commuter.model.parts.find(part => part.id === 'right_shoe');
+  const neutralShoe = trailRiderLimbs.model.parts.find(part => part.id === 'right_shoe');
   const otherModel = game.normalizeSkinSpec({ ...commuter, id: 'other-pedalling-rider' });
   const reusedId = game.normalizeSkinSpec({ ...otherModel, id: commuter.id, label: 'Different rider' });
+  assert.deepEqual(game.makeRiderSkinBody(reusedId).vertices, game.makeRiderSkinBody(otherModel).vertices,
+    'A saved custom rider that shares the public ID must keep its own artwork');
+  assert.notDeepEqual(game.makeRiderSkinBody(reusedId).vertices, actualMesh.vertices);
   for (const phase of Array.from({ length: 16 }, (_, i) => i * Math.PI / 8)) {
     const contacts = [];
     class ShoeProbe extends Shape {
       beveledBox(center, size, color, bevel, yaw, roll) {
-        if (color === commuter.palette[neutralShoe.material] && size[0] === neutralShoe.size[0]) {
+        if (color === trailKit[neutralShoe.material] && size[0] === neutralShoe.size[0]) {
           const shoe = game.placement(center, 0, yaw, roll);
           contacts.push(game.transform(shoe, [size[0] * .18, -size[1] / 2, 0]));
         }
@@ -423,6 +515,23 @@ export function verifyRiderSkins() {
   assert.ok(poweredArm0.vertices.length > 0 && poweredArm0.vertices.every(Number.isFinite));
   assert.notDeepEqual(poweredArm0.vertices, poweredArmTurn.vertices, 'Custom arms on ebike must steer with handlebars');
   assert.equal(game.movingPoweredSkinArms(limblessSpec, fakeEbike, 0.8).vertices.length, 0);
+  for (const [kind, make] of [['ebike', game.makeEbike], ['trail', game.makeTrailBike]]) {
+    const powered = { ...make(), kind, skinTransform: game.vehicleSkinTransform(kind) };
+    const hands = [];
+    class PoweredHandProbe extends Shape {
+      beveledBox(p, size, color, bevel, yaw, roll) {
+        if (color === trailKit.glove) hands.push(game.transform(powered.skinTransform,p));
+        super.beveledBox(p,size,color,bevel,yaw,roll);
+      }
+    }
+    game.movingPoweredSkinArms(game.defaultRiderSkin, powered, .64, new PoweredHandProbe());
+    assert.equal(hands.length,2,kind);
+    const turn = game.multiply(game.placement(powered.pivot,0,-.25*.64),game.placement(game.scale(powered.pivot,-1)));
+    for (const [i,p] of hands.entries()) {
+      const target = game.transform(turn,[powered.grip[0],powered.grip[1],(i?1:-1)*powered.grip[2]]);
+      assert.ok(p.slice(0,3).every((v,j) => Math.abs(v-target[j]) < .00001),kind+' gloves stay on steered bars');
+    }
+  }
   for (const kind of ['ebike', 'chair', 'trail']) {
     const mountTransform = game.vehicleSkinTransform(kind);
     assert.equal(mountTransform.length, 16);

@@ -1,14 +1,58 @@
 // @ts-check
+import { cross, normalize, subtract, tint } from '../../core/math.js';
 
 /** @typedef {Pick<import('../../core/shape.js').Shape, 'box' | 'ellipsoid' | 'quad' | 'triangle'>} BackdropMesh */
 
 /**
- * A low-poly landscaped ridge. The lower half of the hill is buried in the ground.
- * @param {{ x: number, z: number, rx: number, rz: number, height: number, color: string, yaw?: number }} spec
- * @param {{ scenery: BackdropMesh }} sinks
+ * A distant continuous ridgeline with two peaks, a saddle and buried foothills.
+ * @param {{ x: number, z: number, rx: number, rz: number, height: number, color: string, yaw?: number, axis?: "x" | "z" }} spec
+ * @param {{ scenery: Pick<import('../../core/shape.js').Shape, 'vertex' | 'indices'> }} sinks
  */
-export function emitParkBackdropHill({ x, z, rx, rz, height, color, yaw = 0 }, { scenery }) {
-  scenery.ellipsoid([x, -height * .24, z], [rx, height * 1.24, rz], color, 16, 7, 0, yaw);
+export function emitParkBackdropHill({ x, z, rx, rz, height, color, yaw = 0, axis }, { scenery }) {
+  const phase = (Math.abs(x * 13 + z * 7) % 19) * .35;
+  const c = Math.cos(yaw), s = Math.sin(yaw);
+  const alongZ = axis ? axis === 'z' : rz > rx;
+  const ridgeHeight = height * (height > 78 ? 1.38 : 1.65);
+  const stations = [-1, -.82, -.61, -.42, -.20, .02, .23, .43, .61, .82, 1];
+  const crossSection = [-1, -.51, 0, .51, 1];
+  const terrainType = Math.abs(x + z) % 3;
+  const peakA = -.52 + .55 * Math.sin(phase * 1.8);
+  const peakB = .36 + .32 * Math.cos(phase * 1.3);
+  /** @param {number} n @param {number} s */
+  const gauss = (n, s) => Math.exp(-n * n / (s * s));
+  /** @param {number} u @param {number} v */
+  const hillPoint = (u, v) => {
+    const taper = Math.max(0, 1 - Math.abs(u) ** 2.25);
+    const mass = .29 + (.52 + .08 * terrainType) * gauss(u - peakA, .43 + .05 * terrainType)
+      + (.31 + .14 * (2 - terrainType)) * gauss(u - peakB, .22 + .04 * terrainType)
+      + .12 * Math.sin(u * 8 + phase) + .052 * Math.sin(u * 19 + phase * .60);
+    const crest = ridgeHeight * (.035 + taper * mass);
+    const width = .12 + .88 * Math.sqrt(taper);
+    const spine = .22 * Math.sin(phase + u * 3.6) + .065 * Math.sin(u * 8 - phase);
+    const k = Math.abs(v), spur = .10 * Math.sin(phase + u * 11 + (v < 0 ? -1 : 1) * .82);
+    const rib = (1 - k) * (1 + k * (.38 + spur * 4));
+    const h = -3 + crest * Math.max(0, rib) + k * (1-k) * crest * Math.sin(phase + u*8.2 + k*1.4) * .20;
+    const across = (v + spine * (1 - k)) * width;
+    const a = (alongZ ? across : u) * rx, b = (alongZ ? u : across) * rz;
+    return [x + a*c + b*s, h, z - a*s + b*c];
+  };
+  const grid = stations.map(u => crossSection.map(v => {
+    const p = hillPoint(u, v), step = .015;
+    const du = subtract(hillPoint(u + step, v), hillPoint(u - step, v));
+    const dv = subtract(hillPoint(u, v + step), hillPoint(u, v - step));
+    const normal = normalize(alongZ ? cross(du, dv) : cross(dv, du));
+    const bank = Math.sin(u * 8.2 + phase + v * 2.6) * .035;
+    const base = tint(color, .87 + .15 * (1 - Math.abs(v)) + bank);
+    const crest = Math.max(0, 1 - Math.abs(v) * 1.65) * Math.max(0, Math.min(1, (p[1] / ridgeHeight - .27) * 2.1));
+    return scenery.vertex(p, normal, [base[0] + crest * .038, base[1] + crest * .020, base[2] + crest * .020]);
+  }));
+  for (let row = 1; row < grid.length; row++) {
+    for (let col = 1; col < crossSection.length; col++) {
+      const a = grid[row - 1][col - 1], b = grid[row][col - 1], c = grid[row][col], d = grid[row - 1][col];
+      if (alongZ) scenery.indices.push(a, b, c, a, c, d);
+      else scenery.indices.push(a, c, b, a, d, c);
+    }
+  }
 }
 
 /**

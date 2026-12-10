@@ -1,5 +1,11 @@
 // @ts-check
 
+export const nearShadowResolution = Object.freeze({
+  compact: 640, full: 1024, enterCompact: 480, leaveCompact: 540,
+});
+
+export const terrainFieldLayout = Object.freeze({ size: 512, metersPerTexel: 0.5 });
+
 export const fixedShortEdges = Object.freeze([540, 720, 900, 1080, 1440]);
 export const defaultShortEdge = 1080;
 

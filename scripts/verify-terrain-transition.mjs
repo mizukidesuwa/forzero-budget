@@ -4,6 +4,30 @@ import {
   makeCyclist, moveCyclist, registerCampus, scenery, setActiveCampus, setPreferences, water,
 } from '../src/test-exports.js';
 import { rideCamera } from '../src/render/ride-camera.js';
+import { cacheLastElevation } from '../src/world/query.js';
+import { indexStreets, streetCell } from '../src/world/spatial-grid.js';
+import { Shape } from '../src/core/shape.js';
+import { worldState } from '../src/core/state.js';
+import { preparedTerrainIndex, sampleMeshSurface } from '../src/world/mesh-surface.js';
+
+{
+  const path = { width: 2, rows: [{ p: [-12, 0, -13] }, { p: [12, 0, -13] }] };
+  const candidates = indexStreets([path], 25);
+  for (const [x, z] of [[-37, -13], [37, -13], [0, -38], [0, 12]]) {
+    assert.deepEqual(candidates.get(streetCell(x, z))?.map(segment => segment.row), [1],
+      'A segment is present once at the exact influence radius, across signed cell boundaries');
+  }
+  assert.equal(candidates.has(streetCell(0, -60)), false);
+  assert.equal(indexStreets([path]).has(streetCell(0, -38)), false, 'Default collision reach stays narrower');
+
+  let samples = 0;
+  const elevation = cacheLastElevation((x, z) => { samples++; return x + z; });
+  assert.equal(elevation(1, -2), -1);
+  assert.equal(elevation(1, -2), -1);
+  assert.equal(samples, 1);
+  assert.equal(elevation(1 + Number.EPSILON, -2), -1 + Number.EPSILON);
+  assert.equal(samples, 2, 'Adjacent positions always receive their exact height');
+}
 
 const roadY = ROAD_Y + .002;
 const drive = { gas: true, brake: false, left: false, right: false, sprint: false };
@@ -140,6 +164,38 @@ const meshRider = riderAt(meshRamp, { x: 2, y: 1 + roadY });
 step(meshRider, meshRamp);
 assert.ok(meshRider.position[0] > 2 && meshRider.position[1] > 1 + roadY, 'riding follows the mesh slope');
 setActiveCampus('szu');
+
+// Borrowed grid data can be reused verbatim. Extra scene spans and mutable
+// shapes get their own index, so appending a deck never contaminates a later ride.
+{
+  const shape = new Shape();
+  shape.quad([0,0,0], [0,0,2], [2,2,2], [2,2,0], '#888888');
+  const source = { vertices: Float64Array.from(shape.vertices), indices: Uint32Array.from(shape.indices) };
+  let extra = false;
+  const query = terrain('test-prepared-bank', undefined, {
+    buildScene() {
+      emitTerrain(ground => ground.appendPrepared(source));
+      if (extra) emitTerrain(ground => ground.quad([0,4,0], [0,4,2], [2,4,2], [2,4,0], '#888888'), scenery);
+    },
+  });
+  setActiveCampus(query.campus);
+  worldState.groundSurfaces = { cells: new Map(), largeFaces: [] };
+  buildRidingScene(query.campus);
+  const first = worldState.ridingObstacles.ground;
+  assert.equal(worldState.groundSurfaces, null, 'travel releases the previous paved-surface index');
+  assert.equal(query.terrainMeshHeight(1, 1), 1);
+  buildRidingScene(query.campus);
+  assert.equal(worldState.ridingObstacles.ground, first, 'reuse the prepared mesh when it is still reachable');
+  extra = true;
+  buildRidingScene(query.campus);
+  assert.notEqual(worldState.ridingObstacles.ground, first);
+  assert.equal(query.terrainMeshHeight(1, 1), 4);
+  assert.equal(sampleMeshSurface(first, 1, 1).height, 1);
+  assert.notEqual(preparedTerrainIndex(source, 0), first, 'large face threshold participates in reuse');
+  const alternate = preparedTerrainIndex({ ...source, indices: new Uint32Array() }, 0);
+  assert.equal(sampleMeshSurface(alternate, 1, 1), null, 'a changed index stream invalidates reuse');
+  setActiveCampus('szu');
+}
 
 const ridge = terrain('test-ridge', x => x >= 0 && x < .10 ? 2 : 0);
 const ridgeRider = riderAt(ridge, { x: -.025, speed: 18, vehicle: 'trail' });

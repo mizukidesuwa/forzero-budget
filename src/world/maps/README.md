@@ -35,6 +35,8 @@ node --input-type=module -e "import * as assets from './src/world/assets/index.j
 
 栖霭湖山道的门楼发射器接收 `masonry` 和 `campusFixtures`，由后者登记石柱碰撞。湖心雕塑和塔体使用 `masonry`，远山和民居使用 `scenery`。可骑入的街区按民居的实际墙体范围登记碰撞，庭院与街巷保持通行。外围植被由地图用独立种子摆放，再传入树木发射器。 [门楼](../assets/park-gate.js) · [湖心雕塑](../assets/lake-sculpture.js) · [双塔](../assets/pagodas.js) · [远景与民居](../assets/park-backdrop.js)
 
+远山使用共享的山脊网格，可用 `axis` 指定脊线沿局部 X 或 Z 轴。沿路山林传入 `roadside: true` 启用带分叉的树干。路肩微地景沿地图提供的 `getReplayPaths()` 有序中线取样，宽度变化的地图可实现 `roadsideHalfWidth(path, distance)`，返回该里程的单侧宽度（米）。
+
 切石料块由 `emitQuarryBlock()` 输出倒角网格，经 `scenery.quad` 接收，并可通过 `footprint` 登记同尺寸、同朝向的碰撞。公开地图包通过资产目录 2 的 `quarry-block` 使用它，游戏将几何和碰撞抬到放置点的地面高程。 [切石料块](../assets/quarry-block.js) · [地图包指南](UGC.md)
 
 目录 2 的 `park-bench` 和 `street-lamp` 复用 `emitParkBench()` 与 `emitStreetLamp()`。可将地图包的弧度朝向转为路灯方向后交给发射器。两者经随地形抬升的 `scenery` 输出视觉几何。 [长椅](../assets/street-furniture.js) · [路灯](../assets/lamps.js)
@@ -58,6 +60,8 @@ node --input-type=module -e "import * as assets from './src/world/assets/index.j
 
 在 `buildScene` 中用 `emitTerrain()` 绘制地面和山体。引擎在场景构建完成后，从最终绘制的三角形生成索引，车辆碰撞和镜头避让自动使用它。 [地形入口](../geometry.js) · [共用索引](../collision-index.js)
 
+道路影响范围已知时，可用 `indexStreets(paths, reach)` 直接把线段放进可能受影响的网格。以米计的 `reach` 需覆盖最大半路宽、路肩和地形过渡带。通过 `streetCell(x, z)` 取出候选后，再用该点到线段的实际距离和所在里程的宽度判定。顺峰山与栖霭湖的静态高程使用 `cacheLastElevation(sample)`，碰撞、坡崖和骑行查询连续访问完全相同的坐标时共用一次采样。缓存属于单个高度场，每个地图修订单独创建。 [道路网格](../spatial-grid.js) · [高程查询](../query.js)
+
 ```js
 import { emitTerrain } from '../geometry.js';
 
@@ -75,6 +79,8 @@ function buildHarborWorld() {
 栖霭湖山道在 `buildScene` 中通过 `emitTerrain()` 输出山体和路基。外围街道以主线参考里程、桥面里程或已有支路节点作为连接点。导览、复位、道路表面和路肩高程共用接入后的路线。赛线与桥面的支撑高度沿用 `rideElevation()`，山体阻挡和镜头避让可查询实际绘制的三角形。 [栖霭湖山道](shunde2.js) · [专项验收](../../../scripts/verify-shunde2.mjs)
 
 运行时可以为规则地形和树冠生成远景索引。地形保留分块边缘的全部顶点，路口裁切和明显高差处使用完整网格。碰撞索引始终从原始三角形建立。栖霭湖的道路和地形在独立工作线程中按当前构建生成，桌面和手机离线包使用相同入口。
+
+整层道路或地形可以用 `appendPrepared({ vertices, indices })` 接入预生成的 `Float64Array` 顶点与 `Uint32Array` 索引。源缓冲在借用期间以及后续复用时须保持只读。空图层直接借用这两个数组，上传分块时才按 GPU 顶点布局转换为 Float32。要读取原精度几何，使用 `readShapeGeometry(shape)`。直接访问 `shape.vertices` 或 `shape.indices` 会取得可编辑的普通数组，并与源缓冲脱离。含有既有几何的图层会按顶点偏移追加。重复进入同一地图时，只有完整且无额外地形片段的不可变地形可以复用碰撞索引。 [网格与借用生命周期](../../core/shape.js) · [地形碰撞索引](../collision-index.js)
 
 ## 3. 接入落水、落崖和路面
 

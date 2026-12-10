@@ -1,10 +1,22 @@
 // @ts-check
+import { rideFeedback } from './ride-controls.js';
 
 export const bicycleMotion = Object.freeze({
   maxForkTravel: .058,
   brakeDive: 1.10,
   impactTravel: 1.20,
   cornerShoulderRoll: .28,
+  tuckReach: .105,
+  tuckPitch: -.36,
+  standRise: .165,
+  brakeShift: .080,
+  brakeRelief: .16,
+  fullBrakePitch: rideFeedback.brakePitchMax,
+});
+
+export const roadsideReplay = Object.freeze({
+  seconds: 8, samplesPerSecond: 15, minimumSeconds: 1,
+  shotSeconds: 3.8, eyeHeight: 1.42, shoulder: 4.4,
 });
 
 /** @type {Readonly<Record<string, readonly (readonly [number, number])[]>>} */

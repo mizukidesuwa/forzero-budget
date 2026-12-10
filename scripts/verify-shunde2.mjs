@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { PreparedShape, readShapeGeometry } from '../src/core/shape.js';
+import { meshCells } from '../src/render/bounds.js';
 import { rideCourse } from './lib/drive-course.mjs';
 import serverRouteRules from '../server/route-rules.cjs';
 import { rgb } from '../src/core/math.js';
@@ -89,6 +92,43 @@ setStorage({
 setActiveCampus('shunde2');
 buildRidingScene('shunde2');
 const query = createWorldQuery('shunde2');
+const preparedLayers = [road, terrain].map(mesh => mesh.borrowedGeometry);
+assert.ok(preparedLayers.every(source => source?.vertices instanceof Float64Array && source.indices instanceof Uint32Array));
+function geometryDigest({ vertices, indices }) {
+  return createHash('sha256').update(vertices instanceof Float64Array ? vertices : new Float64Array(vertices))
+    .update(indices instanceof Uint32Array ? indices : new Uint32Array(indices)).digest('hex');
+}
+const preparedDigests = preparedLayers.map(geometryDigest);
+
+// Prepared layers keep their source precision, working offsets and public Array editing API.
+{
+  const shape = new PreparedShape();
+  shape.triangle([.123456789123, 0, 0], [2, 1, 0], [0, 0, 2], '#eee');
+  const source = { vertices: new Float64Array(shape.vertices), indices: new Uint32Array(shape.indices) };
+  const reference = { vertices: shape.vertices.slice(), indices: shape.indices.slice() };
+  const uploads = [];
+  const gpu = { Mesh: class { constructor(data) { uploads.push(data); } } };
+  meshCells(gpu, [shape]);
+  shape.clearGeometry();
+  shape.appendPrepared(source);
+  meshCells(gpu, [shape]);
+  assert.equal(readShapeGeometry(shape), source, 'packing keeps the immutable source attached');
+  assert.deepEqual(uploads[1], uploads[0], 'packed vertices and ordered indices match the editable layer');
+  assert.ok(uploads[1].vertices instanceof Float32Array && uploads[1].indices instanceof Uint32Array);
+  assert.deepEqual(shape.vertices, reference.vertices);
+  assert.deepEqual(shape.indices, reference.indices);
+  assert.equal(shape.borrowedGeometry, null);
+  shape.vertices[0] += 1;
+  assert.equal(source.vertices[0], reference.vertices[0]);
+  shape.appendPrepared(source);
+  assert.deepEqual(shape.indices, [0, 1, 2, 3, 4, 5], 'appending to a populated layer rebases indices');
+  shape.clearGeometry();
+  shape.appendPrepared(source);
+  shape.clearGeometry();
+  assert.deepEqual(shape.vertices, []);
+  assert.deepEqual(shape.indices, []);
+  assert.equal(source.vertices[0], reference.vertices[0]);
+}
 
 // The shared palm emitter gives its fronds these two facet normals.
 const foliageVertices = foliage.vertices;
@@ -913,6 +953,7 @@ assert.ok(!foliageVertices.some((nx, i) => i % 11 === 3 && (
   const probes = [[x, z], [399.1, 64], [394.5, 58.3], [400, 40]];
   const ground = probes.map(([px, pz]) => query.terrainMeshHeight(px, pz));
   const meshSizes = [road, terrain].map(mesh => [mesh.vertices.length, mesh.indices.length]);
+  assert.deepEqual([road, terrain].map(geometryDigest), preparedDigests, 'ordinary Float64/Uint32 geometry is byte-identical');
   assert.ok(ground[0] > 0);
   assert.ok(ground.every(height => height !== null));
   assert.equal(otherMap.terrainMeshHeight(x, z), null);
@@ -922,6 +963,8 @@ assert.ok(!foliageVertices.some((nx, i) => i % 11 === 3 && (
   assert.equal(otherMap.terrainMeshHeight(0, 0), -.18);
   setActiveCampus('shunde2');
   buildRidingScene('shunde2');
+  for (const [i, shape] of [road, terrain].entries()) assert.equal(readShapeGeometry(shape), preparedLayers[i]);
+  assert.deepEqual(preparedLayers.map(geometryDigest), preparedDigests, 're-entry retains immutable road and terrain bytes');
   assert.deepEqual([road, terrain].map(mesh => [mesh.vertices.length, mesh.indices.length]), meshSizes);
   assert.deepEqual(probes.map(([px, pz]) => query.terrainMeshHeight(px, pz)), ground);
   assert.equal(otherMap.terrainMeshHeight(0, 0), null);
