@@ -9,7 +9,7 @@
 以 **《Lonely Mountains: Downhill》（LMD）** 的「看似粗糙，但不粗制滥造」为核心美学目标：**体块简练雕塑感、光影冷暖对比克制鲜明、微地景疏密有呼吸感、零第三方依赖与低带宽高流畅**。
 
 ### 要坚持的做法（DO）
-1. **高对比但克制的色彩脚本**：晴天保留 26° 左右低斜暖金阳光对照清冷天蓝/靛蓝暗部，在线性空间与 AgX 色调映射（线性饱和度克制在约 `1.15`）下呈现干净通透的沙盘微缩质感。
+1. 晴天用 26° 左右低斜暖金阳光对照清冷天蓝和靛蓝暗部，形成**高对比而克制的色彩**。场景用线性光照和 AgX 的基础色彩输出，让黄绿植被和橙红砖墙的色彩更柔和。
 2. **明确体块与接地重量感**：通过 2 级天气同步动态 CSM 软影 + 解析车身接触阴影（`uRiderPos` Contact AO）+ 道具底座顶点压暗，确保骑手、树干、长椅与石块牢牢“扎根”地面，尤其避免雨天漂浮感。
 3. **宏观地貌节奏，零视觉噪点**：草坡通过 15–40 m 大尺度色区与 `dFdx/dFdy` 半硬折面法线塑造雕塑起伏，微地景只在弯道外侧、树根脚和路肩边缘克制成组出现，让大块草坪保持干净呼吸感。
 4. **上传层非侵入式重塑**：涉及旧地图共享树木或景观几何重构时，优先在上传阶段（如 `foliage-sculpt.js`）处理，不改动 `src/world/` 原始构建顺序与物理随机流，保持 `scripts/verify-assets.mjs` 快照哈希零退化。
@@ -26,7 +26,7 @@
 
 | 模块 | 职责与核心机制 |
 | :--- | :--- |
-| [post-process.js](post-process.js) | `R11F_G11F_B10F`（支持回退）线性 HDR 缓冲、`DEPTH_COMPONENT24` MSAA 解析、半分辨率 Depth-Only SSAO（带 `curbMask` 路缘台阶防黑边）+ 交叉双边滤波、4 级 Dual Kawase Bloom。FXAA 用全分辨率 `RGB10_A2` 缓存复用 AgX（`1.15` 饱和）像素中心，亚像素边缘继续按 HDR、AO 与 Bloom 的原公式计算 |
+| [post-process.js](post-process.js) | `R11F_G11F_B10F`（支持回退）线性 HDR 缓冲、`DEPTH_COMPONENT24` MSAA 解析、半分辨率 Depth-Only SSAO（带 `curbMask` 路缘台阶防黑边）+ 交叉双边滤波、4 级 Dual Kawase Bloom。FXAA 用全分辨率 `RGB10_A2` 缓存复用 AgX 色调映射后的像素中心，亚像素边缘按 HDR、AO 与 Bloom 计算 |
 | [webgl-renderer.js](webgl-renderer.js) | 2 级天气同步动态 CSM（近景 22m 随车锚定 + 远景 145m 按 10m 阈值增量刷新）、按需裁剪水面平面反射（30 Hz 节流）、96m 分块实例微地景裁剪、`uRiderPos` 实时接触阴影、3D 雨丝与晴空飘浮光尘 |
 | [shaders.js](shaders.js) | 线性 GGX + 天空半球补光、15–40m 宏观暖黄绿/冷鼠尾草绿草坡 + 42% `dFdx/dFdy` 半硬折面法线、清澈青蓝水体与浅岸白浪、`fwidth` 抗锯齿路面标线与车辙微暗、雨天纵向车辙水膜与掠射 Fresnel 反光、`uRiderPos` 车身椭圆 Contact AO |
 | [atmosphere.js](atmosphere.js) | `day` / `sunset` / `night` / `rain` 四天气太阳角度、冷暖天光、高度雾、`exposure`/`aoStrength` 参数表，以及 2D 风斜细雨叠加（`drawRainOverlay`） |
