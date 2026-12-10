@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -17,22 +18,28 @@ const worker = await readFile(join(directory,'sw.js'),'utf8');
 const assets = JSON.parse(/const assets = new Set\((\[[^\n]+\])\.map/.exec(worker)[1]);
 const firstHash = /const cacheName = cachePrefix \+ "([a-f0-9]+)"/.exec(worker)[1];
 const secondHash = firstHash.slice(0,-1) + (firstHash.endsWith('0')?'1':'0');
-const files = new Map(await Promise.all(assets.map(async file=>[file,await readFile(join(directory,file))])));
-const scope = '/forzero-budget/';
 const version = 'PWA upgrade test';
+const files = new Map(await Promise.all(['index.html', ...assets].map(async file=>[file,await readFile(join(directory,file))])));
+const firstEntry = assets.find(file=>/^index-[a-f0-9]{20}\.html$/.test(file));
+assert.deepEqual(files.get(firstEntry), files.get('index.html'), 'Offline entry must match the published page');
+const updatedPage = Buffer.from(files.get('index.html').toString('utf8').replace('<title>','<title>'+version+' · '));
+const secondEntry = `index-${createHash('sha256').update(updatedPage).digest('hex').slice(0,20)}.html`;
+const updatedFiles = new Map(files).set('index.html', updatedPage).set(secondEntry, updatedPage);
+updatedFiles.delete(firstEntry);
+const updatedWorker = worker.replace(firstHash, secondHash).replaceAll(firstEntry, secondEntry);
+const scope = '/forzero-budget/';
 let offline = false, updated = false;
 const types = { html:'text/html', js:'text/javascript', css:'text/css', json:'application/manifest+json', png:'image/png' };
 
 const server = createServer((req,res)=>{
-  if (req.url==='/probe') { res.writeHead(200,{'Content-Type':'text/html'}).end('<title>Probe</title>'); return; }
   if (offline) { res.writeHead(503).end(); return; }
   const path = new URL(req.url,'http://localhost').pathname;
   if (!path.startsWith(scope)) { res.writeHead(404).end(); return; }
   const file = path.slice(scope.length) || 'index.html';
-  const data = file==='sw.js' ? (updated?worker.replace(firstHash,secondHash):worker) : files.get(file);
+  const data = file==='sw.js' ? (updated?updatedWorker:worker) : (updated?updatedFiles:files).get(file);
   if (!data) { res.writeHead(404).end(); return; }
   res.writeHead(200,{'Content-Type':types[file.split('.').at(-1)],'Cache-Control':'no-store'});
-  res.end(updated && file==='index.html' ? data.toString('utf8').replace('<title>','<title>'+version+' · ') : data);
+  res.end(data);
 });
 server.listen(0,'127.0.0.1');
 await once(server,'listening');
@@ -53,7 +60,7 @@ try {
       return result.result.value;
     }
     return {
-      sessionId,evaluate,close:()=>rpc('Target.closeTarget',{targetId}),
+      sessionId,evaluate,
       async navigate(url) { assert.ok(!(await rpc('Page.navigate',{url},sessionId)).errorText); },
       async wait(expression) {
         const deadline = Date.now()+20_000;
@@ -97,22 +104,26 @@ try {
 
   offline = false;
   updated = true;
-  await page.evaluate("navigator.serviceWorker.getRegistration().then(reg=>reg.update()).then(()=>true)");
-  await page.wait("navigator.serviceWorker.getRegistration().then(reg=>reg.waiting?.state==='installed')");
-  assert.ok(!(await page.evaluate('document.title')).includes(version));
-  const probe = await tab();
-  await probe.navigate(origin+'/probe');
-  await page.close();
-  await probe.wait(`caches.keys().then(keys=>keys.includes(${JSON.stringify(cache+secondHash)}) &&
-    !keys.includes(${JSON.stringify(cache+firstHash)}) && keys.includes('unrelated-app-cache'))`);
-  offline = true;
+  const existingDocument = await page.evaluate('performance.timeOrigin');
   const next = await tab();
-  await next.navigate(site+'?updated-offline');
+  await next.navigate(site+'?updated-online');
   await next.wait(`globalThis.__FORZERO__?.ready && document.title.includes(${JSON.stringify(version)})`);
+  await next.wait(`navigator.serviceWorker.getRegistration().then(async registration=>{
+    const keys=await caches.keys();
+    return registration.active?.state==='activated' && !registration.waiting &&
+      keys.includes(${JSON.stringify(cache+secondHash)}) && !keys.includes(${JSON.stringify(cache+firstHash)}) &&
+      keys.includes('unrelated-app-cache');
+  })`);
+  assert.ok(!(await page.evaluate('document.title')).includes(version));
+  assert.equal(await page.evaluate('performance.timeOrigin'), existingDocument, 'The open game must retain its document');
+  offline = true;
+  await next.navigate(site+'index.html?updated-offline');
+  await next.wait(`globalThis.__FORZERO__?.ready && location.search==='?updated-offline' &&
+    document.title.includes(${JSON.stringify(version)})`);
   assert.equal(await next.evaluate("localStorage.getItem('szu-litchi-bike-1')"),save);
   assert.equal(await next.evaluate("document.documentElement.lang"),'en');
   assert.equal(await next.evaluate('__FORZERO__.race.bike.gears'),'short');
-  console.log('Pages PWA passed scoped offline startup, API bypass, worker replacement, and saved language and bike build across an offline restart.');
+  console.log('Pages PWA passed online navigation during an upgrade with an open game, offline restart, scoped cache cleanup, API bypass, and saved language and bike build.');
 } finally {
   await browser?.close();
   await new Promise(done=>server.close(done));

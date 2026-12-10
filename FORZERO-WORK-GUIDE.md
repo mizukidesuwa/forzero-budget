@@ -82,7 +82,7 @@
 - Windows 上执行 `node scripts/verify-player-performance.mjs --hardware --desktop-only --require-target`，避免和其他负载同时运行。可加 `--baseline=<目录>` 进行同显卡对比。报告位于 `dist-v2/player-performance.verify.json`。
 - 托管 CI 使用 Chrome 软件渲染检查键盘、手机布局、触屏、地图导入和完赛等功能。帧时、输入延迟和运行内存预算在本机或有代表性的真机上验证。手机真机按同地图、天气和画质采集性能轨迹，记录具体机型、浏览器、刷新率和屏幕分辨率。
 - `npm run build:release` 生成 `dist-v2/desktop/`、桌面 ZIP、手机离线 HTML、地图作者套件和独立地图包 `grey-ridge-quarry.json`、`willow-lock-crossing.json`。游戏和套件文件名使用 `package.json` 的正式版本号。`npm run build` 的开发版手机文件为 `forzero-budget-mobile.html`。执行 `npm run build:release:win` 可生成内置 `runtime/node.exe` 的 Windows ZIP。
-- `npm run build -- --pages` 生成 `dist-v2/pages/`。Pages 工作流上传此目录，内容哈希绑定页面脚本和样式，Service Worker 缓存站点入口及本次构建的静态文件。
+- `npm run build -- --pages` 生成 `dist-v2/pages/`。Pages 工作流上传此目录，内容哈希绑定离线入口、脚本和样式。Service Worker 在线时优先请求最新入口，网络不可用时使用同一构建的缓存。新缓存安装完成后立即生效，已打开的游戏页面继续运行。
 - `npm run release:stage` 将归档和校验清单暂存到 `dist-v2/release/v<构建标识>/`。`npm run release:github` 默认按完整正式发布（含 Windows ZIP 与 Node 22 运行时）生成 `github-upload-<构建标识>/repo/` 和 `release-assets/`；仅生成无便携执行器的轻量对照包时显式传入 `--light`（`npm run release:github:light`）。
 - GitHub 导出先校验候选源码，再在隔离副本中运行 `npm ci` 和 `npm test`。验证通过后才替换旧导出，测试生成的依赖和构建文件留在隔离目录。
 - scripts/verification-catalog.mjs 列出检查入口与构建要求。scripts/verification-modules.mjs 将源码边界映射到源码检查、Windows 检查和正式产物上的浏览器检查，共享文件由受影响模块的检查并集覆盖。

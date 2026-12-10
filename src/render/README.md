@@ -32,7 +32,7 @@
 | [atmosphere.js](atmosphere.js) | `day` / `sunset` / `night` / `rain` 四天气太阳角度、冷暖天光、高度雾、`exposure`/`aoStrength` 参数表，以及 2D 风斜细雨叠加（`drawRainOverlay`） |
 | [foliage-sculpt.js](foliage-sculpt.js) | 上传阶段将孤立球状树冠重塑为 5 档和谐色相云团（暖橄榄、青玉绿、深松绿、暖鼠尾草、微赭石点缀）并叠加顶暖底冷垂直渐变；将悬空碎三角棕榈叶片重建为连贯 V 形弯折羽叶；原生阔叶树保留垂直暖冷分层 |
 | [roadside-props.js](roadside-props.js) | `96m×96m` 空间分块实例化 6 类纯视觉带底座 AO 微地景（`boulder`、`fernShrub`、`meadowGrass`、`wildflowers`、`roadPebbles`、`trailBollard`），按曲率外弯锚点、树根基座与克制路缘分布 |
-| [scene-upload.js](scene-upload.js) 与 [road-mesh.js](../world/maps/shunde2/road-mesh.js) | 网格分块上传并即时释放 `Shape` 数组；路面覆盖三角化同步插值横纵 UV，按 `vUv.y` 约定区分渲染模式：<br>• `vUv.y > 0.5`：标线绿道（中心奶油虚线 + 双侧白边线）<br>• `vUv.y < -1.5`：无标线铺装支路/接驳口（保留车辙与边缘柔化，避免跨线）<br>• `-1.5 <= vUv.y <= -0.5`：碎石步道<br>• `abs(vUv.y) <= 0.5`：旧图兼容路径（`szu`/`ucl`/`shunde` 无路面 UV 时自动回退，零标线误伤） |
+| [scene-upload.js](scene-upload.js) 与 [road-mesh.js](../world/maps/shunde2/road-mesh.js) | 网格分块上传并即时释放 `Shape` 数组。路面覆盖三角化同步插值横纵 UV。专用路面使用里程加 1 或负值标签。<br>• `vUv.y > 1.0001`：标线绿道，绘制中心虚线和两侧边线。<br>• `vUv.y < -1.5`：无标线铺装支路和接驳口，渲染车辙和路缘。<br>• `-1.5 <= vUv.y < -0.5`：碎石步道。<br>• 普通网格的 `vUv.y` 落在 `[0, 1]`，使用路面基础着色及地图自带的几何标线。 |
 | 默认骑手与载具（[everyday-rider.cjs](../data/everyday-rider.cjs)、[everyday-rider-mesh.js](../ride/everyday-rider-mesh.js)、[models.js](../ride/models.js)） | 默认骑手采用 `~1:5` 二次元双马尾水手服比例与层次背面轮廓；单车细节涵盖左盘碟刹、金属气嘴、后飞轮齿盘、紧凑后拨、刹车拉线与坐垫下尾包红灯（兼容车库 72 图元自定义皮肤管线） |
 
 ---
