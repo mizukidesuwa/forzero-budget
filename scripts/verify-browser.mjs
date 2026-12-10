@@ -2193,7 +2193,8 @@ try {
         try {
           f.activeCampus='shunde';
           r.worldQuery=f.createWorldQuery('shunde');
-          r.rider={...rider,...sample,speed:30,inPuddle:true,draft:{charge:.6}};
+          // Keep the layout sample independent of shelter accumulated during the touch checks.
+          r.rider={...rider,...sample,speed:30,inPuddle:true,draft:{charge:.6},windExposure:1};
           r.missedGate=true;
           f.updateHud();
           const view=box(f.stage), fps=box(u.fpsCounter), next=box(u.next), warning=box(u.routeWarning), camera=box(u.cameraToggle),
@@ -2201,6 +2202,7 @@ try {
             speedometer=box(document.querySelector('.speedometer')), grip=box(u.gripMeter),
             speed=box(document.querySelector('.speed-readout')), road=box(document.querySelector('.drive-road-row')),
             surface=box(u.surfaceType), grade=box(u.slopeGrade), roadName=document.querySelector('#roadName');
+          const statuses=[u.windPill,u.puddleStatus,u.draftPill];
           return {
             guidance:fps.width>0 && next.width>0 && fps.top>=next.bottom,
             routeFits:next.right <= view.right && next.left >= view.left,
@@ -2213,8 +2215,9 @@ try {
               (surface.right<=grade.left || grade.right<=surface.left || surface.bottom<=grade.top || grade.bottom<=surface.top),
             roadNameFits:Boolean(roadName && !roadName.hidden && roadName.textContent==='Shenbu Mountain Ascent' &&
               fitsHorizontally(box(roadName),speedometer)),
-            statusFits:[u.windPill,u.puddleStatus,u.draftPill].every(element=>!element.hidden &&
+            statusFits:statuses.every(element=>!element.hidden &&
               fitsHorizontally(box(element),view)) && u.windPill.textContent.includes('4.0'),
+            statusBounds:statuses.map(element=>[element.textContent,box(element).left,box(element).right]),
             warningFits:fitsHorizontally(warning,view) && warning.top>=view.top && warning.bottom<=view.bottom &&
               next.height>0 && (warning.bottom<=next.top || next.bottom<=warning.top),
             touchRecovery:u.routeWarning.textContent,
@@ -2228,9 +2231,10 @@ try {
           f.updateHud();
         }
       })()`);
-      const { bounds, guidance, routeFits, buttonsFit, cameraFits, warningFits, touchRecovery, ...drivingFit } = fit;
+      const { bounds, statusBounds, guidance, routeFits, buttonsFit, cameraFits, warningFits, touchRecovery, ...drivingFit } = fit;
       const layout = `${width}×${height} at 150%, stage/route/warning bounds ${JSON.stringify(bounds)}`;
-      assert.deepEqual(drivingFit,{gripFits:true,speedFits:true,roadFits:true,roadNameFits:true,statusFits:true},'Driving HUD: '+layout);
+      assert.deepEqual(drivingFit,{gripFits:true,speedFits:true,roadFits:true,roadNameFits:true,statusFits:true},
+        `Driving HUD: ${layout}, status text and horizontal bounds ${JSON.stringify(statusBounds)}`);
       assert.ok(warningFits,'Route warning and next checkpoint: '+layout);
       assert.match(touchRecovery,/Rejoin in Settings/,'Touch route recovery: '+layout);
       assert.deepEqual({guidance,routeFits,buttonsFit,cameraFits},

@@ -17,6 +17,7 @@
   - 通过 `npm run lint`、`npm run typecheck`、`npm run build`、`node scripts/verify-shunde2.mjs`、`node scripts/verify-esm-parity.mjs`、`node scripts/verify-assets.mjs` 和 `npm run verify:map-assets-perf`。沿用运行时、地图及资产基线。
   - CI 将开发构建生成的 `forzero-budget-mobile.html` 随桌面工件传给浏览器验证（`.github/workflows/ci.yml`）。
   - 托管软件渲染的四人专项在参与者就绪后开启房主画面，并为浏览器功能检查单独配置 CDP 调用超时（`scripts/verify-four-player.mjs`、`.github/workflows/browser-checks.yml`）。
+  - 手机 HUD 布局验收固定采样骑手的风场遮挡系数，并记录状态文字和边界，核对 150% 缩放时的状态布局和显示风速（`scripts/verify-browser.mjs`）。
   - 栖霭湖高程查询复用道路候选数据，林木上传按顶点编号使用紧凑索引，并在相应网格上传或重塑后释放源数组，降低四图切换的临时内存开销（`src/world/maps/shunde2.js`、`src/render/foliage-sculpt.js`、`src/render/scene-upload.js`）。
   - Radeon 610M 上两次 `node scripts/verify-performance.mjs --repeat-maps --route --memory --travel-input` 均通过，每次循环四图四轮。稳态 JS 堆最高 321.9 MiB，切图暂态最高 571.4 MiB。通过 `node scripts/verify-player-performance.mjs --hardware --desktop-only --require-target`，雨天快渲染帧间隔 P95 为 6.1 毫秒，输入到首次 WebGL 提交 P95 为 13.1 毫秒。
 
