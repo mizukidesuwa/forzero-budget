@@ -3,9 +3,21 @@
 ## Unreleased
 
 - **后续打磨**。
-  - 平滑 `shunde2` 起点/桥头近景路宽突变矩形台与支路平切接缝，微调开阔草坡中景宏观对比度并强化雨天车轮正下方接地阴影。
+  - 继续处理 `shunde2` 起点附近的路宽过渡和支路接缝，微调开阔草坡的中景对比度和雨天轮胎接地阴影。
   - 补齐 `sunset`/`night` 天气与 `szu`、`ucl`、`shunde` 另三张内置图的实机画面巡检，并复核手机离线单文件触屏画面。
   - 在二级设置菜单补充画质分级/低端机节能开关（支持关闭 SSAO/Bloom）。若后续四图切换稳态 JS 堆峰值逼近 640 MiB，再评估 `Shape` 44B → 28B 顶点压缩。
+
+## 4.0.2
+
+- 构建 Windows 免安装版、轻量桌面版、手机离线版和地图作者套件。两个桌面归档均验证了启动及 4.0.1 存档迁移，Windows 免安装版还在空 `PATH` 下使用包内 Node.js 完成建房。正式构建通过 `npm run lint`、`npm run typecheck`、`npm run build:release -- --bundle-node` 和栖霭湖、地形过渡、确定性竞速、地图资产预算及运行时对拍五项专项。
+
+- 修复栖霭湖苇汐回湾的横向高程接缝。北桥头以 12 厘米间距扫描，最大高差由 1.35 米降至 5.8 厘米。苇汐桥渠面只给实际铺装留出通行范围，栏杆碰撞使用可见路缘石的端点和宽度。可骑区域登记 1,355 根实体树干，每根按发射器提交的根部半径建立足迹，并按地形三角面接地。桥栏双侧冲撞、树干正撞和贴边绕行均通过。核心路径见 `src/world/maps/shunde2.js`、`src/data/shunde2-road.js` 和 `src/world/assets/trees.js`。
+- 检查点统一核对过线高度，常规赛段可正常通过低跳，桥上桥下不能互相计时。斜切路肩时驱动力读取后轴路面，转向抓地读取前轴路面。通过雨天斜切路肩及单车、轮椅带刹车斜落地。栖霭湖环湖和下坡两条固定线路完赛，镜头桥区采样的单帧相对车身高度变化 P95 约 4 毫米，远端坡度算法相对本机俯仰的差值 P95 分别为 0.08° 和 0.25°。核心路径见 `src/ride/{physics,terrain-contact}.js` 和 `src/race/records.js`。
+- 更新 `scripts/fixtures/map-registered-regression.json` 中栖霭湖的地形与碰撞摘要，以及 `ride-controls-runtime-v3.json` 中前后轴分别读取材质后的轨迹。保留赛线、历史运行时快照和资产预算。通过 `npm run lint`、`npm run typecheck`、`npm run build`、`npm test -- --skip-build`（22 项）、`npm run verify:map-assets-perf` 及栖霭湖、确定性竞速、尾流专项。
+- 通过 `node scripts/verify-browser.mjs`、`node scripts/verify-four-player.mjs --shunde2` 和 `node scripts/verify-ride-presentation.mjs --hardware`。`node scripts/verify-player-performance.mjs --hardware --desktop-only --require-target` 在 Radeon 610M、Chrome 158、栖霭湖雨天、920 × 389 基础档 FXAA 上采样 360 帧和八次输入，P95 帧间隔为 6.10 毫秒，P95 输入响应为 13.50 毫秒。
+
+- 四种载具按前后轴计算接地、俯仰和垂直速度。前后轴可独立接地。高速过坡顶会带着向上的速度离地，驶过落差时按重力下落，重新接地后恢复轮胎抓地。落地冲击驱动声音和车身反馈，离地的车轮暂停扬尘和胎印。路边回放记录车身俯仰。核心路径见 `src/ride/{terrain-contact,physics,ride-feedback}.js`、`src/data/surfaces.js` 和 `src/replay/ride-clip.js`。
+- 驾驶规则更新为 `ride-controls-v3`。在固定小起伏上，车身单步峰值高差从 40 mm 降到 8 mm。四种载具通过单轴支撑、离地轨迹、空中制动与转向、落地恢复和复位检查。9 条固定赛线保留原完赛、检查点和奖牌结果。新增 `scripts/fixtures/ride-controls-runtime-v3.json`，沿用发布版 `runtime-baseline.json` 的地形、赛道及直线加速段快照。通过 `npm run lint`、`npm run typecheck`、`npm run build`、`npm test -- --skip-build`（22 项），以及栖霭湖、确定性竞速和尾流专项。通过 `node scripts/verify-browser.mjs`、`node scripts/verify-four-player.mjs --shunde2`、`node scripts/verify-ride-presentation.mjs --hardware` 和 `node scripts/verify-ride-audio.mjs`。
 
 ## 4.0.1
 

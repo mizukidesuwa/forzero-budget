@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   CITY_ASPHALT, PHYSICS_STEP, ROAD_Y, buildRidingScene, clearWorldShapes, createWorldQuery, emitTerrain, getPreferences,
-  makeCyclist, moveCyclist, registerCampus, scenery, setActiveCampus, setPreferences, water,
+  makeCyclist, moveCyclist, registerCampus, scenery, setActiveCampus, setActiveWeather, setPreferences, water,
 } from '../src/test-exports.js';
 import { rideCamera } from '../src/render/ride-camera.js';
 import { cacheLastElevation } from '../src/world/query.js';
@@ -9,6 +9,8 @@ import { indexStreets, streetCell } from '../src/world/spatial-grid.js';
 import { Shape } from '../src/core/shape.js';
 import { worldState } from '../src/core/state.js';
 import { preparedTerrainIndex, sampleMeshSurface } from '../src/world/mesh-surface.js';
+import { terrainContactRules } from '../src/data/surfaces.js';
+import { crossesRaceLine } from '../src/race/records.js';
 
 {
   const path = { width: 2, rows: [{ p: [-12, 0, -13] }, { p: [12, 0, -13] }] };
@@ -99,7 +101,11 @@ assert.equal(slidingToEdge.hazard, 'cliff', 'an axis slide classifies the positi
 const curb = terrain('test-curb', x => x >= 0 ? .15 : 0);
 const curbRider = riderAt(curb, { x: -.02 });
 step(curbRider, curb);
-assert.ok(curbRider.position[0] > 0 && curbRider.position[1] > .15, 'small curb remains passable');
+assert.ok(curbRider.position[0] > 0 && curbRider.terrainContact.pitch > 0, 'the front wheel rises first at a passable curb');
+for (let i = 0; i < 80; i++) step(curbRider, curb);
+assert.ok(curbRider.position[0] > 1 && Math.abs(curbRider.position[1] - (.15 + roadY)) < .002,
+  'both wheels clear the curb and settle onto its upper surface');
+assert.ok(curbRider.terrainContact.front && curbRider.terrainContact.rear);
 
 const stepLimit = terrain('test-step-limit', x => x >= 0 ? 8.4 : 8);
 const atStepLimit = riderAt(stepLimit, { x: -.02 });
@@ -121,7 +127,119 @@ for (const speed of [1, 12]) {
 const ramp = terrain('test-ramp', x => 10 * Math.max(0, x));
 const rampRider = riderAt(ramp, { x: -.02, speed: 12, vehicle: 'trail' });
 step(rampRider, ramp);
-assert.ok(rampRider.position[0] > 0 && rampRider.position[1] > .7, 'a continuous rise is passable even with a large rise per tick');
+const [rampX, rampY, rampZ] = rampRider.position;
+assert.ok(rampX > 0 && rampY >= ramp.rideElevation(rampX, rampZ) - terrainContactRules.chassisClearance,
+  'a continuous rise is passable and stays above the chassis clearance floor');
+
+const drop = terrain('test-contact-drop', x => x < 0 ? 1 : 0);
+const coast = { ...drive, gas: false };
+for (const vehicle of ['bike', 'ebike', 'trail', 'chair']) {
+  const rider = riderAt(drop, { x: -2, speed: 9, vehicle });
+  let singleWheel = false;
+  for (let tick = 0; tick < 90; tick++) {
+    step(rider, drop, coast);
+    const { front, rear } = rider.terrainContact;
+    singleWheel ||= front !== rear;
+    if (!front && !rear && rider.position[0] > 0) break;
+  }
+  assert.ok(singleWheel, `${vehicle} must ride through a single-wheel contact phase`);
+  assert.ok(rider.position[0] > 0 && rider.position[1] > .8 && !rider.terrainContact.front && !rider.terrainContact.rear,
+    `${vehicle} must go airborne over the edge while retaining its height`);
+  const airStart = rider.position[1], airVelocity = rider.terrainContact.verticalSpeed;
+  const brake = structuredClone(rider), pedal = structuredClone(rider);
+  brake.yawRate = pedal.yawRate = .35;
+  brake.lean = pedal.lean = .20;
+  for (let tick = 1; tick <= 12; tick++) {
+    step(brake, drop, { ...coast, brake: true, steering: 1 });
+    step(pedal, drop, { ...drive, steering: -1 });
+    assert.deepEqual(brake.position, pedal.position, `${vehicle} airborne input cannot change its trajectory`);
+    assert.equal(brake.speed, pedal.speed);
+    assert.equal(brake.gripLoad, 0);
+    const t = tick * PHYSICS_STEP;
+    assert.ok(Math.abs(brake.position[1] - (airStart + airVelocity * t - .5 * terrainContactRules.gravity * t * t)) < 1e-9,
+      `${vehicle} must follow a gravity-driven trajectory`);
+  }
+  let landing = 0;
+  for (let tick = 0; tick < 120; tick++) {
+    step(rider, drop, coast);
+    landing = Math.max(landing, rider.terrainContact.landing);
+  }
+  assert.ok(landing > .5 && rider.terrainContact.front && rider.terrainContact.rear && Math.abs(rider.position[1] - roadY) < .002,
+    `${vehicle} must register landing and settle back to two-wheel contact`);
+  step(rider, drop, { ...coast, brake: true });
+  assert.ok(rider.brakeDeceleration > 1, `${vehicle} must regain braking grip after landing`);
+  pedal.position = [10, roadY, 0];
+  pedal.speed = 0;
+  step(pedal, drop, coast);
+  assert.ok(pedal.terrainContact.front && pedal.terrainContact.rear && Math.abs(pedal.terrainContact.verticalSpeed) < .001,
+    `${vehicle} must discard airborne momentum on relocation`);
+}
+
+const ripple = terrain('test-contact-ripple', x => .02 * Math.sin(x * 30));
+const roughRider = riderAt(ripple, { x: -2, speed: 9, vehicle: 'bike' });
+let rawPeak = 0, chassisPeak = 0;
+for (let tick = 0; tick < 100; tick++) {
+  const [x, y] = roughRider.position;
+  step(roughRider, ripple);
+  assert.ok(roughRider.terrainContact.front && roughRider.terrainContact.rear, 'small repeated facets retain traction');
+  if (tick < 10) continue;
+  rawPeak = Math.max(rawPeak, Math.abs(ripple.rideElevation(x, 0) - ripple.rideElevation(roughRider.position[0], 0)));
+  chassisPeak = Math.max(chassisPeak, Math.abs(roughRider.position[1] - y));
+}
+assert.ok(chassisPeak < rawPeak * .7, `wheel support reduces repeated chassis jumps from ${rawPeak} to ${chassisPeak}`);
+
+const crestHeight = x => x < 0 ? .22 * x : -.17 * Math.min(4, x);
+const crest = terrain('test-contact-crest', crestHeight, { riderGrade: ([x]) => crestHeight(x + .5) - crestHeight(x - .5) });
+const crestRider = riderAt(crest, { x: -4, speed: 12, vehicle: 'bike' });
+let positiveLaunch = false, peakY = -Infinity, impacts = 0;
+for (let tick = 0; tick < 150; tick++) {
+  step(crestRider, crest, coast);
+  const { front, rear, verticalSpeed, landing } = crestRider.terrainContact;
+  if (!front && !rear && verticalSpeed > 0) positiveLaunch = true;
+  peakY = Math.max(peakY, crestRider.position[1]);
+  if (landing > 0) impacts++;
+}
+assert.ok(positiveLaunch && peakY > roadY + .10, 'a fast rider carries uphill momentum into flight over a convex crest');
+assert.equal(impacts, 1, 'landing dissipates vertical velocity in a single impact');
+
+// Cross a wet shoulder obliquely while the chassis is already over the grass.
+{
+  setActiveWeather('rain');
+  const shoulder = terrain('test-wet-shoulder', () => 0, { surfaceAt: (_x, z) => z < 0 });
+  const paved = terrain('test-wet-paved', () => 0);
+  const grass = terrain('test-wet-grass', () => 0, { surfaceAt: () => false });
+  const setups = [shoulder, paved, grass].map(query => {
+    const rider = riderAt(query, { x: 0, z: -.075, speed: 6, vehicle: 'bike', heading: Math.PI / 6 });
+    rider.throttle = 1;
+    return { rider, query };
+  });
+  const steer = { ...drive, steering: .85 };
+  for (let i = 0; i < 8; i++) for (const { rider, query } of setups) step(rider, query, steer);
+  const [mixed, onPavement, onGrass] = setups.map(({ rider }) => rider);
+  assert.equal(mixed.surfaceKind, 'grass');
+  assert.equal(mixed.terrainContact.rearSurface, 'paved');
+  assert.equal(mixed.terrainContact.frontSurface, 'grass');
+  assert.ok(Math.abs(mixed.speed - onPavement.speed) < .02 && mixed.speed > onGrass.speed + .07,
+    'The driven rear tyre keeps its asphalt traction until it actually crosses the edge');
+  assert.ok(mixed.gripLoad > onPavement.gripLoad + .08 && Math.abs(mixed.gripLoad - onGrass.gripLoad) < .02,
+    'Steering grip follows the front tyre onto the grass first');
+
+  for (const vehicle of ['bike', 'chair']) {
+    const rider = riderAt(drop, { x: -2, speed: 9, vehicle, heading: .15 });
+    let landed = false, braking = false;
+    for (let i = 0; i < 135; i++) {
+      const before = rider.speed;
+      const inFlight = rider.terrainContact?.awaitingLanding;
+      step(rider, drop, inFlight || landed ? { ...coast, brake: true, steering: .35 } : coast);
+      if (rider.terrainContact.landing > 0) {
+        assert.ok(!landed && !rider.hazard && before - rider.speed < .2, 'An oblique wet landing must not instantly stop the vehicle');
+        landed = true;
+      } else if (landed) braking ||= rider.brakeDeceleration > 1;
+    }
+    assert.ok(braking, `${vehicle} regains braking after an oblique wet landing`);
+  }
+  setActiveWeather('day');
+}
 
 const visibleBank = terrain('test-mesh-bank', () => 0, {
   buildScene() {
@@ -211,6 +329,25 @@ step(onDeck, deck);
 assert.equal(onDeck.position[0], -.02, 'a step within the active deck surface blocks travel');
 assert.ok(Math.abs(onDeck.position[1] - (6 + roadY - CITY_ASPHALT)) < .001);
 
+// Ordinary gates and overlapping route layers use the height at the crossing itself.
+{
+  const gate = { p: [0, 8 + ROAD_Y, 0], f: [1, 0, 0], side: [0, 0, -1], half: 2, rise: 0 };
+  const cross = (fromY, toY, event, query, target = gate) =>
+    crossesRaceLine(target, [-.25, fromY, 0], [.25, toY, 0], event, query);
+  const road = terrain('test-ground-gate', () => 8);
+  const event = { campus: road.campus };
+  assert.equal(cross(8 + ROAD_Y, 8 + ROAD_Y, event, road), .5);
+  assert.equal(cross(8.3, 8.7, event, road), .5, 'A low jump still passes an ordinary gate');
+  assert.equal(cross(8.8, 9.4, event, road), null, 'An ordinary gate rejects a high crossing');
+  assert.equal(cross(6.5, 6.5, event, road), null, 'An ordinary gate rejects a crossing below the road');
+  const layers = terrain('test-layered-gates', () => 8, { flyoverAt: () => 14 });
+  const raised = { ...gate, rise: 6 };
+  const layered = { campus: layers.campus, flyover: true };
+  assert.equal(cross(14.2, 14.4, layered, layers, raised), .5, 'The bridge gate admits a low jump on the bridge');
+  assert.equal(cross(8.1, 8.3, layered, layers, raised), null, 'Riding underneath does not pass the bridge gate');
+  assert.equal(cross(14.2, 14.4, layered, layers), null, 'Riding on the bridge does not pass a lower gate');
+}
+
 const bridgeOverCliff = terrain('test-bridge-over-cliff', ledge, { flyoverAt: () => 14 });
 const upperRider = riderAt(bridgeOverCliff, { x: -.02, y: 14 + roadY - CITY_ASPHALT });
 step(upperRider, bridgeOverCliff);
@@ -239,7 +376,11 @@ assert.equal(ridingIntoCliff.position[0], -.02, 'a ground step above an active d
 const deckEntry = terrain('test-deck-entry', () => 8, { flyoverAt: x => x < 0 ? null : 8.39 });
 const enteringDeck = riderAt(deckEntry, { x: -.02 });
 step(enteringDeck, deckEntry);
-assert.ok(enteringDeck.position[0] > 0 && enteringDeck.position[1] > 8.39, 'the shallow deck entry on elevated terrain stays rideable');
+assert.ok(enteringDeck.position[0] > 0 && enteringDeck.terrainContact.overDeck && enteringDeck.terrainContact.pitch > 0,
+  'the front axle climbs the shallow deck entry on elevated terrain');
+for (let tick = 0; tick < 90; tick++) step(enteringDeck, deckEntry);
+assert.ok(enteringDeck.position[0] > 1 && Math.abs(enteringDeck.position[1] - (8.39 + roadY - CITY_ASPHALT)) < .001 &&
+  enteringDeck.terrainContact.front && enteringDeck.terrainContact.rear, 'both axles settle on the deck');
 
 const preferences = getPreferences();
 try {
@@ -260,4 +401,4 @@ try {
   setPreferences(preferences);
 }
 
-console.log('Terrain transitions passed: four stock vehicles, reverse, wall sliding, cliff recovery, grass and paved ramps, automatic mesh collision and camera clearance, scene changes, curbs, swept ridge, bridge layers and rider contact.');
+console.log(`Terrain transitions passed: launch, single-wheel support, wet shoulder and landing, airborne inputs, ${chassisPeak.toFixed(3)} m vs ${rawPeak.toFixed(3)} m peak rise over small facets, reverse, wall slides, cliffs, ramps, curbs, mesh collision, checkpoint heights and bridge layers.`);

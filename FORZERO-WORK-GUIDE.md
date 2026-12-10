@@ -14,7 +14,7 @@
 | `src/ui/language.js`、`src/ui/presentation-text.js`、`src/data/english-text.js` | 设置语言选择、界面词条和动态文案。翻译应用于界面与俯视地图文字。路线身份、记录键及场景招牌沿用原数据 | `npm run verify:hygiene`、`node scripts/verify-browser.mjs`、`node scripts/verify-four-player.mjs --drive` |
 | `src/ui/app.js`、`friend-duel.js`、`medal-travel.js`、`workshop-ui.js`、`workshop-loadouts.js`、`race-review-ui.js`、`settings-dialog.js` | 主舞台、模块装配与帧循环调度、友人对战弹窗、勋章/站点旅行与海拔图、车库/预算/四载具自定义配装槽/皮肤导入 UI、赛段复盘与单练控制、二级设置面板 | `npm run build`、`npm run verify:hygiene`、`node scripts/verify-browser.mjs` |
 | `src/data/interface.js`、`src/ui/hud-controls.js`、`src/render/ride-camera.js` | 共用驾驶仪表（车速、路况、坡度、抓地、技能与状态）、HUD / 触屏按钮缩放、全屏视角控制与三档镜头 | `node scripts/verify-browser.mjs`、`node scripts/verify-save.mjs` |
-| `src/ui/drive-input.js`、`src/ride/control-state.js`、`src/data/ride-controls.js` | 键盘两段转向、原生标准手柄与触屏 120 Hz 转向轴、过弯物理（倾角惯性/渐进滑移/循迹刹车）及切向擦墙。驾驶规则修订为 `ride-controls-v2` | `node scripts/verify-ride-controls.mjs`、`node scripts/verify-browser.mjs` |
+| `src/ui/drive-input.js`、`src/ride/control-state.js`、`src/data/ride-controls.js` | 键盘两段转向、原生标准手柄与触屏 120 Hz 转向轴、过弯物理（倾角惯性/渐进滑移/循迹刹车）及切向擦墙。当前驾驶规则为 `ride-controls-v3` | `node scripts/verify-ride-controls.mjs`、`node scripts/verify-browser.mjs` |
 | `src/ride/ride-feedback.js`、`src/ride/models.js`、`src/ui/audio.js` | 车辆与骑手姿态、路面细振、路面声和擦胎声读取骑行状态 | `node scripts/verify-ride-controls.mjs`、`node scripts/verify-ride-audio.mjs` |
 | `src/ui/scene-hud.js`、`src/ui/race-hud.js`、`src/ui/mode-hud.js`、`src/styles/hud-compact.css` | 骑行时的计时与任务、导航与警告、阶段提示共用布局与渲染入口。玩法模块提供显示状态 | `node scripts/verify-browser.mjs`、`node scripts/verify-four-player.mjs` |
 | `src/data/vehicles.js`、`parts.js`、`surfaces.js`、`src/ride/loadouts.js` | `src/ride/vehicles.js`、`physics.js` 组装四车型五槽调校，并维护四载具 4 槽自定义配装契约与存档持久化（`loadouts.js` 已启用 `// @ts-check`）。动力车技能槽只作用于原车技能，火箭沿用独立短爆发 | `npm run typecheck`、`node scripts/verify-data.mjs`、`node scripts/verify-browser.mjs` |
@@ -35,6 +35,7 @@
 | `src/world/ride-environment.js`、`src/world/environment.js`、`src/race/environment-key.js`、`src/race/time-trial.js`、`src/race/records.js` | 发车时冻结天气、风场、交通和碰撞。好友影子可在匹配设置下复现房间车流与阵风种子，成绩按完整环境标识比较。旧环境元数据按档案处理 | `node scripts/verify-deterministic-race.mjs`、`node scripts/verify-browser.mjs`、`node scripts/verify-save.mjs` |
 | `src/world/geometry.js`、`src/world/spatial-grid.js`、`src/world/scene-builder.js`、`src/world/collision-index.js`、`src/world/mesh-surface.js`、`src/world/query.js` | `emitTerrain()` 地形入口、无环道路空间网格（`spatial-grid.js`）、共享网格索引、`surfaceKindAt()` 的路面查询和 `flyoverAt()` 的多层支撑 | `node scripts/verify-terrain-transition.mjs`、`node scripts/verify-maps.mjs`、`node scripts/verify-esm-parity.mjs` |
 | `src/ride/terrain-transition.js`、`src/ride/physics.js`、`src/render/ride-camera.js` | 移动、滑移和碰撞推挤的落点判定，镜头地形避让 | `node scripts/verify-terrain-transition.mjs`、`node scripts/verify-maps.mjs` |
+| `src/ride/terrain-contact.js`、`src/data/surfaces.js` | 按车型采样前后轴，计算车身垂直速度、俯仰、离地和落地冲击。驱动按后轴路面，转向按前轴路面，轮胎反馈读取接触状态 | `node scripts/verify-terrain-transition.mjs`、`node scripts/verify-esm-parity.mjs`、`node scripts/verify-replay-record.mjs` |
 | `src/render/webgl-renderer.js`、`src/render/post-process.js`、`src/render/shaders.js`、`src/render/atmosphere.js` | HDR + AgX + 半分辨率 SSAO + Bloom + FXAA 合成、2 级动态 CSM 与全天候单车 `uRiderPos` 接地阴影、宏观半硬折面地形、清澈水体与天气光照 | `npm run lint`、`npm run typecheck`、`node scripts/verify-browser-startup.mjs`、`node scripts/compare-ride-rendering.mjs` |
 | `src/data/ride-presentation.js`、`src/render/{tire-effects,tire-particles,tire-tracks,bicycle-presentation,local-lights}.js` | 读取路面、抓地、制动和坡度。GPU 推进轮胎粒子，按轮迹留刹车印，自行车前叉伸缩与骑手重心走显示链路，黄昏和夜间从场景灯位选取近灯 | `node scripts/verify-ride-presentation.mjs`、`node scripts/compare-ride-rendering.mjs` |
 | `src/render/foliage-sculpt.js`、`src/render/roadside-props.js`、`src/render/scene-upload.js`、`src/render/README.md` | 上传期重塑五档色相云团林木与连贯弯折棕榈羽叶、96m 分块弯道/树根组团微地景、网格即时释放与美术渲染规范（两者均启用 `// @ts-check`） | `npm run typecheck`、`node scripts/verify-assets.mjs`、`node scripts/compare-ride-rendering.mjs` |
@@ -182,7 +183,7 @@ node szu-litchi-dev/online/verify.mjs                        # 联机服务端 A
 
 - 使用 `npm run build` 生成开发构建，用 `npm run build:release` 生成发行构建。依赖缺失时运行 `npm ci`。
 - `node scripts/verify-esm-parity.mjs` 使用 `scripts/fixtures/runtime-baseline.json` 中公开 v2.6.0 发布源码生成的固定快照。`npm test` 和 `npm run verify:all` 均执行这项检查。
-- 驾驶验收用 `scripts/fixtures/ride-controls-v2.6.6.json` 对照 v2.6.6 转向与制动基准。ESM 对拍保留原地形、路线和纯直线加速段（`tick < 240`）轨迹快照，使用 `scripts/fixtures/ride-controls-runtime-v2.json` 核对 `ride-controls-v2` 转向、制动、擦墙轨迹和 9 条固定赛道用时。可用 `node scripts/verify-esm-parity.mjs --capture-current-physics` 输出当前规则的对照值，审阅差异后再写入夹具。
+- 驾驶验收用 `scripts/fixtures/ride-controls-v2.6.6.json` 对照 v2.6.6 转向与制动基准。ESM 继续核对发布版的地形、路线、纯直线加速段（`tick < 240`）轨迹和 9 条固定赛道的完赛与奖牌。`scripts/fixtures/ride-controls-runtime-v3.json` 记录 `ride-controls-v3` 的完整轨迹和完赛用时。可用 `node scripts/verify-esm-parity.mjs --capture-current-physics` 输出当前规则的对照值，审阅差异后再写入夹具。
 - 下次刷新基线时，使用当时最近一次正式发布标签的干净 Git 检出，通过 `node scripts/verify-esm-parity.mjs --capture-from=<检出目录>` 输出 JSON。与仓库中的快照比对并审阅差异后，再更新基线与更新日志。
 - 2.1.2 地图资产与性能基线的入口见下方地图资产章节。
 

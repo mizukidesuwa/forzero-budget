@@ -26,6 +26,7 @@ import { renderer } from '../render/webgl-renderer.js';
 import { GhostFileError, loadFriendGhost } from '../replay/ghost.js';
 import { soloBudget } from '../ride/budget.js';
 import { createRideFeedback } from '../ride/ride-feedback.js';
+import { currentTerrainContact } from '../ride/terrain-contact.js';
 import {
   bicycleRigCache,
   poweredPose, riderSkinBodyCache, uploadPoweredRig,
@@ -1037,7 +1038,7 @@ function run() {
     lastStageWidth=width;lastStageHeight=height;renderedSettings=graphicsRevision;
     const rw = Math.max(1,Math.round(width*dpr)), rh = Math.max(1,Math.round(height*dpr));
     if (canvas.width !== rw || canvas.height !== rh) { canvas.width = rw; canvas.height = rh; }
-    const pitch = Math.atan(riderGrade(p, poseVisual.heading));
+    const pitch = poseVisual.terrainPitch ?? currentTerrainContact(poseVisual)?.pitch ?? Math.atan(riderGrade(p, poseVisual.heading));
     const cameraView = preferences.cameraView;
     const firstPerson = !playback && cameraView === 'first';
     const liveSteering = controlsLocked ? 0 : updateDrive().steering;
@@ -1081,7 +1082,7 @@ function run() {
     }
     if (!controlsLocked && !race.paused && !getOnlineRoom() && (race.phase === 'free' || race.phase === 'race') &&
         rideClips.clip.due(dt, rider.speed)) {
-      rideClips.clip.push({ position:p, heading:poseVisual.heading, travel:poseVisual.travel, lean:poseVisual.lean,
+      rideClips.clip.push({ position:p, heading:poseVisual.heading, travel:poseVisual.travel, lean:poseVisual.lean, terrainPitch:pitch,
         speed:rider.speed, vehicle:rider.vehicle, pedalPhase:rider.pedalPhase ?? 0, stand:rider.stand ?? 0, tuck:rider.tuck ?? 0,
         ...visual, sceneTime:waterTime, trafficTime:raceTrafficTime(race) });
     }

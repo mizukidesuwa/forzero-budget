@@ -16,7 +16,7 @@ import { normalizeRouteSpec, parseRouteCode } from '../src/race/route-code.js';
 import { weeklySeed } from '../src/race/seed-code.js';
 import { routeValidationError } from '../src/race/route-validation.js';
 import { checkpointRecordKey, legacyCheckpointRecordKey, loadBest, personalResultHistory, readRecord, recordKey } from '../src/race/records.js';
-import { pointDistance, putObstacle, streetCell } from '../src/world/geometry.js';
+import { campusFixtures, pointDistance, putObstacle, streetCell } from '../src/world/geometry.js';
 import { resolveRouteRef, routeRefForCourse } from '../src/world/route-resolver.js';
 import { park2DirectionSigns } from '../src/world/maps/shunde2.js';
 import {
@@ -212,6 +212,53 @@ assert.ok(!foliageVertices.some((nx, i) => i % 11 === 3 && (
   const recovered = park2NearestRoad(399, 88);
   assert.equal(park2InWater(recovered.p[0], recovered.p[2]), false);
   assert.ok(Math.hypot(recovered.p[0] - 399, recovered.p[2] - 88) < 5.0, 'Recover on arch bridge should land on bridge');
+
+  const frame = courseFrame(park2BridgePath, 34);
+  const drive = { gas: true, brake: false, left: false, right: false, sprint: false };
+  for (const side of [-1, 1]) {
+    const dx = frame.side[0] * side, dz = frame.side[2] * side;
+    const point = offset => [frame.p[0] + dx * offset, frame.p[2] + dz * offset];
+    assert.ok(!park2InWater(...point(3.45)) && park2InWater(...point(4.15)), 'Only the paved bridge width is dry over the canal');
+    assert.equal(park2Fixture(...point(2.9), .28), null, 'The inner deck remains clear');
+    const rail = park2Fixture(...point(3.5), 0, park2BridgeHeightAt(34));
+    assert.equal(rail?.kind, 'bridge-rail');
+    assert.equal(park2Fixture(...point(3.5), 0, rail.base - .3), null, 'The rail must not block underneath the bridge');
+    const rider = makeCyclist(shunde2Courses[0], stockBike, 'bike', null, query);
+    Object.assign(rider, { position: query.onCampusGround(frame.p), heading: Math.atan2(dz, dx), speed: 12 });
+    for (let i = 0; i < 140; i++) moveCyclist(rider, drive, 1 / 120, false, null, null, [], query);
+    const outward = dx * (rider.position[0] - frame.p[0]) + dz * (rider.position[2] - frame.p[2]);
+    assert.ok(outward > 2.9 && outward < 3.1 && rider.speed < .1 && !rider.hazard, 'The visible rail must stop the rider before the water');
+  }
+
+  // The west bank used to change height abruptly 9 m from the bridge center.
+  for (let z = 58; z <= 68; z += .2) {
+    for (let x = 386; x <= 394; x += .12) {
+      assert.ok(Math.abs(park2Height(x, z) - park2Height(x + .12, z)) < .12, `North landing has an invisible step at ${x}, ${z}`);
+    }
+  }
+}
+
+// Nearby vegetation registers the root of each visible trunk, excluding the canopy.
+{
+  const trunks = campusFixtures.filter(fixture => fixture.kind === 'tree-trunk');
+  assert.ok(trunks.length > 1000, 'The reachable park trees should have individual, indexed trunks');
+  for (const { x, z, base, radius, w, depth } of trunks) {
+    assert.ok(radius > 0 && w === 2 * radius && depth === w && !park2InWater(x, z) && !park2Paved(x, z));
+    const ground = query.terrainMeshHeight(x, z);
+    assert.ok(ground !== null && Math.abs(ground - base) < .30, `Trunk at ${x}, ${z} touches the rendered surface`);
+  }
+  const tree = trunks.find(({ x, z }) => Math.hypot(x - 389.297, z - 138.878) < .02);
+  assert.ok(tree, 'Keep the tree beside the south approach');
+  const { x, z, radius } = tree, y = query.rideElevation(x, z);
+  assert.equal(park2Fixture(x + radius - .02, z, 0, y), tree);
+  assert.equal(park2Fixture(x + radius + .02, z, 0, y), null);
+  assert.ok(query.safeToRide(x, z + radius + .35, true), 'The rider can pass next to the visible trunk');
+  const rider = makeCyclist(shunde2Courses[0], stockBike, 'bike', null, query);
+  Object.assign(rider, { position: query.onCampusGround([x - 2, ROAD_Y, z]), heading: 0, speed: 5 });
+  const drive = { gas: true, brake: false, left: false, right: false, sprint: false };
+  for (let i = 0; i < 140; i++) moveCyclist(rider, drive, 1 / 120, false, null, null, [], query);
+  assert.ok(Math.abs(rider.position[0] - (x - radius - .28)) < .06 && rider.speed < .1 && !rider.hazard,
+    'A straight ride toward the tree stops at its trunk');
 }
 
 // 3. Road height consistency across all 3 roads & junctions

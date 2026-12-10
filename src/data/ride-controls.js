@@ -1,10 +1,11 @@
 // @ts-check
 
 export const LEGACY_RIDE_RULES_REVISION = '2.6.6';
-export const RIDE_RULES_REVISION = 'ride-controls-v2';
+export const RIDE_RULES_REVISION = 'ride-controls-v3';
 export const KNOWN_RIDE_RULES_REVISIONS = Object.freeze([
   LEGACY_RIDE_RULES_REVISION,
   'ride-controls-v1',
+  'ride-controls-v2',
   RIDE_RULES_REVISION,
 ]);
 
@@ -111,7 +112,7 @@ export const rideFeedback = Object.freeze({
   gripWarningGain: .034,
   terrainImpact: Object.freeze({
     gain: .075, frequency: 68, decayRate: 16, compressionMax: .037,
-    edgeImpulse: .33, riseSensitivity: 24, minimumSpeed: 3,
+    edgeImpulse: .33, minimumSpeed: 3,
   }),
   soundNoiseSeed: 118583,
 });

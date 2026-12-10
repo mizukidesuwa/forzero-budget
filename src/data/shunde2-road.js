@@ -85,9 +85,10 @@ export const shunde2Road = /** @type {const} */ ({
   perimeterMeshStep: 2.0,
   roadBedDepth: .085,
   mainRoadBlend: 40,
-  bridgeRail: { from: 17, to: 66, postStep: 6, beamStep: 3 },
+  bridgeRail: { from: 17, to: 66, postStep: 6, beamStep: 3, postWidth: .18, height: .9,
+    curbOffset: 3.5, curbDrop: .18, curbRadius: .22, railOffset: 3.4, railRadius: .07 },
   bridgeSupports: { stations: [25, 52], capInset: .39 },
-  northLanding: { minZ: 55, maxZ: 74, innerMinZ: 57, innerMaxZ: 70, core: 1.35, fullBlend: 3.65, flatAt: 9 },
+  northLanding: { minZ: 55, maxZ: 74, innerMinZ: 57, innerMaxZ: 70, core: 1.35, fullBlend: 3.65, flatAt: 9, bankFade: 3 },
   northRoads: [
     // The west turn starts on the dry approach and merges into the lake road.
     { name: 'bridgeTurn', halfWidth: 3.85, kind: 'paved', nodes: [

@@ -33,7 +33,7 @@ node --input-type=module -e "import * as assets from './src/world/assets/index.j
 2. 新增可复用资产时，在对应分类实现 `emitXxx(spec, dependencies)`，经 `index.js` 重导出，再由地图调用。地图传入实际使用的网格和碰撞接收函数。对参与阻挡的资产，核对放置后的碰撞范围与可见尺寸。 [资产模块约定](../../../AGENTS.md)
 3. 改动共享资产时，按发射器名称查找现有地图调用和验收用例。检查改动后的模型、碰撞与面数预算。在新增资产分类或改变接入方式时，同步更新本节中受影响的用法。 [资产回归](../../../scripts/verify-assets.mjs) · [面数和分块预算](../../../scripts/verify-map-assets-perf.mjs)
 
-栖霭湖山道的门楼发射器接收 `masonry` 和 `campusFixtures`，由后者登记石柱碰撞。湖心雕塑和塔体使用 `masonry`，远山和民居使用 `scenery`。可骑入的街区按民居的实际墙体范围登记碰撞，庭院与街巷保持通行。外围植被由地图用独立种子摆放，再传入树木发射器。 [门楼](../assets/park-gate.js) · [湖心雕塑](../assets/lake-sculpture.js) · [双塔](../assets/pagodas.js) · [远景与民居](../assets/park-backdrop.js)
+栖霭湖山道的门楼发射器接收 `masonry` 和 `campusFixtures`，由后者登记石柱碰撞。湖心雕塑和塔体使用 `masonry`，远山和民居使用 `scenery`。可骑入的街区按民居的实际墙体范围登记碰撞，庭院与街巷保持通行。外围植被由地图用独立种子摆放，再传入树木发射器。`emitDeciduous`、`emitLowTree` 和 `emitMountainTree` 的可选 `trunkFootprint(root, top, radius)` 接收发射器实际绘制的主树干坐标和根部半径。栖霭湖将可骑范围内的树干贴到地形三角面，登记圆形足迹并索引。 [门楼](../assets/park-gate.js) · [湖心雕塑](../assets/lake-sculpture.js) · [双塔](../assets/pagodas.js) · [远景与民居](../assets/park-backdrop.js) · [树木](../assets/trees.js)
 
 远山使用共享的山脊网格，可用 `axis` 指定脊线沿局部 X 或 Z 轴。沿路山林传入 `roadside: true` 启用带分叉的树干。路肩微地景沿地图提供的 `getReplayPaths()` 有序中线取样，宽度变化的地图可实现 `roadsideHalfWidth(path, distance)`，返回该里程的单侧宽度（米）。
 
@@ -86,7 +86,7 @@ function buildHarborWorld() {
 
 ### 落水和复位
 
-用同一份湖岸数据绘制水面和判断水域。桥面、栈道和湖边铺装路需要在水域判定中明确留出通行范围。物理会先查询水域，再处理普通障碍。希望护栏挡住骑手的位置，应让障碍先接触到车，水域边界从护栏外侧开始。 [顺峰山水域与伏波桥](shunde.js) · [深大文山湖](szu.js)
+用同一份湖岸数据绘制水面和判断水域。桥面、栈道和湖边铺装路需要在水域判定中明确留出通行范围。物理会先查询水域，再处理普通障碍。希望护栏挡住骑手的位置，应让障碍先接触到车，水域边界从护栏外侧开始。栖霭湖用铺装覆盖范围确定渠面的可骑区域，并用可见路缘石的端点和宽度登记栏杆。 [苇汐桥](shunde2.js) · [顺峰山水域与伏波桥](shunde.js) · [深大文山湖](szu.js)
 
 给地图同时接上 `waterHazardAt(x, z)` 和 `nearestSafeRoad(x, z)`。复位查询返回 `{ p: [x, y, z], heading }`，自由骑行会恢复到该点、沿道路方向摆正并将车速清零。单层道路可复用 `nearestPathSpot(safeRoads, x, z, heightAt)`，先选一组确认可骑的候选道路。上下层重叠时，再核对复位点的实际支撑高度。计时赛已有按当前进度回赛道并加 **2 秒**的逻辑。 [复位实现](../../race/time-trial.js) · [道路采样工具](../geometry.js) · [罚时常量](../../core/clock.js)
 
