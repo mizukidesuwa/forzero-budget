@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 推送 `main` 或正式标签时跳过 PR 专用浏览器矩阵，复用已合入提交的验收结果（`.github/workflows/ci.yml`，`node scripts/verify-ci-scope.mjs`）。
+
 - **后续打磨**。
   - 平滑 `shunde2` 起点/桥头近景路宽突变矩形台与支路平切接缝，微调开阔草坡中景宏观对比度并强化雨天车轮正下方接地阴影。
   - 补齐 `sunset`/`night` 天气与 `szu`、`ucl`、`shunde` 另三张内置图的实机画面巡检，并复核手机离线单文件触屏画面。
