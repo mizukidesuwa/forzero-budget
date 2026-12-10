@@ -9,10 +9,15 @@
 
 ## 4.0.0
 
+- **场景与玩法**。栖霭湖山道移除 83 株棕榈及其碰撞登记，场景三角面由 286,573 降至 265,657。对照核对其余树位、灯位与道路网格，7,360 个地形和碰撞探针沿用原基线。发车区下线「夜骑盲区」和「随机夜线」，夜间灯光可用于普通骑行和计时，既有盲区成绩随存档备份导入和合并（`src/world/maps/shunde2.js`、`src/ui/app.js`、`src/race/night-results.js`）。
+
 - **栖霭湖切图和阴影性能**。
   - 栖霭湖地形查询按道路最大半宽、路肩和过渡带提前剔除无贡献的路段，里程换算减少临时数组（`src/world/maps/shunde2.js`、`src/world/maps/shunde2/layout.js`）。Radeon 610M、Chrome 158 下，预热地形 Worker 后每版三次交错点选，深大到栖霭湖的切图中位数从 1,199.6 降至 896.2 毫秒。场景几何、树灯布点和 5,106 个高程采样的联合哈希一致。
   - 级联软阴影预计算 8 个 Vogel 圆盘偏移，每个片元只计算一次旋转（`src/render/shaders.js`）。同显卡雨天栖霭湖清晰 125% / FXAA 各三轮交错对照，原型 GPU 耗时中位数从 10.49 降至 9.94 毫秒，三张原尺寸截图的最大通道差 P99 均为 0。
   - 通过 `npm run lint`、`npm run typecheck`、`npm run build`、`node scripts/verify-shunde2.mjs`、`node scripts/verify-esm-parity.mjs`、`node scripts/verify-assets.mjs` 和 `npm run verify:map-assets-perf`。沿用运行时、地图及资产基线。
+  - CI 将开发构建生成的 `forzero-budget-mobile.html` 随桌面工件传给浏览器验证（`.github/workflows/ci.yml`）。
+  - 栖霭湖高程查询复用道路候选数据，林木上传按顶点编号使用紧凑索引，并在相应网格上传或重塑后释放源数组，降低四图切换的临时内存开销（`src/world/maps/shunde2.js`、`src/render/foliage-sculpt.js`、`src/render/scene-upload.js`）。
+  - Radeon 610M 上两次 `node scripts/verify-performance.mjs --repeat-maps --route --memory --travel-input` 均通过，每次循环四图四轮。稳态 JS 堆最高 321.9 MiB，切图暂态最高 571.4 MiB。通过 `node scripts/verify-player-performance.mjs --hardware --desktop-only --require-target`，雨天快渲染帧间隔 P95 为 6.1 毫秒，输入到首次 WebGL 提交 P95 为 13.1 毫秒。
 
 - **骑行表现（原 4.1 计划）**。
   - **轮胎反馈**。自行车、电助力、越野摩托与轮椅按前后轮接地点、路面和湿度产生尘土、飞石与水花。固定容量的 WebGL2 Transform Feedback 缓冲在 GPU 上生成并更新粒子，分轮实例化的刹车和侧滑痕迹随时间消退（`src/data/ride-presentation.js`、`src/render/tire-{effects,particles,tracks}.js`）。

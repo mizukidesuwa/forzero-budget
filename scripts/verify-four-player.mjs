@@ -106,17 +106,19 @@ try {
     ui.startTrial.click();
     if(ui.activityHud.dataset.mode!=='shadow-chase') throw Error('Failed to launch Shadow Chase for participant 2');
   })()`);
-  const nightAttempt = await pages[2].evalPage(`(()=>{
+  const localAttempt = await pages[2].evalPage(`(()=>{
     const {ui,race,openSettings,closeSettings}=__FORZERO__;
     openSettings('bike');
     ui.bikeGears.value='short';
     ui.bikeGears.dispatchEvent(new Event('change'));
     closeSettings();
-    ui.raceMode.value='blind';
+    ui.raceMode.value='solo';
     ui.raceMode.dispatchEvent(new Event('change'));
     ui.startTrial.click();
-    if(!race.blindRun || race.bike.gears!=='short') throw Error('Failed to launch a night ride in the original build');
-    return race.attemptId;
+    if(race.phase!=='count' || race.bike.gears!=='short' || !ui.onlineButton.disabled) throw Error('Timed ride must lock room entry');
+    const attempt = race.attemptId;
+    ui.exitActivity.click();
+    return attempt;
   })()`);
   for (const page of pages.slice(1)) {
     console.log(`[4/7] Joining participant ${pages.indexOf(page) + 1}/4...`);
@@ -124,8 +126,7 @@ try {
     await wait(page, '__FORZERO__.onlineRoom&&__FORZERO__.onlineRoom.course&&__FORZERO__.onlineRoom.clockReady', 'join room');
   }
   assert.equal(await pages[1].evalPage('__FORZERO__.ui.activityHud.hidden'), true, 'Room entry kept the shadow-chase HUD');
-  assert.equal(await pages[2].evalPage(`__FORZERO__.race.gameplay.getResult(${JSON.stringify(nightAttempt)})?.status`), 'cancelled');
-  assert.equal(await pages[2].evalPage('__FORZERO__.ui.blindHint.hidden'), true);
+  assert.equal(await pages[2].evalPage(`__FORZERO__.race.gameplay.getResult(${JSON.stringify(localAttempt)})?.status`), 'cancelled');
   await pages[2].evalPage(`(()=>{
     const {ui,race,openSettings,closeSettings}=__FORZERO__;
     ui.onlineClose.click();
@@ -449,7 +450,7 @@ try {
     const {onlineRoom,ui}=__FORZERO__;
     return onlineRoom.state.phase==='race' && onlineRoom.state.round?.chase?.hunterId &&
       !ui.activityHud.hidden && ui.activityHud.dataset.mode==='online-chase' &&
-      ui.timing.hidden && ui.next.hidden && ui.routeWarning.hidden && ui.blindHint.hidden;
+      ui.timing.hidden && ui.next.hidden && ui.routeWarning.hidden;
   })()`,'online chase activity replaces the timing panel',20_000)));
   assert.match(await host.evalPage('__FORZERO__.ui.activityTitle.textContent'),/^联机捉人/);
   assert.match(await guest.evalPage('__FORZERO__.ui.activityTitle.textContent'),/^Online Chase/);

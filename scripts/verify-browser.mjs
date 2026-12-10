@@ -17,7 +17,8 @@ import { park2Bounds } from '../src/world/maps/shunde2/layout.js';
 import saveRules from '../src/data/shared-rules.cjs';
 import { getCourseVariant } from '../src/race/course-variants.js';
 import { makeGhostFile } from '../src/replay/ghost.js';
-import { blindNavRules, buildCustomNetworkRoute, buildRidingScene, captureRideEnvironment, courseGround, coursesByCampus, createWorldQuery,
+import { archivedNightProgressKey } from '../src/race/night-results.js';
+import { buildCustomNetworkRoute, buildRidingScene, captureRideEnvironment, courseGround, coursesByCampus, createWorldQuery,
   getPreferences, makeNetworkCourse, networkForCampus, raceEnvironmentKey, setActiveCampus, setPreferences } from '../src/test-exports.js';
 
 function roadHudSample(campus, courseId, gateName) {
@@ -273,12 +274,16 @@ try {
 
   await wait('globalThis.__FORZERO__?.ready===true', 'Game initialization timed out');
   assert.equal(await evaluate('__FORZERO__.ui.startTrial.disabled'), false, 'The default course can start directly');
+  assert.equal(await evaluate(`Array.from(__FORZERO__.ui.raceMode.options, option => option.value).join(',')`),
+    'solo,team,duel,chase', 'Only supported solo launch modes should be offered');
   const nightGuidance = await evaluate(`(async () => {
-    const { ui, race, preferences, courseGround, updateHud } = __FORZERO__;
-    const saved = preferences.brakeLine;
+    const { ui, race, preferences, courseGround, updateHud, setActiveWeather } = __FORZERO__;
+    const saved = { brakeLine: preferences.brakeLine, weather: preferences.weather };
     const mode = ui.raceMode.value;
-    async function sample(mode) {
-      ui.raceMode.value = mode;
+    async function sample(weather) {
+      preferences.weather = weather;
+      setActiveWeather(weather);
+      ui.raceMode.value = 'solo';
       ui.startTrial.click();
       try {
         race.phase = 'race';
@@ -297,23 +302,24 @@ try {
         race.rider.speed = 0;
         race.paused = true;
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        return { advice, route, tag: !ui.gateTag.hidden };
+        return { weather: race.rideEnvironment.weather, advice, route, tag: !ui.gateTag.hidden };
       } finally { ui.exitActivity.click(); }
     }
     try {
       preferences.brakeLine = true;
-      return { solo: await sample('solo'), blind: await sample('blind') };
+      return { day: await sample('day'), night: await sample('night') };
     } finally {
-      preferences.brakeLine = saved;
+      Object.assign(preferences, saved);
+      setActiveWeather(saved.weather);
       ui.raceMode.value = mode;
       updateHud();
     }
   })()`);
   assert.deepEqual(nightGuidance, {
-    solo: { advice: true, route: true, tag: true },
-    blind: { advice: false, route: false, tag: false },
+    day: { weather: 'day', advice: true, route: true, tag: true },
+    night: { weather: 'night', advice: true, route: true, tag: true },
   });
-  console.log('Night checkpoint and coaching visibility passed in the packaged browser.');
+  console.log('Ordinary night weather retains timed checkpoints and coaching.');
   const rivalDifficulties = await evaluate(`(() => {
     const { ui, race, updateHud } = __FORZERO__;
     const initial = [ui.raceMode.value, ui.aiDifficulty.value];
@@ -336,29 +342,6 @@ try {
     }
   })()`);
   assert.deepEqual(rivalDifficulties, { eliteStarted: true, chaseUsesStandard: true, chaseOptions: ['standard', 'strong'] });
-  const generatedNight = await evaluate(`(() => {
-    const { ui, race, updateHud } = __FORZERO__;
-    const originalCourse = ui.coursePicker.value;
-    const originalMode = ui.raceMode.value;
-    try {
-      ui.raceMode.value = 'blind-random';
-      ui.startTrial.click();
-      const first = race.event.seed;
-      const night = race.blindRun && race.rideEnvironment.weather === 'night';
-      ui.startTrial.click();
-      const retry = race.event.seed === first;
-      ui.exitActivity.click();
-      ui.startTrial.click();
-      return { first: Boolean(first), night, retry, newRoute: Boolean(race.event.seed && race.event.seed !== first) };
-    } finally {
-      ui.exitActivity.click();
-      ui.coursePicker.value = originalCourse;
-      ui.coursePicker.dispatchEvent(new Event('change'));
-      ui.raceMode.value = originalMode;
-      updateHud();
-    }
-  })()`);
-  assert.deepEqual(generatedNight, { first: true, night: true, retry: true, newRoute: true });
   await rpc('Emulation.setFocusEmulationEnabled', { enabled: true }, sessionId);
   const padInput = await evaluate(`(async () => {
     const { race, updateDrive, updateHud } = __FORZERO__;
@@ -2257,60 +2240,54 @@ try {
     const timeOrigin = await evaluate('performance.timeOrigin');
     await rpc('Page.reload',{},sessionId);
     await wait(`performance.timeOrigin!==${timeOrigin} && globalThis.__FORZERO__?.ready===true && __FORZERO__.preferences.hudScale===150 && __FORZERO__.preferences.touchSize===150`, 'Custom scales did not survive reload');
-    const blindHint = await evaluate(`(() => {
-      const { ui, updateHud } = __FORZERO__;
+    const mobileNight = await evaluate(`(() => {
+      const { ui, race, preferences, updateHud, courseGround, setActiveWeather } = __FORZERO__;
+      const key = ${JSON.stringify(archivedNightProgressKey)};
+      const archive = localStorage.getItem(key);
+      const previousWeather = preferences.weather;
       const previousMode = ui.raceMode.value;
-      ui.raceMode.value = 'blind';
+      const modes = Array.from(ui.raceMode.options, option => option.value);
+      preferences.weather = 'night';
+      setActiveWeather('night');
+      ui.raceMode.value = 'solo';
+      ui.startTrial.click();
       try {
-        ui.startTrial.click();
-        return { hint: ui.blindHint.textContent, bell: ui.touchBell.getBoundingClientRect().width > 0,
-          tone:ui.blindHint.dataset.tone,timing:!ui.timing.hidden,objective:!ui.activityHud.hidden };
+        const timing = !ui.timing.hidden, cloak = !ui.touchBell.hidden;
+        const weather = race.rideEnvironment.weather;
+        const attemptId = race.attemptId;
+        const gate = race.event.gates.at(-1);
+        const position = offset => courseGround(race.event,
+          [gate.p[0] + gate.f[0] * offset, gate.p[1], gate.p[2] + gate.f[2] * offset], gate.rise);
+        race.phase = 'race';
+        race.nextGate = race.event.gates.length - 1;
+        race.elapsed = 89000;
+        race.splits = race.reference.splits.slice(0, -1).map(time => time / race.reference.time * race.elapsed);
+        race.rider.position = position(0.25);
+        const crossed = race.recordCheckpoint(position(-0.25));
+        const result = race.gameplay.getResult(attemptId);
+        for (let index = 0; index < 10; index++) updateHud();
+        return { modes, weather, timing, cloak, crossed, completed: result?.status === 'completed',
+          stable: result === race.gameplay.getResult(attemptId) && race.lastRun?.time === result?.facts.timeMs,
+          archived: localStorage.getItem(key) === archive };
       } finally {
         ui.exitActivity.click();
+        preferences.weather = previousWeather;
+        setActiveWeather(previousWeather);
         ui.raceMode.value = previousMode;
         updateHud();
       }
     })()`);
-    assert.deepEqual(blindHint, { hint: 'Night Blind · Tap the bell for direction', bell: true,
-      tone:'info',timing:true,objective:false });
-    const blindClears = await evaluate(`(() => {
-      const { ui, race, updateHud, courseGround } = __FORZERO__;
-      const key = ${JSON.stringify(blindNavRules.storageKey)};
-      const read = () => Number(JSON.parse(localStorage.getItem(key))?.clears ?? 0);
-      const initial = read();
-      ui.raceMode.value = 'blind';
-      ui.startTrial.click();
-      const attemptId = race.attemptId;
-      const gate = race.event.gates.at(-1);
-      const position = offset => courseGround(race.event,
-        [gate.p[0] + gate.f[0] * offset, gate.p[1], gate.p[2] + gate.f[2] * offset], gate.rise);
-      race.phase = 'race';
-      race.nextGate = race.event.gates.length - 1;
-      race.elapsed = 89000;
-      race.splits = race.reference.splits.slice(0, -1).map(time => time / race.reference.time * race.elapsed);
-      race.rider.position = position(0.25);
-      const crossed = race.recordCheckpoint(position(-0.25));
-      const beforeHud = read() - initial;
-      updateHud();
-      const afterOne = read() - initial;
-      for (let index = 1; index < 10; index++) updateHud();
-      const afterTen = read() - initial;
-      const result = race.gameplay.getResult(attemptId);
-      const rawMatches = race.blindResult?.bestMs === result?.facts.timeMs;
-      ui.exitActivity.click();
-      ui.raceMode.value = 'solo';
-      return { crossed, beforeHud, afterOne, afterTen, rawMatches };
-    })()`);
-    assert.deepEqual(blindClears, { crossed:true, beforeHud:1, afterOne:1, afterTen:1, rawMatches:true });
+    assert.deepEqual(mobileNight, { modes: ['solo', 'team', 'duel', 'chase'], weather: 'night', timing: true, cloak: false,
+      crossed: true, completed: true, stable: true, archived: true });
     const mobileCourier = await evaluate(`(()=>{
       const {ui,stage}=__FORZERO__;
       ui.courierButton.click();
       const card=ui.activityHud.getBoundingClientRect(),view=stage.getBoundingClientRect();
-      return {mode:ui.activityHud.dataset.mode,timing:!ui.timing.hidden,night:!ui.blindHint.hidden,
+      return {mode:ui.activityHud.dataset.mode,timing:!ui.timing.hidden,cloak:!ui.touchBell.hidden,
         fits:card.width>0 && card.left>=view.left && card.right<=view.right &&
           card.top>=view.top && card.bottom<=view.bottom};
     })()`);
-    assert.deepEqual(mobileCourier,{mode:'courier',timing:false,night:false,fits:true});
+    assert.deepEqual(mobileCourier,{mode:'courier',timing:false,cloak:false,fits:true});
     await evaluate('__FORZERO__.ui.courierButton.click()');
     await verifyShunde2Ui();
     console.log('Shunde2 mobile travel, English map, course selector and start passed.');

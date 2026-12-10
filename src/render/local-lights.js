@@ -64,7 +64,7 @@ void main() {
   pixel = vec4(vRadiance, lens);
 }`;
 
-/** @typedef {{ rider: { vehicle: string, brake?: number, brakeDeceleration?: number }, pose: { heading: number }, root: Float32Array, firstPerson: boolean, blind: boolean }} LampRider */
+/** @typedef {{ rider: { vehicle: string, brake?: number, brakeDeceleration?: number }, pose: { heading: number }, root: Float32Array, firstPerson: boolean }} LampRider */
 /** @typedef {{ eye: number[], right: number[], up: number[], vp: Float32Array }} LampCamera */
 /** @typedef {(vertex: string, fragment: string, uniforms: string[]) => { p: WebGLProgram, u: Record<string, WebGLUniformLocation | null> }} Program */
 
@@ -114,29 +114,27 @@ export function createLocalLights(gl, program) {
     glowCount = 0;
     const level = rules.weather[/** @type {keyof typeof rules.weather} */ (weather)] ?? 0;
     if (!level) return;
-    if (!frame?.blind) {
-      const nearby = [];
-      for (const site of sites) {
-        const dx = site[0] - position[0], dz = site[2] - position[2];
-        const distanceSquared = dx * dx + dz * dz;
-        if (distanceSquared < rangeSquared) nearby.push({ site, distanceSquared });
-      }
-      nearby.sort((a, b) => a.distanceSquared - b.distanceSquared);
-      streetCount = Math.min(rules.streetLimit, nearby.length);
-      let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
-      for (let i = 0; i < streetCount; i++) {
-        const { site, distanceSquared } = nearby[i];
-        const strength = clamp((range - Math.sqrt(distanceSquared)) / rules.transition, 0, 1) * level;
-        write(i, site, rules.streetColor, strength, [0, 0, 0], rules.streetLens);
-        minX = Math.min(minX, site[0]);
-        minZ = Math.min(minZ, site[2]);
-        maxX = Math.max(maxX, site[0]);
-        maxZ = Math.max(maxZ, site[2]);
-      }
-      if (streetCount) {
-        const radius = rules.radius;
-        packet.set([minX - radius, minZ - radius, maxX + radius, maxZ + radius], boundsOffset);
-      }
+    const nearby = [];
+    for (const site of sites) {
+      const dx = site[0] - position[0], dz = site[2] - position[2];
+      const distanceSquared = dx * dx + dz * dz;
+      if (distanceSquared < rangeSquared) nearby.push({ site, distanceSquared });
+    }
+    nearby.sort((a, b) => a.distanceSquared - b.distanceSquared);
+    streetCount = Math.min(rules.streetLimit, nearby.length);
+    let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+    for (let i = 0; i < streetCount; i++) {
+      const { site, distanceSquared } = nearby[i];
+      const strength = clamp((range - Math.sqrt(distanceSquared)) / rules.transition, 0, 1) * level;
+      write(i, site, rules.streetColor, strength, [0, 0, 0], rules.streetLens);
+      minX = Math.min(minX, site[0]);
+      minZ = Math.min(minZ, site[2]);
+      maxX = Math.max(maxX, site[0]);
+      maxZ = Math.max(maxZ, site[2]);
+    }
+    if (streetCount) {
+      const radius = rules.radius;
+      packet.set([minX - radius, minZ - radius, maxX + radius, maxZ + radius], boundsOffset);
     }
     glowCount = streetCount;
     if (frame && !frame.firstPerson) {

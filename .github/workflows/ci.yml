@@ -72,7 +72,7 @@ jobs:
           path: |
             dist-v2/desktop/
             dist-v2/build-manifest.json
-            dist-v2/forzero-budget-mobile-*.html
+            dist-v2/forzero-budget-mobile.html
       - if: needs.scope.outputs.node != '[]'
         run: node scripts/verify-all.mjs --skip-build --checks="$CHECKS"
         env:

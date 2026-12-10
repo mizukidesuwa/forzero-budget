@@ -265,7 +265,6 @@ export class TimeTrial {
         this.practice = null;
         this.challengeRun = challenge;
         this.recordReplay = recordReplay;
-        this.blindRun = mode === 'blind';
         this.unranked = Boolean(budget?.illegal);
         this.rider = rider;
         this.countdownTicks = practice ? Math.round(COUNTDOWN_TICKS * .5) : COUNTDOWN_TICKS;
@@ -360,8 +359,6 @@ export class TimeTrial {
     this.lastRun = null;
     this.challengeRun = false;
     this.recordReplay = true;
-    this.blindRun = false;
-    this.blindResult = null;
     this.lastGatePass = null;
     this.missedGate = false;
     this.cornerIndex = 0;
@@ -516,8 +513,7 @@ export class TimeTrial {
     this.lastRun = {
       time, vehicle: this.rider.vehicle, splits: this.splits.slice(), samples: this.frames, corners: this.cornerScores.slice(),
       trafficSeed: this.raceTraffic?.seed ?? null, environment: this.environmentKey ?? null,
-      unranked: Boolean(this.unranked || this.rivals?.length || this.blindRun || this.challengeRun),
-      blind: Boolean(this.blindRun),
+      unranked: Boolean(this.unranked || this.rivals?.length || this.challengeRun),
       feedback, advice,
       ...(this.rider.vehicle === 'bike' && worldState.driverProfile ? { appearance: bicycleAppearance(worldState.driverProfile, this.rider.bike) } : {}),
     };
@@ -527,13 +523,12 @@ export class TimeTrial {
     const illegal = Boolean(this.unranked);
     const hasAi = Boolean(this.rivals?.length);
     const ranked = !this.online && !illegal && !hasAi && completion === 'full';
-    const personalEligible = ranked && !this.blindRun && !this.challengeRun;
+    const personalEligible = ranked && !this.challengeRun;
     this.settleFinish(time, this.gameplay.active.snapshot, personalEligible);
     const run = this.lastRun;
     const result = this.gameplay.finish(attemptId, 'completed', {
       completion, timeMs: time, splitsMs, illegal, hasAi,
       personalEligible,
-      nightEligible: ranked && this.blindRun,
       challengeEligible: ranked && this.challengeRun,
     });
     if (run && result?.status === 'completed') {
@@ -547,7 +542,7 @@ export class TimeTrial {
   settleFinish(time, launch, personalEligible) {
     if (this.rivals?.length) {
       this.lastRun.comparison = rivalComparison(this);
-      if (!this.blindRun) this.aiWinCount = recordAiWin(this);
+      this.aiWinCount = recordAiWin(this);
       return;
     }
     if (this.practice) {

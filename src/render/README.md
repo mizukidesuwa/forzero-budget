@@ -95,6 +95,6 @@ node scripts/verify-performance.mjs --repeat-maps --route --memory
 ## 7. 骑行视觉（原 4.1 计划）
 
 - `tire-effects.js` 读取本车轮胎位置与路面。碎石颗粒、尘团和雨天水花经 WebGL2 Transform Feedback 推进，粒子池上限 128。急刹和滑移时分别记录前后轮或两侧驱动轮的路径，车辙 7 秒渐隐。切图清除上一场景的效果，减弱动态选项关闭移动粒子。
-- `local-lights.js` 在黄昏和夜间挑选至多四盏近处场景灯，通过 UBO 提交光源和覆盖范围，范围外跳过灯光计算。车头灯和随制动增强的尾灯进入 HDR 与 Bloom。夜骑盲区使用玩法自己的照明限制。
+- `local-lights.js` 在黄昏和夜间挑选至多四盏近处场景灯，通过 UBO 提交光源和覆盖范围，范围外跳过灯光计算。车头灯和随制动增强的尾灯进入 HDR 与 Bloom。
 - `bicycle-presentation.js` 以车轮接地为基准计算前叉收缩，碟刹盘随轮转动。踩踏、坡度和倾角驱动上坡摇车与压弯时的上身姿态。车库刹车预览复用前叉装配。
 - 运行 `node scripts/verify-ride-presentation.mjs` 检查轮轴、上下层接地，以及桌面和手机离线单文件里的粒子、车辙、黄昏夜灯与减弱动态。硬件对照固定 `sharp 125%` 和 FXAA。

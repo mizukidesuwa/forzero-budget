@@ -69,7 +69,7 @@ export function rideCamera(race, aspect, prior, dt, mode, reducedMotion, cameraM
     const distance=portrait?8.0:8.25;
     eye = add(p,add(scale(f,-distance),add(scale(s,portrait ? .6 : 1.24),[0,4.02,0])));
     target=add(p,add(scale(f,6.25+Math.max(0,rider.speed)*.087),[0,2.49,0]));
-    if(race.phase==='race'&&race.onGuide&&race.nextGate>0&&!race.blindRun) {
+    if(race.phase==='race'&&race.onGuide&&race.nextGate>0) {
       const ahead = along(race.event.path, race.progressEstimate + 9.5 + Math.max(0, rider.speed) * .23);
       const look=normalize(subtract(ahead,p));
       if(dot(f,look)>.72) target=lerpPoint(target,[ahead[0],p[1]+2.49,ahead[2]],.145);

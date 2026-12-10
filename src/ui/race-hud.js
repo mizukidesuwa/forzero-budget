@@ -11,13 +11,13 @@ import { gapTone, signedSeconds } from './presentation-text.js';
 /** @typedef {import('./scene-hud.js').HudCheckpoint} HudCheckpoint */
 /** @typedef {import('./scene-hud.js').HudCallout} HudCallout */
 
-/** @param {TimeTrial} race @param {{timed: boolean, freeRiding: boolean, now: number, touch: boolean, hideRoute?: boolean}} context */
-export function describeRaceNavigation(race, { timed, freeRiding, now, touch, hideRoute = false }) {
+/** @param {TimeTrial} race @param {{timed: boolean, freeRiding: boolean, now: number, touch: boolean}} context */
+export function describeRaceNavigation(race, { timed, freeRiding, now, touch }) {
   let route = '', mapHint = '', warning = '';
   if (timed) {
     const event = race.event;
     const gate = event.gates[race.nextGate];
-    if (gate && !hideRoute) {
+    if (gate) {
       const leg = activeStage(event, race.nextGate);
       const label = gate.index === 0 ? '起点' : gate.index === event.gates.length - 1 ? '终点' : '下一站';
       mapHint = checkpointLabel(leg?.name ?? label) + ' · ' + checkpointLabel(gate.name);
@@ -32,7 +32,7 @@ export function describeRaceNavigation(race, { timed, freeRiding, now, touch, hi
       warning = race.rejoinReason ? message`${translate(race.rejoinReason)}，已强制遣返赛道 · 加 2 秒` : translate('已回到赛道 · 加 2 秒');
     } else if (race.phase === 'race' && gate && race.missedGate) {
       const number = translate(gate.number);
-      warning = touch ? message`漏过检查点 ${number} · 在设置中返回赛道` : hideRoute ? message`漏过检查点 ${number} · 按 F 回到赛道` :
+      warning = touch ? message`漏过检查点 ${number} · 在设置中返回赛道` :
         message`漏过检查点 ${number}（${checkpointLabel(gate.name)}）· 按 F 回到赛道`;
     }
   } else if (freeRiding && race.freeHazardNotice && now < race.freeHazardNotice.until) {
@@ -75,17 +75,17 @@ export function describeCheckpoint(race, timed) {
 
 /**
  * @param {TimeTrial} race
- * @param {{clock: string, online: boolean, blindNote: string, timeLabel: (ms: number) => string, friendResult: (opponent: NonNullable<TimeTrial['opponent']>, elapsed: number) => string}} context
+ * @param {{clock: string, online: boolean, timeLabel: (ms: number) => string, friendResult: (opponent: NonNullable<TimeTrial['opponent']>, elapsed: number) => string}} context
  * @returns {HudCallout | null}
  */
-export function describeRaceCallout(race, { clock, online, blindNote, timeLabel, friendResult }) {
+export function describeRaceCallout(race, { clock, online, timeLabel, friendResult }) {
   if (race.paused) return { mode: 'paused', title: translate('已暂停'), value: '', action: translate('继续骑行') };
   if (race.phase === 'done') {
     const ai = aiRank(race);
     const rank = ai ? message`第 ${ai.rank} / ${ai.total} 名` : translate(trialMedal(race));
     const practiceBest = race.practice ? race.practiceBest.get(race.practice.key) : null;
     const record = race.practice ? (race.record ? translate('刷新本段最佳') : message`本段最佳 ${timeLabel(practiceBest)}`) :
-      race.blindRun ? blindNote : race.saveError === 'quota' ? translate('存储空间已满 · 成绩未保存，可导出备份') :
+      race.saveError === 'quota' ? translate('存储空间已满 · 成绩未保存，可导出备份') :
       online || race.record || race.best === null ?
         translate(online ? '房间成绩' : race.record ? '刷新当前规则最佳' : '挑战完成') : message`当前规则最佳 ${timeLabel(race.best)}`;
     let duel = race.opponent ? friendResult(race.opponent, race.elapsed) : '';
@@ -93,7 +93,7 @@ export function describeRaceCallout(race, { clock, online, blindNote, timeLabel,
       const beats = [race.opponent, ...race.extraOpponents].filter(opponent => race.elapsed < opponent.time).length;
       duel = message`${duel}（击败 ${beats}/${1 + race.extraOpponents.length}）`;
     }
-    const result = race.blindRun ? record : race.unranked ? translate('娱乐改装 · 不计榜') : ai ?
+    const result = race.unranked ? translate('娱乐改装 · 不计榜') : ai ?
       (race.aiWinCount !== null ? message`战胜 AI · 累计 ${race.aiWinCount} 胜` :
         ai.rank === 1 ? translate('战胜 AI') : translate('AI 赛独立成绩')) : record;
     return {

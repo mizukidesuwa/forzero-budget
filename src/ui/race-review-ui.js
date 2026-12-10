@@ -1,5 +1,4 @@
 import { getActiveCampus } from '../core/state.js';
-import { BlindNav } from '../race/blind-nav.js';
 import { ShadowChase } from '../race/chase.js';
 import { raceReviewRows } from '../race/race-review.js';
 import { checkpointLabel, message, setLabel as setText, setText as setRawText, translate } from './language.js';
@@ -27,7 +26,6 @@ export function createRaceReviewController({
   highlightBudgetParts,
   showFriendStartMismatch,
   syncWeather,
-  setActiveWeather,
 }) {
   ui.reviewGarage.addEventListener('click', () => {
     const run = race.lastRun;
@@ -44,10 +42,10 @@ export function createRaceReviewController({
     }
   });
 
-  function updateCoach(hideBrakeLine) {
+  function updateCoach() {
     const running = race.phase === 'race' && !race.paused && race.onGuide;
     const track = race.event;
-    const advice = describeBrakeAdvice(race, preferences.brakeLine && !hideBrakeLine);
+    const advice = describeBrakeAdvice(race, preferences.brakeLine);
     ui.brakeHint.hidden = !advice;
     if (advice) setRawText(ui.brakeHint, advice);
 
@@ -152,8 +150,6 @@ export function createRaceReviewController({
       return;
     }
     ShadowChase.stop();
-    BlindNav.leave(setActiveWeather);
-    BlindNav.setEnabled(false);
     syncWeather();
     setZoomMap(true);
     bumpCameraRevision();

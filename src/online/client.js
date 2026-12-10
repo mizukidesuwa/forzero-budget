@@ -962,8 +962,8 @@ function renderOnline() {
 
 function showOnlineDialog() {
   if (!app.isReady() || app.isSettingsOpen() || worldState.ui.seedDialog.open || worldState.ui.friendDialog.open || worldState.ui.onlineDialog.open) return;
-  const { phase, blindRun } = worldState.race;
-  if (!onlineRoom && (worldState.hooks.getPendingCampus?.() || (!blindRun && (phase==='race'||phase==='count')))) return;
+  const { phase } = worldState.race;
+  if (!onlineRoom && (worldState.hooks.getPendingCampus?.() || phase==='race'||phase==='count')) return;
   app.clearInput();
   if (!onlineRoom) {
     app.setPriorTimestamp(undefined);

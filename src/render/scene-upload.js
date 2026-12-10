@@ -1,7 +1,6 @@
-import { IDENTITY, ROAD_Y, TAU, add, clamp, dot, length, multiply, placement, scale, subtract } from '../core/math.js';
+import { IDENTITY, ROAD_Y, add, scale } from '../core/math.js';
 import { Shape } from '../core/shape.js';
 import { groundMeshBatching } from '../data/map-assets.js';
-import { blindNavRules } from '../data/modes.js';
 import { brakingPaint } from '../race/records.js';
 import {
   cityVehicles, clearWorldShapes, courseFrame, foliage, lampSites, masonry, offsetVertex,
@@ -67,57 +66,6 @@ export function courseDecor(gpu, event, stage) {
   };
 }
 
-export function createNightCheckpointReflector(gpu) {
-  const rules = blindNavRules.checkpointReflector;
-  const strip = new Shape();
-  for (const side of [-.44, .44]) {
-    strip.box([0, 0, side], [.16, .014, .62], rules.color);
-  }
-  const mesh = new gpu.Mesh(strip);
-  return (race, head) => {
-    const gate = race.event.gates[race.nextGate];
-    if (race.phase !== 'race' || !gate) return null;
-    const [x, , z] = gate.p;
-    const point = race.worldQuery.courseGround(race.event, [x, ROAD_Y + rules.height, z], gate.rise);
-    const direction = subtract(point, head.pos);
-    const distance = length(direction);
-    if (distance > rules.distance || dot(direction, head.dir) < distance * rules.coneDot) return null;
-    return [mesh, placement(point, 0, -Math.atan2(gate.f[2], gate.f[0]))];
-  };
-}
-
-export function createNightSonarVisuals(gpu) {
-  const ring = new Shape();
-  const segments = 20;
-  for (let i = 0; i < segments; i++) {
-    const a0 = (i / segments) * TAU, a1 = ((i + 1) / segments) * TAU;
-    ring.tube([Math.cos(a0), 0, Math.sin(a0)], [Math.cos(a1), 0, Math.sin(a1)], .045, .045, '#59e4b4', 6);
-  }
-  const beacon = new Shape();
-  beacon.tube([0, .05, 0], [0, 2.9, 0], .12, .06, '#59e4b4', 6);
-  beacon.ellipsoid([0, 3.15, 0], [.36, .36, .36], '#f7dd78', 8, 5);
-  const ringMesh = new gpu.Mesh(ring);
-  const beaconMesh = new gpu.Mesh(beacon);
-  return (sonar, query, riderHeading = 0) => {
-    if (!sonar) return [];
-    const items = [];
-    if (sonar.ringActive && sonar.origin) {
-      const radius = 1.5 + clamp(sonar.progress, 0, 1) * (blindNavRules.sonarMaxRadius - 1.5);
-      const y = (query?.rideElevation?.(sonar.origin[0], sonar.origin[2]) ?? sonar.origin[1]) + ROAD_Y + .08;
-      const mat = multiply(
-        placement([sonar.origin[0], y, sonar.origin[2]], 0, 0, 0),
-        new Float32Array([radius, 0, 0, 0, 0, 1, 0, 0, 0, 0, radius, 0, 0, 0, 0, 1]),
-      );
-      items.push([ringMesh, mat]);
-    }
-    if (sonar.beaconActive && sonar.target) {
-      const y = query?.rideElevation?.(sonar.target[0], sonar.target[2]) ?? sonar.target[1];
-      items.push([beaconMesh, placement([sonar.target[0], y, sonar.target[2]], 0, riderHeading, 0)]);
-    }
-    return items;
-  };
-}
-
 function releaseShapes(...shapes) {
   for (const shape of shapes) {
     shape.vertices.length = 0;
@@ -128,12 +76,13 @@ function releaseShapes(...shapes) {
 
 export function uploadRidingScene(gpu, campus) {
   const solid = meshCells(gpu, [masonry, scenery, urban], 0, undefined, { model: IDENTITY }).map(mesh => [mesh, IDENTITY]);
+  releaseShapes(masonry, scenery, urban);
   const sculptedFoliage = sculptFoliageShape(foliage);
+  releaseShapes(foliage);
   const foliageMeshes = meshCells(gpu, [sculptedFoliage], 6, undefined, { model: IDENTITY }).map(mesh => [mesh, IDENTITY]);
   releaseShapes(sculptedFoliage);
   const shadowCasters = solid.concat(foliageMeshes);
   gpu.bake(shadowCasters);
-  releaseShapes(masonry, scenery, urban, foliage);
   const labels = signs.map(({ shape, canvas }) => [new gpu.Mesh(shape, 5, canvas), IDENTITY]);
   signs.length = 0;
   const ground = (terrain.indices.length >= groundMeshBatching.minTriangles * 3

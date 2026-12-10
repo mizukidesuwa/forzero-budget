@@ -46,7 +46,7 @@ export const verificationModules = [
     ['budget-challenge'], ['budget-browser']),
   module('career', /^(?:src\/(?:race\/(?:career-[^/]+|courier|story-package)|data\/(?:career-actions|courier-sites)|ui\/(?:career-runtime|courier-activity|story-workshop))\.js|src\/data\/stories\/[^/]+\.json)$/,
     ['career'], ['career-browser']),
-  module('chase', /^(?:src\/race\/(?:chase|chase-contact|blind-nav|night-results)|src\/data\/modes)\.js$/,
+  module('chase', /^(?:src\/race\/(?:chase|chase-contact|night-results)|src\/data\/modes)\.js$/,
     ['chase-blind', 'route-builder-chase', 'district-chase'], ['browser-startup']),
   module('district', /^(?:src\/(?:race\/district-chase|replay\/district-replay|online\/district-replay-session|data\/district-(?:rules|scenes|replay))\.[^/]+|server\/district-chase\.cjs)$/,
     ['district-chase', 'district-replay', 'online'], ['multiplayer-host']),

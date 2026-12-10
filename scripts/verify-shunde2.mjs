@@ -32,9 +32,9 @@ import {
   courseIsLoop,
   coursesByCampus,
   courierLandmarks,
-  createBlindNav,
   createShadowChase,
   createWorldQuery,
+  foliage,
   getActiveWeatherId,
   guideProgressAt,
   liveDeltaMs,
@@ -88,6 +88,13 @@ setStorage({
 setActiveCampus('shunde2');
 buildRidingScene('shunde2');
 const query = createWorldQuery('shunde2');
+
+// The shared palm emitter gives its fronds these two facet normals.
+const foliageVertices = foliage.vertices;
+assert.ok(!foliageVertices.some((nx, i) => i % 11 === 3 && (
+  (nx === .07 && foliageVertices[i + 1] === .97 && foliageVertices[i + 2] === .20) ||
+  (nx === -.13 && foliageVertices[i + 1] === .95 && foliageVertices[i + 2] === -.20)
+)), 'Shunde2 foliage contains a palm frond');
 
 // 1. Qingyun Pagoda Hill mesh grounding
 {
@@ -408,17 +415,13 @@ const query = createWorldQuery('shunde2');
   assert.equal(chase.phase, 'headstart');
   chase.stop();
 
-  const blind = createBlindNav();
-  setActiveWeather('day');
-  blind.setEnabled(true);
-  assert.equal(blind.enter(getActiveWeatherId(), setActiveWeather), true);
+  setActiveWeather('night');
   assert.equal(getActiveWeatherId(), 'night');
-  blind.leave(setActiveWeather);
-  assert.equal(getActiveWeatherId(), 'day');
-
   const trial = new TimeTrial(event, stockBike, 'bike', null, query);
-  trial.start();
+  trial.start({ weather: 'night' });
   assert.equal(trial.phase, 'count');
+  assert.equal(trial.rideEnvironment.weather, 'night');
+  setActiveWeather('day');
 
   assert.equal(courierLandmarks('shunde2').length, 10, 'shunde2 must expose 10 courier landmarks');
 }

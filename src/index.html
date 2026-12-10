@@ -72,7 +72,6 @@
         <div class="route-hud">
           <div class="hud-message" id="routeWarning" data-tone="warning" role="status" hidden></div>
           <div class="hud-message next" id="next" hidden></div>
-          <output class="hud-message blind-hint" id="blindHint" role="status" hidden></output>
           <div class="hud-message gate-flash" id="gateFlash" aria-live="polite" hidden></div>
           <output id="fpsCounter" class="fps-counter" aria-live="off" hidden>FPS --</output>
         </div>
@@ -180,7 +179,7 @@
         <option value="auto">自动</option><option value="fxaa">FXAA</option><option value="msaa">MSAA + FXAA</option><option value="off">关闭</option>
       </select></div>
       <div class="setting-line"><label for="settingsWeather">时段与天气</label><select id="settingsWeather">
-        <option value="day">正午晴天</option><option value="sunset">黄昏日落</option><option value="night">夜骑灯光</option><option value="rain">小雨湿地</option>
+        <option value="day">正午晴天</option><option value="sunset">黄昏日落</option><option value="night">夜间灯光</option><option value="rain">小雨湿地</option>
       </select></div>
       <div class="setting-line"><label for="settingsWindSpeed">地图风速（m/s）<small>0 为无风，0–15 m/s（周赛自带风场除外）</small></label><input id="settingsWindSpeed" type="number" min="0" max="15" step="0.5" value="0"></div>
       <div class="setting-line"><label for="settingsWindMode">风场模式</label><select id="settingsWindMode"><option value="gust">阵风</option><option value="steady">恒定</option></select></div>
@@ -525,7 +524,7 @@
             <select id="onlineWeather">
               <option value="day">正午晴天</option>
               <option value="sunset">黄昏日落</option>
-              <option value="night">夜骑灯光</option>
+              <option value="night">夜间灯光</option>
               <option value="rain">小雨湿地</option>
             </select>
           </label>
@@ -585,7 +584,7 @@
           </select></label>
           <label>天气<select id="onlineLobbyWeather">
             <option value="day">正午晴天</option><option value="sunset">黄昏日落</option>
-            <option value="night">夜骑灯光</option><option value="rain">小雨湿地</option>
+            <option value="night">夜间灯光</option><option value="rain">小雨湿地</option>
           </select></label>
           <label>改车时间（秒）<input id="onlineLobbyTuning" type="number" min="0" max="180" step="5" value="30"></label>
           <label>配车规则<select id="onlineLobbyBudget"><option value="open">不限预算</option><option value="400">¥400 地贫赛</option><option value="700">¥700 紧凑赛</option><option value="party">允许违禁整活件</option></select></label>
@@ -640,7 +639,7 @@
     </dialog>
     <div class="touch" aria-label="触屏骑行控制">
       <div class="touch-steer"><button type="button" data-drive="left">左转</button><button type="button" data-drive="right">右转</button></div>
-      <div class="touch-pedals"><button type="button" id="touchBell" class="touch-bell" hidden>摇铃</button><button type="button" data-drive="sprint">冲刺</button><button type="button" data-drive="brake" title="刹停后松开，再长按倒车">刹车</button><button type="button" class="accent" data-drive="gas">加速</button></div>
+      <div class="touch-pedals"><button type="button" id="touchBell" class="touch-bell" hidden>静默滑行</button><button type="button" data-drive="sprint">冲刺</button><button type="button" data-drive="brake" title="刹停后松开，再长按倒车">刹车</button><button type="button" class="accent" data-drive="gas">加速</button></div>
     </div>
   </section>
   <div class="bar">
@@ -649,7 +648,7 @@
       <button class="action seed-button" id="routeCodeButton" type="button" aria-haspopup="dialog" hidden>路线代码</button>
       <button class="action" id="friendButton" type="button" aria-haspopup="dialog" aria-controls="friendDialog">友人对战</button>
       <button class="action" id="onlineButton" type="button" aria-haspopup="dialog" aria-controls="onlineDialog">联机</button>
-        <label class="race-mode"><select id="raceMode" aria-label="单人比赛模式"><option value="solo">单人计时</option><option value="team">AI 车队赛</option><option value="duel">1v1 街头单挑</option><option value="chase">影子追捕</option><option value="blind">夜骑盲区</option><option value="blind-random">随机夜线</option></select></label>
+        <label class="race-mode"><select id="raceMode" aria-label="单人比赛模式"><option value="solo">单人计时</option><option value="team">AI 车队赛</option><option value="duel">1v1 街头单挑</option><option value="chase">影子追捕</option></select></label>
         <label class="race-mode" id="aiOptions" hidden><select id="aiDifficulty" class="race-option" aria-label="AI 难度"><option value="standard">标准</option><option value="strong">强劲</option><option value="elite">紫牌挑战</option><option value="personal">个人最佳挑战</option></select><select id="aiCount" class="race-option" aria-label="对手数量"><option value="3" selected>3 名对手</option><option value="2">2 名对手</option><option value="1">1 名对手</option></select><small id="aiWins"></small></label>
       <button class="action primary" id="startTrial" type="button" aria-keyshortcuts="R">开始计时赛</button><small id="soloRulesStatus" class="mod-warning" role="status" hidden></small>
       <button class="action" id="storyContinue" type="button" hidden>继续剧情</button>

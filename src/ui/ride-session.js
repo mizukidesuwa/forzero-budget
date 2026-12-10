@@ -1,8 +1,7 @@
 // @ts-check
-import { BlindNav } from '../race/blind-nav.js';
 import { ShadowChase } from '../race/chase.js';
 import { CampusCourier } from '../race/courier.js';
-import { getActiveWeatherId, setActiveWeather } from '../world/weather.js';
+import { setActiveWeather } from '../world/weather.js';
 import { getActiveCampus, getPreferences, setActiveCampus, worldState } from '../core/state.js';
 import { clearWorldShapes, sceneLists } from '../world/geometry.js';
 import { buildRidingScene } from '../world/scene-builder.js';
@@ -26,46 +25,19 @@ export function createRideSession({ race, clearInput }) {
   function prepareTravel() {
     CampusCourier.stop(false);
     ShadowChase.stop();
-    leaveBlind();
     clearInput();
-  }
-
-  function leaveBlind() {
-    BlindNav.leave(setActiveWeather);
-    BlindNav.setEnabled(false);
   }
 
   function syncWeather() {
     if (worldState.onlineRoom) return;
-    const environment = race.phase === 'done' && race.blindRun ? null : race.rideEnvironment;
-    setActiveWeather(environment?.weather ?? race.event.environment?.weather ?? getPreferences().weather);
+    setActiveWeather(race.rideEnvironment?.weather ?? race.event.environment?.weather ?? getPreferences().weather);
   }
 
   return {
     /** @param {string} mode */
     timedContext(mode) {
       const snapshot = { gameVersion: typeof document === 'undefined' ? null : document.title.split(' ').at(-1) };
-      if (mode !== 'blind') return { mode, snapshot, onStart: syncWeather, onRelease: clearInput };
-      return {
-        mode,
-        snapshot,
-        onStart() {
-          BlindNav.setEnabled(true);
-          BlindNav.enter(getActiveWeatherId(), setActiveWeather);
-        },
-        /**
-         * @param {import('../race/gameplay-session.js').GameplayResult} result
-         * @param {typeof race.event} event
-         * @param {import('../core/gameplay-profiles.js').GameplayProfile} profile
-         */
-        onTerminal(result, event, profile) {
-          if (result.status === 'completed') race.blindResult = BlindNav.recordClear(result, event, profile);
-        },
-        onRelease() {
-          leaveBlind();
-          clearInput();
-        },
-      };
+      return { mode, snapshot, onStart: syncWeather, onRelease: clearInput };
     },
     exitLocalActivity,
     prepareTravel,

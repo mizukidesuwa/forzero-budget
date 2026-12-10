@@ -2,16 +2,12 @@ import { knownLaunchMode } from '../data/modes.js';
 import { aiWins } from '../race/ai-results.js';
 import { ShadowChase } from '../race/chase.js';
 import { courseIsLoop, courseSupportsReverse, getCourseVariant } from '../race/course-variants.js';
-import { hasSeedCourses } from '../race/seed-code.js';
 import { getLanguage, message } from './language.js';
 
 let winsShown = null;
 
 export function updateRaceOptions(ui, race, locked) {
   const { event, opponent, practice } = race;
-  const randomNight = ui.raceMode.querySelector('option[value="blind-random"]');
-  randomNight.hidden = randomNight.disabled = !hasSeedCourses(event.campus);
-  if (randomNight.disabled && ui.raceMode.value === randomNight.value) ui.raceMode.value = 'blind';
   const readOnly = locked || Boolean(opponent || practice);
   const reverseAllowed = courseSupportsReverse(event);
   const loopAllowed = courseIsLoop(event.baseCourse ?? event);
@@ -25,7 +21,7 @@ export function updateRaceOptions(ui, race, locked) {
     ui.courseLaps.value = String(event.variant?.laps ?? 1);
   }
   const mode = knownLaunchMode(ui.raceMode.value);
-  ui.aiOptions.hidden = readOnly || mode === 'solo' || mode === 'blind' || mode === 'blind-random';
+  ui.aiOptions.hidden = readOnly || mode === 'solo';
   if (!ui.aiOptions.hidden) {
     if (ui.aiCount) ui.aiCount.hidden = mode !== 'team';
     for (const option of ui.aiDifficulty.options) {

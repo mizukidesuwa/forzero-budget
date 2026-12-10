@@ -145,8 +145,6 @@ export function createMapControls({
   }
 
   function openMap(show) {
-    if (show && !getOnlineRoom() && worldState.hooks.isBlindHideBigMap?.() &&
-        (race.phase === 'race' || race.phase === 'count' || ShadowChase.isRunning())) return;
     if (!show) {
       mapReplay.external = null;
       if (builder.active) resetBuilder(false);

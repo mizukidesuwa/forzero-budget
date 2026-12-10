@@ -5,11 +5,9 @@ import { fixedShortEdges, knownShortEdge } from '../data/display-resolution.js';
 import { riderSkinPrompt, riderSkinRefinePrompt } from '../data/rider-skin-prompt.js';
 import { riderSkinRules, skinDeleteConfirmMs } from '../data/rider-skins.js';
 import { getOnlineRoom, showOnlineDialog, syncOnlineProfile } from '../online/client.js';
-import { BlindNav } from '../race/blind-nav.js';
 import { ShadowChase } from '../race/chase.js';
 import { isPaintUnlocked } from '../race/records.js';
 import { knownWeather } from '../data/weather.js';
-import { setActiveWeather } from '../world/weather.js';
 import { knownSkinId, riderSkinRegistry, skinForProfile, skinSpecHash } from '../ride/rider-skin.js';
 import { bicyclePaints, knownPaint, riderName, storeDriverProfile, vehicleChoices } from '../ride/vehicles.js';
 import { knownWindMode } from '../world/environment.js';
@@ -310,8 +308,6 @@ export function createSettingsController({
   function quitTrial() {
     if (race.phase === 'free' && !ShadowChase.active) return;
     ShadowChase.stop();
-    BlindNav.leave(setActiveWeather);
-    BlindNav.setEnabled(false);
     clearInput();
     race.opponent = null;
     race.extraOpponents = [];

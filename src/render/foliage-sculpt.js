@@ -214,10 +214,11 @@ export function sculptFoliageShape(source) {
 
   /** @type {Map<number, { start: number, end: number, lon: number, lat: number, cx: number, cy: number, cz: number, rx: number, ry: number, rz: number, color: number[] }>} */
   const targetsByStart = new Map();
-  const vertexToTarget = new Map();
+  const vertexCount = verts.length / 11;
+  const replacedVertex = new Uint8Array(vertexCount);
   const keptRingsByStart = new Map();
-  /** @type {Map<number, { minY: number, spanY: number }>} */
-  const keptRingShadeByVertex = new Map();
+  /** @type {Array<{ minY: number, spanY: number } | undefined>} */
+  const keptRingShadeByVertex = new Array(vertexCount);
 
   for (const ring of rings) {
     const count = (ring.lon + 1) * (ring.lat + 1);
@@ -240,7 +241,7 @@ export function sculptFoliageShape(source) {
           cx, cy, cz, rx, ry, rz, color: [rCol, gCol, bCol],
         };
         targetsByStart.set(ring.start, info);
-        for (let v = ring.start; v < end; v++) vertexToTarget.set(v, info);
+        replacedVertex.fill(1, ring.start, end);
         continue;
       }
     }
@@ -248,7 +249,7 @@ export function sculptFoliageShape(source) {
       const { cy, ry } = measureRange(verts, ring.start, end);
       if (ry >= 0.38 && ry < 8.0) {
         const shade = { minY: cy - ry, spanY: Math.max(0.25, ry * 2) };
-        for (let v = ring.start; v < end; v++) keptRingShadeByVertex.set(v, shade);
+        keptRingShadeByVertex.fill(shade, ring.start, end);
       }
     }
     keptRingsByStart.set(ring.start, ring);
@@ -263,7 +264,7 @@ export function sculptFoliageShape(source) {
   for (let i = 0; i + 5 < indices.length; i += 3) {
     const i0 = indices[i], i1 = indices[i + 1], i2 = indices[i + 2];
     const j0 = indices[i + 3], j1 = indices[i + 4], j2 = indices[i + 5];
-    if (vertexToTarget.has(i0) || vertexToTarget.has(j0)) continue;
+    if (replacedVertex[i0] || replacedVertex[j0]) continue;
     const n0 = readVec3(verts, i0, 3);
     const n1 = readVec3(verts, j0, 3);
     if (Math.abs(n0[0] - 0.07) > 0.02 || n0[1] < 0.90) continue;
@@ -286,15 +287,14 @@ export function sculptFoliageShape(source) {
     }
   }
 
-  /** @type {Map<number, number>} */
-  const remap = new Map();
+  const remap = new Uint32Array(vertexCount);
   const copyVertex = (/** @type {number} */ oldIdx) => {
-    let next = remap.get(oldIdx);
-    if (next !== undefined) return next;
-    next = out.vertices.length / 11;
+    const mapped = remap[oldIdx];
+    if (mapped) return mapped - 1;
+    const next = out.vertices.length / 11;
     const base = oldIdx * 11;
     for (let k = 0; k < 11; k++) out.vertices.push(verts[base + k]);
-    const grad = keptRingShadeByVertex.get(oldIdx);
+    const grad = keptRingShadeByVertex[oldIdx];
     if (grad) {
       const vy = out.vertices[next * 11 + 1];
       const t = Math.max(0, Math.min(1, (vy - grad.minY) / grad.spanY));
@@ -302,7 +302,7 @@ export function sculptFoliageShape(source) {
       out.vertices[next * 11 + 7] = Math.min(1, out.vertices[next * 11 + 7] * (0.82 + 0.26 * t));
       out.vertices[next * 11 + 8] = Math.min(1, out.vertices[next * 11 + 8] * (0.88 + 0.06 * t));
     }
-    remap.set(oldIdx, next);
+    remap[oldIdx] = next + 1;
     return next;
   };
 
@@ -316,7 +316,7 @@ export function sculptFoliageShape(source) {
   for (let i = 0; i < indices.length; i += 3) {
     if (skipTriangleIndices.has(i)) continue;
     const i0 = indices[i], i1 = indices[i + 1], i2 = indices[i + 2];
-    if (vertexToTarget.has(i0) && vertexToTarget.has(i1) && vertexToTarget.has(i2)) continue;
+    if (replacedVertex[i0] && replacedVertex[i1] && replacedVertex[i2]) continue;
     out.indices.push(copyVertex(i0), copyVertex(i1), copyVertex(i2));
   }
 

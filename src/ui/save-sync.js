@@ -4,14 +4,13 @@ import { changedDesktopSaveKeys, confirmDesktopProfileBatch, extendDesktopSaveJo
 import { gameplaySaveKeyOwner, getGameplayProfileId, personalProfileId } from '../core/gameplay-profiles.js';
 import { getPreferences, getStorage, worldState } from '../core/state.js';
 import { desktopSaveTiming } from '../data/interface.js';
-import { blindNavRules, chaseRules } from '../data/modes.js';
+import { chaseRules } from '../data/modes.js';
 import { recordRules } from '../data/race.js';
-import { BlindNav } from '../race/blind-nav.js';
 import { BUDGET_CHALLENGE_KEY, mergeChallengeArchives, readChallengeArchive } from '../race/budget-challenge-archive.js';
 import { careerSaveKey, mergeCareerProgress, storyFileKey } from '../race/career-store.js';
 import { ShadowChase } from '../race/chase.js';
 import { knownRaceEnvironmentKey } from '../race/environment-key.js';
-import { mergeNightProgress, parseNightProgress } from '../race/night-results.js';
+import { archivedNightProgressKey, mergeNightProgress, parseNightProgress } from '../race/night-results.js';
 import { checkpointRecordEnvironment } from '../race/records.js';
 import { mergeGroupedPersonalResults, personalGroupConditions, readGroupedPersonalResult, validResultTiming } from '../race/personal-results.js';
 import { CampusCourier } from '../race/courier.js';
@@ -153,7 +152,7 @@ export function applyPendingSaveVehicle({ restarting = false } = {}) {
 }
 
 const skinSaveKeys = new Set([CUSTOM_SKIN_KEY, DELETED_SKIN_KEY]);
-const standaloneSaveKeys = new Set([...skinSaveKeys, blindNavRules.storageKey, chaseRules.storageKey]);
+const standaloneSaveKeys = new Set([...skinSaveKeys, archivedNightProgressKey, chaseRules.storageKey]);
 const isSaveKey = key => standaloneSaveKeys.has(key) || key.startsWith('szu-litchi-') || key.startsWith('checkpoints:');
 
 function pendingRecordImports(raw) {
@@ -361,7 +360,7 @@ async function restoreSaveSnapshot(snapshot, {
         let { value } = change;
         const owner = gameplaySaveKeyOwner(key);
         const challengeArchive = owner?.key === BUDGET_CHALLENGE_KEY;
-        const nightProgress = owner?.key === blindNavRules.storageKey;
+        const nightProgress = owner?.key === archivedNightProgressKey;
         const grouped = owner && personalGroupConditions(owner.key);
         if (pending?.has(key) && (value === null || !challengeArchive && !nightProgress && !grouped)) continue;
         const previous = storage.getItem(key);
@@ -422,7 +421,7 @@ async function restoreSaveSnapshot(snapshot, {
     for (const [key, value] of entries) {
       const owner = gameplaySaveKeyOwner(key);
       const grouped = owner && personalGroupConditions(owner.key);
-      const nightProgress = owner?.key === blindNavRules.storageKey;
+      const nightProgress = owner?.key === archivedNightProgressKey;
       if (!owner || skinSaveKeys.has(key) || pending?.has(key) && owner.key !== BUDGET_CHALLENGE_KEY && !nightProgress && !grouped) continue;
       const existing = storage.getItem(key);
       if (grouped) {
@@ -526,7 +525,6 @@ async function restoreSaveSnapshot(snapshot, {
   }
   for (const profileId of updatedProfiles) {
     ShadowChase.refreshProgress(profileId);
-    BlindNav.refreshProgress(profileId);
     CampusCourier.refreshProgress(profileId);
   }
   const preferences = getPreferences();

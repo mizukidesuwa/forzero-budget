@@ -59,4 +59,6 @@ export const localLampLight = Object.freeze({
   streetLens: .14,
   frontLens: .072,
   rearLens: .045,
+  headlightSpeedScale: .004,
+  headlightSprintPitch: .03,
 });
