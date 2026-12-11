@@ -40,8 +40,8 @@ export function createCycleFootbridge({x,z,yaw,span}, ground=()=>0) {
 }
 
 /** @param {CycleFootbridge} bridge
- * @param {{scenery:Pick<import('../../core/shape.js').Shape,'quad'|'box'|'tube'>, footprint?:(x:number,z:number,w:number,d:number,yaw:number,top:number)=>void}} sinks */
-export function emitCycleFootbridge(bridge,{scenery,footprint}) {
+ * @param {{scenery:Pick<import('../../core/shape.js').Shape,'quad'|'box'|'tube'>, footprint?:(x:number,z:number,w:number,d:number,yaw:number,top:number)=>void, insetPiers?:boolean}} sinks */
+export function emitCycleFootbridge(bridge,{scenery,footprint,insetPiers=false}) {
   const {half,w,run,point,height,top,yaw,ground}=bridge;
   const {steel,concrete,deck,accent}=style;
   /** @param {number[]} a @param {number[]} b @param {number} radius @param {string} color */
@@ -93,8 +93,14 @@ export function emitCycleFootbridge(bridge,{scenery,footprint}) {
     }
   }
   for(const {x,z,low,high,width,depth} of bridge.piers){
-    scenery.box([x,(high+low)/2,z],[width,high-low,depth],concrete,yaw);
-    scenery.box([x,high-.21,z],[2*w-.20,.42,depth],steel,yaw);
+    if(insetPiers){
+      const capTop=high-.015, capBot=high-.42, pierBase=low-.35;
+      scenery.box([x,(capBot+pierBase)/2,z],[width,Math.max(.05,capBot-pierBase),depth],concrete,yaw);
+      scenery.box([x,(capTop+capBot)/2,z],[2*w-.20,capTop-capBot,depth+.08],steel,yaw);
+    } else {
+      scenery.box([x,(high+low)/2,z],[width,high-low,depth],concrete,yaw);
+      scenery.box([x,high-.21,z],[2*w-.20,.42,depth],steel,yaw);
+    }
     footprint?.(x,z,width,depth,yaw,high);
   }
 }

@@ -3,6 +3,7 @@ import { getStorage, worldState } from '../core/state.js';
 import tuning190 from './tuning-rules.js';
 import { surfacePhysics } from '../data/surfaces.js';
 
+import { corneringPhysics } from '../data/ride-controls.js';
 import { brakeChoices, frameChoices, gearChoices, sprintChoices, tyreChoices, vehicleTuningChoices } from '../data/parts.js';
 import { bicycleBase, poweredDefaults, poweredGravel, vehicleChoices } from '../data/vehicles.js';
 import { isDeletedLocalSkin, skinForProfile, skinSpecHash } from './rider-skin.js';
@@ -173,13 +174,24 @@ export function buildBike(tyres = 'stock', gears = 'stock', brakes = 'stock', fr
     brakePower: b.power, brakeTurnLoss: b.turnLoss,
     steerScale: f.steer, sprintForce: s.force, sprintDrain: s.drain, sprintRecover: s.recover,
     wetMitigate: t.wetMitigate ?? 0, wetBrakeMitigate: b.wetBrakeMitigate ?? 0, rainGrip: t.rainGrip ?? 1,
+    gravelRatio: t.gravelRatio ?? null,
+    puddleMitigate: t.puddleMitigate ?? 0,
+    landingStability: Math.min(corneringPhysics.landingStabilityCap, t.landingStability ?? 0),
+    offroadRecoveryScale: t.offroadRecoveryScale ?? 1,
     ...tuningTraits({ tyres, frame, sprint }),
   };
 }
 
 export const stockBike = buildBike();
 export const maxBikeSpeed = buildBike('race', 'long', 'stock', 'aero', 'burst').sprintSpeed;
-export const bicycleGravelSpeed = bike => Math.min(bike.roadSpeed, bike.grassSpeed * surfacePhysics.bicycleGravel.speedFromGrass);
+export const bicycleGravelSpeed = bike => {
+  if (bike.magicGrip) return bike.roadSpeed;
+  if (bike.gravelRatio) {
+    const nominalRoad = bike.roadSpeed / (tyreChoices[bike.tyres]?.road ?? 1);
+    return Math.min(bike.roadSpeed, nominalRoad * bike.gravelRatio);
+  }
+  return Math.min(bike.roadSpeed, bike.grassSpeed * surfacePhysics.bicycleGravel.speedFromGrass);
+};
 
 export function savedBike() {
   try {
@@ -209,16 +221,21 @@ export function buildVehicleTuning(vehicle, parts) {
   let grassRolling = base.grassRolling ?? poweredDefaults.grassRolling, grassSlowdown = base.grassSlowdown ?? poweredDefaults.grassSlowdown;
   let brakePower = 1, brakeTurnLoss = poweredDefaults.brakeTurnLoss, steerScale = 1, wetMitigate = 0, wetBrakeMitigate = 0, rainGrip = 1;
   let highSteerScale = 1, highRoadGripScale = 1, skillTuning;
+  let gravelRatio = null, tyreRoadScale = 1, puddleMitigate = 0, landingStability = 0, offroadRecoveryScale = 1;
   for (const slot of slots) {
     const m = slot.options[clean[slot.key]];
     if (!m) continue;
-    if (m.roadSpeed) roadSpeed *= m.roadSpeed;
+    if (m.roadSpeed) {
+      roadSpeed *= m.roadSpeed;
+      if (slot.key === 'tyres' || slot.key === 'wheels') tyreRoadScale *= m.roadSpeed;
+    }
     if (m.grassSpeed) grassSpeed *= m.grassSpeed;
     if (m.force) force *= m.force;
     if (m.highForce) highForce *= m.highForce;
     if (m.roadGrip) roadGrip *= m.roadGrip;
     if (m.grassGrip) grassGrip *= m.grassGrip;
     if (m.gravelGrip) gravelGripScale *= m.gravelGrip;
+    if (m.gravelRatio) gravelRatio = m.gravelRatio;
     if (m.rolling) rolling *= m.rolling;
     if (m.grassSlowdown) grassSlowdown *= m.grassSlowdown;
     if (m.brakePower) brakePower *= m.brakePower;
@@ -229,18 +246,24 @@ export function buildVehicleTuning(vehicle, parts) {
     if (m.skillTuning) skillTuning = m.skillTuning;
     if (m.wetMitigate) wetMitigate = Math.max(wetMitigate, m.wetMitigate);
     if (m.wetBrakeMitigate) wetBrakeMitigate = Math.max(wetBrakeMitigate, m.wetBrakeMitigate);
+    if (m.puddleMitigate) puddleMitigate = Math.max(puddleMitigate, m.puddleMitigate);
+    if (m.landingStability) landingStability = Math.min(corneringPhysics.landingStabilityCap, landingStability + m.landingStability);
+    if (m.offroadRecoveryScale) offroadRecoveryScale = Math.max(offroadRecoveryScale, m.offroadRecoveryScale);
     if (m.rainGrip) rainGrip *= m.rainGrip;
   }
   const traits = tuningTraits(clean);
-  roadSpeed = Math.min(base.roadSpeed, roadSpeed);
+  if (vehicle !== 'trail') roadSpeed = Math.min(base.roadSpeed, roadSpeed);
   const gravel = poweredGravel[vehicle];
+  const nominalRoadSpeed = roadSpeed / (tyreRoadScale || 1);
+  const baseGravelGrip = mix(base.grassGrip, base.roadGrip, gravel.grip);
   return {
     ...base,
     parts: clean,
     roadSpeed, grassSpeed, force, highForce, roadGrip, grassGrip, rolling,
     grassRolling, grassSlowdown, brakePower, brakeTurnLoss, steerScale, wetMitigate, wetBrakeMitigate,
-    gravelSpeed: traits.magicGrip ? roadSpeed : mix(Math.min(grassSpeed, roadSpeed), roadSpeed, gravel.speed),
-    gravelGrip: Math.min(roadGrip, mix(grassGrip, roadGrip, gravel.grip) * gravelGripScale),
+    puddleMitigate, landingStability, offroadRecoveryScale,
+    gravelSpeed: traits.magicGrip ? roadSpeed : Math.min(roadSpeed, nominalRoadSpeed * (gravelRatio ?? gravel.ratio)),
+    gravelGrip: Math.min(roadGrip * 1.05, baseGravelGrip * gravelGripScale),
     gravelRolling: mix(rolling, grassRolling, gravel.rolling),
     gravelForce: gravel.force, gravelSlowdown: gravel.slowdown, gravelBrake: gravel.brake,
     rainGrip, ...traits,

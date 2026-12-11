@@ -384,12 +384,11 @@ try {
   assert.equal(stopped.speed, 0);
   assert.ok((await measure()).freehub < quiet, 'stopping must silence the freewheel');
 
-  const primary = { phase: 'free', moved: true, rider: { ...gravelRider, vehicle: 'bike' } };
-  const regular = rideCamera(primary, 16 / 9, { speedFov: .14 }, 1 / 60, 'first', false);
-  const reduced = rideCamera(primary, 16 / 9, { speedFov: .14 }, 1 / 60, 'first', true);
-  assert.notEqual(regular.speedFov, reduced.speedFov, 'test must exercise distinct motion settings');
-  for (const field of ['eye', 'target', 'right', 'up', 'back', 'matrix']) {
-    assert.deepEqual(regular[field], reduced[field], `first-person horizon ${field} should not depend on reduced motion`);
+  const primary = { phase: 'race', moved: true, rider: { ...gravelRider, vehicle: 'bike', speed: 18, sprinting: true } };
+  const regular = rideCamera(primary, 16 / 9, undefined, 1 / 60, 'first', false);
+  const reduced = rideCamera(primary, 16 / 9, undefined, 1 / 60, 'first', true);
+  for (const field of ['eye', 'target', 'right', 'up', 'back', 'matrix', 'tangent', 'vp']) {
+    assert.deepEqual(regular[field], reduced[field], `First-person projection and horizon agree under both motion settings (${field})`);
   }
 
   assert.ok((await measure()).output < quiet, 'standing still must leave the output quiet before the bell');

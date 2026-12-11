@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import * as game from '../src/test-exports.js';
+import { raceLaunchOptions } from '../src/race/launch-options.js';
+import { rivalContactAt } from '../src/ride/rival-contact.js';
 
 const { chargeSeconds, burstSeconds, vehicles } = game.draftingRules;
 const leader = { id: 'opponent', speed: 8, heading: 0, position: [37, 0, 0] };
@@ -79,14 +81,25 @@ const reverseBest = game.checkpointRecordKey(reverse, 'chair', trial.environment
 assert.deepEqual([...storage.keys()].filter(key => key.startsWith('checkpoints:')), [reverseBest],
   'The reverse route did not create a result for the underlying loop');
 
+function assertSpread(trial) {
+  const lineup = [trial.rider, ...trial.rivals.map(actor => ({ ...actor.pose, startProtected: false }))];
+  for (const [i, first] of lineup.entries()) for (const second of lineup.slice(i + 1)) {
+    assert.ok(Math.hypot(first.position[0] - second.position[0], first.position[2] - second.position[2]) >= 1.45,
+      `${trial.event.id} ${first.vehicle} starting positions must leave space between every pair`);
+    assert.equal(rivalContactAt(first, second), null, 'Starting vehicle footprints are disjoint');
+  }
+  assert.ok(trial.rivals.every(actor => actor.pose.startProtected && actor.splits.length === 0));
+}
+
 for (const vehicle of Object.keys(vehicles)) {
   const team = new game.TimeTrial(loop, game.stockBike, vehicle, query);
   team.raceMode = 'team';
   team.start();
   const [ace, second, third] = team.rivals;
   assert.ok(ace.progress > second.progress && second.progress > third.progress);
-  assert.ok(third.progress > -game.benchmarkRules.startOffset);
-  assert.ok(ace.pose.startProtected);
+  assertSpread(team);
+  assert.ok(ace.grid.lane * second.grid.lane < 0 && third.grid.lead <= second.grid.lead - 2.8,
+    'A wide road starts the field on two staggered rows');
   const medals = game.vehicleBenchmark(loop, vehicle).medals;
   assert.ok(ace.target <= medals.silver && ace.target >= medals.gold, `${vehicle} standard AI sits between gold and silver (${ace.target})`);
   assert.ok(ace.run.bursts.length > 0);
@@ -102,28 +115,48 @@ for (const vehicle of Object.keys(vehicles)) {
   assert.equal(twoRivals.rivals.length, 2, 'aiCount = 2 spawns two rivals');
   const strong = new game.TimeTrial(loop, game.stockBike, vehicle, query);
   strong.aiDifficulty = 'strong';
-  strong.raceMode = 'duel';
+  strong.raceMode = 'team';
+  strong.aiCount = 1;
   strong.start();
+  assertSpread(strong);
   assert.ok(strong.rivals[0].target < ace.target);
   assert.ok(strong.rivals[0].target >= game.authorMedalTime(loop, vehicle));
   team.finishAt(72000);
-  assert.equal(game.aiWins(loop, vehicle, 'team', 'standard'), 1);
-  assert.equal(game.aiWins(loop, vehicle, 'duel', 'strong'), 0);
+  assert.equal(game.aiWins(loop, vehicle, 'standard'), 1);
+  assert.equal(game.aiWins(loop, vehicle, 'strong'), 0);
   team.finishAt(72000);
   strong.unranked = true;
   strong.finishAt(72000);
-  assert.equal(game.aiWins(loop, vehicle, 'team', 'standard'), 1);
+  assert.equal(game.aiWins(loop, vehicle, 'standard'), 1);
   assert.deepEqual([...storage.keys()].filter(key => key.startsWith('checkpoints:')), [reverseBest],
     `${vehicle} AI results must not enter the environment-scoped personal bests`);
   assert.equal(game.trialMedal(team), '');
 }
 
-function startAi(event, bike, vehicle, difficulty, mode = 'team') {
+function startAi(event, bike, vehicle, difficulty, count = 3) {
   const trial = new game.TimeTrial(event, bike, vehicle, query);
   trial.aiDifficulty = difficulty;
-  trial.raceMode = mode;
+  trial.raceMode = 'team';
+  trial.aiCount = count;
   assert.notEqual(trial.start(), false);
   return trial;
+}
+
+// The old launch selection and saved wins both carry forward to the shared mode.
+assert.deepEqual(raceLaunchOptions({ mode: 'duel', difficulty: 'strong', aiCount: 3 }),
+  raceLaunchOptions({ mode: 'team', difficulty: 'strong', aiCount: 1 }));
+{
+  const key = 'szu-litchi-ai-wins:' + game.recordKey(loop, 'bike');
+  storage.set(key + ':duel:strong', '3');
+  assert.equal(game.aiWins(loop, 'bike', 'strong'), 3);
+  const race = startAi(loop, game.stockBike, 'bike', 'strong', 1);
+  race.finishAt(72000);
+  race.finishAt(72000);
+  assert.equal(race.aiWinCount, 4);
+  assert.equal(game.aiWins(loop, 'bike', 'strong'), 4);
+  assert.equal(storage.get(key + ':duel:strong'), '3');
+  assert.equal(storage.get(key + ':team:strong'), '1');
+  assert.equal(game.aiWins(loop, 'trail', 'strong'), 0);
 }
 
 const elite = startAi(loop, game.stockBike, 'bike', 'elite');
@@ -136,13 +169,17 @@ for (let k = 0; k < 240; k++) elite.step({ gas: true });
 assert.ok(elite.rivals[0].progress - (elite.rider.travel - game.benchmarkRules.startOffset) < 4,
   'Elite AI launches wheel-to-wheel without rocketing away in the first 2 seconds');
 assert.equal(elite.rivals[0].pose.skill, '', 'Elite AI does not fire an instant start-line sprint');
-const personal = startAi(reverse, game.stockBike, 'chair', 'personal', 'duel');
+const personal = startAi(reverse, game.stockBike, 'chair', 'personal', 1);
 assert.equal(personal.best, trial.lastRun.time);
 assert.equal(personal.rivals[0].target, personal.best, 'PB difficulty matches a faster compatible personal best');
 const noBest = startAi(loop, game.stockBike, 'bike', 'personal');
 assert.equal(noBest.rivals[0].target, elite.rivals[0].target, 'Without a PB, the target is the elite pace');
 
-const duel = startAi(loop, game.stockBike, 'bike', 'strong', 'duel');
+const singleFile = startAi({ ...reverse, path: { ...reverse.path, width: .9 } }, game.stockBike, 'trail', 'standard');
+assertSpread(singleFile);
+assert.ok(singleFile.rivals.every(actor => actor.grid.lane === 0), 'A narrow reverse start uses staggered centerline slots');
+
+const duel = startAi(loop, game.stockBike, 'bike', 'strong', 1);
 const ace = duel.rivals[0];
 duel.trafficElapsed = 8;
 ace.pose.speed = 7;
@@ -156,23 +193,75 @@ game.stepRivals(duel, game.PHYSICS_STEP);
 assert.ok(ace.draft.charge > 0, 'AI recognizes the player wake');
 assert.ok(ace.clock - previousClock > game.PHYSICS_STEP * 1000, 'Riding in the wake raises the AI pace');
 
-// Bidirectional contact impulse & smooth recovery
+// Riding into a rival costs both riders momentum and sends the outside rider off their line.
 assert.equal('_actor' in ace.pose, false, 'Rival pose must not leak internal _actor object');
 assert.equal(typeof duel.rider.onRivalContact, 'function', 'Active rival race exposes rider contact callback');
-assert.equal(game.rivalYieldsContact(ace.pose, duel.rider, ace.pose.position[0], ace.pose.position[2]), false, 'Post-start contact is bidirectional');
 {
-  const beforeVel = ace.lateralVel;
-  duel.rider.position = [ace.pose.position[0] - ace.pose.side[0] * .4, ace.pose.position[1], ace.pose.position[2] - ace.pose.side[2] * .4];
-  game.resolveVehicleCollisions(duel.rider, duel.rider.position[0], duel.rider.position[2], duel.rider.position[1], 8, () => true, [], null, true, undefined, 8000);
-  assert.ok(ace.lateralVel > beforeVel && ace.contactShake === 1, 'resolveVehicleCollisions drives AI impulse via onRivalContact');
-  assert.equal(game.applyRivalContactImpulse(duel.rivals, ace.id, 1, .4, 8100), false, 'Contact cooldown prevents double impulse');
+  const { pose } = ace;
+  pose.speed = 9;
+  duel.rider.position = game.add(pose.position, game.scale(pose.side, -.88));
+  duel.rider.heading = pose.heading + .3;
+  duel.rider.speed = 10;
+  const [x, y, z] = game.add(pose.position, game.scale(pose.side, -.72));
+  const hit = (time, enabled = true) => game.resolveVehicleCollisions(duel.rider, x, z, y, time, () => true, [], query, enabled, []);
+  assert.equal(hit(8, false)[2], false, 'Collision disabled leaves rivals passable');
+  pose.startProtected = true;
+  assert.equal(hit(8)[2], false, 'Launch protection blocks AI impacts');
+  pose.startProtected = false;
+  assert.equal(hit(8)[2], true);
+  assert.ok(ace.lateralVel > 4 && ace.contactShake > .8, 'An angled hit gives the AI pronounced lateral momentum');
+  assert.ok(game.dot([duel.rider.contactDrift[0], 0, duel.rider.contactDrift[1]], pose.side) < -3, 'The player recoils too');
+  assert.ok(duel.rider.speed > pose.speed * (1 + ace.speedOffset), 'Initiating a side impact keeps a short speed advantage');
+  assert.equal(duel.rider.collisionCount, 1);
+  const recoil = ace.lateralVel;
+  hit(8.1);
+  assert.equal(duel.rider.collisionCount, 1, 'Holding contact must not reapply the impact inside the cooldown');
+  assert.equal(ace.lateralVel, recoil);
+  assert.equal(rivalContactAt(duel.rider, { ...pose, position: [x, y + 2, z] }, x, z, y), null, 'Separate bridge levels must not touch');
 }
-assert.equal(game.applyRivalContactImpulse(duel.rivals, ace.id, 1, .4, 9000), true);
-assert.ok(ace.lateralVel > 0 && ace.speedOffset < 0 && ace.contactShake === 1);
-for (let k = 0; k < 20; k++) game.stepRivals(duel, game.PHYSICS_STEP);
-assert.ok(Math.abs(ace.contactOffset) > 0 && ace.contactShake < 1, 'Contact displaces AI laterally and shakes');
-for (let k = 0; k < 240; k++) game.stepRivals(duel, game.PHYSICS_STEP);
+for (let k = 0; k < 45; k++) game.stepRivals(duel, game.PHYSICS_STEP);
+assert.ok(Math.abs(ace.contactOffset) > .65 && ace.contactShake < 1, 'The hit moves the AI over half a meter off its line');
+for (let k = 0; k < 295; k++) game.stepRivals(duel, game.PHYSICS_STEP);
 assert.ok(Math.abs(ace.contactOffset) < .05 && Math.abs(ace.speedOffset) < .01, 'AI recovers smoothly back onto racing line');
+
+// An aggressive rival steers into a nearby rider when contact is enabled.
+{
+  const preferences = game.getPreferences(), collision = preferences.collision;
+  let pressing;
+  try {
+    preferences.collision = true;
+    pressing = startAi(loop, game.stockBike, 'bike', 'strong', 1);
+  } finally {
+    preferences.collision = collision;
+  }
+  while (pressing.phase === 'count') pressing.step({});
+  pressing.trafficElapsed = 8;
+  const driver = pressing.rivals[0];
+  const samples = driver.run.samples;
+  const start = samples.findIndex((sample, i) => sample[6] > 50 && samples[i + 11] &&
+    samples.slice(i, i + 12).every(point => Math.abs(point[7]) < .08));
+  assert.ok(start > 0, 'The pressure test needs a straight section after the grid merge');
+  driver.clock = samples[start][0];
+  driver.lane = driver.lanePosition = .9;
+  driver.pose = game.rivalPose(loop, driver);
+  driver.pose.speed = driver.pose.nominalSpeed;
+  const rider = pressing.rider;
+  for (let tick = 0; tick < 80 && !rider.collisionCount; tick++) {
+    const { pose } = driver;
+    const center = game.courseFrame(loop.path, pose.progress).p;
+    Object.assign(rider, { position: game.courseGround(loop, center), heading: pose.heading, speed: pose.nominalSpeed });
+    pressing.trafficElapsed += game.PHYSICS_STEP;
+    game.stepRivals(pressing, game.PHYSICS_STEP);
+    const [x, y, z] = rider.position, travel = rider.speed * game.PHYSICS_STEP;
+    game.resolveVehicleCollisions(rider, x + Math.cos(rider.heading) * travel, z + Math.sin(rider.heading) * travel, y,
+      pressing.trafficElapsed, () => true, [], query, true, []);
+  }
+  assert.equal(rider.collisionCount, 1, 'The nearby AI initiates a real contact');
+  assert.ok(rider.speed < driver.pose.nominalSpeed * .85 && driver.speedOffset > -.1,
+    'The attacked rider loses more speed than the AI that initiated the side impact');
+  assert.ok(driver.lateralVel > 2 && game.dot([rider.contactDrift[0], 0, rider.contactDrift[1]], driver.pose.side) < -2,
+    'Both riders move apart when the AI makes the hit');
+}
 
 // Apex line & situational final-sprint skill
 const cornerIdx = ace.run.samples.findIndex(sample => Math.abs(sample[7]) >= .22);
@@ -193,8 +282,8 @@ game.stepRivals(duel, game.PHYSICS_STEP);
 assert.ok(ace.skillBoostRate > 1 && ace.pose.skill, 'AI fires situational sprint near finish');
 
 // Narrow road disables AI lateral blocking
-const narrowRoad = { ...loop, path: { ...loop.path, width: 5.2 } };
-const narrowRace = startAi(narrowRoad, game.stockBike, 'bike', 'strong', 'duel');
+const narrowRoad = { ...loop, path: { ...loop.path, width: 2.6 } };
+const narrowRace = startAi(narrowRoad, game.stockBike, 'bike', 'strong', 1);
 const narrowAce = narrowRace.rivals[0];
 narrowRace.trafficElapsed = 6;
 narrowAce.pose = game.rivalPose(narrowRoad, narrowAce);
@@ -210,7 +299,7 @@ for (let k = 0; k < 20; k++) game.stepRivals(narrowRace, game.PHYSICS_STEP);
 assert.ok(Math.sign(narrowAce.lanePosition - beforeLane) !== 1, 'Strong AI does not actively chop across narrow roads');
 
 // Honest schedule pace check (AI actual finish does not significantly overshoot target)
-const paceRace = startAi(loop, game.stockBike, 'bike', 'strong', 'duel');
+const paceRace = startAi(loop, game.stockBike, 'bike', 'strong', 1);
 const paceAce = paceRace.rivals[0];
 while (paceRace.phase === 'count') paceRace.step({});
 for (let k = 0; k < 120 * 140 && paceAce.finished === null; k++) {

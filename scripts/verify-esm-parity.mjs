@@ -32,7 +32,7 @@ if (baseline) {
   Object.assign(baseline.deterministic.batchStats.ucl, ucl.counts);
   Object.assign(baseline.deterministic.collisionProbes.ucl.grid, ucl.grid);
 }
-const physicsPath = new URL('./fixtures/ride-controls-runtime-v3.json', import.meta.url);
+const physicsPath = new URL('./fixtures/ride-controls-runtime-v4.json', import.meta.url);
 const physics = captureRelease || captureCurrentPhysics ? null : JSON.parse(readFileSync(physicsPath, 'utf8'));
 const game = await import(pathToFileURL(join(sourceRoot, 'src/test-exports.js')));
 const snapshots = {};
@@ -335,13 +335,13 @@ for (const veh of ['bike', 'trail', 'ebike', 'chair']) {
 }
 
 if (baseline) {
-  const beforeBraking = runs => Object.fromEntries(Object.entries(runs).map(([vehicle, routes]) => [
-    vehicle, Object.fromEntries(Object.entries(routes).map(([route, { checkpoints }]) => [
+  const beforeBraking = runs => Object.fromEntries(['bike', 'chair'].map(vehicle => [
+    vehicle, Object.fromEntries(Object.entries(runs[vehicle]).map(([route, { checkpoints }]) => [
       route, checkpoints.filter(checkpoint => checkpoint.tick < 240),
     ])),
   ]));
   assert.deepEqual(beforeBraking(trajectories), beforeBraking(baseline.deterministic.trajectories),
-    'Physics before the braking segment still agrees with the release snapshot');
+    'Unchanged bicycle/chair straight-line physics before braking still agrees with the release snapshot');
 }
 comparePhysicsSnapshot('trajectories', trajectories);
 

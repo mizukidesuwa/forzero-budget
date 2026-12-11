@@ -1,3 +1,4 @@
+// @ts-check
 export const CORNER_SPEED_LIMIT = 10.25;
 export const MEDAL_LABELS = { author: '紫牌', gold: '金牌', silver: '银牌', bronze: '铜牌', '': '' };
 export const MEDAL_RANKS = { author: 4, gold: 3, silver: 2, bronze: 1, '': 0 };
@@ -56,8 +57,13 @@ export const draftingRules = {
 };
 
 export const rivalRules = {
-  duel: { name: '街头劲敌', lane: 1.25, target: 1, style: 'aggressive', apexBias: .85, defendGain: .78, skillAffinity: 1.0 },
-  gridLead: [.9, .5, .15], duelLead: .25, reaction: .16, reactionSpacing: .08,
+  reaction: .16, reactionSpacing: .08,
+  grid: {
+    slots: [{ lead: 3.2, side: -1 }, { lead: 2.8, side: 1 }, { lead: 0, side: 1 }, { lead: 0, side: -1 }],
+    lane: 1.8, sideGap: 1.45, rowGap: 2.8, edgeClearance: .12,
+    fallbackRows: [1, -1, -2, -3, 2, 3, 4],
+  },
+  defaultRoadHalf: 3.25, laneClearance: 1.35, maxLane: 1.25,
   launchDistance: 24,
   difficulty: { standard: 1.04, strong: .965, elite: recordRules.authorScale, personal: recordRules.authorScale },
   behavior: {
@@ -74,7 +80,7 @@ export const rivalRules = {
   skillPeriod: 90, straightWindow: 23, climbWindow: 17,
   skill: {
     bike: { name: '冲刺', rate: 1.15 }, ebike: { name: '电控助力', rate: 1.10 },
-    chair: { name: '超频', rate: 1.13 }, trail: { name: '出弯加速', rate: 1.095 },
+    chair: { name: '超频', rate: 1.13 }, trail: { name: '降档增压', rate: 1.11 },
   },
   maxHeight: 1.5, headingDot: .8, minFollowGap: -.15, maxFollowGap: 3.5, maxFollowSide: 1.18,
   yieldGap: .12, followGap: 1.1, followGain: 1.7,
@@ -90,17 +96,26 @@ export const rivalRules = {
   defendMinRoadHalf: 3.4,
   yieldSideShift: .38,
   contact: Object.freeze({
-    lateralImpulse: 3.10,
-    speedLoss: .19,
-    maxSpeedLoss: .32,
-    playerSideSpeedScale: .91,
-    playerFrontSpeedScale: .82,
-    playerPushScale: .42,
-    springStiffness: 16,
-    springDamping: 6.2,
-    speedRecoveryRate: 3.4,
-    shakeDecay: 7.5,
-    cooldownMs: 360,
+    minimumApproach: .45,
+    fullImpactSpeed: 3,
+    restitution: .18,
+    sideKick: 3.8,
+    maxImpulse: 6.2,
+    speedScrub: .05,
+    sideSpeedScrub: .28,
+    maxSpeedLoss: .48,
+    maxSpeedGain: .16,
+    maxOffset: 2.4,
+    springStiffness: 10,
+    springDamping: 4.4,
+    speedRecoveryRate: 1.8,
+    shakeDecay: 4.5,
+    cooldownMs: 750,
+    pressMinSpeed: 4,
+    pressMinRoadHalf: 2.5,
+    pressMaxCurve: .14,
+    pressMaxAhead: 1.25,
+    pressMaxSide: 1.65,
   }),
   tactics: Object.freeze({
     minStartSeconds: 5.0,

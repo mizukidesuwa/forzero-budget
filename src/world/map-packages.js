@@ -11,6 +11,8 @@ export const installedMapPackagesKey = 'szu-litchi-map-content-v1';
 /** @typedef {import('./map-package-format.js').MapPackage} MapPackage */
 /** @type {Map<string, string>} */
 const installed = new Map();
+/** @type {Map<string, { id: string, mapRevision: string, name: string }>} */
+const installedMeta = new Map();
 /** @type {Map<string, string>} */
 const desired = new Map();
 /** @type {Map<string, {id: string, revision: string, text: string}>} */
@@ -26,6 +28,15 @@ const identity = pack => pack.id + '@' + pack.mapRevision;
 /** @param {string} id @param {string} revision */
 export function installedMapPackageContent(id, revision) {
   return installed.get(id + '@' + revision) ?? null;
+}
+
+/**
+ * List user-installed map packages persisted in local storage (excluding built-in and temporary room maps).
+ * @returns {{ id: string, mapRevision: string, name: string, active: boolean }[]}
+ */
+export function listInstalledMapPackages() {
+  const active = getActiveCampus();
+  return Array.from(installedMeta.values(), entry => ({ ...entry, active: entry.id === active }));
 }
 
 /** @param {MapPackage} pack */
@@ -124,6 +135,7 @@ export function releaseDeferredMapPackages(preserveCampus = getActiveCampus()) {
     }
     released = true;
   }
+  if (released) refreshPlayableMaps();
   return released;
 }
 
@@ -199,6 +211,7 @@ export function restoreInstalledMapPackages() {
   for (const key of [...installed.keys()]) {
     if (incoming.has(key)) continue;
     installed.delete(key);
+    installedMeta.delete(key);
     removed.push(key);
     changed = true;
     const split = key.lastIndexOf('@');
@@ -234,6 +247,7 @@ export function restoreInstalledMapPackages() {
       temporary.delete(key);
       if (installed.get(key) !== text) changed = true;
       installed.set(key, text);
+      installedMeta.set(key, { id: pack.id, mapRevision: pack.mapRevision, name: pack.name });
       if (desired.get(pack.id) !== pack.mapRevision) {
         desired.set(pack.id, pack.mapRevision);
         changed = true;
@@ -273,6 +287,7 @@ export function installMapPackage(text) {
   if (prepared) registerPackage(pack, prepared);
   temporary.delete(identity(pack));
   installed.set(identity(pack), JSON.stringify(pack));
+  installedMeta.set(identity(pack), { id: pack.id, mapRevision: pack.mapRevision, name: pack.name });
   desired.set(pack.id, pack.mapRevision);
   refreshInstalledMapRevisions();
   refreshPlayableMaps();
@@ -281,4 +296,58 @@ export function installMapPackage(text) {
     id: pack.id, mapRevision: pack.mapRevision, name: pack.name,
     deferred: mapDefinition(pack.id)?.mapRevision !== pack.mapRevision,
   };
+}
+
+/**
+ * Remove a persisted user-imported map package from local storage and unregister it when inactive.
+ * @param {string} id
+ * @param {string} revision
+ */
+export function uninstallMapPackage(id, revision) {
+  const key = id + '@' + revision;
+  const meta = installedMeta.get(key);
+  if (!installed.has(key) || !meta) {
+    throw new MapPackageError(key, 'map package is not installed');
+  }
+  const storage = getStorage();
+  if (!storage) throw new MapPackageError(key, 'local map storage is unavailable');
+  const saved = storedPackages(storage.getItem(installedMapPackagesKey)).filter(item => {
+    const entry = /** @type {Partial<MapPackage> | null} */ (item);
+    return entry?.id !== id || entry.mapRevision !== revision;
+  });
+  try { storage.setItem(installedMapPackagesKey, JSON.stringify(saved)); }
+  catch { throw new MapPackageError(key, 'could not update installed map storage'); }
+
+  installed.delete(key);
+  installedMeta.delete(key);
+
+  let fallbackRevision = null;
+  for (const entry of installedMeta.values()) {
+    if (entry.id === id) fallbackRevision = entry.mapRevision;
+  }
+  if (fallbackRevision !== null) desired.set(id, fallbackRevision);
+  else {
+    desired.delete(id);
+    if (roomSelections.get(id) === revision) roomSelections.set(id, null);
+  }
+
+  const active = getActiveCampus();
+  let deferred = false;
+  if (!temporary.has(key)) {
+    if (id === active || roomSelections.has(id)) {
+      pendingUninstalled.set(key, { id, revision });
+      deferred = true;
+    } else {
+      pendingUninstalled.delete(key);
+      unregisterCampus(id, revision);
+      unregisterMapDefinition(id, revision);
+      if (fallbackRevision !== null && mapDefinition(id, fallbackRevision)) {
+        selectMapRevision(id, fallbackRevision);
+      }
+      refreshInstalledMapRevisions();
+      refreshPlayableMaps();
+    }
+  }
+  worldState.hooks.scheduleSave?.();
+  return { id, mapRevision: revision, name: meta.name, deferred };
 }

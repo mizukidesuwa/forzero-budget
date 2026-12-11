@@ -1,9 +1,45 @@
 # 更新日志（CHANGELOG）
 
-## Unreleased
+## 4.1.0
+
+- **驾驶规则升级至 `ride-controls-v4`，平抛浮空与双上限草肩**：
+  - `src/ride/terrain-contact.js` 与 `src/data/surfaces.js` 将接触高度修正与离地初速解耦，通过最近 `0.8 m` 有效支撑坡度（桥面与桥下严格隔离）抑制 120 Hz 微接缝尖峰，常规凸坡顶正向离地初速限在 `≤ 0.15 m/s` 呈现自然平抛，仅 ≥13% 真陡坡唇保留受限上抛（`≤ 2.15 m/s`），完全离地后空中俯仰角以受限速率平滑趋近弹道方向。
+  - `src/data/surfaces.js` 与 `src/ride/physics.js` 调整草地阻力与减速（`poweredDefaults.grassSlowdown` 降至 `3.25`），浅草肩改用时间（`0.55 s`）+ 距离（`4.5 m`）双上限与 `0.30 s` 回铺装冷却，允许小幅压草切弯并严防高速长距离抄草近路；深大已知深切线同入速实测慢 `0.87 s`。
+- **三段载具分化、摩托提速增重与「降档增压」新技能**：
+  - `src/data/ride-controls.js`、`src/data/vehicles.js` 与 `src/ride/physics.js` 新增四车型底盘配置 `vehicleHandling`，拉开轮椅→电自（36 / 25–48 km/h）、单车（巡航 45–48 / 冲刺 55–63 km/h）、摩托（原厂 76 / 高速传动 83 / 降档增压 89 km/h）三段速率与操稳性格（摩托翻身阻尼更沉、倾角上限 36°、抗短阵风更强、制动距离自然拉长，并放开 `src/ride/vehicles.js` 对 `trail` 极速的硬截断）。
+  - `src/data/vehicle-skills.js`、`src/data/parts.js` 与 `src/ride/physics.js` 淘汰旧「手刹甩尾 / 出弯牵引」，保留 `traction` / `quickEngage` / `longDrive` 槽位键名升级为可按住点放的「降档增压」（满条 `2.2 s` / 回充 `5.2 s`，30–68 km/h 中段驱动力 `+25%`、临时极速 `+6 km/h`），并受横向抓地负载约束与大倾角可控动力滑移，同期在 `src/race/course-benchmarks.js` 增加高速动力车后向制动回推并补齐 `src/data/english-text.js` 双语词条。
+- **加强四车越野胎（¥180）与落地稳定联动**：
+  - 修复 `src/ride/vehicles.js` 中 `mud` 泥地钉胎碎石极速倒挂公式，并将 `bike.traction`、`trail.mud`、`ebike.grip`、`chair.outdoor` 统一调校为本车同配装铺装极速的 `94%`、碎石抓地净增 `+16%`、柏油极速仅扣 `1%` / 滚阻 `+3%`、保留 `wetMitigate: 0.55` 并新增 `puddleMitigate: 0.55` 与浅草更快恢复；联合 `trail.suspension.soft` 提供上限 `30%` 的一次性落地冲击与恢复缓冲。
+- **雨战摩擦圆手感、半透明水坑材质与自然轮胎水雾**：
+  - `src/data/surfaces.js` 与 `src/ride/physics.js` 将雨天湿地倍率调至 `0.78 / 0.82`，新增湿滑路面纵向/横向抓地竞争（简化摩擦圆）与 `0.11 s` 进坑 / `0.35 s` 出坑平滑恢复，并在 `src/data/environment.js` 为 `shunde2` 补齐 5 处宽铺装积水点。
+  - `src/world/environment.js`、`src/render/shaders.js` 与 `src/render/webgl-renderer.js` 将水坑重做为 12 边形贴合高程、带 `0.26 m` 羽化湿暗路缘与天光 Fresnel 反光的单 draw call 半透明通道（置于不透明通道之后、幽灵与粒子之前；节能画质自动关闭近处同心雨滴涟漪）。
+  - `src/render/tire-particles.js` 与 `src/render/tire-effects.js` 重做雨天轮胎粒子：70% 贴地柔和细雾尾流 + 30% 细碎低抛水珠，踩过水坑触发短时水花爆发，保持 128 粒子上限。
+- **设置面板新增「删除导入地图」功能**：
+  - `src/world/map-packages.js`、`src/index.html`、`src/ui/map-package-controls.js`、`src/ui/settings-dialog.js` 与 `src/test-exports.js` 新增 `listInstalledMapPackages()`、`uninstallMapPackage()` 及两步确认删除 UI（保护内置地图与当前在用地图延迟卸载，联动存档同步且重载不复活）。
+- **合并本周期先期地图、AI 与镜头更新**：
+
+- 地图内容包升级至目录 7（`src/data/map-authoring.js`、`src/world/map-package-format.js`、`src/world/map-package-scene.js`）：新增 `src/world/assets/masonry-arch.js`（`emitMasonryArch`、`emitStoneParapet`）与 `src/world/assets/mountain-scenery.js`（`emitColonialHouse`、`emitTreeGrove`、`emitCliffOutcrop`、`emitCoastalPalm`、`emitTrailArch`、`emitRoadChevron`）及 `hillside-tree`；高度网格上限放宽至 `97 × 97`，资产上限放宽至 `640`；地形发射真实几何法线以启用陡坡岩壁着色，高宽铺装公路与目录 7 地图包启用抗锯齿标线与轮迹 UV，接近海平面（`0.017 ± 0.15 m`）的水域自动启用 4.0 实时平面反射与波纹水体，离线摆放器 `src/ui/map-author-editor.js` 增加地形高度离屏热力缓存。通过 `npm run lint`、`npm run typecheck`、`npm run build`、`node scripts/verify-data.mjs`、`node scripts/verify-assets.mjs`、`node scripts/verify-map-packages.mjs --browser` 与 `node scripts/verify-map-author-editor.mjs`。
+- 重制独立地图包「香港 · 大潭笃水塘 & 柏架山道」修订 2（`scripts/generate-tai-tam-tuk.mjs`、`src/world/maps/packs/tai-tam-tuk.json`）。弧形石坝跨越水塘收口，东岸公路穿过抽水站桥下和花岗岩拱廊，柏架山林道从 50 m 望塘亭下到西湾林务站。77 × 93 高程网格、478 个资产、374 株成组山树、8 个闪送点，共 88,893 字节、148,524 个三角面。四条赛线均通过双向单人和双向三对手实骑。地面铺装最大纵坡 7.68%，碎石 11.78%，路面最大横坡 1.38%，实体离路缘最近 1.142 m；标准天桥预制坡道为 11.83%。通过 `node scripts/generate-tai-tam-tuk.mjs`、`npm run lint`、`npm run typecheck`、`npm run build` 和 `node scripts/verify-map-packages.mjs`，沿用现有基线。
+- 地图内容包与天桥桥墩完成目录 7 收口打磨（`src/world/assets/cycle-footbridge.js`、`src/world/assets/mountain-scenery.js`、`src/data/map-authoring.js`、`src/world/map-package-format.js`、`src/world/map-package-scene.js`）：`emitCycleFootbridge` 增加 `insetPiers` 选项分离桥墩柱体、钢盖梁与桥底面共面闪烁；地面铺路自动跳过 `flyover` 高架与落地段，细密横断网格并将铺装/碎石分别抬升至 `ROAD_Y + 0.012 / 0.005 m`；铺装与碎石接驳处自动 `6 m` 渐变缩宽并于末 `3.5 m` 停止白线绘制以消除平切角；海平面反射地图包自动补齐 `±1100 m` 外围海面与 8 组远山/海岛剪影；新增 `valve-tower`、`brick-chimney`、`timber-jetty`、`mountain-pine` 四项目录 7 资产。
+- 独立地图包「香港 · 大潭笃水塘 & 柏架山道」更新至修订 3（`scripts/generate-tai-tam-tuk.mjs`、`src/world/maps/packs/tai-tam-tuk.json`）：出生点移至天桥下平直 `0.72 m` 引道并确保 `2,190` 个站区道路三角面与地形保持 `≥ 0.043 m` 净高；南/东/西边界渐降入海与外围水面对接，四个主要路口 `16 m` 平直对齐；加入偏置红砖泵房烟囱、西湾木栈桥与 28 棵山脊层松（并经独立美术复核剔除与周边违和的坝顶阀塔及草坪孤石/矮墙）。共 92,271 字节、499 个资产、164,216 个全细节三角面（1,136 个静态网格分块，较 `shunde2` 分别减少 42.8% 与 59.5%），四条赛线正反向单人与三对手 AI 共 16 次完赛零复位；Chrome 158（RTX 5070 Ti Laptop，1280 × 720 清晰档 / FXAA）实测切图 296 ms、P95 帧间隔 3.4 ms、中位绘制调用 74–104 次、JS 堆 77.7 MiB、WebGL 错误 0。结合 `src/render/performance-study.md` 中 `shunde2` 在 Radeon 610M 上的 4.0.0 实测基线推算，该图在 610M `1534 × 648` 清晰档 / FXAA 理论 GPU 耗时约 `5.5–6.4 ms`、`920 × 389` 基础档约 `2.8–3.5 ms`（切图预期 `< 0.45 s`）。通过 `npm run lint`、`npm run typecheck`、`npm run build`、`node scripts/verify-data.mjs`、`node scripts/verify-assets.mjs`、`node scripts/verify-maps.mjs szu`、`npm run verify:map-assets-perf`、`node scripts/verify-map-packages.mjs` 与 `node scripts/generate-tai-tam-tuk.mjs`，沿用现有基线（未放入内置正式发行地图清单）。
+- 固定赛线地图的路线工坊提示引导玩家到「挑战与联机」导入或分享路线代码。地图制作指南新增以 Harbor 为例的内置地图四步接入清单。核心路径见 `src/ui/launch-menus.js` 和 `src/world/maps/README.md`。通过 `npm run lint`、`npm run typecheck`、`npm run build`、`node scripts/verify-map-registration.mjs --browser` 和 `node scripts/verify-browser-startup.mjs`，另在柳闸渡口核对中英文提示和 R1 导入。沿用现有基线。
+- 补齐栖霭湖铺装旁的路基接缝。路基侧面沿实际铺装外边界生成，逐片接到草坡和苇汐渠岸，短段和长段使用相同的法线倾角。核心路径见 `src/world/maps/shunde2/road-mesh.js` 和 `src/world/maps/shunde2.js`。沿用地图高程、碰撞和历史运行时基线。
+- 发车区取消独立的「1v1 街头单挑」。单对手竞速从「AI 车队赛」选择 1 名对手，历史单挑胜场并入同赛道、车型和难度的 AI 胜场。核心路径见 `src/race/launch-options.js`、`src/race/ai-results.js` 和 `src/index.html`。
+- 通过 `npm run lint`、`npm run typecheck`、`npm run build`、`npm test -- --skip-build`（22 项）、`npm run verify:map-assets-perf`、`node scripts/verify-shunde2.mjs`、`node scripts/verify-drafting-ai.mjs` 和 `node scripts/verify-browser.mjs`。栖霭湖 19,929 个干地路缘采样点通过，湖边坡道完成同机位画面对照。桌面和手机布局均通过 1–3 名 AI 对手发车和旧胜场合计。
+- AI 竞速发车时按路缘和车型选位，四车在宽路错位排成两排，窄处拉长前后间距。开启车辆碰撞箱后，侧撞会让双方偏移，主动侧撞的一方保留更多速度。进攻型 AI 能在直道并行时主动挤线。核心路径见 `src/race/rivals.js` 和 `src/ride/rival-contact.js`。
+- 第一、第二和第三人称镜头取消由骑行速度、冲刺、技能和尾流触发的视野拉伸。核心路径见 `src/render/ride-camera.js`。
+- 接平栖霭湖松弦里西侧弯内的路肩，把草坡的抬升移到铺装以外并拉长过渡。四种车型在晴雨天都从路面横切或斜切草地并驶回。核心路径见 `src/data/shunde2-road.js` 和 `src/world/maps/shunde2.js`。更新 `scripts/fixtures/map-registered-regression.json` 的栖霭湖地形与碰撞摘要，沿用固定赛道影子和历史运行时基线。
+- 通过 `npm run lint`、`npm run typecheck`、`npm run build`、`npm test -- --skip-build`（22 项）、`npm run verify:map-assets-perf`、`node scripts/verify-drafting-ai.mjs`、`node scripts/verify-shunde2.mjs`、`node scripts/verify-ride-presentation.mjs --hardware` 和 `node scripts/verify-ride-audio.mjs`。192 组内置赛道正反向四车发车的最小车间中心距离为 1.80 米。桌面和手机布局均验证了发车间距和固定视野大小。
+- `node scripts/verify-four-player.mjs --shunde2 --network-only` 通过栖霭湖四浏览器联机发车、碰撞和追捕回放。桌面浏览器中，轮椅在雨天用键盘从松弦里弯内铺装切进草地。
+
+- **4.1.0 综合验收与基线说明**：
+  - 新增 `scripts/fixtures/ride-controls-runtime-v4.json` 记录 `ride-controls-v4` 四车全量轨迹与完赛快照；保留 `scripts/fixtures/runtime-baseline.json`（v2.6.0）全部 20 门课程、地形、静态批次、树位、碰撞探针、原厂单车 9 赛完赛/奖牌及 `bike`/`chair` 直道前段对拍。
+  - 通过 `npm run lint`（`0 src SCC cycles`、`0 untranslated UI labels`）、`npm run typecheck`、`npm run build`、`npm test -- --skip-build`（22 项）、`npm run verify:map-assets-perf`、`node scripts/verify-terrain-transition.mjs`、`node scripts/verify-ride-controls.mjs`、`node scripts/verify-data.mjs`、`node scripts/verify-assets.mjs`、`node scripts/verify-maps.mjs`、`node scripts/verify-shunde2.mjs`、`node scripts/verify-esm-parity.mjs`、`node scripts/verify-drafting-ai.mjs`、`node scripts/verify-save.mjs`、`node server/verify.mjs`、`node scripts/verify-ride-presentation.mjs`、`node scripts/verify-browser.mjs`、`node scripts/verify-map-packages.mjs --browser`（含两步删除与重载持久化）与 `node scripts/verify-four-player.mjs --shunde2 --network-only`；四图六条赛线 `76/83 km/h` 摩托晴雨实骑均零复位完赛。
+  - 本机 Chrome 158（RTX 5070 Ti Laptop GPU，920 × 389 快渲染 / FXAA / 标准画质，栖霭湖雨天）实测 `node scripts/verify-player-performance.mjs --hardware --desktop-only --require-target`：360 帧 P95 帧间隔 `3.40 ms`、P99 `3.50 ms`（`fps 300.0`），输入响应 P95 `8.70 ms`、首帧提交 P95 `9.20 ms`。
 
 - **后续打磨**。
   - 继续处理 `shunde2` 起点附近的路宽过渡和支路接缝，微调开阔草坡的中景对比度和雨天轮胎接地阴影。
+  - 针对后续评估并入正式版的大潭笃（`tai-tam-tuk`）：若纳入内置发行地图，接入 `roadside-props.js`（`96 m` 分块微地景）与地形渐进 LOD，并在目标核显（AMD Radeon 610M）到机后使用 `node scripts/verify-player-performance.mjs --hardware --desktop-only --require-target` 补采 `tai-tam-endurance` 真机输入帧时留档。
   - 在手机真机上复核离线单文件的画面、触屏与持续骑行性能。
   - 若后续四图切换稳态 JS 堆峰值逼近 640 MiB，按静态网格上传占用评估顶点压缩。
 

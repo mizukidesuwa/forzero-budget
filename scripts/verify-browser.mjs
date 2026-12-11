@@ -323,7 +323,7 @@ try {
   console.log('Saved powered loadout is ready before the first browser race and cannot write a ranked result.');
   assert.equal(await evaluate('__FORZERO__.ui.startTrial.disabled'), false, 'The default course can start directly');
   assert.equal(await evaluate(`Array.from(__FORZERO__.ui.raceMode.options, option => option.value).join(',')`),
-    'solo,team,duel,chase', 'Only supported solo launch modes should be offered');
+    'solo,team,chase', 'One-off AI races use the team count selector');
   const nightGuidance = await evaluate(`(async () => {
     const { ui, race, preferences, courseGround, updateHud, setActiveWeather } = __FORZERO__;
     const saved = { brakeLine: preferences.brakeLine, weather: preferences.weather };
@@ -370,26 +370,32 @@ try {
   console.log('Ordinary night weather retains timed checkpoints and coaching.');
   const rivalDifficulties = await evaluate(`(() => {
     const { ui, race, updateHud } = __FORZERO__;
-    const initial = [ui.raceMode.value, ui.aiDifficulty.value];
+    const initial = [ui.raceMode.value, ui.aiDifficulty.value, ui.aiCount.value];
     try {
       ui.raceMode.value = 'team';
       updateHud();
       ui.aiDifficulty.value = 'elite';
+      ui.aiCount.value = '3';
       ui.startTrial.click();
       const eliteStarted = race.aiDifficulty === 'elite' && race.rivals.length === 3;
+      ui.exitActivity.click();
+      ui.aiCount.value = '1';
+      ui.startTrial.click();
+      const singleStarted = race.raceMode === 'team' && race.aiDifficulty === 'elite' && race.rivals.length === 1;
       ui.exitActivity.click();
       ui.raceMode.value = 'chase';
       updateHud();
       const chaseUsesStandard = ui.aiDifficulty.value === 'standard';
       const chaseOptions = Array.from(ui.aiDifficulty.options).filter(option => !option.disabled).map(option => option.value);
-      return { eliteStarted, chaseUsesStandard, chaseOptions };
+      return { eliteStarted, singleStarted, chaseUsesStandard, chaseOptions };
     } finally {
       ui.raceMode.value = initial[0];
       ui.aiDifficulty.value = initial[1];
+      ui.aiCount.value = initial[2];
       updateHud();
     }
   })()`);
-  assert.deepEqual(rivalDifficulties, { eliteStarted: true, chaseUsesStandard: true, chaseOptions: ['standard', 'strong'] });
+  assert.deepEqual(rivalDifficulties, { eliteStarted: true, singleStarted: true, chaseUsesStandard: true, chaseOptions: ['standard', 'strong'] });
   await rpc('Emulation.setFocusEmulationEnabled', { enabled: true }, sessionId);
   const padInput = await evaluate(`(async () => {
     const { race, updateDrive, updateHud } = __FORZERO__;
@@ -622,8 +628,8 @@ try {
   })()`);
   const { vehicles, budget, timedRoad, freeWind, timedWind, ...rainStats } = garage;
   assert.deepEqual(rainStats, {
-    usedSlick:['-48%','-48%','持平'], tractionControl:['+31%','+42%','-5%'],
-    grass:true, powered:['+15%','+24%','-3%'],
+    usedSlick:['-48%','-48%','持平'], tractionControl:['+34%','+45%','-1%'],
+    grass:true, powered:['+21%','+31%','持平'],
   }, 'Garage rain grip, braking grip and straight braking deltas');
   const sharedStats = ['铺装抓地','低速推力','直线制动','雨地抓地','雨地带刹抓地','雨地直线制动'];
   const expectedSlots = {
@@ -2372,7 +2378,7 @@ try {
         updateHud();
       }
     })()`);
-    assert.deepEqual(mobileNight, { modes: ['solo', 'team', 'duel', 'chase'], weather: 'night', timing: true, cloak: false,
+    assert.deepEqual(mobileNight, { modes: ['solo', 'team', 'chase'], weather: 'night', timing: true, cloak: false,
       crossed: true, completed: true, stable: true, archived: true });
     const mobileCourier = await evaluate(`(()=>{
       const {ui,stage}=__FORZERO__;

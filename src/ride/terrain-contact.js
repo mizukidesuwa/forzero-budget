@@ -2,15 +2,64 @@
 import { clamp, mix } from '../core/math.js';
 import { terrainContactRules as rules, terrainStepRules } from '../data/surfaces.js';
 
+/** @typedef {{ x: number, z: number, height: number, dist: number }} SupportSample */
 /** @typedef {{ position: number[], pitch: number, verticalSpeed: number, floor: number,
  *   front: boolean, rear: boolean, overDeck: boolean, offset: number,
  *   centerSurface: string, frontSurface: string | null, rearSurface: string | null,
- *   awaitingLanding: boolean, landing: number }} TerrainContact */
+ *   awaitingLanding: boolean, landing: number, groundedSupport?: boolean,
+ *   supportHistory?: SupportSample[], historyOverDeck?: boolean }} TerrainContact */
 
 /** @param {{ position: number[], terrainContact?: TerrainContact }} rider */
 export function currentTerrainContact(rider) {
   // The recovery, spawn and travel paths replace the position array.
   return rider.terrainContact?.position === rider.position ? rider.terrainContact : undefined;
+}
+
+/**
+ * Compute smoothed terrain grade across recent valid ground support samples
+ * to prevent 120 Hz micro-seam spikes from launching the vehicle upward.
+ * Also extracts the pre-crest approach grade when traversing a convex lip.
+ * @param {SupportSample[]} history
+ * @param {number} x
+ * @param {number} z
+ * @param {number} center
+ * @param {number} fallbackGrade
+ */
+function recentSupportGrade(history, x, z, center, fallbackGrade) {
+  if (!history.length) return { grade: fallbackGrade, approachGrade: fallbackGrade, span: 0 };
+  const last = history[history.length - 1];
+  const stepDist = Math.hypot(x - last.x, z - last.z);
+  const totalDist = last.dist + stepDist;
+  let anchor = history[0];
+  for (let i = history.length - 1; i >= 0; i--) {
+    const sample = history[i];
+    if (totalDist - sample.dist >= rules.slopeWindowMeters) {
+      anchor = sample;
+      break;
+    }
+  }
+  const span = totalDist - anchor.dist;
+  const maxSlope = Math.tan(rules.maxPitch);
+  const grade = span >= .25 ? clamp((center - anchor.height) / span, -maxSlope, maxSlope) : fallbackGrade;
+
+  // Find the highest recent support sample to measure the uphill approach before a crest.
+  let peakIndex = history.length - 1;
+  for (let i = history.length - 2; i >= 0; i--) {
+    if (history[i].height > history[peakIndex].height) peakIndex = i;
+  }
+  const peak = history[peakIndex];
+  let approachAnchor = history[0];
+  for (let i = peakIndex - 1; i >= 0; i--) {
+    if (peak.dist - history[i].dist >= rules.slopeWindowMeters) {
+      approachAnchor = history[i];
+      break;
+    }
+  }
+  const approachSpan = peak.dist - approachAnchor.dist;
+  const approachGrade = approachSpan >= rules.lipMinSpan
+    ? clamp((peak.height - approachAnchor.height) / approachSpan, -maxSlope, maxSlope)
+    : grade;
+  return { grade, approachGrade, span: Math.max(span, approachSpan) };
 }
 
 /**
@@ -36,15 +85,45 @@ export function stepTerrainContact({ previous, position, x, z, heading, speed, v
   const axleGrade = (frontHeight - rearHeight) / (frontAxle - rearAxle);
   const targetPitch = clamp(Math.atan(axleGrade), -rules.maxPitch, rules.maxPitch);
   const wasSupported = !previous || previous.front || previous.rear;
-  const airSpeed = previous?.verticalSpeed ?? clamp(axleGrade * speed, -rules.maxSupportSpeed, rules.maxSupportSpeed);
-  const gravitySpeed = airSpeed - rules.gravity * dt;
-  const predicted = position[1] + (airSpeed + gravitySpeed) * .5 * dt;
-  const framePitch = previous?.pitch ?? targetPitch;
+  const wasGrounded = !previous || (previous.groundedSupport ?? wasSupported);
+
+  // Keep bridge-deck and ground-terrain slope histories strictly isolated.
+  const baseHistory = previous && Boolean(previous.historyOverDeck) === overDeck
+    ? (previous.supportHistory ?? [])
+    : [];
+  const { grade: windowGrade, approachGrade, span: windowSpan } = recentSupportGrade(baseHistory, x, z, center, axleGrade);
+
   const offset = held ? previous?.offset ?? initialOffset
     : mix(previous?.offset ?? clamp(initialOffset, rules.looseOffset, rules.pavedOffset),
       centerSurface === 'paved' ? rules.pavedOffset : rules.looseOffset, 1 - Math.exp(-rules.offsetRate * dt));
-  // Keep pitch in flight. On the ground it follows the axle slope across the wheelbase.
-  const pitch = wasSupported ? mix(framePitch, targetPitch, 1 - Math.exp(-rules.pitchRate * dt)) : framePitch;
+  const framePitch = previous?.pitch ?? targetPitch;
+  // On the ground pitch tracks axle slope. When leaving the last support, pitch transitions smoothly.
+  const groundedPitch = mix(framePitch, targetPitch, 1 - Math.exp(-rules.pitchRate * dt));
+  const checkTangent = Math.tan(wasSupported ? groundedPitch : framePitch);
+  const rearFloorCheck = rearHeight - rearAxle * checkTangent + offset;
+  const frontFloorCheck = frontHeight - frontAxle * checkTangent + offset;
+  const floorCheck = Math.max(frontFloorCheck, rearFloorCheck, center + offset - rules.chassisClearance);
+
+  // Determine vertical launch velocity only when the chassis actually leaves support into flight.
+  const prevAirSpeed = previous?.verticalSpeed ?? clamp(windowGrade * speed, -rules.maxSupportSpeed, rules.maxSupportSpeed);
+  let airSpeed = prevAirSpeed;
+  const leavingFloor = wasGrounded && (position[1] + prevAirSpeed * dt > floorCheck + rules.contactSlop);
+  const frontOverCrest = front.height < center - .02 || axleGrade <= approachGrade - .04;
+  if (leavingFloor && (frontOverCrest || !wasSupported)) {
+    const isRealLip = windowSpan >= rules.lipMinSpan && approachGrade >= rules.lipMinGrade && frontOverCrest;
+    airSpeed = isRealLip
+      ? clamp(rules.lipSpeedScale * speed * approachGrade, 0, rules.lipMaxUpSpeed)
+      : clamp(windowGrade * speed, -rules.maxSupportSpeed, rules.crestMaxUpSpeed);
+  }
+
+  const gravitySpeed = airSpeed - rules.gravity * dt;
+  const predicted = position[1] + (airSpeed + gravitySpeed) * .5 * dt;
+  const ballisticPitch = clamp(Math.atan2(gravitySpeed, Math.max(Math.abs(speed), 4)), -rules.maxPitch, rules.maxPitch);
+  const pitchDelta = mix(framePitch, ballisticPitch, 1 - Math.exp(-rules.airPitchRate * dt)) - framePitch;
+  const maxStepPitch = rules.airPitchMaxRate * dt;
+  const airbornePitch = framePitch + clamp(pitchDelta, -maxStepPitch, maxStepPitch);
+  const pitch = wasSupported ? groundedPitch : airbornePitch;
+
   const tangent = Math.tan(pitch);
   const rearFloor = rearHeight - rearAxle * tangent + offset;
   const frontFloor = frontHeight - frontAxle * tangent + offset;
@@ -55,8 +134,24 @@ export function stepTerrainContact({ previous, position, x, z, heading, speed, v
   const frontLoaded = y - frontFloor <= rules.contactTravel;
   const land = touching && (previous?.awaitingLanding || gravitySpeed < -rules.landingSpeed);
   const supportSpeed = clamp((floor - (previous?.floor ?? position[1])) / dt, -rules.maxSupportSpeed, rules.maxSupportSpeed);
-  const loadedVelocity = held ? 0 : mix(wasSupported && !land ? airSpeed : 0, supportSpeed,
-    1 - Math.exp(-rules.supportVelocityRate * dt));
+  // Suppress upward micro-bump spikes while grounded so crest transitions stay flat-launched.
+  const cleanSupportSpeed = supportSpeed > rules.crestMaxUpSpeed ? Math.min(supportSpeed, Math.max(0, windowGrade * speed)) : supportSpeed;
+  const loadedVelocity = held ? 0 : mix(wasSupported && !land ? airSpeed : 0,
+    cleanSupportSpeed, 1 - Math.exp(-rules.supportVelocityRate * dt));
+
+  let supportHistory = baseHistory;
+  if (touching || frontLoaded || rearLoaded) {
+    const prevSample = baseHistory[baseHistory.length - 1];
+    const move = prevSample ? Math.hypot(x - prevSample.x, z - prevSample.z) : 0;
+    if (!prevSample || move >= .04) {
+      const nextDist = prevSample ? prevSample.dist + move : 0;
+      const trimmed = baseHistory.filter(s => nextDist - s.dist <= 1.85);
+      trimmed.push({ x, z, height: center, dist: nextDist });
+      if (trimmed.length > 24) trimmed.shift();
+      supportHistory = trimmed;
+    }
+  }
+
   return {
     position: [x, y, z],
     pitch, offset, floor, overDeck, front: frontLoaded, rear: rearLoaded,
@@ -66,5 +161,8 @@ export function stepTerrainContact({ previous, position, x, z, heading, speed, v
     verticalSpeed: touching ? loadedVelocity : gravitySpeed,
     awaitingLanding: !touching && (!rearLoaded && !frontLoaded || Boolean(previous?.awaitingLanding)),
     landing: land ? clamp((supportSpeed - gravitySpeed) / rules.landingSpeed, 0, 1) : 0,
+    groundedSupport: touching,
+    supportHistory,
+    historyOverDeck: overDeck,
   };
 }

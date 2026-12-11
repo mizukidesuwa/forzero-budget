@@ -11,8 +11,6 @@ export const trafficRules = {
     sideImpactThreshold: .44,
     sideSpeedScale: .78,
     frontalSpeedScale: .45,
-    playerPushScale: .68,
-    riderSpeedScale: .72,
   },
 };
 

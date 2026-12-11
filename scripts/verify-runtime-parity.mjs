@@ -42,9 +42,9 @@ function createVmRunner() {
   };
 }
 
-function rideTestEsm(event, sprint, seconds = 175, bike = sm.stockBike, raceMode = 'solo') {
+function rideTestEsm(event, sprint, seconds = 175, bike = sm.stockBike, raceMode = 'solo', aiCount = 3) {
   const trial = new sm.TimeTrial(event, bike);
-  if (raceMode !== 'solo') trial.raceMode = raceMode;
+  Object.assign(trial, { raceMode, aiCount });
   trial.start();
   const input = { gas: false, brake: false, left: false, right: false, sprint: false };
   trial.advance(3.001, input);
@@ -593,20 +593,21 @@ const legacy = createVmRunner();
   }
   sm.setActiveWeather('day');
 
-  // AI team/duel, launch protection, collision contacts, budget/moderation isolation
+  // One and three AI opponents, launch protection, collisions, budget/moderation isolation
   sm.setActiveCampus('ucl'); sm.buildRidingScene('ucl');
   const route = sm.londonCourses.find((e) => e.id === 'quad-sprint');
-  for (const [mode, count] of [['team', 3], ['duel', 1]]) {
-    const res = rideTestEsm(route, true, 180, sm.stockBike, mode);
+  for (const count of [3, 1]) {
+    const res = rideTestEsm(route, true, 180, sm.stockBike, 'team', count);
     assert.equal(res.phase, 'done');
     assert.equal(res.trial.rivals.length, count);
     assert.equal(sm.aiRank(res.trial).total, count + 1);
   }
 
   sm.getPreferences().collision = true;
-  for (const mode of ['team', 'duel']) for (const vehicle of ['bike', 'trail', 'ebike', 'chair']) {
+  for (const count of [3, 1]) for (const vehicle of ['bike', 'trail', 'ebike', 'chair']) {
     const trial = new sm.TimeTrial(route, sm.stockBike, vehicle);
-    trial.raceMode = mode; trial.start();
+    Object.assign(trial, { raceMode: 'team', aiCount: count });
+    trial.start();
     trial.advance(3.45, { gas: true, left: false, right: false, brake: false, sprint: false });
     assert.ok(trial.rider.rivalPoses.every((p) => p.startProtected));
     assert.equal(Boolean(trial.rider.collidedAt), false);

@@ -118,8 +118,17 @@ try {
         : (corneringPhysics.trailBrakeMax - rider.brake) / (corneringPhysics.trailBrakeMax - corneringPhysics.trailBrakePeak))
       : 0;
     const trailGripBoost = 1 + Math.max(0, Math.min(1, trailSpan)) * corneringPhysics.trailTurnInBonus;
-    const grip = bike.roadGrip * wet * trailGripBoost * (1 - bike.brakeTurnLoss * rider.brake) * game.surfacePhysics.puddle.gripScale;
-    assert.equal(rider.gripLoad, Math.abs(rider.yawRate) * rider.speed / grip);
+    const puddleScale = game.mix(1, game.mix(game.surfacePhysics.puddle.gripScale, 1, part.puddleMitigate), rider.puddleDepth);
+    const baseGrip = bike.roadGrip * wet * trailGripBoost * (1 - bike.brakeTurnLoss * rider.brake) * puddleScale;
+    const wetBrake = game.mix(game.weatherTraction.rain.brakeScale, 1, bike.wetBrakeMitigate ?? 0);
+    const turnSpeed = Math.max(2.75, rider.speed);
+    const longDemand = Math.max(0, Math.min(1, rider.brake * (.95 - .25 * (bike.wetBrakeMitigate ?? 0))));
+    const combinedLoad = Math.hypot(longDemand * .78, Math.min(1.35, Math.abs(rider.steering * game.mix(.55, 1, Math.min(1, rider.speed / 2.1)) * game.mix(1.78, 1.36, Math.min(1, rider.speed / 14.5))) / (baseGrip / turnSpeed)));
+    const combinedExcess = Math.max(0, combinedLoad - corneringPhysics.wetCombinedStart);
+    const wetCircleGrip = 1 - Math.max(0, Math.min(.35, combinedExcess * corneringPhysics.wetCombinedGripLoss));
+    const grip = baseGrip * wetCircleGrip;
+    assert.ok(Math.abs(rider.gripLoad - Math.abs(rider.yawRate) * rider.speed / grip) < 1e-12);
+    assert.ok(puddleScale > game.surfacePhysics.puddle.gripScale && wetBrake > 0);
     return grip;
   };
   const before = checkWetGrip();
@@ -152,11 +161,11 @@ function tunedRider(vehicle, parts, speed = 6) {
   return rider;
 }
 
-function trailBoost(traction) {
-  const rider = tunedRider('trail', { traction });
-  for (let frame = 0; frame < framesFor(.5); frame++) game.updateVehicleSkill(rider, skillPressed, game.PHYSICS_STEP);
-  game.updateVehicleSkill(rider, cruise, game.PHYSICS_STEP);
-  assert.equal(rider.skill, '出弯牵引');
+function trailBoost(traction, speed = 12) {
+  const rider = tunedRider('trail', { traction }, speed);
+  rider.gripLoad = 0;
+  game.updateVehicleSkill(rider, skillPressed, game.PHYSICS_STEP, true);
+  assert.equal(rider.skill, '降档增压');
   return rider;
 }
 
@@ -164,11 +173,41 @@ const stockTrail = trailBoost('stock');
 const quickTrail = trailBoost('quickEngage');
 const longTrail = trailBoost('longDrive');
 assert.ok(quickTrail.skillForce > stockTrail.skillForce && stockTrail.skillForce > longTrail.skillForce);
-assert.ok(quickTrail.exitBoost < stockTrail.exitBoost && stockTrail.exitBoost < longTrail.exitBoost);
+assert.ok(quickTrail.energy < stockTrail.energy && stockTrail.energy < longTrail.energy);
+const highLeanTrail = tunedRider('trail', { traction: 'stock' }, 12);
+highLeanTrail.gripLoad = .82;
+game.updateVehicleSkill(highLeanTrail, skillPressed, game.PHYSICS_STEP, true);
+assert.ok(highLeanTrail.powerSlip > 0 && highLeanTrail.skillForce < stockTrail.skillForce,
+  'High lateral load constrains downshift boost torque and adds recoverable power slip');
 longTrail.tuning = quickTrail.tuning;
-game.updateVehicleSkill(longTrail, cruise, game.PHYSICS_STEP);
-assert.equal(longTrail.exitBoost, 0, 'swapping a free-ride part ends the previous traction boost');
+game.updateVehicleSkill(longTrail, cruise, game.PHYSICS_STEP, true);
+assert.equal(longTrail.boostBonus, 0, 'swapping a free-ride part ends the previous boost bonus');
 assert.equal(longTrail.skillForce, 1);
+
+// Off-road tyre gravel parity (~94% paved speed, +16% gravel grip, wet/puddle mitigation, landing cap) and shunde2 puddles.
+for (const [vehicle, slot, offroadPart] of [
+  ['bike', 'tyres', 'traction'],
+  ['trail', 'tyres', 'mud'],
+  ['ebike', 'tyres', 'grip'],
+  ['chair', 'wheels', 'outdoor'],
+]) {
+  const stockTuned = vehicle === 'bike' ? game.stockBike : game.buildVehicleTuning(vehicle, {});
+  const offroadTuned = vehicle === 'bike'
+    ? game.buildBike(offroadPart)
+    : game.buildVehicleTuning(vehicle, { [slot]: offroadPart });
+  const nominalRoad = vehicle === 'bike'
+    ? offroadTuned.roadSpeed / game.tyreChoices[offroadPart].road
+    : offroadTuned.roadSpeed / .99;
+  const gravelTop = vehicle === 'bike' ? game.bicycleGravelSpeed(offroadTuned) : offroadTuned.gravelSpeed;
+  assert.ok(Math.abs(gravelTop / nominalRoad - .94) < 1e-6, `${vehicle}/${offroadPart} gravel top speed is 94% of nominal paved`);
+  const stockGravel = vehicle === 'bike' ? game.bicycleGravelSpeed(stockTuned) : stockTuned.gravelSpeed;
+  assert.ok(gravelTop > stockGravel, `${vehicle}/${offroadPart} outperforms stock on gravel`);
+  assert.equal(offroadTuned.wetMitigate, .55);
+  assert.equal(offroadTuned.puddleMitigate, .55);
+}
+const stackedOffroadTrail = game.buildVehicleTuning('trail', { tyres: 'mud', suspension: 'soft' });
+assert.equal(stackedOffroadTrail.landingStability, .30, 'Combined mud + soft landing stability is capped at 0.30');
+assert.equal(game.rainPuddleSites('shunde2').length, 5, 'shunde2 defines 5 puddle sites on wide paved road');
 
 function overheatEbike(thermal) {
   const rider = tunedRider('ebike', { motor: 'standard', thermal });

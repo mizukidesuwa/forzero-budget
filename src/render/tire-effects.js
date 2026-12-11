@@ -56,11 +56,13 @@ export function createTireEffects(gl, program) {
   let world;
   /** @type {TireRider | undefined} */
   let previousRider;
-  let clock = 0, reduced = false;
+  let clock = 0, reduced = false, previousPuddle = false, splashPulse = 0;
 
   function releaseContacts() {
     previous.fill(null);
     fractions.fill(0);
+    previousPuddle = false;
+    splashPulse = 0;
   }
 
   /** @param {TireCamera} camera @param {object} scene @param {TireFrame | undefined} frame @param {TireWeather} weather */
@@ -87,8 +89,13 @@ export function createTireEffects(gl, program) {
     particles.begin(clock);
     if (step > 0) {
       const { rider } = frame;
+      const inPuddle = Boolean(rider.inPuddle);
+      if (inPuddle && !previousPuddle) splashPulse = .15;
+      else splashPulse = Math.max(0, splashPulse - step);
+      previousPuddle = inPuddle;
+      const puddleSplash = inPuddle && splashPulse > 0;
       const { speed, wet, particleRate, markStrength } = tireEffectRates(rider, Boolean(weather.rain));
-      const spawnRate = reduced ? 0 : particleRate;
+      const spawnRate = reduced ? 0 : particleRate * (puddleSplash ? 1.65 : 1);
       if (spawnRate || markStrength) {
         const offsets = tireContacts[rider.vehicle] ?? tireContacts.bike;
         const heading = frame.pose.heading + (rider.speed < 0 ? Math.PI : 0);
@@ -104,7 +111,7 @@ export function createTireEffects(gl, program) {
           if (!markStrength) previous[wheel] = null;
           if (!markStrength && !emit) continue;
           const { point, gravel } = tireContactPoint(frame, offset);
-          if (emit) particles.spawn(wheel, emit, point, heading, speed, wet, gravel);
+          if (emit) particles.spawn(wheel, emit, point, heading, speed, wet, gravel, puddleSplash);
           if (!markStrength) {
             continue;
           }

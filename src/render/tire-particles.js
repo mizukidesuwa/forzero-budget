@@ -24,21 +24,30 @@ void main() {
   if (slot < uSpawn.y) {
     vec4 contact = slot < uSpawn.z ? uEmit0 : uEmit1;
     float seed = float(gl_VertexID) + uSeed * 131.0;
-    bool wet = contact.w == 2.0;
+    bool isSplash = contact.w == 4.0;
+    bool wet = contact.w == 2.0 || isSplash;
     bool grit = contact.w == 3.0 && randomValue(seed) < 0.31;
-    float life = wet ? 0.25 + randomValue(seed + 1.0) * 0.27
+    float pSeed = randomValue(seed + 7.0);
+    bool isMist = wet && pSeed < 0.70;
+    bool isDrop = wet && !isMist;
+    float life = isMist ? 0.28 + randomValue(seed + 1.0) * 0.22
+      : isDrop ? 0.22 + randomValue(seed + 1.0) * 0.18
       : grit ? 0.24 + randomValue(seed + 1.0) * 0.20 : 0.48 + randomValue(seed + 1.0) * 0.42;
     vec2 side = vec2(uHeading.y, -uHeading.x);
-    float back = 0.15 + randomValue(seed + 2.0) * min(3.7, uSpeed * 0.27);
-    float lateral = (randomValue(seed + 3.0) - 0.5) * (wet ? 2.75 : 1.65);
+    float back = (isMist ? 0.25 : 0.15) + randomValue(seed + 2.0) * min(isMist ? 4.2 : 3.5, uSpeed * (isMist ? 0.30 : 0.25));
+    float lateral = (randomValue(seed + 3.0) - 0.5) * (isMist ? 1.15 : isDrop ? (isSplash ? 2.40 : 1.50) : 1.65);
     vec2 p = contact.xz + side * ((randomValue(seed + 4.0) - 0.5) * 0.09);
     vec2 v = -uHeading * back + side * lateral;
-    float up = (wet || grit ? 1.05 : 0.39) + randomValue(seed + 5.0) * (wet ? 2.8 : grit ? 1.75 : 0.66);
-    float radius = wet ? 0.021 + randomValue(seed + 6.0) * 0.034
+    float up = isMist ? (0.18 + randomValue(seed + 5.0) * 0.26 + (isSplash ? 0.12 : 0.0))
+      : isDrop ? (isSplash ? (0.65 + randomValue(seed + 5.0) * 0.55) : (0.28 + randomValue(seed + 5.0) * 0.34))
+      : grit ? (1.05 + randomValue(seed + 5.0) * 1.75) : (0.39 + randomValue(seed + 5.0) * 0.66);
+    float radius = isMist ? 0.056 + randomValue(seed + 6.0) * 0.042
+      : isDrop ? 0.009 + randomValue(seed + 6.0) * 0.009
       : grit ? 0.010 + randomValue(seed + 6.0) * 0.020 : 0.061 + randomValue(seed + 6.0) * 0.071;
-    pPosition = vec4(p.x, contact.y + 0.03, p.y, 0.0);
+    pPosition = vec4(p.x, contact.y + (isMist ? 0.04 : 0.025), p.y, 0.0);
     pVelocity = vec4(v.x, up, v.y, life);
-    pStyle = vec4(wet ? 2.0 : grit ? 3.0 : 1.0, contact.y, radius, randomValue(seed + 7.0));
+    float styleKind = isMist ? 2.0 : isDrop ? 4.0 : grit ? 3.0 : 1.0;
+    pStyle = vec4(styleKind, contact.y, radius, pSeed);
     gl_Position = vec4(0.0);
     return;
   }
@@ -47,9 +56,11 @@ void main() {
   vec3 p = aPosition.xyz, v = aVelocity.xyz;
   if (age < aVelocity.w) {
     float dust = 1.0 - step(1.5, kind);
-    float drag = mix(1.7, 3.1, dust);
+    float mist = step(1.5, kind) * (1.0 - step(2.5, kind));
+    float drag = mix(mix(1.7, 3.1, dust), 3.1, mist);
+    float gravity = mix(mix(-8.2, 0.22, dust), -1.4, mist);
     v.xz *= max(0.0, 1.0 - drag * uStep);
-    v.y += mix(-8.0, 0.22, dust) * uStep;
+    v.y += gravity * uStep;
     p += v * uStep;
     if (p.y < aStyle.y) {
       p.y = aStyle.y;
@@ -88,9 +99,10 @@ void main() {
     return;
   }
   float dust = 1.0 - step(1.5, vKind);
-  float spray = step(1.5, vKind) * (1.0 - step(2.5, vKind));
-  float r = aStyle.z * (1.0 + t * dust * 1.45);
-  float height = r * (1.0 + spray * 0.65);
+  float mist = step(1.5, vKind) * (1.0 - step(2.5, vKind));
+  float drop = step(3.5, vKind);
+  float r = aStyle.z * (1.0 + t * (dust * 1.45 + mist * 0.55));
+  float height = r * (1.0 + drop * 0.25);
   vec3 world = aPosition.xyz + uRight * (vCorner.x * r) + uUp * (vCorner.y * height);
   gl_Position = uVp * vec4(world, 1.0);
 }`;
@@ -110,12 +122,14 @@ void main() {
     vec3 dirt = mix(vec3(0.30, 0.19, 0.105), vec3(0.70, 0.51, 0.29), facet);
     pixel = vec4(dirt * uFill * soft, rim * vFade * (0.19 + vSeed * 0.18));
   } else if (vKind < 2.5) {
-    float sheen = 1.0 - smoothstep(0.04, 0.85, length(vCorner - vec2(-0.23, 0.29)));
-    pixel = vec4(uFill * mix(vec3(0.44, 0.57, 0.63), vec3(0.96, 1.02, 1.06), sheen), rim * vFade * 0.63);
-  } else {
+    float mist = exp(-d2 * 3.1) * rim;
+    pixel = vec4(uFill * vec3(0.76, 0.81, 0.85), mist * vFade * (0.16 + vSeed * 0.09));
+  } else if (vKind < 3.5) {
     float angular = 1.0 - smoothstep(0.55, 0.73, max(abs(vCorner.x + vCorner.y * 0.37), abs(vCorner.y)));
     pixel = vec4(mix(vec3(0.22, 0.15, 0.10), vec3(0.64, 0.51, 0.38), step(-0.18, vCorner.y)) * uFill,
       angular * vFade * 0.82);
+  } else {
+    pixel = vec4(uFill * vec3(0.86, 0.91, 0.95), rim * vFade * 0.48);
   }
 }`;
 
@@ -172,10 +186,11 @@ export function createTireParticles(gl, program) {
    * @param {number} velocity
    * @param {boolean} wet
    * @param {boolean} gravel
+   * @param {boolean} [puddleSplash]
    */
-  function spawn(wheel, amount, point, direction, velocity, wet, gravel) {
+  function spawn(wheel, amount, point, direction, velocity, wet, gravel, puddleSplash = false) {
     queued[wheel] = amount;
-    emissions[wheel].set([point[0], point[1], point[2], wet ? 2 : gravel ? 3 : 1]);
+    emissions[wheel].set([point[0], point[1], point[2], puddleSplash ? 4 : wet ? 2 : gravel ? 3 : 1]);
     heading = direction;
     speed = velocity;
   }

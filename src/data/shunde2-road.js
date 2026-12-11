@@ -92,6 +92,7 @@ export const shunde2Road = /** @type {const} */ ({
   southLanding: {
     x: 361.5, z: 232, height: 5.5, gradeX: .105, gradeZ: .028,
     coreRadius: 13, fadeRadius: 22, roadCore: 1.2, roadFade: 4.8,
+    westVerge: { fullX: 354, maxX: 361, minZ: 234.5, fullMinZ: 239, fullMaxZ: 247, maxZ: 258, width: 9 },
   },
   northRoads: [
     // The west turn starts on the dry approach and merges into the lake road.
@@ -163,7 +164,7 @@ export const shunde2Road = /** @type {const} */ ({
     ground: { minX: 305, maxX: 355, minZ: 325, maxZ: 365, bedInset: .06 },
   },
   shoreDistance: { exactTo: 30, boxFrom: 72, limit: 200 },
-  terrain: { step: 5, inset: .185, seam: .018, shoreDepth: 1.4, east: 620, south: 870 },
+  terrain: { step: 5, inset: .185, seam: { minLift: .018, up: .35 }, shoreDepth: 1.4, east: 620, south: 870 },
   lakeFoot: { from: 1342, to: 1694 },
   gravelPostSetback: .85,
   shorePlanting: { step: 7.5, minOffset: 1.8, maxOffset: 5.2, minHeight: .65, maxHeight: 1.35 },

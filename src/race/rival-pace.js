@@ -25,7 +25,7 @@ export function rivalPaceProfile(event, run, vehicle, targetMs, difficulty = 'st
     const window = progress % rules.skillPeriod;
     const curve = Math.abs(steering) >= rules.maximumCurve;
     const straight = !curve && window < rules.straightWindow;
-    const climb = vehicle !== 'trail' && grade > rules.minimumGrade && window < rules.climbWindow;
+    const climb = grade > rules.minimumGrade && window < rules.climbWindow;
     const useSkill = speed >= rules.minimumSkillSpeed && progress > rules.gridMerge && (straight || climb);
     const controlledMistake = curve && behavior.mistake > 0 &&
       (i + driverIndex * 5) % behavior.mistakePeriod === 0;

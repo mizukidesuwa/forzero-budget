@@ -1,14 +1,16 @@
 // @ts-check
 
-import { add, clamp, mix, scale } from '../core/math.js';
+import { add, clamp, dot, mix, scale, subtract } from '../core/math.js';
 import { packPose, replayAt } from '../replay/ghost.js';
 import { courseFrame } from '../world/geometry.js';
-import { courseGround, safeToRide } from '../world/query.js';
+import { createWorldQuery } from '../world/query.js';
 import { getCampusProvider } from '../world/registry.js';
 import { vehicleBenchmark } from './records.js';
 
 import { rivalPaceProfile } from './rival-pace.js';
 import { advanceDraft, findWake } from '../ride/drafting.js';
+import { rivalContactAt, rivalImpact } from '../ride/rival-contact.js';
+import { riderBodyDimensions } from '../ride/rider-contact.js';
 import { benchmarkRules, draftingRules, rivalDrivers, rivalRules, rivalStartProtection } from '../data/race.js';
 
 export { rivalDrivers, rivalStartProtection } from '../data/race.js';
@@ -18,11 +20,10 @@ export { rivalDrivers, rivalStartProtection } from '../data/race.js';
 /** @typedef {keyof typeof draftingRules.vehicles} Vehicle */
 /** @typedef {'aggressive' | 'drafter' | 'steady'} RivalStyle */
 /** @typedef {{ position: number[], heading: number, speed: number }} RidePose */
-/** @typedef {RidePose & { id: string, name: string, vehicle: Vehicle, progress: number, travel: number, steering: number, nominalSpeed: number, side: number[], skill: string, style?: RivalStyle, contactShake?: number, rival?: boolean, startProtected?: boolean }} RivalPose */
-/** @typedef {{ name: string, paint: string, lane: number, style?: RivalStyle, apexBias?: number, defendGain?: number, skillAffinity?: number, id: string, vehicle: Vehicle, difficulty: AiDifficulty, clock: number, place: number, nextGate: number, splits: number[], samples: number[][], run: ReturnType<typeof rivalPaceProfile>, target: number, reaction: number, gridLead: number, behavior: typeof rivalRules.behavior.standard, lineBias: number, progress: number, lanePosition: number, apexOffset: number, contactOffset: number, lateralVel: number, speedOffset: number, contactShake: number, contactUntil: number, prevAhead: boolean, wasInCorner: boolean, skillBoostUntil: number, skillBoostRate: number, skillBoostName: string, skillCooldownUntil: number, pose: RivalPose | null, finished: number | null, draft: ReturnType<typeof advanceDraft> | null }} Rival */
-
-/** @param {unknown} value */
-export const knownRaceMode = value => value === 'team' || value === 'duel' ? value : 'solo';
+/** @typedef {import('../ride/rival-contact.js').RivalContactPeer & RidePose & { name: string, vehicle: Vehicle, progress: number, travel: number, steering: number, nominalSpeed: number, side: number[], skill: string, style?: RivalStyle, contactShake?: number }} RivalPose */
+/** @typedef {{ lead: number, lane: number }} GridSlot */
+/** @typedef {import('../ride/rival-contact.js').RivalImpact} RivalImpact */
+/** @typedef {{ name: string, paint: string, lane: number, style?: RivalStyle, apexBias?: number, defendGain?: number, skillAffinity?: number, id: string, vehicle: Vehicle, difficulty: AiDifficulty, clock: number, place: number, nextGate: number, splits: number[], samples: number[][], run: ReturnType<typeof rivalPaceProfile>, target: number, reaction: number, grid: GridSlot, behavior: typeof rivalRules.behavior.standard, lineBias: number, progress: number, lanePosition: number, apexOffset: number, contactOffset: number, lateralVel: number, speedOffset: number, contactShake: number, contactUntil: number, prevAhead: boolean, wasInCorner: boolean, skillBoostUntil: number, skillBoostRate: number, skillBoostName: string, skillCooldownUntil: number, pose: RivalPose | null, finished: number | null, draft: ReturnType<typeof advanceDraft> | null }} Rival */
 
 /** @param {unknown} value */
 export const knownAiCount = value => {
@@ -39,10 +40,66 @@ export function draftingFrom(rider, others) {
   return Boolean(findWake(rider, others));
 }
 
+/** @param {TimeTrial['event']} event */
+function roadHalfWidth(event) {
+  return event.path.width ?? rivalRules.defaultRoadHalf;
+}
+
+/** @param {TimeTrial['event']} event @param {number} progress */
+function rivalFrame(event, progress) {
+  if (progress >= 0) return courseFrame(event.path, progress);
+  const gate = event.gates[0];
+  return { p: add(gate.p, scale(gate.f, progress)), f: gate.f, side: gate.side };
+}
+
+/** @param {TimeTrial} trial @param {Vehicle} vehicle @param {number} count */
+function startGrid(trial, vehicle, count) {
+  const { event, worldQuery: query } = trial, gate = event.gates[0];
+  const rules = rivalRules.grid;
+  const { front, rear, halfWidth } = riderBodyDimensions(vehicle);
+  const edge = halfWidth + rules.edgeClearance;
+  const roadHalf = roadHalfWidth(event);
+  const minCross = Math.max(-roadHalf, gate.minCross ?? -gate.half) + edge;
+  const maxCross = Math.min(roadHalf, gate.maxCross ?? gate.half) - edge;
+  const preferred = rules.slots.map(({ lead, side }) => ({ lead, lane: clamp(side * rules.lane, minCross, maxCross) }))
+    .filter(({ lane }) => Math.abs(lane) >= rules.sideGap);
+  const center = rules.fallbackRows.map(row => ({ lead: row * rules.rowGap, lane: 0 }));
+  /** @type {GridSlot[]} */
+  const slots = [{ lead: 0, lane: 0 }];
+
+  const gap = (/** @type {GridSlot} */ slot) => slots.every(other => Math.abs(slot.lead - other.lead) + 1e-6 >= rules.rowGap ||
+    Math.abs(slot.lane - other.lane) >= rules.sideGap);
+  const fits = (/** @type {GridSlot} */ { lead, lane }, /** @type {boolean} */ pavedOrGravel) => {
+    const progress = lead - benchmarkRules.startOffset;
+    if (progress + front >= event.length) return false;
+    const frame = rivalFrame(event, progress);
+    const footprint = add(frame.p, scale(frame.side, lane));
+    const onDeck = event.flyover && query.flyoverAt(footprint[0], footprint[2], event.id) !== null;
+    // Check the center and both ends of the vehicle, including its outer edge on each side.
+    return [0, front, -rear].every(along => [-edge, 0, edge].every(across => {
+      const point = add(add(footprint, scale(frame.f, along)), scale(frame.side, across));
+      const rideable = onDeck ? query.flyoverAt(point[0], point[2], event.id) !== null
+        : query.safeToRide(point[0], point[2], event.campus === 'szu');
+      return rideable && (!pavedOrGravel || query.courseSurfaceKind(event, point) !== 'grass');
+    }));
+  };
+  for (const pavedOrGravel of [true, false]) {
+    for (const slot of [...preferred, ...center]) {
+      if (slots.length > count) return slots.slice(1).sort((a, b) => b.lead - a.lead);
+      if (gap(slot) && fits(slot, pavedOrGravel)) slots.push(slot);
+    }
+  }
+  // The recorded route center provides the last available start rows on unusual imported routes.
+  for (const slot of center.filter(slot => slot.lead > 0)) {
+    if (slots.length > count) break;
+    if (gap(slot)) slots.push(slot);
+  }
+  return slots.slice(1).sort((a, b) => b.lead - a.lead);
+}
+
 /** @param {TimeTrial} trial @returns {Rival[]} */
 export function prepareRivals(trial) {
-  const mode = knownRaceMode(trial.raceMode);
-  if (mode === 'solo' || trial.online || trial.opponent || trial.practice) return [];
+  if (trial.raceMode !== 'team' || trial.online || trial.opponent || trial.practice) return [];
   const { rider, event } = trial;
   const { vehicle } = rider;
   const { run, medals } = vehicleBenchmark(trial.event, vehicle);
@@ -52,9 +109,9 @@ export function prepareRivals(trial) {
   const behavior = rivalRules.behavior[behaviorName];
   const referenceTime = medals.gold * difficulty;
   const targetTime = difficultyName === 'personal' ? Math.min(referenceTime, trial.best ?? Infinity) : referenceTime;
-  const roster = mode === 'duel' ? [{ ...rivalDrivers[0], ...rivalRules.duel }] : rivalDrivers.slice(0, knownAiCount(trial.aiCount));
-  const roadHalf = (event.path?.width ?? 6.5) * .5;
-  const maxLane = clamp(roadHalf - 1.35, .45, 1.25);
+  const roster = rivalDrivers.slice(0, knownAiCount(trial.aiCount));
+  const maxLane = clamp(roadHalfWidth(event) - rivalRules.laneClearance, 0, rivalRules.maxLane);
+  const slots = startGrid(trial, vehicle, roster.length);
   return roster.map((driver, i) => {
     const reaction = rivalRules.reaction + i * rivalRules.reactionSpacing;
     const target = targetTime * driver.target;
@@ -63,7 +120,7 @@ export function prepareRivals(trial) {
       ...driver, id: 'rival-' + i, vehicle, difficulty: difficultyName, clock: 0, place: i, nextGate: 0, splits: [], samples: [],
       style: /** @type {RivalStyle} */ (driver.style ?? 'steady'),
       run: rivalPaceProfile(event, run, vehicle, target - reaction * 1000, behaviorName, i),
-      target, reaction, gridLead: mode === 'duel' ? rivalRules.duelLead : rivalRules.gridLead[i],
+      target, reaction, grid: slots[i],
       behavior, lineBias: behavior.laneBias * (i % 2 ? -1 : 1),
       progress: -benchmarkRules.startOffset, lane: initialLane, lanePosition: initialLane, apexOffset: 0,
       contactOffset: 0, lateralVel: 0, speedOffset: 0, contactShake: 0, contactUntil: -Infinity,
@@ -74,28 +131,43 @@ export function prepareRivals(trial) {
   });
 }
 
-/** @param {TimeTrial['event']} event @param {Rival} actor @returns {RivalPose} */
-export function rivalPose(event, actor) {
+/** @param {TimeTrial['event']} event @param {Rival} actor @param {ReturnType<typeof createWorldQuery>} [query] @returns {RivalPose} */
+export function rivalPose(event, actor, query = createWorldQuery(event.campus, event.mapRevision)) {
   const step = replayAt(actor.run, actor.clock, event.campus);
   if (!step) throw new Error('Rival clock is outside its pace profile');
   const merge = clamp(step.travel / rivalRules.gridMerge, 0, 1);
-  const progress = step.travel - benchmarkRules.startOffset + actor.gridLead * (1 - merge);
-  const frame = courseFrame(event.path, Math.max(0, progress));
-  const base = progress < 0 ? add(event.gates[0].p, scale(event.gates[0].f, progress)) : frame.p;
+  const progress = step.travel - benchmarkRules.startOffset + actor.grid.lead * (1 - merge);
+  const frame = rivalFrame(event, progress), base = frame.p;
   const line = (actor.lineBias ?? 0) + (actor.behavior?.lineResponse ?? 0) * clamp(step.steering, -1, 1) +
-    (actor.apexOffset ?? 0) + (actor.contactOffset ?? 0);
-  const shifted = add(base, scale(frame.side, actor.lanePosition + line));
+    (actor.apexOffset ?? 0);
+  const lane = mix(actor.grid.lane, actor.lanePosition + line, merge);
   const provider = getCampusProvider(event.campus, event.mapRevision);
-  const followsDeck = Boolean(event.flyover && provider?.flyoverAt?.(base[0], base[2]) != null);
-  const offsetSafe = provider?.rivalLineAt?.(shifted[0], shifted[2], followsDeck) ??
-    safeToRide(shifted[0], shifted[2], event.campus === 'szu', false, event.campus);
+  const followsDeck = Boolean(event.flyover && query.flyoverAt(base[0], base[2], event.id) !== null);
+  const safe = (/** @type {number[]} */ [x, , z]) => provider?.rivalLineAt?.(x, z, followsDeck) ??
+    (followsDeck ? query.flyoverAt(x, z, event.id) !== null : query.safeToRide(x, z, event.campus === 'szu'));
+  const linePoint = add(base, scale(frame.side, lane));
+  const shifted = add(linePoint, scale(frame.side, actor.contactOffset));
+  let position = shifted;
+  if (!safe(shifted)) {
+    position = safe(linePoint) ? linePoint : base;
+    if (actor.contactOffset) {
+      // Stop a shove at the safe edge instead of snapping the rival back to the centerline.
+      let near = 0, far = 1;
+      for (let i = 0; i < 6; i++) {
+        const mid = (near + far) * .5;
+        const probe = add(linePoint, scale(frame.side, actor.contactOffset * mid));
+        if (safe(probe)) { position = probe; near = mid; } else far = mid;
+      }
+    }
+  }
   const baseSkill = actor.run.bursts.some(({ start, end }) => actor.clock >= start && actor.clock < end) ? actor.run.skill : '';
   const tacticalSkill = actor.skillBoostName && actor.skillBoostRate > 1 ? actor.skillBoostName : '';
   /** @type {RivalPose} */
   return {
     id: actor.id, name: actor.name, vehicle: actor.vehicle,
-    position: courseGround(event, offsetSafe ? shifted : base),
-    progress, heading: step.heading, travel: step.travel - actor.gridLead * merge,
+    position: query.courseGround(event, position),
+    progress, heading: progress < 0 ? Math.atan2(frame.f[2], frame.f[0]) : step.heading,
+    travel: step.travel - actor.grid.lead * merge,
     steering: step.steering, nominalSpeed: step.speed, side: frame.side, speed: 0,
     skill: tacticalSkill || baseSkill,
     style: /** @type {RivalStyle} */ (actor.style ?? 'steady'),
@@ -104,24 +176,18 @@ export function rivalPose(event, actor) {
 }
 
 /**
- * Apply bidirectional lateral push, speed scrub, and shake onto an AI rival on rider contact.
- * @param {Rival[]} rivals
- * @param {string} rivalId
- * @param {number} [sideDir]
- * @param {number} [frontLoad]
- * @param {number} [timelineMs]
+ * @param {Rival} actor @param {RivalImpact} impact @param {number} timelineMs
  */
-export function applyRivalContactImpulse(rivals, rivalId, sideDir = 1, frontLoad = .5, timelineMs = 0) {
-  const actor = Array.isArray(rivals) ? rivals.find(item => item.id === rivalId) ?? null : null;
-  if (!actor || actor.finished !== null || timelineMs < (actor.contactUntil ?? -Infinity)) return false;
-  const { lateralImpulse, speedLoss, maxSpeedLoss, cooldownMs } = rivalRules.contact;
-  const dir = (Number(sideDir) || 1) >= 0 ? 1 : -1;
-  const load = clamp(Number(frontLoad) || 0, 0, 1);
-  actor.lateralVel += dir * lateralImpulse * (1 - load * .35);
-  actor.speedOffset = Math.max(-maxSpeedLoss, (actor.speedOffset ?? 0) - speedLoss * (.5 + .5 * load));
-  actor.contactShake = 1;
+function applyRivalImpact(actor, { dvx, dvz, speedLoss, strength }, timelineMs) {
+  const { pose } = actor;
+  if (!pose || actor.finished !== null) return;
+  const { maxImpulse, maxSpeedLoss, maxSpeedGain, fullImpactSpeed, cooldownMs } = rivalRules.contact;
+  const forward = dvx * Math.cos(pose.heading) + dvz * Math.sin(pose.heading);
+  actor.lateralVel = clamp(actor.lateralVel + dvx * pose.side[0] + dvz * pose.side[2], -maxImpulse, maxImpulse);
+  actor.speedOffset = clamp((1 + actor.speedOffset + forward / Math.max(fullImpactSpeed, pose.speed)) * (1 - speedLoss) - 1,
+    -maxSpeedLoss, maxSpeedGain);
+  actor.contactShake = Math.max(actor.contactShake, strength);
   actor.contactUntil = timelineMs + cooldownMs;
-  return true;
 }
 
 /** @param {RivalPose} pose @param {RidePose} rider */
@@ -144,12 +210,33 @@ function rivalPlayerBehind(pose, rider) {
   return gap > .2 && gap <= rivalRules.defendDistance && Math.abs(side) <= rivalRules.defendSideWindow ? { gap, side } : null;
 }
 
-/** @param {RivalPose} pose @param {RidePose} rider @param {number} x @param {number} z */
-export function rivalYieldsContact(pose, rider, x, z) {
-  if (!pose.rival) return false;
-  if (pose.startProtected) return true;
-  void rider; void x; void z;
-  return false;
+/** @param {Rival} actor @param {RivalPose} pose @param {RidePose} rider @param {number} roadHalf @param {number} time */
+function pressLane(actor, pose, rider, roadHalf, time) {
+  const rules = rivalRules.contact;
+  if (actor.style !== 'aggressive' || pose.travel < rivalRules.gridMerge || time < actor.contactUntil ||
+      Math.abs(pose.steering) > rules.pressMaxCurve || roadHalf < rules.pressMinRoadHalf ||
+      Math.min(pose.speed, rider.speed) < rules.pressMinSpeed || Math.cos(pose.heading - rider.heading) < rivalRules.headingDot) return null;
+  const offset = subtract(rider.position, pose.position);
+  if (Math.abs(offset[1]) > rivalRules.maxHeight ||
+      Math.abs(offset[0] * Math.cos(pose.heading) + offset[2] * Math.sin(pose.heading)) > rules.pressMaxAhead) return null;
+  const side = dot(offset, pose.side);
+  return Math.abs(side) <= rules.pressMaxSide ? actor.lanePosition + side : null;
+}
+
+/** @param {Rival[]} rivals @param {number} time */
+function collideRivals(rivals, time) {
+  for (const [i, first] of rivals.entries()) {
+    if (!first.pose || first.finished !== null || time < first.contactUntil) continue;
+    for (const second of rivals.slice(i + 1)) {
+      if (!second.pose || second.finished !== null || time < second.contactUntil) continue;
+      const contact = rivalContactAt(first.pose, second.pose);
+      const impact = contact && rivalImpact(first.pose, second.pose, contact);
+      if (!impact) continue;
+      applyRivalImpact(first, impact.first, time);
+      applyRivalImpact(second, impact.second, time);
+      break;
+    }
+  }
 }
 
 /** @param {TimeTrial} trial @param {number} dt */
@@ -159,23 +246,25 @@ export function stepRivals(trial, dt) {
   const poses = rivals.map(actor => actor.pose);
   const sinceGo = trial.trafficElapsed ?? 0;
   const elapsedMs = trial.elapsed ?? 0;
+  const contactTime = sinceGo * 1000;
+  const contactEnabled = trial.rideEnvironment?.collision && sinceGo >= rivalStartProtection;
   const courseLength = trial.event.length ?? 0;
+  const roadHalf = roadHalfWidth(trial.event);
+  const maxLane = clamp(roadHalf - rivalRules.laneClearance, 0, rivalRules.maxLane);
   for (const [i, actor] of rivals.entries()) {
     if (actor.finished !== null) continue;
     const old = actor.pose;
     if (old) {
       const activeTime = clamp(sinceGo - actor.reaction, 0, dt);
       if (dt > 0) {
-        const { springStiffness, springDamping, speedRecoveryRate, shakeDecay } = rivalRules.contact;
+        const { springStiffness, springDamping, maxOffset, speedRecoveryRate, shakeDecay } = rivalRules.contact;
         actor.lateralVel += (-springStiffness * actor.contactOffset - springDamping * actor.lateralVel) * dt;
-        actor.contactOffset = clamp(actor.contactOffset + actor.lateralVel * dt, -2.1, 2.1);
+        actor.contactOffset = clamp(actor.contactOffset + actor.lateralVel * dt, -maxOffset, maxOffset);
         actor.speedOffset = mix(actor.speedOffset, 0, 1 - Math.exp(-speedRecoveryRate * dt));
         actor.contactShake = Math.max(0, actor.contactShake - shakeDecay * dt);
       }
       const others = poses.filter((_, j) => i !== j);
       const turn = Math.min(1, Math.abs(old.steering));
-      const roadHalf = (trial.event.path?.width ?? 6.5) * .5;
-      const maxLane = clamp(roadHalf - 1.35, .45, 1.25);
       const apexLimit = Math.min(rivalRules.apexMaxOffset, maxLane * .65);
       const lookStep = replayAt(actor.run, Math.min(actor.run.time, actor.clock + rivalRules.apexLookAheadMs), trial.event.campus);
       const futureSteer = lookStep?.steering ?? old.steering;
@@ -201,7 +290,8 @@ export function stepRivals(trial, dt) {
       const yieldShift = behind && behind.gap < rivalRules.defendMinGap ? (behind.side >= 0 ? -1 : 1) * rivalRules.yieldSideShift : 0;
       const passOffset = player ? (player.side >= 0 ? -Math.min(1.5, maxLane) : Math.min(1.5, maxLane))
         : slingshotCut || defendShift || yieldShift || (crowded ? (actor.place % 2 ? -.45 : .45) : 0);
-      const desired = clamp(actor.lane + passOffset, -maxLane, maxLane) * (1 - turn * .35);
+      const press = contactEnabled ? pressLane(actor, old, trial.rider, roadHalf, contactTime) : null;
+      const desired = clamp(press ?? actor.lane + passOffset, -maxLane, maxLane) * (1 - turn * .35);
       actor.lanePosition = mix(actor.lanePosition, desired, 1 - Math.exp(-3.4 * dt));
 
       const inCorner = Math.abs(old.steering) >= rivalRules.maximumCurve;
@@ -242,21 +332,30 @@ export function stepRivals(trial, dt) {
       const rate = player ? Math.min(maxRate, followSpeed / Math.max(1, old.speed)) : maxRate;
       actor.clock = Math.min(actor.run.time, actor.clock + activeTime * 1000 * rate);
     }
-    const pose = actor.pose = rivalPose(trial.event, actor);
-    pose.rival = true;
+    const pose = actor.pose = rivalPose(trial.event, actor, trial.worldQuery);
     pose.startProtected = sinceGo < rivalStartProtection;
-    if (old && dt > 0 && actor.clock < actor.run.time) pose.speed = Math.max(0, (pose.progress - old.progress) / dt);
+    if (old && dt > 0 && actor.clock < actor.run.time) {
+      pose.speed = Math.max(0, (pose.progress - old.progress) / dt);
+      if (contactEnabled) {
+        const sideSpeed = clamp(dot(subtract(pose.position, old.position), pose.side) / dt,
+          -rivalRules.contact.maxImpulse, rivalRules.contact.maxImpulse);
+        pose.contactDrift = [pose.side[0] * sideSpeed, pose.side[2] * sideSpeed];
+      }
+    }
     actor.progress = pose.progress;
     const time = trial.elapsed + dt * 1000;
-    while (trial.event.gates[actor.nextGate]?.distance <= actor.progress + .002) actor.splits[actor.nextGate++] = time;
+    while (dt > 0 && trial.event.gates[actor.nextGate]?.distance <= actor.progress + .002) actor.splits[actor.nextGate++] = time;
     if (actor.clock >= actor.run.time) actor.finished = time;
     if (time - (actor.samples.at(-1)?.[0] ?? -Infinity) >= 100 || actor.finished !== null) {
       actor.samples.push(packPose(actor.samples.length ? time : 0, pose));
     }
   }
+  if (contactEnabled) collideRivals(rivals, contactTime);
   trial.rider.rivalPoses = rivals.filter(actor => actor.finished === null).map(actor => actor.pose);
-  trial.rider.onRivalContact = (/** @type {string} */ rivalId, /** @type {number} */ sideDir, /** @type {number} */ frontLoad, /** @type {number} */ timelineMs) =>
-    applyRivalContactImpulse(rivals, rivalId, sideDir, frontLoad, timelineMs);
+  trial.rider.onRivalContact ??= /** @type {import('../ride/rival-contact.js').ReceiveRivalImpact} */ ((rivalId, impact, time) => {
+    const actor = rivals.find(item => item.id === rivalId);
+    if (actor) applyRivalImpact(actor, impact, time);
+  });
 }
 
 /** @param {TimeTrial} trial */

@@ -26,6 +26,7 @@ export * from './world/seed-courses.js';
 export * from './world/route-builder.js';
 export * from './world/route-resolver.js';
 export * from './world/scene-builder.js';
+export { listInstalledMapPackages, uninstallMapPackage } from './world/map-packages.js';
 
 export { default as tuning190 } from './ride/tuning-rules.js';
 export * from './ride/vehicles.js';

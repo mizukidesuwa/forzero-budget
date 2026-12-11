@@ -19,6 +19,7 @@ import {
   bindText, getLanguage, message, setLanguageAttribute, setLabel as setText, translate,
 } from './language.js';
 import { exportSaveFile, importSaveFile, scheduleLocalSave } from './save-sync.js';
+import { refreshMapPackageControls, resetMapPackageDelete } from './map-package-controls.js';
 import { installWorkshopSkinPreview } from './workshop-skin-preview.js';
 
 export function createSettingsController({
@@ -269,6 +270,7 @@ export function createSettingsController({
     if (getSettingsOpen() || getPendingCampus() || (getOnlineRoom() && (panel !== 'bike' || getOnlineRoom().state.phase === 'race'))) return;
     clearInput(); setPriorTimestamp(undefined); setSettingsOpen(true);
     setSettingsPanel(panel);
+    refreshMapPackageControls();
     updateSettingsActions();
     ui.settingsDialog.showModal();
     ui.settingsContinue.focus({ preventScroll: true });
@@ -279,6 +281,7 @@ export function createSettingsController({
     if (!ui.displaySettings.hidden) commitDriverName();
     setSettingsOpen(false); setPriorTimestamp(undefined); clearInput();
     resetSkinDelete();
+    resetMapPackageDelete();
     managedSkin = null;
     skinPreview?.reset();
     ui.settingsDialog.close();
@@ -445,6 +448,7 @@ export function createSettingsController({
       // A queued close event can arrive after the player has opened the dialog again.
       if (!ui.settingsDialog.open && getSettingsOpen()) {
         resetSkinDelete();
+        resetMapPackageDelete();
         managedSkin = null;
         setSettingsOpen(false); setPriorTimestamp(undefined); clearInput(); focusStage();
       }

@@ -224,7 +224,7 @@ assert.equal(impacts, 1, 'landing dissipates vertical velocity in a single impac
   assert.equal(mixed.terrainContact.frontSurface, 'grass');
   assert.ok(Math.abs(mixed.speed - onPavement.speed) < .02 && mixed.speed > onGrass.speed + .07,
     'The driven rear tyre keeps its asphalt traction until it actually crosses the edge');
-  assert.ok(mixed.gripLoad > onPavement.gripLoad + .08 && Math.abs(mixed.gripLoad - onGrass.gripLoad) < .02,
+  assert.ok(mixed.gripLoad > onPavement.gripLoad + .06 && Math.abs(mixed.gripLoad - onGrass.gripLoad) < .02,
     'Steering grip follows the front tyre onto the grass first');
 
   for (const vehicle of ['bike', 'chair']) {
@@ -388,18 +388,15 @@ assert.ok(enteringDeck.position[0] > 1 && Math.abs(enteringDeck.position[1] - (8
 const preferences = getPreferences();
 try {
   setPreferences({ ...preferences, collision: true });
-  const pushed = riderAt(cliff, { x: -.20 });
-  pushed.rivalPoses = [{ id: 'rival', vehicle: 'ebike', heading: 0, position: [-.30, roadY, 0] }];
-  step(pushed, cliff);
-  assert.equal(pushed.collisionCount, 1, 'rider contact was applied');
-  assert.equal(pushed.position[0], -.20, 'rider contact cannot push the player up a cliff');
-
   const contactEdge = terrain('test-contact-edge', () => 0, { cliffHazardAt: x => x >= 0 });
-  const pushedToEdge = riderAt(contactEdge, { x: -.20 });
-  pushedToEdge.rivalPoses = pushed.rivalPoses;
-  step(pushedToEdge, contactEdge);
-  assert.equal(pushedToEdge.collisionCount, 1);
-  assert.equal(pushedToEdge.position[0], -.20, 'rider contact cannot push into a cliff hazard');
+  for (const query of [cliff, contactEdge]) {
+    const pushed = riderAt(query, { x: -.008, heading: Math.PI / 2 });
+    pushed.contactDrift = [-4, 0];
+    pushed.rivalPoses = [{ id: 'rival', vehicle: 'ebike', heading: Math.PI / 2, speed: 6, position: [-.553, roadY, 0] }];
+    step(pushed, query);
+    assert.equal(pushed.collisionCount, 1, 'The side impact applies momentum');
+    assert.equal(pushed.position[0], -.008, 'Rider separation stops before a cliff face or hazard');
+  }
 } finally {
   setPreferences(preferences);
 }
@@ -437,6 +434,58 @@ try {
     stacked.position=[px,0,pz];
   }
   assert.ok(stacked.position[0]>2&&stacked.collisionCount===undefined,'A coincident start separates without an artificial hit');
+}
+
+// v4: flat crest launches, micro-seam spike suppression, airborne pitch transition and landing stability cap.
+{
+  const seamDrop = terrain('test-v4-seam-drop', x => x < 0 ? 0 : x < .25 ? .025 : -1);
+  const seamRider = riderAt(seamDrop, { x: -2, speed: 12, vehicle: 'trail' });
+  let launchVy = null;
+  for (let tick = 0; tick < 80; tick++) {
+    step(seamRider, seamDrop, coast);
+    if (!seamRider.terrainContact.front && !seamRider.terrainContact.rear) {
+      launchVy = seamRider.terrainContact.verticalSpeed;
+      break;
+    }
+  }
+  assert.ok(launchVy !== null && launchVy <= .16, `120 Hz micro-seam must not launch rider upward (vy=${launchVy})`);
+
+  const mildCrest = terrain('test-v4-mild-crest', x => x < 0 ? .06 * x : -.14 * Math.min(4, x),
+    { riderGrade: ([x]) => x < 0 ? .06 : -.14 });
+  const mildRider = riderAt(mildCrest, { x: -4, speed: 14, vehicle: 'trail' });
+  let mildPeakLaunch = -Infinity;
+  for (let tick = 0; tick < 120; tick++) {
+    step(mildRider, mildCrest, coast);
+    if (!mildRider.terrainContact.front && !mildRider.terrainContact.rear) {
+      mildPeakLaunch = Math.max(mildPeakLaunch, mildRider.terrainContact.verticalSpeed);
+    }
+  }
+  assert.ok(mildPeakLaunch <= .16, `6% mild crest must launch flat rather than upward (vy=${mildPeakLaunch})`);
+
+  const airPitchRider = riderAt(drop, { x: -2, speed: 12, vehicle: 'trail' });
+  let airPitchStart = null;
+  let airPitchEnd = null;
+  for (let tick = 0; tick < 80; tick++) {
+    step(airPitchRider, drop, coast);
+    if (!airPitchRider.terrainContact.front && !airPitchRider.terrainContact.rear) {
+      if (airPitchStart === null) airPitchStart = airPitchRider.terrainContact.pitch;
+      airPitchEnd = airPitchRider.terrainContact.pitch;
+    }
+  }
+  assert.ok(airPitchStart !== null && airPitchEnd < airPitchStart - .04,
+    'Airborne pitch transitions smoothly toward the ballistic arc instead of freezing');
+
+  const deckIsolated = terrain('test-v4-deck-isolation', x => x * .18, { flyoverAt: x => x >= 0 && x < 2 ? .5 : null });
+  const deckRider = riderAt(deckIsolated, { x: -2, speed: 10, vehicle: 'trail' });
+  for (let tick = 0; tick < 50; tick++) {
+    step(deckRider, deckIsolated, coast);
+    if (deckRider.terrainContact.overDeck) {
+      assert.equal(deckRider.terrainContact.historyOverDeck, true);
+      assert.ok(deckRider.terrainContact.supportHistory.every(s => s.height >= .4),
+        'Deck transition resets ground slope history');
+      break;
+    }
+  }
 }
 
 console.log(`Terrain transitions passed: launch, single-wheel support, wet shoulder and landing, airborne inputs, ${chassisPeak.toFixed(3)} m vs ${rawPeak.toFixed(3)} m peak rise over small facets, reverse, wall slides, cliffs, ramps, curbs, mesh collision, checkpoint heights, bridge layers and online rider contact.`);

@@ -218,6 +218,12 @@ try {
     }
   }
   await wait('globalThis.__FORZERO__?.ready', 'Game did not initialize');
+  await evaluate("document.getElementById('rcNav-explore').click()");
+  assert.deepEqual(await evaluate(`(() => {
+    const workshop = document.getElementById('rcRoute');
+    return [workshop.disabled, workshop.nextElementSibling.textContent];
+  })()`), [false, '在地图上点选道路']);
+  await evaluate("document.getElementById('rcNav-run').click()");
   const exactEnd=583.2000000000003;
   await evaluate(`qaOpenReplay(${JSON.stringify({
     schemaVersion:1,matchId:'range-endpoint',mode:'courier',rulesRevision:'courier-delivery-v1',
@@ -312,10 +318,15 @@ try {
   await wait("__FORZERO__.activeCampus==='harbor' && !__FORZERO__.pendingCampus", 'Harbor travel failed');
   assert.equal(await evaluate('ui.campusName.textContent'), 'Harbor');
   assert.equal(await evaluate('ui.seedButton.hidden && !ui.routeCodeButton.hidden'), true);
+  await evaluate("document.getElementById('rcNav-explore').click()");
+  assert.deepEqual(await evaluate(`(() => {
+    const workshop = document.getElementById('rcRoute');
+    return [workshop.disabled, workshop.nextElementSibling.textContent];
+  })()`), [true, '本地图提供固定赛线。到「挑战与联机」可导入或分享路线代码。']);
   await evaluate('ui.miniButton.click()');
   assert.equal(await evaluate('ui.mapTitle.textContent'), 'Harbor map');
   assert.equal(await evaluate('ui.mapRouteBuild.hidden'), true);
-  await evaluate('ui.mapReturn.click(); ui.routeCodeButton.click()');
+  await evaluate("ui.mapReturn.click(); document.getElementById('rcNav-challenges').click(); ui.routeCodeButton.click()");
   assert.equal(await evaluate('ui.currentRouteCode.value'), code);
   assert.equal(await evaluate('ui.weeklySection.hidden && ui.seedRandom.hidden'), true);
   for (const bad of ['R1.harbor.s.S2-326.forward.1', 'R1.harbor.n.harbor-network.forward.1.e0~1']) {

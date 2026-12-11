@@ -1,9 +1,9 @@
 import sharedRules from './shared-rules.cjs';
 import districtScenesCatalog from './district-scenes.cjs';
 
-export const launchModes = Object.freeze(['solo', 'team', 'duel', 'chase']);
+export const launchModes = Object.freeze(['solo', 'team', 'chase']);
 
-export const knownLaunchMode = value => launchModes.includes(value) ? value : 'solo';
+export const knownLaunchMode = value => value === 'duel' ? 'team' : launchModes.includes(value) ? value : 'solo';
 
 export const chaseRules = Object.freeze({
   storageKey: 'forzero-chase-v1',

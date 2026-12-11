@@ -16,6 +16,7 @@ let catalog = JSON.parse(byId('asset-catalog').textContent);
 let draft = starter(), preview, checked, pendingCheck, drag, previous = [], next = [];
 let mode = 'select', placement = null;
 let view = { x:0, z:0, scale:1, width:1, height:1 };
+let terrainCanvas, terrainCtx, cachedTerrainVersion = -1, terrainVersion = 0;
 
 function starter() {
   return {
@@ -60,6 +61,7 @@ function restore(from, to) {
   if (!from.length) return;
   to.push(draft);
   draft = from.pop();
+  terrainVersion++;
   select('map');
   scheduleCheck();
   editAvailability();
@@ -68,6 +70,7 @@ function restore(from, to) {
 function replaceDraft(value) {
   remember();
   draft = value;
+  terrainVersion++;
   select('map');
   fit();
   scheduleCheck();
@@ -244,6 +247,7 @@ function resizeGrid(key, input) {
   });
   terrain.rows = newRows;
   terrain.columns = newCols;
+  terrainVersion++;
   renderInspector();
 }
 
@@ -332,7 +336,10 @@ function renderInspector() {
   inspector.replaceChildren(content);
   if (type === 'map') return renderMapFields(content);
   if (type === 'terrain') {
-    content.append(field('高程 / m',draft.terrain.heights[index],value => { draft.terrain.heights[index] = value; }));
+    content.append(field('高程 / m',draft.terrain.heights[index],value => {
+      draft.terrain.heights[index] = value;
+      terrainVersion++;
+    }));
     return;
   }
   if (!item) return;
@@ -437,18 +444,71 @@ function region(box, fill, stroke) {
   line([[box.minX,box.minZ],[box.minX,box.maxZ],[box.maxX,box.maxZ],[box.maxX,box.minZ]],stroke,1,fill);
 }
 
+function ensureTerrainHeatmap(rows, columns, heights) {
+  const cols = Math.max(1, columns - 1), rws = Math.max(1, rows - 1);
+  if (!terrainCanvas) {
+    terrainCanvas = document.createElement('canvas');
+    terrainCtx = terrainCanvas.getContext('2d');
+  }
+  if (cachedTerrainVersion === terrainVersion && terrainCanvas.width === cols && terrainCanvas.height === rws) {
+    return terrainCanvas;
+  }
+  terrainCanvas.width = cols;
+  terrainCanvas.height = rws;
+  let min = Infinity, max = -Infinity;
+  for (let k = 0; k < heights.length; k++) {
+    const h = heights[k];
+    if (h < min) min = h;
+    if (h > max) max = h;
+  }
+  const spread = Math.max(1, max - min);
+  const image = terrainCtx.createImageData(cols, rws);
+  const data = image.data;
+  for (let row = 0; row < rws; row++) {
+    for (let col = 0; col < cols; col++) {
+      const i = row * columns + col, j = i + columns;
+      const opacity = Math.min(.45, (heights[i] + heights[i + 1] + heights[j] + heights[j + 1] - 4 * min) / spread * .13);
+      const p = (row * cols + col) * 4;
+      data[p] = 19;
+      data[p + 1] = 51;
+      data[p + 2] = 33;
+      data[p + 3] = Math.round(opacity * 255);
+    }
+  }
+  terrainCtx.putImageData(image, 0, 0);
+  cachedTerrainVersion = terrainVersion;
+  return terrainCanvas;
+}
+
 function paint() {
   ctx.clearRect(0,0,view.width,view.height);
   ctx.lineJoin = 'round';
   const bg = /^#[0-9a-f]{6}$/i.test(draft.terrain.color) ? draft.terrain.color : '#8d9b75';
   region(draft.bounds,bg,'#e0ecce');
   const {rows,columns,heights} = draft.terrain;
-  const nodes = gridNodes();
-  const min = Math.min(...heights), spread = Math.max(1,Math.max(...heights)-min);
-  for (let row=0;row<rows-1;row++) for (let col=0;col<columns-1;col++) {
-    const i = row*columns+col, j = i+columns;
-    const opacity = Math.min(.45,(heights[i]+heights[i+1]+heights[j]+heights[j+1]-4*min)/spread*.13);
-    line([nodes[i],nodes[i+1],nodes[j+1],nodes[j]],'#dae8c956',mode==='terrain'?1:0,'rgba(19,51,33,'+opacity+')');
+  const {minX,maxX,minZ,maxZ} = draft.bounds;
+  const tl = screen([minX,minZ]), br = screen([maxX,maxZ]);
+  const prevSmoothing = ctx.imageSmoothingEnabled;
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(ensureTerrainHeatmap(rows,columns,heights),tl[0],tl[1],br[0]-tl[0],br[1]-tl[1]);
+  ctx.imageSmoothingEnabled = prevSmoothing;
+  const cellPx = Math.min((br[0]-tl[0])/Math.max(1,columns-1),(br[1]-tl[1])/Math.max(1,rows-1));
+  const showTerrainHandles = mode === 'terrain' && (rows * columns <= 1600 || cellPx >= 14);
+  if (showTerrainHandles) {
+    ctx.beginPath();
+    for (let row = 0; row < rows; row++) {
+      const z = minZ + row * (maxZ - minZ) / Math.max(1, rows - 1);
+      const p0 = screen([minX, z]), p1 = screen([maxX, z]);
+      ctx.moveTo(p0[0], p0[1]); ctx.lineTo(p1[0], p1[1]);
+    }
+    for (let col = 0; col < columns; col++) {
+      const x = minX + col * (maxX - minX) / Math.max(1, columns - 1);
+      const p0 = screen([x, minZ]), p1 = screen([x, maxZ]);
+      ctx.moveTo(p0[0], p0[1]); ctx.lineTo(p1[0], p1[1]);
+    }
+    ctx.strokeStyle = '#dae8c956';
+    ctx.lineWidth = 1;
+    ctx.stroke();
   }
   for (const water of draft.water ?? []) region(water,'#236d85ac','#9adce8');
   for (const cliff of draft.cliffs ?? []) region(cliff,'#7d412aad','#f2b99c');
@@ -495,10 +555,18 @@ function paint() {
     const gate = preview?.events.find(course => course.id === site.courseId)?.gates[site.gateIndex];
     if (gate) marker([gate.p[0],gate.p[2]],'#f2a9eb',5,site.name);
   }
-  if (mode==='terrain') nodes.forEach((point,i) => {
-    const active = selection.type==='terrain' && selection.index===i;
-    marker(point,active?'#efefa2':'#315d42',active?6:3,active?heights[i].toFixed(1)+' m':'');
-  });
+  if (showTerrainHandles) {
+    const nodes = gridNodes();
+    nodes.forEach((point,i) => {
+      const [sx,sy] = screen(point);
+      if (sx < -16 || sx > view.width + 16 || sy < -16 || sy > view.height + 16) return;
+      const active = selection.type==='terrain' && selection.index===i;
+      marker(point,active?'#efefa2':'#315d42',active?6:3,active?heights[i].toFixed(1)+' m':'');
+    });
+  } else if (mode==='terrain' && selection.type==='terrain') {
+    const i = selection.index, point = gridNodes()[i];
+    if (point) marker(point,'#efefa2',6,heights[i].toFixed(1)+' m');
+  }
 }
 
 function placeAsset(id, point) {
@@ -590,7 +658,7 @@ canvas.addEventListener('pointermove', event => {
     case 'roads': item.points[drag.sub] = point; break;
     case 'spawn':
     case 'resetPoints': item.point = point; break;
-    case 'terrain': draft.terrain.heights[drag.index] = snap(drag.height + (drag.at[1]-at[1])*.1); break;
+    case 'terrain': draft.terrain.heights[drag.index] = snap(drag.height + (drag.at[1]-at[1])*.1); terrainVersion++; break;
     case 'cliffs':
     case 'water':
       if (drag.sub===0) [item.minX,item.minZ] = point;
