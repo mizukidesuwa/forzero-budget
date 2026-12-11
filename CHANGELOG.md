@@ -2,6 +2,8 @@
 
 ## 4.1.0
 
+- 稳定浏览器验收（`scripts/verify-four-player.mjs`、`scripts/verify-ride-audio.mjs`）。四人联机等待房主预算控件重新启用后再切换规则。落地音效先开启采样再触发落地，并使用能产生足够冲击差异的落差，继续验证轻重落地的冲击和实测音量。通过 `npm run lint`、`npm run typecheck`、`npm run build` 及 `node scripts/verify-all.mjs --skip-build --check=ride-audio`，沿用现有基线。
+
 - **驾驶规则升级至 `ride-controls-v4`，平抛浮空与双上限草肩**：
   - `src/ride/terrain-contact.js` 与 `src/data/surfaces.js` 将接触高度修正与离地初速解耦，通过最近 `0.8 m` 有效支撑坡度（桥面与桥下严格隔离）抑制 120 Hz 微接缝尖峰，常规凸坡顶正向离地初速限在 `≤ 0.15 m/s` 呈现自然平抛，仅 ≥13% 真陡坡唇保留受限上抛（`≤ 2.15 m/s`），完全离地后空中俯仰角以受限速率平滑趋近弹道方向。
   - `src/data/surfaces.js` 与 `src/ride/physics.js` 调整草地阻力与减速（`poweredDefaults.grassSlowdown` 降至 `3.25`），浅草肩改用时间（`0.55 s`）+ 距离（`4.5 m`）双上限与 `0.30 s` 回铺装冷却，允许小幅压草切弯并严防高速长距离抄草近路；深大已知深切线同入速实测慢 `0.87 s`。

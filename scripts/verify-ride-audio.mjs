@@ -123,7 +123,7 @@ function tapAudio() {
       this.channels = { surface: tap(surface), skid: tap(skid), landing: tap(output(impactFilter)), mixed: tap(mixed), output: tap(master) };
       return true;
     },
-    async measure({ settle = 330, duration = 300, minFrames = 0 } = {}) {
+    async measure({ settle = 330, duration = 300, minFrames = 0 } = {}, trigger) {
       if (settle) await new Promise(resolve => globalThis.requestAnimationFrame(resolve));
       const { context } = this.channels.output;
       const cutoff = performance.now() + 20000;
@@ -144,6 +144,7 @@ function tapAudio() {
       const peaks = Object.fromEntries(channels.map(([channel]) => [channel, 0]));
       const samples = new Float32Array(channels[0][1].fftSize);
       await meter('start');
+      trigger?.();
       // The game schedules ticks on render updates. Give it time to emit
       // several under load, then read the latched PCM rather than a snapshot.
       let observedFrames = 0;
@@ -345,11 +346,16 @@ try {
   await drop(.12);
   const flying = await measure();
   assert.ok(flying.surface < quiet && flying.landing < quiet, JSON.stringify(flying));
-  const lightImpulse = await evaluate('rideAudioDrive.land()');
-  const lightLanding = await measure({ settle: 0 });
-  await drop(.72);
-  const heavyImpulse = await evaluate('rideAudioDrive.land()');
-  const heavyLanding = await measure({ settle: 0 });
+  const measureLanding = () => evaluate(`(async () => {
+    let impulse;
+    const sound = await rideAudioProbe.measure({ settle: 0 }, () => { impulse = rideAudioDrive.land(); });
+    return { impulse, sound };
+  })()`);
+  const { impulse: lightImpulse, sound: lightLanding } = await measureLanding();
+  // The airborne pitch lowers the front wheel. Leave enough fall distance
+  // for a distinct heavy impact on the same section of road.
+  await drop(1);
+  const { impulse: heavyImpulse, sound: heavyLanding } = await measureLanding();
   assert.ok(lightImpulse > 0 && heavyImpulse > lightImpulse * 1.5 && lightLanding.landing > quiet &&
     heavyLanding.landing > lightLanding.landing * 1.9, JSON.stringify({ lightImpulse, heavyImpulse, lightLanding, heavyLanding }));
   await evaluate('rideAudioDrive.step(80)');
