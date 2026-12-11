@@ -51,6 +51,7 @@ import {
   bindOnlineApp, findOnlineCourse, getOnlineAppMode, getOnlineChaseSnapshot, getOnlineChaseView, getOnlineRoom, initOnline,
   onlinePlayerSkin, onlineRaceRank, onlineRiderPoses, renderOnline, tickOnline, triggerOnlineChaseCloak,
 } from '../online/client.js';
+import { onlineRoomRuleIds } from '../online/room-rules-ui.js';
 import { draftRenderSpan } from '../ride/drafting.js';
 import { interfaceScale, knownCameraView, knownHudScale, knownSoundVolume, knownTouchSize, soundVolumeRange } from '../data/interface.js';
 import { skinForProfile, skinAllowedOnVehicle } from '../ride/rider-skin.js';
@@ -144,19 +145,19 @@ const ui = Object.fromEntries([
   'sectorRows','cornerReview','reviewCornerName','reviewCornerDetail','reviewCornerSpeed',
   'reviewFeedback','reviewFeedbackText','reviewAdvice','reviewAdviceText','reviewGarage',
   'friendButton','friendDialog','friendFile','friendDrop','friendStatus','friendClose','friendReady','friendExport','friendTag',
-  'onlineButton','onlineDialog','onlineSetup','onlineLobby','onlineFormat','onlineVehicleRule','onlineWeather','onlineCreate','onlineHostInput','onlineJoinForm','onlineCodeInput',
+  'onlineButton','onlineDialog','onlineSetup','onlineLobby','onlineFormat','onlineCreate','onlineHostInput','onlineJoinForm','onlineCodeInput',
   'onlineJoin','onlineClose','onlineLeave','onlineTitle','onlineCode','onlinePlayers','onlineStanding','onlineRounds',
-  'onlineHostControls','onlineLobbyCampus','onlineLobbyCourse','onlineLobbySeed','onlineLobbyVehicle','onlineLobbyWeather','onlineLobbyTuning','onlineLobbyCollision','onlineTuningBanner','onlineGarage',
-  'onlineTuningTime','onlineCollision','settingsTuneBar','settingsTuneText','settingsTuneReady','settingsTuneSkip',
+  'onlineHostControls','onlineLobbyCampus','onlineLobbyCourse','onlineLobbySeed','onlineTuningBanner','onlineGarage',
+  ...onlineRoomRuleIds,'settingsTuneBar','settingsTuneText','settingsTuneReady','settingsTuneSkip',
   'onlineInvite','onlineReady','onlineStart','onlineStatus','onlineLatency','onlineRank','onlineBike','onlineHostHint','onlineDistrictHelp','onlineDistrictRow','onlineDistrictScene',
-  'onlineTag0','onlineTag1','onlineTag2','draftPill','weatherOverlay','settingsWeather','settingsWindSpeed','settingsWindDir','onlineWindSpeed','onlineWindDir','onlineLobbyWindSpeed','onlineLobbyWindDir','mapCompare','reviewMapButton','practiceExit',
-  'onlineBudget','onlineBlind','onlineWindMode','onlineLobbyBudget','onlineLobbyBlind','onlineLobbyWindMode','budgetPicker','budgetReadout','budgetHighlight','budgetNotice','soloRulesStatus','raceMode','aiOptions','aiDifficulty','aiCount','aiWins','courseVariants','courseDirection','courseLaps','mapReplay','replayPlay','replaySpeed','replaySeek','replayDetail','settingsWindMode','puddleStatus','workshopLoadouts','loadoutSlots','loadoutStatus','loadoutName','loadoutSave','loadoutReset','bikeSprintSpeed','bikeGravel','bikeStyles','bikeAbility','bikePosture',
+  'onlineTag0','onlineTag1','onlineTag2','draftPill','weatherOverlay','settingsWeather','settingsWindSpeed','settingsWindDir','mapCompare','reviewMapButton','practiceExit',
+  'budgetPicker','budgetReadout','budgetHighlight','budgetNotice','soloRulesStatus','raceMode','aiOptions','aiDifficulty','aiCount','aiWins','courseVariants','courseDirection','courseLaps','mapReplay','replayPlay','replaySpeed','replaySeek','replayDetail','settingsWindMode','puddleStatus','workshopLoadouts','loadoutSlots','loadoutStatus','loadoutName','loadoutSave','loadoutReset','bikeSprintSpeed','bikeGravel','bikeStyles','bikeAbility','bikePosture',
   'bikeFrame','frameNote','bikeSprint','sprintNote','motorTuning','vehSlots',
   'vehTopSpeed','vehGravel','vehGrass','vehAbility','saveExport','saveImport','saveFile','saveStatus',
   'liveDelta','windPill','activityHud','activityTitle','activityDetail','courierTag','courierButton',
   'touchBell',
   'medalButton','medalDialog','medalClose','medalSummary','medalUnlocks','medalSections',
-  'settingsSound','soundVolume','soundVolumeValue','settingsCollision','settingsTraffic','settingsTouchSize','settingsTouchSizeValue','settingsHudScale','settingsHudScaleValue','settingsHudAuto','settingsGuideBtn','guideSettings','onlineTraffic','onlineLobbyTraffic','friendMultiBar','friendMultiCount','friendMultiPlay',
+  'settingsSound','soundVolume','soundVolumeValue','settingsCollision','settingsTraffic','settingsTouchSize','settingsTouchSizeValue','settingsHudScale','settingsHudScaleValue','settingsHudAuto','settingsGuideBtn','guideSettings','friendMultiBar','friendMultiCount','friendMultiPlay',
   'friendFilters','friendCampus','gateFlash','friendCourse','friendVehicle','friendBoardNote','friendScores','friendScoreTemplate',
   'seedButton','routeCodeButton','seedDialog','seedForm','seedInput','seedCampus','seedStatus','seedRandom','seedClose',
   'seedTitle','weeklySection','weeklyActions','seedInputLabel','currentRouteSection','currentRouteCode','currentRouteCopy',
@@ -394,6 +395,9 @@ export function updateHud() {
   else setText(ui.mapNext, race.phase === 'done' ? '完赛' : streetName ??
     mapDefinition(campus).labels.stationHint);
   const callout = chaseHud ? chaseHud.callout : describeRaceCallout(race, { clock, online, timeLabel, friendResult });
+  if (online && callout?.mode==='count' && race.rider.usedStockForRound) {
+    callout.detail=[translate('本轮已使用原厂配装'),callout.detail].filter(Boolean).join(' · ');
+  }
   if (callout?.review && (enteringFinish || ui.raceReview.hidden)) raceReview.populateRaceReview();
   const onlineCloakReady = Boolean(onlineChaseView?.snap?.active && onlineChaseView.snap.phase === 'race' &&
     onlineChaseView.snap.role === 'runner' && !onlineChaseView.snap.isCaught && getOnlineRoom()?.state?.format === 'chase');
@@ -430,13 +434,17 @@ const { init: initMapReplay, update: updateMapReplay } = mapReview;
 
 function focusStage() { stage.focus({preventScroll:true}); }
 
-function beginOnlineChaseRound(district) {
+function beginOnlineChaseRound(district,build) {
   rideSession.exitLocalActivity('online-round');
+  race.abandon();
+  if (build) {
+    race.rider.vehicle=build.vehicle;
+    race.rider.bike=build.bike;
+    race.rider.tuning=build.tuning;
+  }
   if (district) {
-    race.abandon();
     Object.assign(race.rider,districtChaseSpawn(district));
   } else {
-    race.freeRide();
     const startGate = race.event.gates[0];
     if (startGate) {
       race.rider.position = courseGround(race.event, startGate.p, startGate.rise ?? 0);

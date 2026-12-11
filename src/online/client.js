@@ -36,6 +36,12 @@ import {
   advanceOnlineChaseLock, evaluateOnlineChasePeers, isOnlineChaseRoom, onlineChaseNextHunterId, onlineChaseSnapshot,
 } from '../race/online-chase.js';
 import { createDesktopHostLeases } from './desktop-host.js';
+import { createOnlineRoomRulesForm } from './room-rules-ui.js';
+import { applyRiderContactImpulse } from '../ride/rider-contact.js';
+import { onlineContactRules } from '../data/traffic.js';
+import { readRiderContact, riderContactChannel } from './rider-contact-channel.js';
+
+let roomRulesForm;
 
 let app = {
   setText: (el, text) => { if (el && el.textContent !== text) el.textContent = text; },
@@ -112,10 +118,15 @@ function onlinePeerLatency(peer,now) {
 
 function addOnlinePeer(session,id,offer) {
   const pc = new RTCPeerConnection({iceServers:session.iceServers});
-  const peer = {pc,channel:null,signals:Promise.resolve(),ice:[],samples:[]};
+  const peer = {pc,channel:null,contactChannel:null,signals:Promise.resolve(),ice:[],samples:[]};
   session.peers.set(id,peer);
 
   function useChannel(channel) {
+    if (channel.label===riderContactChannel && session.state.players.some(player=>player.id===id&&player.vehicleContact)) {
+      peer.contactChannel=channel;
+      channel.onmessage=({data})=>receiveOnlineRiderContact(session,id,peer,data);
+      return;
+    }
     if (channel.label===districtReplayRules.channel && session.districtReplay) {
       peer.replayChannel=channel;
       channel.onopen=()=>session.districtReplay.opened(id);
@@ -149,6 +160,7 @@ function addOnlinePeer(session,id,offer) {
   };
   if (offer) {
     useChannel(pc.createDataChannel(ONLINE_CHANNEL,{ordered:false,maxRetransmits:0}));
+    if (session.state.players.some(player=>player.id===id&&player.vehicleContact)) useChannel(pc.createDataChannel(riderContactChannel));
     if (session.districtReplay) useChannel(pc.createDataChannel(districtReplayRules.channel));
     queuePeerSignal(session,peer,()=>offerOnlinePeer(session,id,peer));
   }
@@ -201,6 +213,34 @@ function handleOnlineSignal(session,{from,data}) {
 }
 
 const roundIdentity = round => round?.id ?? (round ? `${round.number}:${round.goAt}` : null);
+
+function contactRound(session) {
+  if (!session || session.retired || session.state.phase!=='race' || !session.state.collision || !session.startedRound) return null;
+  const round=roundIdentity(session.state.round);
+  return round===session.startedRound?round:null;
+}
+
+function sendOnlineRiderContact(id,x,z,now) {
+  const session=onlineRoom,round=contactRound(session);
+  if (!round) return;
+  const channel=session.peers.get(id)?.contactChannel;
+  if (channel?.readyState!=='open'||channel.bufferedAmount>4096) return;
+  try { channel.send(JSON.stringify([round,now+session.serverOffset,x,z])); } catch {}
+}
+
+function receiveOnlineRiderContact(session,id,peer,data) {
+  if (session!==onlineRoom) return;
+  const round=contactRound(session);
+  const race=worldState.race;
+  if (!round || (race.phase!=='race' && !(race.phase==='free'&&isOnlineChaseRoom(session)))) return;
+  const now=performance.now();
+  const impulse=readRiderContact(data,round,now+session.serverOffset);
+  const pose=peer.samples.at(-1);
+  if (!impulse || pose?.round!==round || now-pose.at>onlineContactRules.packetAgeMs) return;
+  const [x,y,z]=race.rider.position, [px,py,pz]=pose.position;
+  if (Math.abs(y-py)>onlineContactRules.maxHeightGap || Math.hypot(x-px,z-pz)>onlineContactRules.nearDistance) return;
+  applyRiderContactImpulse(race.rider,id,impulse[0],impulse[1],now);
+}
 
 function sendOnlinePose(session,now) {
   if (session.nextPose>now) return;
@@ -308,7 +348,7 @@ function onlineRiderPoses(now) {
     }
     const info = session.state.players.find(player=>player.id===id);
     const rule = session.state.vehicleRule ?? 'bike';
-    const vehicle = rule==='any' ? knownVehicle(info?.vehicle) : knownVehicle(rule);
+    const vehicle = session.state.round.builds?.[id]?.vehicle ?? (rule==='any' ? knownVehicle(info?.vehicle) : knownVehicle(rule));
     const spec = onlinePlayerSkin(session.remoteSkins,info);
     const skin = spec ?? defaultRiderSkin;
     riders.push({id,name:info?.name??'',paint:knownPaint(info?.paint),vehicle,
@@ -476,9 +516,12 @@ function onlineRoundBuild() {
 }
 
 function roomBudgetLabel(state) {
-  const limit=state.tuning?.budget??state.round?.budget??tuning190.budgetLimit(state.budget);
-  if(limit!==null) return state.blind?message`盲盒 预算 ¥${limit}`:message`预算 ¥${limit}`;
-  return translate(state.blind?'每轮抽取预算':state.budget==='party'?'娱乐房 · 允许违禁件':'不限预算');
+  const limit=tuning190.currentRoomBudget(state);
+  const rule=tuning190.roomBudgetSelection(state);
+  if (limit!==null) return state.tuning || state.phase==='race'
+    ? message`本轮预算上限 ¥${limit}` : message`预算 ¥${limit}`;
+  if (rule.mode==='random') return message`每轮随机 ¥${rule.min}–¥${rule.max}`;
+  return translate('不限预算');
 }
 
 function onlineRouteKey(route) {
@@ -781,19 +824,20 @@ function updateOnlineTuningBanner(session,now=performance.now()) {
   const self = session?.state.players.find(p=>p.id===session.id);
   const isHost = Boolean(session && session.id===session.state.host);
   const problem=tuning?session.state.budgetProblems?.find(item=>item.id===session.id):null;
-  const clock = ridersMissing ? translate('等待骑手重连') : rem===null ? translate('等待合规配车') : message`改车倒计时 ${rem}s`;
+  const clock = ridersMissing ? translate('等待骑手重连') : message`改车倒计时 ${rem??0}s`;
   const warning = problem?' · '+onlineNoticeLabel(problem.reason):'';
   const label = tuning ? message`${roomBudgetLabel(session.state)} · ${clock} · 已完成 ${readyCount}/${onlineCount}${warning}` : '';
+  if (tuning && rem===0) worldState.ui.onlineReady.disabled=true;
   if (worldState.ui.onlineTuningBanner) {
     worldState.ui.onlineTuningBanner.hidden = !tuning;
-    if (tuning) app.setText(worldState.ui.onlineTuningBanner,label+translate(self?.ready?'（你已确认改装，等待他人或发车）':' · 可点「车库改装」调整配装'));
+    if (tuning) app.setText(worldState.ui.onlineTuningBanner,label+' · '+translate(self?.ready?'已确认配装':'到时未确认将使用原厂配装'));
   }
   if (worldState.ui.settingsTuneBar) {
     worldState.ui.settingsTuneBar.hidden = !tuning;
     if (tuning) {
-      app.setText(worldState.ui.settingsTuneText,label);
+      app.setText(worldState.ui.settingsTuneText,self?.ready?label:label+' · '+translate('到时未确认将使用原厂配装'));
       app.setText(worldState.ui.settingsTuneReady,self?.ready?'继续改装':'完成改装');
-      worldState.ui.settingsTuneReady.disabled = onlineBusy;
+      worldState.ui.settingsTuneReady.disabled = onlineBusy || rem===0;
       worldState.ui.settingsTuneSkip.hidden = !isHost;
       worldState.ui.settingsTuneSkip.disabled = onlineBusy || ridersMissing;
     }
@@ -802,6 +846,12 @@ function updateOnlineTuningBanner(session,now=performance.now()) {
 
 function renderOnline() {
   const session = onlineRoom;
+  const state = session?.state;
+  const format = state?.format ?? worldState.ui.onlineFormat.value;
+  const district=format===districtChaseRules.format;
+  const isHost=Boolean(state&&session.id===state.host);
+  const canConfig=isHost && state.phase!=='race' && state.phase!=='tuning' && !district;
+  roomRulesForm?.show(state,{busy:onlineBusy,hostEdits:canConfig,district,allRound:format==='triathlon'});
   renderDistrictReplay(session);
   if (onlineNotice) app.setText(worldState.ui.onlineStatus,onlineNoticeLabel(onlineNotice));
   worldState.ui.onlineLobby.hidden = !session;
@@ -823,27 +873,16 @@ function renderOnline() {
     worldState.ui.onlinePlayers.replaceChildren();
     worldState.ui.onlineHostHint.hidden = true;
     worldState.ui.onlineHostControls.hidden = true;
-    const district = worldState.ui.onlineFormat.value===districtChaseRules.format;
     worldState.ui.onlineDistrictHelp.hidden = !district;
     if (worldState.ui.onlineDistrictRow) worldState.ui.onlineDistrictRow.hidden = !district;
-    for (const row of worldState.ui.onlineSetup.querySelectorAll('.online-rules-row')) row.hidden = district;
-    if (worldState.ui.onlineFormat.value === 'triathlon') {
-      worldState.ui.onlineVehicleRule.value = 'bike';
-      worldState.ui.onlineVehicleRule.disabled = true;
-    } else {
-      worldState.ui.onlineVehicleRule.disabled = onlineBusy;
-    }
     updateOnlineTuningBanner(null);
     updateOnlineLatency(null,performance.now());
     return;
   }
-  const {state} = session;
-  const district = state.format===districtChaseRules.format;
   const self = state.players.find(player=>player.id===session.id);
   const waiting = state.phase==='lobby'||state.phase==='between';
   const tuning = state.phase==='tuning';
   const ridersMissing = tuningRidersMissing(state);
-  const isHost = session.id===state.host;
   const linked = onlineDataLinks(session);
   const rule = state.vehicleRule ?? 'bike';
   const weather = knownWeather(state.weather);
@@ -856,7 +895,8 @@ function renderOnline() {
   const wLabel = wSpd > 0 ? `${translate(WIND_LABELS[state.windDir??0]||'风')} ${Number(wSpd).toFixed(1)}m/s` : translate('无风');
   const traffic = translate({off:'关闭',sparse:'稀疏',standard:'标准'}[knownTraffic(state.traffic)]);
   const collision = translate(state.collision?'开':'关');
-  const ruleTags = message`车流 ${traffic} · 碰撞箱：${collision} · 改车 ${state.tuningSeconds??0}s · ${wLabel} · ${roomBudgetLabel(state)}`;
+  const vehicleRules = message`改车 ${state.tuningSeconds??0}s · ${roomBudgetLabel(state)} · ${translate(tuning190.roomAllowsIllegal(state)?'允许违禁配件':'禁止违禁配件')}`;
+  const ruleTags = message`${vehicleRules} · 车流 ${traffic} · 碰撞箱 ${collision} · ${wLabel} · ${translate(knownWindMode(state.windMode)==='steady'?'恒定':'阵风')}`;
   if (district) {
     app.setText(worldState.ui.onlineBike,'跑者选一个触发区，再从任一出口撤离。两轮交换角色。');
   } else if (state.format==='triathlon') {
@@ -880,35 +920,17 @@ function renderOnline() {
   worldState.ui.onlineHostHint.hidden = !hostHint;
   app.setText(worldState.ui.onlineHostHint,hostHint);
 
-  const canConfig = isHost && state.phase!=='race' && !tuning && !district;
   worldState.ui.onlineHostControls.hidden = !canConfig;
   if (canConfig) {
     const routeCampus = state.route?.campus ?? getActiveCampus();
     populateOnlineLobbyMaps(routeCampus);
     populateOnlineLobbyCourses(routeCampus, state.route?.id);
-    worldState.ui.onlineLobbyVehicle.value = rule;
-    worldState.ui.onlineLobbyWeather.value = weather;
-    worldState.ui.onlineLobbyBudget.value = tuning190.normalizeBudget(state.budget);
-    worldState.ui.onlineLobbyWindMode.value = knownWindMode(state.windMode);
-    worldState.ui.onlineLobbyBlind.value = state.blind?'on':'off';
-    worldState.ui.onlineLobbyBudget.disabled=worldState.ui.onlineLobbyWindMode.disabled=worldState.ui.onlineLobbyBlind.disabled=onlineBusy;
-    if (worldState.ui.onlineLobbyTuning) worldState.ui.onlineLobbyTuning.value = String(state.tuningSeconds ?? 0);
-    worldState.ui.onlineLobbyTraffic.value=knownTraffic(state.traffic);
-  worldState.ui.onlineLobbyTraffic.disabled=onlineBusy;
-  if (worldState.ui.onlineLobbyCollision) worldState.ui.onlineLobbyCollision.value = state.collision ? 'on' : 'off';
-    if (worldState.ui.onlineLobbyWindSpeed) worldState.ui.onlineLobbyWindSpeed.value = String(state.windSpeed ?? 0);
-    if (worldState.ui.onlineLobbyWindDir) worldState.ui.onlineLobbyWindDir.value = String(state.windDir ?? 0);
-    worldState.ui.onlineLobbyCampus.disabled = worldState.ui.onlineLobbyCourse.disabled = worldState.ui.onlineLobbyWeather.disabled = onlineBusy;
+    worldState.ui.onlineLobbyCampus.disabled = worldState.ui.onlineLobbyCourse.disabled = onlineBusy;
     if (worldState.ui.onlineLobbySeed) {
       const seeded = mapDefinition(routeCampus)?.online.includes('seed');
       worldState.ui.onlineLobbySeed.hidden = !seeded;
       worldState.ui.onlineLobbySeed.disabled = onlineBusy || !seeded;
     }
-    if (worldState.ui.onlineLobbyTuning) worldState.ui.onlineLobbyTuning.disabled = onlineBusy;
-    if (worldState.ui.onlineLobbyCollision) worldState.ui.onlineLobbyCollision.disabled = onlineBusy;
-    if (worldState.ui.onlineLobbyWindSpeed) worldState.ui.onlineLobbyWindSpeed.disabled = onlineBusy;
-    if (worldState.ui.onlineLobbyWindDir) worldState.ui.onlineLobbyWindDir.disabled = onlineBusy;
-    worldState.ui.onlineLobbyVehicle.disabled = onlineBusy || state.format==='triathlon';
   }
 
   const nextHunterId = isOnlineChaseRoom(session) ? onlineChaseNextHunterId(state) : null;
@@ -922,9 +944,11 @@ function renderOnline() {
     const chaseRoleLabel = nextHunterId ? (player.id===nextHunterId?'捉人者':'逃跑者') : '';
     const skinLabel = player.skinId && player.skinId!=='default'
       ? message`皮肤：${onlinePlayerSkin(session.remoteSkins,player)?.label || player.skinId}` : '';
+    const locked=state.phase==='race'?state.round?.builds?.[player.id]:null;
+    const display=locked?{...player,vehicle:locked.vehicle,bike:locked.parts,tuning:locked.parts}:player;
     row.textContent = [player.name+(player===self?translate('（你）'):''),player.id===state.host?translate('房主'):'',
       chaseRoleLabel?translate(chaseRoleLabel):'',
-      translate(readyLabel),playerGearSummary(player,rule),skinLabel].filter(Boolean).join(' · ');
+      translate(readyLabel),playerGearSummary(display,rule),skinLabel].filter(Boolean).join(' · ');
     if (player!==self) {
       const label = document.createElement('span');
       label.className = 'online-peer-latency';
@@ -936,7 +960,7 @@ function renderOnline() {
   worldState.ui.onlinePlayers.replaceChildren(...roster);
   updateOnlineLatency(session,performance.now());
   worldState.ui.onlineReady.hidden = !(waiting||tuning);
-  worldState.ui.onlineReady.disabled = onlineBusy||!hasOnlineCourse(session)||!session.clockReady||
+  worldState.ui.onlineReady.disabled = onlineBusy||!hasOnlineCourse(session)||!session.clockReady||(tuning&&onlineTuningRemainingSec(session)===0)||
     (waiting && !self?.ready && (state.players.length<2||linked!==state.players.length-1));
   app.setText(worldState.ui.onlineReady,tuning?(self?.ready?'继续改装':'完成改装'):(self?.ready?'取消准备':'准备'));
   const rematch = district && state.phase==='done';
@@ -1220,6 +1244,9 @@ async function joinOnline(code) {
   renderOnline();
   let session;
   try {
+    const format = worldState.ui.onlineFormat.value;
+    const district = format===districtChaseRules.format;
+    const settings = !code&&!district ? roomRulesForm.read() : {};
     if (creatingLocal) {
       const request = desktopHost.acquire();
       hostLease = request.lease;
@@ -1229,9 +1256,7 @@ async function joinOnline(code) {
       initialAddresses = Array.isArray(started.addresses) ? started.addresses : [];
     }
     const event = worldState.race.event;
-    const entry = {...onlineProfilePayload(),protocol:tuning190.protocol,roundIdentity:true,raceProgress:true,districtChase:true};
-    const format = worldState.ui.onlineFormat.value;
-    const district = format===districtChaseRules.format;
+    const entry = {...onlineProfilePayload(),protocol:tuning190.protocol,roundIdentity:true,raceProgress:true,districtChase:true,vehicleContact:true};
     let routeEvent = onlineCourseChoices(event.campus).some(item=>item.id===event.id) ? event : coursesByCampus[event.campus][0];
     const chosenSceneId = worldState.ui.onlineDistrictScene?.value;
     const selectedDistrictScene = district
@@ -1264,13 +1289,7 @@ async function joinOnline(code) {
     }
     const details = code ? {code,mapHash:mapTransfer?.mapHash} : {
       format,
-      vehicleRule:format==='triathlon'?'bike':worldState.ui.onlineVehicleRule.value,
-      weather:worldState.ui.onlineWeather.value,
-      budget:worldState.ui.onlineBudget.value,blind:worldState.ui.onlineBlind.value==='on',windMode:worldState.ui.onlineWindMode.value,
-      windSpeed:Math.round(Math.max(0,Math.min(15,Number(worldState.ui.onlineWindSpeed?.value??0)||0))*10)/10,
-      windDir:Math.max(0,Math.min(7,Math.round(Number(worldState.ui.onlineWindDir?.value??0)||0))),
-      tuningSeconds:Math.max(0,Math.min(180,Math.round(Number(worldState.ui.onlineTuningTime?.value??30)||0))),
-      collision:worldState.ui.onlineCollision?.value==='on',traffic:worldState.ui.onlineTraffic.value,
+      ...settings,
       ...(district && {districtScene:selectedDistrictRef,...districtChaseRules.roomSettings}),
       ...routeFields,
     };
@@ -1461,8 +1480,9 @@ function tickOnline(now) {
     session.chaseLock = null;
     session.districtZone = null;
     session.chasePingCache = { lastAt: -Infinity, byId: new Map() };
-    if (isOnlineChaseRoom(session)) app.beginOnlineChaseRound(session.district);
+    if (isOnlineChaseRoom(session)) app.beginOnlineChaseRound(session.district,onlineRoundBuild());
     else app.beginTrial({ online:true });
+    worldState.race.rider.usedStockForRound=round.builds?.[session.id]?.usedStock===true;
     app.setPriorTimestamp(countdownAt);
   }
   if (session.retired) {
@@ -1513,6 +1533,7 @@ function tickOnline(now) {
 }
 
 function initOnline() {
+  roomRulesForm = createOnlineRoomRulesForm(worldState.ui,hostUpdateOnlineConfig);
   districtReplayUi = {
     recordingRow:document.getElementById('districtReplayRecordingRow'),
     recording:document.getElementById('districtReplayRecording'),
@@ -1558,36 +1579,6 @@ function initOnline() {
   worldState.ui.onlineLobbySeed.addEventListener('click',()=>{
     void hostSelectOnlineCourse(worldState.ui.onlineLobbyCampus.value,null,true);
   });
-  worldState.ui.onlineLobbyVehicle.addEventListener('change',()=>{
-    void hostUpdateOnlineConfig({vehicleRule:worldState.ui.onlineLobbyVehicle.value});
-  });
-  worldState.ui.onlineLobbyWeather.addEventListener('change',()=>{
-    void hostUpdateOnlineConfig({weather:worldState.ui.onlineLobbyWeather.value});
-  });
-  worldState.ui.onlineLobbyBudget.addEventListener('change',()=>void hostUpdateOnlineConfig({budget:worldState.ui.onlineLobbyBudget.value}));
-  worldState.ui.onlineLobbyBlind.addEventListener('change',()=>void hostUpdateOnlineConfig({blind:worldState.ui.onlineLobbyBlind.value==='on'}));
-  worldState.ui.onlineLobbyWindMode.addEventListener('change',()=>void hostUpdateOnlineConfig({windMode:worldState.ui.onlineLobbyWindMode.value}));
-  worldState.ui.onlineLobbyTuning?.addEventListener('change',()=>{
-    const clamped = Math.max(0,Math.min(180,Math.round(Number(worldState.ui.onlineLobbyTuning.value)||0)));
-    worldState.ui.onlineLobbyTuning.value = String(clamped);
-    void hostUpdateOnlineConfig({tuningSeconds:clamped});
-  });
-  worldState.ui.onlineLobbyTraffic.addEventListener('change',()=>{
-    void hostUpdateOnlineConfig({traffic:knownTraffic(worldState.ui.onlineLobbyTraffic.value)});
-  });
-  worldState.ui.onlineLobbyCollision?.addEventListener('change',()=>{
-    void hostUpdateOnlineConfig({collision:worldState.ui.onlineLobbyCollision.value==='on'});
-  });
-  worldState.ui.onlineLobbyWindSpeed?.addEventListener('change',()=>{
-    const w = Math.round(Math.max(0,Math.min(15,Number(worldState.ui.onlineLobbyWindSpeed.value)||0))*10)/10;
-    worldState.ui.onlineLobbyWindSpeed.value = String(w);
-    void hostUpdateOnlineConfig({windSpeed:w});
-  });
-  worldState.ui.onlineLobbyWindDir?.addEventListener('change',()=>{
-    const d = Math.max(0,Math.min(7,Math.round(Number(worldState.ui.onlineLobbyWindDir.value)||0)));
-    worldState.ui.onlineLobbyWindDir.value = String(d);
-    void hostUpdateOnlineConfig({windDir:d});
-  });
   worldState.ui.onlineGarage.addEventListener('click',async()=>{
     if (!onlineRoom || onlineRoom.state.phase==='race') return;
     const self = onlineRoom.state.players.find(p=>p.id===onlineRoom.id);
@@ -1615,7 +1606,7 @@ function initOnline() {
     if (nextReady) {
       await onlineCommand(session,{action:'profile',...onlineProfilePayload()}).catch(()=>{});
       const {over,illegal}=workshopBudget(worldState.race);
-      if(over||(illegal&&session.state.budget!=='party')) {
+      if(over||(illegal&&!tuning190.roomAllowsIllegal(session.state))) {
         if(over) app.highlightBudgetParts();
         return;
       }
@@ -1646,6 +1637,7 @@ export function getOnlineAppMode() {
 }
 
 worldState.hooks.onlineRiderPoses = onlineRiderPoses;
+worldState.hooks.sendOnlineRiderContact = sendOnlineRiderContact;
 worldState.hooks.onlineRoundBuild = onlineRoundBuild;
 
 async function triggerOnlineChaseCloak() {

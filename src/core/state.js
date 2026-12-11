@@ -31,6 +31,7 @@ export const worldState = {
     scheduleSave: /** @type {(() => void) | null} */ (null),
     onlineDraftingAt: null,
     onlineRiderPoses: null,
+    sendOnlineRiderContact: null,
     selectCourse: null,
     pauseTrial: null,
     updateHud: null,

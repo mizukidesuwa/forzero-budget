@@ -1,3 +1,5 @@
+// @ts-check
+/** @typedef {{mode:'open'} | {mode:'fixed', limit:number} | {mode:'random', min:number, max:number}} RoomBudgetRule */
 const tuning190=(()=>{
   const prices={
     bike:{
@@ -29,26 +31,80 @@ const tuning190=(()=>{
     }
   };
   const illegalParts=new Set(['rocket','glue','gravity','capacitor']);
+  /** @type {Record<string, number | null>} */
   const budgetPolicies={400:400,700:700,party:null};
   const blindBudgetTiers=[300,400,500,600,700];
+  const maxRoomBudget=0x7fffffff;
+  const defaultRandomTuningSeconds=30;
+  /** @param {unknown} value */
   const normalizeBudget=value=>Object.hasOwn(budgetPolicies,String(value))?String(value):'open';
+  /** @param {unknown} value */
   const budgetLimit=value=>budgetPolicies[normalizeBudget(value)]??null;
-  const sanitize=(vehicle,parts)=>Object.fromEntries(Object.entries(prices[vehicle]??prices.bike).map(([slot,options])=>{
-    const key=parts?.[slot];
-    return [slot,typeof key==='string'&&Object.hasOwn(options,key)?key:'stock'];
-  }));
+
+  /** @param {unknown} value @returns {value is number} */
+  const validRoomAmount=value=>typeof value==='number'&&Number.isInteger(value)&&value>=0&&value<=maxRoomBudget;
+
+  /** @param {unknown} input @returns {RoomBudgetRule | null} */
+  function roomBudgetRule(input) {
+    if (!input || typeof input!=='object') return null;
+    const {mode,limit,min,max}=/** @type {{mode?:unknown,limit?:unknown,min?:unknown,max?:unknown}} */ (input);
+    if (mode==='open') return {mode};
+    if (mode==='fixed'&&validRoomAmount(limit)) return {mode,limit};
+    if (mode==='random'&&validRoomAmount(min)&&validRoomAmount(max)&&min<=max) return {mode,min,max};
+    return null;
+  }
+
+  /** @param {{budgetRule?: unknown, budget?: unknown, blind?: boolean}} state @returns {RoomBudgetRule} */
+  function roomBudgetSelection(state) {
+    const rule=roomBudgetRule(state.budgetRule);
+    if (rule) return rule;
+    const limit=budgetLimit(state.budget);
+    if (state.blind) return {mode:'random',min:blindBudgetTiers[0],max:limit??blindBudgetTiers[blindBudgetTiers.length-1]};
+    return limit===null?{mode:'open'}:{mode:'fixed',limit};
+  }
+
+  /** @param {Parameters<typeof roomBudgetSelection>[0] & {allowIllegalParts?: boolean}} state */
+  const roomAllowsIllegal=state=>state.allowIllegalParts??normalizeBudget(state.budget)==='party';
+
+  /** @param {Parameters<typeof roomBudgetSelection>[0] & {phase?:string,tuning?:{budget:number|null},round?:{budget:number|null}}} state */
+  function currentRoomBudget(state) {
+    if (state.tuning) return state.tuning.budget;
+    if (state.phase==='race'&&state.round) return state.round.budget;
+    const rule=roomBudgetSelection(state);
+    return rule.mode==='fixed'?rule.limit:null;
+  }
+
+  /** @param {string} vehicle @returns {Record<string, Record<string, number>>} */
+  const catalogFor=vehicle=>prices[/** @type {keyof typeof prices} */ (vehicle)]??prices.bike;
+
+  /** @param {string} vehicle @param {unknown} parts */
+  function sanitize(vehicle,parts) {
+    const selection=parts&&typeof parts==='object'?/** @type {Record<string, unknown>} */ (parts):null;
+    return Object.fromEntries(Object.entries(catalogFor(vehicle)).map(([slot,options])=>{
+      const key=selection?.[slot];
+      return [slot,typeof key==='string'&&Object.hasOwn(options,key)?key:'stock'];
+    }));
+  }
+  /** @param {string} vehicle @param {Parameters<typeof sanitize>[1]} parts */
   function summarize(vehicle,parts) {
-    const clean=sanitize(vehicle,parts), catalog=prices[vehicle]??prices.bike;
+    const clean=sanitize(vehicle,parts), catalog=catalogFor(vehicle);
     const items=Object.entries(clean).map(([slot,key])=>({slot,key,price:catalog[slot][key],illegal:illegalParts.has(key)}));
     return {items,total:items.reduce((sum,item)=>sum+item.price,0),illegal:items.some(item=>item.illegal)};
   }
-  function violation(vehicle,parts,policy,limit=budgetLimit(policy)) {
+  /** @param {string} vehicle @param {unknown} parts @param {number|null} limit @param {boolean} allowIllegal */
+  function roomBuildViolation(vehicle,parts,limit,allowIllegal) {
     const build=summarize(vehicle,parts);
-    if(build.illegal&&normalizeBudget(policy)!=='party') return '装有违禁魔改件';
+    if(build.illegal&&!allowIllegal) return '装有违禁魔改件';
     if(limit!==null&&build.total>limit) return `超预算 ¥${build.total-limit}`;
     return '';
   }
-  return {protocol:4,prices,illegalParts,blindBudgetTiers,normalizeBudget,budgetLimit,sanitize,summarize,violation};
+  /** @param {string} vehicle @param {Parameters<typeof sanitize>[1]} parts @param {unknown} policy */
+  function violation(vehicle,parts,policy,limit=budgetLimit(policy)) {
+    return roomBuildViolation(vehicle,parts,limit,normalizeBudget(policy)==='party');
+  }
+  return {protocol:4,prices,illegalParts,blindBudgetTiers,maxRoomBudget,defaultRandomTuningSeconds,
+    normalizeBudget,budgetLimit,roomBudgetRule,roomBudgetSelection,roomAllowsIllegal,currentRoomBudget,
+    sanitize,summarize,violation,roomBuildViolation};
 })();
 
 if(typeof module!=='undefined'&&module.exports) module.exports=tuning190;

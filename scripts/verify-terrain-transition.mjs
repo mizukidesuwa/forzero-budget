@@ -11,6 +11,9 @@ import { worldState } from '../src/core/state.js';
 import { preparedTerrainIndex, sampleMeshSurface } from '../src/world/mesh-surface.js';
 import { terrainContactRules } from '../src/data/surfaces.js';
 import { crossesRaceLine } from '../src/race/records.js';
+import { onlineContactRules } from '../src/data/traffic.js';
+import { applyRiderContactImpulse, resolveOnlineRiderContacts } from '../src/ride/rider-contact.js';
+import { readRiderContact } from '../src/online/rider-contact-channel.js';
 
 {
   const path = { width: 2, rows: [{ p: [-12, 0, -13] }, { p: [12, 0, -13] }] };
@@ -401,4 +404,39 @@ try {
   setPreferences(preferences);
 }
 
-console.log(`Terrain transitions passed: launch, single-wheel support, wet shoulder and landing, airborne inputs, ${chassisPeak.toFixed(3)} m vs ${rawPeak.toFixed(3)} m peak rise over small facets, reverse, wall slides, cliffs, ramps, curbs, mesh collision, checkpoint heights and bridge layers.`);
+{
+  const sender={position:[0,0,0],heading:0,vehicle:'bike',speed:8};
+  const receiver={id:'receiver',position:[2.03,0,0],heading:0,vehicle:'ebike',speed:1};
+  const impulses=[];
+  const open=()=>true;
+  const [x,,hit]=resolveOnlineRiderContacts(sender,.16,0,0,[receiver],open,100,
+    (id,dx,dz)=>impulses.push({id,dx,dz}));
+  assert.ok(hit&&x<.16&&sender.speed<8,'The following rider recoils before passing through the rear wheel');
+  assert.equal(impulses.length,1);
+  const [{id,dx,dz}]=impulses;
+  assert.equal(id,receiver.id);
+  assert.ok(applyRiderContactImpulse(receiver,'sender',dx,dz,100)&&receiver.speed>1);
+  assert.ok(Math.abs(sender.speed-8+(receiver.speed-1)*onlineContactRules.bodies.ebike.mass)<1e-9,
+    'The impact transfers equal and opposite momentum between different vehicles');
+  assert.equal(applyRiderContactImpulse(receiver,'sender',dx,dz,110),false,'Each rider accepts one impulse per contact');
+  assert.equal(readRiderContact(JSON.stringify(['old',100,dx,dz]),'round',100),null);
+  assert.equal(readRiderContact(JSON.stringify(['round',100,dx,dz]),'round',2000),null);
+  assert.deepEqual(readRiderContact(JSON.stringify(['round',100,dx,dz]),'round',110),[dx,dz]);
+  assert.deepEqual(resolveOnlineRiderContacts(sender,.16,0,0,[{...receiver,position:[0,0,.60]}],open,200),[.16,0,false],
+    'A neighbouring bike clears the new width');
+  assert.deepEqual(resolveOnlineRiderContacts(sender,.16,0,0,[{...receiver,position:[0,2,0]}],open,200),[.16,0,false],
+    'A different bridge level is clear');
+
+  const stacked={position:[0,0,0],heading:0,vehicle:'bike',speed:1};
+  const pinned={id:'pinned',position:[0,0,0],heading:0,vehicle:'bike',speed:0};
+  const fencedLane=(px,pz)=>Math.abs(pz)<.1;
+  for (let tick=0;tick<28;tick++) {
+    const next=stacked.position[0]+.09;
+    const [px,pz]=resolveOnlineRiderContacts(stacked,next,0,0,[pinned],fencedLane,1000+tick*10);
+    assert.equal(px,next,'An already overlapping rider can ride out along a narrow lane');
+    stacked.position=[px,0,pz];
+  }
+  assert.ok(stacked.position[0]>2&&stacked.collisionCount===undefined,'A coincident start separates without an artificial hit');
+}
+
+console.log(`Terrain transitions passed: launch, single-wheel support, wet shoulder and landing, airborne inputs, ${chassisPeak.toFixed(3)} m vs ${rawPeak.toFixed(3)} m peak rise over small facets, reverse, wall slides, cliffs, ramps, curbs, mesh collision, checkpoint heights, bridge layers and online rider contact.`);

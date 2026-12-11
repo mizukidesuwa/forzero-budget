@@ -642,6 +642,41 @@ assert.ok(!foliageVertices.some((nx, i) => i % 11 === 3 && (
     'The lake-distance transition must not introduce an off-road step');
 }
 
+// Cross the open Pinestring verge from both paved sides during rain.
+{
+  const weather=getActiveWeatherId();
+  setActiveWeather('rain');
+  try {
+    const input={gas:true,brake:false,left:false,right:false,sprint:false};
+    const course=shunde2Courses.at(-1);
+    for (const stations of [[1783,1814],[1790,1816]]) {
+      const points=stations.map(ref=>along(park2Path,park2RoadDistance(ref)));
+      for (const [start,finish] of [points,[...points].reverse()]) {
+        const [x,,z]=start, [fx,,fz]=finish;
+        for (const vehicle of ['bike','ebike','chair','trail']) {
+          const rider=makeCyclist(course,stockBike,vehicle,null,query);
+          Object.assign(rider,{position:[x,query.rideElevation(x,z)+ROAD_Y,z],
+            heading:Math.atan2(fz-z,fx-x),speed:1.1});
+          let onGrass=false;
+          let reachedRoad=false;
+          for (let tick=0;tick<2400&&!reachedRoad;tick++) {
+            const before=rider.position[1];
+            moveCyclist(rider,input,1/120,false,null,null,[],query);
+            assert.equal(rider.hazard,null,`Unexpected hazard on the Pinestring verge (${vehicle})`);
+            assert.ok(Math.abs(rider.position[1]-before)<.12,`Height step on the Pinestring verge (${vehicle})`);
+            const [px,,pz]=rider.position;
+            onGrass ||= rider.surfaceKind==='grass';
+            reachedRoad=rider.surfaceKind==='paved'&&Math.hypot(px-fx,pz-fz)<.9;
+          }
+          assert.ok(onGrass&&reachedRoad,`Pinestring verge ${stations}: ${vehicle} can return to the pavement from ${x}, ${z}`);
+        }
+      }
+    }
+  } finally {
+    setActiveWeather(weather);
+  }
+}
+
 // 10. Junction widths blend through the turn and benches stay off the road.
 {
   for (const { at, span, before, after } of shunde2Detail.widthTransitions) {
