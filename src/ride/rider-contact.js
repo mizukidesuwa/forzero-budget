@@ -12,19 +12,19 @@ import { onlineContactRules as rules } from '../data/traffic.js';
 /** @typedef {(id:string,dvx:number,dvz:number,now:number)=>void} SendRiderContact */
 
 /** @param {string} vehicle */
-function dimensions(vehicle) {
+export function riderBodyDimensions(vehicle) {
   return rules.bodies[/** @type {keyof typeof rules.bodies} */ (vehicle)]??rules.bodies.bike;
 }
 
 /** @param {ContactBody} body @param {number} [x] @param {number} [z] @returns {Footprint} */
-function footprint(body,x=body.position[0],z=body.position[2]) {
-  const {front,rear,halfWidth}=dimensions(body.vehicle);
+export function riderFootprint(body,x=body.position[0],z=body.position[2]) {
+  const {front,rear,halfWidth}=riderBodyDimensions(body.vehicle);
   const fx=Math.cos(body.heading), fz=Math.sin(body.heading), center=(front-rear)/2;
   return {x:x+fx*center,z:z+fz*center,fx,fz,halfLength:(front+rear)/2,halfWidth};
 }
 
 /** @param {Footprint} a @param {Footprint} b */
-function contactNormal(a,b) {
+export function riderContactNormal(a,b) {
   let penetration=Infinity,nx=0,nz=0;
   const dx=a.x-b.x,dz=a.z-b.z;
   for (const [ax,az] of [[a.fx,a.fz],[-a.fz,a.fx],[b.fx,b.fz],[-b.fz,b.fx]]) {
@@ -83,18 +83,18 @@ export function advanceRiderContactDrift(rider,step,dt) {
  * @returns {[number,number,boolean]}
  */
 export function resolveOnlineRiderContacts(rider,x,z,y,peers,mayRide,now,send) {
-  const previous=footprint(rider);
+  const previous=riderFootprint(rider);
   let hit=false;
   for (const peer of peers) {
     const [px,py,pz]=peer.position;
     if (Math.abs(py-y)>rules.maxHeightGap || Math.abs(x-px)>rules.nearDistance || Math.abs(z-pz)>rules.nearDistance) continue;
     if (peer.poseAt!==undefined && now-peer.poseAt>rules.packetAgeMs) continue;
-    const other=footprint(peer);
-    const target=footprint(rider,x,z);
-    const contact=contactNormal(target,other);
+    const other=riderFootprint(peer);
+    const target=riderFootprint(rider,x,z);
+    const contact=riderContactNormal(target,other);
     if (!contact) continue;
     const {nx,nz,penetration}=contact;
-    const overlapped=contactNormal(previous,other);
+    const overlapped=riderContactNormal(previous,other);
     const coincident=Math.hypot(previous.x-other.x,previous.z-other.z)<=rules.coincidentDistance;
     if (!coincident) {
       const drift=rider.contactDrift;
@@ -102,7 +102,7 @@ export function resolveOnlineRiderContacts(rider,x,z,y,peers,mayRide,now,send) {
       const vz=target.fz*rider.speed+(drift?.[1]??0)-other.fz*peer.speed;
       const approach=-(vx*nx+vz*nz);
       if (approach>=rules.minimumApproach) {
-        const mass=dimensions(rider.vehicle).mass, otherMass=dimensions(peer.vehicle).mass;
+        const mass=riderBodyDimensions(rider.vehicle).mass, otherMass=riderBodyDimensions(peer.vehicle).mass;
         const impulse=Math.min(rules.maxImpulse,(1+rules.restitution)*approach/(1/mass+1/otherMass));
         if (applyRiderContactImpulse(rider,peer.id,nx*impulse/mass,nz*impulse/mass,now)) {
           send?.(peer.id,-nx*impulse/otherMass,-nz*impulse/otherMass,now);

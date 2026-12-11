@@ -42,7 +42,7 @@ setStorage({
 
 assert.equal(knownLaunchMode('solo'), 'solo');
 assert.equal(knownLaunchMode('team'), 'team');
-assert.equal(knownLaunchMode('duel'), 'duel');
+assert.equal(knownLaunchMode('duel'), 'team');
 assert.equal(knownLaunchMode('chase'), 'chase');
 assert.equal(knownLaunchMode('blind'), 'solo');
 assert.equal(knownLaunchMode('blind-random'), 'solo');
@@ -279,7 +279,8 @@ assert.ok(loopBenchmark?.samples?.length > 2, 'Loop benchmark should have sample
   assert.equal(finish(illegal, 86_000).facts.personalEligible, false);
   trial.freeRide();
   trial.setBike(stockBike);
-  trial.raceMode = 'duel';
+  trial.raceMode = 'team';
+  trial.aiCount = 1;
   const ai = startNight();
   assert.equal(finish(ai, 85_000).facts.hasAi, true);
   assert.equal(backing.has(archivedNightProgressKey), false);

@@ -27,14 +27,15 @@ import { getStorage } from '../src/core/state.js';
 import { courseDecor } from '../src/render/scene-upload.js';
 import { applySaveSnapshot } from '../src/ui/save-sync.js';
 import {
-  ROAD_Y, TimeTrial, buildRidingScene, checkpointRecordKey, coursesByCampus, createWorldQuery, meshCells, resolveMap, resolveRouteRef,
-  setActiveCampus, setStorage, worldShapes,
+  ROAD_Y, TimeTrial, buildRidingScene, checkpointRecordKey, coursesByCampus, createWorldQuery, getCampusProvider, meshCells, resolveMap, resolveRouteRef,
+  road, setActiveCampus, setStorage, terrain, treeSites, water, worldShapes,
 } from '../src/test-exports.js';
 import {
-  installMapPackage, installedMapPackageContent, installedMapPackagesKey, refreshInstalledMapRevisions, releaseRoomMapPackages,
-  restoreInstalledMapPackages,
+  installMapPackage, installedMapPackageContent, installedMapPackagesKey, listInstalledMapPackages,
+  refreshInstalledMapRevisions, releaseDeferredMapPackages, releaseRoomMapPackages,
+  restoreInstalledMapPackages, uninstallMapPackage,
 } from '../src/world/map-packages.js';
-import { parseMapPackage } from '../src/world/map-package-format.js';
+import { MapPackageError, parseMapPackage } from '../src/world/map-package-format.js';
 import { buildIdentity, releaseMapDirectory, releaseMapPacks } from './build-manifest.mjs';
 import { isSoftwareRenderer, openTestBrowser } from './browser-runner.mjs';
 
@@ -70,7 +71,7 @@ for (const { source } of Object.values(mapAssetDefinitions)) {
 }
 assert.equal(files.get('src/core/math.js'), await readFile(resolve(root, 'src/core/math.js'), 'utf8'));
 const uniqueEmitterSources = [...new Set(Object.values(mapAssetDefinitions).map(asset => asset.source))];
-assert.equal(uniqueEmitterSources.length, 10, 'Expected 10 distinct asset emitter modules');
+assert.equal(uniqueEmitterSources.length, 12, 'Expected 12 distinct asset emitter modules');
 const kitSmokeDir = await mkdtemp(join(tmpdir(), 'forzero-kit-smoke-'));
 try {
   for (const [entryPath, content] of files) {
@@ -246,6 +247,83 @@ for (let i = 0; i < 6; i++) {
 }
 assert.ok(scenery.indices.length > 100 && scenery.vertices.every(Number.isFinite));
 
+{
+  const hillTree = { id: 'hillside-tree', x: 74, z: 18, height: 6.2, yaw: 0.4 };
+  const damArch = { id: 'masonry-arch', x: 40, z: -24, width: 18, depth: 3.2, height: 8, bays: 3, yaw: 0 };
+  const parapet = { id: 'stone-parapet', x: 40, z: -18, width: 16, depth: 0.7, height: 1.15, yaw: 0 };
+  const house = { id: 'colonial-house', x: 110, z: 24, width: 12, depth: 8, height: 6.5, style: 'ochre', yaw: 0 };
+  const grove = { id: 'tree-grove', x: 140, z: 22, radius: 6, height: 6.5, density: 5, yaw: 0.2 };
+  const crag = { id: 'cliff-outcrop', x: 170, z: 24, width: 9, depth: 6, height: 7, yaw: 0.3 };
+  const palm = { id: 'coastal-palm', x: 64, z: -20, height: 6.4, yaw: 0.5 };
+  const trailGate = { id: 'trail-arch', x: 120, z: 0, width: 7.2, height: 4.6, yaw: Math.PI / 2 };
+  const chevron = { id: 'road-chevron', x: 185, z: -10, count: 3, spacing: 2.2, yaw: 0 };
+  const valveTower = { id: 'valve-tower', x: 32, z: -30, height: 7.5, radius: 2.0, yaw: 0.2 };
+  const chimney = { id: 'brick-chimney', x: 152, z: 26, height: 14, width: 2.2, yaw: 0 };
+  const jetty = { id: 'timber-jetty', x: 38, z: -26, length: 10, width: 3.0, yaw: Math.PI };
+  const pine = { id: 'mountain-pine', x: 96, z: 22, height: 8.0, yaw: 0.1 };
+  const v7Kit = {
+    ...sample, schemaVersion: 2, id: 'v7-kit-test', assetVersion: 7,
+    bounds: { minX: -20, maxX: 250, minZ: -60, maxZ: 60 },
+    terrain: { columns: 3, rows: 3, heights: [0, 0, 0, 0, 0, 0, 0, 0, 120], color: '#8d9b75' },
+    water: [{ minX: 20, maxX: 60, minZ: -55, maxZ: -25, level: 0.02 }],
+    assets: [hillTree, damArch, parapet, house, grove, crag, palm, trailGate, chevron, valveTower, chimney, jetty, pine],
+  };
+  for (const item of v7Kit.assets) {
+    assert.throws(() => parseMapPackage(JSON.stringify({ ...v7Kit, assetVersion: 6, assets: [item] })), /version 7/);
+  }
+  installMapPackage(JSON.stringify(v7Kit));
+  setActiveCampus(v7Kit.id);
+  buildRidingScene(v7Kit.id);
+  const v7Query = createWorldQuery(v7Kit.id);
+  assert.ok(v7Query.buildingAt(74, 18), 'hillside-tree must register trunk footprint');
+  assert.ok(v7Query.buildingAt(40, -24), 'masonry-arch must register footprint');
+  assert.ok(v7Query.buildingAt(40, -18), 'stone-parapet must register footprint');
+  assert.ok(v7Query.buildingAt(110, 24), 'colonial-house must register footprint');
+  assert.ok(v7Query.buildingAt(170, 24), 'cliff-outcrop must register footprint');
+  assert.ok(v7Query.buildingAt(64, -20), 'coastal-palm must register trunk footprint');
+  assert.ok(v7Query.buildingAt(32, -30), 'valve-tower must register footprint');
+  assert.ok(v7Query.buildingAt(152, 26), 'brick-chimney must register footprint');
+  assert.equal(v7Query.buildingAt(38, -30), null, 'decorative timber-jetty must not register footprint');
+  assert.ok(v7Query.buildingAt(96, 22), 'mountain-pine must register trunk footprint');
+  assert.ok(v7Query.safeToRide(120, 0) && !v7Query.safeToRide(120, 3.22), 'trail-arch must leave center open and block posts');
+  assert.equal(v7Query.buildingAt(185, -10), null, 'road-chevron must be decorative');
+  assert.ok(treeSites.some(site => site.x === 74 && site.z === 18), 'hillside-tree must register treeSite');
+  assert.ok(treeSites.some(site => site.x === 64 && site.z === -20), 'coastal-palm must register treeSite');
+  assert.ok(treeSites.some(site => site.x === 96 && site.z === 22), 'mountain-pine must register treeSite');
+  assert.ok(treeSites.length >= 8, 'tree-grove must register per-tree treeSites');
+  assert.ok(water.indices.length === 30 && water.vertices.every(Number.isFinite), 'sea-level pond must emit reflective water mesh + outer ocean skirt');
+  let hasDistantHill = false;
+  for (let i = 0; i < scenery.vertices.length; i += 11) {
+    const vx = scenery.vertices[i], vz = scenery.vertices[i + 2];
+    if (vx < v7Kit.bounds.minX - 100 || vx > v7Kit.bounds.maxX + 100 || vz < v7Kit.bounds.minZ - 100 || vz > v7Kit.bounds.maxZ + 100) {
+      hasDistantHill = true;
+      break;
+    }
+  }
+  assert.ok(hasDistantHill, 'sea-level v7 scene must emit distant backdrop hills outside bounds');
+  let hasSteepNormal = false;
+  for (let i = 4; i < terrain.vertices.length; i += 11) if (terrain.vertices[i] < 0.76) hasSteepNormal = true;
+  assert.ok(hasSteepNormal, 'steep terrain faces must emit real geometric normals (< 0.76) for cliff shading');
+  let hasMarkedRoadUv = false;
+  for (let i = 10; i < road.vertices.length; i += 11) if (road.vertices[i] > 1.0001) hasMarkedRoadUv = true;
+  assert.ok(hasMarkedRoadUv, 'v7 paved highways must emit marked road UVs (> 1.0001)');
+  const v7Provider = getCampusProvider(v7Kit.id);
+  assert.ok(v7Provider.getReflectionBounds().length > 0, 'sea-level pond must expose reflection bounds');
+
+  const bigGrid = {
+    ...v7Kit, id: 'v7-grid-limit',
+    terrain: { columns: 97, rows: 97, heights: Array(97 * 97).fill(0), color: '#8d9b75' },
+    assets: Array.from({ length: 640 }, (_, i) => ({ id: 'reed-clump', x: 10 + (i % 32) * 2, z: -20 - Math.floor(i / 32), yaw: 0 })),
+  };
+  assert.doesNotThrow(() => parseMapPackage(JSON.stringify(bigGrid)));
+  assert.throws(() => parseMapPackage(JSON.stringify({
+    ...bigGrid, terrain: { columns: 98, rows: 2, heights: Array(196).fill(0), color: '#8d9b75' },
+  })), /terrain\.columns/);
+  assert.throws(() => parseMapPackage(JSON.stringify({
+    ...bigGrid, assets: [...bigGrid.assets, { id: 'reed-clump', x: 12, z: -12, yaw: 0 }],
+  })), /0–640 items/);
+}
+
 const packDir = resolve(root, releaseMapDirectory);
 const packFiles = (await readdir(packDir)).filter(file => file.endsWith('.json'));
 for (const file of releaseMapPacks) {
@@ -396,11 +474,11 @@ courierTrial.rider.position = [...target.p];
 CampusCourier.tick(1/60,courierTrial.rider,activities.id,0);
 assert.equal(delivery.status,'completed');
 assert.equal(delivery.facts.landmarkId,'gate-delivery');
-for (const mode of ['duel','team']) {
+for (const count of [1, 3]) {
   const trial = new TimeTrial(authoredEvent);
-  trial.raceMode = mode;
+  Object.assign(trial, { raceMode: 'team', aiCount: count });
   trial.start();
-  assert.equal(trial.rivals.length,mode==='duel'?1:3);
+  assert.equal(trial.rivals.length, count);
   for (let i=0;i<120*90 && ['count','race'].includes(trial.phase);i++) trial.step({gas:true});
   assert.equal(trial.phase,'done');
   assert.equal(trial.nextGate,authoredEvent.gates.length);
@@ -428,9 +506,9 @@ for (const route of coursesByCampus[willow.id]) {
     console.log(`Willow Lock ${route.id} ${direction}: ${(run.elapsed/1000).toFixed(3)} s.`);
   }
 }
-for (const [mode,count] of [['duel',1],['team',3]]) {
+for (const count of [1, 3]) {
   const trial = new TimeTrial(lock);
-  trial.raceMode = mode;
+  Object.assign(trial, { raceMode: 'team', aiCount: count });
   trial.start();
   assert.equal(trial.rivals.length,count);
   for (let i=0;i<120*60 && ['count','race'].includes(trial.phase);i++) trial.step({gas:true});
@@ -527,6 +605,37 @@ assert.equal(loadStoryPackage(JSON.parse(files.get('willow-lock-story.json')),{
     releaseRoomMapPackages();
     assert.equal(mapDefinition('b11-deferred'), null);
     assert.equal(coursesByCampus['b11-deferred'], undefined);
+
+    // Verify user-initiated uninstall (immediate, deferred active, built-in guard, and reload persistence).
+    const directPack = structuredClone(sample);
+    directPack.id = 'uninstall-direct';
+    const deferredPack = structuredClone(sample);
+    deferredPack.id = 'uninstall-active';
+    installMapPackage(JSON.stringify(directPack));
+    installMapPackage(JSON.stringify(deferredPack));
+    assert.deepEqual(listInstalledMapPackages().map(m => m.id), ['uninstall-direct', 'uninstall-active']);
+    assert.throws(() => uninstallMapPackage('szu', '1'), MapPackageError);
+
+    const directResult = uninstallMapPackage('uninstall-direct', '1');
+    assert.equal(directResult.deferred, false);
+    assert.equal(mapDefinition('uninstall-direct'), null);
+    assert.equal(coursesByCampus['uninstall-direct'], undefined);
+    assert.equal(installedMapPackageContent('uninstall-direct', '1'), null);
+    restoreInstalledMapPackages();
+    assert.equal(mapDefinition('uninstall-direct'), null);
+
+    setActiveCampus('uninstall-active');
+    buildRidingScene('uninstall-active');
+    const deferredResult = uninstallMapPackage('uninstall-active', '1');
+    assert.equal(deferredResult.deferred, true);
+    assert.deepEqual(listInstalledMapPackages(), []);
+    assert.equal(mapDefinition('uninstall-active')?.mapRevision, '1');
+    setActiveCampus('szu');
+    buildRidingScene('szu');
+    assert.equal(releaseDeferredMapPackages('szu'), true);
+    assert.equal(mapDefinition('uninstall-active'), null);
+    assert.equal(coursesByCampus['uninstall-active'], undefined);
+    assert.equal(mem.get(installedMapPackagesKey), '[]');
   } finally {
     setStorage(prevWorldStorage);
     setActiveCampus('szu');
@@ -996,6 +1105,51 @@ try {
     }
     await evaluate('__FORZERO__.ui.exitActivity.click()');
     await checkFrameBudget(quarry.name);
+
+    // Test two-step map package deletion from Settings while another map is active, plus reload persistence.
+    await travelTo('szu');
+    const deletedViaUi = await evaluate(`(() => {
+      if (!__FORZERO__.ui.settingsDialog.open) __FORZERO__.openSettings();
+      const manage = document.querySelector('#mapPackageManage');
+      const select = document.querySelector('#mapPackageSelect');
+      const del = document.querySelector('#mapPackageDelete');
+      const status = document.querySelector('#mapPackageStatus');
+      const key = ${JSON.stringify(quarry.id + '@' + quarry.mapRevision)};
+      const beforeVisible = !manage.hidden && [...select.options].some(o => o.value === key);
+      select.value = key;
+      select.dispatchEvent(new Event('change'));
+      del.click();
+      const confirming = del.textContent === '确认删除' && /再次点击确认删除/.test(status.textContent);
+      del.click();
+      const afterOptions = [...select.options].map(o => o.value);
+      const afterStatus = status.textContent;
+      __FORZERO__.closeSettings();
+      __FORZERO__.arriveAtStation();
+      __FORZERO__.ui.travel.click();
+      const inStation = Boolean(__FORZERO__.ui.travelChoices.querySelector('[data-destination=${quarry.id}]'));
+      __FORZERO__.ui.travelClose.click();
+      return { beforeVisible, confirming, stillListed: afterOptions.includes(key), afterStatus, inStation };
+    })()`);
+    assert.equal(deletedViaUi.beforeVisible, true);
+    assert.equal(deletedViaUi.confirming, true);
+    assert.equal(deletedViaUi.stillListed, false);
+    assert.match(deletedViaUi.afterStatus, /已删除/);
+    assert.equal(deletedViaUi.inStation, false, 'Deleted map must disappear from travel station');
+    const beforeReloadOrigin = await evaluate('performance.timeOrigin');
+    await rpc('Page.reload', {}, sessionId);
+    await wait('performance.timeOrigin !== ' + beforeReloadOrigin + ' && globalThis.__FORZERO__?.ready', 'Reload after map deletion failed');
+    const persistedGone = await evaluate(`(() => {
+      __FORZERO__.openSettings();
+      const key = ${JSON.stringify(quarry.id + '@' + quarry.mapRevision)};
+      const listed = [...document.querySelector('#mapPackageSelect').options].some(o => o.value === key);
+      __FORZERO__.closeSettings();
+      __FORZERO__.arriveAtStation();
+      __FORZERO__.ui.travel.click();
+      const inStation = Boolean(__FORZERO__.ui.travelChoices.querySelector('[data-destination=${quarry.id}]'));
+      __FORZERO__.ui.travelClose.click();
+      return !listed && !inStation;
+    })()`);
+    assert.equal(persistedGone, true, 'Deleted map must stay uninstalled after browser reload');
   }
 
   if (browserCase === 'published') {

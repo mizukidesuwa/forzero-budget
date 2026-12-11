@@ -10,7 +10,7 @@ import { WATER_Y, add, identity, multiply, ortho, randomSource, scale, viewAt } 
 import { currentWeather, getActiveWeatherId } from './atmosphere.js';
 import { frustumPlanes, reflectionCrop, seesBounds, shapeBounds, waterReflectionArea } from './bounds.js';
 import { createStaticCuller } from './static-visibility.js';
-import { DEPTH_FRAGMENT, DEPTH_VERTEX, FRAGMENT, MOTE_FRAGMENT, MOTE_VERTEX, RAIN_FRAGMENT, RAIN_VERTEX, SKY_FRAGMENT, SKY_VERTEX, VERTEX } from './shaders.js';
+import { DEPTH_FRAGMENT, DEPTH_VERTEX, FRAGMENT, MOTE_FRAGMENT, MOTE_VERTEX, PUDDLE_FRAGMENT, PUDDLE_VERTEX, RAIN_FRAGMENT, RAIN_VERTEX, SKY_FRAGMENT, SKY_VERTEX, VERTEX } from './shaders.js';
 import { createTrafficBatchDrawer } from './traffic.js';
 import { createLocalLights } from './local-lights.js';
 import { createTireEffects } from './tire-effects.js';
@@ -116,6 +116,9 @@ export function renderer(canvas, lakeBounds = []) {
     DEPTH_FRAGMENT, ['uVp']);
   const rainProg = program(RAIN_VERTEX, RAIN_FRAGMENT, ['uVp', 'uEye', 'uTime']);
   const moteProg = program(MOTE_VERTEX, MOTE_FRAGMENT, ['uVp', 'uEye', 'uTime']);
+  const puddleProg = program(PUDDLE_VERTEX, PUDDLE_FRAGMENT, [
+    'uVp', 'uEye', 'uSun', 'uFillLow', 'uFillHigh', 'uFogColor', 'uFogParams', 'uAtmosphere', 'uTime', 'uRipples',
+  ]);
   const post = createPostProcess(gl, program);
   const drawTireEffects = createTireEffects(gl, program);
 
@@ -594,9 +597,6 @@ export function renderer(canvas, lakeBounds = []) {
     }
     surfacePass(opaqueSurface, camera.vp, camera.eye, csm.farLight, nearLight, size, time, surfaces.concat(course), lighting);
     if (ground.length) surfacePass(terrainSurface, camera.vp, camera.eye, csm.farLight, nearLight, size, time, ground, lighting);
-    if (weather.rain && world.rainPuddles) {
-      surfacePass(opaqueSurface, camera.vp, camera.eye, csm.farLight, nearLight, size, time, world.rainPuddles, { reflect: false });
-    }
     if (trafficBatches?.size) {
       if (!trafficSurface) {
         const vertex = VERTEX.replace('precision highp float;', '#define TRAFFIC_INSTANCES\nprecision highp float;');
@@ -608,6 +608,31 @@ export function renderer(canvas, lakeBounds = []) {
     }
     if (decals.length) surfacePass(maskedSurface, camera.vp, camera.eye, csm.farLight, nearLight, size, time, decals, lighting);
     skyPass(camera, false);
+    if (weather.rain && world.rainPuddles?.length) {
+      const { p, u } = puddleProg;
+      gl.useProgram(p);
+      gl.uniformMatrix4fv(u.uVp, false, camera.vp);
+      gl.uniform3fv(u.uEye, camera.eye);
+      gl.uniform3fv(u.uSun, weather.sun);
+      gl.uniform3fv(u.uFillLow, weather.fillLow);
+      gl.uniform3fv(u.uFillHigh, weather.fillHigh);
+      gl.uniform3fv(u.uFogColor, weather.fog);
+      const scatter = weather.sunScatter ?? weather.fog;
+      gl.uniform4f(u.uFogParams, scatter[0], scatter[1], scatter[2], weather.fogHeight ?? .055);
+      gl.uniform4f(u.uAtmosphere, weather.fogDensity, weather.headlight, weather.wetness, weather.cloudShadow ?? 0);
+      gl.uniform1f(u.uTime, time);
+      gl.uniform1f(u.uRipples, graphics.effects === 'off' ? 0 : 1);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.depthMask(false);
+      for (const [mesh] of world.rainPuddles) {
+        gl.bindVertexArray(mesh.vao);
+        gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_INT, mesh.offset);
+      }
+      gl.bindVertexArray(null);
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+    }
     if (ghosts.length) {
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);

@@ -52,15 +52,35 @@ export function rainPuddleAt(campus, x, z, rain) {
 
 export function rainPuddleShape(campus) {
   const shape = new Shape();
+  const segments = 12;
   for (const { x, z, r } of rainPuddleSites(campus)) {
-    const vertex = (dx, dz, offset = 0) => [x + dx, rideElevation(x + dx, z + dz, campus) + ROAD_Y + .006 + offset, z + dz];
-    const center = vertex(0, 0);
-    const rim = Array.from({ length: 7 }, (_, i) => {
-      const a = i * TAU / 7, uneven = r * (.88 + (i % 3) * .053);
-      return vertex(Math.cos(a) * uneven, Math.sin(a) * uneven);
-    });
-    for (let i = 0; i < rim.length; i++) shape.triangle(center, rim[(i + 1) % rim.length], rim[i], i % 2 ? '#859eab' : '#9cb4c0');
-    shape.triangle(vertex(-r * .61, 0, .002), vertex(r * .49, r * .08, .002), vertex(r * .48, -r * .09, .002), '#c5d6db');
+    const vertex = (dx, dz, offset = 0) => [x + dx, rideElevation(x + dx, z + dz, campus) + ROAD_Y + .007 + offset, z + dz];
+    const center = vertex(0, 0, .001);
+    const seed = Math.abs(Math.sin(x * .37 + z * .71));
+    const tone = seed > .5 ? '#4c5960' : '#455158';
+    const inner = [];
+    const outer = [];
+    for (let i = 0; i < segments; i++) {
+      const a = i * TAU / segments;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      const organic = .86 + .12 * Math.sin(i * 2.1 + x * .45) + .06 * Math.cos(i * 3.4 - z * .35);
+      const ir = r * organic;
+      const or = ir + .26;
+      const ou = or / r;
+      inner.push({ p: vertex(ca * ir, sa * ir, .001), uv: [ca * organic, sa * organic] });
+      outer.push({ p: vertex(ca * or, sa * or, 0), uv: [ca * ou, sa * ou] });
+    }
+    const pushTri = (a, b, c, uvA, uvB, uvC) => {
+      shape.triangle(a, b, c, tone, [uvA, uvB, uvC]);
+    };
+    for (let i = 0; i < segments; i++) {
+      const next = (i + 1) % segments;
+      const i0 = inner[i], i1 = inner[next];
+      const o0 = outer[i], o1 = outer[next];
+      pushTri(center, i1.p, i0.p, [0, 0], i1.uv, i0.uv);
+      pushTri(i0.p, i1.p, o1.p, i0.uv, i1.uv, o1.uv);
+      pushTri(i0.p, o1.p, o0.p, i0.uv, o1.uv, o0.uv);
+    }
   }
   return shape;
 }

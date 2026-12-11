@@ -40,19 +40,34 @@ assert.ok(tireContactPoint({ root: identity(), query, event: {} }, [.65, 0]).poi
 function installProbe() {
   const stats = globalThis.presentationStats = {
     feedback: 0, particles: 0, tracks: 0, lenses: 0, streetPasses: 0, closestLightCount: 0, errors: [], riderSample: null,
+    cameraTangent: null, puddleDraws: 0, lastRipples: null,
   };
   addEventListener('error', event => stats.errors.push(event.message));
   addEventListener('unhandledrejection', event => stats.errors.push(String(event.reason)));
   const proto = WebGL2RenderingContext.prototype;
   const types = new WeakMap(), streetCounts = new WeakSet(), programs = new WeakMap(), modelMatrices = new WeakSet();
-  const { getUniformLocation, getUniformBlockIndex, uniform1i, uniformMatrix4fv, useProgram, beginTransformFeedback, drawArraysInstanced } = proto;
+  const tangents = new WeakSet(), rippleUniforms = new WeakSet();
+  const { getUniformLocation, getUniformBlockIndex, uniform1f, uniform1i, uniform2fv, uniformMatrix4fv, useProgram, beginTransformFeedback, drawArraysInstanced, drawElements } = proto;
   proto.getUniformLocation = function (program, name) {
     const location = getUniformLocation.call(this, program, name);
     if (name === 'uFill') types.set(program, 'particles');
     if (name === 'uClock') types.set(program, 'tracks');
+    if (name === 'uRipples') {
+      types.set(program, 'puddle');
+      if (location) rippleUniforms.add(location);
+    }
     if (name === 'uStreetLightCount' && location) streetCounts.add(location);
     if (name === 'uModel' && location) modelMatrices.add(location);
+    if (name === 'uTangent' && location) tangents.add(location);
     return location;
+  };
+  proto.uniform1f = function (location, value) {
+    if (rippleUniforms.has(location)) stats.lastRipples = value;
+    return uniform1f.call(this, location, value);
+  };
+  proto.uniform2fv = function (location, value, ...range) {
+    if (tangents.has(location)) stats.cameraTangent = [...value];
+    return uniform2fv.call(this, location, value, ...range);
   };
   proto.uniformMatrix4fv = function (location, transpose, matrix, ...range) {
     const sample = stats.riderSample;
@@ -91,6 +106,10 @@ function installProbe() {
     if (kind) stats[kind] += count;
     return drawArraysInstanced.call(this, mode, first, size, count);
   };
+  proto.drawElements = function (mode, count, type, offset) {
+    if (types.get(programs.get(this)) === 'puddle') stats.puddleDraws++;
+    return drawElements.call(this, mode, count, type, offset);
+  };
 }
 
 async function sampleBicycleStart() {
@@ -115,6 +134,40 @@ async function sampleBicycleStart() {
     race.rider = rider;
     delete race.advance;
     delete race.interpolatedRiderPose;
+  }
+}
+
+async function sampleRaceCameras() {
+  const f = globalThis.__FORZERO__, { race, ui, preferences } = f;
+  const savedMode = ui.raceMode.value, savedView = preferences.cameraView;
+  ui.raceMode.value = 'team';
+  ui.raceMode.dispatchEvent(new Event('change'));
+  ui.startTrial.click();
+  const lineup = [race.rider, ...race.rivals.map(actor => actor.pose)].map(({ position: [x, , z] }) => [x, z]);
+  const startingPhase = race.phase;
+  while (race.phase === 'count') race.step({});
+  race.advance = () => {};
+  const stats = globalThis.presentationStats, lenses = {};
+  try {
+    for (const view of ['first', 'second', 'third']) {
+      preferences.cameraView = view;
+      f.cameraRevision++;
+      lenses[view] = [];
+      for (const speed of [0, 12, 18]) {
+        Object.assign(race.rider, { speed, sprinting: speed === 18, drafting: speed === 18 });
+        stats.cameraTangent = null;
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        lenses[view].push(stats.cameraTangent);
+      }
+    }
+    return { lineup, startingPhase, lenses };
+  } finally {
+    delete race.advance;
+    race.freeRide();
+    ui.raceMode.value = savedMode;
+    ui.raceMode.dispatchEvent(new Event('change'));
+    preferences.cameraView = savedView;
+    f.cameraRevision++;
   }
 }
 
@@ -164,6 +217,7 @@ async function sample(mode, frames) {
       feedback: stats.feedback - before.feedback, particles: stats.particles - before.particles,
       tracks: stats.tracks - before.tracks, lenses: stats.lenses - before.lenses,
       streetPasses: stats.streetPasses - before.streetPasses, closestLightCount: stats.closestLightCount,
+      puddleDraws: stats.puddleDraws - before.puddleDraws, lastRipples: stats.lastRipples,
       errors: stats.errors, glError: f.canvas.getContext('webgl2').getError(),
     };
   } finally {
@@ -216,6 +270,17 @@ try {
     assert.ok(Math.max(firstPedal.roll, secondPedal.roll) < .0001,
       entry.layout + ' straight starts must have no pedal-driven roll ' + JSON.stringify([firstPedal, secondPedal]));
     assert.ok(Math.abs(corner.roll - Math.sin(.2)) < .0001, entry.layout + ' lean when turning');
+    const { lineup, startingPhase, lenses } = await evaluate('(' + sampleRaceCameras.toString() + ')()');
+    assert.equal(startingPhase, 'count');
+    assert.equal(lineup.length, 4);
+    for (const [i, [x, z]] of lineup.entries()) for (const [otherX, otherZ] of lineup.slice(i + 1)) {
+      assert.ok(Math.hypot(x - otherX, z - otherZ) >= 1.45, entry.layout + ' four-rider launch spacing');
+    }
+    for (const [view, [stopped, riding, boosting]] of Object.entries(lenses)) {
+      assert.ok(stopped?.length === 2 && stopped.every(value => Number.isFinite(value) && value > 0));
+      assert.deepEqual(riding, stopped, entry.layout + ' stable ' + view + ' lens with speed');
+      assert.deepEqual(boosting, stopped, entry.layout + ' stable ' + view + ' lens with sprint and wake');
+    }
     await evaluate(`(() => {
       const f = __FORZERO__;
       f.arriveAtStation();
@@ -232,7 +297,13 @@ try {
       const result = await evaluate('(' + sample.toString() + ')(' + JSON.stringify(mode) + ', 26)');
       assert.equal(result.glError, 0, entry.layout + ' ' + mode);
       assert.deepEqual(result.errors, [], entry.layout + ' ' + mode);
-      if (mode === 'rain') assert.ok(result.feedback && result.particles && result.tracks, JSON.stringify(result));
+      if (mode === 'rain') {
+        assert.ok(result.feedback && result.particles && result.tracks, JSON.stringify(result));
+        assert.ok(result.puddleDraws >= 20 && result.puddleDraws <= 30 && result.lastRipples === 1,
+          entry.layout + ' rain draws single batched puddle mesh with ripples: ' + JSON.stringify(result));
+      } else if (mode === 'night' || mode === 'sunset') {
+        assert.equal(result.puddleDraws, 0, entry.layout + ' dry weather skips puddle pass');
+      }
       if (mode === 'gravel') assert.ok(result.feedback && result.particles, JSON.stringify(result));
       if (mode === 'coast') assert.ok(result.tracks, 'Braking marks must remain after releasing the brake');
       if (mode === 'night' || mode === 'sunset') {
@@ -243,13 +314,19 @@ try {
         await writeFile(join(out, entry.layout + '-' + mode + '.png'), Buffer.from(data, 'base64'));
       }
     }
+    await evaluate("__FORZERO__.preferences.graphicsQuality = 'economy'");
+    const econRain = await evaluate('(' + sample.toString() + ')("rain", 12)');
+    assert.equal(econRain.glError, 0);
+    assert.ok(econRain.puddleDraws >= 10 && econRain.lastRipples === 0,
+      entry.layout + ' economy quality keeps puddle mesh and disables ripples: ' + JSON.stringify(econRain));
+    await evaluate("__FORZERO__.preferences.graphicsQuality = 'standard'");
     await call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
     assert.equal(await evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches"), true);
     const reduced = await evaluate('(' + sample.toString() + ')("rain", 18)');
     assert.equal(reduced.glError, 0);
     assert.equal(reduced.feedback + reduced.particles, 0, 'Reduced motion must suppress moving wheel particles');
     await rpc('Target.closeTarget', { targetId });
-    console.log(entry.layout + ' stable straight starts, cornering lean, gravel and rain particles, braking marks, dusk/night lamps and reduced motion passed.');
+    console.log(entry.layout + ' spaced AI start, fixed riding lenses, straight starts, cornering lean, particles, tracks, lamps and reduced motion passed.');
   }
 } finally {
   await close();

@@ -593,3 +593,71 @@ void main() {
   vec3 col = mix(vec3(1.15, 0.98, 0.68), vec3(1.10, 0.84, 0.88), step(0.80, vWarm));
   pixel = vec4(col, vAlpha * mask);
 }`;
+
+export const PUDDLE_VERTEX = `#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPosition;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec3 aColor;
+layout(location = 3) in vec2 aUv;
+uniform mat4 uVp;
+out vec3 vWorld, vNormal, vColor;
+out vec2 vUv;
+void main() {
+  vWorld = aPosition;
+  vNormal = aNormal;
+  vColor = aColor;
+  vUv = aUv;
+  gl_Position = uVp * vec4(aPosition, 1.0);
+}`;
+
+export const PUDDLE_FRAGMENT = `#version 300 es
+precision highp float;
+in vec3 vWorld, vNormal, vColor;
+in vec2 vUv;
+uniform vec3 uEye, uSun, uFillLow, uFillHigh, uFogColor;
+uniform vec4 uAtmosphere, uFogParams;
+uniform float uTime, uRipples;
+out vec4 pixel;
+${cloudNoise}
+void main() {
+  float radial = length(vUv);
+  float outerFade = 1.0 - smoothstep(0.86, 1.24, radial);
+  if (outerFade <= 0.002) discard;
+
+  vec3 n = normalize(vNormal);
+  vec3 viewDir = normalize(uEye - vWorld);
+  float dist = length(vWorld - uEye);
+  float ringSignal = 0.0;
+  if (uRipples > 0.5 && dist < 36.0) {
+    vec2 cell = floor(vWorld.xz * 2.5);
+    vec2 local = fract(vWorld.xz * 2.5) - 0.5;
+    float phase = fract(uTime * 1.45 + hash(cell));
+    float d = length(local);
+    float ring = sin((d - phase * 0.42) * 38.0) * exp(-d * 9.5) * (1.0 - phase) * (1.0 - smoothstep(18.0, 36.0, dist));
+    float waterMask = 1.0 - smoothstep(0.70, 0.96, radial);
+    ringSignal = ring * waterMask;
+    n = normalize(n + vec3(local.x * ringSignal * 0.14, 0.0, local.y * ringSignal * 0.14));
+  }
+
+  float NdotV = max(dot(n, viewDir), 0.0);
+  float fresnel = 0.14 + 0.48 * pow(1.0 - NdotV, 3.2);
+  vec3 skyRefl = mix(uFillLow * 0.92, uFillHigh * 1.15, smoothstep(0.10, 0.85, 1.0 - NdotV));
+  vec3 puddleTint = pow(max(vColor, vec3(0.0)), vec3(2.2)) * 0.42;
+  vec3 surface = mix(puddleTint, skyRefl, fresnel) + vec3(0.06, 0.075, 0.085) * max(ringSignal, 0.0);
+
+  // Darken damp asphalt collar smoothly before feathering out to zero alpha.
+  float dampRim = smoothstep(0.76, 0.98, radial) * outerFade;
+  vec3 dampColor = vec3(0.025, 0.029, 0.032);
+  float waterCore = 1.0 - smoothstep(0.80, 1.02, radial);
+  vec3 finalRgb = mix(dampColor, surface, waterCore);
+
+  float dXZ = length(vWorld.xz - uEye.xz) + abs(vWorld.y - uEye.y) * 0.20;
+  float haze = clamp(1.0 - exp(-max(0.0, dXZ - 22.0) * uAtmosphere.x), 0.0, 0.95);
+  float sunAlign = pow(max(dot(normalize(vWorld - uEye), uSun), 0.0), 5.0);
+  vec3 fogCol = mix(uFogColor, uFogParams.rgb, sunAlign * 0.48);
+  finalRgb = mix(finalRgb, fogCol, haze);
+
+  float alpha = clamp(waterCore * (0.17 + fresnel * 0.24) + dampRim * 0.22, 0.0, 0.36) * outerFade * (1.0 - haze * 0.65);
+  pixel = vec4(finalRgb, alpha);
+}`;

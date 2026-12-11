@@ -4,6 +4,17 @@
 
 通过设置导入独立的 JSON 地图时，参阅 [地图内容包制作](UGC.md)。用 `node scripts/build-map-author-kit.mjs` 生成含同版本资产目录、源码和示例地图的套件。
 
+## 内置地图最小接入清单
+
+Harbor 测试地图用一条道路和一条固定赛道演示接入。`installHarbor()` 由验收脚本加载，正式内置图由场景入口加载。 [Harbor 测试地图](../../../scripts/fixtures/harbor-map.mjs) · [场景入口](../scene-builder.js)
+
+1. **登记地图。** 在共享地图目录声明稳定的 `id`、`mapRevision`、地图名、站名、到达位置、朝向、边界和 `fixedCourses`。Harbor 的地图 ID 为 `harbor`，固定赛道 ID 为 `ring`。 [共享地图目录](../../data/maps.cjs)
+2. **注册并加载场景。** 在 `src/world/maps/<id>.js` 中调用 `registerCampus(id, provider, mapRevision)`，并从 `src/world/scene-builder.js` 导入该模块。先提供地形、道路、可骑区域和底图路线，从出生点能骑到起点。 [场景、碰撞和自由骑行](#2-接入场景和自由骑行)
+3. **做一条固定赛道。** 用实际道路中心线生成赛线，设起点、中途门和终点，给发车和冲线留出空间。用 `getCourses()` 提供赛道，并让赛道 ID 与 `fixedCourses` 一致。 [固定赛道和检查点](#4-制作固定赛道检查点和成绩键)
+4. **验证旅行、完赛和路线码。** 运行 `npm run build`，从「地图与旅行」进新图，按顺序骑过各门并确认结算。在「挑战与联机」打开「路线代码」，复制当前赛道的 R1 码再粘贴导入，确认能重新选中同一赛道。同样的流程可用 `node scripts/verify-map-registration.mjs --browser` 在 Harbor 上复现。 [Harbor 浏览器验收](../../../scripts/verify-map-registration.mjs)
+
+首条固定赛道跑通后，可按需要加路线工坊、种子赛、联机或定点闪送。 [路线与联机接入](#5-接入路线码工坊和联机) · [闪送地标](../../data/courier-sites.js)
+
 ## 1. 规划道路和场景
 
 1. 确定地图 ID、站名、旅行到达点、朝向和地图边界。道路节点使用 `[x, z]`，车辆和场景坐标使用 `[x, y, z]`，单位为米。用短而稳定的 ID，例如 `harbor`，界面名称单独维护。
@@ -21,7 +32,7 @@
 
 ### 查找和接入地图资产
 
-公共目录 6 增加 `park-pavilion`。将 `{ "id": "park-pavilion", "x": 20, "z": 18, "yaw": 0 }` 放在已整平的地块上，四面预留 4.65 米屋檐净空。六根柱脚有碰撞，亭中可骑。同目录的 `flowering-tree`（宫粉紫荆）和 `reed-clump`（蒲苇）均支持 `x`、`z`、`yaw`。树干参与碰撞。内置顺峰山的整平台地和石板入口见 `shunde/overlook.js`。
+公共目录 6 增加 `park-pavilion`。将 `{ "id": "park-pavilion", "x": 20, "z": 18, "yaw": 0 }` 放在已整平的地块上，四面预留 4.65 米屋檐净空。六根柱脚有碰撞，亭中可骑。同目录的 `flowering-tree`（宫粉紫荆）和 `reed-clump`（蒲苇）均支持 `x`、`z`、`yaw`。树干参与碰撞。内置顺峰山的整平台地和石板入口见 `shunde/overlook.js`。公共目录 7 新增 `hillside-tree`（复用 `emitMountainTree`）、`masonry-arch` 与 `stone-parapet`（`src/world/assets/masonry-arch.js`），以及 `colonial-house`、`tree-grove`、`cliff-outcrop`、`coastal-palm`、`trail-arch`、`road-chevron`、`valve-tower`、`brick-chimney`、`timber-jetty`、`mountain-pine`（`src/world/assets/mountain-scenery.js`），并将地图包地形网格上限放宽至 `97`、资产上限放宽至 `640`。
 
 在仓库根目录运行下面的命令，列出当前公开的资产发射器。新资产经 `src/world/assets/index.js` 重导出后，这条命令就会列出它。 [资产导出入口](../assets/index.js)
 
@@ -78,7 +89,9 @@ function buildHarborWorld() {
 
 栖霭湖山道在 `buildScene` 中通过 `emitTerrain()` 输出山体和路基。外围街道以主线参考里程、桥面里程或已有支路节点作为连接点。导览、复位、道路表面和路肩高程共用接入后的路线。赛线与桥面的支撑高度沿用 `rideElevation()`，山体阻挡和镜头避让可查询实际绘制的三角形。 [栖霭湖山道](shunde2.js) · [专项验收](../../../scripts/verify-shunde2.mjs)
 
-松弦里路牌附近，苇汐桥南接入口与环线之间的草坪用 `southLanding` 定义坡面和过渡距离。入口附近的护栏按发射器提供的尺寸和朝向登记碰撞。验收从两侧铺装斜切草坪再回到道路，覆盖雨天低速和四种车型。 [南接入口参数](../../data/shunde2-road.js) · [专项验收](../../../scripts/verify-shunde2.mjs)
+栖霭湖从铺装网格提取外边界，再按地形三角面和苇汐渠岸线分段。路基侧面连接铺装和草坡的实际绘制高度，法线倾角与分段长度无关。 [道路网格](shunde2/road-mesh.js)
+
+松弦里路牌附近，苇汐桥南接入口与环线之间的草坪用 `southLanding` 定义坡面和过渡距离。西侧弯内从实际铺装边缘接上草坡。入口附近的护栏按发射器提供的尺寸和朝向登记碰撞。晴天和雨天都从两侧铺装横切或斜切草坪，覆盖低速切入和四种车型。 [南接入口参数](../../data/shunde2-road.js) · [专项验收](../../../scripts/verify-shunde2.mjs)
 
 运行时可以为规则地形和树冠生成远景索引。地形保留分块边缘的全部顶点，路口裁切和明显高差处使用完整网格。碰撞索引始终从原始三角形建立。栖霭湖的道路和地形在独立工作线程中按当前构建生成，桌面和手机离线包使用相同入口。
 
@@ -105,7 +118,7 @@ function buildHarborWorld() {
 
 ## 4. 制作固定赛道、检查点和成绩键
 
-`street(nodes, halfWidth)` 从节点生成道路中心线，`joinTrack()` 将道路区间接成赛道。以下是 `harbor/courses.js` 的示例，在直路两端留出发车和冲线后的空间。道路半宽为 3.5 米，检查点半宽为 3 米。
+`street(nodes, halfWidth)` 从节点生成道路中心线，`joinTrack()` 将道路区间接成赛道。下方沿用 Harbor 测试地图的接法，在直路两端留出发车和冲线后的空间。道路半宽为 3.5 米，检查点半宽为 3 米。
 
 ```js
 import { joinTrack, makeCourse, street } from '../../geometry.js';

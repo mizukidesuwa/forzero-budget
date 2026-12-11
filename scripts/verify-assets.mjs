@@ -25,6 +25,18 @@ import {
   emitSlopedCourtRail,
   emitStoneRail,
   emitTrailPost,
+  emitMasonryArch,
+  emitStoneParapet,
+  emitColonialHouse,
+  emitTreeGrove,
+  emitCliffOutcrop,
+  emitCoastalPalm,
+  emitTrailArch,
+  emitRoadChevron,
+  emitValveTower,
+  emitBrickChimney,
+  emitTimberJetty,
+  emitMountainPine,
 } from '../src/world/assets/index.js';
 
 const fence = game.gordonNorthFence;
@@ -293,6 +305,80 @@ game.withRandom(() => { throw new Error('Pure prop consumed the map random strea
   emitCityTrafficVehicle({ paint: '#5d9f92', bus: true }, { shape: propShapes[11] });
   emitParkShuttleVehicle({ paint: '#5c9a79' }, { shape: propShapes[11] });
 });
+const masonryArchShape = new game.Shape();
+const stoneParapetShape = new game.Shape();
+const archFootprints = [];
+const parapetFootprints = [];
+game.withRandom(() => { throw new Error('v7 masonry assets consumed the map random stream'); }, () => {
+  emitMasonryArch({ x: 10, z: -4, width: 18, depth: 3.2, height: 8, bays: 3, yaw: .3 },
+    { scenery: masonryArchShape, footprint: (...args) => archFootprints.push(args) });
+  emitStoneParapet({ x: -6, z: 12, width: 14, depth: .7, height: 1.15, yaw: -.25 },
+    { scenery: stoneParapetShape, footprint: (...args) => parapetFootprints.push(args) });
+});
+assert.deepEqual(archFootprints, [[10, -4, 18, 3.2, .3, 8]]);
+assert.deepEqual(parapetFootprints, [[-6, 12, 14, .7, -.25, 1.15]]);
+for (const shape of [masonryArchShape, stoneParapetShape]) {
+  assert.ok(shape.indices.length > 0);
+  assert.ok(shape.vertices.every(Number.isFinite));
+}
+const mountainShapes = Array.from({ length: 6 }, () => new game.Shape());
+const houseFootprints = [];
+const groveFootprints = [];
+const groveSites = [];
+const outcropFootprints = [];
+const palmFootprints = [];
+const palmSites = [];
+const archGateFootprints = [];
+game.withRandom(() => { throw new Error('v7 mountain scenery asset consumed map random stream'); }, () => {
+  emitColonialHouse({ x: 4, z: -8, width: 12, depth: 8, height: 6.5, style: 'brick', yaw: .2 },
+    { scenery: mountainShapes[0], footprint: (...args) => houseFootprints.push(args) });
+  emitTreeGrove({ x: -12, z: 6, radius: 7, height: 6.5, density: 5, yaw: .4 },
+    { scenery: mountainShapes[1], foliage: mountainShapes[1], footprint: (...args) => groveFootprints.push(args), treeSite: (...args) => groveSites.push(args) });
+  emitCliffOutcrop({ x: 18, z: 14, width: 10, depth: 7, height: 8, yaw: -.3 },
+    { scenery: mountainShapes[2], footprint: (...args) => outcropFootprints.push(args) });
+  emitCoastalPalm({ x: -4, z: 16, height: 6.4, yaw: .8 },
+    { scenery: mountainShapes[3], foliage: mountainShapes[3], footprint: (...args) => palmFootprints.push(args), treeSite: (...args) => palmSites.push(args) });
+  emitTrailArch({ x: 0, z: -18, width: 7.2, height: 4.6, yaw: 0 },
+    { scenery: mountainShapes[4], footprint: (...args) => archGateFootprints.push(args) });
+  emitRoadChevron({ x: 22, z: -4, count: 3, spacing: 2.4, yaw: .5 },
+    { scenery: mountainShapes[5] });
+});
+const landmarkShapes = Array.from({ length: 4 }, () => new game.Shape());
+const valveFootprints = [];
+const chimneyFootprints = [];
+const jettyFootprints = [];
+const pineFootprints = [];
+const pineSites = [];
+game.withRandom(() => { throw new Error('v7 landmark scenery asset consumed map random stream'); }, () => {
+  emitValveTower({ x: -10, z: 24, height: 8, radius: 2.1, yaw: .2 },
+    { scenery: landmarkShapes[0], footprint: (...args) => valveFootprints.push(args) });
+  emitBrickChimney({ x: 14, z: -12, height: 15, width: 2.2, yaw: .4 },
+    { scenery: landmarkShapes[1], footprint: (...args) => chimneyFootprints.push(args) });
+  emitTimberJetty({ x: -20, z: -16, length: 12, width: 3.2, yaw: .5 },
+    { scenery: landmarkShapes[2], footprint: (...args) => jettyFootprints.push(args) });
+  emitMountainPine({ x: 8, z: 10, height: 8.5, yaw: .3 },
+    { scenery: landmarkShapes[3], foliage: landmarkShapes[3], footprint: (...args) => pineFootprints.push(args), treeSite: (...args) => pineSites.push(args) });
+});
+assert.equal(valveFootprints.length, 1);
+assert.equal(chimneyFootprints.length, 1);
+assert.equal(jettyFootprints.length, 1);
+assert.equal(pineFootprints.length, 1);
+assert.equal(pineSites.length, 1);
+for (const shape of landmarkShapes) {
+  assert.ok(shape.indices.length > 0);
+  assert.ok(shape.vertices.every(Number.isFinite));
+}
+assert.deepEqual(houseFootprints, [[4, -8, 12, 8, .2, 6.5]]);
+assert.equal(groveFootprints.length, 5);
+assert.equal(groveSites.length, 5);
+assert.deepEqual(outcropFootprints, [[18, 14, 9, 6.3, -.3, 8]]);
+assert.equal(palmFootprints.length, 1);
+assert.equal(palmSites.length, 1);
+assert.equal(archGateFootprints.length, 2);
+for (const shape of mountainShapes) {
+  assert.ok(shape.indices.length > 0);
+  assert.ok(shape.vertices.every(Number.isFinite));
+}
 assert.equal(gatePalmSolids.length, 1);
 assert.equal(gateRailFootprints.length, 1);
 assert.deepEqual(gateRailFootprints[0].slice(0, 4), [2, 0, 4, .085]);

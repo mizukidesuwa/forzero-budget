@@ -1,7 +1,6 @@
 import { add, clamp, dot, headingVector, lerpPoint, mix, multiply, normalize, perspective, scale, subtract, unitRight, viewAt } from '../core/math.js';
 import { roadsideReplay } from '../data/ride-presentation.js';
 import { alternateCamera } from '../data/interface.js';
-import { speedFov } from '../ride/physics.js';
 import { treeBlocks } from '../world/collision-index.js';
 import { along } from '../world/geometry.js';
 import { buildingAt, cityWallAt, rideElevation, terrainMeshHeight } from '../world/query.js';
@@ -39,9 +38,9 @@ function avoidObstacle(origin, eye, hit) {
   return eye;
 }
 
-function cameraProjection(eye, target, aspect, fov, near, postcard, stretch, roll = 0) {
+function cameraProjection(eye, target, aspect, fov, near, postcard, roll = 0) {
   const view = viewAt(eye, target, roll), tan = Math.tan(fov/2);
-  return {...view,eye,target,postcard,speedFov:stretch,tangent:[tan*aspect,tan],near,far:1200,
+  return {...view,eye,target,postcard,tangent:[tan*aspect,tan],near,far:1200,
     vp:multiply(perspective(fov,aspect,near,1200),view.matrix)};
 }
 
@@ -74,7 +73,7 @@ export function createRoadsideCamera() {
     const subject = add(sample.position, [0, sample.vehicle === 'chair' ? .78 : 1.04, 0]);
     const eye = avoidObstacle(subject, tripod, (x,z,y) => cameraWallHit(x,z,y) || cameraTerrainHit(x,z,y) || treeBlocks(x,z,.40));
     const target = add(subject, scale(headingVector(sample.heading), .18));
-    return cameraProjection(eye, target, aspect, aspect < 1 ? .83 : .69, .08, false, 0);
+    return cameraProjection(eye, target, aspect, aspect < 1 ? .83 : .69, .08, false);
   };
 }
 
@@ -89,8 +88,7 @@ export function rideCamera(race, aspect, prior, dt, mode, reducedMotion, cameraM
       (x, z, y) => cameraWallHit(x, z, y) || cameraTerrainHit(x, z, y));
     const target = add(eye, scale(f, look));
     target[1] += clamp((rideElevation(target[0],target[2]) - rideElevation(p[0],p[2])) * .5, -2, 2);
-    const stretch = reducedMotion ? 0 : speedFov(rider, prior, dt);
-    return cameraProjection(eye, target, aspect, (portrait ? 1.05 : .99) + stretch, near, false, stretch);
+    return cameraProjection(eye, target, aspect, portrait ? 1.05 : .99, near, false);
   }
   let eye, target, roll = 0, elastic = 0;
   if (mode === 'second') {
@@ -140,8 +138,7 @@ export function rideCamera(race, aspect, prior, dt, mode, reducedMotion, cameraM
   if (eye[0] === target[0] && eye[2] === target[2]) {
     target = add(target, scale(f, mode === 'second' ? -1 : 1));
   }
-  const stretch=reducedMotion||postcard?0:speedFov(rider,prior,dt);
-  const fov=(postcard?(portrait?.88:.81):portrait?1.01:.96)+stretch;
-  return { ...cameraProjection(eye, target, aspect, fov, .56, postcard, stretch, roll), roll, elastic, speed: rider.speed };
+  const fov = postcard ? (portrait ? .88 : .81) : (portrait ? 1.01 : .96);
+  return { ...cameraProjection(eye, target, aspect, fov, .56, postcard, roll), roll, elastic, speed: rider.speed };
 }
 

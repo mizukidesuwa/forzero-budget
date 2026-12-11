@@ -14,17 +14,18 @@
 | `src/ui/language.js`、`src/ui/presentation-text.js`、`src/data/english-text.js` | 设置语言选择、界面词条和动态文案。翻译应用于界面与俯视地图文字。路线身份、记录键及场景招牌沿用原数据 | `npm run verify:hygiene`、`node scripts/verify-browser.mjs`、`node scripts/verify-four-player.mjs --drive` |
 | `src/ui/app.js`、`friend-duel.js`、`medal-travel.js`、`workshop-ui.js`、`workshop-loadouts.js`、`race-review-ui.js`、`settings-dialog.js` | 主舞台、模块装配与帧循环调度、友人对战弹窗、勋章/站点旅行与海拔图、车库/预算/四载具自定义配装槽/皮肤导入 UI、赛段复盘与单练控制、二级设置面板 | `npm run build`、`npm run verify:hygiene`、`node scripts/verify-browser.mjs` |
 | `src/data/interface.js`、`src/ui/hud-controls.js`、`src/render/ride-camera.js` | 共用驾驶仪表（车速、路况、坡度、抓地、技能与状态）、HUD / 触屏按钮缩放、全屏视角控制与三档镜头 | `node scripts/verify-browser.mjs`、`node scripts/verify-save.mjs` |
-| `src/ui/drive-input.js`、`src/ride/control-state.js`、`src/data/ride-controls.js` | 键盘两段转向、原生标准手柄与触屏 120 Hz 转向轴、过弯物理（倾角惯性/渐进滑移/循迹刹车）及切向擦墙。当前驾驶规则为 `ride-controls-v3` | `node scripts/verify-ride-controls.mjs`、`node scripts/verify-browser.mjs` |
+| `src/ui/drive-input.js`、`src/ride/control-state.js`、`src/data/ride-controls.js` | 键盘两段转向、原生标准手柄与触屏 120 Hz 转向轴、四车型底盘配置（`vehicleHandling`）、过弯与雨战摩擦圆物理及切向擦墙。当前驾驶规则为 `ride-controls-v4` | `node scripts/verify-ride-controls.mjs`、`node scripts/verify-browser.mjs` |
 | `src/ride/ride-feedback.js`、`src/ride/models.js`、`src/ui/audio.js` | 车辆与骑手姿态、路面细振、路面声和擦胎声读取骑行状态 | `node scripts/verify-ride-controls.mjs`、`node scripts/verify-ride-audio.mjs` |
 | `src/ui/scene-hud.js`、`src/ui/race-hud.js`、`src/ui/mode-hud.js`、`src/styles/hud-compact.css` | 骑行时的计时与任务、导航与警告、阶段提示共用布局与渲染入口。玩法模块提供显示状态 | `node scripts/verify-browser.mjs`、`node scripts/verify-four-player.mjs` |
 | `src/data/vehicles.js`、`parts.js`、`surfaces.js`、`src/ride/loadouts.js` | `src/ride/vehicles.js`、`physics.js` 组装四车型五槽调校，并维护四载具 4 槽自定义配装契约与存档持久化（`loadouts.js` 已启用 `// @ts-check`）。动力车技能槽只作用于原车技能，火箭沿用独立短爆发 | `npm run typecheck`、`node scripts/verify-data.mjs`、`node scripts/verify-browser.mjs` |
 | `src/data/shared-rules.cjs`、`server/shared-rules.cjs` | 联机捉人、路线规则/R1 编解码、路网快照与皮肤校验/规范哈希单源真源（双端复用） | `npm run lint`、`node scripts/verify-data.mjs`、`node server/verify.mjs` |
 | `src/data/maps.cjs`、`src/world/registry.js`、`src/world/scene-builder.js`、`src/data/courier-sites.js` | 双端共用地图目录、修订绑定的底图与高程、稳定闪送地标和旧发现进度映射 | `node scripts/verify-map-registration.mjs --browser`、`node scripts/verify-maps.mjs harbor`、`node scripts/verify-map-assets-perf.mjs --harbor` |
-| `src/data/map-authoring.js`、`src/world/map-package-format.js`、`src/world/map-package-scene.js`、`src/world/map-packages.js` | 地图内容包、公开资产目录、同修订保存与恢复、导入后的旅行和骑行 | `node scripts/build-map-author-kit.mjs`、`node scripts/verify-map-packages.mjs --browser` |
+| `src/data/map-authoring.js`、`src/world/map-package-format.js`、`src/world/map-package-scene.js`、`src/world/map-packages.js`、`src/ui/map-package-controls.js` | 地图内容包、公开资产目录、同修订保存恢复、两步确认删除与延迟卸载、导入后的旅行和骑行 | `node scripts/build-map-author-kit.mjs`、`node scripts/verify-map-packages.mjs --browser` |
 | `src/ui/map-author-editor.{html,js}`、`server/map-packages.mjs`、`src/online/map-package-transfer.js` | 单文件 2D 作者摆放器，房主地图下发、客机临时登记和 SHA-256 核对 | `node scripts/verify-map-author-editor.mjs`、`node scripts/verify-map-packages.mjs` |
 | `src/ui/workshop-skin-{import,preview}.js`、`src/render/workshop-preview.js` | SkinModelSpec 字段定位、车库动作预览与保存应用 | `node scripts/verify-rider-skins.mjs`、`node scripts/verify-browser.mjs` |
 | `src/world/maps/packs/`、`src/world/assets/quarry-block.js` | 灰岭采石场独立 JSON、可复用切石料块和地图作者套件内容 | `node scripts/verify-map-packages.mjs --browser`、`node scripts/verify-release-staging.mjs` |
 | `src/world/maps/packs/willow-lock-crossing.json`、`src/data/stories/willow-lock-story.json` | 柳闸渡口格式 2 与目录 6 示例，三条双向赛线和附带剧情 | `node scripts/verify-map-packages.mjs`、`node scripts/verify-career-browser.mjs` |
+| `scripts/generate-tai-tam-tuk.mjs`、`src/world/maps/packs/tai-tam-tuk.json` | 大潭笃水塘与柏架山独立地图包修订 3（弧形石坝、东岸海滨公路、林道速降、跨线天桥、入海海岸与红砖烟囱/木栈桥/山脊松地标），目录 7 资产、四条双向赛线与三对手 AI 车队赛 | `node scripts/generate-tai-tam-tuk.mjs` |
 | `src/ui/story-workshop.js`、`src/ui/career-runtime.js`、`src/race/story-package.js` | 外部剧情导入、依赖校验、计时任务预算、正式和试演进度 | `node scripts/verify-career.mjs`、`node scripts/verify-career-browser.mjs` |
 | `src/data/routes.js`、`src/race/seed-code.js`、`src/race/route-code.js`、`src/race/route-key.js`、`src/race/route-validation.js` | 版本化 fixed/seed/network RouteRef、R1 编码、网络 revision/边链校验、canonical key、路线几何指纹和环境键（`seed-code`/`route-code`/`route-key` 已启用 `// @ts-check` + JSDoc 契约） | `npm run typecheck`、`node scripts/verify-data.mjs`、路线编码回环和网络重建探针 |
 | `src/world/route-resolver.js`、`src/world/route-builder.js`、`src/world/road-network.js`、`src/world/seed-courses.js`、`src/ui/map-controls.js`、`src/ui/seed-dialog.js`、`src/ui/app.js` | fixed/seed/network `R1...` 路线导入、地图点选道路建线、道路边路线重建、方向/圈数变体和联机身份 | `npm run build`、`node scripts/verify-route-builder-chase.mjs`、`node scripts/verify-browser.mjs` |
@@ -37,10 +38,10 @@
 | `src/ride/terrain-transition.js`、`src/ride/physics.js`、`src/render/ride-camera.js` | 移动、滑移和碰撞推挤的落点判定，镜头地形避让 | `node scripts/verify-terrain-transition.mjs`、`node scripts/verify-maps.mjs` |
 | `src/ride/terrain-contact.js`、`src/data/surfaces.js` | 按车型采样前后轴，计算车身垂直速度、俯仰、离地和落地冲击。驱动按后轴路面，转向按前轴路面，轮胎反馈读取接触状态 | `node scripts/verify-terrain-transition.mjs`、`node scripts/verify-esm-parity.mjs`、`node scripts/verify-replay-record.mjs` |
 | `src/render/webgl-renderer.js`、`src/render/post-process.js`、`src/render/shaders.js`、`src/render/atmosphere.js` | HDR + AgX + 半分辨率 SSAO + Bloom + FXAA 合成、2 级动态 CSM 与全天候单车 `uRiderPos` 接地阴影、宏观半硬折面地形、清澈水体与天气光照 | `npm run lint`、`npm run typecheck`、`node scripts/verify-browser-startup.mjs`、`node scripts/compare-ride-rendering.mjs` |
-| `src/data/ride-presentation.js`、`src/render/{tire-effects,tire-particles,tire-tracks,bicycle-presentation,local-lights}.js` | 读取路面、抓地、制动和坡度。GPU 推进轮胎粒子，按轮迹留刹车印，自行车前叉伸缩与骑手重心走显示链路，黄昏和夜间从场景灯位选取近灯 | `node scripts/verify-ride-presentation.mjs`、`node scripts/compare-ride-rendering.mjs` |
+| `src/data/ride-presentation.js`、`src/render/{tire-effects,tire-particles,tire-tracks,bicycle-presentation,local-lights}.js` | 读取路面、抓地、制动和坡度。GPU 推进轮胎粒子（70% 贴地细雾 + 30% 低抛水珠 + 压坑水花），按轮迹留刹车印，水坑半透明反光通道，黄昏和夜间从场景灯位选取近灯 | `node scripts/verify-ride-presentation.mjs`、`node scripts/compare-ride-rendering.mjs` |
 | `src/render/foliage-sculpt.js`、`src/render/roadside-props.js`、`src/render/scene-upload.js`、`src/render/README.md` | 上传期重塑五档色相云团林木与连贯弯折棕榈羽叶、96m 分块弯道/树根组团微地景、网格即时释放与美术渲染规范（两者均启用 `// @ts-check`） | `npm run typecheck`、`node scripts/verify-assets.mjs`、`node scripts/compare-ride-rendering.mjs` |
 | `src/data/tuning-190.cjs`、`server/tuning-190.cjs` | 客户端及 `server/` 房间服务 | `node scripts/verify-data.mjs`、`node server/verify.mjs` |
-| `src/world/assets/`（`index.js`、`trees.js`、`rail-fence.js`、`street-furniture.js`、`lamps.js`、`barriers.js`、`traffic-vehicles.js`、`campus-v220.js`）、`src/world/maps/ucl/gardens.js` 的 `extraGardenFences` | 统一纯函数小件/街具/车辆/精修资产库（除 `campus-v220.js` 外均已启用 `// @ts-check` + JSDoc），供 `geometry.js` 与三图复用 | `npm run typecheck`、`node scripts/verify-assets.mjs` |
+| `src/world/assets/`（`index.js`、`trees.js`、`rail-fence.js`、`street-furniture.js`、`lamps.js`、`barriers.js`、`traffic-vehicles.js`、`masonry-arch.js`、`mountain-scenery.js`、`campus-v220.js`）、`src/world/maps/ucl/gardens.js` 的 `extraGardenFences` | 统一纯函数小件/街具/车辆/精修资产库（除 `campus-v220.js` 外均已启用 `// @ts-check` + JSDoc），供 `geometry.js` 与三图/地图包复用 | `npm run typecheck`、`node scripts/verify-assets.mjs` |
 | `src/world/maps/{szu,ucl,shunde}/` 中的 `courses.js` 检查点与地图数据 | `src/world/query.js`、`src/world/scene-builder.js` | `node scripts/verify-maps.mjs [szu|ucl|shunde]` |
 | `src/world/maps/shunde2.js`、`src/world/maps/shunde2/`、`src/data/shunde2-road.js`、`src/data/shunde2-places.js` | 栖霭湖山道的地图注册、四条固定赛道、碎石和小地图。`shunde2/workshop.js` 按稳定边序号组装工坊路网，`shunde2/road-mesh.js` 输出道路覆盖与着色器标线 UV | `node scripts/verify-shunde2.mjs`、`node scripts/verify-assets.mjs`、`node scripts/verify-browser.mjs` |
 | `src/world/assets/{park-gate,lake-sculpture,park-backdrop,pagodas}.js` | 栖霭湖山道的门楼、湖心雕塑、远山、沿街低层建筑和双塔，由资产索引导出 | `node scripts/verify-assets.mjs`、`npm run verify:map-assets-perf` |
@@ -185,7 +186,7 @@ node szu-litchi-dev/online/verify.mjs                        # 联机服务端 A
 
 - 使用 `npm run build` 生成开发构建，用 `npm run build:release` 生成发行构建。依赖缺失时运行 `npm ci`。
 - `node scripts/verify-esm-parity.mjs` 使用 `scripts/fixtures/runtime-baseline.json` 中公开 v2.6.0 发布源码生成的固定快照。`npm test` 和 `npm run verify:all` 均执行这项检查。
-- 驾驶验收用 `scripts/fixtures/ride-controls-v2.6.6.json` 对照 v2.6.6 转向与制动基准。ESM 继续核对发布版的地形、路线、纯直线加速段（`tick < 240`）轨迹和 9 条固定赛道的完赛与奖牌。`scripts/fixtures/ride-controls-runtime-v3.json` 记录 `ride-controls-v3` 的完整轨迹和完赛用时。可用 `node scripts/verify-esm-parity.mjs --capture-current-physics` 输出当前规则的对照值，审阅差异后再写入夹具。
+- 驾驶验收用 `scripts/fixtures/ride-controls-v2.6.6.json` 与四车底盘/雨战/平抛契约对照基准。ESM 继续核对发布版的地形、路线、`bike`/`chair` 直道加速段（`tick < 240`）轨迹和 9 条固定赛道的完赛与奖牌。`scripts/fixtures/ride-controls-runtime-v4.json` 记录 `ride-controls-v4` 的完整轨迹和完赛用时。可用 `node scripts/verify-esm-parity.mjs --capture-current-physics` 输出当前规则的对照值，审阅差异后再写入夹具。
 - 下次刷新基线时，使用当时最近一次正式发布标签的干净 Git 检出，通过 `node scripts/verify-esm-parity.mjs --capture-from=<检出目录>` 输出 JSON。与仓库中的快照比对并审阅差异后，再更新基线与更新日志。
 - 2.1.2 地图资产与性能基线的入口见下方地图资产章节。
 
@@ -210,6 +211,7 @@ node szu-litchi-dev/online/verify.mjs                        # 联机服务端 A
 | 功能 | 模块 | 验收 |
 | --- | --- | --- |
 | 尾流蓄力和弹弓 | `src/ride/drafting.js`、`src/data/race.js`、`src/render/wake-lines.js`、`src/ui/draft-hud.js` | `node scripts/verify-drafting-ai.mjs` |
+| AI 发车与侧撞 | `src/race/rivals.js` 按起点路面选发车位。`src/ride/rival-contact.js` 复用分车型碰撞轮廓，按接触方向处理双向冲量和速度损失 | `node scripts/verify-drafting-ai.mjs`、`node scripts/verify-ride-presentation.mjs` |
 | 深大通行和伦敦车流 | `src/world/maps/szu/barriers.js`、`src/world/maps/ucl/traffic.js`、`src/data/traffic.js`、`src/world/assets/` | `node scripts/verify-assets.mjs`、`node scripts/verify-maps.mjs` |
 | 反向、顺峰山闭环多圈与 AI 胜场 | `src/race/course-variants.js`、`rival-pace.js`、`ai-results.js`、`src/ui/race-options.js` | `node scripts/verify-drafting-ai.mjs`、`node scripts/verify-deterministic-race.mjs` |
 | 四项全能与预算（当前服务端 / 旧归档） | `server/room-rules.cjs`（1.x 归档：`szu-litchi-dev/online/room-rules.cjs`） | `node server/verify.mjs` |

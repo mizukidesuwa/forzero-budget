@@ -18,7 +18,7 @@ import { routeValidationError } from '../src/race/route-validation.js';
 import { checkpointRecordKey, legacyCheckpointRecordKey, loadBest, personalResultHistory, readRecord, recordKey } from '../src/race/records.js';
 import { campusFixtures, pointDistance, putObstacle, streetCell } from '../src/world/geometry.js';
 import { resolveRouteRef, routeRefForCourse } from '../src/world/route-resolver.js';
-import { park2DirectionSigns } from '../src/world/maps/shunde2.js';
+import { park2DirectionSigns, pointInPoly2D } from '../src/world/maps/shunde2.js';
 import {
   SURFACE_WORKER_TIMEOUT_MS, requestSurfaceMeshes, setSurfaceWorkerSource,
 } from '../src/world/maps/shunde2/surface-worker.js';
@@ -642,38 +642,44 @@ assert.ok(!foliageVertices.some((nx, i) => i % 11 === 3 && (
     'The lake-distance transition must not introduce an off-road step');
 }
 
-// Cross the open Pinestring verge from both paved sides during rain.
+// Cross the open Pinestring verge from both paved sides and across the western road edge.
 {
-  const weather=getActiveWeatherId();
-  setActiveWeather('rain');
+  const savedWeather = getActiveWeatherId();
+  const input = { gas: true, brake: false, left: false, right: false, sprint: false };
+  const course = shunde2Courses.at(-1);
+  const cuts = [[1783, 1814], [1790, 1816]].map(stations => stations.map(ref => along(park2Path, park2RoadDistance(ref))));
+  const vergePoint = (ref, beyondEdge) => {
+    const d = park2RoadDistance(ref), { p, side } = courseFrame(park2Path, d);
+    const offset = park2WidthAt(d) * .5 + beyondEdge;
+    return [p[0] + side[0] * offset, 0, p[2] + side[2] * offset];
+  };
+  for (const [ref, end] of [[1767, 1771], [1770, 1770], [1773, 1769]]) cuts.push([vergePoint(ref, -.7), vergePoint(end, 3.5)]);
   try {
-    const input={gas:true,brake:false,left:false,right:false,sprint:false};
-    const course=shunde2Courses.at(-1);
-    for (const stations of [[1783,1814],[1790,1816]]) {
-      const points=stations.map(ref=>along(park2Path,park2RoadDistance(ref)));
-      for (const [start,finish] of [points,[...points].reverse()]) {
-        const [x,,z]=start, [fx,,fz]=finish;
-        for (const vehicle of ['bike','ebike','chair','trail']) {
-          const rider=makeCyclist(course,stockBike,vehicle,null,query);
-          Object.assign(rider,{position:[x,query.rideElevation(x,z)+ROAD_Y,z],
-            heading:Math.atan2(fz-z,fx-x),speed:1.1});
-          let onGrass=false;
-          let reachedRoad=false;
-          for (let tick=0;tick<2400&&!reachedRoad;tick++) {
-            const before=rider.position[1];
-            moveCyclist(rider,input,1/120,false,null,null,[],query);
-            assert.equal(rider.hazard,null,`Unexpected hazard on the Pinestring verge (${vehicle})`);
-            assert.ok(Math.abs(rider.position[1]-before)<.12,`Height step on the Pinestring verge (${vehicle})`);
-            const [px,,pz]=rider.position;
-            onGrass ||= rider.surfaceKind==='grass';
-            reachedRoad=rider.surfaceKind==='paved'&&Math.hypot(px-fx,pz-fz)<.9;
+    for (const weather of ['day', 'rain']) {
+      setActiveWeather(weather);
+      for (const points of cuts) for (const [[x, , z], [fx, , fz]] of [points, [...points].reverse()]) {
+        const finishSurface = query.surfaceKindAt(fx, fz);
+        for (const vehicle of ['bike', 'ebike', 'chair', 'trail']) {
+          const rider = makeCyclist(course, stockBike, vehicle, null, query);
+          Object.assign(rider, { position: [x, query.rideElevation(x, z) + ROAD_Y, z],
+            heading: Math.atan2(fz - z, fx - x), speed: 1.1 });
+          let onGrass = false, onRoad = false, reached = false;
+          for (let tick = 0; tick < 2400 && !reached; tick++) {
+            const before = rider.position[1];
+            moveCyclist(rider, input, 1 / 120, false, null, null, [], query);
+            assert.equal(rider.hazard, null, `Unexpected hazard on the Pinestring verge (${vehicle})`);
+            assert.ok(Math.abs(rider.position[1] - before) < .12, `Height step on the Pinestring verge (${vehicle})`);
+            const [px, , pz] = rider.position;
+            onGrass ||= rider.surfaceKind === 'grass';
+            onRoad ||= rider.surfaceKind === 'paved';
+            reached = rider.surfaceKind === finishSurface && Math.hypot(px - fx, pz - fz) < .9;
           }
-          assert.ok(onGrass&&reachedRoad,`Pinestring verge ${stations}: ${vehicle} can return to the pavement from ${x}, ${z}`);
+          assert.ok(onGrass && onRoad && reached, `Pinestring verge ${weather}: ${vehicle} crosses between ${x}, ${z} and ${fx}, ${fz}`);
         }
       }
     }
   } finally {
-    setActiveWeather(weather);
+    setActiveWeather(savedWeather);
   }
 }
 
@@ -977,6 +983,48 @@ assert.ok(!foliageVertices.some((nx, i) => i % 11 === 3 && (
   for (const [x, z] of [[88.3, 484.2], [98.6, 483.5], [280.5, 603.9]]) {
     assert.equal(query.surfaceKindAt(x, z), 'grass', `Dead-end pavement still present at ${x}, ${z}`);
   }
+
+  // Check the actual emitted road perimeter against the visible verge faces from the side.
+  const edgePointKey = ([x, , z]) => `${x.toFixed(6)}:${z.toFixed(6)}`;
+  const exterior = new Map();
+  for (const triangle of new Set([...roadCells.values()].flat())) {
+    for (const [i, p] of triangle.entries()) {
+      const q = triangle[(i + 1) % 3];
+      const key = [edgePointKey(p), edgePointKey(q)].sort().join('|');
+      if (!exterior.delete(key)) exterior.set(key, [p, q]);
+    }
+  }
+  const vergeCells = new Map([...groundCells].map(([key, faces]) => [key, faces.filter(([a, b, c]) =>
+    Math.abs((b[0] - a[0]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[0] - a[0])) < 1e-9)]));
+  const meetsVerge = ([a, b, c], x, y, z, axis) => {
+    const along = (axis === 0 ? x : z) - a[axis], rise = y - a[1];
+    const db = b[axis] - a[axis], dc = c[axis] - a[axis], hb = b[1] - a[1], hc = c[1] - a[1];
+    const det = db * hc - dc * hb;
+    if (Math.abs(det) < 1e-9) return false;
+    const u = (along * hc - dc * rise) / det, v = (db * rise - along * hb) / det;
+    const across = 2 - axis;
+    return u >= -1e-5 && v >= -1e-5 && u + v <= 1 + 1e-5 &&
+      Math.abs(a[across] + u * (b[across] - a[across]) + v * (c[across] - a[across]) - (axis === 0 ? z : x)) < 1e-5;
+  };
+  let seamSamples = 0;
+  for (const [p, q] of exterior.values()) {
+    const dx = q[0] - p[0], dz = q[2] - p[2], length = Math.hypot(dx, dz);
+    if (length < .02) continue;
+    const nx = -.002 * dz / length, nz = .002 * dx / length, axis = Math.abs(dx) > Math.abs(dz) ? 0 : 2;
+    for (const t of length > .5 ? [.2, .5, .8] : [.5]) {
+      const x = p[0] + dx * t, z = p[2] + dz * t, y = p[1] + (q[1] - p[1]) * t;
+      if (query.surfaceKindAt(x + nx, z + nz) !== 'grass' || query.surfaceKindAt(x - nx, z - nz) === 'grass' ||
+          query.waterHazardAt(x + nx, z + nz) || pointInPoly2D(x, z, park2CanalPoly)) continue;
+      const ground = query.terrainMeshHeight(x + nx, z + nz);
+      if (ground === null || Math.abs(ground - y) < .024) continue;
+      const middle = ground * .53 + y * .47;
+      assert.ok(vergeCells.get(streetCell(x, z))?.some(face => meetsVerge(face, x, middle, z, axis)),
+        `Open road-to-grass seam at ${x.toFixed(3)}, ${z.toFixed(3)}`);
+      seamSamples++;
+    }
+  }
+  assert.ok(seamSamples > 15000, 'Probe the full dry verge network, including the east slope and the bridge bank');
+  console.log(`${seamSamples} road-to-grass seam samples meet the rendered deck and terrain.`);
 }
 
 // 14. Gravel is a rideable road and the visible material and physics agree at both ends.

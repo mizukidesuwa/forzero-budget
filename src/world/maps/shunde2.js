@@ -13,11 +13,11 @@ import {
 import { OBSTACLE_MARGIN } from '../collision-index.js';
 import {
   ROAD_CELL, addLampSite, along, campusFixtures, campusFootprint, closeToBlock, courseFrame, emitTerrain, foliage, indexStreets, masonry,
-  namedSign, placeTravelSign, plate, pointDistance, road, scenery, streetCell, treeSites, travelTable, water,
+  namedSign, placeTravelSign, plate, pointDistance, putObstacle, road, scenery, streetCell, treeSites, travelTable, water,
 } from '../geometry.js';
 import { createShunde2Courses } from './shunde2/courses.js';
 import { shunde2Backdrop, shunde2Detail, shunde2LakeSculpture, shunde2Neighborhoods } from './shunde2/details.js';
-import { buildRoadCoverage } from './shunde2/road-mesh.js';
+import { buildRoadCoverage, dryVergeEdges, emitRoadVerge } from './shunde2/road-mesh.js';
 import { registerCampus } from '../registry.js';
 import { cacheLastElevation } from '../query.js';
 import { buildShunde2Network } from './shunde2/workshop.js';
@@ -290,12 +290,21 @@ function southLandingBlend(x,z) {
 
 function park2SouthLandingHeight(x,z,ground,blend) {
   if (blend===0) return ground;
-  const lawn=shunde2Road.southLanding;
-  const gap=Math.min(park2RoadNear(x,z)?.gap??Infinity,park2BridgeNear(x,z)?.gap??Infinity);
-  // Match the existing road crowns and grade the grass between the branches.
-  const margin=smoothWidth(clamp((gap-lawn.roadCore)/(lawn.roadFade-lawn.roadCore),0,1));
-  const height=lawn.height+(x-lawn.x)*lawn.gradeX+(z-lawn.z)*lawn.gradeZ;
-  return mix(ground,height,blend*margin);
+  const lawn = shunde2Road.southLanding;
+  const main = park2RoadNear(x, z), bridge = park2BridgeNear(x, z);
+  const gap = Math.min(main?.gap ?? Infinity, bridge?.gap ?? Infinity);
+  let margin = smoothWidth(clamp((gap - lawn.roadCore) / (lawn.roadFade - lawn.roadCore), 0, 1));
+  const verge = lawn.westVerge;
+  if (main && x < verge.maxX && z > verge.minZ && z < verge.maxZ) {
+    // Carry the western road crown to its edge before grading the grass toward the junction.
+    const edge = main.gap - park2WidthAt(main.distance) * .5;
+    const vergeWindow = smoothWidth(clamp((verge.maxX - x) / (verge.maxX - verge.fullX), 0, 1)) *
+      smoothWidth(clamp(Math.min((z - verge.minZ) / (verge.fullMinZ - verge.minZ),
+        (verge.maxZ - z) / (verge.maxZ - verge.fullMaxZ)), 0, 1));
+    margin = mix(margin, smoothWidth(clamp(edge / verge.width, 0, 1)), vergeWindow);
+  }
+  const height = lawn.height + (x - lawn.x) * lawn.gradeX + (z - lawn.z) * lawn.gradeZ;
+  return mix(ground, height, blend * margin);
 }
 
 const switchbackLegs = (() => {
@@ -672,9 +681,14 @@ function park2GroundFacetHeight(x, z) {
     cornerHeight * Math.abs(u - v) + park2VisualGround(x0 + step, z0 + step) * Math.min(u, v);
 }
 
-function emitPark2Terrain(terrain, coverage) {
+function emitPark2Terrain(terrain, coverage, perimeter) {
   const { step, east, south, seam } = shunde2Road.terrain;
   const { minX, minZ } = park2Bounds;
+  const vergeCells = new Map();
+  for (const boundary of perimeter) for (const edge of dryVergeEdges(boundary, park2CanalPoly, pointInPoly2D)) {
+    const [p, q] = edge, x = (p[0] + q[0]) * .5, z = (p[2] + q[2]) * .5;
+    putObstacle(vergeCells, edge, x, z, (Math.abs(p[0] - q[0]) + step) * .5, (Math.abs(p[2] - q[2]) + step) * .5);
+  }
   const rows = [];
   for (let z = minZ; z <= south; z += step) {
     const row = [];
@@ -694,36 +708,28 @@ function emitPark2Terrain(terrain, coverage) {
     const shade = 1 + .035 * Math.sin(cx / 31) + .025 * Math.sin(cz / 19);
     const color = tint(shore < 3.5 ? '#8e8862' : shore < 14 && normal[1] > .85 ? '#849761' :
       normal[1] < .42 ? '#827b68' : normal[1] < .73 ? '#747e52' : '#879a63', shade);
-    // Keep the graded switchback bed contiguous beneath the road, including inside the bend.
-    if (inSwitchbackBed(cx, cz)) {
-      terrain.quad(a, d, c, b, color, normal);
-      continue;
-    }
     const outline = [a, b, c, d].map(([x, , z]) => [x, z]);
-    const cut = coverage.uncovered(outline);
-    if (cut.length === 1 && cut[0] === outline) {
-      terrain.quad(a, d, c, b, color, normal);
-      continue;
-    }
+    // Keep the graded switchback bed contiguous beneath the road, including inside the bend.
+    const cut = inSwitchbackBed(cx, cz) ? [outline] : coverage.uncovered(outline);
+    const fullTile = cut.length === 1 && cut[0] === outline;
+    const edges = vergeCells.get(streetCell(cx, cz));
+    if (fullTile) terrain.quad(a, d, c, b, color, normal);
+    if (fullTile && !edges) continue;
     // Keep clipped vertices on the original triangle plane so split edges meet.
     for (const [triangle, dx, dz] of [
       [[outline[0], outline[1], outline[2]], b[1] - a[1], c[1] - b[1]],
       [[outline[0], outline[2], outline[3]], c[1] - d[1], d[1] - a[1]],
     ]) {
-      for (const piece of coverage.uncovered(triangle)) {
-        const ground = piece.map(([x, z]) => [x, a[1] + (dx * (x - a[0]) + dz * (z - a[2])) / step, z]);
-        for (let n = 2; n < ground.length; n++) {
-          terrain.triangle(ground[0], ground[n], ground[n - 1], color, normal);
+      const groundAt = (x, z) => a[1] + (dx * (x - a[0]) + dz * (z - a[2])) / step;
+      if (!fullTile) {
+        for (const piece of coverage.uncovered(triangle)) {
+          const ground = piece.map(([x, z]) => [x, groundAt(x, z), z]);
+          for (let n = 2; n < ground.length; n++) terrain.triangle(ground[0], ground[n], ground[n - 1], color, normal);
         }
-        for (let n = 0; n < ground.length; n++) {
-          const p = ground[n], q = ground[(n + 1) % ground.length];
-          const py = coverage.deckAt(p[0], p[2]), qy = coverage.deckAt(q[0], q[2]);
-          if (py === null || qy === null || coverage.deckAt((p[0] + q[0]) * .5, (p[2] + q[2]) * .5) === null) continue;
-          const lift = (py - p[1] + qy - q[1]) / 2;
-          if (Math.abs(lift) < seam) continue;
-          const edgeNormal = normalize([(p[2] - q[2]) * lift, Math.abs(lift) * .35, (q[0] - p[0]) * lift]);
-          terrain.quad(p, q, [q[0], qy, q[2]], [p[0], py, p[2]], tint(color, .91), edgeNormal);
-        }
+      }
+      if (edges) {
+        const vergeColor = tint(color, .91);
+        for (const edge of edges) emitRoadVerge(terrain, edge, triangle, groundAt, vergeColor, seam);
       }
     }
   }
@@ -736,8 +742,8 @@ export function generatePark2SurfaceMeshes() {
   const { minX, maxX, minZ, maxZ } = shunde2Backdrop.bounds;
   ground.quad([minX, -.2, minZ], [maxX, -.2, minZ], [maxX, -.2, maxZ], [minX, -.2, maxZ], '#96aa73');
   const coverage = park2RoadCoverage();
-  coverage.emit(surface, ground, shunde2Road.roadBedDepth);
-  emitPark2Terrain(ground, coverage);
+  const perimeter = coverage.emit(surface, ground, shunde2Road.roadBedDepth);
+  emitPark2Terrain(ground, coverage, perimeter);
   return [surface, ground].map(mesh => ({
     vertices: new Float64Array(mesh.vertices), indices: new Uint32Array(mesh.indices),
   }));

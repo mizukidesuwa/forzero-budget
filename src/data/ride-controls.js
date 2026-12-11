@@ -1,11 +1,12 @@
 // @ts-check
 
 export const LEGACY_RIDE_RULES_REVISION = '2.6.6';
-export const RIDE_RULES_REVISION = 'ride-controls-v3';
+export const RIDE_RULES_REVISION = 'ride-controls-v4';
 export const KNOWN_RIDE_RULES_REVISIONS = Object.freeze([
   LEGACY_RIDE_RULES_REVISION,
   'ride-controls-v1',
   'ride-controls-v2',
+  'ride-controls-v3',
   RIDE_RULES_REVISION,
 ]);
 
@@ -42,6 +43,43 @@ export const corneringPhysics = Object.freeze({
   highLeanBrakeSlip: .16,
   pedalPulseAmp: .075,
   pedalPulseLowSpeed: 5.5,
+  wetCombinedStart: .52,
+  wetCombinedGripLoss: .34,
+  wetCombinedSlipGain: .42,
+  landingStabilityCap: .30,
+});
+
+/**
+ * Per-vehicle chassis handling profile differentiating inertia, lean capacity,
+ * steering authority, braking base, and short wind-gust susceptibility.
+ * @typedef {{ speedNorm: number, steerRateLow: number, steerRateHigh: number,
+ *   centerRateLow: number, centerRateHigh: number, yawLow: number, yawHigh: number,
+ *   yawGain: number, leanGain: number, maxLean: number, leanGravity: number,
+ *   brakeBase: number, windGustScale: number, flipYawScale: number, flipLeanScale: number }} VehicleHandlingProfile
+ */
+
+/** @type {Readonly<Record<'bike' | 'ebike' | 'chair' | 'trail', VehicleHandlingProfile>>} */
+export const vehicleHandling = Object.freeze({
+  chair: Object.freeze({
+    speedNorm: 11.5, steerRateLow: 16.5, steerRateHigh: 12.0, centerRateLow: 22.0, centerRateHigh: 18.5,
+    yawLow: 1.85, yawHigh: 1.40, yawGain: 18.5, leanGain: 10.0, maxLean: 0, leanGravity: 16.1,
+    brakeBase: 10.3, windGustScale: 1.0, flipYawScale: .90, flipLeanScale: .95,
+  }),
+  ebike: Object.freeze({
+    speedNorm: 14.5, steerRateLow: 14.2, steerRateHigh: 9.8, centerRateLow: 19.5, centerRateHigh: 16.8,
+    yawLow: 1.75, yawHigh: 1.32, yawGain: 15.6, leanGain: 9.4, maxLean: .384, leanGravity: 16.1,
+    brakeBase: 9.5, windGustScale: .92, flipYawScale: .74, flipLeanScale: .84,
+  }),
+  bike: Object.freeze({
+    speedNorm: 14.5, steerRateLow: 15.8, steerRateHigh: 10.8, centerRateLow: 20.5, centerRateHigh: 17.8,
+    yawLow: 1.78, yawHigh: 1.36, yawGain: 16.8, leanGain: 10.6, maxLean: .419, leanGravity: 16.1,
+    brakeBase: 9.2, windGustScale: 1.0, flipYawScale: .78, flipLeanScale: .88,
+  }),
+  trail: Object.freeze({
+    speedNorm: 23.0, steerRateLow: 14.8, steerRateHigh: 8.2, centerRateLow: 19.0, centerRateHigh: 14.8,
+    yawLow: 1.82, yawHigh: 1.12, yawGain: 12.8, leanGain: 7.4, maxLean: .628, leanGravity: 12.5,
+    brakeBase: 8.8, windGustScale: .80, flipYawScale: .62, flipLeanScale: .70,
+  }),
 });
 
 export const wallSlidePhysics = Object.freeze({

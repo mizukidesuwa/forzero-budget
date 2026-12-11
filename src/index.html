@@ -228,6 +228,13 @@
         <button class="action" id="mapPackageImport" type="button">导入地图</button>
         <input id="mapPackageFile" type="file" accept=".json,application/json" hidden>
       </div>
+      <div class="setting-line" id="mapPackageManage" hidden>
+        <label for="mapPackageSelect">已导入地图</label>
+        <div class="save-actions">
+          <select id="mapPackageSelect"></select>
+          <button class="action" id="mapPackageDelete" type="button">删除地图</button>
+        </div>
+      </div>
       <p class="bike-note" id="mapPackageStatus" role="status"></p>
       <details class="workshop-group" id="storyWorkshop">
         <summary>剧情工坊</summary>
@@ -622,7 +629,7 @@
       <button class="action seed-button" id="routeCodeButton" type="button" aria-haspopup="dialog" hidden>路线代码</button>
       <button class="action" id="friendButton" type="button" aria-haspopup="dialog" aria-controls="friendDialog">友人对战</button>
       <button class="action" id="onlineButton" type="button" aria-haspopup="dialog" aria-controls="onlineDialog">联机</button>
-        <label class="race-mode"><select id="raceMode" aria-label="单人比赛模式"><option value="solo">单人计时</option><option value="team">AI 车队赛</option><option value="duel">1v1 街头单挑</option><option value="chase">影子追捕</option></select></label>
+        <label class="race-mode"><select id="raceMode" aria-label="单人比赛模式"><option value="solo">单人计时</option><option value="team">AI 车队赛</option><option value="chase">影子追捕</option></select></label>
         <label class="race-mode" id="aiOptions" hidden><select id="aiDifficulty" class="race-option" aria-label="AI 难度"><option value="standard">标准</option><option value="strong">强劲</option><option value="elite">紫牌挑战</option><option value="personal">个人最佳挑战</option></select><select id="aiCount" class="race-option" aria-label="对手数量"><option value="3" selected>3 名对手</option><option value="2">2 名对手</option><option value="1">1 名对手</option></select><small id="aiWins"></small></label>
       <button class="action primary" id="startTrial" type="button" aria-keyshortcuts="R">开始计时赛</button><small id="soloRulesStatus" class="mod-warning" role="status" hidden></small>
       <button class="action" id="storyContinue" type="button" hidden>继续剧情</button>

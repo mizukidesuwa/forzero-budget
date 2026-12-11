@@ -1,5 +1,5 @@
 // @ts-check
-import { ROAD_Y, cross, mix, normalize, subtract } from '../../../core/math.js';
+import { ROAD_Y, cross, lerpPoint, mix, normalize, subtract } from '../../../core/math.js';
 import { ROAD_CELL, courseFrame, putObstacle, streetCell } from '../../geometry.js';
 
 /** @typedef {[number, number]} Point */
@@ -12,6 +12,8 @@ import { ROAD_CELL, courseFrame, putObstacle, streetCell } from '../../geometry.
 /** @typedef {{ path: RoadPath, halfWidthAt: (distance: number) => number, materialAt: (distance: number) => Material, breaks?: number[], step?: number, markings?: boolean }} RoadStrip */
 /** @typedef {{ polygon: Polygon, uvs?: UV[], bounds: Bounds, material: Material, color: string, heights?: number[] }} RoadFace */
 /** @typedef {Pick<import('../../../core/shape.js').Shape, 'triangle'>} MeshSink */
+/** @typedef {[Point3, Point3]} RoadEdge */
+/** @typedef {Pick<import('../../../core/shape.js').Shape, 'triangle' | 'quad'>} VergeSink */
 
 const epsilon = 1e-7;
 
@@ -214,6 +216,8 @@ export function buildRoadCoverage(strips, { heightAt, step }) {
     const heightsByPoint = new Map();
     /** @type {Map<number, Point[]>} */
     const pointsByCell = new Map();
+    /** @type {Map<string, RoadEdge>} */
+    const perimeter = new Map();
     const preparedFaces = faces.map(face => {
       const heights = face.polygon.map((p, i) => {
         const [x, z] = p, key = pointKey(p);
@@ -263,6 +267,15 @@ export function buildRoadCoverage(strips, { heightAt, step }) {
         }
       }
 
+      // Paired edges are interior. Keep the split outline of the actual deck so
+      // every surviving span has one road plane and its exact rendered heights.
+      for (const [i, p] of outline.entries()) {
+        const q = outline[(i + 1) % outline.length];
+        const from = pointKey([p[0], p[2]]), to = pointKey([q[0], q[2]]);
+        if (from === to) continue;
+        const key = from < to ? `${from}|${to}` : `${to}|${from}`;
+        if (!perimeter.delete(key)) perimeter.set(key, [p, q]);
+      }
       if (outline.length === 3) {
         mesh.triangle(a, c, b, color, normal, [uvs[0], uvs[2], uvs[1]]);
         continue;
@@ -278,10 +291,92 @@ export function buildRoadCoverage(strips, { heightAt, step }) {
         mesh.triangle(center, outline[nextIdx], outline[i], color, normal, [centerUv, outlineUvs[nextIdx], outlineUvs[i]]);
       }
     }
+    return [...perimeter.values()];
   }
 
   /** @param {number} x @param {number} z */
   const materialAt = (x, z) => faceAt(x, z)?.material.kind ?? 'grass';
 
   return { deckAt, emit, uncovered, materialAt };
+}
+
+/**
+ * Cut a verge where it meets the canal so the bank stays joined and the bridge spans open water.
+ * @param {RoadEdge} edge @param {Polygon} water
+ * @param {(x: number, z: number, polygon: Polygon) => boolean} inWater @returns {RoadEdge[]}
+ */
+export function dryVergeEdges(edge, water, inWater) {
+  const [start, end] = edge, bounds = boundsOf([[start[0], start[2]], [end[0], end[2]]]);
+  const cuts = [0, 1];
+  for (const [i, a] of water.entries()) {
+    const b = water[(i + 1) % water.length];
+    if (Math.max(a[0], b[0]) < bounds.minX || Math.min(a[0], b[0]) > bounds.maxX ||
+        Math.max(a[1], b[1]) < bounds.minZ || Math.min(a[1], b[1]) > bounds.maxZ) continue;
+    const from = turn(a, b, [start[0], start[2]]), to = turn(a, b, [end[0], end[2]]);
+    if (from * to >= 0) continue;
+    const t = from / (from - to), x = mix(start[0], end[0], t), z = mix(start[2], end[2], t);
+    if (x >= Math.min(a[0], b[0]) - epsilon && x <= Math.max(a[0], b[0]) + epsilon &&
+        z >= Math.min(a[1], b[1]) - epsilon && z <= Math.max(a[1], b[1]) + epsilon) cuts.push(t);
+  }
+  cuts.sort((a, b) => a - b);
+  /** @type {RoadEdge[]} */
+  const spans = [];
+  for (let i = 1; i < cuts.length; i++) {
+    const from = cuts[i - 1], to = cuts[i], mid = (from + to) * .5;
+    if (to - from <= epsilon || inWater(mix(start[0], end[0], mid), mix(start[2], end[2], mid), water)) continue;
+    if (from === 0 && to === 1) return [edge];
+    spans.push([/** @type {Point3} */ (lerpPoint(start, end, from)), /** @type {Point3} */ (lerpPoint(start, end, to))]);
+  }
+  return spans;
+}
+
+/** @param {RoadEdge} edge @param {Polygon} facet */
+function clipVergeEdge([[px, , pz], [qx, , qz]], facet) {
+  /** @type {Point} */
+  const p = [px, pz];
+  /** @type {Point} */
+  const q = [qx, qz];
+  // A segment on a tile or diagonal boundary belongs to the grass-side facet.
+  if (!facet.some(point => turn(p, q, point) < -epsilon)) return null;
+  let first = 0, last = 1;
+  for (const [i, a] of facet.entries()) {
+    const b = facet[(i + 1) % facet.length];
+    const start = turn(a, b, p), end = turn(a, b, q);
+    if (start < -epsilon && end < -epsilon) return null;
+    if (start < -epsilon) first = Math.max(first, start / (start - end));
+    if (end < -epsilon) last = Math.min(last, start / (start - end));
+    if (last - first <= epsilon) return null;
+  }
+  return [first, last];
+}
+
+/**
+ * Connect a deck edge to each grass facet it crosses. The vertical faces have
+ * zero area in plan view, so the game's height queries ignore the seam itself.
+ * @param {VergeSink} mesh @param {RoadEdge} edge @param {Polygon} facet
+ * @param {(x: number, z: number) => number} groundAt @param {number[]} color
+ * @param {{ minLift: number, up: number }} style
+ */
+export function emitRoadVerge(mesh, edge, facet, groundAt, color, { minLift, up }) {
+  const range = clipVergeEdge(edge, facet);
+  if (!range) return;
+  const [start, end] = edge;
+  const length = Math.hypot(end[0] - start[0], end[2] - start[2]);
+  if (length <= epsilon) return;
+  const [p, q] = range.map(t => start.map((value, i) => mix(value, end[i], t)));
+  const floorP = [p[0], groundAt(p[0], p[2]), p[2]], floorQ = [q[0], groundAt(q[0], q[2]), q[2]];
+  const liftP = p[1] - floorP[1], liftQ = q[1] - floorQ[1];
+  if (Math.max(Math.abs(liftP), Math.abs(liftQ)) < minLift) return;
+  const nx = (end[2] - start[2]) / length, nz = (start[0] - end[0]) / length;
+  const normal = (/** @type {number} */ lift) => {
+    const sign = Math.sign(lift);
+    return normalize([nx * sign, up, nz * sign]);
+  };
+  if (liftP * liftQ < 0) {
+    const crossing = p.map((value, i) => mix(value, q[i], liftP / (liftP - liftQ)));
+    mesh.triangle(crossing, floorP, p, color, normal(liftP));
+    mesh.triangle(floorQ, crossing, q, color, normal(liftQ));
+  } else {
+    mesh.quad(floorQ, floorP, p, q, color, normal(liftP + liftQ));
+  }
 }

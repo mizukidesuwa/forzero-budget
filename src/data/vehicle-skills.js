@@ -1,6 +1,6 @@
 export const vehicleSkills = {
   bike: { action: '冲刺', meter: '冲刺耐力' },
-  trail: { action: '甩尾', meter: '牵引储备' },
+  trail: { action: '降档增压', meter: '增压储备' },
   ebike: { action: '超频', meter: '电量 / 温控' },
   chair: { action: '爆发', meter: '扭矩储备' },
 };
@@ -12,9 +12,11 @@ export const rocketSkill = {
 export const skillPhysics = {
   rocket: { boostTime: 2, cooldownTime: 8, force: 1.45, limit: 1.25 },
   trail: {
-    driftSpeed: 5, driftMinEnergy: .025, boostMinDriftTime: .4, boostEnergy: .08, boostTime: 1.2,
-    driftYaw: 1.34, driftForce: .91, driftDrain: .24, boostForce: 1.24, boostLimit: 1.045, recovery: .07,
-    driftGrip: 1.18, driftSlip: .19,
+    minSpeed: 2.0, minEnergy: .03,
+    drain: 1 / 2.2, recovery: 1 / 5.2,
+    midForce: 1.25, highForce: 1.12, midBandStart: 30 / 3.6, midBandEnd: 68 / 3.6,
+    boostLimitBonus: 6 / 3.6, boostDecayRate: 6.5,
+    lateralLoadStart: .55, lateralLoadFull: .80, powerSlipMax: .22,
   },
   ebike: {
     regenSpeed: 1, regenDrag: .46, minEnergy: .02, forceAndLimit: 1.18, drain: .42, overheatTime: 2.5,

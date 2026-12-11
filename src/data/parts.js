@@ -10,8 +10,10 @@ export const tyreChoices = {
     road: 1.029, grass: .91, grip: .88, loose: .88, drag: .93, grassDrag: 2.02, grassSlowdown: 4.85,
   },
   traction: {
-    name: '越野胎', note: '急弯、草地和湿地更稳，铺装路极速低 1.5%。',
-    road: .985, grass: 1.18, grip: 1.19, loose: 1.24, drag: 1.025, grassDrag: 1.46, grassSlowdown: 2.90, wetMitigate: .55,
+    name: '越野胎', note: '碎石极速接近铺装、雨天与积水抓地更稳，轻度压草恢复更快，柏油极速仅降 1%。',
+    road: .99, gravelRatio: .94, grass: 1.22, grip: 1.16, loose: 1.16, drag: 1.03,
+    grassDrag: 1.38, grassSlowdown: 2.40, wetMitigate: .55, puddleMitigate: .55,
+    landingStability: .12, offroadRecoveryScale: 1.25,
   },
   usedSlick: {
     name: '二手光头胎', note: '铺装极速高 1.5%、滚阻低 4%，湿地和碎石抓地差。',
@@ -68,34 +70,34 @@ export const vehicleTuningChoices = {
     { key: 'tyres', label: '轮胎', options: {
       stock: { name: '全地形均衡胎', note: '铺装与草地均衡发挥。' },
       road: { name: '公路半热熔', note: '铺装抓地 +10%、滚阻更低，碎石和草地更容易滑。', roadGrip: 1.10, rolling: .92, grassSpeed: .85, grassGrip: .84, gravelGrip: .87 },
-      mud: { name: '泥地钉胎', note: '碎石和湿地抓地更稳，草地极速 +10%，铺装极速低 3.5%。', grassSpeed: 1.10, grassGrip: 1.12, gravelGrip: 1.08, wetMitigate: .50, roadSpeed: .965, rolling: 1.10 },
+      mud: { name: '泥地钉胎', note: '碎石极速达铺装 94%、碎石/湿地/积水抓地大幅增强，轻度压草恢复更快，铺装极速仅低 1%。', roadSpeed: .99, rolling: 1.03, gravelRatio: .94, grassSpeed: 1.12, grassGrip: 1.16, gravelGrip: 1.16, wetMitigate: .55, puddleMitigate: .55, landingStability: .12, offroadRecoveryScale: 1.25 },
     } },
     { key: 'gears', label: '传动配比', options: {
       stock: { name: '均衡齿比', note: '低速爬坡与高速巡航均衡。' },
-      climb: { name: '攀爬大牙盘', note: '爬坡与出弯推力 +18%，铺装极速低 4%。', force: 1.18, highForce: .96, roadSpeed: .96 },
-      speed: { name: '高速小牙盘', note: '高速段加速更足，低速起步与爬坡推力低 15%。', force: .85, highForce: 1.14 },
+      climb: { name: '攀爬大牙盘', note: '爬坡与出弯推力 +22%，铺装极速低 4%。', force: 1.22, highForce: .96, roadSpeed: .96 },
+      speed: { name: '高速小牙盘', note: '极速增至 83 km/h、高速加速更足，低速起步推力低 10%。', roadSpeed: 83 / 76, force: .90, highForce: 1.18 },
     } },
     { key: 'suspension', label: '悬挂与制动', options: {
       stock: { name: '标准悬挂', note: '铺装制动与越野缓冲均衡。' },
       stiff: { name: '竞技硬避震', note: '铺装制动 +12%、转向更利落，碎石和草地抓地下降。', brakePower: 1.12, steerScale: 1.10, grassSlowdown: 1.25, grassGrip: .90, gravelGrip: .94 },
-      soft: { name: '长行程越野避震', note: '入草减速减 30%，碎石、草地和湿地更稳，转向响应降 10%。', grassSlowdown: .70, grassGrip: 1.10, gravelGrip: 1.06, wetMitigate: .35, steerScale: .90, brakeTurnLoss: .85 },
+      soft: { name: '长行程越野避震', note: '入草减速减 28%、落地稳态缓冲更强，碎石/草地/湿地更稳，转向响应降 8%。', grassSlowdown: .72, grassGrip: 1.10, gravelGrip: 1.06, wetMitigate: .35, steerScale: .92, brakeTurnLoss: .85, landingStability: .22 },
     } },
     { key: 'brakes', label: '制动分配', options: {
       stock: { name: '原厂制动分配', note: '直线制动与带刹入弯均衡。' },
       frontDisc: { name: '前轮强刹', note: '直线制动力提高 7%，带刹转向损失增加。', brakePower: 1.07, brakeTurnLoss: 1.28 },
       linked: { name: '联动制动', note: '湿地带刹入弯更稳，直线制动力降低 6%。', brakePower: .94, brakeTurnLoss: .72, wetBrakeMitigate: .25 },
     } },
-    { key: 'traction', label: '出弯牵引', options: {
-      stock: { name: '均衡牵引', note: '标准出弯牵引强度与持续时间。' },
-      quickEngage: { name: '快接合', note: '出弯牵引推力提高 8%，持续时间缩短 20%。', skillTuning: { boostForce: 1.08, boostTime: .80 } },
-      longDrive: { name: '长牵引', note: '出弯牵引持续时间延长 30%，推力降低 6%。', skillTuning: { boostForce: .94, boostTime: 1.30 } },
+    { key: 'traction', label: '高转增压', options: {
+      stock: { name: '均衡增压', note: '标准降档增压扭矩与储备恢复速度。' },
+      quickEngage: { name: '快响应增压', note: '降档增压中段扭矩 +7%、回充 +15%，单次消耗更快。', skillTuning: { midForce: 1.07, drain: 1.18, recovery: 1.15, slipScale: 1.08 } },
+      longDrive: { name: '长效高转', note: '降档增压持续更久、高转压弯尾部更稳，瞬时扭矩略降 4%。', skillTuning: { midForce: .96, drain: .84, recovery: .95, slipScale: .82 } },
     } },
   ],
   ebike: [
     { key: 'tyres', label: '轮胎', options: {
       stock: { name: '通勤标准胎', note: '城市铺装与湿地均衡。' },
       slick: { name: '低阻公路胎', note: '铺装滚阻降 15%，碎石抓地和草地极速下降。', rolling: .85, brakeTurnLoss: .88, grassSpeed: .86, grassGrip: .88, gravelGrip: .90 },
-      grip: { name: '宽齿防滑胎', note: '提升碎石、草地和湿地抓地，铺装滚阻增 12%。', grassSpeed: 1.08, grassGrip: 1.16, roadGrip: 1.06, gravelGrip: 1.10, wetMitigate: .50, rolling: 1.12 },
+      grip: { name: '宽齿防滑胎', note: '碎石极速达铺装 94%、碎石/湿地/积水抓地大幅增强，轻度压草恢复更快，滚阻仅增 3%。', roadSpeed: .99, rolling: 1.03, gravelRatio: .94, grassSpeed: 1.12, grassGrip: 1.18, roadGrip: 1.05, gravelGrip: 1.16, wetMitigate: .55, puddleMitigate: .55, landingStability: .12, offroadRecoveryScale: 1.25 },
     } },
     { key: 'motor', label: '电控输出', options: {
       stock: { name: '原厂配件', note: '铺装限速 25 km/h，碎石和草地输出低于标准电控。', roadSpeed: 25 / 48, grassSpeed: .72 },
@@ -125,7 +127,7 @@ export const vehicleTuningChoices = {
     { key: 'wheels', label: '驱动轮', options: {
       stock: { name: '实心标准轮', note: '36 km/h 极速上限，转向与通行均衡。' },
       indoor: { name: '室内轻阻轮', note: '转向响应 +16%、铺装滚阻降 12%，碎石抓地和草地极速下降。', steerScale: 1.16, rolling: .88, grassSpeed: .82, grassGrip: .84, gravelGrip: .87 },
-      outdoor: { name: '户外越野轮', note: '碎石和湿地抓地更稳，草地极速 +22%，转向响应降 10%。', grassSpeed: 1.22, grassGrip: 1.18, gravelGrip: 1.12, wetMitigate: .50, steerScale: .90, rolling: 1.08 },
+      outdoor: { name: '户外越野轮', note: '碎石极速达铺装 94%、碎石/湿地/积水抓地大幅增强，轻度压草恢复更快，转向响应降 6%。', roadSpeed: .99, rolling: 1.03, gravelRatio: .94, grassSpeed: 1.22, grassGrip: 1.20, gravelGrip: 1.16, wetMitigate: .55, puddleMitigate: .55, steerScale: .94, landingStability: .12, offroadRecoveryScale: 1.25 },
     } },
     { key: 'motor', label: '电机调校', options: {
       stock: { name: '标准输出', note: '平路与爬坡均衡。' },

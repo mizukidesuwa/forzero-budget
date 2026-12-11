@@ -3,20 +3,20 @@ import { ROAD_Y } from '../core/math.js';
 
 export const weatherTraction = {
   dry: { wetness: 0, gripScale: 1, brakeScale: 1, rain: false },
-  rain: { wetness: 1.0, gripScale: .85, brakeScale: .87, rain: true },
+  rain: { wetness: 1.0, gripScale: .78, brakeScale: .82, rain: true },
 };
 
 export const surfacePhysics = {
   paved: { force: 5.28, overspeedSlowdown: 3.75 },
-  grass: { bicycleForce: 4.08, poweredForce: 3.40 },
-  grassShoulder: Object.freeze({ graceSeconds: .42, minPenalty: .25, recoveryRate: 2.5 }),
+  grass: { bicycleForce: 4.28, poweredForce: 3.85 },
+  grassShoulder: Object.freeze({ graceSeconds: .55, graceDistance: 4.5, minPenalty: .16, recoveryDelay: .30, recoveryRate: 2.5 }),
   bicycleGravel: {
-    speedFromGrass: 1.32, sprintSpeedScale: 1.14,
+    speedFromGrass: 1.2276923076923076, sprintSpeedScale: 1.14,
     rollingBlend: .36, gripBlend: .40, force: 4.82,
-    slowdownMin: 1.55, slowdownMax: 2.15, grassSlowdownMin: 2.9, grassSlowdownRange: 2.0,
+    slowdownMin: 1.55, slowdownMax: 2.15, grassSlowdownMin: 2.35, grassSlowdownRange: 2.0,
     sprintForceScale: .68, sprintDrainScale: 1.18,
   },
-  puddle: { gripScale: .63, slipAdded: .12, splashMinSpeed: 2 },
+  puddle: { gripScale: .63, slipAdded: .11, splashMinSpeed: 2, entryTime: .11, exitTime: .35 },
 };
 
 // Step dimensions in world meters. Grade is rise divided by horizontal distance.
@@ -40,6 +40,16 @@ export const terrainContactRules = Object.freeze({
   landingSpeed: 3.2,
   airDrag: .09,
   oneWheelGrip: .55,
+  slopeWindowMeters: .8,
+  crestMaxUpSpeed: .15,
+  lipMinGrade: .13,
+  lipMinSpan: .65,
+  lipSpeedScale: .90,
+  lipMaxUpSpeed: 2.15,
+  airPitchRate: 5.5,
+  airPitchMaxRate: .96,
+  landingSpeedLoss: .12,
+  landingRecoveryTime: .32,
 });
 
 export const windPhysics = {

@@ -24,3 +24,8 @@ export {
 } from './campus-v220.js';
 export { emitFrontageCourse } from './frontage-course.js';
 export { emitCantedBay, emitSashWindow, emitSteppedGable } from './architectural-frontage.js';
+export { emitMasonryArch, emitStoneParapet } from './masonry-arch.js';
+export {
+  emitColonialHouse, emitTreeGrove, emitCliffOutcrop, emitCoastalPalm, emitTrailArch, emitRoadChevron,
+  emitValveTower, emitBrickChimney, emitTimberJetty, emitMountainPine,
+} from './mountain-scenery.js';

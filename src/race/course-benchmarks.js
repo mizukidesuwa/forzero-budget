@@ -87,6 +87,21 @@ export function makeBenchmark(event, vehicle = 'bike', drive = null, useBuildPac
   const interval = recordingRules(vehicle).interval;
   const cornerPace = useBuildPace ? tuning.cornerPace : vehicle === 'trail' ? Math.sqrt(tuning.roadGrip / stockBike.roadGrip) : 1;
   const braking = benchmarkRules.braking * (useBuildPace ? tuning.brakePower : 1);
+  // Pre-compute backward braking envelope for high-speed vehicles so narrow hairpins are anticipated early.
+  let plannedCap = null;
+  if (!cycling && event.plan?.raw?.length) {
+    const raw = event.plan.raw;
+    const ds = event.plan.spacing;
+    const decel = braking * .86;
+    plannedCap = new Float64Array(raw.length);
+    for (let i = 0; i < raw.length; i++) {
+      plannedCap[i] = Math.min(top, raw[i] * .96 * cornerPace + .22);
+    }
+    for (let i = raw.length - 2; i >= 0; i--) {
+      const prev = plannedCap[i + 1];
+      plannedCap[i] = Math.min(plannedCap[i], Math.sqrt(prev * prev + 2 * decel * ds));
+    }
+  }
   let distance = -benchmarkRules.startOffset, speed = 0, time = 0, last = 0, gateIndex = 0;
   /** @param {number} at @param {number} velocity @param {number} t */
   const pose = (at, velocity, t) => {
@@ -108,7 +123,10 @@ export function makeBenchmark(event, vehicle = 'bike', drive = null, useBuildPac
       : event.elevation || event.flyover ? query.riderGrade(query.courseGround(event, sample.p), Math.atan2(sample.f[2], sample.f[0])) : 0;
     const material = query.courseSurfaceKind(event, sample.p);
     const surfaceTop = material === 'paved' ? top : material === 'gravel' ? gravelTop : tuning.grassSpeed;
-    const pace = Math.min(surfaceTop * (1 - clamp(grade * 1.45, 0, .23)), plannedSpeed(event, distance + 1.2) * .96 * cornerPace + .22);
+    const rawCorner = plannedCap
+      ? plannedCap[clamp(Math.round((distance + 1.2) / event.plan.spacing), 0, plannedCap.length - 1)]
+      : plannedSpeed(event, distance + 1.2) * .96 * cornerPace + .22;
+    const pace = Math.min(surfaceTop * (1 - clamp(grade * 1.45, 0, .23)), rawCorner);
     speed += clamp(pace - speed, -braking * dt, (acceleration - 9.81 * grade) * dt);
     const next = distance + speed * dt;
     while (event.gates[gateIndex] && event.gates[gateIndex].distance <= next) {

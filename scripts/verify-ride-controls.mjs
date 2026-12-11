@@ -88,26 +88,34 @@ if (captureFrom) {
 } else {
   const { createRideFeedback, rideAudioTargets } = await import('../src/ride/ride-feedback.js');
   const { rampKeyboardSteering } = await import('../src/ride/control-state.js');
-  const { keyboardSteering } = await import('../src/data/ride-controls.js');
+  const { keyboardSteering, vehicleHandling } = await import('../src/data/ride-controls.js');
   const baseline = JSON.parse(fs.readFileSync(new URL('fixtures/ride-controls-v2.6.6.json', import.meta.url)));
   assert.equal(baseline.sourceRevision, sourceRevision);
   for (const [key, actual] of Object.entries(matrix)) {
     const former = baseline.matrix[key];
     const [vehicle, weather] = key.split('/');
+    const handling = vehicleHandling[vehicle];
     for (const [label, speed] of [['lowTurn', 4], ['highTurn', 11]]) {
-      assert.equal(actual[label][0][0], former[label][0][0], key + ' initial steering rate preserved');
+      const rate = game.mix(handling.steerRateLow, handling.steerRateHigh, game.clamp(speed / handling.speedNorm, 0, 1));
+      const expectedFirstSteer = round(1 - Math.exp(-rate * step));
+      assert.ok(Math.abs(actual[label][0][0] - expectedFirstSteer) <= 1e-4, key + ' initial steering rate matches vehicleHandling');
       const radius = actual[label][5], formerRadius = former[label][5];
-      assert.ok(Number.isFinite(radius) && radius >= formerRadius - 1e-6, key + ' steady turn respects grip cap');
+      if (weather === 'rain' && label === 'highTurn') {
+        assert.ok(Number.isFinite(radius) && radius > matrix[`${vehicle}/day`][label][5], key + ' rain widens turning radius');
+      } else {
+        assert.ok(Number.isFinite(radius) && radius >= formerRadius * .92, key + ' steady turn respects grip cap');
+      }
       if (label === 'highTurn' && vehicle !== 'chair') {
-        assert.ok(Math.abs(actual[label][10][2]) <= Math.abs(former[label][10][2]) + .05, key + ' flip inertia transitions across zero lean');
+        assert.ok(Math.abs(actual[label][10][2]) <= handling.maxLean + .05, key + ' flip inertia transitions within lean cap');
       }
       const mirrored = turning(vehicle, weather, speed, left);
       assert.deepEqual(mirrored, actual[label].map(sample => Array.isArray(sample) ? sample.map(value => value === 0 ? 0 : -value) : sample));
     }
     for (const label of ['brake', 'downhillBrake']) {
       assert.ok(actual[label].first < former[label].first, key + ' stronger initial bite');
-      assert.ok(actual[label].distance <= former[label].distance, key + ' stopping distance');
-      assert.ok(actual[label].distance > former[label].distance * .8, key + ' preserves the effective brake limit');
+      const brakeAllowance = vehicle === 'trail' ? (weather === 'rain' ? 1.12 : 1.06) : (weather === 'rain' ? 1.08 : 1.01);
+      assert.ok(actual[label].distance <= former[label].distance * brakeAllowance, key + ' stopping distance within v4 envelope');
+      assert.ok(actual[label].distance > former[label].distance * .75, key + ' preserves the effective brake limit');
       assert.equal(actual[label].heldSpeed, 0, key + ' remains stationary with brake held');
       assert.equal(actual[label].heldDistance, 0, key + ' holds position with brake held');
       assert.equal(former[label].heldSpeed, -2.18, key + ' captures former reverse behavior');
@@ -312,6 +320,33 @@ if (captureFrom) {
   assert.ok(!playerWinCallout.detail.includes('规则未核实') && !playerWinCallout.detail.includes('历史最佳'), 'Finish screen omits legacy rule-unverified text');
   assert.ok(playerWinCallout.detail.includes('战胜 AI · 累计 3 胜') && !playerWinCallout.detail.includes('AI 夺冠'), 'Player beating AI reports player win');
 
-  console.log('Ride controls v2 steering symmetry, flip inertia, trail braking, wall slide, brake taps, slope holds and reverse passed.');
+  // v4 chassis differentiation, wet friction circle, and grass-shoulder dual limits.
+  assert.ok(matrix['chair/day'].brake.distance < matrix['ebike/day'].brake.distance &&
+    matrix['ebike/day'].brake.distance < matrix['bike/day'].brake.distance &&
+    matrix['bike/day'].brake.distance < matrix['trail/day'].brake.distance,
+    'Four-vehicle dry braking distances follow chair < ebike < bike < trail');
+  assert.ok(Math.abs(matrix['trail/day'].highTurn[4][2]) > Math.abs(matrix['bike/day'].highTurn[4][2]),
+    'Motorcycle leans deeper in steady high-speed turns than bicycle');
+
+  const wetBrakeTurn = makeRig('bike', 'rain'), wetCoastTurn = makeRig('bike', 'rain');
+  wetBrakeTurn.rider.speed = wetCoastTurn.rider.speed = 9;
+  for (let i = 0; i < 30; i++) {
+    wetBrakeTurn.tick({ ...neutral, right: true, steering: .65 });
+    wetCoastTurn.tick({ ...neutral, right: true, steering: .65 });
+  }
+  const steadySlip = wetBrakeTurn.rider.slip;
+  for (let i = 0; i < 15; i++) {
+    wetBrakeTurn.tick({ ...neutral, brake: true, brakePressure: .85, right: true, steering: .65 });
+    wetCoastTurn.tick({ ...neutral, right: true, steering: .65 });
+  }
+  assert.ok(wetBrakeTurn.rider.yawRate < wetCoastTurn.rider.yawRate && wetBrakeTurn.rider.slip > wetCoastTurn.rider.slip,
+    'Wet friction circle reduces available cornering grip under heavy braking');
+  const slipDuringBrake = wetBrakeTurn.rider.slip, yawDuringBrake = wetBrakeTurn.rider.yawRate;
+  for (let i = 0; i < 45; i++) wetBrakeTurn.tick({ ...neutral, right: true, steering: .65 });
+  assert.ok(wetBrakeTurn.rider.slip < slipDuringBrake * .75 && wetBrakeTurn.rider.slip <= steadySlip + .05 &&
+    wetBrakeTurn.rider.yawRate > yawDuringBrake,
+    'Releasing the brake restores wet cornering stability');
+
+  console.log('Ride controls v4 steering symmetry, vehicle differentiation, wet friction circle, flip inertia, trail braking, wall slide, brake taps, slope holds and reverse passed.');
   console.log('Responsive feedback, skid/surface/freewheel targets and the rainy ¥400 Dujuan finish at 30/60/120 FPS passed.');
 }

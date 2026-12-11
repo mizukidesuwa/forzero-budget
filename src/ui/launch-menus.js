@@ -135,6 +135,7 @@ export function installMenus(race, getActiveCampus) {
   function refresh() {
     const zh = document.documentElement.lang !== 'en',
       phase = $('stage').dataset.phase || 'free';
+    const workshopSupported = supportsRouteSource(getActiveCampus(), 'network');
     nav.setAttribute('aria-label', lang('主菜单', 'Main menu'));
     for (const [key, z, e] of navLabels) buttons[key].textContent = zh ? z : e;
     buttons.garage.disabled = $('bikeButton').disabled;
@@ -142,10 +143,17 @@ export function installMenus(race, getActiveCampus) {
     buttons.challenges.setAttribute('aria-expanded', String(pane === 'challenges'));
     $('rcMedals').disabled = $('medalButton').disabled;
     for (const { b, label, zh: z, en: e, caption } of wrappers) {
-      label.textContent = zh ? z : e;
+      if (b === workshop && !workshopSupported) {
+        label.textContent = lang(
+          '本地图提供固定赛线。到「挑战与联机」可导入或分享路线代码。',
+          'This map offers fixed courses. Import or share route codes under Challenges & online.'
+        );
+      } else {
+        label.textContent = zh ? z : e;
+      }
       if (caption) b.textContent = caption[zh ? 0 : 1];
     }
-    workshop.disabled = !supportsRouteSource(getActiveCampus(), 'network') || phase !== 'free';
+    workshop.disabled = !workshopSupported || phase !== 'free';
     $('rcCourier').disabled = $('courierButton').disabled || $('courierButton').hidden;
     if ($('courierButton').getAttribute('aria-pressed') === 'true')
       $('rcCourier').textContent = lang('结束闪送', 'End delivery');

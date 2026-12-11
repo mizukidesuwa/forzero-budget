@@ -124,6 +124,7 @@ try {
     return !u.onlineHostControls.open && u.onlineRuleFields.parentElement===u.onlineLobbyRules &&
       document.querySelectorAll('#onlineRuleFields').length===1;
   })()`),'The lobby reuses the setup form');
+  await wait(setupPage, '!__FORZERO__.ui.onlineBudget.disabled', 'room budget control enabled');
   await setupPage.evalPage(`(()=>{
     const u=__FORZERO__.ui;
     u.onlineHostControls.open=true;
@@ -133,14 +134,19 @@ try {
     u.onlineBudgetMax.value='570';
     u.onlineBudgetApply.click();
   })()`);
-  await wait(setupPage,"__FORZERO__.onlineRoom.state.budgetRule?.min===235 && __FORZERO__.onlineRoom.state.budgetRule?.max===570",'custom room budget applied');
+  // The server can broadcast the new rule before the command response frees the controls.
+  await wait(setupPage, `(() => {
+    const { onlineRoom, ui } = __FORZERO__;
+    const rule = onlineRoom.state.budgetRule;
+    return rule?.mode === 'random' && rule.min === 235 && rule.max === 570 && !ui.onlineBudget.disabled;
+  })()`, 'custom room budget applied and control enabled');
   await setupPage.evalPage(`(()=>{
     const u=__FORZERO__.ui;
     u.onlineBudget.value='open';
     u.onlineBudget.dispatchEvent(new Event('change'));
     u.onlineHostControls.open=false;
   })()`);
-  await wait(setupPage,"__FORZERO__.onlineRoom.state.budgetRule?.mode==='open' && __FORZERO__.ui.onlineBudgetRange.hidden",'fixed budget control collapsed');
+  await wait(setupPage,"__FORZERO__.onlineRoom.state.budgetRule?.mode==='open' && __FORZERO__.ui.onlineBudgetRange.hidden",'open budget hides the custom range');
   await pages[1].evalPage(`(()=>{
     const {ui}=__FORZERO__;
     const mode=ui.raceMode;

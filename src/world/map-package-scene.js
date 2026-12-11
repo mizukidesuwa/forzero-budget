@@ -1,13 +1,19 @@
 // @ts-check
 import { frontageMaterial as finish, londonBoundaryRail } from '../data/map-assets.js';
-import { add, clamp, ROAD_Y, scale } from '../core/math.js';
+import { add, clamp, cross, mix, normalize, ROAD_Y, scale, subtract, WATER_Y } from '../core/math.js';
 import { flyoverClearance } from '../data/traffic.js';
 import { terrainStepRules } from '../data/surfaces.js';
 import { facadeMaterials, mapAuthoringLimits as limits, mapColliderMargin, mapTerrainAppearance } from '../data/map-authoring.js';
-import { emitFloweringTree, emitReedClump, emitParkPavilion, emitFrontageCourse, emitBoundaryRail, emitSashWindow, emitCantedBay, emitSteppedGable, createCycleFootbridge, emitCycleFootbridge, emitCampusPortal, emitBarrier, emitParkBench, emitQuarryBlock, emitStreetLamp, emitStreetTreeBed } from './assets/index.js';
+import {
+  emitFloweringTree, emitMountainTree, emitMasonryArch, emitStoneParapet,
+  emitColonialHouse, emitTreeGrove, emitCliffOutcrop, emitCoastalPalm, emitTrailArch, emitRoadChevron,
+  emitValveTower, emitBrickChimney, emitTimberJetty, emitMountainPine, emitParkBackdropHill,
+  emitReedClump, emitParkPavilion, emitFrontageCourse, emitBoundaryRail, emitSashWindow, emitCantedBay, emitSteppedGable,
+  createCycleFootbridge, emitCycleFootbridge, emitCampusPortal, emitBarrier, emitParkBench, emitQuarryBlock, emitStreetLamp, emitStreetTreeBed,
+} from './assets/index.js';
 import {
   addLampSite, along, courseFrame, foliage, campusFootprint, closeToBlock, emitTerrain, indexStreets, joinTrack,
-  makeCourse, nearestPathSpot, ribbon, road, scenery, street, streetCell, streetGapSquared,
+  makeCourse, nearestPathSpot, offsetVertex, ribbon, road, scenery, street, streetCell, streetGapSquared, treeSites, water,
 } from './geometry.js';
 import { MapPackageError } from './map-package-format.js';
 import { courseDeckRiseAt } from './query.js';
@@ -16,7 +22,7 @@ import { courseDeckRiseAt } from './query.js';
 /** @typedef {import('./map-package-format.js').MapAsset} MapAsset */
 /** @typedef {import('./map-package-format.js').MapSpawn} MapSpawn */
 /** @typedef {ReturnType<typeof street>} RoadPath */
-/** @typedef {{scenery: Pick<typeof scenery, 'box' | 'quad' | 'tube' | 'triangle'>, foliage: Pick<typeof foliage, 'ellipsoid'|'tube'|'triangle'>, footprint?: (x: number, z: number, width: number, depth: number, yaw: number, height: number) => void, lamp?: (position: number[]) => void}} MapAssetSinks */
+/** @typedef {{scenery: Pick<typeof scenery, 'box' | 'quad' | 'tube' | 'triangle'>, foliage: Pick<typeof foliage, 'ellipsoid'|'tube'|'triangle'>, footprint?: (x: number, z: number, width: number, depth: number, yaw: number, height: number) => void, lamp?: (position: number[]) => void, treeSite?: (x: number, z: number, radius: number) => void, groundOffset?: (x: number, z: number) => number}} MapAssetSinks */
 
 /** @param {MapAsset} spec @param {MapAssetSinks} sinks */
 function emitMapAsset(spec, sinks) {
@@ -29,6 +35,28 @@ function emitMapAsset(spec, sinks) {
       sinks.footprint?.(x,z,width,.39,yaw,londonBoundaryRail.height);
       return emitBoundaryRail({from:[x-dx,z-dz],to:[x+dx,z+dz],style:londonBoundaryRail,endPost:true},sinks);
     }
+    case 'colonial-house': return emitColonialHouse(spec, sinks);
+    case 'tree-grove': return emitTreeGrove(spec, sinks);
+    case 'cliff-outcrop': return emitCliffOutcrop(spec, sinks);
+    case 'coastal-palm': return emitCoastalPalm(spec, sinks);
+    case 'trail-arch': return emitTrailArch(spec, sinks);
+    case 'road-chevron': return emitRoadChevron(spec, sinks);
+    case 'valve-tower': return emitValveTower(spec, sinks);
+    case 'brick-chimney': return emitBrickChimney(spec, sinks);
+    case 'timber-jetty': return emitTimberJetty(spec, sinks);
+    case 'mountain-pine': return emitMountainPine(spec, sinks);
+    case 'hillside-tree':
+      return emitMountainTree(
+        { x: spec.x, y: 0, z: spec.z, height: spec.height, roadside: true, withTrunk: true },
+        {
+          scenery: sinks.scenery,
+          foliage: sinks.foliage,
+          trunkFootprint: (root, top, radius) =>
+            sinks.footprint?.(root[0], root[2], Math.max(0.38, radius * 2.1), Math.max(0.38, radius * 2.1), 0, Math.max(2.2, top[1])),
+        },
+      );
+    case 'masonry-arch': return emitMasonryArch(spec, sinks);
+    case 'stone-parapet': return emitStoneParapet(spec, sinks);
     case 'flowering-tree':
       sinks.footprint?.(spec.x, spec.z, .46, .46, 0, 2.4);
       return emitFloweringTree({ ...spec, y: 0, size: 1 }, sinks);
@@ -102,6 +130,7 @@ export function createMapPackageScene(pack) {
     emitMapAsset(spec, {
       scenery: { box() {}, quad() {}, tube() {}, triangle() {} },
       foliage: { ellipsoid() {}, tube() {}, triangle() {} },
+      groundOffset: (tx, tz) => rideElevation(tx, tz) - y,
       footprint: (x, z, w, depth, yaw, top) => footprints.push(campusFootprint(x, z, w, depth, yaw, y + top)),
     });
   }
@@ -230,16 +259,73 @@ export function createMapPackageScene(pack) {
     }
   }
 
+  /** @param {import('./map-package-format.js').MapWater} pond */
+  const isReflectivePond = pond => Math.abs(pond.level - WATER_Y) <= 0.15;
+  /** @type {{ x: number, z: number, low: [number, number, number], high: [number, number, number] }[]} */
+  const reflectionBounds = [];
+  for (const pond of ponds) {
+    if (!isReflectivePond(pond)) continue;
+    for (let x = pond.minX; x < pond.maxX; x += 95) {
+      for (let z = pond.minZ; z < pond.maxZ; z += 95) {
+        const x2 = Math.min(pond.maxX, x + 95), z2 = Math.min(pond.maxZ, z + 95);
+        reflectionBounds.push({
+          x: (x + x2) * 0.5, z: (z + z2) * 0.5,
+          low: [x - 0.5, WATER_Y, z - 0.5], high: [x2 + 0.5, WATER_Y, z2 + 0.5],
+        });
+      }
+    }
+  }
+
+  const useMarkedRoadUvs = rows > 33 || columns > 33 || pack.assetVersion >= 7;
+  const flyoverRoadIds = new Set(courses.filter(course => course.flyover).flatMap(course => course.sections.map(part => part.road)));
+
   function buildScene() {
-    for (const { minX, minZ, maxX, maxZ, level } of ponds) {
-      scenery.quad([minX, level, minZ], [minX, level, maxZ], [maxX, level, maxZ], [maxX, level, minZ], mapTerrainAppearance.water);
+    for (const pond of ponds) {
+      const { minX, minZ, maxX, maxZ, level } = pond;
+      if (isReflectivePond(pond)) {
+        water.triangle([minX, level, minZ], [minX, level, maxZ], [maxX, level, maxZ], mapTerrainAppearance.water, [0, 1, 0]);
+        water.triangle([minX, level, minZ], [maxX, level, maxZ], [maxX, level, minZ], mapTerrainAppearance.water, [0, 1, 0]);
+      } else {
+        scenery.quad([minX, level, minZ], [minX, level, maxZ], [maxX, level, maxZ], [maxX, level, minZ], mapTerrainAppearance.water);
+      }
+    }
+    if (reflectionBounds.length > 0 && useMarkedRoadUvs) {
+      const seaPad = 1100;
+      const seaColor = mapTerrainAppearance.water;
+      /** @param {number} ax @param {number} bx @param {number} az @param {number} bz */
+      const emitSeaStrip = (ax, bx, az, bz) => {
+        water.triangle([ax, WATER_Y, az], [ax, WATER_Y, bz], [bx, WATER_Y, bz], seaColor, [0, 1, 0]);
+        water.triangle([ax, WATER_Y, az], [bx, WATER_Y, bz], [bx, WATER_Y, az], seaColor, [0, 1, 0]);
+      };
+      emitSeaStrip(minX - seaPad, maxX + seaPad, minZ - seaPad, minZ);
+      emitSeaStrip(minX - seaPad, maxX + seaPad, maxZ, maxZ + seaPad);
+      emitSeaStrip(minX - seaPad, minX, minZ, maxZ);
+      emitSeaStrip(maxX, maxX + seaPad, minZ, maxZ);
+
+      const cx = (minX + maxX) * 0.5, cz = (minZ + maxZ) * 0.5;
+      const spanX = maxX - minX, spanZ = maxZ - minZ;
+      /** @type {[number, number, number, number, number, string, number, 'x' | 'z'][]} */
+      const distantRidges = [
+        [cx - spanX * 0.65, minZ - 290, 210, 110, 86, '#6b8178', 0.14, 'x'],
+        [cx + spanX * 0.05, minZ - 320, 250, 120, 108, '#657c75', -0.08, 'x'],
+        [maxX + 270, minZ - 190, 190, 105, 74, '#6f857b', -0.52, 'x'],
+        [maxX + 340, cz + spanZ * 0.10, 115, 220, 52, '#6c837c', 0.18, 'z'],
+        [maxX + 280, maxZ + 270, 175, 95, 42, '#667d78', 0.48, 'x'],
+        [cx - spanX * 0.10, maxZ + 340, 230, 105, 44, '#647b77', -0.10, 'x'],
+        [minX - 280, maxZ + 250, 180, 100, 48, '#687f79', -0.44, 'x'],
+        [minX - 330, cz - spanZ * 0.05, 115, 230, 68, '#6a8078', -0.15, 'z'],
+      ];
+      for (const [hx, hz, rx, rz, height, col, yaw, axis] of distantRidges) {
+        emitParkBackdropHill({ x: hx, z: hz, rx, rz, height, color: col, yaw, axis }, { scenery });
+      }
     }
     emitTerrain(mesh => {
       for (let row = 0; row < rows - 1; row++) for (let column = 0; column < columns - 1; column++) {
         const x = minX + column * dx, z = minZ + row * dz;
         const a = [x, height(column, row), z], b = [x + dx, height(column + 1, row), z];
         const c = [x + dx, height(column + 1, row + 1), z + dz], d = [x, height(column, row + 1), z + dz];
-        mesh.quad(a, d, c, b, color);
+        mesh.triangle(a, d, c, color, normalize(cross(subtract(d, a), subtract(c, a))));
+        mesh.triangle(a, c, b, color, normalize(cross(subtract(c, a), subtract(b, a))));
       }
     });
     const roadSurface = {
@@ -249,10 +335,89 @@ export function createMapPackageScene(pack) {
         road.quad(withHeight(a), withHeight(b), withHeight(c), withHeight(d), color);
       },
     };
-    for (const lane of lanes) ribbon(roadSurface, lane.path, -lane.halfWidth, lane.halfWidth, ROAD_Y,
-      mapTerrainAppearance[lane.surface], 0, lane.path.length);
-    for(const bridge of bridges) emitCycleFootbridge(bridge,{scenery});
+    if (useMarkedRoadUvs) {
+      const liftRoad = (/** @type {number[]} */ [x, y, z]) => [x, y + rideElevation(x, z), z];
+      const upNormal = (/** @type {number[]} */ p0, /** @type {number[]} */ p1, /** @type {number[]} */ p2) => {
+        const n = normalize(cross(subtract(p1, p0), subtract(p2, p0)));
+        return n[1] < 0 ? scale(n, -1) : n;
+      };
+      const gravelEndpoints = lanes
+        .filter(item => item.surface === 'gravel')
+        .flatMap(item => {
+          const [sx, , sz] = along(item.path, 0);
+          const [ex, , ez] = along(item.path, item.path.length);
+          return [
+            { x: sx, z: sz, halfWidth: item.halfWidth },
+            { x: ex, z: ez, halfWidth: item.halfWidth },
+          ];
+        });
+      /** @param {readonly number[]} pt */
+      const matchingGravelWidth = pt => gravelEndpoints.find(ep => Math.hypot(pt[0] - ep.x, pt[2] - ep.z) <= limits.sectionConnection)?.halfWidth ?? null;
+      for (const lane of lanes) {
+        const len = lane.path.length;
+        const sections = Math.max(1, Math.ceil(len / 0.72));
+        const rawStrips = Math.max(4, Math.ceil((lane.halfWidth * 2) / 1.6));
+        const strips = rawStrips % 2 === 0 ? rawStrips : rawStrips + 1;
+        const markedPaved = lane.surface === 'paved' && lane.halfWidth >= 2.6;
+        const roadOffsetY = ROAD_Y + (lane.surface === 'paved' ? 0.012 : 0.005);
+        const isFlyoverLane = flyoverRoadIds.has(lane.id);
+        const startGravelHalf = lane.surface === 'paved' ? matchingGravelWidth(along(lane.path, 0)) : null;
+        const endGravelHalf = lane.surface === 'paved' ? matchingGravelWidth(along(lane.path, len)) : null;
+        /** @param {number} d */
+        const halfWidthAt = d => {
+          let w = lane.halfWidth;
+          if (startGravelHalf !== null && d < 6.0) {
+            const t = d / 6.0;
+            w = mix(startGravelHalf, w, t * t * (3 - 2 * t));
+          }
+          if (endGravelHalf !== null && len - d < 6.0) {
+            const t = (len - d) / 6.0;
+            w = mix(endGravelHalf, w, t * t * (3 - 2 * t));
+          }
+          return w;
+        };
+        /** @param {number} d @param {boolean} inApron */
+        const vAt = (d, inApron) => (inApron ? -2.0 : markedPaved ? d + 1.01 : lane.surface === 'paved' ? -2.0 : -1.0);
+        const surfaceColor = mapTerrainAppearance[lane.surface];
+        let a = courseFrame(lane.path, 0), da = 0;
+        for (let i = 1; i <= sections; i++) {
+          const db = mix(0, len, i / sections);
+          const b = courseFrame(lane.path, db);
+          if (isFlyoverLane) {
+            const mx = (a.p[0] + b.p[0]) * 0.5, mz = (a.p[2] + b.p[2]) * 0.5;
+            if (flyoverAt(mx, mz) !== null || bridges.some(br => br.landingAt(mx, mz))) {
+              a = b;
+              da = db;
+              continue;
+            }
+          }
+          const dMid = (da + db) * 0.5;
+          const inApron = (startGravelHalf !== null && dMid < 3.5) || (endGravelHalf !== null && len - dMid < 3.5);
+          const va = vAt(da, inApron), vb = vAt(db, inApron);
+          const wa = halfWidthAt(da), wb = halfWidthAt(db);
+          for (let s = 0; s < strips; s++) {
+            const u0 = -1 + (2 * s) / strips, u1 = -1 + (2 * (s + 1)) / strips;
+            const p00 = liftRoad(offsetVertex(a, u0 * wa, roadOffsetY));
+            const p10 = liftRoad(offsetVertex(b, u0 * wb, roadOffsetY));
+            const p11 = liftRoad(offsetVertex(b, u1 * wb, roadOffsetY));
+            const p01 = liftRoad(offsetVertex(a, u1 * wa, roadOffsetY));
+            road.triangle(p00, p10, p11, surfaceColor, upNormal(p00, p10, p11), [[u0, va], [u0, vb], [u1, vb]]);
+            road.triangle(p00, p11, p01, surfaceColor, upNormal(p00, p11, p01), [[u0, va], [u1, vb], [u1, va]]);
+          }
+          a = b;
+          da = db;
+        }
+      }
+    } else {
+      for (const lane of lanes) {
+        ribbon(roadSurface, lane.path, -lane.halfWidth, lane.halfWidth, ROAD_Y, mapTerrainAppearance[lane.surface], 0, lane.path.length);
+      }
+    }
+    for (const bridge of bridges) emitCycleFootbridge(bridge, { scenery, insetPiers: useMarkedRoadUvs });
     for (const { spec, y } of assetsAtHeight) {
+      if (spec.id === 'hillside-tree' || spec.id === 'flowering-tree') {
+        treeSites.push({ x: spec.x, z: spec.z, r: spec.id === 'hillside-tree' ? spec.height * 0.45 : 2.1, color: 0 });
+      }
       /** @param {number[]} p */
       const lift = ([x, base, z]) => [x, y + base, z];
       if(spec.id==='street-frontage') {
@@ -267,6 +432,8 @@ export function createMapPackageScene(pack) {
       }
       emitMapAsset(spec, {
         lamp: position => addLampSite(lift(position)),
+        treeSite: (tx, tz, radius) => treeSites.push({ x: tx, z: tz, r: radius, color: 0 }),
+        groundOffset: (tx, tz) => rideElevation(tx, tz) - y,
         foliage: {
           ellipsoid(p,r,color,lon,lat,roll,yaw) { foliage.ellipsoid(lift(p),r,color,lon,lat,roll,yaw); },
           tube(a,b,r1,r2,color,sides,capped) { foliage.tube(lift(a),lift(b),r1,r2,color,sides,capped); },
@@ -304,6 +471,7 @@ export function createMapPackageScene(pack) {
       },
       terrainMeshHeight: (/** @type {number} */ x, /** @type {number} */ z) => inside(x, z) ? rideElevation(x, z) : null,
       nearestSafeRoad,
+      getReflectionBounds: () => reflectionBounds,
       riderGrade: (/** @type {number[]} */ [x, y, z], /** @type {number} */ heading) => {
         const a = Math.cos(heading) * .5, b = Math.sin(heading) * .5;
         const deck=flyoverAt(x,z);

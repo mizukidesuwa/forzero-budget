@@ -29,7 +29,7 @@ export function updateRaceOptions(ui, race, locked) {
     }
     if (ui.aiDifficulty.selectedOptions[0]?.disabled) ui.aiDifficulty.value = 'standard';
     const vehicle = race.entryVehicle, difficulty = ui.aiDifficulty.value;
-    const wins = mode === 'chase' ? ShadowChase.progress.wins : aiWins(event, vehicle, mode, difficulty);
+    const wins = mode === 'chase' ? ShadowChase.progress.wins : aiWins(event, vehicle, difficulty);
     if (winsShown?.event !== event || winsShown.vehicle !== vehicle || winsShown.wins !== wins ||
         winsShown.mode !== mode || winsShown.difficulty !== difficulty || winsShown.language !== getLanguage()) {
       ui.aiWins.textContent = mode === 'chase' ? message`${wins} 拦截` : message`${wins} 胜`;
