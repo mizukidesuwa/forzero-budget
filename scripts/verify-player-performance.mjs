@@ -5,12 +5,15 @@ import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { openTestBrowser, isSoftwareRenderer } from './browser-runner.mjs';
 import { readBuildManifest } from './build-manifest.mjs';
+import { graphicsPresets } from '../src/data/display-resolution.js';
 
 const args = process.argv.slice(2);
 const requireHardware = args.includes('--hardware');
 const enforceTarget = args.includes('--require-target');
 const desktopOnly = args.includes('--desktop-only');
 const baseline = args.find(arg => arg.startsWith('--baseline='))?.slice('--baseline='.length);
+const quality = args.find(arg => arg.startsWith('--quality='))?.slice('--quality='.length) ?? 'standard';
+assert.ok(Object.hasOwn(graphicsPresets, quality), '--quality must be economy, standard or clear');
 assert.ok(!enforceTarget || requireHardware && desktopOnly, '--require-target needs --hardware --desktop-only');
 
 const output = resolve(process.env.FORZERO_PLAYER_PERF_OUTPUT ?? 'dist-v2/player-performance.verify.json');
@@ -127,6 +130,11 @@ async function measure({ version, profile, file }) {
     await evaluate(`(() => {
       const f = globalThis.__FORZERO__;
       Object.assign(f.preferences, { resolution: 'fast', aa: 'fxaa', collision: false });
+      const control = f.ui.settingsGraphicsQuality;
+      if (control) {
+        control.value = ${JSON.stringify(quality)};
+        control.dispatchEvent(new Event('change'));
+      }
       f.race.freeRide();
       f.arriveAtStation();
       f.ui.travel.click();
@@ -145,7 +153,7 @@ async function measure({ version, profile, file }) {
       const gl = f.canvas.getContext('webgl2'), info = gl.getExtension('WEBGL_debug_renderer_info');
       const pedal = f.stage.querySelector('[data-drive="gas"]').getBoundingClientRect();
       return { renderer: info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),
-        canvas: [f.canvas.width, f.canvas.height], course: f.race.event.id,
+        canvas: [f.canvas.width, f.canvas.height], course: f.race.event.id, graphicsQuality: f.preferences.graphicsQuality ?? 'standard',
         x: pedal.left + pedal.width / 2, y: pedal.top + pedal.height / 2, pedalWidth: pedal.width };
     })()`);
     if (requireHardware) assert.ok(!isSoftwareRenderer(target.renderer), 'A hardware WebGL renderer is required');
@@ -182,6 +190,7 @@ async function measure({ version, profile, file }) {
     const inputWindowMs = performance.now() - inputWindowStart;
     const result = { version, profile: name, viewport, browser: browser.product, renderer: target.renderer,
       canvas: target.canvas, course: target.course, weather: 'rain', resolution: 'fast', aa: 'fxaa',
+      graphicsQuality: target.graphicsQuality,
       samples: intervals.length, inputs: inputs.length, travel, browserTaskMs, inputWindowMs,
       meanMs: mean(intervals), fps: 1000 / mean(intervals), low1Fps: 1000 / mean(slowest),
       p50Ms: percentile(intervals, .50), p95Ms, p99Ms: percentile(intervals, .99),

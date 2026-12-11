@@ -140,8 +140,14 @@ function ensureRideAudioEngine() {
     slipGain.gain.value = 0;
 
     const thump = ctx.createOscillator(), thumpGain = ctx.createGain();
-    thump.frequency.value = rideFeedback.terrainImpact.frequency;
+    const impact = rideFeedback.terrainImpact;
+    thump.frequency.value = impact.edgeFrequency;
     thumpGain.gain.value = 0;
+    const landingFilter = ctx.createBiquadFilter(), landingGain = ctx.createGain();
+    landingFilter.type = 'bandpass';
+    landingFilter.frequency.value = impact.landingNoiseFrequency;
+    landingFilter.Q.value = .7;
+    landingGain.gain.value = 0;
     const motor = ctx.createOscillator(), motorTwin = ctx.createOscillator();
     const motorFilter = ctx.createBiquadFilter(), motorGain = ctx.createGain(), twinGain = ctx.createGain();
     motorFilter.type = 'lowpass';
@@ -165,6 +171,9 @@ function ensureRideAudioEngine() {
     slipGain.connect(masterGain);
     thump.connect(thumpGain);
     thumpGain.connect(masterGain);
+    noise.connect(landingFilter);
+    landingFilter.connect(landingGain);
+    landingGain.connect(masterGain);
     motor.connect(motorFilter);
     motorTwin.connect(twinGain);
     twinGain.connect(motorFilter);
@@ -180,7 +189,7 @@ function ensureRideAudioEngine() {
 
     rideAudioEngine = {
       ctx, noise, windFilter, windGain, surfFilter, surfGain, grains, grainDepth, slipFilter, slipGain, masterGain,
-      thumpGain, motor, motorTwin, motorFilter, motorGain, twinGain,
+      thump, thumpGain, landingGain, motor, motorTwin, motorFilter, motorGain, twinGain,
       freehubPhase: 0, lastTickAt: 0,
     };
     return rideAudioEngine;
@@ -219,6 +228,7 @@ export function updateRideAudio(rider, dt, active = true) {
       engine.grainDepth.gain.setTargetAtTime(0, now, 0.05);
       engine.slipGain.gain.setTargetAtTime(0, now, 0.05);
       engine.thumpGain.gain.setTargetAtTime(0, now, .025);
+      engine.landingGain.gain.setTargetAtTime(0, now, .025);
       engine.motorGain.gain.setTargetAtTime(0, now, .025);
       engine.freehubPhase = 0;
       return;
@@ -231,14 +241,18 @@ export function updateRideAudio(rider, dt, active = true) {
     engine.windGain.gain.setTargetAtTime(windAmt * (1 + wake * .34), now, 0.08);
 
     const { surfaceGain, surfaceFrequency, grainRate, grainDepth, slipGain, slipFrequency, freewheelRate,
-      thump, motor } = rideAudioTargets(rider);
+      thump, thumpFrequency, landingNoise, motor } = rideAudioTargets(rider);
     engine.surfFilter.frequency.setTargetAtTime(surfaceFrequency, now, .025);
     engine.surfGain.gain.setTargetAtTime(surfaceGain, now, surfaceGain ? .025 : .055);
     engine.grains.frequency.setTargetAtTime(grainRate, now, .025);
     engine.grainDepth.gain.setTargetAtTime(grainDepth, now, surfaceGain ? .025 : .055);
     engine.slipFilter.frequency.setTargetAtTime(slipFrequency, now, .055);
     engine.slipGain.gain.setTargetAtTime(slipGain, now, .055);
-    engine.thumpGain.gain.setTargetAtTime(thump, now, .025);
+    const { landingAttack, landingRelease } = rideFeedback.terrainImpact;
+    engine.thump.frequency.setTargetAtTime(thumpFrequency, now, landingAttack);
+    engine.thumpGain.gain.setTargetAtTime(thump, now, thump > engine.thumpGain.gain.value ? landingAttack : landingRelease);
+    engine.landingGain.gain.setTargetAtTime(landingNoise, now,
+      landingNoise > engine.landingGain.gain.value ? landingAttack : landingRelease);
     engine.motorGain.gain.setTargetAtTime(motor?.gain ?? 0, now, .05);
     if (motor) {
       if (engine.motor.type !== motor.wave) engine.motor.type = motor.wave;

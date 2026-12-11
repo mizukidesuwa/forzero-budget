@@ -1,8 +1,30 @@
 // @ts-check
 
 export const nearShadowResolution = Object.freeze({
-  compact: 640, full: 1024, enterCompact: 480, leaveCompact: 540,
+  economy: 384, compact: 640, full: 1024, enterCompact: 480, leaveCompact: 540,
 });
+
+export const graphicsPresets = Object.freeze({
+  economy: Object.freeze({ effects: 'off', propDistance: 64, propShadowDistance: 24, propDensity: .5 }),
+  standard: Object.freeze({ effects: 'auto', propDistance: 95, propShadowDistance: 34, propDensity: 1 }),
+  clear: Object.freeze({ effects: 'full', propDistance: 95, propShadowDistance: 34, propDensity: 1 }),
+});
+
+/** @param {unknown} value @returns {keyof typeof graphicsPresets} */
+export function knownGraphicsQuality(value) {
+  return value === 'economy' || value === 'clear' ? value : 'standard';
+}
+
+/** @param {{ resolution?: unknown, fixedShortEdge?: unknown, aa?: unknown, graphicsQuality?: unknown }} [saved] */
+export function displayPreferences(saved = {}) {
+  const { resolution, fixedShortEdge, aa, graphicsQuality } = saved;
+  return {
+    resolution: knownResolution(resolution),
+    fixedShortEdge: knownShortEdge(fixedShortEdge),
+    aa: aa === 'off' || aa === 'fxaa' || aa === 'msaa' ? aa : 'auto',
+    graphicsQuality: knownGraphicsQuality(graphicsQuality),
+  };
+}
 
 export const terrainFieldLayout = Object.freeze({ size: 512, metersPerTexel: 0.5 });
 

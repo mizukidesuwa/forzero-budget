@@ -4,7 +4,8 @@ import { TAU, clamp, mix } from '../core/math.js';
 import { motorAudio, rideFeedback } from '../data/ride-controls.js';
 
 /** @typedef {{ speed: number, steering: number, brakeDeceleration?: number, throttle?: number, brake?: number, slip?: number, paved?: boolean, surfaceKind?: string, vehicle?: string, gripLoad?: number, contactImpulse?: number, regenDrag?: number, skillForce?: number,
- *   terrainContact?: { front: boolean, rear: boolean } }} RideTelemetry */
+ *   landingImpulse?: number, terrainContact?: { front: boolean, rear: boolean, frontSurface?: string | null,
+ *   rearSurface?: string | null, landing?: number } }} RideTelemetry */
 
 /** @param {number} rate @param {number} dt */
 function filter(rate, dt) {
@@ -31,19 +32,37 @@ export function createRideFeedback() {
     steering = mix(steering, target, filter(target ? rideFeedback.steeringRate : rideFeedback.centeringRate, dt));
     const deceleration = clamp((rider.brakeDeceleration ?? 0) / rideFeedback.brakeDecelerationAtFullPitch, 0, 1);
     brakePitch = mix(brakePitch, deceleration * rideFeedback.brakePitchMax, filter(rideFeedback.brakePitchRate, dt));
-    const gravel = rider.surfaceKind === 'gravel' && !reducedMotion && hasWheelContact(rider);
-    const roughness = gravel ? clamp(Math.abs(rider.speed) / rideFeedback.gravelVibrationFullSpeed, 0, 1) : 0;
+    const [front, rear] = wheelMaterials(rider);
+    const gravelShare = ((front === 'gravel' ? 1 : 0) + (rear === 'gravel' ? 1 : 0)) / 2;
+    const roughness = reducedMotion ? 0 : gravelShare * clamp(Math.abs(rider.speed) / rideFeedback.gravelVibrationFullSpeed, 0, 1);
     vibration = reducedMotion ? 0 : mix(vibration, roughness * rideFeedback.gravelVibrationMax, filter(rideFeedback.gravelVibrationRate, dt));
     phase = (phase + dt * rideFeedback.gravelVibrationFrequency * TAU) % TAU;
+    const impact = rideFeedback.terrainImpact;
+    const compression = Math.max(landingStrength(rider), (rider.contactImpulse ?? 0) * impact.edgeCompressionScale);
     return { steering, brakePitch, vibration: Math.sin(phase) * vibration,
-      compression: reducedMotion ? 0 : (rider.contactImpulse ?? 0) * rideFeedback.terrainImpact.compressionMax };
+      compression: reducedMotion ? 0 : compression * impact.compressionMax };
   };
 }
 
-/** @param {RideTelemetry} rider */
-function hasWheelContact(rider) {
+/** @param {RideTelemetry} rider @returns {[string | null, string | null]} */
+function wheelMaterials(rider) {
   const contact = rider.terrainContact;
-  return !contact || contact.front || contact.rear;
+  const center = rider.surfaceKind ?? (rider.paved === false ? 'grass' : 'paved');
+  return !contact ? [center, center] : [
+    contact.front ? contact.frontSurface ?? center : null,
+    contact.rear ? contact.rearSurface ?? center : null,
+  ];
+}
+
+/** @param {RideTelemetry} rider */
+function landingStrength(rider) {
+  return clamp(rider.landingImpulse ?? rider.terrainContact?.landing ?? 0, 0, 1);
+}
+
+/** @param {string | null} material */
+function rollingAudio(material) {
+  const profiles = rideFeedback.rollingAudio;
+  return material === null ? null : material === 'gravel' || material === 'grass' ? profiles[material] : profiles.paved;
 }
 
 /**
@@ -52,10 +71,13 @@ function hasWheelContact(rider) {
 export function rideAudioTargets(rider) {
   const speed = Math.abs(rider.speed);
   const speedScale = clamp((speed - rideFeedback.surfaceMinimumSpeed) / rideFeedback.audioFullSpeed, 0, 1);
-  const gravel = rider.surfaceKind === 'gravel';
-  const grass = rider.surfaceKind === 'grass' || (!rider.paved && !rider.surfaceKind);
-  const wheelNoise = hasWheelContact(rider) ? speedScale : 0;
-  const surfaceGain = wheelNoise * (gravel ? rideFeedback.gravelGain : grass ? rideFeedback.grassGain : 0);
+  const [front, rear] = wheelMaterials(rider);
+  const frontTone = rollingAudio(front), rearTone = rollingAudio(rear);
+  const fallbackTone = frontTone ?? rearTone ?? rideFeedback.rollingAudio.paved;
+  const firstTone = frontTone ?? fallbackTone, secondTone = rearTone ?? fallbackTone;
+  const wheelNoise = frontTone || rearTone ? speedScale : 0;
+  const surfaceGain = wheelNoise * ((frontTone?.gain ?? 0) + (rearTone?.gain ?? 0)) / 2;
+  const grit = ((front === 'gravel' ? 1 : 0) + (rear === 'gravel' ? 1 : 0)) / 2;
   const slip = clamp(rider.slip ?? 0, 0, 1);
   const load = rider.gripLoad ?? 0;
   const warning = clamp((load - rideFeedback.gripWarningStart) / (rideFeedback.gripWarningFull - rideFeedback.gripWarningStart), 0, 1);
@@ -70,14 +92,20 @@ export function rideAudioTargets(rider) {
     gain: motor.gain * Math.max(speedScale * .35, rider.throttle ?? 0, rider.regenDrag ? speedScale : 0),
   } : null;
   const freewheel = rider.vehicle === 'bike' && rider.speed > 2.8 && (rider.throttle ?? 0) < .08 && (rider.brake ?? 0) < .1;
+  const impact = rideFeedback.terrainImpact;
+  const landing = landingStrength(rider);
+  const edge = Math.max(0, (rider.contactImpulse ?? 0) - landing);
   return {
     surfaceGain,
-    surfaceFrequency: gravel ? rideFeedback.gravelFrequency + speed * rideFeedback.gravelFrequencyAtSpeed : rideFeedback.grassFrequency,
+    surfaceFrequency: (firstTone.frequency + secondTone.frequency +
+      speed * (firstTone.frequencyAtSpeed + secondTone.frequencyAtSpeed)) / 2,
     grainRate: rideFeedback.gravelGrainBaseRate + speed * rideFeedback.gravelGrainRateAtSpeed,
-    grainDepth: gravel ? surfaceGain * rideFeedback.gravelGrainDepth : 0,
+    grainDepth: wheelNoise * grit * rideFeedback.rollingAudio.gravel.gain * rideFeedback.gravelGrainDepth,
     slipGain: wheelNoise * Math.max(warning * rideFeedback.gripWarningGain, skid * rideFeedback.slipGain),
     slipFrequency: mix(rideFeedback.gripWarningFrequency, rideFeedback.slipFrequency + slip * rideFeedback.slipFrequencyAtFullLoad, skid),
-    thump: (rider.contactImpulse ?? 0) * rideFeedback.terrainImpact.gain,
+    thump: landing * impact.landingGain + edge * impact.edgeGain,
+    thumpFrequency: landing ? mix(impact.lightFrequency, impact.heavyFrequency, landing) : impact.edgeFrequency,
+    landingNoise: landing * landing * impact.landingNoiseGain,
     motor: powered,
     freewheelRate: freewheel ? Math.min(16, 4 + speed * .72) : 0,
   };

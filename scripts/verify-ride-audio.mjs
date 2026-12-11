@@ -97,7 +97,8 @@ function tapAudio() {
       const surfaceFilter = nodes.find(node => node instanceof BiquadFilterNode && node.type === 'lowpass');
       const bandpasses = nodes.filter(node => node instanceof BiquadFilterNode && node.type === 'bandpass');
       const slipFilter = bandpasses.sort((a, b) => b.Q.value - a.Q.value)[0];
-      if (!surfaceFilter || !slipFilter) return false;
+      const impactFilter = bandpasses.at(-1);
+      if (!surfaceFilter || !slipFilter || impactFilter === slipFilter) return false;
       const surface = output(surfaceFilter), skid = output(slipFilter), mixed = output(surface);
       const master = output(mixed);
       const context = mixed.context;
@@ -119,7 +120,7 @@ function tapAudio() {
       freehub = new globalThis.AudioWorkletNode(context, 'forzero-freehub-meter', { channelCount: 1, outputChannelCount: [1] });
       connect.call(freehub, silence);
       mixer = mixed;
-      this.channels = { surface: tap(surface), skid: tap(skid), mixed: tap(mixed), output: tap(master) };
+      this.channels = { surface: tap(surface), skid: tap(skid), landing: tap(output(impactFilter)), mixed: tap(mixed), output: tap(master) };
       return true;
     },
     async measure({ settle = 330, duration = 300, minFrames = 0 } = {}) {
@@ -193,6 +194,27 @@ function installDriver(road) {
       index = 0;
       return this.place(frame.p, heading(frame));
     },
+    drop(frame, height) {
+      this.begin(frame);
+      const { rider } = race;
+      rider.position[1] += height;
+      Object.assign(rider.terrainContact, { front: false, rear: false, verticalSpeed: 0, awaitingLanding: true });
+      this.step(1);
+      if (rider.terrainContact.front || rider.terrainContact.rear) throw Error('Drop must begin airborne');
+    },
+    land() {
+      const { rider } = race;
+      for (let i = 0; i < 100; i++) {
+        this.step(1);
+        if (rider.terrainContact.landing > 0) {
+          const impulse = rider.terrainContact.landing;
+          this.step(2);
+          if (rider.terrainContact.landing || rider.landingImpulse <= 0) throw Error('Presentation missed a landing between render frames');
+          return impulse;
+        }
+      }
+      throw Error('Drop missed the paved road');
+    },
     until(surfaceKind) {
       for (let tick = 0; tick < 4800; tick++) {
         const rider = race.rider;
@@ -206,7 +228,8 @@ function installDriver(road) {
         const error = Math.atan2(z - rider.position[2], x - rider.position[0]) - rider.heading - rider.yawRate * .085;
         const turn = Math.atan2(Math.sin(error), Math.cos(error));
         race.step({ ...neutral, gas: rider.speed < 7.2, brake: rider.speed > 8, left: turn < -.035, right: turn > .035 });
-        if (rider.surfaceKind === surfaceKind) return state();
+        if (rider.surfaceKind === surfaceKind && rider.terrainContact?.frontSurface === surfaceKind &&
+            rider.terrainContact?.rearSurface === surfaceKind) return state();
         if (rider.speed < .04 || index === road.length - 1) break;
       }
       throw Error('Physical ride missed ' + surfaceKind + ' at road row ' + index + ': ' + JSON.stringify(state()));
@@ -296,7 +319,7 @@ try {
   const start = await evaluate(`rideAudioDrive.begin(${JSON.stringify(roadFrame(from - 10))})`);
   assert.equal(start.surfaceKind, 'paved');
   const paved = await measure({ minFrames: 12 });
-  assert.ok(paved.surface < quiet && paved.skid < quiet && paved.mixed > quiet * 3, JSON.stringify(paved));
+  assert.ok(paved.surface > quiet * 3 && paved.skid < quiet && paved.mixed > quiet * 3, JSON.stringify(paved));
   assert.ok(paved.freehub > audible, 'coasting must emit freewheel PCM ' + JSON.stringify(paved));
   const pedal = await evaluate('rideAudioDrive.step(24, { gas: true })');
   assert.ok(pedal.throttle > .7 && pedal.speed > 2.8);
@@ -308,7 +331,8 @@ try {
   const after = await evaluate("rideAudioDrive.until('paved')");
   assert.ok(after.speed > 4);
   const pavementAgain = await measure();
-  assert.ok(pavementAgain.surface < quiet, JSON.stringify(pavementAgain));
+  assert.ok(pavementAgain.surface > quiet * 3 && pavementAgain.surface < gravel.surface * .65,
+    JSON.stringify({ gravel, pavementAgain }));
 
   const placeOnGrass = () => evaluate(`rideAudioDrive.place(${JSON.stringify(grassProbe)}, ${Math.atan2(gravelFrame.f[2], gravelFrame.f[0])})`);
   const grassRider = await placeOnGrass();
@@ -316,6 +340,20 @@ try {
   const grass = await measure();
   assert.ok(Math.abs(grass.output / grass.mixed - 1) < .04, JSON.stringify(grass));
   assert.ok(grass.surface > audible && grass.surface < gravel.surface * .7, JSON.stringify({ grass, gravel }));
+
+  const drop = height => evaluate(`rideAudioDrive.drop(${JSON.stringify(roadFrame(from - 12))}, ${height})`);
+  await drop(.12);
+  const flying = await measure();
+  assert.ok(flying.surface < quiet && flying.landing < quiet, JSON.stringify(flying));
+  const lightImpulse = await evaluate('rideAudioDrive.land()');
+  const lightLanding = await measure({ settle: 0 });
+  await drop(.72);
+  const heavyImpulse = await evaluate('rideAudioDrive.land()');
+  const heavyLanding = await measure({ settle: 0 });
+  assert.ok(lightImpulse > 0 && heavyImpulse > lightImpulse * 1.5 && lightLanding.landing > quiet &&
+    heavyLanding.landing > lightLanding.landing * 1.9, JSON.stringify({ lightImpulse, heavyImpulse, lightLanding, heavyLanding }));
+  await evaluate('rideAudioDrive.step(80)');
+  assert.ok((await measure()).landing < quiet, 'Landing sound must fade after the impact');
 
   const seedTurn = `rideAudioDrive.begin(${JSON.stringify(wetApproach)})`;
   const straight = await evaluate(`(() => { ${seedTurn}; return rideAudioDrive.step(4, { brake: true }); })()`);
@@ -386,7 +424,8 @@ try {
   const shundeGravel = await measure();
   await evaluate("rideAudioDrive.until('paved')");
   const shundeBackToPavement = await measure();
-  assert.ok(shundeGravel.surface > audible && shundeBackToPavement.surface < quiet, JSON.stringify({ shundeGravel, shundeBackToPavement }));
+  assert.ok(shundeGravel.surface > audible && shundeBackToPavement.surface > quiet * 3 &&
+    shundeBackToPavement.surface < shundeGravel.surface * .65, JSON.stringify({ shundeGravel, shundeBackToPavement }));
 
   const beforeReload = await evaluate('performance.timeOrigin');
   await rpc('Page.reload', {}, sessionId);
@@ -394,7 +433,7 @@ try {
   assert.deepEqual(await changeSound(), soundControls(50), 'the slider and saved sound volume must survive reload');
 
   console.log('Browser Web Audio PCM:', JSON.stringify({
-    paved, gravel, pavementAgain, grass, straightSound, wetGrip, lightSlip, wetSlide, recovered,
+    paved, gravel, pavementAgain, grass, flying, lightLanding, heavyLanding, straightSound, wetGrip, lightSlip, wetSlide, recovered,
     shundeGravel, shundeBackToPavement, fullBell, halfBell, halfRide, zeroRide,
   }));
   console.log('Shunde and Shunde2 audio, freewheel, wet slip recovery, first-person horizon and saved output volume passed.');
