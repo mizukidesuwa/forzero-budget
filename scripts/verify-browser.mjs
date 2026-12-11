@@ -129,6 +129,31 @@ try {
     }
   }
 
+  async function verifyRestoredEntertainment() {
+    const result = await evaluate(`(() => {
+      const { ui, race, checkpointRecordKey, updateHud } = __FORZERO__;
+      const preview = { motor: race.rider.tuning?.parts.motor, warning: ui.soloRulesStatus.textContent,
+        canStart: !ui.startTrial.disabled };
+      ui.startTrial.click();
+      const key = checkpointRecordKey(race.event, race.rider.vehicle, race.environmentKey);
+      const attempt = { phase: race.phase, motor: race.gameplay.active?.snapshot.parts.motor, unranked: race.unranked };
+      const time = 120000;
+      race.splits = race.event.gates.map((_, index) => time * index / (race.event.gates.length - 1));
+      race.finishAt(time);
+      updateHud();
+      const installId = document.querySelector('meta[name="forzero-installation"]')?.content;
+      const storageKey = installId ? 'forzero-install:' + installId + ':' + key : key;
+      return { preview, attempt, unranked: race.lastRun.unranked, record: race.record,
+        medals: race.lastRun.medals ?? [], exportHidden: ui.friendExport.hidden,
+        stored: localStorage.getItem(storageKey) !== null };
+    })()`);
+    assert.deepEqual(result, {
+      preview: { motor: 'rocket', warning: '娱乐改装 · 本场不计榜', canStart: true },
+      attempt: { phase: 'count', motor: 'rocket', unranked: true },
+      unranked: true, record: false, medals: [], exportHidden: true, stored: false,
+    });
+  }
+
   async function travelTo(campus) {
     const attemptId = await evaluate(`(() => {
       const { ui, race } = __FORZERO__;
@@ -273,6 +298,29 @@ try {
   }
 
   await wait('globalThis.__FORZERO__?.ready===true', 'Game initialization timed out');
+  const rocketSave = {
+    'szu-litchi-driver-1': JSON.stringify({ name: 'Saved rocket rider', vehicle: 'chair' }),
+    'szu-litchi-tuning-1': JSON.stringify({ chair: { motor: 'rocket' } }),
+  };
+  const previousGarage = await evaluate(`(() => Object.entries(${JSON.stringify(rocketSave)}).map(([key, value]) => {
+    const previous = localStorage.getItem(key);
+    localStorage.setItem(key, value);
+    return [key, previous];
+  }))()`);
+  async function reloadGarage() {
+    const oldTime = await evaluate('performance.timeOrigin');
+    await rpc('Page.reload', {}, sessionId);
+    await wait(`performance.timeOrigin !== ${oldTime} && globalThis.__FORZERO__?.ready === true`, 'Saved garage did not reload');
+  }
+  try {
+    await reloadGarage();
+    await verifyRestoredEntertainment();
+  } finally {
+    await evaluate(`${JSON.stringify(previousGarage)}.forEach(([key, value]) =>
+      value === null ? localStorage.removeItem(key) : localStorage.setItem(key, value))`);
+    await reloadGarage();
+  }
+  console.log('Saved powered loadout is ready before the first browser race and cannot write a ranked result.');
   assert.equal(await evaluate('__FORZERO__.ui.startTrial.disabled'), false, 'The default course can start directly');
   assert.equal(await evaluate(`Array.from(__FORZERO__.ui.raceMode.options, option => option.value).join(',')`),
     'solo,team,duel,chase', 'Only supported solo launch modes should be offered');
@@ -1876,8 +1924,36 @@ try {
       return f.checkpointRecordKey(r.event,r.entryVehicle,r.environmentKey);
     })()`);
     const retrying = "__FORZERO__.ui.saveStatus.textContent==='桌面存档写入失败，正在重试。'";
-    let first, second, reverse;
+    let first, second, reverse, rocketInstall;
     try {
+      rocketInstall = await makeInstall('Saved rocket rider', rocketSave);
+      const rocketPort = await start(rocketInstall.shell, 0);
+      const { identifier: holdRestore } = await rpc('Page.addScriptToEvaluateOnNewDocument', { source: `
+        const originalFetch = globalThis.fetch.bind(globalThis);
+        globalThis.fetch = async (url, options) => {
+          const response = await originalFetch(url, options);
+          if (url === '/app/save' && !options?.method) {
+            await new Promise(resolve => { globalThis.qaResumeInitialDiskSave = resolve; });
+          }
+          return response;
+        };
+      ` }, sessionId);
+      try {
+        const navigation = await rpc('Page.navigate', { url: `http://127.0.0.1:${rocketPort}/` }, sessionId);
+        assert.ok(!navigation.errorText, navigation.errorText);
+        await wait('Boolean(globalThis.qaResumeInitialDiskSave && globalThis.__FORZERO__)', 'Initial desktop save was not held');
+        assert.deepEqual(await evaluate(`(() => {
+          const { ui, race, ready } = __FORZERO__;
+          ui.startTrial.click();
+          return [ready, ui.startTrial.disabled, race.phase];
+        })()`), [false, true, 'free']);
+        await evaluate('qaResumeInitialDiskSave()');
+        await wait('globalThis.__FORZERO__?.ready === true', 'Restored desktop garage did not become playable');
+        await verifyRestoredEntertainment();
+      } finally {
+        await rpc('Page.removeScriptToEvaluateOnNewDocument', { identifier: holdRestore }, sessionId);
+      }
+      console.log('The desktop launcher blocks the first race during disk restore and uses the restored parts when starting.');
       await verifySaveHandoff(true);
       await verifySaveHandoff(false);
       await verifySaveHandoff(true,'Different port');
@@ -1991,7 +2067,7 @@ try {
         'Old-then-current restore lost an independently saved desktop group after relaunch');
       console.log('Desktop installs reused the same browser origin and kept their own drivers and friend archives on disk.');
     } finally {
-      await Promise.all([first?.shell.shutdown(),second?.shell.shutdown(),reverse?.shell.shutdown()]);
+      await Promise.all([first?.shell.shutdown(),second?.shell.shutdown(),reverse?.shell.shutdown(),rocketInstall?.shell.shutdown()]);
       await rm(temp,{recursive:true,force:true});
     }
   }

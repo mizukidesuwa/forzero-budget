@@ -7,9 +7,10 @@ export function selectedParts(trial, vehicle = trial.rider.vehicle) {
   return worldState.vehicleTunings?.[vehicle] ?? null;
 }
 
-export function soloBudget(trial, mode = getPreferences()?.soloBudget ?? 'open') {
+export function soloBudget(trial, mode = getPreferences()?.soloBudget ?? 'open', parts) {
   const limit = tuning190.budgetLimit(mode), vehicle = trial.entryVehicle;
-  const build = tuning190.summarize(vehicle, selectedParts(trial, vehicle));
+  const equipped = vehicle === 'bike' ? trial.bike : worldState.vehicleTunings?.[vehicle];
+  const build = tuning190.summarize(vehicle, parts ?? equipped);
   return { ...build, limit, over: limit === null ? 0 : Math.max(0, build.total - limit) };
 }
 
