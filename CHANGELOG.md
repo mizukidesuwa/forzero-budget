@@ -7,6 +7,13 @@
   - 在手机真机上复核离线单文件的画面、触屏与持续骑行性能。
   - 若后续四图切换稳态 JS 堆峰值逼近 640 MiB，按静态网格上传占用评估顶点压缩。
 
+## 4.0.5
+
+- 建房和大厅共用一张房规表。固定、每轮随机和自定义范围都在预算上限内选择，违禁配件设为独立开关。到改车截止时间时，服务端给已确认且合规的骑手锁定确认配装，给其他骑手配发本轮原厂件，并同步发车。核心路径见 `src/online/room-rules-ui.js`、`src/data/tuning-190.cjs` 和 `server/room-rules.cjs`。
+- 联机车辆碰撞按车型宽度、车身长度和朝向判定。重叠时骑手可以驶离，撞击时双方按接触方向和车辆质量受到冲量，接触消息经过该轮的可靠点对点连接。核心路径见 `src/ride/rider-contact.js` 和 `src/online/rider-contact-channel.js`。
+- 修整栖霭湖松弦里路牌附近的弯内草坪，让草面接回铺装，并按可见栏杆的尺寸收窄入口附近的碰撞范围。四种车型通过雨天双向切草，栖霭湖脊耐力赛通过全部 19 个检查点。更新 `scripts/fixtures/map-registered-regression.json` 的栖霭湖地形与碰撞摘要，沿用赛线、影子和历史运行时基线。
+- 通过 `npm run lint`、`npm run typecheck`、`npm run build`、`npm test -- --skip-build`（22 项）、`node scripts/verify-shunde2.mjs`、`npm run verify:map-assets-perf` 和 `node scripts/verify-browser-startup.mjs`。四浏览器通过 `node scripts/verify-four-player.mjs --shunde2 --network-only`，覆盖窄屏房规、超时发车、同位起步与追尾双向受力。
+
 ## 4.0.4
 
 - Windows 桌面版、网页版和手机离线版共用二级设置里的节能、标准和清晰三档。节能档跳过 SSAO 与 Bloom 并释放效果缓冲，使用较低的近景阴影分辨率，减少路边微地景实例和可见距离。标准档沿用现有自适应效果，清晰档在小画布上也运行完整光效。画质选择会保存，分辨率和抗锯齿各自可调。核心路径见 `src/data/display-resolution.js`、`src/ui/settings-dialog.js` 和 `src/render/{post-process,webgl-renderer}.js`。

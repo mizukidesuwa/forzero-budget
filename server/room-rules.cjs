@@ -1,4 +1,4 @@
-const {randomBytes}=require('node:crypto');
+const {randomBytes,randomInt}=require('node:crypto');
 const tuning190=require('./tuning-190.cjs');
 const {ONLINE_CHASE_RULES,DISTRICT_CHASE_RULES,isChaseFormat}=require('./shared-rules.cjs');
 const {districtChaseResults,tallyDistrictChase}=require('./district-chase.cjs');
@@ -37,8 +37,8 @@ function roomParts(room,player) {
 }
 
 function roomBuildProblem(room,player) {
-  return tuning190.violation(roomVehicle(room,player),roomParts(room,player),room.budget,
-    room.tuning?.budget??tuning190.budgetLimit(room.budget));
+  return tuning190.roomBuildViolation(roomVehicle(room,player),roomParts(room,player),
+    tuning190.currentRoomBudget(room),tuning190.roomAllowsIllegal(room));
 }
 
 function roomBudgetProblems(room) {
@@ -222,13 +222,20 @@ function retire(room,id) {
 function beginTuning(room,now) {
   if (room.phase==='lobby' || !room.roster?.length) room.roster = [...room.players.values()].map(({id,name})=>({id,name}));
   lockRoomVehicle(room);
-  const seconds = Math.max(0, Math.min(180, Math.round(Number(room.tuningSeconds ?? 0))))||(room.blind?30:0);
+  const rule=tuning190.roomBudgetSelection(room);
+  const seconds = room.tuningSeconds || (rule.mode==='random'?tuning190.defaultRandomTuningSeconds:0);
   const seed=randomBytes(4).readUInt32LE();
-  const budget=room.blind?blindBudget(seed,room.budget):tuning190.budgetLimit(room.budget);
+  const budget=rule.mode==='random'
+    ? (room.budgetRule ? randomInt(rule.min,rule.max+1) : blindBudget(seed,room.budget))
+    : tuning190.currentRoomBudget(room);
   room.tuning = {seconds,endsAt:now+seconds*1000,seed,budget};
   room.round = null;
   room.phase = 'tuning';
   for (const player of room.players.values()) player.ready = false;
+}
+
+function tuningDeadlineReached(room,now) {
+  return room.phase==='tuning' && Number.isFinite(room.tuning?.endsAt) && now>=room.tuning.endsAt;
 }
 
 /**
@@ -261,14 +268,15 @@ function beginRoomRound(room,now) {
     return {kind:'connections',message:'等待骑手重连后再发车。'};
   }
   lockRoomVehicle(room);
+  const expiry=tuningDeadlineReached(room,now);
   const blocked=roomBudgetProblems(room);
-  if(blocked.length) {
-    if(room.tuning) room.tuning.endsAt=null;
+  if(blocked.length && !expiry) {
     return {kind:'budget',message:blocked.map(({name,reason})=>name+'：'+reason).join('；')};
   }
+  const blockedPlayers=new Set(blocked.map(({id})=>id));
   room.roster = roster;
-  const budget=room.tuning?.budget??tuning190.budgetLimit(room.budget);
-  const blindSeed=room.blind?room.tuning?.seed??null:null;
+  const budget=tuning190.currentRoomBudget(room);
+  const blindSeed=tuning190.roomBudgetSelection(room).mode==='random'?room.tuning?.seed??null:null;
   room.tuning = null;
   const goAt = now+5000;
   const number = room.history.length+1;
@@ -288,13 +296,16 @@ function beginRoomRound(room,now) {
         ...(district ? {trigger:null,exit:null,events:[]} : {cloaks:{}}),
       },
     } : {}),
-    builds:Object.fromEntries(players.map(player=>[player.id,{
-      vehicle:roomVehicle(room,player),parts:roomParts(room,player)
-    }])),
+    builds:Object.fromEntries(players.map(player=>{
+      const vehicle=roomVehicle(room,player);
+      const usedStock=expiry&&(!player.ready||blockedPlayers.has(player.id));
+      return [player.id,{vehicle,parts:tuning190.sanitize(vehicle,usedStock?null:roomParts(room,player)),
+        ...(usedStock&&{usedStock:true})}];
+    })),
     results:room.roster.filter(player=>!room.players.has(player.id)).map(({id})=>isChase?{id,ms:null,retired:true}:{id,ms:null})};
   room.phase = 'race';
   return null;
 }
 
 module.exports = {ROOM_ROUNDS,ALL_ROUND_VEHICLES,ONLINE_CHASE_RULES,lockRoomVehicle,tally,settle,settleChaseRound,settleDistrictRound,tagChaseRunner,retire,beginTuning,beginRoomRound,nextChaseHunterId,
-  roomVehicle,roomParts,roomBuildProblem,roomBudgetProblems,blindBudget,roomPlayerOnline,roomRosterOnline};
+  roomVehicle,roomParts,roomBuildProblem,roomBudgetProblems,tuningDeadlineReached,roomPlayerOnline,roomRosterOnline};

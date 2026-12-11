@@ -97,7 +97,8 @@ export function createWorkshopController({
     ui.budgetReadout.dataset.over = String(over > 0);
     ui.budgetHighlight.hidden = over === 0;
     ui.budgetNotice.hidden = !illegal;
-    setText(ui.budgetNotice, getOnlineRoom() && getOnlineRoom().state.budget !== 'party' ? '此房间禁止违禁魔改件' : '违禁魔改 · 娱乐不计榜');
+    const room = getOnlineRoom()?.state;
+    setText(ui.budgetNotice, room && !tuning190.roomAllowsIllegal(room) ? '此房间禁止违禁魔改件' : '违禁魔改 · 娱乐不计榜');
     ui.budgetPicker.disabled = Boolean(getOnlineRoom()) || race.phase === 'count' || race.phase === 'race';
     ui.budgetPicker.value = tuning190.normalizeBudget(preferences.soloBudget);
     for (const select of ui.bikeSettings.querySelectorAll('[data-over-budget]')) delete select.dataset.overBudget;

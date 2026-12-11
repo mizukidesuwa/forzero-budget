@@ -14,7 +14,7 @@ import district from './district-chase.cjs';
 import { hostedMapRequestBytes, loadHostedMaps, prepareHostedMap } from './map-packages.mjs';
 
 const {ROOM_ROUNDS,ALL_ROUND_VEHICLES,lockRoomVehicle,tally,settle,settleChaseRound,settleDistrictRound,tagChaseRunner,retire,beginTuning,beginRoomRound,nextChaseHunterId,
-  roomVehicle,roomParts,roomBuildProblem,roomBudgetProblems,blindBudget,roomPlayerOnline,roomRosterOnline} = rules;
+  roomVehicle,roomParts,roomBuildProblem,roomBudgetProblems,tuningDeadlineReached,roomPlayerOnline,roomRosterOnline} = rules;
 const {DISTRICT_CHASE_RULES,computeSkinSpecHash:skinSpecHash,districtRules,districtScene,districtSceneReference,isChaseFormat} = sharedRules;
 const {districtZoneEvent,districtMatchResult} = district;
 
@@ -348,6 +348,17 @@ function clampTuningSeconds(value,fallback=0) {
   return Math.max(0,Math.min(180,Math.round(n)));
 }
 
+function roomBudgetSettings(body,previous={}) {
+  const legacyUpdate=body.budget!==undefined||body.blind!==undefined;
+  const budgetRule=body.budgetRule===undefined ? (legacyUpdate?null:previous.budgetRule??null) : tuning190.roomBudgetRule(body.budgetRule);
+  if (body.budgetRule!==undefined&&!budgetRule) throw new RoomError('预算金额或随机范围无效。',400);
+  if (body.allowIllegalParts!==undefined&&typeof body.allowIllegalParts!=='boolean') throw new RoomError('违禁配件设置无效。',400);
+  const budget=tuning190.normalizeBudget(body.budget??previous.budget);
+  const blind=body.blind===undefined?Boolean(previous.blind):body.blind===true;
+  const allowIllegalParts=body.allowIllegalParts??(body.budget===undefined?tuning190.roomAllowsIllegal(previous):budget==='party');
+  return {budget,blind,budgetRule,allowIllegalParts};
+}
+
 function clampWindSpeed(value,fallback=0) {
   if (value===undefined||value===null||value==='') return fallback;
   const n = Number(value);
@@ -371,7 +382,7 @@ function addPlayer(room,name,profile={}) {
     .slice(0,12).join('') || 'player';
   const clean = sanitizeProfile(profile,room.vehicleRule);
   const player = {id:identifier(),name:nickname,token:randomBytes(24).toString('base64url'),ready:false,roundIdentity:profile.roundIdentity===true,
-    raceProgress:profile.raceProgress===true,
+    raceProgress:profile.raceProgress===true,vehicleContact:profile.vehicleContact===true,
     paint:clean.paint,skinId:clean.skinId,skinVersion:clean.skinVersion,skinSpec:clean.skinSpec,skinSpecHash:clean.skinSpecHash,vehicle:clean.vehicle,look:clean.look,bike:clean.bike,tunings:clean.tunings,
     stream:null,expires:Date.now()+RECONNECT,signals:[],signalWindow:0,signalCount:0};
   room.players.set(player.id,player);
@@ -387,14 +398,21 @@ function event(player,type,value) {
 }
 
 function roomState(room) {
+  const budgetRule=tuning190.roomBudgetSelection(room);
+  const allowIllegalParts=tuning190.roomAllowsIllegal(room);
+  const legacyBudget=allowIllegalParts?'party':room.budgetRule
+    ? tuning190.normalizeBudget(budgetRule.mode==='fixed'?budgetRule.limit:'open')
+    : (room.budget==='party'?'open':room.budget);
   return {protocol:tuning190.protocol,code:room.code,matchId:room.matchId,host:room.host,route:room.route,format:room.format,
     vehicleRule:room.vehicleRule,weather:room.weather,phase:room.phase,
     windSpeed:room.windSpeed??0,windDir:room.windDir??0,windMode:room.windMode,windSeed:room.windSeed,
-    budget:room.budget,blind:room.blind,budgetProblems:roomBudgetProblems(room),
-    tuningSeconds:room.tuningSeconds??0,collision:Boolean(room.collision),traffic:room.traffic??'sparse',tuning:room.tuning??null,
+    budget:legacyBudget,blind:budgetRule.mode==='random',budgetRule,allowIllegalParts,
+    budgetProblems:room.phase==='race'?[]:roomBudgetProblems(room),
+    tuningSeconds:room.tuningSeconds||(budgetRule.mode==='random'?tuning190.defaultRandomTuningSeconds:0),
+    collision:Boolean(room.collision),traffic:room.traffic??'sparse',tuning:room.tuning??null,
     players:Array.from(room.players.values(),player=>{
-      const {id,name,ready,raceProgress,paint,skinId,skinVersion,skinSpec,skinSpecHash,vehicle,look,bike}=player;
-      return {id,name,ready,online:roomPlayerOnline(player),raceProgress,paint,skinId,skinVersion,skinSpec,skinSpecHash,vehicle,look,bike,
+      const {id,name,ready,raceProgress,vehicleContact,paint,skinId,skinVersion,skinSpec,skinSpecHash,vehicle,look,bike}=player;
+      return {id,name,ready,online:roomPlayerOnline(player),raceProgress,vehicleContact,paint,skinId,skinVersion,skinSpec,skinSpecHash,vehicle,look,bike,
         tuning:roomVehicle(room,player)==='bike'?{}:roomParts(room,player)};
     }),
     roundsTotal:room.districtRules?.rounds ?? ROOM_ROUNDS[room.format],
@@ -446,6 +464,11 @@ function allRoomPlayersReady(room) {
 }
 
 function applyCommand(room,player,body) {
+  const receivedAt=Date.now();
+  if (tuningDeadlineReached(room,receivedAt)) {
+    if (!beginRoomRound(room,receivedAt)) publish(room);
+    if (['ready','profile','config','skipTuning'].includes(body?.action)) throw new RoomError('改车时间已结束。');
+  }
   if (((body?.action==='ready' && body.ready===true) || body?.action==='start' || body?.action==='skipTuning') &&
       ((body.routeCode!==undefined && body.routeCode!==room.route.code) ||
        (body.routeLayout!==undefined && body.routeLayout!==room.route.layout) ||
@@ -456,15 +479,16 @@ function applyCommand(room,player,body) {
   switch (body?.action) {
     case 'ready':
       if (room.phase!=='lobby' && room.phase!=='between' && room.phase!=='tuning') throw new RoomError('当前无法准备。');
-      if(body.ready===true&&(room.phase==='tuning'||(!room.blind&&!room.tuningSeconds))) {
+      if(body.ready===true&&(room.phase==='tuning'||(tuning190.roomBudgetSelection(room).mode!=='random'&&!room.tuningSeconds))) {
         const why=roomBuildProblem(room,player);
         if(why) throw new RoomError(why+'，请先在车库调整。');
       }
       player.ready = body.ready===true;
-      if (room.phase==='tuning' && allRoomPlayersReady(room)) beginRoomRound(room,Date.now());
+      if (room.phase==='tuning' && allRoomPlayersReady(room)) beginRoomRound(room,receivedAt);
       break;
     case 'profile': {
       if (room.phase==='race') throw new RoomError('比赛中无法更换配置。');
+      const previousVehicle=roomVehicle(room,player), previousParts=roomParts(room,player);
       const clean = sanitizeProfile(body,room.vehicleRule);
       player.paint = clean.paint;
       player.skinId = clean.skinId;
@@ -475,7 +499,10 @@ function applyCommand(room,player,body) {
       player.look = clean.look;
       player.bike = clean.bike;
       player.tunings = clean.tunings;
-      if(room.phase==='tuning'&&roomBuildProblem(room,player)) player.ready=false;
+      if (room.phase==='tuning'&&player.ready) {
+        const parts=roomParts(room,player);
+        if (previousVehicle!==roomVehicle(room,player) || Object.keys(parts).some(slot=>parts[slot]!==previousParts[slot])) player.ready=false;
+      }
       if (typeof body.name==='string' && body.name.length<=48) {
         const nickname = Array.from(body.name.normalize('NFC').replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu,'').trim())
           .slice(0,12).join('');
@@ -492,6 +519,10 @@ function applyCommand(room,player,body) {
           (room.phase!=='done' || Object.keys(body).some(key=>key!=='action'))) {
         throw new RoomError('街区捉人使用固定房规。');
       }
+      if (room.phase==='tuning' && Object.keys(body).some(key=>key!=='action'&&key!=='tuningSeconds')) {
+        throw new RoomError('本轮改车已开始，房规可在下一轮调整。');
+      }
+      const budgets=roomBudgetSettings(body,room);
       const updatedRoute = body.route===undefined ? null : resolveRoomRoute(body,room.installedMaps,room.hostedMap);
       const {format,vehicleRule,weather} = body;
       if (format!==undefined && !Object.hasOwn(ROOM_ROUNDS,format)) throw new RoomError('赛制无效。',400);
@@ -504,8 +535,7 @@ function applyCommand(room,player,body) {
       if (body.windSpeed!==undefined) room.windSpeed = clampWindSpeed(body.windSpeed,room.windSpeed??0);
       if (body.windDir!==undefined) room.windDir = clampWindDir(body.windDir,room.windDir??0);
       if(body.windMode!==undefined) room.windMode=normalizeWindMode(body.windMode);
-      if(body.budget!==undefined) room.budget=tuning190.normalizeBudget(body.budget);
-      if(body.blind!==undefined) room.blind=body.blind===true;
+      Object.assign(room,budgets);
       if (body.tuningSeconds!==undefined) room.tuningSeconds = clampTuningSeconds(body.tuningSeconds,room.tuningSeconds??0);
     if (body.collision!==undefined) room.collision = Boolean(body.collision);
     if (body.traffic!==undefined) room.traffic = normalizeTraffic(body.traffic);
@@ -521,14 +551,10 @@ function applyCommand(room,player,body) {
       }
       lockRoomVehicle(room);
       if (room.phase==='tuning') {
-        room.tuning.budget=room.blind?blindBudget(room.tuning.seed,room.budget):tuning190.budgetLimit(room.budget);
-        if ((room.tuningSeconds??0)===0&&!room.blind) {
-          const now = Date.now();
-          room.tuning.endsAt = now;
-          beginRoomRound(room,now);
-        } else if (body.tuningSeconds!==undefined) {
-          const seconds=room.tuningSeconds||30;
-          Object.assign(room.tuning,{seconds,endsAt:Date.now()+seconds*1000});
+        if (body.tuningSeconds!==undefined) {
+          const seconds=room.tuningSeconds||(tuning190.roomBudgetSelection(room).mode==='random'?tuning190.defaultRandomTuningSeconds:0);
+          Object.assign(room.tuning,{seconds,endsAt:receivedAt+seconds*1000});
+          if (seconds===0) beginRoomRound(room,receivedAt);
         }
       } else {
         for (const member of room.players.values()) member.ready = false;
@@ -538,16 +564,16 @@ function applyCommand(room,player,body) {
     case 'start': {
       if (room.host!==player.id || (room.phase!=='lobby' && room.phase!=='between')) throw new RoomError('当前无法发车。');
       if (!roomRosterOnline(room) || !allRoomPlayersReady(room)) throw new RoomError('至少两人，且所有骑手都需准备。');
-      if ((room.tuningSeconds??0)>0||room.blind) beginTuning(room,Date.now());
+      if ((room.tuningSeconds??0)>0||tuning190.roomBudgetSelection(room).mode==='random') beginTuning(room,receivedAt);
       else {
-        const block=beginRoomRound(room,Date.now());
+        const block=beginRoomRound(room,receivedAt);
         if(block) throw new RoomError(block.message);
       }
       break;
     }
     case 'skipTuning': {
       if (room.host!==player.id || room.phase!=='tuning') throw new RoomError('当前不在改装倒计时阶段。');
-      const block=beginRoomRound(room,Date.now());
+      const block=beginRoomRound(room,receivedAt);
       if(block) throw new RoomError(block.message);
       break;
     }
@@ -700,11 +726,8 @@ export function createRideServer({page,assets,soundDir,iceServers=[{urls:'stun:s
         if (!player.stream && player.expires<=now) removePlayer(room,player);
       }
       if (!room.players.size) { rooms.delete(code); continue; }
-      const endsAt = room.tuning?.endsAt;
-      const tuningExpired = Number.isFinite(endsAt) && now>=endsAt;
-      if (room.phase==='tuning' && roomRosterOnline(room) && (tuningExpired || allRoomPlayersReady(room))) {
-        const block = beginRoomRound(room,now);
-        if (!block || room.tuning?.endsAt!==endsAt) publish(room);
+      if (room.phase==='tuning' && roomRosterOnline(room) && (tuningDeadlineReached(room,now) || allRoomPlayersReady(room))) {
+        if (!beginRoomRound(room,now)) publish(room);
       }
       if (room.phase==='race' && now>=room.round.deadline) {
         if (isChaseFormat(room.format)) settleChaseRound(room,true);
@@ -788,7 +811,7 @@ export function createRideServer({page,assets,soundDir,iceServers=[{urls:'stun:s
           let code;
           do { code = Array.from(randomBytes(8),byte=>alphabet[byte%alphabet.length]).join(''); } while (rooms.has(code));
           room = {code,matchId:identifier(),roundSerial:0,players:new Map(),format:body.format,route,installedMaps,hostedMap,
-            budget:tuning190.normalizeBudget(body.budget),blind:body.blind===true,
+            ...roomBudgetSettings(params?.roomSettings??body),
             windMode:normalizeWindMode(body.windMode),windSeed:randomBytes(4).readUInt32LE(),
             vehicleRule,weather,windSpeed,windDir,tuningSeconds,collision,traffic,tuning:null,phase:'lobby',round:null,history:[],standing:[],winners:[],
             ...(scene && {districtScene:scene,districtRules:params,...params.roomSettings})};
@@ -825,6 +848,8 @@ export function createRideServer({page,assets,soundDir,iceServers=[{urls:'stun:s
           'X-Accel-Buffering':'no',...CORS_HEADERS});
         res.flushHeaders();
         res.write('retry: 1200\n\n');
+        const connectedAt=Date.now();
+        if (tuningDeadlineReached(room,connectedAt)) beginRoomRound(room,connectedAt);
         publish(room);
         for (const signal of player.signals.splice(0)) event(player,'signal',signal);
         res.on('close',()=>{
@@ -878,7 +903,7 @@ async function listenWithFallback(server,host,requestedPort,allowFallback) {
 const gameVersion = (page, assets) => /(?:FORZERO:\s*BUDGET[^<]*?|荔园环骑)\s+([0-9.]+)<\/title>/
   .exec(String(assets?.['/index.html']?.body ?? page))?.[1] ?? null;
 
-const desktopSaveVersions = ['4.0.3','4.0.2','4.0.1','4.0.0','3.1.19','3.1.18','3.1.17','3.1.16','3.1.15','3.1.14','3.1.13','3.1.12','3.1.11','3.1.10','3.1.9','3.1.8','3.1.7','3.1.6','3.1.5','3.1.4','3.1.3','3.1.2','3.1.1','3.1.0','3.0.2','3.0.1','3.0.0','2.6.6fork-b7','2.6.6fork-b6','2.6.6fork-b5','2.6.6','2.6.5','2.6.4','2.6.3','2.6.2','2.6.1','2.6.0','2.5.7','2.5.6','2.5.5','2.5.4','2.5.3','2.5.2','2.5.1.1','2.5.1','2.5.0','2.4.0','2.3.4','2.3.3.1','2.3.3','2.3.2','2.3.1',
+const desktopSaveVersions = ['4.0.4','4.0.3','4.0.2','4.0.1','4.0.0','3.1.19','3.1.18','3.1.17','3.1.16','3.1.15','3.1.14','3.1.13','3.1.12','3.1.11','3.1.10','3.1.9','3.1.8','3.1.7','3.1.6','3.1.5','3.1.4','3.1.3','3.1.2','3.1.1','3.1.0','3.0.2','3.0.1','3.0.0','2.6.6fork-b7','2.6.6fork-b6','2.6.6fork-b5','2.6.6','2.6.5','2.6.4','2.6.3','2.6.2','2.6.1','2.6.0','2.5.7','2.5.6','2.5.5','2.5.4','2.5.3','2.5.2','2.5.1.1','2.5.1','2.5.0','2.4.0','2.3.4','2.3.3.1','2.3.3','2.3.2','2.3.1',
   '2.1.0','2.0.0','1.9.1.1','1.9.1','1.9.0','1.8.8','1.8.7','1.8.6','1.8.5','1.8.1'];
 const legacySaveVersions = ['1.8.0','1.7.0','1.6.6','1.6.5','1.6.4','1.6.3','1.6.2','1.6.1','1.6.0','1.5.0'];
 

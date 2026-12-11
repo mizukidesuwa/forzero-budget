@@ -281,6 +281,23 @@ function park2NorthLandingHeight(x, z, ground) {
   return mix(ground, landing, blend);
 }
 
+function southLandingBlend(x,z) {
+  const {x:cx,z:cz,coreRadius,fadeRadius}=shunde2Road.southLanding;
+  if (Math.abs(x-cx)>=fadeRadius||Math.abs(z-cz)>=fadeRadius) return 0;
+  const distance=Math.hypot(x-cx,z-cz);
+  return smoothWidth(clamp((fadeRadius-distance)/(fadeRadius-coreRadius),0,1));
+}
+
+function park2SouthLandingHeight(x,z,ground,blend) {
+  if (blend===0) return ground;
+  const lawn=shunde2Road.southLanding;
+  const gap=Math.min(park2RoadNear(x,z)?.gap??Infinity,park2BridgeNear(x,z)?.gap??Infinity);
+  // Match the existing road crowns and grade the grass between the branches.
+  const margin=smoothWidth(clamp((gap-lawn.roadCore)/(lawn.roadFade-lawn.roadCore),0,1));
+  const height=lawn.height+(x-lawn.x)*lawn.gradeX+(z-lawn.z)*lawn.gradeZ;
+  return mix(ground,height,blend*margin);
+}
+
 const switchbackLegs = (() => {
   const { from, apex, to } = shunde2Road.switchback;
   const stations = [from, apex, to].map(park2RoadDistance);
@@ -430,8 +447,9 @@ function park2GroundHeight(x, z) {
 // 山顶主路路心距塔 11.2 m，位于平台影响范围之外，不影响路面高度。
 const park2TaipingPad = { y: 46, inner: 7.5, outer: 10.8 };
 export const park2Height = cacheLastElevation((x, z) => {
-  const ground = park2GroundHeight(x, z);
-  const h = park2SwitchbackHeight(x, z, park2NorthLandingHeight(x, z, ground));
+  const ground=park2GroundHeight(x,z);
+  const landing=park2SouthLandingHeight(x,z,park2NorthLandingHeight(x,z,ground),southLandingBlend(x,z));
+  const h=park2SwitchbackHeight(x,z,landing);
   const pad = Math.hypot(x - park2Taiping[0], z - park2Taiping[1]);
   if (pad >= park2TaipingPad.outer) return h;
   const u = clamp((pad - park2TaipingPad.inner) / (park2TaipingPad.outer - park2TaipingPad.inner), 0, 1);
@@ -767,8 +785,9 @@ function emitPark2RoadsideDetails() {
       const dx = width * .5 * Math.cos(yaw), dz = -width * .5 * Math.sin(yaw);
       const top = Math.max(ground(x, z), ground(x - dx, z - dz), ground(x + dx, z + dz)) + height;
       const { collisionDepth, endOverlap } = shunde2Road.rail;
+      const landing=southLandingBlend(x,z);
       campusFixtures.push({
-        ...campusFootprint(x, z, width + endOverlap, Math.max(depth, collisionDepth), yaw, top),
+        ...campusFootprint(x,z,width+endOverlap*(1-landing),mix(Math.max(depth,collisionDepth),depth,landing),yaw,top),
         name: '山路护栏',
       });
     },

@@ -105,10 +105,42 @@ try {
     await wait(pages[0], '__FORZERO__.stage.clientWidth > 0 && __FORZERO__.canvas.width > 0', 'host viewport');
   }
   console.log('[3/7] Creating the test room...');
-  await pages[0].evalPage("(()=>{const u=__FORZERO__.ui;u.onlineButton.click();u.onlineFormat.value='bo1';u.onlineTuningTime.value='0';u.onlineCreate.click()})()");
+  const setupPage=pages[0];
+  await rpc('Emulation.setDeviceMetricsOverride',{width:375,height:812,deviceScaleFactor:1,mobile:true},setupPage.sessionId);
+  await setupPage.evalPage('__FORZERO__.ui.onlineButton.click()');
+  assert.ok(await setupPage.evalPage(`(()=>{
+    const u=__FORZERO__.ui;
+    return u.onlineDialog.open && u.onlineDialog.scrollWidth<=u.onlineDialog.clientWidth &&
+      u.onlineRuleFields.parentElement===u.onlineSetupRules && !u.onlineEnvironment.open &&
+      u.onlineBudgetRange.hidden && u.onlineJoinForm.contains(u.onlineHostInput);
+  })()`),'One compact settings form and a visible join form on mobile');
+  await rpc('Emulation.clearDeviceMetricsOverride',{},setupPage.sessionId);
+  await setupPage.evalPage("(()=>{const u=__FORZERO__.ui;u.onlineFormat.value='bo1';u.onlineTuningTime.value='0';u.onlineCreate.click()})()");
   await wait(pages[0], '__FORZERO__.onlineRoom&&__FORZERO__.onlineRoom.course&&__FORZERO__.onlineRoom.clockReady', 'create room');
   const code = await pages[0].evalPage('__FORZERO__.onlineRoom.state.code');
   assert.match(code, /^[A-Z0-9]{8}$/);
+  assert.ok(await setupPage.evalPage(`(()=>{
+    const u=__FORZERO__.ui;
+    return !u.onlineHostControls.open && u.onlineRuleFields.parentElement===u.onlineLobbyRules &&
+      document.querySelectorAll('#onlineRuleFields').length===1;
+  })()`),'The lobby reuses the setup form');
+  await setupPage.evalPage(`(()=>{
+    const u=__FORZERO__.ui;
+    u.onlineHostControls.open=true;
+    u.onlineBudget.value='custom';
+    u.onlineBudget.dispatchEvent(new Event('change'));
+    u.onlineBudgetMin.value='235';
+    u.onlineBudgetMax.value='570';
+    u.onlineBudgetApply.click();
+  })()`);
+  await wait(setupPage,"__FORZERO__.onlineRoom.state.budgetRule?.min===235 && __FORZERO__.onlineRoom.state.budgetRule?.max===570",'custom room budget applied');
+  await setupPage.evalPage(`(()=>{
+    const u=__FORZERO__.ui;
+    u.onlineBudget.value='open';
+    u.onlineBudget.dispatchEvent(new Event('change'));
+    u.onlineHostControls.open=false;
+  })()`);
+  await wait(setupPage,"__FORZERO__.onlineRoom.state.budgetRule?.mode==='open' && __FORZERO__.ui.onlineBudgetRange.hidden",'fixed budget control collapsed');
   await pages[1].evalPage(`(()=>{
     const {ui}=__FORZERO__;
     const mode=ui.raceMode;
@@ -150,7 +182,8 @@ try {
   for (const page of pages) {
     await wait(page, `(()=>{const r=__FORZERO__.onlineRoom;return r.state.protocol===${protocol} && r.state.players.length===4 && r.peers.size===3 &&
       r.state.players.every(player=>player.raceProgress===true) &&
-      [...r.peers.values()].every(p=>p.pc.connectionState==='connected' && p.channel?.readyState==='open' && p.channel.label==='ride-v${protocol}')})()`, 'WebRTC peers', 120_000);
+      [...r.peers.values()].every(p=>p.pc.connectionState==='connected' && p.channel?.readyState==='open' &&
+        p.channel.label==='ride-v${protocol}' && p.contactChannel?.readyState==='open')})()`, 'WebRTC peers', 120_000);
   }
   assert.equal(await pages[0].evalPage('document.documentElement.lang'), 'zh-CN');
   assert.equal(await pages[1].evalPage('document.documentElement.lang'), 'en');
@@ -401,15 +434,20 @@ try {
   }
 
   const weather = original.weather==='rain' ? 'day' : 'rain';
-  await pages[0].evalPage(`(()=>{const select=__FORZERO__.ui.onlineLobbyWeather;select.value=${JSON.stringify(weather)};select.dispatchEvent(new Event('change'))})()`);
+  await pages[0].evalPage(`(()=>{const select=__FORZERO__.ui.onlineWeather;select.value=${JSON.stringify(weather)};select.dispatchEvent(new Event('change'))})()`);
   for (const page of pages) {
     await wait(page, `__FORZERO__.onlineRoom.state.phase==='lobby' && __FORZERO__.onlineRoom.state.weather===${JSON.stringify(weather)}`, 'BO1 rematch lobby');
+  }
+  assert.equal(await roomCommand(host,{action:'config',tuningSeconds:3,collision:true,traffic:'off'}),200);
+  for (const page of pages) {
+    await wait(page, '__FORZERO__.onlineRoom.state.tuningSeconds===3 && __FORZERO__.onlineRoom.state.collision', 'rematch rules');
     await wait(page, '!__FORZERO__.ui.onlineReady.disabled', 'rematch ready button');
     await page.evalPage('__FORZERO__.ui.onlineReady.click()');
     await wait(page, '__FORZERO__.onlineRoom.state.players.find(p=>p.id===__FORZERO__.onlineRoom.id)?.ready', 'rematch ready update');
   }
   await wait(pages[0], '!__FORZERO__.ui.onlineStart.disabled', 'rematch start button');
   await pages[0].evalPage('__FORZERO__.ui.onlineStart.click()');
+  await wait(host,"__FORZERO__.onlineRoom.state.phase==='tuning' && !__FORZERO__.ui.settingsTuneBar.hidden",'timed tuning opened');
   for (const page of pages) {
     await wait(page, "__FORZERO__.onlineRoom.state.phase==='race' && __FORZERO__.race.phase==='race' && __FORZERO__.onlineRoom.startedRound===__FORZERO__.onlineRoom.state.round.id && [...__FORZERO__.onlineRoom.peers.values()].every(p=>p.samples.at(-1)?.round===__FORZERO__.onlineRoom.startedRound)", 'same-course BO1 rematch');
     const rematch = await page.evalPage('(()=>{const s=__FORZERO__.onlineRoom.state;return {route:s.route.code,matchId:s.matchId,round:s.round}})()');
@@ -418,7 +456,54 @@ try {
     assert.notEqual(rematch.matchId,original.matchId);
     assert.notEqual(rematch.round.id,original.roundId);
     assert.notEqual(rematch.round.poseNumber,original.poseNumber);
+    assert.ok(Object.values(rematch.round.builds).every(build=>build.usedStock&&Object.values(build.parts).every(part=>part==='stock')));
+    assert.ok(await page.evalPage("!__FORZERO__.ui.settingsDialog.open && __FORZERO__.race.rider.bike.gears==='stock'"));
   }
+  console.log('PASS: tuning expired with four garages open, equipped this round’s stock parts and started together');
+
+  const originPose=await host.evalPage('(()=>{const r=__FORZERO__.race.rider;r.speed=4;return {p:r.position,h:r.heading}})()');
+  await wait(host,`(()=>{
+    const [x,,z]=__FORZERO__.race.rider.position;
+    const [sx,,sz]=${JSON.stringify(originPose.p)};
+    return Math.hypot(x-sx,z-sz)>2.2;
+  })()`,'leave the shared starting position with collision enabled',10_000);
+  assert.equal(await host.evalPage('__FORZERO__.race.rider.collisionCount??0'),0);
+  await Promise.all(pages.map(page=>page.evalPage('__FORZERO__.race.paused=true')));
+  for (const [index,page] of pages.entries()) {
+    const offset=[0,3.2,-10,-16][index];
+    await page.evalPage(`(()=>{
+      const g=__FORZERO__, {p,h}=${JSON.stringify(originPose)};
+      const position=g.race.worldQuery.onCampusGround([p[0]+Math.cos(h)*${offset},p[1],p[2]+Math.sin(h)*${offset}]);
+      Object.assign(g.race.rider,{position,heading:h,speed:0,terrainContact:null,collisionCount:0});
+      globalThis.qaContactPackets=0;
+      for (const peer of g.onlineRoom.peers.values()) {
+        peer.contactChannel.addEventListener('message',()=>{globalThis.qaContactPackets++});
+      }
+    })()`);
+  }
+  // Wait for fresh stationary poses on both sides before resuming physics.
+  for (const [page,otherId] of [[host,guestId],[guest,hostId]]) {
+    await wait(page,`(()=>{
+      const g=__FORZERO__, [x,,z]=g.race.rider.position;
+      const samples=g.onlineRoom.peers.get(${JSON.stringify(otherId)}).samples.slice(-3);
+      return samples.length===3 && samples.every(({position:[px,,pz],speed})=>
+        Math.abs(Math.hypot(px-x,pz-z)-3.2)<.1 && Math.abs(speed)<.05);
+    })()`,'separate real rider poses before contact',15_000);
+  }
+  await Promise.all(pages.map(page=>page.evalPage(`(()=>{
+    const {race}=__FORZERO__;
+    Object.assign(race.rider,{speed:0,collisionCount:0,contactDrift:null,riderContactUntil:null});
+    globalThis.qaContactPackets=0;
+    race.paused=false;
+  })()`)));
+  await host.evalPage('__FORZERO__.race.rider.speed=7');
+  await Promise.all([
+    wait(host,'__FORZERO__.race.rider.collisionCount===1 && __FORZERO__.race.rider.speed<6','trailing rider receives recoil',10_000),
+    wait(guest,'__FORZERO__.race.rider.collisionCount===1 && __FORZERO__.race.rider.speed>0.5','leading rider receives momentum',10_000),
+  ]);
+  const contactPackets=await Promise.all([host,guest].map(page=>page.evalPage('qaContactPackets')));
+  assert.ok(contactPackets.some(count=>count>0),'A rider impulse crossed the reliable peer channel');
+  console.log('PASS: riders separated at launch, then one impact slowed the trailing rider and moved the leading rider over WebRTC');
   const staleFinish = await pages[0].evalPage(`(async()=>{const s=__FORZERO__.onlineRoom;const r=await fetch(s.url+'/command?id='+s.id,{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+s.token},body:JSON.stringify({action:'finish',round:1,roundId:${JSON.stringify(original.roundId)},ms:35000})});return r.ok})()`);
   assert.equal(staleFinish,false,'A delayed finish for round 1 must not settle the next match');
   console.log('PASS: same-course BO1 rematch restarted every browser and rejected a previous finish');

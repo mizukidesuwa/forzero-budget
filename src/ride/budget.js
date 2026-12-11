@@ -19,6 +19,6 @@ export function workshopBudget(trial) {
   if (!room) return soloBudget(trial);
   const vehicle = trial.rider.vehicle;
   const build = tuning190.summarize(vehicle, selectedParts(trial, vehicle));
-  const limit = room.tuning?.budget ?? room.round?.budget ?? tuning190.budgetLimit(room.budget);
+  const limit = tuning190.currentRoomBudget(room);
   return { ...build, limit, over: limit === null ? 0 : Math.max(0, build.total - limit) };
 }

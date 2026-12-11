@@ -15,6 +15,7 @@ import { applyBraking, steeringAxis, updateBrakePressure } from './control-state
 import { corneringPhysics, rideFeedback, wallSlidePhysics } from '../data/ride-controls.js';
 import { crossesTerrainStep } from './terrain-transition.js';
 import { currentTerrainContact, stepTerrainContact } from './terrain-contact.js';
+import { advanceRiderContactDrift, resolveOnlineRiderContacts } from './rider-contact.js';
 import { bicycleGravelSpeed, buildVehicleTuning, stockBike, wetBrakeScale, wetGripScale } from './vehicles.js';
 
 import { surfacePhysics, terrainContactRules, terrainStepRules, windPhysics } from '../data/surfaces.js';
@@ -168,7 +169,8 @@ function collisionTime(trafficClock, now) {
 }
 
 export function resolveVehicleCollisions(rider, x, z, y, trafficClock, mayRide, actors = cityVehicles, worldQuery = null,
-  collision = vehicleCollisionEnabled(), onlinePoses = undefined, now = performance.now(), onRivalContact = rider.onRivalContact) {
+  collision = vehicleCollisionEnabled(), onlinePoses = undefined, now = performance.now(), onRivalContact = rider.onRivalContact,
+  sendOnlineRiderContact = undefined) {
   if (!collision) return [x, z, false];
   const query = worldQuery ?? createWorldQuery();
   const r = riderCollisionRadius(rider.vehicle);
@@ -238,7 +240,8 @@ export function resolveVehicleCollisions(rider, x, z, y, trafficClock, mayRide, 
     }
   }
   const peers = onlinePoses === undefined ? sampleOnlineRiders(now) : onlinePoses;
-  const nearbyRiders = peers?.length ? peers : rider.rivalPoses ?? [];
+  if (!hit && peers?.length) return resolveOnlineRiderContacts(rider,x,z,y,peers,mayRide,now,sendOnlineRiderContact);
+  const nearbyRiders = rider.rivalPoses ?? [];
   if (!hit && nearbyRiders.length) {
     for (const pose of nearbyRiders) {
       if (rivalYieldsContact(pose, rider, x, z)) continue;
@@ -247,7 +250,7 @@ export function resolveVehicleCollisions(rider, x, z, y, trafficClock, mayRide, 
       const dx = x - pp[0], dz = z - pp[2], d = Math.hypot(dx, dz), minD = r + riderCollisionRadius(pose.vehicle);
       if (d < minD) {
         const ux = d > .001 ? dx / d : Math.cos(rider.heading + Math.PI / 2), uz = d > .001 ? dz / d : Math.sin(rider.heading + Math.PI / 2);
-        const pushScale = pose.rival ? rivalRules.contact.playerPushScale : .68;
+        const pushScale = pose.rival ? rivalRules.contact.playerPushScale : rules.playerPushScale;
         const pushOut = pose.rival ? rules.pushOut * .5 : rules.pushOut;
         const push = (minD - d) * pushScale + pushOut, nx = x + ux * push, nz = z + uz * push;
         [x, z, blocked] = resolvePoint(nx, nz, (px, pz) => Math.hypot(px - pp[0], pz - pp[2]) < minD);
@@ -302,7 +305,7 @@ export function resolveVehicleCollisions(rider, x, z, y, trafficClock, mayRide, 
 export function moveCyclist(rider, input, dt, exploring = false, wind = null, trafficClock = null, actors = cityVehicles,
   worldQuery = null, environment = null, stepContext = capturePhysicsStep(environment)) {
   const query = worldQuery ?? createWorldQuery();
-  const { weather, onlinePoses, playSound } = stepContext;
+  const { weather, onlinePoses, playSound, sendOnlineRiderContact } = stepContext;
   const campus = query.campus;
   const p = rider.position;
   const contact = currentTerrainContact(rider);
@@ -465,6 +468,7 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
   rider.lean = mix(rider.lean, bank, 1 - Math.exp(-leanRateGain * dt));
 
   const step = scale(headingVector(rider.heading - rider.yawRate * dt * .5), rider.speed * dt);
+  advanceRiderContactDrift(rider,step,dt);
   const targetX = p[0] + step[0], targetZ = p[2] + step[2];
   let x = targetX, z = targetZ;
   const needsDeck = followsDeck && onDeck - groundBefore > flyoverClearance.accessHeight;
@@ -573,7 +577,8 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
   rider.hazard = movement === 'water' || movement === 'cliff' ? movement : null;
   if (!rider.hazard) {
     [x, z] = resolveVehicleCollisions(rider, x, z, p[1], trafficClock,
-      (px, pz) => movementAt(px, pz) === 'clear', actors, query, stepContext.collision, onlinePoses, stepContext.now);
+      (px, pz) => movementAt(px, pz) === 'clear', actors, query, stepContext.collision, onlinePoses, stepContext.now,
+      rider.onRivalContact, sendOnlineRiderContact);
   }
   const nextSupport = x === targetX && z === targetZ ? targetSupport : supportAt(x, z);
   rider.surfaceKind = query.surfaceKindAt(x, z, exploring, nextSupport.useDeck);
