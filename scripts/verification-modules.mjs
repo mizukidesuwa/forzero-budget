@@ -32,7 +32,7 @@ export const verificationModules = [
     ['route-builder-chase', 'map-registration'], ['harbor-browser']),
   module('controls', /^(?:src\/ride\/control-state\.js|src\/data\/ride-controls\.js|src\/ui\/drive-input\.js)$/,
     ['ride-controls', 'runtime-parity', 'browser-startup'], ['browser', 'player-performance']),
-  module('physics', /^(?:src\/ride\/(?:physics|terrain-transition|live-physics-context)\.js|src\/world\/surfaces\.js|src\/data\/surfaces\.js)$/,
+  module('physics', /^(?:src\/ride\/(?:physics|terrain-contact|terrain-transition|live-physics-context)\.js|src\/world\/surfaces\.js|src\/data\/surfaces\.js|scripts\/verify-terrain-transition\.mjs)$/,
     ['ride-controls', 'terrain-transition', 'deterministic-race', 'runtime-parity'], ['browser', 'player-performance']),
   module('environment', /^(?:src\/world\/(?:environment|ride-environment|weather|traffic)\.js|src\/data\/(?:environment|weather|traffic)\.js|src\/race\/environment-key\.js|src\/ui\/ride-location\.js)$/,
     ['terrain-transition', 'deterministic-race', 'runtime-parity'], ['browser-startup']),

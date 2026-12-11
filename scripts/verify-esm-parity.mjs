@@ -32,7 +32,7 @@ if (baseline) {
   Object.assign(baseline.deterministic.batchStats.ucl, ucl.counts);
   Object.assign(baseline.deterministic.collisionProbes.ucl.grid, ucl.grid);
 }
-const physicsPath = new URL('./fixtures/ride-controls-runtime-v2.json', import.meta.url);
+const physicsPath = new URL('./fixtures/ride-controls-runtime-v3.json', import.meta.url);
 const physics = captureRelease || captureCurrentPhysics ? null : JSON.parse(readFileSync(physicsPath, 'utf8'));
 const game = await import(pathToFileURL(join(sourceRoot, 'src/test-exports.js')));
 const snapshots = {};
@@ -276,7 +276,7 @@ if (baseline) {
   const lapGates = runs => Object.fromEntries(Object.entries(runs).map(([id, lap]) => [
     id, { phase: lap.phase, passed: lap.passed, medal: lap.medal, progress: lap.progress },
   ]));
-  assert.deepEqual(lapGates(laps), lapGates(baseline.deterministic.laps), 'Brake revision preserves reference lap completion');
+  assert.deepEqual(lapGates(laps), lapGates(baseline.deterministic.laps), 'Current physics preserves reference lap completion');
 }
 comparePhysicsSnapshot('laps', laps);
 

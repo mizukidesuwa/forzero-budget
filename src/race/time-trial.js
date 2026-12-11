@@ -8,6 +8,7 @@ import { replayFromTimedAttempt } from '../replay/timed-replay.js';
 import { soloBudget } from '../ride/budget.js';
 import { capturePhysicsStep } from '../ride/live-physics-context.js';
 import { makeCyclist, moveCyclist } from '../ride/physics.js';
+import { currentTerrainContact } from '../ride/terrain-contact.js';
 import { tuning190 } from '../ride/tuning-rules.js';
 import { bicycleAppearance, buildBike, buildVehicleTuning, knownVehicle, stockBike, vehicleChoices } from '../ride/vehicles.js';
 import { activeWind, captureRideEnvironment } from '../world/environment.js';
@@ -631,6 +632,7 @@ export class TimeTrial {
       position: this.rider.position.slice(),
       heading: this.rider.heading,
       lean: this.rider.lean ?? 0,
+      terrainPitch: currentTerrainContact(this.rider)?.pitch,
       travel: this.rider.travel ?? 0,
     };
     const physicsStep = capturePhysicsStep(this.rideEnvironment, this);
@@ -702,6 +704,7 @@ export class TimeTrial {
     const alpha = clamp(this.accumulator / PHYSICS_STEP, 0, 1);
     if (alpha >= 0.999) return cur;
     const turn = Math.atan2(Math.sin(cur.heading - prev.heading), Math.cos(cur.heading - prev.heading));
+    const contact = currentTerrainContact(cur);
     return {
       position: [
         mix(prev.position[0], cur.position[0], alpha),
@@ -710,6 +713,7 @@ export class TimeTrial {
       ],
       heading: prev.heading + turn * alpha,
       lean: mix(prev.lean, cur.lean ?? 0, alpha),
+      terrainPitch: contact && mix(prev.terrainPitch ?? contact.pitch, contact.pitch, alpha),
       travel: mix(prev.travel, cur.travel ?? 0, alpha),
     };
   }

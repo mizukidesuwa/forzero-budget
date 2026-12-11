@@ -5,14 +5,15 @@ import { TAU, add, lerpPoint, scale, tint, unitRight } from '../../core/math.js'
  * @typedef {{ tube: Function, ellipsoid: Function, box: Function }} PropScenerySink
  * @typedef {{ ellipsoid: Function, triangle: Function }} PropFoliageSink
  * @typedef {{ x: number, z: number, r: number, color: number }} TreeSiteEntry
+ * @typedef {(root: number[], top: number[], radius: number) => void} TreeTrunkSink
  */
 
 /**
  * Emit a procedural deciduous tree with branching limbs, multi-bulb canopy, and root flares.
  * @param {{ x: number, z: number, size: number, variant?: number, light?: boolean }} spec
- * @param {{ scenery: PropScenerySink, foliage: PropFoliageSink, treeSites: TreeSiteEntry[], range: (lo: number, hi: number) => number }} sinks
+ * @param {{ scenery: PropScenerySink, foliage: PropFoliageSink, treeSites: TreeSiteEntry[], range: (lo: number, hi: number) => number, trunkFootprint?: TreeTrunkSink }} sinks
  */
-export function emitDeciduous({ x, z, size: s, variant = 0, light = true }, { scenery, foliage, treeSites, range }) {
+export function emitDeciduous({ x, z, size: s, variant = 0, light = true }, { scenery, foliage, treeSites, range, trunkFootprint }) {
   const b = [x, -.008, z];
   const h = range(3.1, 4.7) * s;
   const bend = [range(-.37, .37) * s, h * .72, range(-.37, .37) * s];
@@ -23,7 +24,9 @@ export function emitDeciduous({ x, z, size: s, variant = 0, light = true }, { sc
       ? ['#727d4a', '#8c955a', '#9ca36a', '#6c7c45', '#597342']
       : ['#4b7443', '#567f49', '#698b4b', '#487144', '#567b43'];
   const trunk = ['#675c43', '#6c5b42', '#7a6547'][variant];
-  scenery.tube(b, add(b, bend), s * .184, s * .101, trunk, light ? 6 : 8);
+  const fork = add(b, bend), trunkRadius = s * .184;
+  scenery.tube(b, fork, trunkRadius, s * .101, trunk, light ? 6 : 8);
+  trunkFootprint?.(b, fork, trunkRadius);
   scenery.tube(add(b, scale(bend, .85)), crown, s * .095, s * .048, '#786647', light ? 5 : 7);
   const radius = range(1.42, 2.01) * s;
   foliage.ellipsoid(crown, [radius * 1.05, radius * .92, radius], palette[0], light ? 8 : 11, light ? 5 : 7);
@@ -87,11 +90,13 @@ export function emitPalm({ x, z, size, light = true }, { scenery, foliage, treeS
 /**
  * Emit a compact ornamental courtyard tree without consuming the map RNG stream.
  * @param {{ x: number, z: number, size: number, crown: string }} spec
- * @param {{ scenery: Pick<PropScenerySink, 'tube'>, foliage: Pick<PropFoliageSink, 'ellipsoid'> }} sinks
+ * @param {{ scenery: Pick<PropScenerySink, 'tube'>, foliage: Pick<PropFoliageSink, 'ellipsoid'>, trunkFootprint?: TreeTrunkSink }} sinks
  */
-export function emitLowTree({ x, z, size, crown }, { scenery, foliage }) {
+export function emitLowTree({ x, z, size, crown }, { scenery, foliage, trunkFootprint }) {
   const h = 2.45 * size;
-  scenery.tube([x, .02, z], [x, h, z], .13 * size, .07 * size, '#6d5d45', 6, false);
+  const root = [x, .02, z], top = [x, h, z], radius = .13 * size;
+  scenery.tube(root, top, radius, .07 * size, '#6d5d45', 6, false);
+  trunkFootprint?.(root, top, radius);
   foliage.ellipsoid([x, h + .18 * size, z], [1.15 * size, .92 * size, 1.04 * size], crown, 8, 4);
   foliage.ellipsoid([x - .42 * size, h - .05 * size, z + .18 * size],
     [.72 * size, .58 * size, .70 * size], crown, 7, 3);
@@ -102,13 +107,17 @@ export function emitLowTree({ x, z, size, crown }, { scenery, foliage }) {
 /**
  * Emit a lightweight hillside tree silhouette with optional LOD trunk detail.
  * @param {{ x: number, y: number, z: number, height: number, roadside?: boolean, withTrunk?: boolean }} spec
- * @param {{ scenery: Pick<PropScenerySink, 'tube'>, foliage: Pick<PropFoliageSink, 'ellipsoid'> }} sinks
+ * @param {{ scenery: Pick<PropScenerySink, 'tube'>, foliage: Pick<PropFoliageSink, 'ellipsoid'>, trunkFootprint?: TreeTrunkSink }} sinks
  */
-export function emitMountainTree({ x, y, z, height, roadside = false, withTrunk = true }, { scenery, foliage }) {
+export function emitMountainTree({ x, y, z, height, roadside = false, withTrunk = true }, { scenery, foliage, trunkFootprint }) {
   if (!roadside || !withTrunk || height < 1.6) {
     foliage.ellipsoid([x, y + height * .73, z], [height * .52, height * .47, height * .51],
       height > 5 ? '#4f7245' : '#668248', 6, 3);
-    if (withTrunk) scenery.tube([x, y - .13, z], [x, y + height * .73, z], .15, .07, '#756750', 4, false);
+    if (withTrunk) {
+      const root = [x, y - .13, z], top = [x, y + height * .73, z], radius = .15;
+      scenery.tube(root, top, radius, .07, '#756750', 4, false);
+      trunkFootprint?.(root, top, radius);
+    }
     return;
   }
   const hash = Math.sin(x * 2.894 + z * 4.172) * 43758.5453;
@@ -120,8 +129,9 @@ export function emitMountainTree({ x, y, z, height, roadside = false, withTrunk 
   const palette = palettes[Math.floor(seed * palettes.length)];
   /** @param {number} u @param {number} h @param {number} v */
   const point = (u, h, v) => [x + height * (u*c - v*s), y + h*height, z + height * (u*s + v*c)];
-  const fork = point(.035, .43, -.018);
-  scenery.tube(point(0,-.026,0), fork, height*.045, height*.030, bark, 5, false);
+  const root = point(0, -.026, 0), fork = point(.035, .43, -.018), radius = height * .045;
+  scenery.tube(root, fork, radius, height * .030, bark, 5, false);
+  trunkFootprint?.(root, fork, radius);
   /** @param {number} u @param {number} h @param {number} v @param {number} width @param {number} rise
    * @param {number} hue @param {number} sides */
   function branch(u, h, v, width, rise, hue, sides) {

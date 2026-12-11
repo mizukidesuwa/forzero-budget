@@ -4,7 +4,7 @@ import { roadsideReplay } from '../data/ride-presentation.js';
 
 /**
  * @typedef {{ position: number[], heading: number, travel: number, speed: number, vehicle: string,
- *   lean: number, steering: number, brakePitch: number, vibration: number, compression: number,
+ *   lean: number, terrainPitch?: number, steering: number, brakePitch: number, vibration: number, compression: number,
  *   stand: number, tuck: number, pedalPhase: number, sceneTime: number, trafficTime: number }} RideSample
  * @typedef {RideSample & { time: number }} TimedSample
  */
@@ -65,6 +65,8 @@ export function createRideClip() {
         time: clock, vehicle: a.vehicle, position: lerpPoint(a.position, b.position, t),
         heading: turn(a.heading, b.heading, t), pedalPhase: turn(a.pedalPhase, b.pedalPhase, t),
         travel: mix(a.travel,b.travel,t), speed: mix(a.speed,b.speed,t), lean: mix(a.lean,b.lean,t),
+        terrainPitch: a.terrainPitch === undefined || b.terrainPitch === undefined
+          ? a.terrainPitch ?? b.terrainPitch : mix(a.terrainPitch, b.terrainPitch, t),
         steering: mix(a.steering,b.steering,t), brakePitch: mix(a.brakePitch,b.brakePitch,t),
         vibration: mix(a.vibration,b.vibration,t), compression: mix(a.compression,b.compression,t),
         stand: mix(a.stand,b.stand,t), tuck: mix(a.tuck,b.tuck,t),

@@ -5,7 +5,8 @@ import { tireContacts, tirePresentation as rules } from '../data/ride-presentati
 import { createTireParticles } from './tire-particles.js';
 import { createTireTracks } from './tire-tracks.js';
 
-/** @typedef {{ vehicle: string, speed: number, surfaceKind?: string, slip?: number, brake?: number, brakeDeceleration?: number, inPuddle?: boolean, hazard?: string|null }} TireRider */
+/** @typedef {{ vehicle: string, speed: number, surfaceKind?: string, slip?: number, brake?: number,
+ *   brakeDeceleration?: number, inPuddle?: boolean, hazard?: string|null, terrainContact?: {front: boolean, rear: boolean} }} TireRider */
 /** @typedef {{ rider: TireRider, pose: { heading: number }, root: Float32Array, query: ReturnType<typeof import('../world/query.js').createWorldQuery>, event: { id?: string, flyover?: boolean }, reducedMotion: boolean, dt: number }} TireFrame */
 /** @typedef {{ eye: number[], right: number[], up: number[], vp: Float32Array }} TireCamera */
 /** @typedef {{ rain?: boolean, wetness: number, fillHigh: number[], sunColor: number[] }} TireWeather */
@@ -23,7 +24,8 @@ export function tireEffectRates(rider, rain) {
   const deceleration = rider.brakeDeceleration ?? 0;
   const pressure = rider.brake ?? 0;
   const hardBrake = pressure >= rules.markBrake && deceleration >= rules.markDeceleration;
-  if (rider.hazard) return { speed, wet, particleRate: 0, markStrength: 0 };
+  const contact = rider.terrainContact;
+  if (rider.hazard || contact && !contact.front && !contact.rear) return { speed, wet, particleRate: 0, markStrength: 0 };
   const start = wet ? rules.sprayMinSpeed : rules.dryMinSpeed;
   const rate = (wet || loose) ? Math.max(0, speed - start) * rules.rateAtSpeed : 0;
   const particleRate = Math.min(rules.maxBurstRate, rate * (loose && !wet ? .60 + slip * .60 : .78));
@@ -91,6 +93,11 @@ export function createTireEffects(gl, program) {
         const offsets = tireContacts[rider.vehicle] ?? tireContacts.bike;
         const heading = frame.pose.heading + (rider.speed < 0 ? Math.PI : 0);
         for (const [wheel, offset] of offsets.entries()) {
+          if (rider.terrainContact && !(offset[0] > 0 ? rider.terrainContact.front : rider.terrainContact.rear)) {
+            fractions[wheel] = 0;
+            previous[wheel] = null;
+            continue;
+          }
           fractions[wheel] += spawnRate * step;
           const emit = Math.min(rules.maxSpawnPerWheel, Math.floor(fractions[wheel]));
           fractions[wheel] -= emit;

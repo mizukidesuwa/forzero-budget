@@ -122,6 +122,14 @@ assert.equal(archive.filter(row => row.run.score?.attemptId === unavailable.scor
 assert.equal(archive.find(row => row.run.score?.attemptId === unavailable.score.attemptId).reason, '规则未核实');
 assert.deepEqual(archive.find(row => row.run.score?.attemptId === unavailable.score.attemptId).run.splits, old.splits);
 
+const previousPhysics = { ...old, score: { ...old.score, rulesRevision: 'ride-controls-v2', attemptId: 'previous-physics-run' } };
+const previousPhysicsKey = checkpointRecordKey(course, 'bike', environment, previousPhysics.score.rulesRevision);
+await applySaveSnapshot(snapshot(previousPhysicsKey, previousPhysics));
+const previousRun = personalResultHistory(course, 'bike', environment).find(row => row.run.score?.attemptId === previousPhysics.score.attemptId);
+assert.equal(previousRun?.reason, '玩法规则已变更');
+assert.deepEqual(previousRun.run.splits, old.splits);
+assert.equal(loadBest(course, 'bike', environment).time, 90500);
+
 setPreferences({ ...getPreferences(), weather: 'day', traffic: 'sparse', collision: false, windSpeed: 0 });
 const day = finish(course.medalTimes.gold - 100, 'day');
 const award = day.lastRun.medals[0];

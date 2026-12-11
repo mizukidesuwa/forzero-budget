@@ -394,10 +394,9 @@ export function crossesRaceLine(gate, previous, position, event, query) {
   const crossed = crossesGate(gate, previous, position, margin);
   if (crossed === null) return null;
   const [x, y, z] = lerpPoint(previous, position, crossed);
-  const deck = query.flyoverAt(x, z);
-  if (!event.flyover && deck === null) return crossed;
-  if (gate.rise > .4 && deck === null) return null;
-  return Math.abs(y - query.courseGround(event, [x, ROAD_Y, z], gate.rise)[1]) <= .95 ? crossed : null;
+  if (gate.rise > .4 && query.flyoverAt(x, z) === null) return null;
+  const gateY = query.courseGround(event, [x, ROAD_Y, z], gate.rise)[1];
+  return Math.abs(y - gateY) <= recordRules.checkpointHeightTolerance ? crossed : null;
 }
 
 function sampleTravelAtTime(samples, time) {

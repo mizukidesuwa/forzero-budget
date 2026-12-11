@@ -19,6 +19,7 @@ export const benchmarkRules = {
 
 export const recordRules = {
   minTime: 4000, maxBytes: 2200000, medalOrder: ['gold', 'silver', 'bronze'],
+  checkpointHeightTolerance: .95,
   poweredMedalScales: [.985, 1.12, 1.30], authorScale: .90,
 };
 

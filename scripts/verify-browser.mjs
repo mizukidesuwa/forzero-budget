@@ -677,7 +677,7 @@ try {
       // Cross a future checkpoint while the current one is still outstanding.
       const gate=r.event.gates[r.nextGate+1];
       const before=r.rider.position;
-      const at=offset=>gate.p.map((axis,index)=>axis+gate.f[index]*offset+(index===1?(gate.rise??0):0));
+      const at=offset=>r.worldQuery.courseGround(r.event,gate.p.map((axis,index)=>axis+gate.f[index]*offset),gate.rise);
       r.rider.position=at(.5);
       r.recordCheckpoint(at(-.5));
       r.rider.position=before;
@@ -741,7 +741,7 @@ try {
     function finish() {
       while (r.phase === 'count') r.step();
       for (const [index, gate] of r.event.gates.entries()) {
-        const at = offset => gate.p.map((axis, i) => axis + gate.f[i] * offset + (i === 1 ? (gate.rise ?? 0) : 0));
+        const at = offset => r.worldQuery.courseGround(r.event, gate.p.map((axis, i) => axis + gate.f[i] * offset), gate.rise);
         r.elapsed = 2000 + index * 5000;
         r.rider.position = at(0.4);
         r.recordCheckpoint(at(-0.4));
