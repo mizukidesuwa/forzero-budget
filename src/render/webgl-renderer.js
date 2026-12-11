@@ -1,7 +1,7 @@
 import { bakeCloudDensity } from './cloud-texture.js';
 import { createTerrainField } from './terrain-field.js';
 import { createLabelTextures, enableShapeAttributes, uploadStaticInstances } from './mesh-resources.js';
-import { nearShadowResolution } from '../data/display-resolution.js';
+import { graphicsPresets, nearShadowResolution } from '../data/display-resolution.js';
 import { createPostProcess } from './post-process.js';
 import { createWakeLines } from './wake-lines.js';
 import { signCanvas } from '../core/canvas.js';
@@ -263,10 +263,11 @@ export function renderer(canvas, lakeBounds = []) {
 
   const worldDepth = depthTarget(Math.min(1536, maxTexSize));
   const nearDepth = depthTarget(Math.min(nearShadowResolution.full, maxTexSize));
-  function fitNearShadow(shortEdge) {
-    const { compact, full, enterCompact, leaveCompact } = nearShadowResolution;
+  function fitNearShadow(shortEdge, effects) {
+    const { economy, compact, full, enterCompact, leaveCompact } = nearShadowResolution;
     const threshold = nearDepth.size === compact ? leaveCompact : enterCompact;
-    const size = Math.min(maxTexSize, shortEdge < threshold ? compact : full);
+    const standardSize = shortEdge < threshold ? compact : full;
+    const size = Math.min(maxTexSize, effects === 'off' ? economy : effects === 'full' ? full : standardSize);
     if (size === nearDepth.size) return;
     gl.bindTexture(gl.TEXTURE_2D, nearDepth.texture);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, size, size, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
@@ -365,18 +366,18 @@ export function renderer(canvas, lakeBounds = []) {
     return result;
   }
 
-  function drawPropBatches(batches, setUniforms) {
+  function drawPropBatches(batches, setUniforms, density) {
     let previous;
     for (const batch of batches) {
       gl.bindVertexArray(batch.mesh.vao);
       setUniforms(batch.mesh, null, previous, null);
-      gl.drawElementsInstanced(gl.TRIANGLES, batch.mesh.count, gl.UNSIGNED_INT, batch.mesh.offset, batch.count);
+      gl.drawElementsInstanced(gl.TRIANGLES, batch.mesh.count, gl.UNSIGNED_INT, batch.mesh.offset, Math.ceil(batch.count * density));
       previous = batch.mesh;
     }
     gl.bindVertexArray(null);
   }
 
-  function shadowPass(destination, projection, objects, propBatches = null) {
+  function shadowPass(destination, projection, objects, propBatches = null, density = 1) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, destination.target);
     gl.viewport(0, 0, destination.size, destination.size);
     gl.clear(gl.DEPTH_BUFFER_BIT);
@@ -393,7 +394,7 @@ export function renderer(canvas, lakeBounds = []) {
       for (const batch of propBatches) {
         if (!batch.castsShadow) continue;
         gl.bindVertexArray(batch.mesh.vao);
-        gl.drawElementsInstanced(gl.TRIANGLES, batch.mesh.count, gl.UNSIGNED_INT, batch.mesh.offset, batch.count);
+        gl.drawElementsInstanced(gl.TRIANGLES, batch.mesh.count, gl.UNSIGNED_INT, batch.mesh.offset, Math.ceil(batch.count * density));
       }
       gl.bindVertexArray(null);
     }
@@ -489,11 +490,11 @@ export function renderer(canvas, lakeBounds = []) {
   const visibleStatic = createStaticCuller();
 
   function draw(camera, world, route, riderObjects, riderPosition, time, ghosts, traffic, aa, head = null, ghostStyle = 1,
-    wake = null, trafficBatches = null, rideFrame = undefined) {
+    wake = null, trafficBatches = null, rideFrame = undefined, graphics = graphicsPresets.standard) {
     if (head) { headPos = head.pos; headDir = head.dir; }
     if (riderPosition) riderPos = riderPosition;
     const width = gl.drawingBufferWidth, height = gl.drawingBufferHeight;
-    fitNearShadow(Math.min(width, height));
+    fitNearShadow(Math.min(width, height), graphics.effects);
     const weather = currentWeather(), weatherId = getActiveWeatherId();
     localLights.update(world.lampSites ?? [], riderPosition, weatherId, rideFrame);
     const frustum = frustumPlanes(camera.vp);
@@ -526,10 +527,10 @@ export function renderer(canvas, lakeBounds = []) {
     }
 
     const nearLightPlanes = frustumPlanes(nearLight);
-    const nearShadowProps = visiblePropBatches(world.roadsideProps?.batches, nearLightPlanes, camera.eye, 34);
+    const nearShadowProps = visiblePropBatches(world.roadsideProps?.batches, nearLightPlanes, camera.eye, graphics.propShadowDistance);
     const nearWorldCasters = visibleStatic(world.shadowCasters ?? world.solid, nearLightPlanes);
     const nearCasters = riderObjects.concat(traffic, nearWorldCasters);
-    shadowPass(nearDepth, nearLight, nearCasters, nearShadowProps);
+    shadowPass(nearDepth, nearLight, nearCasters, nearShadowProps, graphics.propDensity);
 
     if (reflection.lastWorld && reflection.lastWorld !== world) {
       reflection.lastWorld = null;
@@ -571,7 +572,8 @@ export function renderer(canvas, lakeBounds = []) {
       }
     }
 
-    const target = post.beginScene(width, height, aa, nearDepth.size <= nearShadowResolution.compact);
+    const compactEffects = graphics.effects === 'auto' && nearDepth.size <= nearShadowResolution.compact;
+    const target = post.beginScene(width, height, aa, compactEffects, graphics.effects !== 'off');
     if (!target) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, width, height);
@@ -585,9 +587,10 @@ export function renderer(canvas, lakeBounds = []) {
     if (foliageList.length) {
       surfacePass(foliageSurface, camera.vp, camera.eye, csm.farLight, nearLight, size, time, foliageList, lighting);
     }
-    const visibleProps = visiblePropBatches(world.roadsideProps?.batches, frustum, camera.eye, 95);
+    const visibleProps = visiblePropBatches(world.roadsideProps?.batches, frustum, camera.eye, graphics.propDistance);
     if (visibleProps.length) {
-      surfacePass(propSurface, camera.vp, camera.eye, csm.farLight, nearLight, size, time, visibleProps, lighting, drawPropBatches);
+      surfacePass(propSurface, camera.vp, camera.eye, csm.farLight, nearLight, size, time, visibleProps, lighting,
+        (batches, uniforms) => drawPropBatches(batches, uniforms, graphics.propDensity));
     }
     surfacePass(opaqueSurface, camera.vp, camera.eye, csm.farLight, nearLight, size, time, surfaces.concat(course), lighting);
     if (ground.length) surfacePass(terrainSurface, camera.vp, camera.eye, csm.farLight, nearLight, size, time, ground, lighting);

@@ -86,6 +86,8 @@ try {
     f.openSettings();
     const setting=f.ui.settingsLanguage;
     setting.value='en'; setting.dispatchEvent(new Event('change'));
+    f.ui.settingsGraphicsQuality.value='economy';
+    f.ui.settingsGraphicsQuality.dispatchEvent(new Event('change'));
     f.closeSettings();
     f.openSettings('bike');
     f.ui.bikeGears.value='short'; f.ui.bikeGears.dispatchEvent(new Event('change'));
@@ -99,6 +101,14 @@ try {
   offline = true;
   await page.navigate(site+'?offline');
   await page.wait('globalThis.__FORZERO__?.ready && location.search === "?offline"');
+  assert.equal(await page.evaluate('__FORZERO__.preferences.graphicsQuality'),'economy');
+  await page.evaluate(`(() => {
+    const f=__FORZERO__;
+    f.openSettings();
+    f.ui.settingsGraphicsQuality.value='clear';
+    f.ui.settingsGraphicsQuality.dispatchEvent(new Event('change'));
+    f.closeSettings();
+  })()`);
   assert.equal(await page.evaluate("localStorage.getItem('szu-litchi-bike-1')"),save);
   assert.equal(await page.evaluate("fetch('/forzero-budget/online/time').then(response=>response.status)"),503);
 
@@ -123,7 +133,8 @@ try {
   assert.equal(await next.evaluate("localStorage.getItem('szu-litchi-bike-1')"),save);
   assert.equal(await next.evaluate("document.documentElement.lang"),'en');
   assert.equal(await next.evaluate('__FORZERO__.race.bike.gears'),'short');
-  console.log('Pages PWA passed online navigation during an upgrade with an open game, offline restart, scoped cache cleanup, API bypass, and saved language and bike build.');
+  assert.equal(await next.evaluate('__FORZERO__.preferences.graphicsQuality'),'clear');
+  console.log('Pages PWA passed online upgrades, offline restart, scoped cache cleanup, API bypass, and saved language, graphics quality and bike build.');
 } finally {
   await browser?.close();
   await new Promise(done=>server.close(done));

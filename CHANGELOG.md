@@ -4,8 +4,15 @@
 
 - **后续打磨**。
   - 继续处理 `shunde2` 起点附近的路宽过渡和支路接缝，微调开阔草坡的中景对比度和雨天轮胎接地阴影。
-  - 补齐 `sunset`/`night` 天气与 `szu`、`ucl`、`shunde` 另三张内置图的实机画面巡检，并复核手机离线单文件触屏画面。
-  - 在二级设置菜单补充画质分级/低端机节能开关（支持关闭 SSAO/Bloom）。若后续四图切换稳态 JS 堆峰值逼近 640 MiB，再评估 `Shape` 44B → 28B 顶点压缩。
+  - 在手机真机上复核离线单文件的画面、触屏与持续骑行性能。
+  - 若后续四图切换稳态 JS 堆峰值逼近 640 MiB，按静态网格上传占用评估顶点压缩。
+
+## 4.0.4
+
+- Windows 桌面版、网页版和手机离线版共用二级设置里的节能、标准和清晰三档。节能档跳过 SSAO 与 Bloom 并释放效果缓冲，使用较低的近景阴影分辨率，减少路边微地景实例和可见距离。标准档沿用现有自适应效果，清晰档在小画布上也运行完整光效。画质选择会保存，分辨率和抗锯齿各自可调。核心路径见 `src/data/display-resolution.js`、`src/ui/settings-dialog.js` 和 `src/render/{post-process,webgl-renderer}.js`。
+- 铺装、碎石和草地按实际接地的前后轮混合滚动声，双轮离地时轮胎声收起。轻落与重落有不同的低频冲击与接地声，车身回弹区别于跨路肩的反馈。核心路径见 `src/ride/{physics,ride-feedback}.js` 和 `src/ui/audio.js`。
+- Radeon 610M 与 Chrome 158 在栖霭湖雨天、920 × 389、FXAA 下对三个档位各采 360 帧和 8 次输入。三档 P95 帧间隔均为 4.30 ms，P95 输入响应为 9.70–11.90 ms。深大、UCL、顺峰山的黄昏及夜间共 18 张标准档画面与 4.0.3 同机位逐像素一致。四图 4 轮切换的稳态及暂态 JS 堆峰值分别为 487.8 和 523.2 MiB，未见 WebGL 错误。
+- 通过 `npm run lint`、`npm run typecheck`、`npm run build:release -- --bundle-node --pages`，以及画质存档、Pages 离线重启、`verify-ride-audio.mjs`、`verify-ride-presentation.mjs --hardware` 和 `verify-esm-parity.mjs`。两种桌面 ZIP 通过启动与存档迁移，便携完整版还在空 `PATH` 下完成建房。手机离线版在桌面浏览器的触屏模拟中通过。沿用物理、赛道和地图基线。
 
 ## 4.0.3
 

@@ -353,23 +353,27 @@ export function createPostProcess(gl, program) {
   gl.bindTexture(gl.TEXTURE_2D, whiteTex);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255]));
 
-  const createMip = () => ({ fbo: gl.createFramebuffer(), tex: gl.createTexture(), w: 0, h: 0 });
+  /** @typedef {{fbo: WebGLFramebuffer | null, tex: WebGLTexture | null, w: number, h: number, valid: boolean}} Mip */
+  /** @returns {Mip} */
+  const createMip = () => ({ fbo: null, tex: null, w: 0, h: 0, valid: false });
   const bloom = {
     nearMip: createMip(),
     middleMip: createMip(),
     farMip: createMip(),
     upMiddle: createMip(),
     upNear: createMip(),
+    ready: false,
   };
   const ssao = {
     raw: createMip(),
     blur: createMip(),
     ready: false,
   };
-  const toneCache = { ...createMip(), ready: false };
+  const toneCache = createMip();
 
   const scene = {
     compact: false,
+    effects: false,
     width: 0, height: 0, mode: '', samples: 0, valid: false,
     resolve: gl.createFramebuffer(), color: gl.createTexture(), depthTex: gl.createTexture(),
     msaa: gl.createFramebuffer(), sampleColor: gl.createRenderbuffer(), sampleDepth: gl.createRenderbuffer(),
@@ -385,14 +389,43 @@ export function createPostProcess(gl, program) {
     gl.texImage2D(gl.TEXTURE_2D, 0, internalFormat, w, h, 0, format, type, null);
   }
 
-  function ensureMip(/** @type {ReturnType<typeof createMip>} */ mip, /** @type {number} */ w, /** @type {number} */ h,
+  function ensureMip(/** @type {Mip} */ mip, /** @type {number} */ w, /** @type {number} */ h,
     internalFormat = /** @type {number} */ (hdrSpec.internalFormat), format = /** @type {number} */ (hdrSpec.format), type = /** @type {number} */ (hdrSpec.type)) {
-    if (mip.w === w && mip.h === h) return true;
+    if (mip.w === w && mip.h === h) return mip.valid;
+    mip.fbo ??= gl.createFramebuffer();
+    mip.tex ??= gl.createTexture();
+    if (!mip.fbo || !mip.tex) return false;
     mip.w = w; mip.h = h;
     configureTex(mip.tex, w, h, internalFormat, format, type, gl.LINEAR);
     gl.bindFramebuffer(gl.FRAMEBUFFER, mip.fbo);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, mip.tex, 0);
-    return gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    mip.valid = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    return mip.valid;
+  }
+
+  /** @param {Mip} mip */
+  function releaseMip(mip) {
+    gl.deleteFramebuffer(mip.fbo);
+    gl.deleteTexture(mip.tex);
+    Object.assign(mip, createMip());
+  }
+
+  /** @param {number} width @param {number} height @param {boolean} compact @param {boolean} effects */
+  function configureEffects(width, height, compact, effects) {
+    const w4 = Math.max(2, width >> 2), h4 = Math.max(2, height >> 2);
+    const w8 = Math.max(2, width >> 3), h8 = Math.max(2, height >> 3);
+    bloom.ready = effects && ensureMip(bloom.nearMip, w4, h4);
+    ssao.ready = false;
+    if (!effects) releaseMip(bloom.nearMip);
+    if (effects && !compact) {
+      bloom.ready = ensureMip(bloom.middleMip, w8, h8) &&
+        ensureMip(bloom.farMip, Math.max(2, w8 >> 1), Math.max(2, h8 >> 1)) &&
+        ensureMip(bloom.upMiddle, w8, h8) && ensureMip(bloom.upNear, w4, h4) && bloom.ready;
+      ssao.ready = ensureMip(ssao.raw, w4, h4, gl.R8, gl.RED, gl.UNSIGNED_BYTE) &&
+        ensureMip(ssao.blur, w4, h4, gl.R8, gl.RED, gl.UNSIGNED_BYTE);
+    } else {
+      for (const mip of [bloom.middleMip, bloom.farMip, bloom.upMiddle, bloom.upNear, ssao.raw, ssao.blur]) releaseMip(mip);
+    }
   }
 
   function attachBuffer(/** @type {WebGLRenderbuffer | null} */ buf, /** @type {number} */ attachment, /** @type {number} */ fmt, /** @type {number} */ w, /** @type {number} */ h, samples = 0) {
@@ -407,12 +440,14 @@ export function createPostProcess(gl, program) {
     gl.bindTexture(gl.TEXTURE_2D, tex);
   }
 
-  /** @param {number} width @param {number} height @param {string} aa @param {boolean} [compact] */
-  function beginScene(width, height, aa, compact = false) {
+  /** @param {number} width @param {number} height @param {string} aa @param {boolean} compact @param {boolean} effects */
+  function beginScene(width, height, aa, compact, effects) {
     const mode = aa || 'off';
-    if (scene.width !== width || scene.height !== height || scene.mode !== mode || scene.compact !== compact || !scene.valid) {
-      const sizeChanged = scene.width !== width || scene.height !== height || scene.compact !== compact || !scene.valid;
+    const sizeChanged = scene.width !== width || scene.height !== height || !scene.valid;
+    const effectsChanged = scene.compact !== compact || scene.effects !== effects;
+    if (sizeChanged || scene.mode !== mode || effectsChanged) {
       scene.compact = compact;
+      scene.effects = effects;
       scene.width = width; scene.height = height; scene.mode = mode; scene.samples = 0;
       if (sizeChanged) {
         configureTex(scene.color, width, height, hdrSpec.internalFormat, hdrSpec.format, hdrSpec.type, gl.LINEAR);
@@ -423,19 +458,8 @@ export function createPostProcess(gl, program) {
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, scene.depthTex, 0);
         scene.valid = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
 
-        const w4 = Math.max(2, width >> 2), h4 = Math.max(2, height >> 2);
-        const w8 = Math.max(2, width >> 3), h8 = Math.max(2, height >> 3);
-        ensureMip(bloom.nearMip, w4, h4);
-        ssao.ready = false;
-        if (!compact) {
-          ensureMip(bloom.middleMip, w8, h8);
-          ensureMip(bloom.farMip, Math.max(2, w8 >> 1), Math.max(2, h8 >> 1));
-          ensureMip(bloom.upMiddle, w8, h8);
-          ensureMip(bloom.upNear, w4, h4);
-          ssao.ready = ensureMip(ssao.raw, w4, h4, gl.R8, gl.RED, gl.UNSIGNED_BYTE)
-            && ensureMip(ssao.blur, w4, h4, gl.R8, gl.RED, gl.UNSIGNED_BYTE);
-        }
       }
+      if (sizeChanged || effectsChanged) configureEffects(width, height, compact, effects);
       if (scene.valid && (mode === 'msaa' || mode === 'msaa2')) {
         gl.bindFramebuffer(gl.FRAMEBUFFER, scene.msaa);
         for (const count of supportedSamples) {
@@ -514,7 +538,31 @@ export function createPostProcess(gl, program) {
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
 
-    // 1. Prefilter bright highlights -> bloom.nearMip
+    drawBloom(width, height);
+
+    // Reuse tone-mapped pixel centers for the five FXAA edge probes.
+    const fxaa = aa !== 'off';
+    const useToneCache = fxaa && ensureMip(toneCache, width, height, gl.RGB10_A2, gl.RGBA, gl.UNSIGNED_INT_2_10_10_10_REV);
+    const presentAoStrength = runSsao ? aoStrength : 0;
+    const presentBloomStrength = bloom.ready ? bloomStrength : 0;
+    gl.viewport(0, 0, width, height);
+    bindTex(0, scene.color);
+    bindTex(1, bloom.ready ? (scene.compact ? bloom.nearMip.tex : bloom.upNear.tex) : whiteTex);
+    bindTex(2, runSsao ? ssao.blur.tex : whiteTex);
+    if (useToneCache) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, toneCache.fbo);
+      drawPresent(presentProg, width, height, exposure, presentBloomStrength, presentAoStrength, false, toneCacheScale);
+      bindTex(3, toneCache.tex);
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    drawPresent(useToneCache ? cachedFxaaProg : presentProg, width, height, exposure, presentBloomStrength, presentAoStrength, fxaa);
+    gl.enable(gl.DEPTH_TEST);
+    return true;
+  }
+
+  /** @param {number} width @param {number} height */
+  function drawBloom(width, height) {
+    if (!bloom.ready) return;
     gl.bindFramebuffer(gl.FRAMEBUFFER, bloom.nearMip.fbo);
     gl.viewport(0, 0, bloom.nearMip.w, bloom.nearMip.h);
     gl.useProgram(prefilterProg.p);
@@ -557,26 +605,6 @@ export function createPostProcess(gl, program) {
       }
     }
 
-    // 4. Reuse tone-mapped pixel centers for the five FXAA edge probes.
-    const fxaa = aa !== 'off';
-    if (fxaa && toneCache.fbo && toneCache.tex && (toneCache.w !== width || toneCache.h !== height)) {
-      toneCache.ready = ensureMip(toneCache, width, height, gl.RGB10_A2, gl.RGBA, gl.UNSIGNED_INT_2_10_10_10_REV);
-    }
-    const useToneCache = fxaa && toneCache.ready;
-    const presentAoStrength = runSsao ? aoStrength : 0.0;
-    gl.viewport(0, 0, width, height);
-    bindTex(0, scene.color);
-    bindTex(1, scene.compact ? bloom.nearMip.tex : bloom.upNear.tex);
-    bindTex(2, runSsao ? ssao.blur.tex : whiteTex);
-    if (useToneCache) {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, toneCache.fbo);
-      drawPresent(presentProg, width, height, exposure, bloomStrength, presentAoStrength, false, toneCacheScale);
-      bindTex(3, toneCache.tex);
-    }
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    drawPresent(useToneCache ? cachedFxaaProg : presentProg, width, height, exposure, bloomStrength, presentAoStrength, fxaa);
-    gl.enable(gl.DEPTH_TEST);
-    return true;
   }
 
   return {

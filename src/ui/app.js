@@ -1,4 +1,4 @@
-import { createAdaptiveQuality, defaultShortEdge, knownResolution, knownShortEdge, requestedRenderScale } from '../data/display-resolution.js';
+import { createAdaptiveQuality, displayPreferences, graphicsPresets, requestedRenderScale } from '../data/display-resolution.js';
 import { neutralDrive } from '../core/clock.js';
 import { desktopInstallId } from '../core/browser-storage.js';
 import { add, clamp, length, normalize, placement, subtract, transform } from '../core/math.js';
@@ -96,16 +96,14 @@ const motion = matchMedia('(prefers-reduced-motion: reduce)');
 const touchDriving = matchMedia('(pointer: coarse)');
 
 export const PREF_KEY='szu-litchi-display-1';
-const defaultPreferences={resolution:'auto',fixedShortEdge:defaultShortEdge,aa:'auto',ghost:true,brakeLine:true,cameraMotion:false,weather:'day',sound:true,soundVolume:soundVolumeRange.defaultValue,collision:false,traffic:'sparse',touchSize:interfaceScale.normal,hudScale:'auto',cameraView:'third',windSpeed:0,windDir:0,fps:true};
+const defaultPreferences={...displayPreferences(),ghost:true,brakeLine:true,cameraMotion:false,weather:'day',sound:true,soundVolume:soundVolumeRange.defaultValue,collision:false,traffic:'sparse',touchSize:interfaceScale.normal,hudScale:'auto',cameraView:'third',windSpeed:0,windDir:0,fps:true};
 
 function readPreferences() {
   try {
     const saved=JSON.parse(getStorage()?.getItem(PREF_KEY));
     if(!saved||typeof saved!=='object') return {...defaultPreferences};
     return {
-      resolution:knownResolution(saved.resolution),
-      fixedShortEdge:knownShortEdge(saved.fixedShortEdge),
-      aa:['auto','off','fxaa','msaa'].includes(saved.aa)?saved.aa:defaultPreferences.aa,
+      ...displayPreferences(saved),
       ghost:typeof saved.ghost==='boolean'?saved.ghost:true,
       brakeLine:typeof saved.brakeLine==='boolean'?saved.brakeLine:true,
       cameraMotion:saved.cameraMotion===true,
@@ -167,7 +165,7 @@ const ui = Object.fromEntries([
   'bikeButton','bikeSettings','displaySettings','driverName','bikeLock','vehiclePicker','vehicleNote',
   'bikeParts','bikePaint','riderSkin','riderSkinFile','riderSkinFileInput','riderSkinImport','riderSkinPrompt','riderSkinClear','riderSkinImportButton','riderSkinStatus','bikeTyres','bikeGears','tyreNote','gearNote','bikeBrakes','brakeNote',
   'bikeTopSpeed','bikeGrip','bikeAcceleration','bikeGrass','bikeBrakePower','bikeBrakeGrip',
-  'settingsResolution','fixedResolutionRow','fixedResolution','resolutionLimit','settingsAA','settingsGhost','settingsBrakeLine','settingsCameraMotion','settingsFps','settingsStatus','settingsLanguage',
+  'settingsGraphicsQuality','settingsResolution','fixedResolutionRow','fixedResolution','resolutionLimit','settingsAA','settingsGhost','settingsBrakeLine','settingsCameraMotion','settingsFps','settingsStatus','settingsLanguage',
   'startTrial','exitActivity','pause','best','expand','cameraToggle','cameraModeTag','notice','travel','travelDialog','travelStation','travelChoices','travelClose','campusName','mapTitle','szuReferences','uclReference','fpsCounter'
 ].map(name => [name,byId(name)]));
 const updateDrivingHud = createDrivingHud(stage, ui);
@@ -1035,6 +1033,7 @@ async function run() {
 
   function drawScene(dt, width, height, dpr, requestedScale, controlsLocked) {
     if (!width || !height) return;
+    const graphics = graphicsPresets[preferences.graphicsQuality];
     const playback = rideClips.next(dt);
     const rider = playback?.sample ?? race.rider;
     const poseVisual = playback?.sample ?? race.interpolatedRiderPose();
@@ -1082,7 +1081,7 @@ async function run() {
         race.worldQuery.rideElevation, getCampusProvider(getActiveCampus())?.pitchRemoteRiders ? race.worldQuery.riderGrade : null);
       const headlight = { pos: add(p, [0,.92,0]), dir: normalize([Math.cos(rider.heading),-.10,Math.sin(rider.heading)]) };
       gpu.draw(camera, world, noRoute, riderMeshes, p, rider.sceneTime, noRoute, models,
-        preferences.aa === 'auto' ? adaptiveQuality.aa : preferences.aa, headlight, 1, null, batches);
+        preferences.aa === 'auto' ? adaptiveQuality.aa : preferences.aa, headlight, 1, null, batches, undefined, graphics);
       return;
     }
     if (!controlsLocked && !race.paused && !getOnlineRoom() && (race.phase === 'free' || race.phase === 'race') &&
@@ -1147,7 +1146,7 @@ async function run() {
     };
     const renderedFrame=gpu.draw(previousCamera,world,route,riderMeshes,p,waterTime,ghosts,trafficModels,
       preferences.aa === 'auto' ? adaptiveQuality.aa : preferences.aa,head,getOnlineRoom()?2:1,
-      motion.matches?null:draftRenderSpan(rider),trafficBatches,rideFrame);
+      motion.matches?null:draftRenderSpan(rider),trafficBatches,rideFrame,graphics);
     if (currentWeather().rain) drawRainOverlay(ui.weatherOverlay, rider.speed, performance.now());
     settings.updateGraphicsStatus(renderedFrame, renderedFrame.width < Math.round(width * requestedScale) ||
       renderedFrame.height < Math.round(height * requestedScale));

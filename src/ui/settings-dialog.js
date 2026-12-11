@@ -1,7 +1,7 @@
 import { clamp } from '../core/math.js';
 import { getStorage } from '../core/state.js';
 import { cameraViews, knownSoundVolume, soundVolumeRange } from '../data/interface.js';
-import { fixedShortEdges, knownShortEdge } from '../data/display-resolution.js';
+import { fixedShortEdges, knownGraphicsQuality, knownShortEdge } from '../data/display-resolution.js';
 import { riderSkinPrompt, riderSkinRefinePrompt } from '../data/rider-skin-prompt.js';
 import { riderSkinRules, skinDeleteConfirmMs } from '../data/rider-skins.js';
 import { getOnlineRoom, showOnlineDialog, syncOnlineProfile } from '../online/client.js';
@@ -171,6 +171,7 @@ export function createSettingsController({
 
   function fillPreferences() {
     showResolutionControls();
+    ui.settingsGraphicsQuality.value = preferences.graphicsQuality;
     ui.settingsAA.value = preferences.aa;
     ui.settingsGhost.checked = preferences.ghost;
     ui.settingsBrakeLine.checked = preferences.brakeLine;
@@ -447,6 +448,10 @@ export function createSettingsController({
         managedSkin = null;
         setSettingsOpen(false); setPriorTimestamp(undefined); clearInput(); focusStage();
       }
+    });
+    ui.settingsGraphicsQuality.addEventListener('change', () => {
+      preferences.graphicsQuality = knownGraphicsQuality(ui.settingsGraphicsQuality.value);
+      savePreferences();
     });
     ui.settingsResolution.addEventListener('change', () => {
       preferences.resolution = ui.settingsResolution.value;

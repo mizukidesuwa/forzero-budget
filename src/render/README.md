@@ -102,7 +102,7 @@ node scripts/verify-performance.mjs --repeat-maps --route --memory
 ### 发版必做收口
 - **几何接缝与中景微调**：消除 `shunde2` 起点/桥头近景路宽突变 90° 矩形台与支路平切缝；微调开阔草坡中景宏观对比度，适度增强雨天轮胎正下方接地阴影。
 - **跨图与全天气实机巡检**：深大晴天、UCL 黄昏、顺峰山雨天及栖霭湖晴雨夜间已有同机位对拍。扩展覆盖时可继续检查各图剩余天气组合，并在手机真机复核离线单文件。
-- **二级设置画质开关与完整硬件/内存验收**：在二级设置加入画质分级（兼容节能档支持关闭 SSAO/Bloom），并跑通 `verify-performance.mjs --repeat-maps --route --memory`（若稳态 JS 堆逼近 640 MiB 红线，则实施 `Shape` 44B → 28B 顶点压缩）及全套发行回归（`verify-browser`、`verify-save`、`verify-map-packages`、`verify-four-player`、`verify-player-performance --hardware`、`build:release:win`）。
+- **二级设置画质与硬件验收**：标准档按画布尺寸选择近景阴影与后处理，节能档释放 SSAO/Bloom 缓冲、缩小近景阴影图并降低微地景的绘制距离与实例数，清晰档优先使用完整的阴影与光效。用 `verify-player-performance.mjs --hardware --desktop-only --require-target --quality=economy` 验收节能档，`--quality=standard` 与 `--quality=clear` 可对照相同路线。切图内存用 `verify-performance.mjs --repeat-maps --route --memory` 验收。稳态 JS 堆逼近 640 MiB 时，先定位构建与回收开销，再决定静态网格的压缩范围。
 
 ## 7. 骑行视觉（原 4.1 计划）
 

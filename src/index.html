@@ -171,6 +171,9 @@
       <div class="setting-line"><label for="driverName">骑手姓名</label>
         <input id="driverName" type="text" maxlength="24" value="player" autocomplete="off" placeholder="player">
       </div>
+      <div class="setting-line"><label for="settingsGraphicsQuality">画质分级<small>调节光效、阴影和路边细节</small></label><select id="settingsGraphicsQuality">
+        <option value="economy">节能</option><option value="standard" selected>标准（推荐）</option><option value="clear">清晰</option>
+      </select></div>
       <div class="setting-line"><label for="settingsResolution">渲染分辨率</label><select id="settingsResolution">
         <option value="auto">自动（推荐）</option><option value="native">原生</option><option value="fixed">指定分辨率</option>
         <option value="sharp" hidden disabled>沿用原设置（清晰 125%）</option><option value="fast" hidden disabled>沿用原设置（性能 75%）</option>

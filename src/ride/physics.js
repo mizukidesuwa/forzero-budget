@@ -596,8 +596,11 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
   const edge = (nextContact.front || nextContact.rear) && (surfaceKind !== rider.surfaceKind || (puddle && !hadPuddle));
   const surfaceImpulse = velocity < impact.minimumSpeed ? 0 : Math.max(edge ? impact.edgeImpulse : 0, wallImpulse);
   const impulse = rider.hazard ? 0 : Math.max(nextContact.landing, surfaceImpulse);
+  const impactDecay = Math.exp(-impact.decayRate * dt);
   rider.previousRise = rise;
-  rider.contactImpulse = Math.max(impulse, (rider.contactImpulse ?? 0) * Math.exp(-impact.decayRate * dt));
+  rider.contactImpulse = Math.max(impulse, (rider.contactImpulse ?? 0) * impactDecay);
+  // Keep the landing audible even when multiple fixed steps fall between presentation frames.
+  rider.landingImpulse = Math.max(rider.hazard ? 0 : nextContact.landing, (rider.landingImpulse ?? 0) * impactDecay);
   rider.travel += forward * Math.hypot(x - p[0], grounded ? rise : 0, z - p[2]);
   return p;
 }

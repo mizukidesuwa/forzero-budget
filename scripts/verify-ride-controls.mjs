@@ -171,16 +171,29 @@ if (captureFrom) {
     pitch = next;
   }
   const rolled = rideAudioTargets(telemetry);
-  assert.equal(rolled.surfaceGain, 0);
   assert.ok(rolled.freewheelRate > 0);
   assert.equal(rideAudioTargets({ ...telemetry, throttle: 1 }).freewheelRate, 0);
   assert.equal(rideAudioTargets({ ...telemetry, speed: 0 }).freewheelRate, 0);
   assert.equal(rideAudioTargets({ ...telemetry, brake: .24, slip: 0 }).slipGain, 0, 'Straight braking does not trigger a skid');
   const gravelTargets = rideAudioTargets({ ...telemetry, surfaceKind: 'gravel' });
   const grassTargets = rideAudioTargets({ ...telemetry, surfaceKind: 'grass' });
-  assert.ok(gravelTargets.surfaceGain > grassTargets.surfaceGain && grassTargets.surfaceGain > 0);
-  assert.ok(gravelTargets.surfaceFrequency > grassTargets.surfaceFrequency);
-  assert.ok(gravelTargets.grainDepth > 0 && grassTargets.grainDepth === 0);
+  assert.ok(0 < rolled.surfaceGain && rolled.surfaceGain < grassTargets.surfaceGain && grassTargets.surfaceGain < gravelTargets.surfaceGain);
+  assert.ok(grassTargets.surfaceFrequency < rolled.surfaceFrequency && rolled.surfaceFrequency < gravelTargets.surfaceFrequency);
+  assert.ok(gravelTargets.grainDepth > 0 && grassTargets.grainDepth === 0 && rolled.grainDepth === 0);
+  const splitSurface = rideAudioTargets({ ...telemetry,
+    terrainContact: { front: true, frontSurface: 'gravel', rear: true, rearSurface: 'paved' } });
+  assert.ok(rolled.surfaceGain < splitSurface.surfaceGain && splitSurface.surfaceGain < gravelTargets.surfaceGain);
+  assert.equal(splitSurface.grainDepth, gravelTargets.grainDepth / 2);
+  const singleAxle = rideAudioTargets({ ...telemetry, terrainContact: { front: false, rear: true, rearSurface: 'paved' } });
+  assert.equal(singleAxle.surfaceGain, rolled.surfaceGain / 2);
+  const airborne = rideAudioTargets({ ...telemetry, slip: .8, terrainContact: { front: false, rear: false } });
+  assert.equal(airborne.surfaceGain, 0);
+  assert.equal(airborne.slipGain, 0);
+  const lightLanding = rideAudioTargets({ ...telemetry, landingImpulse: .25, contactImpulse: .25 });
+  const heavyLanding = rideAudioTargets({ ...telemetry, landingImpulse: .9, contactImpulse: .9 });
+  assert.ok(heavyLanding.thump > lightLanding.thump && heavyLanding.thumpFrequency < lightLanding.thumpFrequency);
+  assert.ok(heavyLanding.landingNoise > lightLanding.landingNoise && lightLanding.landingNoise > 0);
+  assert.equal(rideAudioTargets({ ...telemetry, contactImpulse: .9 }).landingNoise, 0, 'A road edge is not a landing');
   assert.ok(rideAudioTargets({ ...telemetry, surfaceKind: 'gravel', speed: 9 }).grainRate > gravelTargets.grainRate);
   assert.ok(rideAudioTargets({ ...telemetry, slip: .7 }).slipGain > rideAudioTargets({ ...telemetry, slip: .2 }).slipGain);
   telemetry.surfaceKind = 'gravel';

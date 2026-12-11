@@ -2,6 +2,49 @@ import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 
+function traceQualityEffects() {
+  const gl = globalThis.WebGL2RenderingContext.prototype;
+  const shaders = new WeakMap(), programs = new WeakMap(), attachments = new WeakMap(), targets = new Set();
+  const counts = { ssao: 0, bloom: 0 };
+  let current, framebuffer, shadowSize;
+  const hook = (method, inspect) => {
+    const original = gl[method];
+    gl[method] = function (...args) {
+      if (this.canvas.id === 'world') inspect(this, ...args);
+      return original.apply(this, args);
+    };
+  };
+  hook('shaderSource', (_, shader, source) => {
+    if (source.includes('sampler2D uDepth;') && source.includes('vec2 uClip;')) shaders.set(shader, 'ssao');
+    if (source.includes('sampler2D uSource;') && (source.includes('vec3 uParams;') || source.includes('sampler2D uDetail;'))) {
+      shaders.set(shader, 'bloom');
+    }
+  });
+  hook('attachShader', (_, program, shader) => {
+    if (shaders.has(shader)) programs.set(program, shaders.get(shader));
+  });
+  hook('useProgram', (_, program) => { current = programs.get(program); });
+  hook('bindFramebuffer', (context, target, value) => {
+    if (target !== context.READ_FRAMEBUFFER) framebuffer = value;
+  });
+  hook('framebufferTexture2D', (context, _, attachment, _textureTarget, texture) => {
+    if (framebuffer && attachment === context.COLOR_ATTACHMENT0) attachments.set(framebuffer, texture);
+  });
+  hook('drawArrays', () => {
+    if (!current) return;
+    counts[current]++;
+    targets.add(attachments.get(framebuffer));
+  });
+  hook('deleteTexture', (_, texture) => { targets.delete(texture); });
+  hook('texImage2D', (context, _target, _level, format, width, height) => {
+    if (width === height && format === context.DEPTH_COMPONENT24 && [384, 640, 1024].includes(width)) shadowSize = width;
+  });
+  globalThis.qualityTrace = {
+    reset() { counts.ssao = counts.bloom = 0; },
+    read() { return { ...counts, targets: targets.size, shadowSize }; },
+  };
+}
+
 export async function verifyDisplaySettings(rpc, desktopFile, mobileFile) {
   const results = [];
   for (const mobile of [false, true]) {
@@ -72,6 +115,7 @@ export async function verifyDisplaySettings(rpc, desktopFile, mobileFile) {
         await evaluate('__FORZERO__.openSettings()');
       };
       await send('Page.enable');
+      await send('Page.addScriptToEvaluateOnNewDocument', { source: `(${traceQualityEffects.toString()})()` });
       await metrics(mobile ? 412 : 1920, mobile ? 820 : 1080);
       await send('Emulation.setTouchEmulationEnabled', { enabled: mobile });
       await send('Page.navigate', { url: pathToFileURL(mobile ? mobileFile : desktopFile).href });
@@ -82,6 +126,25 @@ export async function verifyDisplaySettings(rpc, desktopFile, mobileFile) {
       await evaluate(`localStorage.setItem('szu-litchi-display-1', JSON.stringify({resolution:'${old}',aa:'fxaa',soundVolume:37}))`);
       await reload();
       assert.equal((await sample(old)).aa, 'fxaa');
+      assert.equal(await evaluate('__FORZERO__.ui.settingsGraphicsQuality.value'), 'standard');
+      const sampleQuality = async quality => {
+        await evaluate('qualityTrace.reset()');
+        await change('settingsGraphicsQuality', quality);
+        await sample(old);
+        assert.equal(await evaluate('JSON.parse(localStorage.getItem(__FORZERO__.PREF_KEY)).graphicsQuality'), quality);
+        return evaluate('qualityTrace.read()');
+      };
+      const clear = await sampleQuality('clear');
+      assert.ok(clear.ssao >= 2 && clear.bloom >= 3 && clear.targets >= 5 && clear.shadowSize === 1024, JSON.stringify(clear));
+      const economy = await sampleQuality('economy');
+      assert.deepEqual(economy, { ssao: 0, bloom: 0, targets: 0, shadowSize: 384 });
+      await reload();
+      assert.equal(await evaluate('__FORZERO__.ui.settingsGraphicsQuality.value'), 'economy');
+      assert.deepEqual(await evaluate('qualityTrace.read()'), economy);
+      const restored = await sampleQuality('clear');
+      assert.ok(restored.ssao >= 2 && restored.bloom >= 3 && restored.targets === clear.targets && restored.shadowSize === clear.shadowSize,
+        JSON.stringify(restored));
+      await sampleQuality('standard');
       await change('settingsLanguage', 'en');
       assert.equal(await evaluate('__FORZERO__.ui.settingsResolution.selectedOptions[0].textContent.includes("Previous")'), true);
       await change('settingsAA', 'off');
@@ -126,6 +189,6 @@ export async function verifyDisplaySettings(rpc, desktopFile, mobileFile) {
       await rpc('Target.disposeBrowserContext', { browserContextId });
     }
   }
-  console.log('Desktop and mobile display modes, five sizes, resize, legacy settings and persistence passed.');
+  console.log('Desktop and offline mobile graphics presets, post-process draws and texture release, five sizes, resize, legacy settings and persistence passed.');
   return results;
 }
