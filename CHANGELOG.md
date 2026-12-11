@@ -7,6 +7,12 @@
   - 补齐 `sunset`/`night` 天气与 `szu`、`ucl`、`shunde` 另三张内置图的实机画面巡检，并复核手机离线单文件触屏画面。
   - 在二级设置菜单补充画质分级/低端机节能开关（支持关闭 SSAO/Bloom）。若后续四图切换稳态 JS 堆峰值逼近 640 MiB，再评估 `Shape` 44B → 28B 顶点压缩。
 
+## 4.0.3
+
+- 恢复存档时先装上已保存的配件，再显示发车预算。Windows 启动器等待磁盘存档读完才开放发车。计时赛用实际装车的配件计算预算和娱乐资格，装有违禁件的比赛不写入正式成绩、勋章或官方影子。核心路径为 `src/ui/app.js`、`src/online/client.js`、`src/ride/budget.js` 和 `src/race/time-trial.js`。
+- 通过 `npm run lint`、`npm run typecheck`、`npm run build:release -- --bundle-node`、`node scripts/verify-data.mjs`、`node scripts/verify-save.mjs` 和 `node scripts/verify-personal-results.mjs`。在发行构建上验证了浏览器刷新直发与 Windows 延迟读档，两个桌面 ZIP 均通过启动和迁移。未更新回归基线。
+- 此版本一并交付 4.0.2 的地形接触、检查点、桥栏和树干碰撞修复。4.0.2 的公开标签已保留，下载包由 4.0.3 提供。
+
 ## 4.0.2
 
 - 构建 Windows 免安装版、轻量桌面版、手机离线版和地图作者套件。两个桌面归档均验证了启动及 4.0.1 存档迁移，Windows 免安装版还在空 `PATH` 下使用包内 Node.js 完成建房。正式构建通过 `npm run lint`、`npm run typecheck`、`npm run build:release -- --bundle-node` 和栖霭湖、地形过渡、确定性竞速、地图资产预算及运行时对拍五项专项。

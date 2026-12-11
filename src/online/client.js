@@ -368,7 +368,7 @@ function stopAppHost(keepalive=false) {
 }
 
 async function initOnlineApp() {
-  if (!onlineSite() || !['127.0.0.1','localhost','[::1]'].includes(location.hostname)) return;
+  if (!desktopInstallId || !onlineSite() || !['127.0.0.1','localhost','[::1]'].includes(location.hostname)) return;
   try {
     const response = await fetch('/app/status',{cache:'no-store',signal:AbortSignal.timeout(6000)});
     if (!response.ok) return;
@@ -1634,7 +1634,7 @@ function initOnline() {
     void flushLocalSave(true);
     onlineKeepalive?.close();
   });
-  setTimeout(()=>void initOnlineApp(),0);
+  return initOnlineApp();
 }
 
 export function getOnlineRoom() {

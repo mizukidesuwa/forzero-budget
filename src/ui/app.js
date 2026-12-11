@@ -1,5 +1,6 @@
 import { createAdaptiveQuality, defaultShortEdge, knownResolution, knownShortEdge, requestedRenderScale } from '../data/display-resolution.js';
 import { neutralDrive } from '../core/clock.js';
+import { desktopInstallId } from '../core/browser-storage.js';
 import { add, clamp, length, normalize, placement, subtract, transform } from '../core/math.js';
 import { getActiveCampus, getStorage, setPreferences, worldState } from '../core/state.js';
 import { getGameplayProfileId } from '../core/gameplay-profiles.js';
@@ -132,6 +133,7 @@ setPreferences(preferences);
 
 const driverProfile=readDriverProfile();
 const vehicleTunings=savedVehicleTunings();
+worldState.vehicleTunings = vehicleTunings;
 const race=new TimeTrial(courses[0],savedBike(),driverProfile.vehicle);
 const ui = Object.fromEntries([
   'sceneHud','intro','timing','timedTitle','progressLabel','checkpointCount','dots','clock','velocity','surfaceType','roadName','courseFacts',
@@ -171,7 +173,6 @@ const ui = Object.fromEntries([
 const updateDrivingHud = createDrivingHud(stage, ui);
 const sceneHud = createSceneHud(ui);
 worldState.driverProfile = driverProfile;
-worldState.vehicleTunings = vehicleTunings;
 worldState.race = race;
 worldState.ui = ui;
 subscribeWeather(weather => {
@@ -316,7 +317,8 @@ export function updateHud() {
     setText(ui.soloRulesStatus,over?message`超预算 ¥${over} · 到车库调整`:illegal?'娱乐改装 · 本场不计榜':'');
   } else ui.soloRulesStatus.hidden=true;
   const exitLabel = online ? '' : localActivityExitLabel(race.phase, ShadowChase);
-  ui.startTrial.disabled = ui.exitActivity.disabled = online;
+  ui.startTrial.disabled = !ready || online;
+  ui.exitActivity.disabled = online;
   ui.exitActivity.hidden = !exitLabel;
   if (exitLabel) setText(ui.exitActivity, exitLabel);
   ui.pause.disabled=online||race.phase==='done'||(chasing&&!ShadowChase.isRunning());
@@ -479,6 +481,7 @@ export function beginTrial(selection = { mode: ui.raceMode?.value, difficulty: u
 }
 
 function beginTrialWithReason(selection) {
+  if (!ready) return { reason: 'game-not-ready' };
   const { launchMode, raceMode, aiDifficulty, aiCount } = raceLaunchOptions(selection);
   if (!race.checkStartEnvironment()) {
     showFriendStartMismatch();
@@ -881,7 +884,8 @@ function unavailable(message) {
   ui.notice.hidden = false;
 }
 
-function run() {
+async function run() {
+  ui.startTrial.disabled = true;
   initLanguage(ui.settingsLanguage, () => {
     graphicsRevision++;
     medalTravel.updateCampusLabels();
@@ -903,7 +907,7 @@ function run() {
   initSeedDialog();
   installBudgetChallenges({ ui, race, selectCourse, startChallenge: startBudgetChallenge, timeLabel });
   initFriendDuel();
-  initOnline();
+  const desktopStartup = initOnline();
   medalTravel.initMedalDialog();
   ui.courierButton?.addEventListener('click',()=>{
     if(CampusCourier.active) CampusCourier.stop(true);
@@ -917,6 +921,7 @@ function run() {
   document.body.classList.add('rcReady');
   setActiveWeather(preferences.weather);
   void initCustomSounds();
+  if (desktopInstallId) await desktopStartup;
   let gpu;
   try { gpu = renderer(canvas); }
   catch (error) {

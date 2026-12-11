@@ -235,9 +235,6 @@ export class TimeTrial {
       return { reason: /** @type {const} */ ('environment-mismatch') };
     }
     const build = challenge || practice ? null : worldState.hooks.onlineRoundBuild?.() ?? null;
-    const budget = challenge ? null : build ?? soloBudget(this, storyBudget);
-    if (budget?.over) return { reason: /** @type {const} */ ('budget-exceeded') };
-    if (storyBudget !== undefined && budget?.illegal) return { reason: /** @type {const} */ ('story-illegal-parts') };
     const vehicle = challenge ? launch.vehicle : build?.vehicle ?? this.entryVehicle;
     const challengeParts = challenge ? tuning190.sanitize(vehicle, launch.parts) : null;
     if (challengeParts && (Object.keys(challengeParts).length !== Object.keys(launch.parts).length ||
@@ -248,9 +245,12 @@ export class TimeTrial {
       : { ...(build?.bike ?? this.bike) };
     const tuning = challengeParts && vehicle !== 'bike' ? buildVehicleTuning(vehicle, challengeParts) : build?.tuning;
     const rider = makeCyclist(event, bike, vehicle, tuning, this.worldQuery);
+    const parts = tuning190.sanitize(vehicle, vehicle === 'bike' ? rider.bike : rider.tuning.parts);
+    const budget = challenge ? null : build ?? soloBudget(this, storyBudget, parts);
+    if (budget?.over) return { reason: /** @type {const} */ ('budget-exceeded') };
+    if (storyBudget !== undefined && budget?.illegal) return { reason: /** @type {const} */ ('story-illegal-parts') };
     const route = routeRefForCourse(event);
     const layout = route?.route.layout ?? courseLayoutFingerprint(event);
-    const parts = tuning190.sanitize(vehicle, vehicle === 'bike' ? rider.bike : rider.tuning.parts);
     const profile = bindGameplayProfile(profileId);
     return {
       profileId,
