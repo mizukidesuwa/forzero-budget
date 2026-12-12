@@ -170,6 +170,19 @@ try {
     })()`);
     assert.deepEqual(overlap, [], width + '×' + height + ' HUD and touch controls at 150%');
     await capture('hud-150-' + width);
+    if (width === 568) {
+      // Exercise wide fallback fonts even on hosts with narrower English labels.
+      await evaluate(`window.wideButtons=document.createElement('style');
+        wideButtons.textContent='.stage-controls .float-button:not(.icon) { min-width:78px; }';
+        document.head.append(wideButtons)`);
+      await size(width, height, true);
+      assert.ok(await evaluate("visible('#miniButton') && visible('.stage-controls') && separate('#miniButton','.stage-controls') && separate('#miniButton','#timing')"),
+        'Wide landscape controls must leave room for the scaled mini map and timer');
+      assert.ok(await evaluate(`visible('#next') && ['#miniButton','.stage-controls','.speedometer','[data-drive=sprint]'].every(s=>separate(s,'#next'))`),
+        'Route guidance clears the scaled panels and Sprint when buttons wrap');
+      await capture('hud-wide-buttons');
+      await evaluate('wideButtons.remove()');
+    }
   }
   await evaluate("f.race.splits=f.race.event.gates.map((_,i)=>55000*i/(f.race.event.gates.length-1));f.race.finishAt(55000);f.updateHud()");
   for (const [w,h] of [[390,844],[844,390]]) {

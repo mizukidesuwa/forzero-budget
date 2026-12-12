@@ -237,7 +237,14 @@
   .hud-navigation .mini span { display:none; }
 }
 @media (max-height:500px) and (orientation:landscape) {
-  .mini { top:7px; bottom:auto; right:43%; width:63px; padding:3px; transform-origin:top right; }
+  /* The timer and map scale from opposite corners. Let translated controls
+     wrap inside the remaining strip, including with wide fallback fonts. */
+  .stage {
+    --mini-width:63px;
+    --controls-space:min(49%,calc(100% - 2 * var(--hud-inset) - (var(--hud-activity-width) + var(--mini-width)) * var(--hud-scale)));
+  }
+  .stage-controls { max-width:calc(var(--controls-space) - 12px); }
+  .mini { top:7px; bottom:auto; right:var(--controls-space); width:var(--mini-width); padding:3px; transform-origin:top right; }
   .mini span { display:none; }
   .mini canvas { height:34px; }
 }
@@ -251,6 +258,15 @@
 }
 @media (max-height:400px) and (orientation:landscape) {
   .stage[data-hud-scale="auto"] { --hud-scale:.88; }
+}
+@media (max-width:640px) and (max-height:380px) and (orientation:landscape) and (pointer:coarse) {
+  /* A second row of controls pushes route guidance down beside Sprint. */
+  .route-hud {
+    --pedal-clearance:calc(var(--touch-inset) + var(--touch-gas-w) + var(--touch-hit) + 6px);
+    top:max(var(--hud-info-top),calc(12px + 42px * var(--hud-scale)));
+    right:var(--pedal-clearance);
+    max-width:calc((100% - var(--pedal-clearance) - 2 * var(--hud-inset)) / var(--hud-scale) - 144px);
+  }
 }
 @media (max-height:440px) and (orientation:landscape), (max-height:670px) and (orientation:portrait) and (max-width:420px) {
   .speedometer {
