@@ -37,21 +37,22 @@ import {
 } from '../src/test-exports.js';
 import {
   installMapPackage, installedMapPackageContent, installedMapPackagesKey, listInstalledMapPackages,
-  refreshInstalledMapRevisions, releaseDeferredMapPackages, releaseRoomMapPackages,
+  refreshInstalledMapRevisions, registerBundledMapPackage, releaseDeferredMapPackages, releaseRoomMapPackages, selectRoomMapPackage,
   restoreInstalledMapPackages, uninstallMapPackage,
 } from '../src/world/map-packages.js';
 import { MapPackageError, parseMapPackage } from '../src/world/map-package-format.js';
-import { buildIdentity, releaseMapDirectory, releaseMapPacks } from './build-manifest.mjs';
+import { buildIdentity, checkBuildFile, readBuildManifest, releaseMapDirectory, releaseMapPacks } from './build-manifest.mjs';
 import { isSoftwareRenderer, openTestBrowser } from './browser-runner.mjs';
 
 const root = resolve(import.meta.dirname, '..');
+const buildDir = resolve(process.env.FORZERO_BUILD_DIR ?? join(root, 'dist-v2'));
 const pkg = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8'));
 const build = buildIdentity(pkg);
 const filename = 'forzero-map-author-kit-' + build.id + '.zip';
 const buildKit = () => {
-  const result = spawnSync(process.execPath, ['scripts/build-map-author-kit.mjs'], { cwd: root, encoding: 'utf8' });
+  const result = spawnSync(process.execPath, ['scripts/build-map-author-kit.mjs', '--out=' + buildDir], { cwd: root, encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
-  return readFile(resolve(root, 'dist-v2', filename));
+  return readFile(join(buildDir, filename));
 };
 const archive = await buildKit();
 assert.deepEqual(await buildKit(), archive, 'author kits must be reproducible');
@@ -766,6 +767,58 @@ assert.equal(loadStoryPackage(JSON.parse(deliveryStory),{
   }
 }
 
+// Reproduce a clean launch, then an upgrade with existing library entries.
+// Keep earlier revisions addressable for records and temporary room selection.
+{
+  const { id, mapRevision } = hongKong;
+  const text = files.get('tai-tam-tuk.json');
+  const official = parseMapPackage(text);
+  const older = { ...official, mapRevision: '3' };
+  const memory = new Map();
+  const previous = getStorage();
+  setStorage({ getItem: key => memory.get(key) ?? null, setItem: (key, value) => memory.set(key, value) });
+  try {
+    registerBundledMapPackage(hongKong);
+    restoreInstalledMapPackages();
+    const checkDefault = () => {
+      assert.equal(mapDefinition(id)?.mapRevision, mapRevision);
+      assert.deepEqual(coursesByCampus[id].map(event => event.id), official.courses.map(course => course.id));
+      assert.equal(installedMapPackageContent(id, mapRevision), JSON.stringify(official), 'Official LAN content');
+    };
+    checkDefault();
+    assert.deepEqual(listInstalledMapPackages(), []);
+    assert.equal(installMapPackage(text).mapRevision, mapRevision);
+    assert.throws(() => installMapPackage(JSON.stringify({ ...hongKong, station: 'Conflicting station' })), MapPackageError);
+    assert.throws(() => uninstallMapPackage(id, mapRevision), MapPackageError);
+    assert.equal(memory.has(installedMapPackagesKey), false, 'Bundled maps must not consume library storage');
+    selectRoomMapPackage(older);
+    assert.equal(mapDefinition(id)?.mapRevision, '3');
+    releaseRoomMapPackages();
+    checkDefault();
+    assert.equal(memory.has(installedMapPackagesKey), false);
+    const records = coursesByCampus[id].map(event => checkpointRecordKey(event, 'bike'));
+    for (const existing of [[older], [official], [official, older], []]) {
+      const stored = JSON.stringify(existing);
+      memory.set(installedMapPackagesKey, stored);
+      restoreInstalledMapPackages();
+      checkDefault();
+      assert.equal(memory.get(installedMapPackagesKey), stored, 'Restore must preserve the player library');
+      if (existing.includes(older)) {
+        assert.equal(installedMapPackageContent(id, '3'), JSON.stringify(older));
+        selectRoomMapPackage(older);
+        const oldKeys = coursesByCampus[id].map(event => checkpointRecordKey(event, 'bike'));
+        assert.equal(new Set([...records, ...oldKeys]).size, 8, 'Tai Tam revision-specific records');
+        releaseRoomMapPackages();
+        checkDefault();
+      }
+    }
+    console.log('Bundled Tai Tam passed clean launch, library restore, revision-specific records and room return.');
+  } finally {
+    setStorage(previous);
+    restoreInstalledMapPackages();
+  }
+}
+
 const browserCase = process.argv.slice(2).find(arg => arg.startsWith('--browser-case='))?.split('=')[1];
 assert.ok(browserCase === undefined || ['contract', 'handoff', 'lock', 'published'].includes(browserCase), 'Unknown map browser case');
 if (browserCase === undefined && !process.argv.includes('--browser')) process.exit(0);
@@ -786,7 +839,7 @@ function followCourse({ race, along, clamp }, maxSeconds) {
   }
 }
 
-const desktop = resolve(process.env.FORZERO_RELEASE_DIR ?? 'dist-v2/desktop');
+const desktop = resolve(process.env.FORZERO_RELEASE_DIR ?? join(buildDir, 'desktop'));
 const site = await loadStaticAssets(pathToFileURL(resolve(desktop, 'index.html')));
 const originalPage = site['/index.html'].body.toString('utf8');
 const displayUpdate = originalPage.replace('<title>FORZERO: BUDGET', '<title>FORZERO: BUDGET · Map review');
@@ -832,13 +885,19 @@ try {
     if (evidence) assert.match(status, evidence);
     await evaluate('__FORZERO__.closeSettings()');
   }
-  async function travelTo(campus) {
-    await evaluate(`(() => {
+  async function travelTo(campus, expectedName) {
+    const destination = await evaluate(`(() => {
       const f = __FORZERO__;
       f.ui.exitActivity.click();
       f.arriveAtStation(); f.ui.travel.click();
-      f.ui.travelChoices.querySelector('[data-destination=${campus}]').click();
+      const choices = f.ui.travelChoices.querySelectorAll('[data-destination=${campus}]');
+      const button = choices[0];
+      const visible = f.ui.travelDialog.open && button && !button.disabled && button.getClientRects().length > 0;
+      const label = button?.querySelector('strong')?.textContent;
+      button?.click();
+      return [choices.length, Boolean(visible), label];
     })()`);
+    if (expectedName) assert.deepEqual(destination, [1, true, expectedName], 'Unique playable travel destination ' + campus);
     await wait(`__FORZERO__.activeCampus==='${campus}' && !__FORZERO__.pendingCampus`, 'Travel failed: ' + campus);
   }
   async function key(type) {
@@ -1277,19 +1336,52 @@ try {
   }
 
   if (browserCase === 'published') {
-    const candidates = releaseMapPacks.length ? releaseMapPacks : ['test-only'];
-    for (const file of candidates) {
-      const text = file === 'test-only' ? deckFixture : files.get(file);
-      const authored = JSON.parse(text);
-      await importPackage(text, true);
-      await travelTo(authored.id);
-      assert.deepEqual(await evaluate("[...__FORZERO__.ui.coursePicker.options].map(option => option.value)"),
-        authored.courses.map(course => course.id), file + " courses");
-      await evaluate("__FORZERO__.ui.startTrial.click()");
-      await wait('["count","race"].includes(__FORZERO__.race.phase)', file + " did not enter the race");
-      await evaluate("__FORZERO__.ui.exitActivity.click()");
-      await travelTo("szu");
-      console.log(file + " imported and entered race timing.");
+    const mobile = readBuildManifest(buildDir, pkg).mobile;
+    checkBuildFile(buildDir, mobile);
+    const library = `localStorage.getItem(${JSON.stringify(installedMapPackagesKey)})`;
+    for (const platform of ['desktop', 'offline mobile']) {
+      if (platform === 'offline mobile') {
+        const before = await evaluate('performance.timeOrigin');
+        await rpc('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, mobile: true, deviceScaleFactor: 1 }, sessionId);
+        await rpc('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 }, sessionId);
+        const url = pathToFileURL(join(buildDir, mobile.file)).href;
+        const result = await rpc('Page.navigate', { url }, sessionId);
+        assert.ok(!result.errorText, result.errorText);
+        await wait(`performance.timeOrigin !== ${before} && location.protocol === 'file:' && globalThis.__FORZERO__?.ready && navigator.maxTouchPoints === 2`,
+          'Offline touch build did not initialize');
+      }
+      const originalLibrary = await evaluate(library);
+      assert.deepEqual(JSON.parse(originalLibrary ?? '[]'), [], platform + ' must start with a clean library');
+      for (const file of releaseMapPacks) {
+        const text = files.get(file);
+        const pack = JSON.parse(text);
+        const expected = pack.courses.map(course => course.id);
+        await travelTo(pack.id, pack.name);
+        assert.deepEqual(await evaluate('[...__FORZERO__.ui.coursePicker.options].map(option => option.value)'),
+          expected, platform + ' courses before importing any files');
+        for (const courseId of expected) {
+          const started = await evaluate(`(() => {
+            const { ui, race } = __FORZERO__;
+            ui.coursePicker.value = ${JSON.stringify(courseId)};
+            ui.coursePicker.dispatchEvent(new Event('change', { bubbles: true }));
+            ui.startTrial.click();
+            return [race.event.id, race.event.mapRevision, ['count', 'race'].includes(race.phase)];
+          })()`);
+          assert.deepEqual(started, [courseId, pack.mapRevision, true], platform + ' default start ' + courseId);
+          await evaluate('__FORZERO__.ui.exitActivity.click()');
+        }
+        await travelTo('szu');
+        assert.equal(await evaluate(library), originalLibrary);
+        // Existing 5.0.0 downloads must still import without duplicating the official destination.
+        await importPackage(text, true);
+        assert.equal(await evaluate(library), originalLibrary, 'An identical reimport must not create a library entry');
+        await travelTo(pack.id, pack.name);
+        assert.deepEqual(await evaluate('[...__FORZERO__.ui.coursePicker.options].map(option => option.value)'), expected);
+        await evaluate('__FORZERO__.ui.startTrial.click()');
+        await wait('["count","race"].includes(__FORZERO__.race.phase)', file + ' did not enter the race after reimport');
+        await travelTo('szu');
+        console.log(platform + ' · ' + file + ' visible before import, ' + expected.length + ' races started and reimport passed.');
+      }
     }
   }
 } finally {

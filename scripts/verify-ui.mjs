@@ -61,6 +61,16 @@ try {
       const title=()=>q('rcCourseTitle').textContent;
     `);
   }
+  async function checkTaiTam(label) {
+    const entry = '#travelChoices [data-destination="tai-tam-tuk"]';
+    assert.ok(await evaluate(`(() => {
+      const button = document.querySelector('${entry}');
+      if (!button || button.disabled || !visible('${entry}')) return false;
+      const { left, top, width, height } = box('${entry}');
+      return button.contains(document.elementFromPoint(left + width / 2, top + height / 2)) &&
+        top + height <= box('#travelDialog').bottom;
+    })()`), label + ' must show a clickable Hong Kong destination without scrolling');
+  }
   async function key(key) {
     await send('Input.dispatchKeyEvent', { type:'keyDown', key, code:key });
     await send('Input.dispatchKeyEvent', { type:'keyUp', key, code:key });
@@ -133,13 +143,15 @@ try {
   await capture('medals');
   await evaluate("click('medalClose','rcNav-explore','travel');if(!u.travelDialog.open)click('travel')");
   assert.ok(await evaluate("visible('#travelChoices') && [...u.travelChoices.children].every(b=>b.querySelector('svg path')?.getAttribute('d')?.startsWith('M'))"));
+  await checkTaiTam('Desktop');
   await capture('travel');
   assert.deepEqual(await evaluate('uiErrors'), []);
 
   await size(390, 844, true);
   await open(mobile);
   await evaluate("click('settingsButton');change('settingsLanguage','en');click('settingsContinue')");
-  for (const [width, height] of [[390,844],[320,568],[844,390],[568,320]]) {
+  const screens = [[390,844],[320,568],[844,390],[568,320]];
+  for (const [width, height] of screens) {
     await size(width, height, true);
     for (const mode of ['solo','team']) {
       await evaluate("change('raceMode','" + mode + "')");
@@ -149,6 +161,13 @@ try {
       if (mode === 'solo') await capture('touch-' + width);
     }
   }
+  await evaluate("change('raceMode','solo');click('rcNav-explore','travel');if(!u.travelDialog.open)click('travel')");
+  for (const [width, height] of screens) {
+    await size(width, height, true);
+    await checkTaiTam(width + '×' + height);
+    await capture('travel-' + width);
+  }
+  await evaluate("click('travelClose')");
   await size(390, 844, true);
   await evaluate("change('raceMode','solo');click('settingsButton');document.querySelector('[aria-controls=settingsInterface]').click()");
   await evaluate("change('settingsHudScale',150);change('settingsTouchSize',150);click('settingsContinue')");

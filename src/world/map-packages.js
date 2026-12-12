@@ -9,6 +9,9 @@ import { refreshPlayableMaps } from './scene-builder.js';
 
 export const installedMapPackagesKey = 'szu-litchi-map-content-v1';
 /** @typedef {import('./map-package-format.js').MapPackage} MapPackage */
+/** Shipped revisions are independent of local storage and room lifetimes.
+ * @type {Map<string, { mapRevision: string, text: string }>} */
+const bundled = new Map();
 /** @type {Map<string, string>} */
 const installed = new Map();
 /** @type {Map<string, { id: string, mapRevision: string, name: string }>} */
@@ -27,6 +30,8 @@ const identity = pack => pack.id + '@' + pack.mapRevision;
 
 /** @param {string} id @param {string} revision */
 export function installedMapPackageContent(id, revision) {
+  const shipped = bundled.get(id);
+  if (shipped?.mapRevision === revision) return shipped.text;
   return installed.get(id + '@' + revision) ?? null;
 }
 
@@ -42,7 +47,7 @@ export function listInstalledMapPackages() {
 /** @param {MapPackage} pack */
 function preparePackage(pack) {
   const key = identity(pack), text = JSON.stringify(pack);
-  const existing = installed.get(key) ?? temporary.get(key)?.text;
+  const existing = installedMapPackageContent(pack.id, pack.mapRevision) ?? temporary.get(key)?.text;
   if (existing !== undefined) {
     if (text !== existing) throw new MapPackageError(key, 'revision is already installed with different content');
     return null;
@@ -69,6 +74,31 @@ function registerPackage(pack, prepared) {
     recordPrefix: key + ':',
   }, { makeCurrent: !mapDefinition(pack.id) });
   registerCampus(pack.id, scene.provider, pack.mapRevision);
+}
+
+/**
+ * Register the release copy before restoring player imports. Only the course
+ * and query data are built here. Travel calls the provider's buildScene.
+ * @param {unknown} source
+ */
+export function registerBundledMapPackage(source) {
+  const pack = validateMapPackage(source);
+  const prepared = preparePackage(pack);
+  const shipped = bundled.get(pack.id);
+  if (shipped) {
+    if (shipped.mapRevision !== pack.mapRevision) throw new MapPackageError(pack.id, 'multiple bundled revisions');
+    return;
+  }
+  if (prepared) registerPackage(pack, prepared);
+  const key = identity(pack);
+  bundled.set(pack.id, { mapRevision: pack.mapRevision, text: prepared?.text ?? JSON.stringify(pack) });
+  installed.delete(key);
+  installedMeta.delete(key);
+  temporary.delete(key);
+  pendingUninstalled.delete(key);
+  desired.set(pack.id, pack.mapRevision);
+  refreshInstalledMapRevisions();
+  refreshPlayableMaps();
 }
 
 /** Select the revision verified by the room. Only explicit library imports write to storage.
@@ -191,6 +221,9 @@ export function restoreInstalledMapPackages() {
   for (const item of raw) {
     try {
       const pack = validateMapPackage(item);
+      // A formerly downloaded copy may still be present in a 5.0.0 save.
+      // Never replace the shipped provider or rewrite the save on restore.
+      if (bundled.get(pack.id)?.mapRevision === pack.mapRevision) continue;
       const key = identity(pack);
       incoming.set(key, { pack, text: JSON.stringify(pack) });
       incomingDesired.set(pack.id, pack.mapRevision);
@@ -230,8 +263,10 @@ export function restoreInstalledMapPackages() {
 
   for (const [id, previousRevision] of [...desired.entries()]) {
     if (!incomingDesired.has(id)) {
-      desired.delete(id);
-      if (roomSelections.get(id) === previousRevision) roomSelections.set(id, null);
+      const shipped = bundled.get(id);
+      if (shipped) desired.set(id, shipped.mapRevision);
+      else desired.delete(id);
+      if (roomSelections.get(id) === previousRevision) roomSelections.set(id, shipped?.mapRevision ?? null);
     }
   }
 
@@ -248,8 +283,9 @@ export function restoreInstalledMapPackages() {
       if (installed.get(key) !== text) changed = true;
       installed.set(key, text);
       installedMeta.set(key, { id: pack.id, mapRevision: pack.mapRevision, name: pack.name });
-      if (desired.get(pack.id) !== pack.mapRevision) {
-        desired.set(pack.id, pack.mapRevision);
+      const preferred = bundled.get(pack.id)?.mapRevision ?? pack.mapRevision;
+      if (desired.get(pack.id) !== preferred) {
+        desired.set(pack.id, preferred);
         changed = true;
       }
     } catch (error) {
@@ -271,6 +307,14 @@ export function restoreInstalledMapPackages() {
 export function installMapPackage(text) {
   const pack = parseMapPackage(text);
   const prepared = preparePackage(pack);
+  if (bundled.get(pack.id)?.mapRevision === pack.mapRevision) {
+    desired.set(pack.id, pack.mapRevision);
+    refreshInstalledMapRevisions();
+    return {
+      id: pack.id, mapRevision: pack.mapRevision, name: pack.name,
+      deferred: mapDefinition(pack.id)?.mapRevision !== pack.mapRevision,
+    };
+  }
   const storage = getStorage();
   if (!storage) throw new MapPackageError(identity(pack), 'local map storage is unavailable');
   const saved = storedPackages(storage.getItem(installedMapPackagesKey)).filter(item => {
@@ -325,11 +369,10 @@ export function uninstallMapPackage(id, revision) {
   for (const entry of installedMeta.values()) {
     if (entry.id === id) fallbackRevision = entry.mapRevision;
   }
+  fallbackRevision = bundled.get(id)?.mapRevision ?? fallbackRevision;
   if (fallbackRevision !== null) desired.set(id, fallbackRevision);
-  else {
-    desired.delete(id);
-    if (roomSelections.get(id) === revision) roomSelections.set(id, null);
-  }
+  else desired.delete(id);
+  if (roomSelections.get(id) === revision) roomSelections.set(id, fallbackRevision);
 
   const active = getActiveCampus();
   let deferred = false;

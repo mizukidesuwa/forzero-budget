@@ -174,6 +174,9 @@ for (const [version, file] of editions) {
     const scenes = [];
     const campuses = version === currentVersion || baselineCurrentMaps
       ? mapDefinitions().map(map => map.id) : ['szu', 'ucl', 'shunde'];
+    // Desktop and offline builds register this official map in the browser
+    // entry point. Historical control builds only have the original stops.
+    if (!baselineDir) campuses.push('tai-tam-tuk');
     const campusSequence = Array.from({ length: cycles }, () => campuses).flat();
     for (const [index, campus] of campusSequence.entries()) {
       let switchMs = 0, switchToControlMs = null;

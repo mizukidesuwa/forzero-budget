@@ -347,7 +347,14 @@ try {
   await writeFile(lastFile, JSON.stringify(lastSave));
   assert.deepEqual((await requestSave(createAppShell, saveDir, previous)).data, lastSave);
   assert.equal(await readFile(lastFile, 'utf8'), JSON.stringify(lastSave));
+  const nextInstall = join(temp, 'forzero-budget-5.0.0', 'save');
+  await mkdir(nextInstall, { recursive: true });
+  const nextFile = join(nextInstall, 'player-data.json');
+  const nextSave = fixture('5.0.0 QA', '2026-12-12T01:00:00.000Z');
+  await writeFile(nextFile, JSON.stringify(nextSave));
+  assert.deepEqual((await requestSave(createAppShell, saveDir, previous)).data, nextSave);
   assert.equal((await requestSave(createAppShell, saveDir, previous, 'POST', v265)).status, 200);
+  assert.equal(await readFile(nextFile, 'utf8'), JSON.stringify(nextSave));
   const migrated = (await requestSave(createAppShell, saveDir, [])).data;
   assert.deepEqual(migrated.storage, v265.storage);
   assert.deepEqual(migrated.friends, v265.friends ?? []);
@@ -376,6 +383,8 @@ try {
   assert.deepEqual(JSON.parse(await readFile(v232File, 'utf8')), v232);
   assert.deepEqual(JSON.parse(await readFile(priorFile, 'utf8')), prior);
   assert.equal(await readFile(lastFile, 'utf8'), JSON.stringify(lastSave));
+  await rm(nextFile);
+  assert.deepEqual((await requestSave(createAppShell, join(newDir, 'empty-save'), previous)).data, lastSave);
   await rm(lastFile);
   await rm(v265File);
   await rm(v265PortableFile);
@@ -412,7 +421,7 @@ try {
   await writeFile(current, '{damaged current');
   assert.equal((await requestSave(createAppShell, saveDir, previous, 'POST', expected)).status, 409);
   assert.equal(await readFile(current, 'utf8'), '{damaged current');
-  console.log('Save migration through 4.1.0, package form preference, earlier fallbacks and damaged save protection passed.');
+  console.log('Save migration through 5.0.0, package form preference, earlier fallbacks and damaged save protection passed.');
 } finally {
   await rm(temp, { recursive: true, force: true });
 }

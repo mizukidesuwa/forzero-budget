@@ -17,6 +17,8 @@ export const verificationModules = [
   module('display-resolution', /^src\/data\/display-resolution\.js$/, ['browser'], ['browser', 'player-performance']),
   module('map-packs', /^src\/world\/maps\/packs\/[^/]+\.json$/, ['map-packages']),
   module('published-maps', /^src\/world\/maps\/packs\/[^/]+\.json$/, [], ['map-published-browser']),
+  module('bundled-maps', /^src\/(?:(?:entry|world\/map-packages)\.js|world\/maps\/packs\/tai-tam-tuk\.json)$/,
+    ['map-published-browser'], ['map-published-browser']),
   module('tai-tam-tuk', /^(?:src\/world\/(?:maps\/packs\/tai-tam-tuk\.json|assets\/(?:mountain-scenery|masonry-arch|cycle-footbridge)\.js)|scripts\/generate-tai-tam-tuk\.mjs)$/,
     ['tai-tam-tuk'], ['map-published-browser']),
   module('deck-contract', /^scripts\/fixtures\/deck-contract\.mjs$/, ['map-packages'], ['map-lock-browser','career-browser','map-author-editor']),

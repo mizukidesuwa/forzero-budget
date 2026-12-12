@@ -85,3 +85,13 @@
   #settingsDialog > footer { padding:6px 0; }
   #settingsDialog > footer .action { min-height:36px; }
 }
+@media (max-height:440px) and (orientation:landscape) {
+  #travelDialog { max-width:calc(100% - 12px); padding-bottom:6px; }
+  #travelDialog .settings-head { padding:4px 0; margin-bottom:0; }
+  #travelDialog > p { margin:5px 0; }
+  #travelChoices { gap:4px; }
+  #travelChoices button { min-height:48px; padding:3px 8px; gap:8px; }
+  #travelChoices button strong { font-size:.9rem; }
+  #travelChoices button small { margin-top:1px; }
+  #travelChoices svg { width:52px; height:36px; }
+}

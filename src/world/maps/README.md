@@ -4,7 +4,9 @@
 
 通过设置导入独立的 JSON 地图时，参阅 [地图内容包制作](UGC.md)。用 `node scripts/build-map-author-kit.mjs` 生成含同版本资产目录、建模源码和离线摆放器的套件。
 
-## 香港独立地图
+## 香港随附地图包
+
+从 5.0.1 起，`src/entry.js` 在恢复玩家地图包前调用 `registerBundledMapPackage`，网页、桌面和手机离线版均在旅行站直接显示香港。JSON 随客户端一起打包，不依赖网络。内置副本不写入玩家存档。原四图的 24 条 ESM 快照继续单独核对，新增四线通过地图包生成器和浏览器验收。
 
 [大潭笃水塘与柏架山道](packs/tai-tam-tuk.json) 在仓库根目录用 `node scripts/generate-tai-tam-tuk.mjs` 再生成。加 `--check` 只读核对，包含净空、岸线、桥上下层、四线双向单人和三对手完赛。路网与地形由生成器维护，通用石构件和水务建筑见 [masonry-arch.js](../assets/masonry-arch.js) 和 [mountain-scenery.js](../assets/mountain-scenery.js)。`scripts/build-manifest.mjs` 统一登记独立下载和作者套件的地图包。新增内容不能沿用已经交付的修订号。
 
