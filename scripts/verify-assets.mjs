@@ -1,5 +1,6 @@
 import { groundCoverPixels } from '../src/render/ground-cover.js';
 import { groundCover } from '../src/data/map-assets.js';
+import { stoneParapetStyle } from '../src/data/map-authoring.js';
 import { SceneShape } from '../src/core/shape.js';
 import { cross, dot, subtract } from '../src/core/math.js';
 import { compactStaticVertices, staticStride, enableStaticAttributes } from '../src/render/static-vertices.js';
@@ -425,6 +426,22 @@ game.withRandom(() => { throw new Error('v7 masonry assets consumed the map rand
 });
 assert.deepEqual(archFootprints, [[10, -4, 18, 3.2, .3, 8]]);
 assert.deepEqual(parapetFootprints, [[-6, 12, 14, .7, -.25, 1.15]]);
+// Flush faces must meet along one edge, or their materials flicker as the camera moves.
+for (const height of [.6, 1.05, 4.5]) {
+  const blocks = [];
+  emitStoneParapet({ x: 0, z: 0, width: 12.41, depth: .55, height }, {
+    scenery: { box([, y], [, h], color) { blocks.push({ color, bottom: y - h / 2, top: y + h / 2 }); } },
+  });
+  const plinth = blocks.find(b => b.color === stoneParapetStyle.base);
+  const piers = blocks.filter(b => b.color === stoneParapetStyle.pier);
+  assert.ok(piers.length >= 2);
+  for (const pier of piers) {
+    assert.ok(Math.abs(pier.bottom - plinth.top) < 1e-8, 'parapet pier must sit on the plinth');
+  }
+  const wall = blocks.find(b => b.color === stoneParapetStyle.wall);
+  const drip = blocks.find(b => b.color === stoneParapetStyle.drip);
+  assert.ok(Math.abs(drip.bottom - wall.top) < 1e-8, 'parapet wall must end at the drip course');
+}
 for (const shape of [masonryArchShape, stoneParapetShape]) {
   assert.ok(shape.indices.length > 0);
   assert.ok(shape.vertices.every(Number.isFinite));

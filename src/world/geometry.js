@@ -177,7 +177,7 @@ export function offsetVertex(frame, offset, height) {
   return [frame.p[0] + frame.side[0] * offset, height, frame.p[2] + frame.side[2] * offset];
 }
 
-export function ribbon(mesh, path, lo, hi, y, color, from, to, spacing = .72) {
+export function ribbon(mesh, path, lo, hi, y, color, from, to, spacing = .72, target = mesh) {
   const sections = Math.max(1, Math.ceil((to - from) / spacing));
   let a = courseFrame(path, from);
   const szuProvider = getCampusProvider('szu');
@@ -187,7 +187,7 @@ export function ribbon(mesh, path, lo, hi, y, color, from, to, spacing = .72) {
     const strips = slope ? Math.max(1, Math.ceil((hi - lo) / 1.25)) : 1;
     for (let edge = 0; edge < strips; edge++) {
       const left = mix(lo, hi, edge / strips), right = mix(lo, hi, (edge + 1) / strips);
-      mesh.quad(offsetVertex(a, left, y), offsetVertex(b, left, y), offsetVertex(b, right, y), offsetVertex(a, right, y), color);
+      target.quad(offsetVertex(a, left, y), offsetVertex(b, left, y), offsetVertex(b, right, y), offsetVertex(a, right, y), color);
     }
     a = b;
   }

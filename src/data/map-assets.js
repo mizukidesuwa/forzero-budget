@@ -104,6 +104,20 @@ export const ioeConcourse = Object.freeze({
   foot: [193.75, 202.0, 254.0, 292.0], landing: [194.75, 200.5, 263.8, 269.8], rise: 2.48,
 });
 
+// Gower Street to Wilkins runs along z = 0. Keep the pavilion passage open.
+export const uclCourts = {
+  quad: {
+    trees: [[18, 12, 2.28, '#739150'], [40.5, 13.2, 2.57, '#608147']],
+    cafe: [[24.6, 8.4], [33.4, 8.4]],
+  },
+  garden: {
+    paving: [[73,32.5],[92.2,32.5],[92.2,52.4],[73,52.4]],
+    approach: [[90,23.3],[92.2,23.3],[92.2,32.5],[90,32.5]],
+    monument: [77, 42.5],
+    cherries: [[78.3,36.6,1.06], [78.3,48.4,1.19], [87.3,37.7,.94], [87.3,47.3,1.05]],
+  },
+};
+
 export const uclArrivalCourtStyle = {
   wall: '#b9ab95', paving: '#c5b9a5', rail: '#4c574f',
   planter: '#7a6d56', crown: '#6f8555', trunk: '#675944',
@@ -166,3 +180,45 @@ export const szuStreetRenewal = Object.freeze({
   bridgeAnchor: [114,185], bridgeSpan: 33.6,
   treeBedOffset: 2.86, treeThroughWidth: 2.1,
 });
+
+// Gate forecourts use the same local axes as their walls. Positive v faces the street.
+export const szuEntrances = {
+  '立德门': { form: 'west', apron: [34, 14, 4.4], accent: '#935947' },
+  '立功门': { form: 'fold', apron: [21, 11.6, 1.4], accent: '#48565c' },
+  '立言门': { form: 'towers', apron: [18.4, 18, 2.5], accent: '#655b55', offset: [-1.12, 2.19] },
+  '立业门': { form: 'portal', apron: [13.8, 8, -.2], accent: '#315e55', setback: 8.5 },
+  '立志门': { form: 'library', apron: [18, 9, 0], accent: '#8e5146' },
+  '立心门': { form: 'east', apron: [18, 9, 0], accent: '#426b69' },
+  '致和门': { form: 'south', apron: [17, 8, 0], accent: '#92684c' },
+  '致远门': { form: 'south', apron: [17, 8.72, 1], accent: '#515e69' },
+  '致新门': { form: 'walk', apron: [13, 7, 0], accent: '#4d746b' },
+  '致诚门': { form: 'walk', apron: [13, 7, 0], accent: '#91533f' },
+  '致恒门': { form: 'walk', apron: [13, 7, 0], accent: '#6b6356' },
+};
+
+export const szuGateGround = {
+  asphalt: '#586765', stone: '#c9c5b6', paving: '#cec9b7',
+  radius: 31, blendStart: 17, blendEnd: 26,
+  junctionRadius: 14, cornerRadius: 2.9, walkRadius: 1.42, walkThreshold: 2.78,
+  flatSpacing: 1.13, hillSpacing: .72, walkLift: -.0062, campusAsphalt: '#677a73', shoulder: .66,
+  west: { left: -127, right: -98, north: -126, south: 1 },
+};
+
+// Cross sections from the tree pocket north of the lecture halls to Lide
+// Gate. Each row is [z, avenue kerb x, campus kerb x] in local metres.
+export const szuWestMedian = {
+  stone: '#bdb9a4', coping: '#e3d9bf', leaf: '#6d9047', shade: '#506f40',
+  // Walking island at the fork of the two campus roads. Its rounded nose
+  // continues into a painted taper, clear of both centre lines.
+  fork: { x: -105.46, z: -51.6, nose: 1.45, tip: [-106.79, -39.4] },
+  sections: [
+    [-119, -114.6, -114.0], [-117.5, -115.38, -113.07],
+    [-110, -115.26, -113.09], [-102, -115.18, -113.17],
+    [-91, -115, -113.36], [-80, -114.73, -113.51],
+    [-70, -114.37, -113.52], [-60, -114.04, -113.34],
+    [-50, -113.54, -112.94], [-40, -112.92, -112.32],
+    [-32, -112.30, -111.52], [-24, -111.45, -110.26],
+    [-16, -110.26, -108.62], [-9, -109.04, -107.11],
+    [-2, -107.78, -105.88], [4.6, -106.70, -104.88], [6, -106.24, -105.63],
+  ],
+};

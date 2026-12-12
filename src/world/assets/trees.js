@@ -271,18 +271,22 @@ export function emitWoodlandFloor({ x, y, z, yaw, size }, { foliage }) {
   }
 }
 
-/** A spreading pink orchid tree with blossom clusters at the ends of forked branches.
- * @param {{x:number,y:number,z:number,size:number,yaw:number}} spec
+/** Flowering trees. Cherry blossoms open before the dense summer foliage.
+ * @param {{x:number,y:number,z:number,size:number,yaw:number,cherry?:boolean}} spec
  * @param {{scenery:Pick<PropScenerySink,'tube'>,foliage:Pick<PropFoliageSink,'ellipsoid'>}} sinks
  */
-export function emitFloweringTree({ x, y, z, size, yaw }, { scenery, foliage }) {
+export function emitFloweringTree({ x, y, z, size, yaw, cherry = false }, { scenery, foliage }) {
   const fork = [x, y + 2.4 * size, z];
   scenery.tube([x, y - .08, z], fork, .24 * size, .15 * size, '#736251', 7);
-  const colors = ['#c28da4', '#d9a7ba', '#bf829b', '#cf9eb0', '#b8839a'];
+  const colors = cherry ? ['#eab7c2', '#f1d3d6', '#dca2af', '#f5c9d2', '#e2b4bd'] : ['#c28da4', '#d9a7ba', '#bf829b', '#cf9eb0', '#b8839a'];
   for (let i = 0; i < 5; i++) {
     const a = yaw + i * TAU / 5, dx = Math.cos(a) * size, dz = Math.sin(a) * size;
     const tip = [x + dx * 1.7, y + (3.7 + (i % 2) * .45) * size, z + dz * 1.7];
     scenery.tube(fork, tip, .11 * size, .05 * size, '#786452', 5, false);
+    if (cherry) {
+      foliage.ellipsoid(tip, [1.55 * size, 1.14 * size, 1.62 * size], colors[i], 8, 4);
+      continue;
+    }
     foliage.ellipsoid(tip, [1.45 * size, .95 * size, 1.6 * size], '#718a64', 7, 4);
     foliage.ellipsoid([tip[0]+dx*.24,tip[1]+size*.45,tip[2]+dz*.24],
       [1.45*size,.84*size,1.46*size], colors[i], 7, 4);

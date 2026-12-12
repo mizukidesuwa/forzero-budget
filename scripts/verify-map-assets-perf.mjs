@@ -15,6 +15,7 @@ if (process.argv.includes('--harbor')) installHarbor();
 
 const baseline = JSON.parse(readFileSync(new URL('./fixtures/map-assets-2.1.2.json', import.meta.url)));
 const registered = JSON.parse(readFileSync(new URL('./fixtures/map-registration.json', import.meta.url)));
+const { landscapes } = JSON.parse(readFileSync(new URL('./fixtures/campus-architecture-5.json', import.meta.url)));
 const control = JSON.parse(readFileSync(new URL('./fixtures/next-generation-control.json', import.meta.url)));
 const fakeGpu = { Mesh: class {} };
 const shapeNames = baseline.shapeOrder;
@@ -124,8 +125,11 @@ for (const [campus, expected] of expectations) {
   const previous = control.maps[campus];
   if (previous) {
     const fixtures = [game.treeSites, game.citySolid, game.campusFixtures, game.uclFixtures];
-    assert.equal(createHash('sha256').update(JSON.stringify(fixtures)).digest('hex'), previous.fixtures,
-      campus + ' tree sites and collision fixtures vs ' + control.source);
+    // The two rebuilt campuses have new fixed obstacles. Keep the original
+    // control for triangle and cell budgets on every map.
+    const fixtureHash = landscapes[campus]?.fixtureHash ?? previous.fixtures;
+    assert.equal(createHash('sha256').update(JSON.stringify(fixtures)).digest('hex'), fixtureHash,
+      campus + ' tree sites and collision fixtures');
     assert.ok(currentTotal <= previous.triangles * 1.05, campus + ' exceeds 5% triangle growth');
     assert.ok(cells <= previous.cells * 1.05, campus + ' exceeds 5% cell growth');
   }

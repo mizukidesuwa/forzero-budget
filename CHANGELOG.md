@@ -1,5 +1,15 @@
 # 更新日志（CHANGELOG）
 
+## 5.0.3 — 深大校门与道路、UCL 庭院和大潭笃石栏
+
+- **深大粤海校区**　重建八座校门，按校图补齐南区致新、致诚、致恒三处步行入口。立德门保留校名石与分流车道，立功门采用折面门洞，立言门以双塔和岗亭围合，立业门的门架与车道重新对齐。布局和模型见 `src/world/maps/szu/entrances.js`、`src/world/assets/campus-entrances.js`。
+- **道路衔接**　西侧校内路与南海大道间设置连续绿化带，校内岔路和校门前的沥青、步道与转角共用 `src/world/ground-paving.js` 裁切。`src/world/surfaces.js` 将裁切后的沥青直接登记为硬地。`scripts/fixtures/map-regression.json` 更新深大摘要，46 处路肩外侧采样落入分隔带，车道内和 UCL 道路采样保持不变。
+- **UCL**　`src/world/maps/ucl.js` 与 `src/world/assets/campus-v220.js` 在主庭院增加弧形树池座椅、露天桌椅和纪念旗，细化圆顶亭。南回廊和学生中心之间重铺日式庭园，设置樱树与纪念碑。两校的几何、标牌、设施和铺装采样更新在 `scripts/fixtures/campus-architecture-5.json`。未改动历史运行时、物理、硬件或性能预算基线。
+- **大潭笃水坝石栏**　修复骑行时两侧石柱脚部和栏墙端面明暗闪烁的问题。`src/world/assets/masonry-arch.js` 让石柱从底座顶面起立，墙身止于滴水线下沿，消除不同石材外表面的重叠。`scripts/verify-assets.mjs` 新增三种高度的接缝检查。碰撞范围、三角面数和地图修订不变，未更新基线。
+- **校园验收**　`node scripts/verify-all.mjs --skip-build --checks=data,assets,maps,maps-shunde2,map-assets-perf,route-builder-chase,runtime-parity,render-visibility,terrain-transition,save,tai-tam-tuk` 通过 11 项检查，覆盖两校 24,890 个道路采样点、十一座校门、主庭院和日式庭园通道。固定赛线自动骑行、雨天轨迹与既有基线一致。
+- **验证**　通过 `npm run lint`、`npm run typecheck`、`npm run build`、`node scripts/verify-assets.mjs`、`npm run verify:map-assets-perf`、`node scripts/verify-maps.mjs` 和 `node scripts/verify-shunde2.mjs`。`node scripts/generate-tai-tam-tuk.mjs --check` 验证香港四线双向完赛，`node scripts/verify-map-packages.mjs --browser-case=published` 验证桌面与手机离线版。用 `scripts/compare-ride-rendering.mjs` 对拍晴天第三人称过坝的 60 对画面，并在 Chrome 横屏触控模拟中复查柱脚。
+- **发行验收**　`npm run build:release -- --bundle-node` 生成两种桌面包、手机单文件、地图和作者套件，`npm run release:github -- --skip-build` 在独立源码副本通过 23 项检查。另通过 `node scripts/verify-desktop-start.mjs`、`node scripts/verify-release-staging.mjs` 和 `node scripts/verify-all.mjs --skip-build --checks=browser-startup,map-published-browser`。
+
 ## 5.0.2 — 第一人称视线与胶水胎平衡
 
 - **旅行站**　`src/ui/settings-dialog.js` 在退出车库和设置时立即恢复旅行按钮，快速打开目的地列表无需等到下一帧。通过 `node scripts/verify-all.mjs --skip-build --checks=ui,browser-startup` 的同帧按钮状态、旅行站赛线图、香港入口和桌面及手机启动检查。

@@ -29,6 +29,13 @@ Harbor 测试地图用一条道路和一条固定赛道演示接入。`installHa
 2. 画出第一条赛道的道路中心线，留好起点前、终点后的通行空间。先标出几个需要实骑的位置，例如临水边缘、桥头、护栏、路面接缝和检查点。俯视图、赛道和工坊尽量使用同一份道路几何。
 3. 在地图模块装配数据、共享资产和场景。可参考现有地图，把道路与地标数据和固定赛道拆到各自模块。测试地图 `harbor` 由验证脚本加载，使用与内置地图相同的登记和骑行入口。新增玩法参数放在 `src/data/`。 [顺峰山布局](shunde/layout.js) · [顺峰山赛道](shunde/courses.js)
 
+### 校门、校园道路与庭院
+
+- 深大校门位置参考[校方地图](https://www.szu.edu.cn/xxgk/xydt.htm)，造型参考[校方校园照片](https://sfl.szu.edu.cn/xysh/xyfg.htm)。以 [layout.js](szu/layout.js) 的路网为基准，[entrances.js](szu/entrances.js) 将门体、门前铺装与碰撞统一到同一局部坐标系。正 v 朝街。门体形式和退距见 [szuEntrances](../../data/map-assets.js)。游戏按骑行比例概化，部分门体的对应关系、南区新入口位置和步道宽度为估计值。
+- 通过 [资产索引](../assets/index.js) 调用 `emitCampusEntrance({name,form,accent,yaw,point}, {scenery,foliage,solid,plaque})`。地图负责门牌绘制与实体登记。`emitPlantedMedian(spec, {scenery,foliage,footprint})` 读取按 z 递增的断面，每行依次填写 z、左缘 x、右缘 x。用同一组断面切割铺装、描绘路缘和布置碰撞。
+- [createPavingSurface()](../ground-paving.js) 每次构建场景时创建。按优先顺序提交分隔带、车道、门前广场与步道，已占用的区域从后续多边形中裁掉。`indexGroundSurfaces(asphaltSpans)` 同时登记裸露沥青，防止交叉处被误判为草地。
+- UCL 主庭院与日式庭园的布局见 [uclCourts](../../data/map-assets.js)。`emitUclQuadSeating` 与 `emitUclJapaneseGarden` 接收对应布局和 `{scenery,foliage,footprint}`。主庭参考[改造竣工照片](https://neilcott.co.uk/project-completion-ucl-main-quad-wilkins/)，日式庭园参考[校方介绍](https://magazine.ucl.ac.uk/the-choshu-five/)与[庭园航拍和纪念碑](https://www.ucl-japan-youth-challenge.com/about-2/history/)。`emitFloweringTree` 的可选参数 `cherry: true` 生成春季花冠。保留主庭中轴与学生中心的步行通道。
+
 ### UCL 沿街建筑
 
 [街段装配](ucl/streetscape.js) 负责 IOE、Grafton Way、Gower Street 和 Russell Square 的地标组合。[建筑构件](../assets/architectural-frontage.js) 的 `emitSashWindow`、`emitCantedBay`、`emitSteppedGable` 从资产索引导入，接收底边中点 `x/y/z`、弧度 `yaw`、米制 `width/height` 和 `{ masonry }` 网格。颜色、凸窗挑出深度见各函数的 JSDoc。游戏坐标的 y 为绝对高度，地图内容包会先加上放置点的地面高程。[内容包用例](UGC.md#建筑立面构件)

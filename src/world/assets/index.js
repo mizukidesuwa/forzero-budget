@@ -1,7 +1,7 @@
 // @ts-check
 
 export { emitAzaleaBed, emitSedgeBank, emitWoodlandFloor, emitDeciduous, emitFloweringTree, emitReedClump, emitPalm, emitLowTree, emitMountainTree, emitGatePalm } from './trees.js';
-export { emitBoundaryRail, emitRailFence, emitStoneRail, emitIronGateRail, emitLowHedgeBorder, emitSlopedCourtRail } from './rail-fence.js';
+export { emitBoundaryRail, emitRailFence, emitStoneRail, emitIronGateRail, emitLowHedgeBorder, emitPlantedMedian, emitSlopedCourtRail } from './rail-fence.js';
 export { emitBarrier } from './barriers.js';
 export { emitQuarryBlock } from './quarry-block.js';
 export { createCycleFootbridge, emitCycleFootbridge } from './cycle-footbridge.js';
@@ -20,6 +20,7 @@ export {
   emitUclUrbanInfill,
   emitUclStreetWall,
   emitUclArrivalCourtDetails,
+  emitUclQuadSeating, emitUclJapaneseGarden,
   emitSzuFrontageDetails,
   emitShundeGateDetails,
 } from './campus-v220.js';
@@ -33,3 +34,4 @@ export {
   emitColonialHouse, emitTreeGrove, emitCliffOutcrop, emitCoastalPalm, emitTrailArch, emitRoadChevron,
   emitValveTower, emitBrickChimney, emitTimberJetty, emitMountainPine,
 } from './mountain-scenery.js';
+export { emitCampusEntrance } from './campus-entrances.js';

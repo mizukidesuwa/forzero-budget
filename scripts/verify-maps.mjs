@@ -3,12 +3,14 @@ import { summitCenter } from '../src/world/maps/shunde/overlook.js';
 import { parkEdgesList, parkWaterPoly, pointInPoly2D } from '../src/world/maps/shunde.js';
 import { emitWaterBasin } from '../src/world/assets/index.js';
 import { uclBuildings, uclBounds } from '../src/world/maps/ucl.js';
-import { facadeOf } from '../src/world/geometry.js';
+import { entrances } from '../src/world/maps/szu/entrances.js';
+import { indexSurfaceTriangles } from '../src/world/mesh-surface.js';
+import { facadeOf, lotPoint } from '../src/world/geometry.js';
 import { frontageMaterial, londonBoundaryRail, shundeLakeStyle } from '../src/data/map-assets.js';
 import assert from 'node:assert/strict';
 import { verifyCycleCrossing, rideStreetWaypoints } from './lib/verify-cycle-crossing.mjs';
 import { baishiBridge } from '../src/world/maps/szu/terrain.js';
-import { szuStreetRenewal } from '../src/data/map-assets.js';
+import { szuStreetRenewal, szuWestMedian, uclCourts } from '../src/data/map-assets.js';
 import { streetTreeBedStyle } from '../src/data/map-authoring.js';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -207,10 +209,69 @@ function assertFlyoverSeams() {
   }
 }
 
+function assertEntranceSurfaces(query) {
+  assert.deepEqual(entrances.map(g=>g.name).sort(),
+    ['立德门','立志门','立功门','立言门','立业门','立心门','致和门','致远门','致新门','致诚门','致恒门'].sort());
+  const index = indexSurfaceTriangles(game.road, 0, game.road.indices.length);
+  indexSurfaceTriangles(game.pavement, 0, game.pavement.indices.length, { index, upwardOnly:true });
+  // Count interiors, not shared triangle edges. Two faces at one sample would
+  // expose asphalt/paving overlap even when the higher face hides it at rest.
+  function groundLayers(x,z) {
+    let layers=0;
+    for (const face of index.cells.get(game.streetCell(x,z)) ?? []) {
+      const dx=x-face.x, dz=z-face.z;
+      const u=(dx*face.ez-dz*face.ex)*face.inverse;
+      const v=(face.dx*dz-face.dz*dx)*face.inverse;
+      if (u>1e-8 && v>1e-8 && u+v<1-1e-8) layers++;
+    }
+    return layers;
+  }
+  for (const {name,frame,walk} of entrances) {
+    for (const u of name==='立德门' ? [-4,4] : [-1,1]) {
+      const [inside,outside]=walk ?? [5,5];
+      for (let v=-inside;v<=outside;v+=.25) {
+        const [x,,z]=lotPoint(frame,u,0,v);
+        assert.ok(query.safeToRide(x,z) && query.surfaceAt(x,z), name+' approach at '+[u,v]);
+        // Offset towards the threshold so a probe on the last paving edge
+        // lies inside its triangle even at a rotated gate.
+        const [px,,pz]=lotPoint(frame,u+.0123,0,v+(v>0?-.0178:.0178));
+        assert.equal(groundLayers(px,pz),1,name+' continuous paving at '+[u,v]);
+      }
+    }
+  }
+  const west=entrances.find(e=>e.name==='立德门');
+  const [x,,z]=lotPoint(west.frame,0,0,3.66);
+  assert.ok(!query.safeToRide(x,z), 'Lide inscription separates the two lanes');
+  for (const [x,z] of [[-101.93,7.89],[-106.48,11.75],[-106.7,15.85]])
+    assert.ok(query.safeToRide(x,z,true),'West gate stays outside approach at '+[x,z]);
+  assert.ok(!query.safeToRide(-103.21,8.33,true),'Original outer shoulder at the ring start stays solid');
+  // The separator must block side crossings without consuming a traffic
+  // lane or obstructing the western ring and teaching drive.
+  for (const [i,[z,l,r]] of szuWestMedian.sections.entries()) {
+    if (!i) continue;
+    const [az,al,ar]=szuWestMedian.sections[i-1];
+    for (let t=.1;t<1;t+=.2)
+      assert.ok(!query.safeToRide(((al+ar)*(1-t)+(l+r)*t)/2, az+(z-az)*t, true),'Median continuity');
+  }
+  for (const path of [game.westToNorth,game.teachingConnector,game.openStreets[0].path]) {
+    for (let d=0;d<path.length;d+=.3) {
+      const frame=game.courseFrame(path,d);
+      if(frame.p[2]<-121||frame.p[2]>7||frame.p[0]>-97) continue;
+      for(const u of [-.72,0,.72]) {
+        const [x,,z]=game.offsetVertex(frame,u*path.width,0);
+        assert.ok(query.safeToRide(x,z,true) && query.surfaceAt(x,z,true),'West lane clearance at '+[x,z]);
+      }
+    }
+  }
+  for (let z=-95.81;z<-60;z+=.41) for (let x=-115.82;x<-111.5;x+=.31)
+    assert.ok(groundLayers(x,z)<=1,'Nanhai merge overlap at '+[x,z]);
+}
+
 function assertSzuOpenGround() {
   game.setActiveCampus('szu');
   game.buildRidingScene('szu');
   const query = game.createWorldQuery('szu');
+  assertEntranceSurfaces(query);
   assert.ok(query.safeToRide(104, -261) && !query.surfaceAt(104, -261));
   assert.ok(query.safeToRide(game.parkX + 22, game.parkZ + 30));
   assert.equal(query.surfaceAt(game.parkX + 22, game.parkZ + 30), false);
@@ -276,6 +337,16 @@ function assertStudentPassage() {
   game.setActiveCampus('ucl');
   game.buildRidingScene('ucl');
   const query = game.createWorldQuery('ucl');
+  for (let x=11;x<=47;x+=.5) for (const z of [-3,0,3])
+    assert.ok(query.safeToRide(x,z) && query.surfaceAt(x,z),'Main Quad axis at '+[x,z]);
+  for (const [x,z] of [...uclCourts.quad.trees,...uclCourts.quad.cafe]) for (const side of [-1,1])
+    assert.ok(!query.safeToRide(x,side*z),'Main Quad seating is solid');
+  for (const [x,z] of [...uclCourts.garden.cherries,uclCourts.garden.monument])
+    assert.ok(!query.safeToRide(x,z),'Garden planting and monument are solid');
+  for (let z=29;z<=51;z+=.5)
+    assert.ok(query.safeToRide(91,z) && query.surfaceAt(91,z),'Garden walk at '+z);
+  for (let x=79;x<=91;x+=.5)
+    assert.ok(query.safeToRide(x,42.5) && query.surfaceAt(x,42.5),'Garden cross path at '+x);
   const { path } = game.uclWays.find(way => way.id === 'studentPassage');
   for (let d = .19; d < path.length; d += .61) {
     const frame = game.courseFrame(path, d);

@@ -1,7 +1,7 @@
 import { emitSashWindow } from './architectural-frontage.js';
-import { clamp } from '../../core/math.js';
+import { clamp, TAU, UP } from '../../core/math.js';
 import { emitCourtyardBench, emitPlanter } from './street-furniture.js';
-import { emitLowTree } from './trees.js';
+import { emitLowTree, emitFloweringTree } from './trees.js';
 
 function bounds(outline) {
   const xs = outline.map(([x]) => x), zs = outline.map(([, z]) => z);
@@ -220,4 +220,80 @@ export function emitShundeGateDetails({ center: [x, z], style }, sinks) {
     scenery.box([x + side * 2.38, 11.97, z], [.12, .16, 9.8], style.roof);
     scenery.box([x + side * 2.38, 12.15, z], [.18, .09, 9.1], style.tile);
   }
+}
+
+// A curved Portland-stone seat faces the central promenade. Use shared radial
+// edges throughout the arc, so there are no overlapping tops at the joints.
+export function emitUclQuadSeating({ trees, cafe }, { scenery, foliage, footprint }) {
+  const iron = '#354344', stone = '#dfd6c4', edge = '#b8ae9c';
+  for (const side of [-1, 1]) {
+    for (const [x, offset, size, crown] of trees) {
+      const z = side * offset;
+      emitLowTree({ x, z, size, crown }, { scenery, foliage });
+      for (const dir of [-1, 1]) {
+        const tip=[x+dir*size*.76, size*(2.07+dir*.18), z+side*dir*size*.48];
+        scenery.tube([x,size*1.29,z], tip, size*.074, size*.032,'#6d5d45',5,false);
+        foliage.ellipsoid(tip, [size*.69,size*.58,size*.64],dir>0?'#849f56':crown,6,3);
+      }
+      scenery.tube([x,.04,z],[x,.24,z],1.97,1.97,'#837460',16);
+      const radial = (angle, r, y) => [x+r*Math.cos(angle), y, z+r*Math.sin(angle)];
+      for (let i=0;i<8;i++) {
+        const a=side*i*Math.PI/8, b=side*(i+1)*Math.PI/8;
+        const cap=t=>radial(t,2.39,.55), inner=t=>radial(t,1.89,.55);
+        const n=[Math.cos((a+b)/2),0,Math.sin((a+b)/2)];
+        scenery.quad(inner(a),cap(a),cap(b),inner(b),i%2?stone:'#d9ceba',UP);
+        scenery.quad(cap(a),radial(a,2.39,.04),radial(b,2.39,.04),cap(b),edge,n);
+        scenery.quad(inner(a),inner(b),radial(b,1.89,.23),radial(a,1.89,.23),stone,[-n[0],0,-n[2]]);
+        if(i===0||i===7) {
+          const t=i===0?a:b;
+          scenery.quad(inner(t),cap(t),radial(t,2.39,.04),radial(t,1.89,.04),edge,[0,0,-side]);
+        }
+        const t=-side*(i+.5)*Math.PI/8;
+        foliage.ellipsoid(radial(t,1.54,.37),[.45,.26,.42],i%2?'#809256':'#6b844b',5,2);
+        foliage.ellipsoid(radial(t,1.68,.59),[.25,.14,.19],i%3?'#b99ab9':'#efc980',4,2);
+      }
+      // Two nested spans approximate the curved ends without blocking the corners.
+      footprint(x,z,4.32,2.46,0,.55);
+      footprint(x,z+side*.18,2.66,3.88,0,.55);
+    }
+    for (const [x,offset] of cafe) {
+      const z=side*offset;
+      scenery.tube([x,.04,z],[x,.77,z],.095,.052,iron,6,false);
+      scenery.tube([x,.77,z],[x,.84,z],.62,.62,iron,12);
+      for(const s of [-1,1]) {
+        const cz=z+s*.99;
+        scenery.box([x,.49,cz],[.5,.06,.51],iron);
+        for (const dx of [-.21,.21]) for (const back of [-1,1]) {
+          const dz=back*s*.19;
+          scenery.tube([x+dx*1.2,.04,cz+dz*1.24],[x+dx,back>0?.95:.47,cz+dz],.023,.023,iron,4,false);
+        }
+        scenery.box([x,.84,cz+s*.19],[.49,.23,.045],iron);
+      }
+      footprint(x,z,1.15,2.48,0,.95);
+    }
+  }
+}
+
+// Small garden between the South Cloisters and the Student Centre. Leave the
+// east edge and the central cross path clear, including the turn into the alley.
+export function emitUclJapaneseGarden({ cherries, monument }, { scenery, foliage, footprint }) {
+  for (const [x,z,size] of cherries) {
+    scenery.box([x,.26,z],[2.85,.45,3.88],'#bcb3a3');
+    scenery.box([x,.5,z],[2.62,.07,3.64],'#69805a');
+    emitFloweringTree({x,y:.54,z,size,yaw:z,cherry:true},{scenery,foliage});
+    for (let i=0;i<6;i++) {
+      const a=i*TAU/6;
+      foliage.ellipsoid([x+.92*Math.sin(a),.64,z+1.28*Math.cos(a)],
+        [.61,.31,.67],i%2?'#8d9b5f':'#627c48',5,3);
+    }
+    footprint(x,z,2.85,3.88,0,.54);
+    const bx=x+(x>monument[0]+5?-1:1)*1.67;
+    emitCourtyardBench({x:bx,z,yaw:Math.PI/2},{scenery});
+    footprint(bx,z,.56,1.95,0,.76);
+  }
+  const [x,z]=monument;
+  scenery.box([x,.18,z],[1.34,.28,3.57],'#c7bfac');
+  scenery.box([x,.51,z],[.94,.38,3.22],'#b5aa94');
+  scenery.box([x,1.53,z],[.42,1.66,2.88],'#484641');
+  footprint(x,z,1.34,3.57,0,2.36);
 }

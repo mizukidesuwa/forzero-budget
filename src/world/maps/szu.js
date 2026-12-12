@@ -1,7 +1,7 @@
-import { signCanvas } from '../../core/canvas.js';
+import { campusJunctions, createEntranceGround, drawEntrances, entrances, inGateMouth, nearWestMedian } from './szu/entrances.js';
 import {
   CITY_ASPHALT, ROAD_Y, TAU, UP, WATER_Y, add, choose, clamp, cross, dot, lerpPoint,
-  mix, normalize, random, randomSource, range, rgb, scale, subtract, tint,
+  mix, normalize, random, range, rgb, scale, subtract, tint,
 } from '../../core/math.js';
 import { Shape } from '../../core/shape.js';
 import { getActiveCampus, worldState } from '../../core/state.js';
@@ -16,7 +16,7 @@ import {
   street, streetCell, streetGapSquared, treeSites, urban,
   wallPanel, water,
 } from '../geometry.js';
-import { groundCover } from '../../data/map-assets.js';
+import { groundCover, szuGateGround } from '../../data/map-assets.js';
 import { registerCampus } from '../registry.js';
 import { mapDefinition } from '../../data/maps.js';
 import {
@@ -37,7 +37,7 @@ import { emitSzuBarriers } from './szu/barriers.js';
 import { emitSzuFrontageDetails } from '../assets/campus-v220.js';
 import { emitLowHedgeBorder } from '../assets/rail-fence.js';
 import { emitCityTrafficVehicle } from '../assets/traffic-vehicles.js';
-import { emitDeciduous, emitPalm, emitGatePalm, emitCycleFootbridge, emitStreetTreeBed, emitCampusPortal } from '../assets/index.js';
+import { emitDeciduous, emitPalm, emitCycleFootbridge, emitStreetTreeBed } from '../assets/index.js';
 import {
   emitAzaleaBed, emitFrontageCourse, emitShadedCourse, emitTeachingWing, emitLakeGarden,
   emitBridgePlanters, emitSedgeBank,
@@ -219,15 +219,27 @@ function junctionSurface(mesh,polygon,y,color) {
   for(let i=1;i<points.length-1;i++) mesh.triangle(points[0],points[i],points[i+1],color);
 }
 
-function drawPublicJunctions() {
+function drawPublicJunctions(ground) {
   const [nanhai,shennan,baishi,east]=openStreets.map(({path})=>path);
   for(const name of ['立德门','立业门','立言门']) {
     const links=cityLinks.filter(link=>link.name===name);
     const avenue=name==='立言门'?baishi:nanhai;
-    const end=links[0].path.rows.at(-1).p;
-    const frame=courseFrame(avenue,pointDistance(avenue,[end[0],end[2]]));
+    // At an oblique entrance the end of the link is well inside the avenue.
+    // Centre the flare where the driveway actually crosses the kerb.
+    const link=links[0].path;
+    const projection=p=>courseFrame(avenue,pointDistance(avenue,[p[0],p[2]]));
+    let frame=projection(link.rows.at(-1).p);
+    if (links.length===1) {
+      let lo=0,hi=link.length;
+      for(let i=0;i<12;i++) {
+        const mid=(lo+hi)/2, p=along(link,mid);
+        frame=projection(p);
+        if(Math.hypot(p[0]-frame.p[0],p[2]-frame.p[2])>avenue.width) lo=mid;
+        else hi=mid;
+      }
+    }
     const side=Math.sign(dot(subtract(links[0].path.rows[0].p,frame.p),frame.side));
-    const throat=name==='立德门'?4.8:3.0;
+    const throat=links.length>1?4.8:link.width;
     const point=(u,v)=>add(offsetVertex(frame,side*(avenue.width+v),0),scale(frame.f,u));
     // A single flared mouth carries the driveway through the verge. Its edge follows the street.
     function mouth(w,flare,len) {
@@ -243,7 +255,7 @@ function drawPublicJunctions() {
     const asphalt=mouth(throat,2.0,5.6),paving=mouth(throat+.84,2.25,5.9);
     cityJunctions.push({asphalt,paving,roads:[cityRoads.get(avenue),...links.map(l=>cityRoads.get(l.path))]});
     // Pair opposite edges so the two concave corners cannot be bridged by fan triangles.
-    for(const [shape,outline,y,color] of [[pavement,paving,.024,'#cec9b7'],[road,asphalt,ROAD_Y+.003,'#586765']]){
+    for(const [shape,outline,y,color] of [[ground.pavement,paving,.024,'#cec9b7'],[ground.road,asphalt,ROAD_Y+.003,'#586765']]){
       const points=outline.points.map(([x,z])=>[x,y,z]);
       for(let i=0;i<8;i++) shape.quad(points[i],points[i+1],points[16-i],points[17-i],color);
     }
@@ -266,8 +278,8 @@ function drawPublicJunctions() {
       const paving=cornerApron(a,b,da,db,sa,sb,a.width+info[0].shoulder,b.width+info[1].shoulder,4.7);
       if(!asphalt||!paving) continue;
       cityJunctions.push({asphalt,paving,roads:info});
-      junctionSurface(road,asphalt,CITY_ASPHALT,'#586765');
-      junctionSurface(pavement,paving,.017,'#cec9b7');
+      junctionSurface(ground.road,asphalt,CITY_ASPHALT,'#586765');
+      junctionSurface(ground.pavement,paving,.017,'#cec9b7');
     }
   }
 }
@@ -280,7 +292,8 @@ function pavedJunctionAt(x,z,path) {
 function publicMarking(path,offset,width,from,to,color) {
   const clear=d=>{
     const [x,,z]=offsetVertex(courseFrame(path,d),offset,0);
-    if(pavedJunctionAt(x,z,path)) return false;
+    if(path===openStreets[0].path && offset < -path.width+.5 && nearWestMedian(x,z)) return false;
+    if(inGateMouth(x,z)||pavedJunctionAt(x,z,path)) return false;
     const hit=nearestStreet(x,z);
     return !hit.street||hit.distance>hit.street.width+.45;
   };
@@ -291,29 +304,29 @@ function publicMarking(path,offset,width,from,to,color) {
     const paint=clear(a)&&clear((a+b)/2)&&clear(b);
     if(paint) {
       start??=a;
-      if(i+1===count) ribbon(masonry,path,offset-width,offset+width,CITY_ASPHALT+.008,color,start,b,2.65);
+      if(i+1===count && b-start>1.5) ribbon(masonry,path,offset-width,offset+width,CITY_ASPHALT+.008,color,start,b,2.65);
     } else if(start!==null) {
-      ribbon(masonry,path,offset-width,offset+width,CITY_ASPHALT+.008,color,start,a,2.65);
+      if(a-start>1.5) ribbon(masonry,path,offset-width,offset+width,CITY_ASPHALT+.008,color,start,a,2.65);
       start=null;
     }
   }
 }
 
-function drawCityLinks() {
+function drawCityLinks(ground) {
   for(const {path} of [...cityLinks,...canghaiStreets]) {
     const w=path.width, edge=w+cityRoads.get(path).shoulder;
-    ribbon(pavement,path,-edge,edge,.017,'#cec9b7',0,path.length,.80);
-    ribbon(road,path,-w,w,CITY_ASPHALT,'#586765',0,path.length,.69);
+    ribbon(pavement,path,-edge,edge,.017,'#cec9b7',0,path.length,.80,ground.pavement);
+    ribbon(road,path,-w,w,CITY_ASPHALT,'#586765',0,path.length,.69,ground.road);
     for(const side of [-1,1]) publicMarking(path,side*(w-.19),.041,0,path.length,'#d1d2b9');
   }
 }
 
-function publicStreetMeshes() {
-  drawPublicJunctions();
+function publicStreetMeshes(ground) {
+  drawPublicJunctions(ground);
   for(const {path} of openStreets) {
     const w=path.width, edge=w+cityRoads.get(path).shoulder;
-    ribbon(pavement,path,-edge,edge,.017,'#cec9b7',0,path.length,1.45);
-    ribbon(road,path,-w,w,CITY_ASPHALT,'#586765',0,path.length,1.45);
+    ribbon(pavement,path,-edge,edge,.017,'#cec9b7',0,path.length,1.45,ground.pavement);
+    ribbon(road,path,-w,w,CITY_ASPHALT,'#586765',0,path.length,1.45,ground.road);
     for(const side of [-1,1]) publicMarking(path,side*(w-.33),.047,0,path.length,'#c9cabe');
     for(let d=5;d<path.length-5;d+=9.25) {
       if(path!==flyover.path||d+4.4<flyover.from||d>flyover.to)
@@ -470,38 +483,6 @@ function clearCampusLand(lot) {
   }));
 }
 
-function newLiyemen(gate) {
-  // The small west gate meets the campus driveway on the east side of Nanhai Avenue.
-  // Set the built threshold inside the curb and align it to the existing drive.
-  const link=roads.find(path=>path.rows.at(-1).p[0]===gate.xy[0]&&path.rows.at(-1).p[2]===gate.xy[1]);
-  if(!link) return;
-  const frame=courseFrame(link,link.length-8.5);
-  const [x,,z]=frame.p;
-  const gateFrame=entranceFrame({...gate,xy:[x,z],facing:frame.f});
-  const {p,box,solid,yaw}=gateFrame;
-  box(0,.015,0,9.45,.037,5.2,'#c5c3b5',pavement);
-  const main=openStreets[0].path;
-  for(const side of [-1,1]) {
-    const u=side*3.72;
-    const [postX,,postZ]=p(u,0,-.41);
-    if(cityRoadContains(cityRoads.get(main),postX,postZ,.47)) continue;
-    const [wingX,,wingZ]=p(side*5.79,0,-.56);
-    if(!cityRoadContains(cityRoads.get(main),wingX,wingZ,1.50)) {
-      box(side*5.79,.60,-.56,2.01,1.20,.31,'#a8a496');
-      for(let i=0;i<8;i++) box(side*(5.0+i*.23),1.38,-.56,.039,.43,.059,'#485854');
-      solid(side*5.79,-.56,2.01,.31,1.60);
-    }
-    if(side===1) plate(namedSign('立业门','深圳大学','#a09d91','#333a35'),p(u,1.10,.23),1.08,.49,yaw);
-  }
-  const [hutX,,hutZ]=p(4.71,0,-2.28);
-  if(!cityRoadContains(cityRoads.get(main),hutX,hutZ,2.20))
-    gateBooth(gateFrame,4.71,-2.28,2.34,2.24,'#b6b5aa','#617675');
-  const [gx,,gz]=p(0,0,-.41);
-  emitCampusPortal({x:gx,z:gz,yaw},{scenery,footprint:(x,z,w,d,angle,h)=>
-    campusFixtures.push(campusFootprint(x,z,w,d,angle,h))});
-  const header=namedSign('立业门','深圳大学  /  LIYE GATE','#41675e','#fff3d7');
-  for(const side of [-1,1]) plate(header,p(0,3.10,-.41+side*.422),3.05,.43,yaw+(side<0?Math.PI:0));
-}
 const treeSetbacks = [
   lotPart(huizhi,-1.6,-18.1,28,18.7,0),
   lotPart(huidian,0,12.3,17,10.0,0),
@@ -565,7 +546,6 @@ function zhiyiBuilding(block) {
 function canghaiGrounds() {
   const plaza=campusFootprint(252,223,24.5,8.3,-.14);
   lotBox(plaza,0,.01,0,plaza.w,.042,plaza.depth,'#d4ccbb',pavement);
-  lotBox(zhiyi,0,.011,-10.50,16,.041,6.80,'#d8d2c1',pavement);
   for(const [x,z,s] of [[183,222,.93],[193,213,1.0],[201,218,1.28],[215,230,1.16],
     [237,247,.98],[265,246,1.33],[289,234,1.12],[317,223,1.31],[318,193,1.1],[284,197,1.02],
     [273,194,1.18],[202,226,1.18],[301,226,1.14],[328,209,1.06]]) {
@@ -1266,93 +1246,6 @@ function renderCampusLandmark(block) {
   return true;
 }
 
-function entranceFrame({xy,facing}) {
-  const frame=campusFootprint(xy[0],xy[1],0,0,Math.atan2(facing[0],facing[2]));
-  const p=(u,y,v)=>lotPoint(frame,u,y,v);
-  const box=(u,y,v,w,h,d,color,mesh=scenery)=>lotBox(frame,u,y,v,w,h,d,color,mesh);
-  const solid=(u,v,w,d,h,padding=0)=>campusFixtures.push(lotPart(frame,u,v,w+padding,d+padding,h));
-  return {frame,p,box,solid,yaw:frame.yaw};
-}
-
-// Street-level west gate and the planted approach, referenced against the Yuehai campus photographs.
-function westGateWing(f,side) {
-  const {p,box,solid}=f;
-  // A rounded inner end sweeps into a longer curved tile wall along the boundary.
-  const profile=[];
-  for(let i=0;i<=10;i++) {
-    const a=(.5+i/10)*Math.PI;
-    profile.push([9.71+2.03*Math.cos(a),7.85+1.67*Math.sin(a)]);
-  }
-  profile.push([12.40,6.10],[15.05,5.64],[17.00,4.64],[17.34,5.60],
-    [15.12,7.40],[12.58,8.94]);
-  function skin(scaleAt,low,high,shade) {
-    const center=p(side*11.35,high,7.35);
-    for(let i=0;i<profile.length;i++) {
-      const a=profile[i],b=profile[(i+1)%profile.length];
-      const point=([u,v],height)=>p(side*(11.35+(u-11.35)*scaleAt),height,7.35+(v-7.35)*scaleAt);
-      const l=point(a,low),r=point(b,low),top=point(b,high),end=point(a,high);
-      const n=normalize(scale(cross(subtract(r,l),UP),-side));
-      scenery.quad(l,r,top,end,shade,n);
-      if(high>=2.14) scenery.triangle(center,end,top,'#dadbd6');
-    }
-  }
-  skin(.98,.04,.32,'#a7a8a0');
-  skin(1,.32,2.02,'#deded0');
-  skin(1.017,2.02,2.14,'#e9e2cd');
-  box(side*11.1,.69,5.79,4.08,1.33,1.07,'#bcbbb0');
-  box(side*11.1,1.40,5.79,4.23,.16,1.18,'#e7e7dc');
-  solid(side*9.64,7.85,3.73,2.9,2.14);
-  solid(side*12.26,7.52,2.90,2.22,2.14);
-  solid(side*15.08,7.49,3.37,1.12,2.14);
-  // The guard booth sits back on the campus side of the white wall.
-  gateBooth(f,side*10.62,5.96,2.45,2.22,'#c8c9c1','#58696a');
-  for(let i=0;i<5;i++) box(side*5.01,.039,6.24+.5*i,2.38,.013,.17,'#dedbc7',masonry);
-}
-
-function gatePalm(f, u, v, h) {
-  emitGatePalm({ point: f.p, u, v, height: h }, { scenery, foliage, solid: f.solid });
-}
-
-function lideGate(gate) {
-  const f=entranceFrame(gate),{p,box,solid,yaw}=f;
-  box(0,.009,4.40,27.5,.043,15.8,'#c4c1b4',pavement);
-  lawnPatch(scenery,()=>scenery.ellipsoid(p(0,.026,4.27),[1.85,.105,4.04],'#83a34e',26,4,0,yaw));
-  box(0,.22,3.66,3.64,.30,1.75,'#aaa59a');
-  box(0,.41,3.66,3.44,.13,1.38,'#855745');
-  box(0,1.14,3.68,3.36,1.37,.84,'#a36c58');
-  box(0,1.85,3.68,3.40,.075,.87,'#b28069');
-  solid(0,3.66,3.62,1.67,1.90);
-  const name=signCanvas(768,250,(ctx,w,h)=>{
-    ctx.fillStyle='#a66e57';ctx.fillRect(0,0,w,h);
-    const grain=randomSource(1983);
-    for(let i=0;i<5200;i++){
-      ctx.fillStyle=i%3?'rgba(66,39,31,.14)':'rgba(245,219,192,.29)';
-      ctx.fillRect(grain()*w,grain()*h,1+grain()*2.6,1+grain()*1.4);
-    }
-    ctx.fillStyle='#272620';ctx.textAlign='center';ctx.textBaseline='middle';
-    ctx.font='bold 140px KaiTi, STKaiti, FangSong, "Noto Serif CJK SC", serif';
-    ctx.fillText('深圳大学',w*.5,h*.50);
-  });
-  plate(name,p(0,1.15,4.114),3.28,1.25,yaw);
-  plate(name,p(0,1.15,3.246),3.28,1.25,yaw+Math.PI);
-  for(const side of [-1,1]) {
-    westGateWing(f,side);
-    // On the north side the ring course sweeps behind the gatehouse.
-    const palms=side<0?[[11,-6.4,4.25],[16,-6.4,4.85]]:[[10,1.5,4.25],[14,2.6,4.85]];
-    for(const [u,v,h] of palms){
-      const [px,,pz]=p(side*u,0,v);
-      streetTreeBed(px,pz,yaw);
-      gatePalm(f,side*u,v,h);
-    }
-    for(let j=0;j<4;j++) {
-      const u=side*(8.8+j*1.62),v=10.22-j*.49;
-      foliage.ellipsoid(p(u,.33,v),[.99,.36,.51],j%2?'#849e54':'#739452',8,4,0,yaw);
-    }
-  }
-  const label=namedSign('立德门','','#e8e9e3','#724941');
-  plate(label,p(11.01,1.02,9.37),1.42,.39,yaw);
-}
-
 function sundialGarden(court) {
   // Shenzhen University Facilities Department, Campus Walk, 2023: sundial lawn on the west entrance axis.
   const lot=campusFootprint(court.xy[0]-5.05,court.xy[1],9.6,6.45);
@@ -1374,83 +1267,6 @@ function sundialGarden(court) {
   }
   scenery.tube(add(center,scale(axis,-.32)),add(center,scale(axis,2.12)),.079,.017,'#555e5d',9);
   campusFixtures.push(lotPart(lot,0,0,2.74,2.08,3.12));
-}
-
-function gateBooth(gate,u,v,w,d,skin,glass) {
-  const {box,solid}=gate;
-  box(u,.24,v,w,.48,d,skin);
-  box(u,1.34,v,w-.16,1.76,d-.15,glass);
-  box(u,2.29,v,w+.25,.25,d+.25,skin);
-  for(const a of [-1,1]) for(const b of [-1,1])
-    box(u+a*(w-.13)/2,1.35,v+b*(d-.13)/2,.084,1.91,.080,skin);
-  for(let i=-1;i<=1;i++) box(u+i*w*.24,1.34,v+d*.473,.057,1.8,.040,skin);
-  solid(u,v,w,d,2.44);
-}
-
-function foldedRoof({p},profile,front,back) {
-  for(let i=1;i<profile.length;i++) {
-    const [a,ha]=profile[i-1], [b,hb]=profile[i];
-    const low=.23, slope=.45;
-    const af=p(a,ha,front), bf=p(b,hb,front), ar=p(a,ha+slope,back), br=p(b,hb+slope,back);
-    const under=vertex=>add(vertex,[0,-low,0]);
-    const n=normalize(cross(subtract(bf,af),subtract(ar,af)));
-    scenery.quad(af,bf,br,ar,i%2?'#c9d4d3':'#a4b5b6',n);
-    scenery.quad(under(bf),under(af),under(ar),under(br),'#728587',scale(n,-1));
-    scenery.quad(af,bf,under(bf),under(af),'#8a9c9c',normalize(cross(subtract(bf,af),[0,1,0])));
-    scenery.quad(br,ar,under(ar),under(br),'#90a2a1',normalize(cross(subtract(ar,br),[0,1,0])));
-  }
-}
-
-function ligongGate(gate) {
-  const f=entranceFrame(gate), {p,box,yaw}=f;
-  box(0,.009,1.54,20,.043,11.45,'#bebeb3',pavement);
-  for(const s of [-1,1]) {
-    gateBooth(f,s*6.57,-.42,3.27,3.18,'#d2d7d2','#5b7e83');
-    for(const d of [-1.45,1.14]) {
-      scenery.tube(p(s*5.82,.15,d),p(s*6.69,4.30,d),.097,.085,'#839493',6);
-      scenery.tube(p(s*7.72,1.1,d),p(s*6.65,4.33,d),.068,.067,'#9aabaa',6);
-    }
-  }
-  foldedRoof(f,[[-9.9,4.52],[-5.75,4.11],[-1.35,4.76],[3.05,4.28],[9.88,4.65]],1.52,-2.47);
-  const sign=namedSign('深圳大学','立功门','#cbd3ce','#374a4b');
-  plate(sign,p(6.57,1.77,1.14),3.02,.65,yaw);
-  plate(sign,p(-6.57,1.77,-1.948),3.02,.65,yaw+Math.PI);
-}
-
-function liyanGate(gate) {
-  const [x,z]=gate.xy;
-  const f=entranceFrame({...gate,xy:[x-1.12,z+2.19]}), {p,box,yaw}=f;
-  box(0,.01,0,15.2,.040,9.1,'#bdbbb0',pavement);
-  for(const s of [-1,1]) gateBooth(f,s*6.64,-.83,2.60,3.10,'#b7b0a1','#5f7778');
-  box(0,3.66,-.86,15.6,.41,3.47,'#a5aaa3');
-  box(0,3.88,-.86,15.87,.14,3.67,'#d9d9ce');
-  const sign=namedSign('立言门','','#b8beb5','#3d4e49');
-  plate(sign,p(0,3.69,.886),4.19,.43,yaw);
-}
-
-function sideGate(gate) {
-  const f=entranceFrame(gate), {p,box,solid,yaw}=f;
-  const stone=gate.name==='立业门'?'#b7a892':'#c6c9c0';
-  box(0,.009,.26,14.4,.040,7.24,'#bfbeb1',pavement);
-  gateBooth(f,-5.8,-.71,2.72,2.99,stone,'#526d73');
-  box(5.79,.87,.43,2.12,1.74,1.47,stone);
-  box(5.79,1.80,.43,2.28,.14,1.61,'#deded2');
-  solid(5.79,.43,2.12,1.47,1.87);
-  for(const s of [-1,1]) {
-    box(s*8.26,.58,0,2.59,1.16,.79,stone);
-    solid(s*8.26,0,2.59,.79,1.16);
-  }
-  const sign=namedSign(gate.name,'深圳大学',stone,'#424c48');
-  plate(sign,p(5.79,1.08,1.17),2.02,.68,yaw);
-  plate(sign,p(5.79,1.08,-.312),2.02,.68,yaw+Math.PI);
-}
-
-function schoolGate(gate) {
-  if(gate.name==='立德门') lideGate(gate);
-  else if(gate.name==='立功门') ligongGate(gate);
-  else if(gate.name==='立言门') liyanGate(gate);
-  else if(gate.name==='立业门') newLiyemen(gate);
-  else sideGate(gate);
 }
 
 function ovalPoint(lot,angle,width,length,y) {
@@ -1867,9 +1683,17 @@ function modelTraffic() {
 function campusUrbanWorld() {
   streetTreeChanges.length=0;
   groundCampuses();
-  publicStreetMeshes();
-  drawCityLinks();
-  drawCampusRoads();
+  const junctions = campusJunctions((x,z) => Math.abs(x-dujuanHill.x)<dujuanHill.rx+16 &&
+    Math.abs(z-dujuanHill.z)<dujuanHill.rz+16);
+  const ground = createEntranceGround(junctions);
+  publicStreetMeshes(ground);
+  drawCityLinks(ground);
+  drawCampusRoads(ground);
+  drawCampusCorners(ground,junctions);
+  // The art school plaza touches the south loop beside Zhiyuan Gate.
+  ground.pavement.quad(...[[-8,-13.9],[8,-13.9],[8,-7.1],[-8,-7.1]]
+    .map(([u,v])=>lotPoint(zhiyi,u,CITY_ASPHALT,v)),'#d8d2c1');
+  ground.finish();
   programBasins();
   for(const block of campus) {
     renderCampusBlock(block);
@@ -1885,7 +1709,7 @@ function campusUrbanWorld() {
   drawLixiangPark();
   shenzhenLandmarks();
   metroEntrance();
-  for(const gate of [...campusGates,...canghaiGates]) schoolGate(gate);
+  drawEntrances(streetTreeBed);
   boundaryEdges();
   emitSzuBarriers({ scenery, footprint: (...args) => citySolid.push(campusFootprint(...args)) });
   drawGateLinkBorders();
@@ -1897,7 +1721,7 @@ function campusUrbanWorld() {
   canghaiGrounds();
   finishStreetPlanting();
   buildSzuShortcutVisuals();
-  indexGroundSurfaces();
+  indexGroundSurfaces(ground.asphaltSpans);
   sculptCampusHill();
 }
 
@@ -1990,20 +1814,49 @@ function szuBuildingAt(x, z, margin = .38, y = 0) {
     campusFixtures.find(contains);
 }
 
-function drawCampusRoads() {
+// Use the same tangent construction as city junctions, with a tighter
+// turning radius and a continuous strip of paving outside each curve.
+function drawCampusCorners(ground,junctions) {
+  const {cornerRadius, walkRadius, walkThreshold, shoulder:w, campusAsphalt, paving}=szuGateGround;
+  for (const {arms} of junctions) {
+    for(let i=0;i<arms.length;i++) for(let j=0;j<i;j++) {
+      const {path:a,distance:da}=arms[i], {path:b,distance:db}=arms[j];
+      if(Math.abs(dot(courseFrame(a,da).f,courseFrame(b,db).f))>.78) continue;
+      const r=Math.min(a.width,b.width)<walkThreshold?walkRadius:cornerRadius;
+      for(const sa of [-1,1]) for(const sb of [-1,1]) {
+        if((sa<0?da:a.length-da)<b.width+r || (sb<0?db:b.length-db)<a.width+r) continue;
+        const roadArc=cornerApron(a,b,da,db,sa,sb,a.width,b.width,r);
+        const walkArc=cornerApron(a,b,da,db,sa,sb,a.width+w,b.width+w,r-w);
+        if(!roadArc||!walkArc) continue;
+        junctionSurface(ground.road,roadArc,ROAD_Y,campusAsphalt);
+        junctionSurface(ground.pavement,walkArc,.022,paving);
+      }
+    }
+  }
+}
+
+function drawCampusRoads(ground = { road, pavement }) {
   for (const path of roads) {
     const width = path.width;
-    ribbon(pavement, path, -width - .66, width + .66, .022, '#c8b899', 0, path.length);
-    ribbon(road, path, -width, width, ROAD_Y - (width < 2.78 ? .0062 : 0), width < 2.78 ? '#8f8978' : '#677a73', 0, path.length);
-    for (let d = 2.5; width >= 2.78 && d < path.length - 2; d += 4.75) {
+    const {shoulder, campusAsphalt, paving, flatSpacing, hillSpacing, walkLift, walkThreshold}=szuGateGround;
+    const walk=width<walkThreshold;
+    const spacing=path.rows.some(({p})=>hillHeight(p[0],p[2])>0) ? hillSpacing : flatSpacing;
+    ribbon(pavement,path,-width-shoulder,width+shoulder,.022,paving,0,path.length,spacing,ground.pavement);
+    ribbon(road,path,-width,width,ROAD_Y+(walk?walkLift:0),walk?'#8f8978':campusAsphalt,0,path.length,spacing,ground.road);
+    for (let d = 2.5; !walk && d < path.length - 2; d += 4.75) {
       const p = along(path, d);
-      if (nearestStreet(p[0], p[2], path).distance < 5.32 || pavedJunctionAt(p[0], p[2], path)) continue;
+      const fork=path===teachingConnector && p[2]<-16 && p[2]>-47;
+      if (!fork && (inGateMouth(p[0],p[2]) || nearestStreet(p[0], p[2], path).distance < 5.32 || pavedJunctionAt(p[0], p[2], path))) continue;
       ribbon(masonry, path, -.035, .035, ROAD_Y + .006, '#dbd1aa', d, d + 2.03, 1.1);
     }
     for (let d = 0; d < path.length - 1.3; d += 1.7) {
       const p = along(path, d + .8);
-      if (nearestStreet(p[0], p[2], path).distance < 6 || pavedJunctionAt(p[0], p[2], path)) continue;
+      if (inGateMouth(p[0],p[2]) || nearestStreet(p[0], p[2], path).distance < 6 || pavedJunctionAt(p[0], p[2], path)) continue;
       for (const side of [-1, 1]) {
+        const [x,,z] = offsetVertex(courseFrame(path,d+.8),side*width,0);
+        if (side>0 && path===teachingConnector && z>-52 && z<-34) continue;
+        if (side<0 && (path===teachingConnector || path===westToNorth) && nearWestMedian(x,z)) continue;
+        if (inGateMouth(x,z) || nearestCitySegment(x,z,null,1.2,false)) continue;
         ribbon(masonry, path, side * width - .01, side * width + .16, .056, '#e0cbaa', d, d + 1.69, .95);
         ribbon(masonry, path, side * (width - .18) - .025, side * (width - .18) + .027,
           ROAD_Y + .006, '#cec9a8', d, d + 1.69, .95);
@@ -2012,19 +1865,8 @@ function drawCampusRoads() {
   }
 }
 
-let cachedSzuAprons = null;
-function szuAprons() {
-  if (cachedSzuAprons) return cachedSzuAprons;
-  cachedSzuAprons = [...campusGates, ...canghaiGates].map(gate => {
-    const frame = campusFootprint(gate.xy[0], gate.xy[1], 0, 0, Math.atan2(gate.facing[0], gate.facing[2]));
-    let v = .26, w = 14.4, d = 7.24;
-    if (gate.name === '立德门') { v = 4.40; w = 27.5; d = 15.8; }
-    else if (gate.name === '立功门') { v = 1.54; w = 20.0; d = 11.45; }
-    else if (gate.name === '立言门') { v = 0; w = 15.2; d = 9.1; }
-    return { ...lotPart(frame, 0, v, w, d, 0), name: gate.name };
-  });
-  return cachedSzuAprons;
-}
+const apronLots = entrances.map(entry => entry.apron);
+function szuAprons() { return apronLots; }
 
 function gateApronAt(x, z) {
   return szuAprons().some(lot => closeToBlock(x, z, lot, 0));
@@ -2076,7 +1918,8 @@ function drawGateLinkBorders() {
       }
     }
   }
-  for (const lot of szuAprons()) {
+  for (const { apron: lot, walk } of entrances) {
+    if (walk) continue;
     const hw = lot.w * .5, hd = lot.depth * .5;
     const edges = [
       [[-hw, -hd], [hw, -hd]],
