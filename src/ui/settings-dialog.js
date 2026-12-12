@@ -267,6 +267,7 @@ export function createSettingsController({
   }
 
   function setSettingsPanel(panel = 'display') {
+    if (panel !== 'display') resetMapPackageDelete();
     if (panel !== 'display' && !ui.displaySettings.hidden) commitDriverName();
     const garage = panel === 'bike', guide = panel === 'guide';
     ui.displaySettings.hidden = garage || guide;

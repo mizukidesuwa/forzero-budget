@@ -61,7 +61,9 @@ assert.deepEqual(planned(['scripts/verify-performance.mjs'], []).localPerformanc
 assert.deepEqual(planned(['scripts/fixtures/hardware-perf.json'], []).localPerformance, ['player-performance', 'performance']);
 planned(['server/route-rules.cjs'], ['map-author-editor','multiplayer-host'], { release: true });
 planned(['scripts/assets.mjs','src/ui/asset-inspection.js'], ['asset-authoring']);
-planned(['src/ui/map-author-editor.html'], ['map-author-editor','map-contract-browser','map-handoff-browser','map-lock-browser'], { release:true });
+for (const file of ['src/ui/map-author-editor.html', 'src/ui/map-workshop-editor.js']) {
+  planned([file], ['map-author-editor','map-contract-browser','map-handoff-browser','map-lock-browser','map-published-browser'], { release:true });
+}
 planned(['src/ui/settings-dialog.js', 'src/ui/app.js'], ['browser', 'ui', 'deterministic-race', 'multiplayer-network', 'save']);
 assert.equal(planned(['src/world/assets/quarry-block.js'], ['assets', 'asset-authoring', 'maps', 'maps-shunde2', 'map-assets-perf', 'map-packages']).lint, true);
 

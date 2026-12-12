@@ -23,7 +23,8 @@ const desired = new Map();
 const temporary = new Map();
 /** @type {Map<string, string | null>} */
 const roomSelections = new Map();
-/** @type {Map<string, {id: string, revision: string}>} */
+/** A live scene can outlast its library entry. Keep its identity until departure.
+ * @type {Map<string, {id: string, revision: string, text: string}>} */
 const pendingUninstalled = new Map();
 
 /** @param {MapPackage} pack */
@@ -42,18 +43,72 @@ export function installedMapPackageContent(id, revision) {
  */
 export function listInstalledMapPackages() {
   const active = getActiveCampus();
-  return Array.from(installedMeta.values(), entry => ({ ...entry, active: entry.id === active }));
+  return Array.from(installedMeta.values(), entry => ({
+    ...entry, active: entry.id === active && mapDefinition(active)?.mapRevision === entry.mapRevision,
+  }));
+}
+
+/** Export only the validated, user-installed revision. Never include the save or a room's copy.
+ * @param {string} id @param {string} revision
+ * @returns {{filename: string, text: string}}
+ */
+export function exportMapPackage(id, revision) {
+  const key = mapContentKey(id, revision);
+  const text = installed.get(key);
+  if (!text) throw new MapPackageError(key, 'map package is not installed');
+  // Normalization fills in defaults. Apply the file import limit to the actual download.
+  parseMapPackage(text);
+  return { filename: id + '-' + revision + '.json', text };
+}
+
+export class MapRevisionConflict extends MapPackageError {}
+
+/** Start with a fresh, editable revision. The registered scene and its records stay on the original.
+ * @param {string} id @param {string} revision
+ * @returns {{text: string, save: (draft: string) => ReturnType<typeof installMapPackage>}}
+ */
+export function beginMapPackageEdit(id, revision) {
+  const { text } = exportMapPackage(id, revision);
+  const pack = /** @type {MapPackage} */ (JSON.parse(text));
+  const match = /^(.*?)(\d+)$/.exec(revision);
+  let prefix = match?.[1] ?? revision + '-';
+  let number = BigInt(match?.[2] ?? '0');
+  do {
+    number++;
+    if (prefix.length + String(number).length > limits.revision) {
+      prefix = 'edit-';
+      number = 1n;
+    }
+    pack.mapRevision = prefix + number;
+  } while (mapDefinition(id, pack.mapRevision));
+  return {
+    text: JSON.stringify(pack),
+    save(draft) {
+      const result = parseMapPackage(draft);
+      // Another tab can write to the library while the editor is open.
+      const library = storedPackages(getStorage()?.getItem(installedMapPackagesKey));
+      const source = library.find(item => hasRevision(item, id, revision));
+      if (!source || installed.get(mapContentKey(id, revision)) !== text || JSON.stringify(validateMapPackage(source)) !== text) {
+        throw new MapPackageError(id, 'source revision changed');
+      }
+      if (mapDefinition(result.id, result.mapRevision) || library.some(item => hasRevision(item, result.id, result.mapRevision))) {
+        throw new MapRevisionConflict(identity(result), 'choose a new map revision');
+      }
+      return installMapPackage(draft);
+    },
+  };
 }
 
 /** @param {MapPackage} pack */
 function preparePackage(pack) {
   const key = identity(pack), text = JSON.stringify(pack);
-  const existing = installedMapPackageContent(pack.id, pack.mapRevision) ?? temporary.get(key)?.text;
+  const existing = installedMapPackageContent(pack.id, pack.mapRevision) ?? temporary.get(key)?.text ?? pendingUninstalled.get(key)?.text;
   if (existing !== undefined) {
     if (text !== existing) throw new MapPackageError(key, 'revision is already installed with different content');
     return null;
   }
-  if (mapDefinition(pack.id) && !desired.has(pack.id) && !roomSelections.has(pack.id)) {
+  if (mapDefinition(pack.id) && !desired.has(pack.id) && !roomSelections.has(pack.id)
+      && !Array.from(pendingUninstalled.values()).some(entry => entry.id === pack.id)) {
     throw new MapPackageError(pack.id, 'this ID belongs to an installed game map');
   }
   return { key, text, scene: createMapPackageScene(pack) };
@@ -199,6 +254,12 @@ export function refreshInstalledMapRevisions() {
   if (updated) refreshPlayableMaps();
 }
 
+/** @param {unknown} item @param {string} id @param {string} revision */
+function hasRevision(item, id, revision) {
+  const entry = /** @type {Partial<MapPackage> | null} */ (item);
+  return entry?.id === id && entry.mapRevision === revision;
+}
+
 /** @param {string | null | undefined} text @returns {unknown[]} */
 function storedPackages(text) {
   if (!text || text.length > limits.installedBytes) return [];
@@ -242,7 +303,7 @@ export function restoreInstalledMapPackages() {
   const deferred = [];
   let changed = false;
 
-  for (const key of [...installed.keys()]) {
+  for (const [key, text] of installed) {
     if (incoming.has(key)) continue;
     installed.delete(key);
     installedMeta.delete(key);
@@ -253,7 +314,7 @@ export function restoreInstalledMapPackages() {
     const revision = key.slice(split + 1);
     if (temporary.has(key)) continue;
     if (id === active || roomSelections.has(id)) {
-      pendingUninstalled.set(key, { id, revision });
+      pendingUninstalled.set(key, { id, revision, text });
       deferred.push(key);
     } else {
       pendingUninstalled.delete(key);
@@ -272,9 +333,9 @@ export function restoreInstalledMapPackages() {
   }
 
   for (const [key, { pack, text }] of incoming) {
-    pendingUninstalled.delete(key);
     try {
       const prepared = preparePackage(pack);
+      pendingUninstalled.delete(key);
       if (prepared) {
         registerPackage(pack, prepared);
         added.push(key);
@@ -318,10 +379,7 @@ export function installMapPackage(text) {
   }
   const storage = getStorage();
   if (!storage) throw new MapPackageError(identity(pack), 'local map storage is unavailable');
-  const saved = storedPackages(storage.getItem(installedMapPackagesKey)).filter(item => {
-    const entry = /** @type {Partial<MapPackage> | null} */ (item);
-    return entry?.id !== pack.id || entry.mapRevision !== pack.mapRevision;
-  });
+  const saved = storedPackages(storage.getItem(installedMapPackagesKey)).filter(item => !hasRevision(item, pack.id, pack.mapRevision));
   const combined = JSON.stringify([...saved, pack]);
   if (saved.length >= limits.installedRevisions || new TextEncoder().encode(combined).length > limits.installedBytes) {
     throw new MapPackageError(identity(pack), 'installed map library reached its storage limit');
@@ -351,15 +409,19 @@ export function installMapPackage(text) {
 export function uninstallMapPackage(id, revision) {
   const key = mapContentKey(id, revision);
   const meta = installedMeta.get(key);
-  if (!installed.has(key) || !meta) {
+  const text = installed.get(key);
+  if (!text || !meta) {
     throw new MapPackageError(key, 'map package is not installed');
   }
   const storage = getStorage();
   if (!storage) throw new MapPackageError(key, 'local map storage is unavailable');
-  const saved = storedPackages(storage.getItem(installedMapPackagesKey)).filter(item => {
-    const entry = /** @type {Partial<MapPackage> | null} */ (item);
-    return entry?.id !== id || entry.mapRevision !== revision;
+  const library = storedPackages(storage.getItem(installedMapPackagesKey));
+  const saved = library.filter(item => {
+    if (!hasRevision(item, id, revision)) return true;
+    if (JSON.stringify(validateMapPackage(item)) !== text) throw new MapPackageError(key, 'stored revision changed');
+    return false;
   });
+  if (saved.length === library.length) throw new MapPackageError(key, 'map package is no longer in storage');
   try { storage.setItem(installedMapPackagesKey, JSON.stringify(saved)); }
   catch { throw new MapPackageError(key, 'could not update installed map storage'); }
 
@@ -378,14 +440,14 @@ export function uninstallMapPackage(id, revision) {
   const active = getActiveCampus();
   let deferred = false;
   if (!temporary.has(key)) {
-    if (id === active || roomSelections.has(id)) {
-      pendingUninstalled.set(key, { id, revision });
+    if ((id === active && mapDefinition(id)?.mapRevision === revision) || roomSelections.has(id)) {
+      pendingUninstalled.set(key, { id, revision, text });
       deferred = true;
     } else {
       pendingUninstalled.delete(key);
       unregisterCampus(id, revision);
       unregisterMapDefinition(id, revision);
-      if (fallbackRevision !== null && mapDefinition(id, fallbackRevision)) {
+      if (id !== active && fallbackRevision !== null && mapDefinition(id, fallbackRevision)) {
         selectMapRevision(id, fallbackRevision);
       }
       refreshInstalledMapRevisions();

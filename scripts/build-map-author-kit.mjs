@@ -31,6 +31,16 @@ function collectRelativeModules(entries) {
   return [...visited].sort();
 }
 
+// The game and the downloadable author kit use the same offline page and catalogue.
+export async function makeMapEditorPage({ compact = false } = {}) {
+  const template = await readFile(join(root,'src/ui/map-author-editor.html'),'utf8');
+  const editor = await esbuild.build({ absWorkingDir:root, entryPoints:[join(root,'src/ui/map-author-editor.js')],
+    bundle:true, format:'iife', target:'es2022', write:false, minify:compact, legalComments:'none' });
+  const catalog = { version: mapAssetCatalogVersion, assets: mapAssetDefinitions };
+  return template.replace('<!-- @catalog -->', () => JSON.stringify(catalog, null, compact ? 0 : 2).replaceAll('<','\\u003c'))
+    .replace('<!-- @editor -->', () => '<script>\n'+editor.outputFiles[0].text.replace(/<\/script/gi,'<\\/script')+'</script>');
+}
+
 export async function makeMapAuthorKit(version) {
   const assetCatalog = { version: mapAssetCatalogVersion, assets: mapAssetDefinitions };
   const examplePerformanceBudget = JSON.parse(await readFile(join(root, 'scripts/fixtures/map-author-budget.json'), 'utf8'));
@@ -51,11 +61,7 @@ export async function makeMapAuthorKit(version) {
     }
     catalogMarkdown.push('', 'Emitter source in `' + asset.source + '`.', '');
   }
-  const template = await readFile(join(root,'src/ui/map-author-editor.html'),'utf8');
-  const editor = await esbuild.build({ absWorkingDir:root, entryPoints:[join(root,'src/ui/map-author-editor.js')],
-    bundle:true, format:'iife', target:'es2022', write:false, legalComments:'none' });
-  const html = template.replace('<!-- @catalog -->', () => encode(assetCatalog).replaceAll('<','\\u003c'))
-    .replace('<!-- @editor -->', () => '<script>\n'+editor.outputFiles[0].text.replace(/<\/script/gi,'<\\/script')+'</script>');
+  const html = await makeMapEditorPage();
   const data = [
     ['map-editor.html', html],
     ['MAP-KIT.json', encode(kit)],

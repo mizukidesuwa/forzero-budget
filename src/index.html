@@ -191,6 +191,15 @@
       </div>
     </div>
     <p id="notice" class="notice" role="status" hidden></p>
+    <dialog id="mapEditorDialog" aria-labelledby="mapEditorTitle">
+      <header>
+        <h2 id="mapEditorTitle">编辑地图</h2>
+        <button id="mapEditorSave" class="action" type="button" disabled>保存新修订</button>
+        <button id="mapEditorClose" class="action" type="button">返回</button>
+      </header>
+      <p id="mapEditorStatus" role="status"></p>
+      <div id="mapEditorHost"></div>
+    </dialog>
     <dialog id="settingsDialog" class="settings-dialog" aria-labelledby="settingsTitle">
       <header class="settings-head"><div class="settings-head-main"><h2 id="settingsTitle">设置</h2><p id="settingsState" hidden></p></div><button class="action settings-guide-btn" id="settingsGuideBtn" type="button">玩法说明</button></header>
       <div id="settingsTuneBar" class="online-tuning-banner" hidden>
@@ -274,14 +283,17 @@
         <section id="settingsFiles" hidden>
           <div class="setting-line"><label>存档备份<small>启动器自动写入 save/player-data.json</small></label><div class="save-actions"><button class="action" id="saveExport" type="button">导出备份</button><button class="action" id="saveImport" type="button">导入备份</button><input id="saveFile" type="file" accept=".json,application/json" hidden></div></div>
           <div class="setting-line">
-            <label>地图内容包</label>
+            <label for="mapPackageFile">创意工坊 · 地图<small>导入地图内容包，按修订编辑、导出或删除。</small></label>
             <button class="action" id="mapPackageImport" type="button">导入地图</button>
             <input id="mapPackageFile" type="file" accept=".json,application/json" hidden>
           </div>
           <div class="setting-line" id="mapPackageManage" hidden>
             <label for="mapPackageSelect">已导入地图</label>
+            <select id="mapPackageSelect" aria-describedby="mapPackageIdentity"></select>
+            <span id="mapPackageIdentity"></span>
             <div class="save-actions">
-              <select id="mapPackageSelect"></select>
+              <button class="action" id="mapPackageEdit" type="button" aria-haspopup="dialog" aria-controls="mapEditorDialog">编辑地图</button>
+              <button class="action" id="mapPackageExport" type="button">导出地图</button>
               <button class="action" id="mapPackageDelete" type="button">删除地图</button>
             </div>
           </div>
