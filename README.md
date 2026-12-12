@@ -12,14 +12,18 @@
 
 ## 直接下载游玩（玩家入口）
 
-**[下载 FORZERO 5.1.1 · Next Generation](https://github.com/mizukidesuwa/forzero-budget/releases/tag/v5.2.0)** · [在线游玩](https://mizukidesuwa.github.io/forzero-budget/) · [版本变更](CHANGELOG.md)
+**[下载 FORZERO 5.2.0 · Next Generation](https://github.com/mizukidesuwa/forzero-budget/releases/tag/v5.2.0)** · [在线游玩](https://mizukidesuwa.github.io/forzero-budget/) · [版本变更](CHANGELOG.md)
 
 - **Windows 免安装完整版（强烈推荐，开箱即联机）**：下载 `forzero-budget-windows-x64-5.2.0.zip`（内置便携 `runtime\node.exe`），完整解压后双击 **`启动游戏.bat`** 即可直接本地自动存档与建房联机，**无需电脑提前安装 Node.js**。
 - **轻量跨平台版（需自备 Node.js 22+）**：下载 `forzero-budget-5.2.0.zip`，适合已安装 Node.js 22+ 或自行部署常驻服的用户。
 - **手机离线单文件版**：下载 `forzero-budget-mobile-5.2.0.html`，直接用手机浏览器打开即可离线游玩。
-- **香港 · 大潭笃水塘 & 柏架山道已内置**。打开「地图与旅行」，到站后在「选择目的地」中选择香港即可前往百年抽水站，无需下载或导入。创作者仍可[单独下载地图源文件](https://github.com/mizukidesuwa/forzero-budget/releases/download/v5.1.1/tai-tam-tuk.json)。
+- **香港 · 大潭笃水塘 & 柏架山道已内置**。打开「地图与旅行」，到站后在「选择目的地」中选择香港即可前往百年抽水站，无需下载或导入。创作者仍可[单独下载地图源文件](https://github.com/mizukidesuwa/forzero-budget/releases/download/v5.2.0/tai-tam-tuk.json)。
 - **地图作者套件**下载 `forzero-map-author-kit-5.2.0.zip`。其中有格式指南、离线摆放器、资产目录和同版本建模源码。
-- **源码与自行构建**　在仓库根目录依次运行 `npm ci` 和 `npm run build:release`。桌面启动器位于 `dist-v2/desktop/`，手机离线版和桌面 ZIP 的文件名与校验值见 `dist-v2/build-manifest.json`。[构建与迁移指南](FORZERO-WORK-GUIDE.md)
+- **源码与自行构建**　在仓库根目录依次运行 `npm ci` 和 `npm run build:release`。构建产物和校验方法见[构建与迁移指南](FORZERO-WORK-GUIDE.md)。
+
+### 5.2.0 骑行模拟与玩法生命周期
+
+影子追捕独立记录每局的开始、暂停和结束。切换地图时会保留原场景，直到新地图加载成功。沿用 5.1.1 的车辆手感、预算、奖牌门槛和已有成绩。
 
 ### 5.1.1 配装与走线
 
@@ -105,7 +109,7 @@
 ## 本地运行方式
 
 ### 1. 桌面完整版（推荐，支持本地自动存档与好友联机）
-- 从 GitHub Releases 下载并完整解压 **`forzero-budget-windows-x64-5.2.0.zip`**（免装 Node.js）或轻量版 `forzero-budget-5.2.0.zip`（或自行执行 `npm run build:release:win` / 打开 `dist-v2/desktop/`）：
+- 从 GitHub Releases 下载并完整解压 **`forzero-budget-windows-x64-5.2.0.zip`**（免装 Node.js）或轻量版 `forzero-budget-5.2.0.zip`：
   - **Windows 一键启动**：双击 **`启动游戏.bat`**（优先调用包内 `runtime\node.exe`，自动启动本地应用壳并将存档同步至 `save/player-data.json`，关闭网页约 8 秒后后台自动退出；若轻量版未检测到 Node.js 会降级打开 `index.html`）。
   - **直接浏览器游玩**：直接用现代浏览器打开 `index.html`（支持 `file://` 离线单人游玩与导入/导出 JSON 备份）。
   - **常驻服务部署**（需要 Node.js 22+）：
@@ -116,7 +120,7 @@
 
 ### 2. 手机单文件离线版
 - 在「设置 → 显示」可选择自动、原生或指定短边尺寸（540、720、900、1080、1440 像素）。选项下方显示实际渲染尺寸。旧版清晰和性能设置会继续生效，直到手动改选。若手机浏览器把新版离线文件作为独立存储空间，可在旧文件中导出存档，再到新版设置中导入。
-- 下载 `forzero-budget-mobile-5.2.0.html`，或使用当前构建在 `dist-v2/build-manifest.json` 的 `mobile.file` 标出的 HTML。手机浏览器可直接打开，支持竖屏与横屏触屏。
+- 下载 `forzero-budget-mobile-5.2.0.html`。手机浏览器可直接打开，支持竖屏与横屏触屏。
 
 ### 3. 本地构建与自动化测试
 

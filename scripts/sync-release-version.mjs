@@ -6,9 +6,12 @@ import { buildIdentity } from './build-manifest.mjs';
 // Only the release link and distribution names belong to the current release.
 // Historical versions elsewhere in the player's guide retain their meaning.
 export function playerDownloads(readme, version) {
-  const projected = readme.replace(/(forzero-(?:budget-(?:windows-x64-|mobile-)?|map-author-kit-)|\/releases\/tag\/v|Releases（`v)\d+\.\d+\.\d+/g,
-    (_, prefix) => prefix + version);
-  for (const name of [`/releases/tag/v${version})`, `forzero-budget-${version}.zip`,
+  const projected = readme
+    .replace(/(下载 FORZERO )\d+\.\d+\.\d+(?= [^\n]*?\]\(https:\/\/github\.com\/[^)]+\/releases\/tag\/v)/g, (_, prefix) => prefix + version)
+    .replace(/(\/releases\/download\/v)\d+\.\d+\.\d+(?=\/tai-tam-tuk\.json\))/g, (_, prefix) => prefix + version)
+    .replace(/(forzero-(?:budget-(?:windows-x64-|mobile-)?|map-author-kit-)|\/releases\/tag\/v|Releases（`v)\d+\.\d+\.\d+/g,
+      (_, prefix) => prefix + version);
+  for (const name of [`下载 FORZERO ${version} `, `/releases/download/v${version}/tai-tam-tuk.json)`, `/releases/tag/v${version})`, `forzero-budget-${version}.zip`,
     `forzero-budget-windows-x64-${version}.zip`, `forzero-budget-mobile-${version}.html`,
     `forzero-map-author-kit-${version}.zip`]) {
     assert.ok(projected.includes(name), 'Missing player download in README: ' + name);
