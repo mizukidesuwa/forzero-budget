@@ -26,7 +26,9 @@
 | [骑手皮肤](FORZERO-ROUTE-SKIN-DESIGN.md)、`src/data/rider-skin-prompt.js`、`scripts/lib/rider-skin-{authoring,previews}.mjs`、`scripts/fixtures/rider-skin-reference.mjs` | 提示词、参考模型、预算和关节验证。预览需先构建，可追加多个 `--sample=<回复文件>` 检查四肢绑定 | `node scripts/verify-rider-skins.mjs --desktop=dist-v2/desktop --previews=dist-v2/skin-previews` |
 | `src/ui/app.js`、`friend-duel.js`、`medal-travel.js`、`workshop-ui.js`、`workshop-loadouts.js`、`race-review-ui.js`、`settings-dialog.js` | 主舞台、模块装配与帧循环调度、友人对战弹窗、勋章/站点旅行与海拔图、车库/预算/四载具自定义配装槽/皮肤导入 UI、赛段复盘与单练控制、二级设置面板 | `npm run build`、`npm run verify:hygiene`、`node scripts/verify-browser.mjs` |
 | `src/data/interface.js`、`src/ui/hud-controls.js`、`src/render/ride-camera.js` | 共用驾驶仪表（车速、路况、坡度、抓地、技能与状态）、HUD / 触屏按钮缩放、全屏视角控制与三档镜头 | `node scripts/verify-browser.mjs`、`node scripts/verify-save.mjs` |
-| `src/ui/drive-input.js`、`src/ride/control-state.js`、`src/data/ride-controls.js` | 键盘两段转向、原生标准手柄与触屏 120 Hz 转向轴、四车型底盘配置（`vehicleHandling`）、过弯与雨战摩擦圆物理及切向擦墙。当前驾驶规则为 `ride-controls-v4` | `node scripts/verify-ride-controls.mjs`、`node scripts/verify-browser.mjs` |
+| `src/ui/drive-input.js`、`src/ride/control-state.js`、`src/data/ride-controls.js` | 键盘两段转向、原生标准手柄与触屏 120 Hz 转向轴、四车型底盘配置（`vehicleHandling`）、过弯与雨战摩擦圆物理及切向擦墙。当前驾驶规则为 `ride-controls-v6` | `node scripts/verify-ride-controls.mjs`、`node scripts/verify-browser.mjs` |
+| `scripts/compare-loadouts.mjs` | 两条走线使用相同预算，分别模拟外侧入弯和晚刹切弯。比较各槽位换件后能达到的最快用时，统计完赛数和压草距离。只使用内存存档，不提交成绩。 | `node scripts/compare-loadouts.mjs shenbu-climb ebike 400 day`，依次传入赛道 ID、车型、预算、天气。用 `--keyboard` 对比键盘转向并在轮椅直道使用爆发，可加 `--json` 查看全部配装及未完赛检查点。 |
+| `src/data/surfaces.js`、`src/ride/physics.js`、`src/data/parts.js`、`src/ride/vehicles.js` | 压草缓冲按驱动轮此前的铺装或碎石限速过渡。`grassSlowdownScale` 在连续压草 2～8 米之间逐步增加超速阻力，轮胎和避震影响实际减速。四车合规配装逐一核对草地、碎石和铺装极速 | `node scripts/verify-ride-controls.mjs`、`node scripts/verify-data.mjs`、`node scripts/generate-tai-tam-tuk.mjs --check` |
 | `src/ride/ride-feedback.js`、`src/ride/models.js`、`src/ui/audio.js` | 车辆与骑手姿态、路面细振、路面声和擦胎声读取骑行状态 | `node scripts/verify-ride-controls.mjs`、`node scripts/verify-ride-audio.mjs` |
 | `src/ui/scene-hud.js`、`src/ui/race-hud.js`、`src/ui/mode-hud.js`、`src/styles/hud-compact.css` | 骑行时的计时与任务、导航与警告、阶段提示共用布局与渲染入口。玩法模块提供显示状态 | `node scripts/verify-browser.mjs`、`node scripts/verify-four-player.mjs` |
 | `src/data/vehicles.js`、`parts.js`、`surfaces.js`、`src/ride/loadouts.js` | `src/ride/vehicles.js`、`physics.js` 组装四车型五槽调校，并维护四载具 4 槽自定义配装契约与存档持久化（`loadouts.js` 已启用 `// @ts-check`）。动力车技能槽只作用于原车技能，火箭沿用独立短爆发 | `npm run typecheck`、`node scripts/verify-data.mjs`、`node scripts/verify-browser.mjs` |
@@ -202,7 +204,7 @@ node szu-litchi-dev/online/verify.mjs                        # 联机服务端 A
 
 - 使用 `npm run build` 生成开发构建，用 `npm run build:release` 生成发行构建。依赖缺失时运行 `npm ci`。
 - `node scripts/verify-esm-parity.mjs` 使用 `scripts/fixtures/runtime-baseline.json` 中公开 v2.6.0 发布源码生成的固定快照。`npm test` 和 `npm run verify:all` 均执行这项检查。
-- 驾驶验收用 `scripts/fixtures/ride-controls-v2.6.6.json` 与四车底盘/雨战/平抛契约对照基准。ESM 继续核对发布版的地形、路线、`bike`/`chair` 直道加速段（`tick < 240`）轨迹和 9 条固定赛道的完赛与奖牌。`scripts/fixtures/ride-controls-runtime-v4.json` 记录 `ride-controls-v4` 的完整轨迹和完赛用时。可用 `node scripts/verify-esm-parity.mjs --capture-current-physics` 输出当前规则的对照值，审阅差异后再写入夹具。
+- 驾驶验收用 `scripts/fixtures/ride-controls-v2.6.6.json` 与四车底盘/雨战/平抛契约对照基准。ESM 继续核对发布版的地形、路线、`bike`/`chair` 直道加速段（`tick < 240`）轨迹和 9 条固定赛道的完赛与奖牌。v6 均衡胎在神步山两条含碎石的赛道上将自动完赛提高到紫牌，基准影子和各档门槛沿用原值。`scripts/fixtures/ride-controls-runtime-v6.json` 记录 `ride-controls-v6` 的完整轨迹和完赛用时。可用 `node scripts/verify-esm-parity.mjs --capture-current-physics` 输出当前规则的对照值，审阅差异后再写入夹具。
 - 下次刷新基线时，使用当时最近一次正式发布标签的干净 Git 检出，通过 `node scripts/verify-esm-parity.mjs --capture-from=<检出目录>` 输出 JSON。与仓库中的快照比对并审阅差异后，再更新基线与更新日志。
 - 2.1.2 地图资产与性能基线的入口见下方地图资产章节。
 

@@ -1,5 +1,20 @@
 # 更新日志（CHANGELOG）
 
+## 5.1.1 — 配装与走线
+
+- **配件**　`src/data/parts.js`、`src/data/vehicles.js`、`src/data/surfaces.js`、`src/ride/vehicles.js` 和 `src/ride/physics.js` 让低齿比、轻量爬坡架、攀爬大牙盘、强扭电控和爬坡电机在铺装与碎石上坡减少限速损失，保留重力、草地缓冲和长切阻力。自行车长齿比平路加成从 8% 调至 5.5%，改善起步、爆发冲刺和车架收益。四种自行车轮胎独立设置碎石限速。电自标准输出保留 45 km/h，强扭爬坡和平顺控弯分别调至 44、44.5 km/h，同步调整低阻胎与两种温控。电动轮椅平路巡航支持与双电机分配组合，爆发限速为常速的 107%。价格、预算和违禁规则不变。
+- **车库与成绩**　`src/ui/workshop-layout.js` 增加碎石极速与 8% 坡极速对比，配件说明同步中英文。`src/data/ride-controls.js` 使用 `ride-controls-v6`，保留旧规则成绩和分段。`src/data/race.js`、`src/race/course-benchmarks.js` 沿用原基准影子的碎石速度，奖牌门槛不变。版本、包名和桌面存档迁移同步 5.1.1。
+- **回归基线**　通过 `node scripts/verify-esm-parity.mjs --capture-current-physics` 采集并审阅 `scripts/fixtures/ride-controls-runtime-v6.json`。原厂均衡胎的碎石提速使神步山爬坡与下坡的自动完赛分别从 50.593、43.293 秒提至 48.369、40.213 秒，两项从金牌提升至紫牌。同步校验两项提速与新奖牌。其余 7 条完赛和四车轨迹不变，未修改旧快照、发布版运行时、地图、几何及硬件预算基线。
+- **配装实跑**　新增 `scripts/compare-loadouts.mjs`，按预算对外侧入弯与晚刹切弯分别计时，使用实际车轮接触和检查点。五图八条赛道、九种赛道天气组合，¥700 内 1,059 套合规配装共试跑 19,062 次，18,884 次完赛。178 次未完赛都来自叠岫岭下行赛同一处激进切弯，外侧走线全部完赛。¥400 组长齿比与低齿比各在 9 组领先，电自标准输出、强扭爬坡、平顺控弯分别在 8、6、4 组领先。另用键盘转向曲线在四个场景复核 ¥400 内 258 套配装。以上是无风无车流的模拟数据。
+- **验证**　通过 `npm run lint`、`npm run typecheck`、`npm run build`、`node scripts/verify-four-player.mjs --shunde2`、`node scripts/verify-all.mjs --skip-build --checks=data,budget-challenge,personal-results,replay-record,legacy-replay,ride-controls,terrain-transition,deterministic-race,drafting-ai,runtime-parity,chase-blind,save,online,maps-shunde2,route-builder-chase,map-packages,tai-tam-tuk,maps`，以及 `node scripts/verify-all.mjs --skip-build` 的 `browser`、`ui`、`budget-browser`、`career-browser` 四项浏览器检查。用 `node scripts/compare-loadouts.mjs shenbu-climb ebike 400 day --keyboard --json` 和 `node scripts/compare-loadouts.mjs parker-lmd-downhill bike 400 day --json` 复核爬坡与林道。
+
+### 压草与四车配件平衡（前一轮驾驶规则 v5）
+
+- **压草**　`src/data/surfaces.js` 和 `src/ride/physics.js` 按驱动轮此前的路面限速进入草地。保留路肩缓冲，草地超速减速度基础值提高 8%，累计压草 2～8 米时随车速逐步加大阻力。轻刹不能跳过减速，正常刹车和草地阻力取较强者。低速起步和持续草地极速不变。
+- **配件**　`src/data/parts.js` 和 `src/ride/vehicles.js` 调整四车越野轮胎的干地抓地、公路胎和越野避震的压草代价、自行车竞速胎及二手件取舍。原厂电自碎石极速调至 21.75 km/h，电动轮椅巡航电机改善中高速加速。价格、预算和违禁判定不变。`src/ui/workshop-layout.js` 的小摩托增压对比改用实际中段推力、消耗和回充值，配件说明同步中英文。
+- **成绩与基线**　`src/data/ride-controls.js` 启用 `ride-controls-v5`，保留旧规则成绩与分段。切草损速改变了神步山爬坡赛雨天离路轨迹，审阅后新增 `scripts/fixtures/ride-controls-runtime-v5.json`，与 v4 相比仅该赛道 9 个草地采样点变化，9 条自动完赛结果一致。车库越野胎雨地抓地、配套带刹抓地的浏览器预期值随干地抓地系数同步。未改动旧物理快照、发布版运行时、地图、几何或硬件预算基线。
+- **验证**　通过 `npm run lint`、`npm run typecheck`、`npm run build`、`node scripts/verify-four-player.mjs --shunde2` 及 `node scripts/verify-all.mjs --skip-build` 的驾驶、地形、确定性、AI、ESM、个人成绩、旧回放、地图、联机、存档、浏览器和预算挑战等 24 项定向检查。`node scripts/verify-data.mjs` 逐一核对 1,728 套合规配装的基础极速。`node scripts/verify-ride-controls.mjs` 覆盖短压、长切、轻刹和恢复。`node scripts/generate-tai-tam-tuk.mjs --check` 验证香港四线双向完赛。
+
 ## 5.1.0 — 资产检索、三维预览与建模工具
 
 - **地图作者**　离线摆放器选中资产后可打开三维预览，旋转、缩放或切换四个固定视角，核对地面、方向轴、碰撞足迹、面数和检查提示。地图包沿用格式 2 和资产目录 8。入口见 `src/ui/asset-preview.js`、`src/world/map-package-scene.js` 和 `src/world/maps/UGC.md`。车库和作者预览共用 `src/render/preview-mesh.js`。

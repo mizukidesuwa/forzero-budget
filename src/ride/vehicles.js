@@ -1,7 +1,6 @@
 import { mix } from '../core/math.js';
 import { getStorage, worldState } from '../core/state.js';
 import tuning190 from './tuning-rules.js';
-import { surfacePhysics } from '../data/surfaces.js';
 
 import { corneringPhysics } from '../data/ride-controls.js';
 import { brakeChoices, frameChoices, gearChoices, glueGrassRatio, sprintChoices, tyreChoices, vehicleTuningChoices } from '../data/parts.js';
@@ -169,6 +168,7 @@ export function buildBike(tyres = 'stock', gears = 'stock', brakes = 'stock', fr
   return {
     tyres, gears, brakes, frame, sprint,
     roadSpeed,
+    uphillLossScale: (g.uphillLossScale ?? 1) * (f.uphillLossScale ?? 1),
     sprintSpeed: bicycleBase.sprintSpeed * t.road * g.top * f.sprintTop * s.top,
     grassSpeed: traits.magicGrip ? roadSpeed * glueGrassRatio : bicycleBase.grassSpeed * t.grass,
     force: g.force * f.force, highForce: g.highForce, roadGrip: bicycleBase.roadGrip * t.grip * f.grip, grassGrip: bicycleBase.grassGrip * t.loose,
@@ -176,7 +176,7 @@ export function buildBike(tyres = 'stock', gears = 'stock', brakes = 'stock', fr
     brakePower: b.power, brakeTurnLoss: b.turnLoss,
     steerScale: f.steer, sprintForce: s.force, sprintDrain: s.drain, sprintRecover: s.recover,
     wetMitigate: t.wetMitigate ?? 0, wetBrakeMitigate: b.wetBrakeMitigate ?? 0, rainGrip: t.rainGrip ?? 1,
-    gravelRatio: t.gravelRatio ?? null,
+    gravelRatio: t.gravelRatio ?? tyreChoices.stock.gravelRatio,
     puddleMitigate: t.puddleMitigate ?? 0,
     landingStability: Math.min(corneringPhysics.landingStabilityCap, t.landingStability ?? 0),
     offroadRecoveryScale: t.offroadRecoveryScale ?? 1,
@@ -188,11 +188,8 @@ export const stockBike = buildBike();
 export const maxBikeSpeed = buildBike('race', 'long', 'stock', 'aero', 'burst').sprintSpeed;
 export const bicycleGravelSpeed = bike => {
   if (bike.magicGrip) return bike.roadSpeed;
-  if (bike.gravelRatio) {
-    const nominalRoad = bike.roadSpeed / (tyreChoices[bike.tyres]?.road ?? 1);
-    return Math.min(bike.roadSpeed, nominalRoad * bike.gravelRatio);
-  }
-  return Math.min(bike.roadSpeed, bike.grassSpeed * surfacePhysics.bicycleGravel.speedFromGrass);
+  const nominalRoad = bike.roadSpeed / (tyreChoices[bike.tyres]?.road ?? 1);
+  return Math.min(bike.roadSpeed, nominalRoad * (bike.gravelRatio ?? tyreChoices.stock.gravelRatio));
 };
 
 export function savedBike() {
@@ -222,7 +219,7 @@ export function buildVehicleTuning(vehicle, parts) {
   let roadGrip = base.roadGrip, grassGrip = base.grassGrip, rolling = base.rolling, gravelGripScale = 1;
   let grassRolling = base.grassRolling ?? poweredDefaults.grassRolling, grassSlowdown = base.grassSlowdown ?? poweredDefaults.grassSlowdown;
   let brakePower = 1, brakeTurnLoss = poweredDefaults.brakeTurnLoss, steerScale = 1, wetMitigate = 0, wetBrakeMitigate = 0, rainGrip = 1;
-  let highSteerScale = 1, highRoadGripScale = 1, skillTuning;
+  let highSteerScale = 1, highRoadGripScale = 1, uphillLossScale = 1, skillTuning;
   let gravelRatio = null, tyreRoadScale = 1, puddleMitigate = 0, landingStability = 0, offroadRecoveryScale = 1;
   for (const slot of slots) {
     const m = slot.options[clean[slot.key]];
@@ -234,10 +231,12 @@ export function buildVehicleTuning(vehicle, parts) {
     if (m.grassSpeed) grassSpeed *= m.grassSpeed;
     if (m.force) force *= m.force;
     if (m.highForce) highForce *= m.highForce;
+    if (m.uphillLossScale) uphillLossScale *= m.uphillLossScale;
     if (m.roadGrip) roadGrip *= m.roadGrip;
     if (m.grassGrip) grassGrip *= m.grassGrip;
     if (m.gravelGrip) gravelGripScale *= m.gravelGrip;
-    if (m.gravelRatio) gravelRatio = m.gravelRatio;
+    // An off-road tyre can raise the motor's gravel limit, regardless of slot order.
+    if (m.gravelRatio) gravelRatio = Math.max(gravelRatio ?? 0, m.gravelRatio);
     if (m.rolling) rolling *= m.rolling;
     if (m.grassSlowdown) grassSlowdown *= m.grassSlowdown;
     if (m.brakePower) brakePower *= m.brakePower;
@@ -245,7 +244,8 @@ export function buildVehicleTuning(vehicle, parts) {
     if (m.steerScale) steerScale *= m.steerScale;
     highSteerScale *= m.highSteerScale ?? m.steerScale ?? 1;
     if (m.highRoadGripScale) highRoadGripScale *= m.highRoadGripScale;
-    if (m.skillTuning) skillTuning = m.skillTuning;
+    // A chair motor sets the boost limit while its power split tunes force and recovery.
+    if (m.skillTuning) skillTuning = { ...skillTuning, ...m.skillTuning };
     if (m.wetMitigate) wetMitigate = Math.max(wetMitigate, m.wetMitigate);
     if (m.wetBrakeMitigate) wetBrakeMitigate = Math.max(wetBrakeMitigate, m.wetBrakeMitigate);
     if (m.puddleMitigate) puddleMitigate = Math.max(puddleMitigate, m.puddleMitigate);
@@ -262,7 +262,7 @@ export function buildVehicleTuning(vehicle, parts) {
   return {
     ...base,
     parts: clean,
-    roadSpeed, grassSpeed, force, highForce, roadGrip, grassGrip, rolling,
+    roadSpeed, grassSpeed, force, highForce, uphillLossScale, roadGrip, grassGrip, rolling,
     grassRolling, grassSlowdown, brakePower, brakeTurnLoss, steerScale, wetMitigate, wetBrakeMitigate,
     puddleMitigate, landingStability, offroadRecoveryScale,
     gravelSpeed: traits.magicGrip ? roadSpeed : Math.min(roadSpeed, nominalRoadSpeed * (gravelRatio ?? gravel.ratio)),

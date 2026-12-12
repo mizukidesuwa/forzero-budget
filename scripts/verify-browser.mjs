@@ -523,6 +523,14 @@ try {
         if(choices.length!==control.options.length || choices.some((b,i)=>b.dataset.choice!==control.options[i].value)) return false;
         const other=choices.find(b=>b.dataset.choice!==prior);
         other.click();
+        const rowFor=label=>Array.from(root.querySelectorAll('#rcCompare .rcCompareRow'))
+          .find(row=>row.firstElementChild.textContent===label);
+        const metric=['tyres','wheels'].includes(key)?'碎石极速':
+          ['gears','motor','frame'].includes(key)?'8% 坡极速':null;
+        if(metric && !rowFor(metric)?.children[2].textContent.endsWith(' km/h'))
+          throw Error('Missing speed comparison for '+vehicle+'/'+key);
+        if(key==='traction' && root.querySelectorAll('#rcCompare .rcCompareRow:not(.rcBudget) .changed').length!==3)
+          throw Error('The boost comparison must show mid-range force, drain and recovery changes');
         if(control.value!==prior || !root.querySelector('#rcCompare .rcPartNote')?.textContent || root.querySelector('#rcInstall').disabled) return false;
         root.querySelector('#rcInstall').click();
         const applied=control.value===other.dataset.choice && (vehicle==='bike'?f.race.bike:f.race.rider.tuning.parts)[key]===control.value;
@@ -628,8 +636,8 @@ try {
   })()`);
   const { vehicles, budget, timedRoad, freeWind, timedWind, ...rainStats } = garage;
   assert.deepEqual(rainStats, {
-    usedSlick:['-48%','-48%','持平'], tractionControl:['+34%','+45%','-1%'],
-    grass:true, powered:['+21%','+31%','持平'],
+    usedSlick:['-48%','-48%','持平'], tractionControl:['+12%','+21%','-1%'],
+    grass:true, powered:['+12%','+21%','持平'],
   }, 'Garage rain grip, braking grip and straight braking deltas');
   const sharedStats = ['铺装抓地','低速推力','直线制动','雨地抓地','雨地带刹抓地','雨地直线制动'];
   const expectedSlots = {

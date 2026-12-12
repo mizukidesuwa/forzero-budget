@@ -43,6 +43,18 @@ for (const [vehicle, prices] of Object.entries(shared.prices)) {
       assert.equal(shared.violation(vehicle, selection, 'party'), '');
     }
   }
+  const legal = Object.entries(prices).reduce((builds, [slot, choices]) =>
+    builds.flatMap(build => Object.keys(choices).filter(id => !shared.illegalParts.has(id))
+      .map(id => ({ ...build, [slot]: id }))), [{}]);
+  assert.equal(legal.length, 432, vehicle + ' ranked combinations');
+  for (const parts of legal) {
+    const build = vehicle === 'bike'
+      ? game.buildBike(parts.tyres, parts.gears, parts.brakes, parts.frame, parts.sprint)
+      : game.buildVehicleTuning(vehicle, parts);
+    const gravel = vehicle === 'bike' ? game.bicycleGravelSpeed(build) : build.gravelSpeed;
+    assert.ok(build.grassSpeed < gravel && gravel <= build.roadSpeed,
+      vehicle + ' grass < gravel <= paved: ' + JSON.stringify(parts));
+  }
 }
 
 const poweredBudgetCounts = { trail: [63, 272], ebike: [65, 270], chair: [80, 301] };
@@ -71,9 +83,20 @@ for (const [vehicle, budget, parts, alternative, over] of [
   assert.equal(roomBuildProblem(room, { tuning: { ...parts, ...alternative } }), '');
 }
 
-for (const [motor, roadKph] of [['stock', 25], ['standard', 45], ['torque', 42], ['smooth', 42]]) {
+for (const [motor, roadKph] of [['stock', 25], ['standard', 45], ['torque', 44], ['smooth', 44.5]]) {
   const tuning = game.buildVehicleTuning('ebike', { motor });
   assert.ok(Math.abs(tuning.roadSpeed * 3.6 - roadKph) < 1e-9, `e-bike ${motor} nominal limit`);
+}
+const smooth = game.buildVehicleTuning('ebike', { motor: 'smooth' });
+const standard = game.buildVehicleTuning('ebike', { motor: 'standard' });
+assert.ok(smooth.roadGrip > standard.roadGrip && smooth.brakeTurnLoss < standard.brakeTurnLoss);
+assert.ok(game.wetGripScale(smooth, .78) > game.wetGripScale(standard, .78));
+assert.ok(game.wetBrakeScale(smooth, .82) > game.wetBrakeScale(standard, .82));
+for (const gears of ['stock', 'long', 'short']) {
+  const [slick, race, stock, offroad] = ['usedSlick', 'race', 'stock', 'traction']
+    .map(tyre => game.bicycleGravelSpeed(game.buildBike(tyre, gears)));
+  assert.ok(slick < race && race < stock && stock < offroad, gears + ' gravel tyre order');
+  assert.ok(stock >= offroad * .90 && stock < offroad * .95, gears + ' competitive but distinct stock gravel speed');
 }
 
 game.setActiveCampus('szu');
@@ -184,7 +207,7 @@ game.updateVehicleSkill(longTrail, cruise, game.PHYSICS_STEP, true);
 assert.equal(longTrail.boostBonus, 0, 'swapping a free-ride part ends the previous boost bonus');
 assert.equal(longTrail.skillForce, 1);
 
-// Off-road tyre gravel parity (~94% paved speed, +16% gravel grip, wet/puddle mitigation, landing cap) and shunde2 puddles.
+// Off-road tyres exchange dry road grip for gravel speed and wet/puddle stability.
 for (const [vehicle, slot, offroadPart] of [
   ['bike', 'tyres', 'traction'],
   ['trail', 'tyres', 'mud'],
@@ -202,6 +225,9 @@ for (const [vehicle, slot, offroadPart] of [
   assert.ok(Math.abs(gravelTop / nominalRoad - .94) < 1e-6, `${vehicle}/${offroadPart} gravel top speed is 94% of nominal paved`);
   const stockGravel = vehicle === 'bike' ? game.bicycleGravelSpeed(stockTuned) : stockTuned.gravelSpeed;
   assert.ok(gravelTop > stockGravel, `${vehicle}/${offroadPart} outperforms stock on gravel`);
+  const wetGrip = build => build.roadGrip * game.wetGripScale(build, game.weatherTraction.rain.gripScale);
+  assert.ok(offroadTuned.roadGrip < stockTuned.roadGrip && wetGrip(offroadTuned) > wetGrip(stockTuned));
+  assert.ok(offroadTuned.grassGrip > stockTuned.grassGrip && offroadTuned.offroadRecoveryScale > stockTuned.offroadRecoveryScale);
   assert.equal(offroadTuned.wetMitigate, .55);
   assert.equal(offroadTuned.puddleMitigate, .55);
   const glueBuilds = vehicle === 'bike'
@@ -213,6 +239,16 @@ for (const [vehicle, slot, offroadPart] of [
     assert.ok(Math.abs(build.grassSpeed / build.roadSpeed - .88) < 1e-9, vehicle + ' glue follows the tuned paved limit');
   }
 }
+assert.ok(game.buildBike('race').roadGrip > game.buildBike('usedSlick').roadGrip);
+assert.ok(game.frameChoices.agile.force > game.frameChoices.usedFrame.force);
+for (const [vehicle, slot] of [['trail', 'suspension'], ['chair', 'caster']]) {
+  const stock = game.buildVehicleTuning(vehicle, {});
+  const used = game.buildVehicleTuning(vehicle, { [slot]: 'usedFrame' });
+  assert.ok(used.force > stock.force && used.roadGrip < stock.roadGrip);
+}
+const cruiseChair = game.buildVehicleTuning('chair', { motor: 'cruise' });
+const stockChair = game.buildVehicleTuning('chair', {});
+assert.ok(cruiseChair.force < stockChair.force && cruiseChair.highForce > stockChair.highForce && cruiseChair.rolling < stockChair.rolling);
 const stackedOffroadTrail = game.buildVehicleTuning('trail', { tyres: 'mud', suspension: 'soft' });
 assert.equal(stackedOffroadTrail.landingStability, .30, 'Combined mud + soft landing stability is capped at 0.30');
 assert.equal(game.rainPuddleSites('shunde2').length, 5, 'shunde2 defines 5 puddle sites on wide paved road');

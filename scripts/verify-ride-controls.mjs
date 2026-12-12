@@ -23,7 +23,7 @@ const weatherIds = ['day', 'rain'];
 const round = value => Math.round(value * 1e7) / 1e7;
 const probeQueries = new Map();
 
-function makeRig(vehicle, weather, grade = 0) {
+function makeRig(vehicle, weather, grade = 0, parts = {}) {
   const campus = `ride-controls-probe-${grade}`;
   if (!probeQueries.has(grade)) {
     game.registerCampus(campus, {
@@ -35,11 +35,42 @@ function makeRig(vehicle, weather, grade = 0) {
     probeQueries.set(grade, game.createWorldQuery(campus));
   }
   const query = probeQueries.get(grade);
-  const rider = game.makeCyclist({ campus, spawn: [0, game.ROAD_Y, 0], heading: 0 }, undefined, vehicle, null, query);
+  const bike = game.buildBike(parts.tyres, parts.gears, parts.brakes, parts.frame, parts.sprint);
+  const tuning = vehicle === 'bike' ? null : game.buildVehicleTuning(vehicle, parts);
+  const rider = game.makeCyclist({ campus, spawn: [0, game.ROAD_Y, 0], heading: 0 }, bike, vehicle, tuning, query);
   return {
     rider,
     tick: input => game.moveCyclist(rider, input, step, false, null, null, [], query, { weather, collision: false }),
   };
+}
+
+function verifyClimbingParts() {
+  // Compare real launches, corner exits and sustained speed on the same terrain.
+  const pull = (vehicle, parts, grade, start = 0, seconds = 6, boost = false) => {
+    const { rider, tick } = makeRig(vehicle, 'day', grade, parts);
+    rider.speed = start;
+    const input = { ...neutral, gas: true, sprint: boost };
+    for (let i = 0; i < Math.round(seconds / step); i++) tick(input);
+    return rider;
+  };
+  for (const [vehicle, fast, climb, grade] of [
+    ['bike', { gears: 'long' }, { gears: 'short' }, .08],
+    ['ebike', { motor: 'standard' }, { motor: 'torque' }, .08],
+    ['trail', { gears: 'speed' }, { gears: 'climb' }, .12],
+    ['chair', { motor: 'cruise' }, { motor: 'climb' }, .08],
+  ]) {
+    const flat = pull(vehicle, fast, 0).speed, hill = pull(vehicle, climb, grade).speed;
+    assert.ok(flat > pull(vehicle, climb, 0).speed, vehicle + ' cruising gearing wins on flat pavement');
+    assert.ok(hill > pull(vehicle, fast, grade).speed, vehicle + ' climbing gearing holds more speed uphill');
+    assert.ok(hill < flat, vehicle + ' cannot gain speed from a climb');
+    assert.ok(pull(vehicle, climb, 0, 4, .7).speed > pull(vehicle, fast, 0, 4, .7).speed,
+      vehicle + ' climbing gearing accelerates faster after a tight turn');
+  }
+  const burst = pull('bike', { sprint: 'burst' }, 0, 7, 2, true);
+  const endurance = pull('bike', { sprint: 'endurance' }, 0, 7, 2, true);
+  assert.ok(burst.travel > endurance.travel && burst.energy < endurance.energy);
+  const chair = pull('chair', { motor: 'cruise', motorSplit: 'sustained' }, 0, 10, 1, true);
+  assert.ok(Math.abs(chair.speed - 10.7) < 1e-6 && chair.tuning.skillTuning.recovery === 1.28);
 }
 
 function turning(vehicle, weather, speed, fullTurn) {
@@ -73,6 +104,65 @@ function stopping(vehicle, weather, grade = 0) {
   return { first: round(first), stopTick, distance: round(distance), heldSpeed: round(rider.speed), heldDistance: round(rider.position[0] - beforeHold[0]) };
 }
 
+function verifyGrassShoulder() {
+  const campus = 'grass-cut-probe';
+  let approach, width;
+  game.registerCampus(campus, {
+    rideElevation: () => 0, riderGrade: () => 0, safeToRide: () => true,
+    surfaceKindAt: x => x >= 0 && x < width ? 'grass' : approach,
+  });
+  const query = game.createWorldQuery(campus);
+  const gas = { ...neutral, gas: true };
+  function cross(vehicle, surface, meters, { parts = {}, lightBrake = false, startSpeed } = {}) {
+    approach = surface;
+    width = meters;
+    const bike = game.buildBike(parts.tyres);
+    const build = vehicle === 'bike' ? bike : game.buildVehicleTuning(vehicle, parts);
+    const gravel = vehicle === 'bike' ? game.bicycleGravelSpeed(build) : build.gravelSpeed;
+    const top = surface === 'gravel' ? gravel : build.roadSpeed;
+    const rider = game.makeCyclist({ campus, spawn: [-2, game.ROAD_Y, 0], heading: 0 }, bike, vehicle, build, query);
+    rider.speed = startSpeed ?? top;
+    rider.throttle = 1;
+    let exit = null;
+    for (let i = 0; i < 1200; i++) {
+      const onGrass = rider.terrainContact?.rearSurface === 'grass';
+      const input = onGrass && lightBrake ? { ...braking, brakePressure: .01 } : gas;
+      game.moveCyclist(rider, input, step, false, null, null, [], query, { weather: 'day', collision: false });
+      if (onGrass) {
+        exit = rider.speed;
+        assert.ok(exit <= top + 1e-8, vehicle + ' cannot gain speed from the shoulder on ' + surface);
+      }
+      if (exit !== null && rider.pavedStableTime > 1.2) {
+        assert.equal(rider.offroadDist, 0);
+        assert.equal(rider.offroadTime, 0);
+        return { exit, top, build };
+      }
+    }
+    assert.fail(vehicle + ' failed to leave the grass and recover');
+  }
+
+  for (const vehicle of vehicles) {
+    for (const surface of ['paved', 'gravel']) {
+      const { top, exit } = cross(vehicle, surface, 2);
+      assert.ok(exit < top && exit > top * .93, vehicle + ' keeps a forgiving 2 m shoulder on ' + surface);
+      const long = cross(vehicle, surface, 30);
+      assert.ok(Math.abs(long.exit - long.build.grassSpeed) < 1e-8, vehicle + ' settles at its original grass limit');
+      const slow = cross(vehicle, surface, 30, { startSpeed: 0 });
+      assert.ok(Math.abs(slow.exit - long.exit) < 1e-8, vehicle + ' accelerates out of grass from low speed');
+    }
+  }
+  const short = cross('trail', 'paved', 2), medium = cross('trail', 'paved', 8), long = cross('trail', 'paved', 20);
+  assert.ok(short.exit * 3.6 > 75 && medium.exit * 3.6 > 67 && medium.exit * 3.6 < 71);
+  assert.ok(long.exit * 3.6 > 47 && long.exit * 3.6 < 52, 'A long cut sheds speed without an instant clamp');
+  assert.ok(cross('trail', 'paved', 20, { lightBrake: true }).exit <= long.exit + 1e-8, 'Feathering the brake cannot bypass grass drag');
+  assert.ok(cross('trail', 'paved', 20, { parts: { suspension: 'soft' } }).exit > long.exit);
+  assert.ok(cross('trail', 'paved', 20, { parts: { tyres: 'road' } }).exit < long.exit);
+  assert.equal(game.grassSlowdownScale(20, 2), 1.08);
+  assert.ok(game.grassSlowdownScale(20, 5) > game.grassSlowdownScale(10, 5));
+  assert.equal(game.grassSlowdownScale(20, 8), game.grassSlowdownScale(20, 20));
+  assert.equal(game.grassSlowdownScale(50, 8), game.grassSlowdownScale(80, 8));
+}
+
 const matrix = Object.fromEntries(vehicles.flatMap(vehicle => weatherIds.map(weather => [
   vehicle + '/' + weather,
   {
@@ -89,6 +179,8 @@ if (captureFrom) {
   const { createRideFeedback, rideAudioTargets } = await import('../src/ride/ride-feedback.js');
   const { rampKeyboardSteering } = await import('../src/ride/control-state.js');
   const { keyboardSteering, vehicleHandling } = await import('../src/data/ride-controls.js');
+  verifyGrassShoulder();
+  verifyClimbingParts();
   // Cross a grass strip under full throttle. The workshop value must survive
   // the actual speed limiter and the rear wheel's shoulder grace period.
   const strip = 'glue-grass-probe';
@@ -401,6 +493,6 @@ if (captureFrom) {
     wetBrakeTurn.rider.yawRate > yawDuringBrake,
     'Releasing the brake restores wet cornering stability');
 
-  console.log('Ride controls v4 steering symmetry, vehicle differentiation, wet friction circle, flip inertia, trail braking, wall slide, brake taps, slope holds and reverse passed.');
+  console.log('Ride controls v6 climbing gearing, boost, grass entry, progressive cuts, recovery, steering symmetry, vehicle differentiation, wet friction circle, flip inertia, trail braking, wall slide, brake taps, slope holds and reverse passed.');
   console.log('Responsive feedback, skid/surface/freewheel targets and the rainy ¥400 Dujuan finish at 30/60/120 FPS passed.');
 }

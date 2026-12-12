@@ -46,6 +46,6 @@ export const vehicleChoices = {
 
 export const poweredGravel = {
   trail: { ratio: .87, grip: .42, rolling: .24, force: 5.05, slowdown: 1.55, brake: .92 },
-  ebike: { ratio: .78, grip: .42, rolling: .36, force: 4.55, slowdown: 1.95, brake: .84 },
-  chair: { ratio: .75, grip: .38, rolling: .45, force: 4.15, slowdown: 2.25, brake: .78 },
+  ebike: { ratio: .85, grip: .42, rolling: .36, force: 4.55, slowdown: 1.95, brake: .84 },
+  chair: { ratio: .85, grip: .38, rolling: .45, force: 4.15, slowdown: 2.25, brake: .78 },
 };

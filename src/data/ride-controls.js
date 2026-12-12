@@ -1,12 +1,14 @@
 // @ts-check
 
 export const LEGACY_RIDE_RULES_REVISION = '2.6.6';
-export const RIDE_RULES_REVISION = 'ride-controls-v4';
+export const RIDE_RULES_REVISION = 'ride-controls-v6';
 export const KNOWN_RIDE_RULES_REVISIONS = Object.freeze([
   LEGACY_RIDE_RULES_REVISION,
   'ride-controls-v1',
   'ride-controls-v2',
   'ride-controls-v3',
+  'ride-controls-v4',
+  'ride-controls-v5',
   RIDE_RULES_REVISION,
 ]);
 
