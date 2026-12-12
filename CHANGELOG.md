@@ -2,6 +2,7 @@
 
 ## 5.0.1 — 香港地图默认开放
 
+- **入口回归**　`node scripts/verify-ui.mjs --screenshots` 在桌面及四种触屏尺寸核对香港按钮完整显示在旅行站首屏，并确认点击位置没有被遮挡。
 - **直接去香港**　网页版、桌面版和手机离线版随游戏提供「香港 · 大潭笃水塘 & 柏架山道」。从深圳大学打开「地图与旅行 → 到深大站 → 选择目的地 → 香港」即可出发。五张官方地图共有 28 条固定赛道。补齐香港的中英文地名与赛线名，调整手机横屏的目的地列表。
 - **地图与存档**　`src/entry.js` 启动时注册香港修订 4，`src/world/map-packages.js` 分开管理随附、玩家导入与联机临时修订。重复导入同一份地图不占名额。保留旧修订、分版成绩和原存档，桌面版可从 5.0.0 读取进度。单独的 JSON 继续提供给地图作者。
 - **启动与验证**　`src/world/map-package-scene.js` 复用空间索引筛选赛道碰撞候选，校验后释放。切图专项覆盖香港，历史对照保留原顺序。使用 `node scripts/verify-map-packages.mjs --browser-case=published` 验证空地图库下的桌面及手机离线入口和四线发车，结合 `--browser`、`node scripts/verify-save.mjs` 和 `node scripts/verify-ci-scope.mjs` 检查导入、迁移与验收范围。地图几何、路线指纹与历史基线未变。
