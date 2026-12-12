@@ -1,12 +1,14 @@
 # FORZERO 美术与渲染指南
 
-本文档面向 **FORZERO 4.0.0**，说明渲染管线分工、风格化美学红线、材质与光影参数边界、核显硬件预算和后续打磨。项目强制开发规则见 [AGENTS.md](../../AGENTS.md)，源码索引与测试入口见 [FORZERO-WORK-GUIDE.md](../../FORZERO-WORK-GUIDE.md)，地图与共享资产规范见 [地图制作指南](../world/maps/README.md)。
+本文档面向 **FORZERO 5.0.0**，说明渲染管线分工、风格化美学红线、材质与光影参数边界、核显硬件预算和后续打磨。项目强制开发规则见 [AGENTS.md](../../AGENTS.md)，源码索引与测试入口见 [FORZERO-WORK-GUIDE.md](../../FORZERO-WORK-GUIDE.md)，地图与共享资产规范见 [地图制作指南](../world/maps/README.md)。
 
 ---
 
 ## 1. 美学标杆与核心红线
 
 以 **《Lonely Mountains: Downhill》（LMD）** 的「看似粗糙，但不粗制滥造」为核心美学目标：**体块简练雕塑感、光影冷暖对比克制鲜明、微地景疏密有呼吸感、零第三方依赖与低带宽高流畅**。
+
+[《极限国度》的世界设计访谈](https://news.ubisoft.com/en-us/article/38It3kpo4GJgTLP6S3SdNA/the-wild-world-of-riders-republic)启发了地貌压缩和地标串联。[《孤山速降》的关卡制作访谈](https://80.lv/articles/level-game-production-lonely-mountains-downhill)强调线路可读性、低模轮廓与空间分块。实际检查用连续骑行，弯道出入口要能提前读出方向，树冠与建筑在中景形成层次，远处山脊与塔楼承担定位。素材只用于观察，交付的几何与纹理均由本地代码生成。
 
 ### 要坚持的做法（DO）
 1. 晴天用约 39° 的暖阳、青蓝天光和暖白云层表现自然的日光。场景用线性光照和 AgX 的基础色彩输出，让黄绿植被和橙红砖墙保留层次。
@@ -27,11 +29,15 @@
 | 模块 | 职责与核心机制 |
 | :--- | :--- |
 | [post-process.js](post-process.js) | `R11F_G11F_B10F`（支持回退）线性 HDR 缓冲、`DEPTH_COMPONENT24` MSAA 解析、长宽各四分之一的 Depth-Only SSAO（含路缘遮罩和交叉双边滤波）与从同一尺寸开始的 Dual Kawase Bloom。FXAA 的边缘采样复用全分辨率 `RGB10_A2` 色调缓存，缓存不可用时使用原始 HDR 采样。小画布采用单次高光预滤、定向投影和材质接触阴影 |
-| [webgl-renderer.js](webgl-renderer.js) | 2 级天气同步动态 CSM（近景 22m 随车锚定，按画布短边用 640 或 1024 阴影图，远景 145m 按 10m 阈值增量刷新）、按需裁剪水面平面反射（30 Hz 节流）、96m 分块实例微地景裁剪、`uRiderPos` 实时接触阴影、3D 雨丝与晴空飘浮光尘 |
+| [webgl-renderer.js](webgl-renderer.js) | 2 级天气同步动态 CSM（近景 22m 随车锚定，标准档按画布短边用 640 或 1024 阴影图，远景 145m 按 10m 阈值增量刷新）、按需裁剪水面平面反射（按画质以 20 / 30 / 60 Hz 为刷新目标，视角突变时即时更新）、96m 分块实例微地景裁剪、`uRiderPos` 实时接触阴影、3D 雨丝与晴空飘浮光尘 |
 | [shaders.js](shaders.js) | 线性 GGX + 天空半球补光、15–40m 宏观暖黄绿/冷鼠尾草绿草坡 + 42% `dFdx/dFdy` 半硬折面法线、清澈青蓝水体与浅岸白浪、`fwidth` 抗锯齿路面标线与车辙微暗、雨天纵向车辙水膜与掠射 Fresnel 反光、`uRiderPos` 车身椭圆 Contact AO |
 | [atmosphere.js](atmosphere.js) | `day` / `sunset` / `night` / `rain` 四天气太阳角度、冷暖天光、高度雾、`exposure`/`aoStrength` 参数表，以及 2D 风斜细雨叠加（`drawRainOverlay`） |
 | [foliage-sculpt.js](foliage-sculpt.js) | 上传阶段将孤立球状树冠重塑为 5 档和谐色相云团（暖橄榄、青玉绿、深松绿、暖鼠尾草、微赭石点缀）并叠加顶暖底冷垂直渐变；将悬空碎三角棕榈叶片重建为连贯 V 形弯折羽叶；原生阔叶树保留垂直暖冷分层 |
+| [range-drawer.js](range-drawer.js) | 先拼接相邻索引，再按 VAO、模型变换、材质和纹理边界合并零散范围。WebGL 扩展可用时每组最多 64 段，缺少扩展时逐段绘制，保持原始顺序 |
 | [roadside-props.js](roadside-props.js) | `96m×96m` 空间分块实例化 6 类纯视觉带底座 AO 微地景（`boulder`、`fernShrub`、`meadowGrass`、`wildflowers`、`roadPebbles`、`trailBollard`），按曲率外弯锚点、树根基座与克制路缘分布 |
+| [static-vertices.js](static-vertices.js) | 分块算完包围盒和远景索引后，原地把 44 字节顶点压到 28 字节，保留 Float32 位置与 UV。法线用 SNORM8，颜色用 UNORM8，第四通道存原法线算出的立面种子。超出编码范围的网格保留浮点格式。物理、工作线程和动态骑手沿用原格式 |
+| [frontage-material.js](frontage-material.js) | 立面 UV 与类型来自地图资产。窗框、拱顶、窗洞视差、遮阳和夜灯在同一着色路径完成，屏幕导数抑制远处闪烁 |
+| [ground-cover.js](ground-cover.js) | 深大和栖霭湖在装配时烘焙一张 1024² R8 纹理，1 米一个样本。128 为中性，低值表示树下遮蔽，高值表示压实路肩。栖霭湖读取裁切后的外侧路缘，路肩覆盖树荫。高程网格任一边超过 33 点的地图包按整图加两侧各 4 米留白选择 512² 或 1024²，超出则停用。香港使用 256 KiB。随场景释放，不改变骑行地表 |
 | [mesh-resources.js](mesh-resources.js) | 同图微地景按原型共用顶点与索引缓冲，整张地图共用一个实例缓冲。每个分块 VAO 记录自己的实例偏移，供主画面与近景阴影使用。路牌正反面按源画布共用 GPU 贴图，网格只持有贴图记录，最后一个使用者离开时释放贴图。上下文恢复时由现有页面重载流程重新构建场景 |
 | [distant-detail.js](distant-detail.js) | 为树冠与地形生成远景索引。第一次出现可简化网格时分配连续的近远景缓冲，原样区段整段复制，简化处直接写入。上传使用有效长度，各远景分块保留相邻偏移，供绘制合批使用 |
 | [scene-upload.js](scene-upload.js) 与 [road-mesh.js](../world/maps/shunde2/road-mesh.js) | 网格分块上传并即时释放 `Shape` 数组。路面覆盖三角化同步插值横纵 UV。专用路面使用里程加 1 或负值标签。<br>• `vUv.y > 1.0001`：标线绿道，绘制中心虚线和两侧边线。<br>• `vUv.y < -1.5`：无标线铺装支路和接驳口，渲染车辙和路缘。<br>• `-1.5 <= vUv.y < -0.5`：碎石步道。<br>• 普通网格的 `vUv.y` 落在 `[0, 1]`，使用路面基础着色及地图自带的几何标线。 |
@@ -43,9 +49,21 @@
 
 单车将手部锁在当前车把、鞋底锁在踏板，起身、收身和重刹只改变骑姿。路边回放从最近八秒的本机实骑采样还原骑手和车姿，复用主视口及当前车型与皮肤。可从自由骑行的设置或完赛复盘进入。 [骑姿](bicycle-presentation.js) · [路边取景](ride-camera.js) · [录制与插值](../replay/ride-clip.js)
 
+### 画质档与资源
+
+| 画质 | 近 / 远阴影边长 | 倒影缩放与长边上限 | 微地景淡出区间 | 实例 |
+| --- | --- | --- | --- | --- |
+| 节能 | 384 / 896 | 0.33，384 px | 46–62 米 | 50% |
+| 标准 | 640 或 1024 / 1536 | 0.44，640 px | 64–84 米 | 全部 |
+| 清晰 | 1792 / 2048 | 0.625，960 px | 96–128 米 | 全部 |
+
+`src/data/display-resolution.js` 统一管理，GPU 纹理上限仍生效。切档只调整受影响的附件，远景阴影图尺寸改变时必须重绘。微地景着色器和 CPU 剔除半径要一起调整。陡坡用地形场生成沿世界坐标倾斜的岩层，顺峰山独立基岩用实体层 UV=(2,0) 标识，普通墙面不启用。远处淡出细裂纹，避免骑行时出现闪烁。
+
+深大在发射三座湖池时用各自的 144 段旋转岸线生成反射边界。仅清晰档在视锥与湖面相交时绘制镜像。两张顺德地图沿用各自的反射范围。经裁剪的镜像保留 275 米内的可见原始网格。`verify-render-visibility.mjs` 逐池核对水位和边界，按赛道对拍矩阵裁剪、距离、顺序及多绘制回退。
+
 同一地图修订按标准场景种子生成时，微地景可复用已计算的 Float32 实例变换与批次边界。布局以已注册的 provider 为弱键。场景变体和未提供布局标识的调用继续计算摆放位置。每次进入地图独立创建批次的 GPU 资源并在离开时释放。Worker 提供的只读道路和地形缓冲可直接进入分块与碰撞路径。 [微地景](roadside-props.js) · [场景上传](scene-upload.js) · [地图制作](../world/maps/README.md)
 
-主场景的地形使用世界坐标和固定材质的专用程序。相机附近 256 × 256 米范围内，六次静态噪声采样的结果写入一张 512 × 512 的 RGBA8 纹理。相机离开中央区域时才重新生成，采样网格始终对齐半米世界坐标。纹理外、帧缓冲不可用或烘焙程序创建失败时，地形直接计算同一组噪声。面法线、日照、云影、雨天和骑手接触阴影继续逐帧求值。[地形材质缓存](terrain-field.js) · [后处理](post-process.js) · [实机报告](performance-study.md)
+主场景的地形使用世界坐标和固定材质的专用程序。相机附近 256 × 256 米范围内，六次静态噪声采样的结果写入一张 512 × 512 的 RGBA8 纹理。相机离开中央区域时才重新生成，采样网格始终对齐半米世界坐标。陡坡岩层用缓存中的起伏、宏观色斑与细纹控制走向和风化强度，无须另采贴图。纹理外、帧缓冲不可用或烘焙程序创建失败时，地形直接计算同一组噪声。面法线、日照、云影、雨天和骑手接触阴影继续逐帧求值。[地形材质缓存](terrain-field.js) · [后处理](post-process.js) · [实机报告](performance-study.md)
 
 ---
 
@@ -59,7 +77,9 @@
 
 ## 4. 硬件性能、内存与工程硬预算
 
-1. **标杆核显实测（`AMD Radeon(TM) 610M` · Chrome 158 · `shunde2-lake` · `1534×648` `sharp 125%` / `FXAA`）**：
+先执行 [5.0 分层验收](next-performance.md)，更换设备时在同一浏览器重跑对照版和候选版。历史数据用于追踪低端目标。
+
+1. **历史核显实测（`AMD Radeon(TM) 610M` · Chrome 158 · `shunde2-lake` · `1534×648` `sharp 125%` / `FXAA`）**：
    - 红线目标：单帧 `gpuMs ≤ 12.0 ms`、切图耗时 `travelMs ≤ 2.2 s`、`glError === 0`；
    - V8.0 历史实测：晴天 `76.6–79.8 FPS`（`gpuMs 11.25–11.62 ms`，`113.7` Draws，`travelMs 1.20–1.25 s`）；雨天 `74.5–75.8 FPS`（`gpuMs 11.51–11.69 ms`，`111.0` Draws，`travelMs 1.22–1.24 s`），`glError = 0`。
 2. **玩家 60 Hz 输入延迟红线（`1280×720` `fast` / `FXAA`）**：
@@ -87,12 +107,12 @@ node scripts/verify-shunde2.mjs
 node scripts/verify-browser-startup.mjs
 
 # 同显卡 A/B 实机对比（晴天 / 雨天）
-node scripts/compare-ride-rendering.mjs --baseline=<基准桌面目录> --candidate=dist-v2/desktop --weather=day --riders=1 --out=dist-v2/slice-compare-day
-node scripts/compare-ride-rendering.mjs --baseline=<基准桌面目录> --candidate=dist-v2/desktop --weather=rain --riders=1 --out=dist-v2/slice-compare-rain
+node scripts/compare-ride-rendering.mjs --baseline=<基准桌面目录> --candidate=dist-v2/desktop --weather=day --riders=1 --gate --out=dist-v2/slice-compare-day
+node scripts/compare-ride-rendering.mjs --baseline=<基准桌面目录> --candidate=dist-v2/desktop --weather=rain --riders=4 --gate --out=dist-v2/slice-compare-rain
 
 # 60 Hz 玩家真实输入与四图切图堆内存门禁
 node scripts/verify-player-performance.mjs --hardware --desktop-only --require-target
-node scripts/verify-performance.mjs --repeat-maps --route --memory
+node scripts/verify-performance.mjs --hardware --repeat-maps --route --memory
 ```
 
 ---

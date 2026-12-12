@@ -1,4 +1,7 @@
+import { createRangeDrawer } from './range-drawer.js';
+import { compactStaticVertices, enableStaticAttributes } from './static-vertices.js';
 import { bakeCloudDensity } from './cloud-texture.js';
+import { uploadGroundCover } from './ground-cover.js';
 import { createTerrainField } from './terrain-field.js';
 import { createLabelTextures, enableShapeAttributes, uploadStaticInstances } from './mesh-resources.js';
 import { graphicsPresets, nearShadowResolution } from '../data/display-resolution.js';
@@ -14,6 +17,11 @@ import { DEPTH_FRAGMENT, DEPTH_VERTEX, FRAGMENT, MOTE_FRAGMENT, MOTE_VERTEX, PUD
 import { createTrafficBatchDrawer } from './traffic.js';
 import { createLocalLights } from './local-lights.js';
 import { createTireEffects } from './tire-effects.js';
+
+export function reflectionAreaForView(world, camera, frustum, graphics, lakeBounds = []) {
+  if (!world.hasWater || (world.clearReflectionsOnly && graphics.effects !== 'full')) return null;
+  return waterReflectionArea(camera, frustum, world.waterBounds ?? lakeBounds);
+}
 
 export function renderer(canvas, lakeBounds = []) {
   const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: true, powerPreference: 'high-performance' });
@@ -61,7 +69,7 @@ export function renderer(canvas, lakeBounds = []) {
   }
 
   const surfaceUniforms = ['uVp', 'uModel', 'uLight', 'uNearLight', 'uEye', 'uSun', 'uDepth', 'uNearDepth',
-    'uReflection', 'uDecal', 'uGroundNoise', 'uTerrainField', 'uTerrainDomain', 'uSize', 'uTime', 'uMaterial', 'uMirror', 'uGhost', 'uReflect',
+    'uReflection', 'uDecal', 'uGroundNoise', 'uTerrainField', 'uTerrainDomain', 'uCover', 'uCoverDomain', 'uPropFade', 'uSize', 'uTime', 'uMaterial', 'uMirror', 'uGhost', 'uReflect',
     'uFogColor', 'uFillLow', 'uFillHigh', 'uSunColor', 'uHeadPos', 'uHeadDir', 'uRiderPos', 'uAtmosphere', 'uFogParams'];
   const localLights = createLocalLights(gl, program);
   function surfaceProgram(vertex, fragment) {
@@ -75,6 +83,7 @@ export function renderer(canvas, lakeBounds = []) {
       gl.uniform1i(u.uDecal, 3);
       gl.uniform1i(u.uGroundNoise, 4);
       gl.uniform1i(u.uTerrainField, 6);
+      gl.uniform1i(u.uCover, 7);
       return pipeline;
     }
     const unlit = link(fragment, surfaceUniforms);
@@ -154,7 +163,8 @@ export function renderer(canvas, lakeBounds = []) {
       this.vbo = gl.createBuffer();
       this.index = gl.createBuffer();
       this.update(source);
-      enableShapeAttributes(gl);
+      if (this.compact) enableStaticAttributes(gl);
+      else enableShapeAttributes(gl);
       gl.bindVertexArray(null);
     }
 
@@ -208,7 +218,11 @@ export function renderer(canvas, lakeBounds = []) {
       } else {
         vertices = shape.vertices instanceof Float32Array ? shape.vertices : new Float32Array(shape.vertices);
       }
-      if (!this.dynamic) gl.bufferData(gl.ARRAY_BUFFER, vertices, this.usage);
+      if (!this.dynamic) {
+        const packed = shape.cellBuffer ? compactStaticVertices(vertices) : null;
+        this.compact = !!packed;
+        gl.bufferData(gl.ARRAY_BUFFER, packed ?? vertices, this.usage);
+      }
       // The animated rider keeps the same mesh topology between poses.
       if (newTopology || this.count !== shape.indices.length) {
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.index);
@@ -264,17 +278,23 @@ export function renderer(canvas, lakeBounds = []) {
     return { target, texture, size };
   }
 
-  const worldDepth = depthTarget(Math.min(1536, maxTexSize));
+  const worldDepth = depthTarget(Math.min(graphicsPresets.standard.farShadow, maxTexSize));
   const nearDepth = depthTarget(Math.min(nearShadowResolution.full, maxTexSize));
-  function fitNearShadow(shortEdge, effects) {
-    const { economy, compact, full, enterCompact, leaveCompact } = nearShadowResolution;
+  function resizeDepth(target, requested) {
+    const size = Math.min(maxTexSize, requested);
+    if (size === target.size) return false;
+    gl.bindTexture(gl.TEXTURE_2D, target.texture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, size, size, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
+    target.size = size;
+    return true;
+  }
+
+  function fitShadows(shortEdge, graphics) {
+    const { economy, compact, full, clear, enterCompact, leaveCompact } = nearShadowResolution;
     const threshold = nearDepth.size === compact ? leaveCompact : enterCompact;
     const standardSize = shortEdge < threshold ? compact : full;
-    const size = Math.min(maxTexSize, effects === 'off' ? economy : effects === 'full' ? full : standardSize);
-    if (size === nearDepth.size) return;
-    gl.bindTexture(gl.TEXTURE_2D, nearDepth.texture);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, size, size, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
-    nearDepth.size = size;
+    resizeDepth(nearDepth, graphics.effects === 'off' ? economy : graphics.effects === 'full' ? clear : standardSize);
+    if (resizeDepth(worldDepth, graphics.farShadow)) csm.dirty = true;
   }
   const reflection = {
     target: gl.createFramebuffer(), texture: gl.createTexture(), depth: gl.createRenderbuffer(),
@@ -282,8 +302,8 @@ export function renderer(canvas, lakeBounds = []) {
     lastEye: null, lastVp: null,
   };
 
-  function resizeMirror(width, height) {
-    const reduction = Math.min(.44, 640 / Math.max(width, height));
+  function resizeMirror(width, height, graphics) {
+    const reduction = Math.min(graphics.mirrorScale, graphics.mirrorEdge / Math.max(width, height));
     const w = Math.max(1, Math.round(width * reduction)), h = Math.max(1, Math.round(height * reduction));
     if (reflection.width === w && reflection.height === h) return false;
     configureTargetTexture(reflection.texture, gl.LINEAR);
@@ -335,25 +355,7 @@ export function renderer(canvas, lakeBounds = []) {
   reflectionTransform[5] = -1;
   reflectionTransform[13] = WATER_Y * 2;
 
-  function drawBatches(objects, setUniforms) {
-    let previousMesh, previousModel, offset = 0, count = 0;
-    const draw = () => gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, offset);
-    for (const [mesh, model] of objects) {
-      if (mesh.vao === previousMesh?.vao && model === previousModel &&
-          mesh.offset === offset + count * Uint32Array.BYTES_PER_ELEMENT) {
-        count += mesh.count;
-        continue;
-      }
-      if (previousMesh) draw();
-      if (mesh.vao !== previousMesh?.vao) gl.bindVertexArray(mesh.vao);
-      setUniforms(mesh, model, previousMesh, previousModel);
-      previousMesh = mesh;
-      previousModel = model;
-      offset = mesh.offset;
-      count = mesh.count;
-    }
-    if (previousMesh) draw();
-  }
+  const drawBatches = createRangeDrawer(gl);
 
   function visiblePropBatches(batches, planes, eye, maxDist) {
     if (!batches?.length) return [];
@@ -420,21 +422,38 @@ export function renderer(canvas, lakeBounds = []) {
   }
 
   function surfacePass(surface, projection, eye, farLight, nearLight, size, time, objects,
-    { isReflection = false, ghost = false, reflect = true } = {}, drawMeshes = drawBatches) {
+    { isReflection = false, ghost = false, reflect = true, cover = null, propFade = null } = {}, drawMeshes = drawBatches) {
     if (objects.length === 0) return;
     const useLamps = !isReflection && !ghost && localLights.streetCount > 0;
     const pipeline = useLamps ? surface.withLights() : surface.unlit;
     const { p, u } = pipeline;
     gl.useProgram(p);
     if (useLamps) gl.uniform1i(u.uStreetLightCount, localLights.streetCount);
+    if (surface === propSurface) gl.uniform2fv(u.uPropFade, propFade);
     if (surface === terrainSurface) {
       bindTexture(6, terrainField?.texture ?? flatTexture);
       if (terrainField) gl.uniform3fv(u.uTerrainDomain, terrainField.domain);
+      bindTexture(7, cover?.texture ?? flatTexture);
+      if (cover) gl.uniform3fv(u.uCoverDomain, cover.domain);
+      else gl.uniform3f(u.uCoverDomain, 0, 0, 0);
     }
-    gl.uniformMatrix4fv(u.uVp, false, projection);
-    gl.uniformMatrix4fv(u.uLight, false, farLight);
-    gl.uniformMatrix4fv(u.uNearLight, false, nearLight);
-    gl.uniform3fv(u.uEye, eye);
+    // Each view owns one size pair for this frame. Actors, road and ghosts
+    // can revisit a program after another pass without changing the camera.
+    if (pipeline.view !== size) {
+      pipeline.view = size;
+      gl.uniformMatrix4fv(u.uVp, false, projection);
+      if (pipeline.farLight !== farLight) {
+        gl.uniformMatrix4fv(u.uLight, false, farLight);
+        pipeline.farLight = farLight;
+      }
+      gl.uniformMatrix4fv(u.uNearLight, false, nearLight);
+      gl.uniform3fv(u.uEye, eye);
+      if (u.uHeadPos) gl.uniform3fv(u.uHeadPos, headPos);
+      if (u.uHeadDir) gl.uniform3fv(u.uHeadDir, headDir);
+      if (u.uRiderPos) gl.uniform3fv(u.uRiderPos, riderPos);
+      if (u.uSize) gl.uniform2fv(u.uSize, size);
+      if (u.uTime) gl.uniform1f(u.uTime, time);
+    }
     const weather = currentWeather();
     if (pipeline.weather !== weather) {
       gl.uniform3fv(u.uSun, weather.sun);
@@ -447,18 +466,20 @@ export function renderer(canvas, lakeBounds = []) {
       gl.uniform4f(u.uFogParams, scatter[0], scatter[1], scatter[2], weather.fogHeight ?? .055);
       pipeline.weather = weather;
     }
-    gl.uniform3fv(u.uHeadPos, headPos);
-    gl.uniform3fv(u.uHeadDir, headDir);
-    gl.uniform3fv(u.uRiderPos, riderPos);
-    gl.uniform2fv(u.uSize, size);
-    gl.uniform1f(u.uTime, time);
-    gl.uniform1i(u.uMirror, isReflection ? 1 : 0);
-    gl.uniform1i(u.uGhost, ghost === 2 ? 2 : ghost ? 1 : 0);
-    gl.uniform1i(u.uReflect, reflect ? 1 : 0);
+    const mode = (isReflection ? 8 : 0) | (reflect ? 4 : 0) | (ghost === 2 ? 2 : ghost ? 1 : 0);
+    if (pipeline.mode !== mode) {
+      if (u.uMirror) gl.uniform1i(u.uMirror, isReflection ? 1 : 0);
+      if (u.uGhost) gl.uniform1i(u.uGhost, mode & 3);
+      if (u.uReflect) gl.uniform1i(u.uReflect, reflect ? 1 : 0);
+      pipeline.mode = mode;
+    }
     drawMeshes(objects, (mesh, model, previous, previousModel) => {
       if (model !== previousModel && model) gl.uniformMatrix4fv(u.uModel, false, model);
-      if (mesh.material !== previous?.material) gl.uniform1i(u.uMaterial, mesh.material);
-      if (mesh.texture !== previous?.texture) bindTexture(3, mesh.texture);
+      if (u.uMaterial && pipeline.material !== mesh.material) {
+        gl.uniform1i(u.uMaterial, mesh.material);
+        pipeline.material = mesh.material;
+      }
+      if (u.uDecal && mesh.texture !== previous?.texture) bindTexture(3, mesh.texture);
     });
   }
 
@@ -473,13 +494,16 @@ export function renderer(canvas, lakeBounds = []) {
     gl.uniform3fv(sky.u.uUp, camera.up);
     gl.uniform3fv(sky.u.uBack, camera.back);
     const weather = currentWeather();
-    gl.uniform3fv(sky.u.uSun, weather.sun);
-    gl.uniform3fv(sky.u.uSkyLow, weather.skyLow);
-    gl.uniform3fv(sky.u.uSkyHigh, weather.skyHigh);
-    gl.uniform3fv(sky.u.uCloudColor, weather.cloudColor);
-    gl.uniform3fv(sky.u.uSunGlow, weather.sunGlow);
+    if (sky.weather !== weather) {
+      gl.uniform3fv(sky.u.uSun, weather.sun);
+      gl.uniform3fv(sky.u.uSkyLow, weather.skyLow);
+      gl.uniform3fv(sky.u.uSkyHigh, weather.skyHigh);
+      gl.uniform3fv(sky.u.uCloudColor, weather.cloudColor);
+      gl.uniform3fv(sky.u.uSunGlow, weather.sunGlow);
+      gl.uniform1f(sky.u.uCloudAlpha, weather.cloudAlpha);
+      sky.weather = weather;
+    }
     gl.uniform2fv(sky.u.uTangent, camera.tangent);
-    gl.uniform1f(sky.u.uCloudAlpha, weather.cloudAlpha);
     gl.uniform1i(sky.u.uMirror, mirrored ? 1 : 0);
     gl.depthMask(false);
     gl.depthFunc(gl.LEQUAL);
@@ -497,7 +521,7 @@ export function renderer(canvas, lakeBounds = []) {
     if (head) { headPos = head.pos; headDir = head.dir; }
     if (riderPosition) riderPos = riderPosition;
     const width = gl.drawingBufferWidth, height = gl.drawingBufferHeight;
-    fitNearShadow(Math.min(width, height), graphics.effects);
+    fitShadows(Math.min(width, height), graphics);
     const weather = currentWeather(), weatherId = getActiveWeatherId();
     localLights.update(world.lampSites ?? [], riderPosition, weatherId, rideFrame);
     const frustum = frustumPlanes(camera.vp);
@@ -539,11 +563,11 @@ export function renderer(canvas, lakeBounds = []) {
       reflection.lastWorld = null;
       reflection.valid = false;
     }
-    const area = world.hasWater ? waterReflectionArea(camera, frustum, world.waterBounds ?? lakeBounds) : null;
+    const area = reflectionAreaForView(world, camera, frustum, graphics, lakeBounds);
     const reflect = area !== null;
     if (reflect) {
-      const resized = resizeMirror(width, height);
-      const refresh = resized || !reflection.valid || time - reflection.lastAt >= 1 / 30 ||
+      const resized = resizeMirror(width, height, graphics);
+      const refresh = resized || !reflection.valid || time - reflection.lastAt >= 1 / graphics.mirrorHz ||
         reflection.lastWorld !== world || reflection.lastWeather !== weather || reflectionViewChanged(camera);
       if (refresh) {
         const mirrorSize = [reflection.width, reflection.height];
@@ -556,12 +580,16 @@ export function renderer(canvas, lakeBounds = []) {
         gl.scissor(crop.x, crop.y, crop.width, crop.height);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
         const [ex, , ez] = camera.eye;
-        const mirrored = world.mirrored.filter(([mesh]) => {
+        const mirrored = visibleStatic(world.mirrored, crop.planes);
+        let kept = 0;
+        for (const entry of mirrored) {
+          const mesh = entry[0];
           const { low, high } = mesh.bounds;
           const dx = ex < low[0] ? low[0] - ex : ex > high[0] ? ex - high[0] : 0;
           const dz = ez < low[2] ? low[2] - ez : ez > high[2] ? ez - high[2] : 0;
-          return dx * dx + dz * dz <= 75625 && seesBounds(crop.planes, mesh.bounds);
-        });
+          if (dx * dx + dz * dz <= 75625) mirrored[kept++] = entry;
+        }
+        mirrored.length = kept;
         bindSurfaceInputs(flatTexture);
         surfacePass(maskedSurface, reflectedProjection, reflectedEye, csm.farLight, nearLight, mirrorSize, time, mirrored, { isReflection: true });
         skyPass(camera, true);
@@ -582,7 +610,7 @@ export function renderer(canvas, lakeBounds = []) {
       gl.viewport(0, 0, width, height);
     }
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    const size = [width, height], lighting = { reflect };
+    const size = [width, height], lighting = { reflect, cover: world.groundCover, propFade: graphics.propFade };
     bindSurfaceInputs(reflect ? reflection.texture : flatTexture);
     const actors = riderObjects.concat(traffic);
     surfacePass(opaqueSurface, camera.vp, camera.eye, csm.farLight, nearLight, size, time, actors, lighting);
@@ -678,6 +706,7 @@ export function renderer(canvas, lakeBounds = []) {
 
   return {
     Mesh, draw, instanceMeshes,
+    groundCover: (domain, trees, road) => uploadGroundCover(gl, domain, trees, road),
     maxWidth: Math.min(viewportLimit[0], attachmentLimit),
     maxHeight: Math.min(viewportLimit[1], attachmentLimit),
     bake: () => { csm.dirty = true; },

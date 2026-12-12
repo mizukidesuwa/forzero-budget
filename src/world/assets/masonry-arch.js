@@ -20,12 +20,18 @@ export function emitMasonryArch({ x, z, width, depth = 3.2, height, bays = 3, ya
   const normal = (nu, ny, nv) => [nu * cos + nv * sin, ny, nv * cos - nu * sin];
 
   const bayCount = Math.max(1, Math.round(bays));
-  const pierW = clamp((width / bayCount) * 0.24, 0.55, Math.min(1.45, (width / bayCount) * 0.42));
-  const innerSpan = Math.max(0.5, width - pierW);
+  // Leave clear spans even for a 4 m wall with eight requested bays.
+  const pierW = Math.min(width / (bayCount + 1) * 0.45, clamp(width / bayCount * 0.24, 0.55, 1.45));
+  const innerSpan = width - pierW;
   const bayPitch = innerSpan / bayCount;
   const corniceBase = height - 0.35;
   const footingTop = 0.35;
   const wallHalfD = depth * 0.47;
+  const openW = bayPitch - pierW;
+  const r = openW * 0.5;
+  const springY = clamp(height - Math.min(height * 0.46, r + 0.85), 0.75, corniceBase - 0.75);
+  const ry = Math.min(r * 0.90, corniceBase - springY - 0.35);
+  const rimThickness = Math.min(0.26, r * 0.22);
 
   // Continuous darkened granite footing for grounded Contact AO.
   scenery.box(point(0, (footingTop - archStyle.groundInset) * 0.5, 0),
@@ -34,36 +40,23 @@ export function emitMasonryArch({ x, z, width, depth = 3.2, height, bays = 3, ya
   // Buttress piers spaced along local X within [-width/2, +width/2].
   for (let i = 0; i <= bayCount; i++) {
     const u = -innerSpan * 0.5 + i * bayPitch;
-    scenery.box(point(u, (corniceBase - archStyle.groundInset) * 0.5, 0),
-      [pierW, corniceBase + archStyle.groundInset, depth * 1.04], archStyle.pier, yaw);
-    scenery.box(point(u, footingTop + 0.14, 0),
-      [pierW + 0.14, 0.28, depth * 1.10], archStyle.base, yaw);
+    scenery.box(point(u, (corniceBase + footingTop) * 0.5, 0),
+      [pierW, corniceBase - footingTop, depth * 1.04], archStyle.pier, yaw);
+    // Projecting impost at the spring line anchors both adjacent arch rings.
+    scenery.box(point(u, springY - 0.12, 0),
+      [pierW + rimThickness, 0.24, depth * 1.09], archStyle.coping, yaw);
   }
 
   // Arched spandrel bays and shadowed recesses between piers.
-  const archSegments = 6;
+  const archSegments = r < 0.6 ? 4 : 6;
   for (let i = 0; i < bayCount; i++) {
-    const uLeft = -innerSpan * 0.5 + i * bayPitch + pierW * 0.5;
-    const uRight = uLeft + (bayPitch - pierW);
-    if (uRight - uLeft < 0.4) continue;
-    const uc = (uLeft + uRight) * 0.5;
-    const openW = uRight - uLeft;
-    const r = openW * 0.5;
-    const springY = clamp(height - Math.min(height * 0.46, r + 0.85), 0.75, Math.max(0.75, corniceBase - 0.75));
-    const crownY = clamp(springY + Math.min(r * 0.90, corniceBase - springY - 0.35), springY + 0.35, corniceBase - 0.18);
-    const ry = crownY - springY;
+    const uc = -innerSpan * 0.5 + (i + 0.5) * bayPitch;
 
     // Deep recessed shadowed backing inside each arch bay.
-    scenery.box(point(uc, (footingTop + crownY) * 0.5, 0),
-      [openW + 0.04, crownY - footingTop + 0.02, depth * 0.50], archStyle.recess, yaw);
+    scenery.box(point(uc, (footingTop + springY + ry) * 0.5, 0),
+      [openW + 0.04, springY + ry - footingTop + 0.02, depth * 0.50], archStyle.recess, yaw);
 
-    // Continuous spandrel band above arch crown.
-    if (corniceBase - crownY > 0.04) {
-      scenery.box(point(uc, (crownY + corniceBase) * 0.5, 0),
-        [openW + 0.06, corniceBase - crownY, depth * 0.94], archStyle.wall, yaw);
-    }
-
-    // Side pier-haunch fills below spring line if needed, plus 6-segment semicircular arch.
+    // Continue to the cornice in one pass. Stopping at the crown collapses the two centre faces.
     const frontN = normal(0, 0, 1);
     const backN = normal(0, 0, -1);
     for (let k = 0; k < archSegments; k++) {
@@ -72,24 +65,23 @@ export function emitMasonryArch({ x, z, width, depth = 3.2, height, bays = 3, ya
       const u0 = uc - r * Math.cos(a0), y0 = springY + ry * Math.sin(a0);
       const u1 = uc - r * Math.cos(a1), y1 = springY + ry * Math.sin(a1);
 
-      // Spandrel triangles/quads filling from the arch curve up to crownY.
       scenery.quad(point(u0, y0, wallHalfD), point(u1, y1, wallHalfD),
-        point(u1, crownY, wallHalfD), point(u0, crownY, wallHalfD), archStyle.wall, frontN);
+        point(u1, corniceBase, wallHalfD), point(u0, corniceBase, wallHalfD), archStyle.wall, frontN);
       scenery.quad(point(u1, y1, -wallHalfD), point(u0, y0, -wallHalfD),
-        point(u0, crownY, -wallHalfD), point(u1, crownY, -wallHalfD), archStyle.wall, backN);
+        point(u0, corniceBase, -wallHalfD), point(u1, corniceBase, -wallHalfD), archStyle.wall, backN);
 
       // Curved shadowed stone intrados soffit.
-      const midA = (a0 + a1) * 0.5;
-      const soffitN = normal(Math.cos(midA), -Math.sin(midA), 0);
+      const length = Math.hypot(u1 - u0, y1 - y0);
+      const soffitN = normal((y1 - y0) / length, (u0 - u1) / length, 0);
       scenery.quad(point(u0, y0, wallHalfD), point(u0, y0, -wallHalfD),
         point(u1, y1, -wallHalfD), point(u1, y1, wallHalfD), archStyle.soffit, soffitN);
 
       // Proud voussoir/keystone ring band for crisp LMD readability.
       const rimOut = 0.045;
-      const rimThickness = Math.min(0.26, r * 0.22);
       const uo0 = uc - (r + rimThickness) * Math.cos(a0), yo0 = springY + (ry + rimThickness) * Math.sin(a0);
       const uo1 = uc - (r + rimThickness) * Math.cos(a1), yo1 = springY + (ry + rimThickness) * Math.sin(a1);
-      const rimColor = k === 2 || k === 3 ? archStyle.coping : archStyle.voussoir;
+      const key = Math.abs((k + 0.5) - archSegments / 2) < 1;
+      const rimColor = key ? archStyle.coping : k === 0 || k === archSegments - 1 ? archStyle.voussoir : archStyle.pier;
       scenery.quad(point(u0, y0, wallHalfD + rimOut), point(u1, y1, wallHalfD + rimOut),
         point(uo1, Math.min(corniceBase, yo1), wallHalfD + rimOut),
         point(uo0, Math.min(corniceBase, yo0), wallHalfD + rimOut), rimColor, frontN);
@@ -99,9 +91,17 @@ export function emitMasonryArch({ x, z, width, depth = 3.2, height, bays = 3, ya
     }
   }
 
-  // Cantilevered stringcourse and chamfered granite coping cornice.
-  scenery.box(point(0, corniceBase + 0.09, 0), [width + 0.16, 0.18, depth * 1.08], archStyle.voussoir, yaw);
+  // Recessed stringcourse and jointed granite paving inset from the coping.
+  scenery.box(point(0, corniceBase + 0.09, 0), [width + 0.16, 0.18, depth * 1.08], archStyle.joint, yaw);
   scenery.box(point(0, height - 0.085, 0), [width + 0.24, 0.17, depth * 1.12], archStyle.coping, yaw);
+  const flags = Math.ceil(width / 2.2);
+  const edge = depth * 0.48, span = (width - 0.24) / flags;
+  const top = height + 0.009;
+  for (let i = 0; i < flags; i++) {
+    const l = (i - flags * 0.5) * span + 0.022, r = l + span - 0.044;
+    scenery.quad(point(l, top, edge), point(r, top, edge), point(r, top, -edge), point(l, top, -edge),
+      i % 2 ? archStyle.wall : archStyle.paving, [0, 1, 0]);
+  }
 
   footprint?.(x, z, width, depth, yaw, height);
 }
@@ -123,6 +123,8 @@ export function emitStoneParapet({ x, z, width, depth = 0.7, height = 1.15, yaw 
     [width + 0.08, plinthTop + parapetStyle.groundInset, depth + 0.12], parapetStyle.base, yaw);
   scenery.box(point(0, (plinthTop + bodyTop) * 0.5, 0),
     [width, bodyTop - plinthTop, depth], parapetStyle.wall, yaw);
+  scenery.box(point(0, bodyTop - 0.04, 0),
+    [width, 0.08, depth + 0.055], parapetStyle.drip, yaw);
   scenery.box(point(0, (bodyTop + height) * 0.5, 0),
     [width + 0.14, height - bodyTop, depth + 0.14], parapetStyle.coping, yaw);
 
@@ -130,6 +132,11 @@ export function emitStoneParapet({ x, z, width, depth = 0.7, height = 1.15, yaw 
   const span = Math.max(0.4, width - 0.44);
   for (let i = 0; i <= pilasterCount; i++) {
     const u = -span * 0.5 + (span * i) / pilasterCount;
+    if (i < pilasterCount) {
+      const pitch = span / pilasterCount;
+      scenery.box(point(u + pitch * 0.5, (plinthTop + bodyTop) * 0.5 - 0.025, 0),
+        [pitch - 0.66, (bodyTop - plinthTop) * 0.60, depth + 0.045], parapetStyle.panel, yaw);
+    }
     scenery.box(point(u, (height + 0.05 - parapetStyle.groundInset) * 0.5, 0),
       [0.42, height + 0.05 + parapetStyle.groundInset, depth + 0.12], parapetStyle.pier, yaw);
     scenery.box(point(u, height + 0.08, 0),

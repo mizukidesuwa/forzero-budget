@@ -4,7 +4,7 @@ export const mapPackageFormat = 'forzero-map';
 export const legacyMapPackageVersion = 1;
 export const mapPackageVersion = 2;
 export const legacyMapAssetCatalogVersion = 1;
-export const mapAssetCatalogVersion = 7;
+export const mapAssetCatalogVersion = 8;
 export const cycleBridgeStyle = Object.freeze({
   halfWidth: 1.85, rampLength: 49, height: 5.58,
   steel: '#365c59', concrete: '#b9bcaf', deck: '#ba9e82', accent: '#dca776',
@@ -66,6 +66,8 @@ export const masonryArchStyle = Object.freeze({
   base: '#6d685f',
   wall: '#9b9588',
   pier: '#aba496',
+  paving: '#867f73',
+  joint: '#605d54',
   voussoir: '#b8b1a4',
   coping: '#c5bfb2',
   soffit: '#4b4843',
@@ -74,16 +76,23 @@ export const masonryArchStyle = Object.freeze({
 export const stoneParapetStyle = Object.freeze({
   groundInset: 0.22,
   base: '#6d685f',
-  wall: '#9b9588',
+  wall: '#8f8b80',
+  panel: '#747369',
+  drip: '#65645e',
   pier: '#aba496',
   coping: '#c5bfb2',
   bevel: 0.14,
 });
 export const colonialHouseStyle = Object.freeze({
+  hall: Object.freeze({ minWidth: 12, minDepth: 7, minWall: 4.4 }),
   plinth: '#6e695f',
   quoin: '#c8c0b0',
   trim: '#ddd4c0',
   glass: '#475e66',
+  fanlight: '#31525c',
+  shutter: '#385654',
+  slate: '#4b565c',
+  slateDark: '#364149',
   sill: '#b5ab98',
   roof: '#8f4b39',
   roofDark: '#6c3629',
@@ -161,10 +170,32 @@ const facadeDefinition = Object.freeze({
 export const facadeMaterials = Object.freeze({
   frame: '#d5c3a7', glass: '#52616a', sill: '#c0ab8f', apron: '#a96850', trim: '#cb9671', wall: '#a4634b',
 });
+/** @param {string} name @param {string} emitter @param {string} description @param {string} collision */
+function industrialAsset(name,emitter,description,collision) {
+  return Object.freeze({
+    name,emitter,description,since:8,source:'src/world/assets/industry.js',
+    collision:'Decorative by default. With collides enabled: '+collision,
+    parameters:Object.freeze({
+      ...propPlacement,
+      scale:{type:'number',default:1,min:.5,max:2},
+      collides:{type:'boolean',default:false},
+    }),
+  });
+}
 export const mapAssetDefinitions = Object.freeze({
+  'rock-bench': industrialAsset('Stepped rock cut','emitRockBench',
+    'A stratified 24 × 9 m face with ledges and a turf cap, front facing +Z.','Full rectangular base.'),
+  'transfer-plant': industrialAsset('Conveyor and silos','emitTransferPlant',
+    'A 51 × 19 m processing platform with an inclined belt and three bins.','Full platform footprint.'),
+  'portal-crane': industrialAsset('Portal crane','emitPortalCrane',
+    'Quayside gantry with lifting cables and a suspended load.','Four separate support pads. Keep the centre open.'),
+  'sawtooth-hall': industrialAsset('Sawtooth factory','emitSawtoothHall',
+    'Five glazed north-light bays on a 25.3 × 12.35 m brick plinth.','Full plinth footprint.'),
+  'lock-gate': industrialAsset('Canal lock gate','emitLockGate',
+    'Two mitred leaves meeting at the origin. Align the terrain with water level.','Two leaves, their extended balance beams and both hinge posts.'),
   'colonial-house': Object.freeze({
     since: 7, name: 'Hong Kong colonial building', emitter: 'emitColonialHouse', source: 'src/world/assets/mountain-scenery.js',
-    description: 'Watertight Edwardian brick, ochre plaster or granite stone building with corner quoins, windows and pitched tiled roof.',
+    description: 'Edwardian villa with shutters and a hipped roof. Brick buildings at least 12 m wide, 7 m deep and 4.4 m to the eaves form a gabled waterworks hall with arched windows.',
     collision: 'The rectangular building footprint blocks the rider.',
     parameters: Object.freeze({
       ...propPlacement,
@@ -376,7 +407,7 @@ export const mapAssetDefinitions = Object.freeze({
     name: 'Waterworks brick chimney',
     emitter: 'emitBrickChimney',
     source: 'src/world/assets/mountain-scenery.js',
-    description: 'Tapered red-brick pumping station chimney with granite plinth, belt courses and corbelled crown.',
+    description: 'Square tapered pumping station chimney with arched vents, granite plinth and corbelled brick crown.',
     collision: 'Registers a square chimney plinth footprint that blocks the rider.',
     parameters: Object.freeze({
       ...propPlacement,

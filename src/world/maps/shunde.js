@@ -15,8 +15,11 @@ import { cacheLastElevation } from '../query.js';
 import { emitShundeGateDetails } from '../assets/campus-v220.js';
 import { emitTrailPost } from '../assets/street-furniture.js';
 import { emitParkShuttleVehicle } from '../assets/traffic-vehicles.js';
-import { emitMountainTree, emitReedClump } from '../assets/trees.js';
-import { shundeGateDetailStyle, shundeSummitStyle } from '../../data/map-assets.js';
+import {
+  emitAzaleaBed, emitLakeGarden, emitMountainTree, emitPagoda, emitParkBackdropBuilding,
+  emitReedClump, emitWaterBasin, pagodaPalettes,
+} from '../assets/index.js';
+import { shundeGateDetailStyle, shundeLakeStyle, shundeSummitStyle } from '../../data/map-assets.js';
 
 import { buildGuihaiGallery, buildOrchidIsland, islandTop, onGardenPath } from './shunde/gardens.js';
 import { orchidIsland, orchidIslandRim } from './shunde/layout.js';
@@ -193,17 +196,25 @@ registerCampus('shunde', {
   getReflectionBounds: () => parkReflectionBounds,
 });
 
-/** Legacy 2.1.2 gate mesh retained as the structural base for the 2.2.0 plaza detail layer. */
+/** Three paired bays with suspended stone pendants and a swept tile ridge. */
 export function parkGateModel() {
-  const stone = '#bda990', trim = '#e4cda3', roof = '#97522f';
+  const stone = '#bda990', trim = '#efdbb3', roof = '#9e482b', beam = '#7e4534';
   for (const z of [-19, -7, 7, 19]) for (const x of [-1.8, 1.8]) {
     const h = Math.abs(z) === 7 ? 14.3 : 10.7;
     masonry.box([x, .22, z], [1.75, .44, 1.75], stone);
     masonry.box([x, .62, z], [1.44, .36, 1.44], trim);
-    masonry.tube([x, .8, z], [x, h, z], .66, .57, trim, 8);
+    masonry.tube([x, .8, z], [x, h, z], .66, .57, trim, 10, false);
+    masonry.tube([x, .8, z], [x, 1.28, z], .75, .61, '#ae9a7e', 8, false);
+    masonry.tube([x, h-2.1, z], [x, h-1.47, z], .59, .94, stone, 8, false);
+    masonry.box([x,h-1.44,z],[1.48,.29,1.48],beam);
     campusFixtures.push({ name: '牌坊石柱', x, z, w: 1.0, depth: 1.0, height: h, c: 1, s: 0, obstacleMargin: .04, collisionPadding: .04 });
   }
   for (const [z, w, h] of [[-13, 12, 9.2], [0, 14, 13.2], [13, 12, 9.2]]) {
+    masonry.box([0, h + .35, z], [5.2, .30, w + 1.12], beam);
+    for (const end of [-1,1]) {
+      const edge = z + end * (w / 2 + .68);
+      masonry.tube([0,h+2.51,edge],[0,h+3.47,edge + end * .61],.27,.10,'#b78a4e',6);
+    }
     for (const x of [-1.8, 1.8]) {
       masonry.box([x, h - .35, z], [.98, 1.45, w], stone);
       masonry.box([x, h - 1.24, z], [1.22, .28, w + .45], trim);
@@ -222,11 +233,16 @@ export function parkGateModel() {
     }
     for (const side of [-1, 1]) {
       for (let i = 0; i < 8; i++) {
-        const tile = (j, eave) => {
-          const t = j / 4 - 1;
-          return [side * (eave ? 3.2 : .22), h + (eave ? .53 : 2.35) + Math.abs(t) ** 4 * .75, z + t * (w / 2 + (eave ? 1.55 : .50))];
+        const tile = (j, x, rise) => {
+          const t = side * (j / 4 - 1);
+          return [side*x, h + rise + t**4 * .29 * x, z + t * (w / 2 + .48 + x * .34)];
         };
-        masonry.quad(tile(i, true), tile(i + 1, true), tile(i + 1, false), tile(i, false), i % 2 ? roof : '#a05e39');
+        const profile = [[.18,2.45],[1.82,1.11],[3.24,.71],[3.24,.50],[2.31,.33]];
+        for (let j = 1; j < profile.length; j++) {
+          const a = tile(i, ...profile[j-1]), b = tile(i+1, ...profile[j-1]), d = tile(i, ...profile[j]);
+          const color = j === 4 ? beam : j === 3 ? '#d5974a' : i % 2 ? roof : '#b7673f';
+          masonry.quad(a,b,tile(i+1,...profile[j]),d,color,normalize(cross(subtract(b,a),subtract(d,a))));
+        }
       }
     }
     masonry.box([0, h + 2.61, z], [.46, .39, w + 1.9], trim);
@@ -236,21 +252,6 @@ export function parkGateModel() {
     ctx.font = 'bold 62px serif'; ctx.fillText('顺 峰 山 公 园', w / 2, 68);
   });
   for (const side of [-1, 1]) plate(inscription, [side * 2.32, 12.8, 0], 6, 1.08, side * Math.PI / 2);
-}
-
-export function parkPagoda(x, z, base, floors, scaleFactor = 1) {
-  let y = base;
-  for (let i = 0; i < floors; i++) {
-    const r = (3.25 - .27 * i) * scaleFactor, h = (3.2 - .19 * i) * scaleFactor;
-    masonry.tube([x, y, z], [x, y + h, z], r, r * .94, '#cfa67c', 8);
-    for (let k = 0; k < 8; k++) {
-      const a = k * Math.PI / 4, dx = Math.cos(a) * .91 * r, dz = Math.sin(a) * .91 * r;
-      masonry.box([x + dx, y + h * .51, z + dz], [.19, h * .46, r * .30], '#594d44', -a);
-    }
-    masonry.tube([x, y + h - .15, z], [x, y + h + .59 * scaleFactor, z], r * 1.25, r * .87, '#715748', 8);
-    y += h + .45 * scaleFactor;
-  }
-  masonry.tube([x, y, z], [x, y + 2.5 * scaleFactor, z], .54 * scaleFactor, .05, '#56473d', 8);
 }
 
 export function bridgePoint(t, side, y) { return [153 + t * .6 + side * .8, y, 186 - t * .8 + side * .6]; }
@@ -266,15 +267,22 @@ export function parkBridge() {
           return [v(t, -.40 + Math.sin(j * Math.PI / 10) * (top + .18)), v(t, top)];
         };
         const [a, b] = sec(i), [c, d] = sec(i + 1);
-        masonry.quad(a, c, d, b, '#afaa96', [.8 * side, 0, .6 * side]);
+        const n = [.8 * side, 0, .6 * side];
+        const edge = q => [q[0]+n[0]*.04, q[1], q[2]+n[2]*.04];
+        const trim = q => [q[0]+n[0]*.04, q[1]+.19, q[2]+n[2]*.04];
+        masonry.quad(a, c, d, b, '#988f7e', n);
+        masonry.quad(edge(a),edge(c),trim(c),trim(a),i%2 ? '#d9ccb2' : '#bfb59e',n);
+        const inner = q => [q[0]-n[0]*3.35, q[1], q[2]-n[2]*3.35];
+        masonry.quad(a,c,inner(c),inner(a),'#756e63',[0,-1,0]);
       }
     }
     for (let t = -36; t <= 36; t += 3) {
       const [x, , z] = v(t, 0), y = parkHeight(x, z);
-      masonry.box([x, y + .52, z], [.32, 1.08, .32], '#d2ceba');
+      masonry.box([x, y + .52, z], [.32, 1.08, .32], '#d2ceba', Math.atan2(.8,.6));
+      masonry.tube(v(t,y+1.06),v(t,y+1.24),.25,.10,'#b9ad95',4);
       if (t === 36) break;
       const next = v(t + 3, 0), h = parkHeight(next[0], next[2]);
-      for (const level of [.36, .85]) masonry.tube(v(t, y + level), v(t + 3, h + level), .10, .10, '#d5d0bf', 6);
+      for (const level of [.36, .85]) masonry.tube(v(t, y + level), v(t + 3, h + level), .10, .10, '#d5d0bf', 5, false);
     }
   }
 }
@@ -293,10 +301,20 @@ export function lakePavilion(x, z) {
     masonry.tube([px, pavilionDeckY, pz], [px, 5.9, pz], .24, .23, '#964d3b', 8);
     campusFixtures.push({ name: '湖心亭柱', x: px, z: pz, w: .48, depth: .48, height: 5.9, c: 1, s: 0 });
   }
-  for (const [y, r] of [[5.8, 6.5], [7.65, 4.35]]) {
-    masonry.tube([x, y, z], [x, y + .22, z], r, r, '#bf9856', 8);
-    masonry.tube([x, y + .22, z], [x, y + 2.12, z], r, 1.55, '#566e5e', 8);
+  for (const [y, r, ridge] of [[5.8,6.5,2.64],[7.65,4.35,.23]]) {
+    const point = (i, radius, h) => [x + radius*Math.cos(i*Math.PI/8), y+h, z + radius*Math.sin(i*Math.PI/8)];
+    masonry.tube(point(0,0,0),point(0,0,.23),r*.84,r*.84,'#814838',8);
+    for(let i=0;i<16;i++) {
+      const rim = k => point(k, k%2 ? r*.9 : r, k%2 ? .16 : .69);
+      const a = rim(i), b = rim(i+1), c = point(i+1,ridge,2.1), d = point(i,ridge,2.1);
+      const low = p => [p[0],p[1]-.16,p[2]];
+      masonry.quad(a,d,c,b,'#3f6e65',normalize(cross(subtract(d,a),subtract(b,a))));
+      masonry.quad(a,b,low(b),low(a),'#dcac52',normalize([a[0]-x,0,a[2]-z]));
+      masonry.quad(low(b),point(i+1,r*.79,.11),point(i,r*.79,.11),low(a),'#87513d',[0,-1,0]);
+      if (i%2===0) masonry.tube(a,d,.09,.05,'#9da677',5,false);
+    }
   }
+  masonry.tube([x,9.65,z],[x,10.57,z],.29,.06,'#ba914e',8);
 }
 
 export function buildPavilionWalk() {
@@ -374,20 +392,22 @@ export function buildParkWorld() {
   emitTerrain(terrain => {
     terrain.quad([-850, -.18, -620], [850, -.18, -620], [850, -.18, 900], [-850, -.18, 900], '#96aa73');
   });
-  const center = [-7, WATER_Y, 168], lakeTint = rgb('#6caa99');
+  const { foamUv, deepUv } = shundeLakeStyle;
+  const opening = (x,z) => Math.abs(parkBridgeSide(x,z)) < 10 ? clamp((39-Math.abs(bridgeAxis(x,z))) / 9, 0, 1) : 0;
+  emitWaterBasin({bank:parkWaterPoly, ...shundeLakeStyle}, {water, opening});
+  const lakeTint = rgb('#6caa99');
   for (let i = 1; i < parkFrames.length; i++) {
     const a = parkEdgesList[i - 1], b = parkEdgesList[i];
     road.quad(a.left, b.left, b.right, a.right, '#a99a85');
     const rim = (p) => [p[0], -.003, p[2]];
     if (a.crossing < .99 || b.crossing < .99) pavement.quad(rim(a.left), rim(b.left), b.bank, a.bank, '#849b6e');
-    water.triangle(center, a.bank, b.bank, '#6caa99');
     if (a.crossing > 0 || b.crossing > 0) {
       const extent = (f, e) => offsetVertex(f, e.outerWater, WATER_Y);
-      // UV length controls shoaling. Adjacent slices share identical water depth at each edge.
-      const start = water.vertex(a.bank, UP, lakeTint, 0, 0);
-      water.vertex(b.bank, UP, lakeTint, 0, 0);
-      water.vertex(extent(parkFrames[i], b), UP, lakeTint, 0, 1);
-      water.vertex(extent(parkFrames[i - 1], a), UP, lakeTint, 0, 1);
+      const channel = p => water.vertex(p, UP, lakeTint, mix(foamUv,deepUv,opening(p[0],p[2])), 0);
+      const start = channel(a.bank);
+      channel(b.bank);
+      water.vertex(extent(parkFrames[i], b), UP, lakeTint, foamUv, 0);
+      water.vertex(extent(parkFrames[i - 1], a), UP, lakeTint, foamUv, 0);
       water.indices.push(start, start + 1, start + 2, start, start + 2, start + 3);
     }
   }
@@ -395,6 +415,13 @@ export function buildParkWorld() {
   // Plant at sheltered coves. Keep the gate sightline and both crossings open.
   for (const index of [4, 8, 12, 16, 29, 31]) {
     const station = parkPath.rows[index * 24].distance;
+    const bank = (a,depth) => {
+      const f = courseFrame(parkPath,station+a*19);
+      const [x,,z] = parkEdges(f).bank;
+      return [x-f.side[0]*(depth+1.2),WATER_Y,z-f.side[2]*(depth+1.2)];
+    };
+    const [x,,z] = bank(0,1);
+    if (parkInWater(x,z)) emitLakeGarden({bank,index,angle:0},{scenery});
     for (const shift of [-3.2, -1.1, .7, 3.1]) {
       const frame = courseFrame(parkPath, station + shift);
       const { bank } = parkEdges(frame);
@@ -407,7 +434,7 @@ export function buildParkWorld() {
   parkBridge();
   const [tx, tz] = parkTower;
   scenery.ellipsoid([tx, -1, tz], [26, 14, 23], '#678553', 18, 8);
-  parkPagoda(tx, tz, 12.9, 7);
+  emitPagoda({x:tx,z:tz,base:12.9,floors:7}, {masonry,palette:pagodaPalettes.qingyun});
   buildPavilionWalk();
   lakePavilion(...parkPavilion);
   for (const [x, z, rx, rz, h] of parkHills) {
@@ -424,8 +451,7 @@ export function buildParkWorld() {
   for (let i = 0; i < 36; i++) {
     const x = -280 + i * 14 + random() * 7, z = -93 - random() * 58, h = 9 + random() * 23;
     const w = 6 + random() * 7;
-    scenery.box([x, h / 2, z], [w, h, 9], i % 3 ? '#b7bab0' : '#aca998');
-    for (let y = 3; y < h - 1; y += 4) scenery.box([x, y, z + 4.54], [w * .83, .76, .16], '#858f89');
+    emitParkBackdropBuilding({x,z,width:w,depth:9,height:h,color:i % 3 ? '#b7bab0' : '#aca998'}, {scenery});
   }
   for (let i = 0; i < 165; i++) {
     const a = TAU * i / 165, r = 1 + random() * .18;
@@ -433,7 +459,7 @@ export function buildParkWorld() {
     const s = 3 + random() * 3;
     const branch = mountainRoadAt(x, z);
     if (!branch || branch.gap > branch.lane.path.width + 7)
-      foliage.ellipsoid([x, s * .65, z], [s * 1.4, s, s * 1.18], i % 3 ? '#698658' : '#819668', 6, 3);
+      foliage.ellipsoid([x, s * .37, z], [s * 1.74, s*.97, s * 1.18], i % 3 ? '#537c49' : '#779644', 5, 3, 0, -a);
   }
   buildGuihaiGallery({ pavement, scenery, masonry, campusFixtures, placeTravelSign });
   emitTerrain(terrain => buildOrchidIsland({ terrain, foliage, scenery, campusFixtures }), scenery);
@@ -450,6 +476,12 @@ export function buildParkWorld() {
     const f = courseFrame(parkPath, d), [x, , z] = f.p;
     if (Math.hypot(x, z) < 33 || onBridgeAxis(x, z) && Math.abs(bridgeAxis(x, z)) < 47) continue;
     const shaded = x < -88 || x > 35 && z < 104, gap = shaded ? 1 : 3;
+    if (shaded && Math.cos(d * .085) < .46) {
+      const [px,,pz] = offsetVertex(f, parkWidth(x,z) + 1.6, 0);
+      if (!shundeShortcutAt(px,pz,-2) && !mountainRoadAt(px,pz) && !onGardenPath(px,pz)) {
+        emitAzaleaBed({x:px,y:-.16,z:pz,size:.97,yaw:Math.atan2(f.f[2],f.f[0]),flowering:d<300}, {foliage});
+      }
+    }
     if (Math.round(d / 7.8) % gap === 0) {
       const p = offsetVertex(f, parkWidth(x, z) + 2.6 + random() * 2, 0);
       if (Math.hypot(p[0] - tx, p[2] - tz) > 20 && !mountainRoadAt(p[0], p[2]) && !shundeShortcutAt(p[0], p[2], -2)) {
@@ -607,8 +639,11 @@ export function buildMountainWorld() {
         const rock = band > .55 ? '#999076' : band < -.32 ? '#88846c' : '#928d73';
         const n1 = normalize(cross(subtract(b, a), subtract(c, a)));
         const n2 = normalize(cross(subtract(c, a), subtract(d, a)));
-        terrain.triangle(a, b, c, rock, n1);
-        terrain.triangle(a, c, d, rock, n2);
+        // The original mountain is in the chunked scenery layer. UV (2,0)
+        // identifies only the exposed cut faces for the rock finish.
+        const mark = [[2,0],[2,0],[2,0]];
+        terrain.triangle(a, b, c, rock, n1, mark);
+        terrain.triangle(a, c, d, rock, n2, mark);
       } else {
         terrain.quad(a, b, c, d, n[1] < .85 ? '#7e865c' : '#82965e', n);
       }
@@ -645,7 +680,7 @@ export function buildMountainWorld() {
         const low = edge(d, s, .025), high = edge(d, s, .73), next = edge(d + 3.1, s, .73);
         if (shundeShortcutAt(low[0], low[2], -1.45) || shundeShortcutAt(next[0], next[2], -1.45)) continue;
         scenery.box([low[0], (low[1] + high[1]) / 2, low[2]], [.15, .86, .15], wood);
-        scenery.tube(high, next, .09, .09, wood, 5);
+        scenery.tube(high, next, .09, .09, wood, 5, d + 6.2 > to);
       }
     }
     for (let d = 25; d < path.length - 18; d += 7.3) {
@@ -713,5 +748,5 @@ function plantMountainTree(x, z, height, rows, step) {
   if (Math.hypot(dx, dz) > shundeSummitStyle.maxTreeSlope * step) return;
   const y = Math.max(-.18, a + u * dx + v * dz);
   const roadside = Boolean(near && near.gap < 15);
-  emitMountainTree({ x, y, z, height, roadside }, { scenery, foliage });
+  emitMountainTree({ x, y, z, height, roadside, habitat:y > 12 ? 'ridge' : 'grove' }, { scenery, foliage });
 }

@@ -6,7 +6,7 @@ function traceQualityEffects() {
   const gl = globalThis.WebGL2RenderingContext.prototype;
   const shaders = new WeakMap(), programs = new WeakMap(), attachments = new WeakMap(), targets = new Set();
   const counts = { ssao: 0, bloom: 0 };
-  let current, framebuffer, shadowSize;
+  let current, framebuffer, shadowSize, farSize;
   const hook = (method, inspect) => {
     const original = gl[method];
     gl[method] = function (...args) {
@@ -37,11 +37,12 @@ function traceQualityEffects() {
   });
   hook('deleteTexture', (_, texture) => { targets.delete(texture); });
   hook('texImage2D', (context, _target, _level, format, width, height) => {
-    if (width === height && format === context.DEPTH_COMPONENT24 && [384, 640, 1024].includes(width)) shadowSize = width;
+    if (width === height && format === context.DEPTH_COMPONENT24 && [384, 640, 1024, 1792].includes(width)) shadowSize = width;
+    if (width === height && format === context.DEPTH_COMPONENT24 && [896, 1536, 2048].includes(width)) farSize = width;
   });
   globalThis.qualityTrace = {
     reset() { counts.ssao = counts.bloom = 0; },
-    read() { return { ...counts, targets: targets.size, shadowSize }; },
+    read() { return { ...counts, targets: targets.size, shadowSize, farSize }; },
   };
 }
 
@@ -135,16 +136,17 @@ export async function verifyDisplaySettings(rpc, desktopFile, mobileFile) {
         return evaluate('qualityTrace.read()');
       };
       const clear = await sampleQuality('clear');
-      assert.ok(clear.ssao >= 2 && clear.bloom >= 3 && clear.targets >= 5 && clear.shadowSize === 1024, JSON.stringify(clear));
+      assert.ok(clear.ssao >= 2 && clear.bloom >= 3 && clear.targets >= 5 && clear.shadowSize === 1792 && clear.farSize === 2048, JSON.stringify(clear));
       const economy = await sampleQuality('economy');
-      assert.deepEqual(economy, { ssao: 0, bloom: 0, targets: 0, shadowSize: 384 });
+      assert.deepEqual(economy, { ssao: 0, bloom: 0, targets: 0, shadowSize: 384, farSize: 896 });
       await reload();
       assert.equal(await evaluate('__FORZERO__.ui.settingsGraphicsQuality.value'), 'economy');
       assert.deepEqual(await evaluate('qualityTrace.read()'), economy);
       const restored = await sampleQuality('clear');
-      assert.ok(restored.ssao >= 2 && restored.bloom >= 3 && restored.targets === clear.targets && restored.shadowSize === clear.shadowSize,
+      assert.ok(restored.ssao >= 2 && restored.bloom >= 3 && restored.targets === clear.targets && restored.shadowSize === clear.shadowSize && restored.farSize === clear.farSize,
         JSON.stringify(restored));
-      await sampleQuality('standard');
+      const standard = await sampleQuality('standard');
+      assert.ok([640,1024].includes(standard.shadowSize) && standard.farSize === 1536, JSON.stringify(standard));
       await change('settingsLanguage', 'en');
       assert.equal(await evaluate('__FORZERO__.ui.settingsResolution.selectedOptions[0].textContent.includes("Previous")'), true);
       await change('settingsAA', 'off');

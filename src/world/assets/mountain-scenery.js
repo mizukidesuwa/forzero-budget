@@ -33,6 +33,32 @@ function faceNormal(a, b, c) {
 }
 
 /**
+ * Radial stone surround with dark glazing. The local frame looks out of the wall,
+ * with its origin at the spring line (or the centre of a circular gable light).
+ * @param {ScenerySink} scenery
+ * @param {(u:number, y:number, out:number) => number[]} pt
+ * @param {number[]} normal
+ * @param {number} radius
+ * @param {number} rim
+ * @param {string} glass
+ * @param {boolean} [round]
+ */
+function emitFanlight(scenery, pt, normal, radius, rim, glass, round = false) {
+  const center = pt(0, 0, 0.046);
+  let inner = pt(radius, 0, 0.046), outer = pt(radius + rim, 0, 0.065);
+  for (let i = 1; i <= (round ? 12 : 6); i++) {
+    const a = Math.PI * i / 6, c = Math.cos(a), s = Math.sin(a);
+    const next = pt(radius * c, radius * s, 0.046);
+    const edge = pt((radius + rim) * c, (radius + rim) * s, 0.065);
+    const key = !round && (i === 3 || i === 4);
+    scenery.triangle(center, inner, next, glass, normal);
+    scenery.quad(inner, outer, edge, next, key ? colonialHouseStyle.trim : colonialHouseStyle.quoin, normal);
+    inner = next;
+    outer = edge;
+  }
+}
+
+/**
  * Emit a complete watertight Hong Kong colonial / waterworks building with pitched tiled roof.
  * @param {{ x: number, z: number, width: number, depth: number, height?: number, style?: 'brick' | 'ochre' | 'stone', yaw?: number }} spec
  * @param {{ scenery: ScenerySink, footprint?: FootprintSink | null }} sinks
@@ -51,6 +77,8 @@ export function emitColonialHouse(
   const roofH = clamp(Math.min(width, depth) * 0.24, 1.35, Math.max(1.35, height * 0.34));
   const wallTop = Math.max(2.6, height - roofH);
   const wallCol = colonialHouseStyle.walls[style] ?? colonialHouseStyle.walls.brick;
+  const hall = colonialHouseStyle.hall;
+  const isHall = style === 'brick' && width >= hall.minWidth && depth >= hall.minDepth && wallTop >= hall.minWall;
 
   // Grounded granite plinth and main masonry body.
   scenery.box(pt(0, (plinthH - 0.28) * 0.5, 0), [width + 0.34, plinthH + 0.28, depth + 0.34], colonialHouseStyle.plinth, yaw);
@@ -70,52 +98,80 @@ export function emitColonialHouse(
   }
 
   // Facade windows along front/back and sides.
-  const floors = Math.max(1, Math.min(3, Math.round((wallTop - plinthH - 0.5) / 2.25)));
+  const floors = isHall ? 1 : Math.max(1, Math.min(3, Math.round((wallTop - plinthH - 0.5) / 2.25)));
   const floorSpan = (wallTop - plinthH - 0.45) / floors;
   const frontBays = Math.max(1, Math.min(5, Math.floor((width - 1.4) / 2.3)));
   const sideBays = Math.max(1, Math.min(4, Math.floor((depth - 1.4) / 2.3)));
 
-  /** @param {number} u @param {number} yc @param {number} v @param {number} w @param {number} h @param {boolean} zFace @param {number} sign */
-  const emitWindow = (u, yc, v, w, h, zFace, sign) => {
+  /** @param {number} u @param {number} yc @param {number} v @param {boolean} zFace @param {number} sign @param {boolean} [door] */
+  const emitOpening = (u, yc, v, zFace, sign, door = false) => {
     const n = zFace ? dir(0, 0, sign) : dir(sign, 0, 0);
+    const r = isHall ? (door ? 0.85 : 0.64) : 0.50;
+    const head = isHall ? wallTop - r - 0.62 : door ? Math.min(plinthH + 1.88, wallTop - 0.28) : yc + Math.min(0.69, floorSpan * 0.29);
+    const bottom = door ? plinthH : isHall ? plinthH + 0.60 : yc - Math.min(0.69, floorSpan * 0.29);
+    const h = head - bottom;
     /** @param {number} du @param {number} dy @param {number} out */
     const wp = (du, dy, out) => zFace
-      ? pt(u + du, yc + dy, v + sign * out)
-      : pt(u + sign * out, yc + dy, v + du);
-    const frameQ = (/** @type {number} */ hw, /** @type {number} */ hh, /** @type {number} */ out, /** @type {string} */ col) => {
-      const a = wp(-hw * sign, -hh, out), b = wp(hw * sign, -hh, out);
-      const c = wp(hw * sign, hh, out), d = wp(-hw * sign, hh, out);
-      if (zFace) scenery.quad(a, b, c, d, col, n);
-      else scenery.quad(d, c, b, a, col, n);
+      ? pt(u + sign * du, head + dy, v + sign * out)
+      : pt(u + sign * out, head + dy, v - sign * du);
+    /** @param {number} l @param {number} b @param {number} r @param {number} t @param {number} out @param {string} col */
+    const panel = (l, b, r, t, out, col) => {
+      scenery.quad(wp(l, b, out), wp(r, b, out), wp(r, t, out), wp(l, t, out), col, n);
     };
-    frameQ(w * 0.5 + 0.11, h * 0.5 + 0.11, 0.025, colonialHouseStyle.trim);
-    frameQ(w * 0.5, h * 0.5, 0.042, colonialHouseStyle.glass);
-    frameQ(0.035, h * 0.5, 0.055, colonialHouseStyle.trim);
-    scenery.box(wp(0, -h * 0.5 - 0.11, 0.07), zFace ? [w + 0.30, 0.11, 0.18] : [0.18, 0.11, w + 0.30], colonialHouseStyle.sill, yaw);
+    const trim = colonialHouseStyle.quoin;
+    panel(-r - 0.14, -h, r + 0.14, isHall ? 0 : 0.12, 0.025, trim);
+    panel(-r, -h, r, 0, 0.046, door ? colonialHouseStyle.shutter : colonialHouseStyle.glass);
+    if (isHall) {
+      emitFanlight(scenery, wp, n, r, 0.14, colonialHouseStyle.fanlight);
+      panel(-r - 0.20, -0.065, r + 0.20, 0.035, 0.082, colonialHouseStyle.trim);
+      if (door) {
+        panel(-r, -h * 0.22, r, 0, 0.055, colonialHouseStyle.glass);
+        panel(-r, -h * 0.22 - 0.04, r, -h * 0.22 + 0.04, 0.060, trim);
+      }
+    } else if (!door) {
+      for (const s of [-1, 1]) panel(s * 0.77 - 0.115, -h, s * 0.77 + 0.115, 0, 0.062, colonialHouseStyle.shutter);
+    }
+    panel(-0.033, -h, 0.033, 0, 0.067, door ? colonialHouseStyle.eaves : trim);
+    if (!door) panel(-r, -h * 0.43 - 0.034, r, -h * 0.43 + 0.034, 0.073, trim);
+    const span = r * 2 + 0.42;
+    if (door) {
+      scenery.box(wp(0, -h - 0.11, 0.14), zFace ? [span, 0.22, 0.32] : [0.32, 0.22, span], colonialHouseStyle.sill, yaw);
+    } else {
+      // Fold the sill back to the wall. Its rear face is entirely inside the masonry.
+      const l = -span * 0.5, r = span * 0.5, b = -h - 0.11, t = -h;
+      panel(l, b, r, t, 0.18, colonialHouseStyle.sill);
+      scenery.quad(wp(l,t,0.18), wp(r,t,0.18), wp(r,t,0), wp(l,t,0), trim, [0,1,0]);
+      scenery.quad(wp(l,b,0), wp(r,b,0), wp(r,b,0.18), wp(l,b,0.18), colonialHouseStyle.plinth, [0,-1,0]);
+      for (const s of [-1, 1]) {
+        const a = wp(s*r,b,0.18), b0 = wp(s*r,b,0), c = wp(s*r,t,0), d = wp(s*r,t,0.18);
+        const norm = zFace ? dir(s * sign, 0, 0) : dir(0, 0, -s * sign);
+        if (s > 0) scenery.quad(a, b0, c, d, trim, norm);
+        else scenery.quad(d, c, b0, a, trim, norm);
+      }
+    }
   };
 
   for (let f = 0; f < floors; f++) {
     const yc = plinthH + 0.25 + floorSpan * (f + 0.52);
-    const wh = Math.min(1.38, floorSpan * 0.58);
     for (let b = 0; b < frontBays; b++) {
       const u = ((b + 0.5) / frontBays - 0.5) * (width - 1.5);
       for (const s of [-1, 1]) {
-        if (f === 0 && s === 1 && b === Math.floor(frontBays / 2)) {
-          // Ground-floor arched stone doorway on front (+Z) face.
-          scenery.box(pt(u, plinthH + 1.05, depth * 0.5 + 0.06), [1.35, 2.1, 0.16], colonialHouseStyle.quoin, yaw);
-          scenery.box(pt(u, plinthH + 0.98, depth * 0.5 + 0.11), [0.96, 1.92, 0.10], colonialHouseStyle.eaves, yaw);
-          continue;
+        emitOpening(u, yc, s * depth * 0.5, true, s, f === 0 && s === 1 && b === Math.floor(frontBays / 2));
+        if (isHall && b > 0) {
+          const pier = (b / frontBays - 0.5) * (width - 1.5);
+          scenery.box(pt(pier, (wallTop + plinthH) * 0.5, s * depth * 0.5),
+            [0.32, wallTop - plinthH, 0.20], brickChimneyStyle.brickDark, yaw);
         }
-        emitWindow(u, yc, s * depth * 0.5, 1.05, wh, true, s);
       }
     }
     for (let b = 0; b < sideBays; b++) {
       const v = ((b + 0.5) / sideBays - 0.5) * (depth - 1.5);
-      for (const s of [-1, 1]) emitWindow(s * width * 0.5, yc, v, 1.0, wh, false, s);
+      const entry = isHall && sideBays % 2 === 1 && b === Math.floor(sideBays / 2);
+      for (const s of [-1, 1]) emitOpening(s * width * 0.5, yc, v, false, s, entry);
     }
   }
 
-  // Watertight hipped terracotta roof with overhanging eaves and granite chimney.
+  // A slate gable over the engine hall, hipped tile roofs over residences.
   const oh = 0.45;
   const hw = width * 0.5 + oh, hd = depth * 0.5 + oh;
   const fl = pt(-hw, wallTop, hd), fr = pt(hw, wallTop, hd);
@@ -123,7 +179,26 @@ export function emitColonialHouse(
   const soffitN = dir(0, -1, 0);
   scenery.quad(fl, bl, br, fr, colonialHouseStyle.eaves, soffitN);
 
-  if (width >= depth) {
+  if (isHall) {
+    const rl = pt(-hw, height, 0), rr = pt(hw, height, 0);
+    scenery.quad(fl, fr, rr, rl, colonialHouseStyle.slate, faceNormal(fl, fr, rr));
+    scenery.quad(br, bl, rl, rr, colonialHouseStyle.slateDark, faceNormal(br, bl, rl));
+    scenery.box(pt(0, height, 0), [hw * 2 + 0.14, 0.18, 0.28], colonialHouseStyle.slateDark, yaw);
+    for (const sign of [-1, 1]) {
+      const n = dir(sign, 0, 0);
+      const a = pt(sign * hw, wallTop, sign * hd), b = pt(sign * hw, wallTop, -sign * hd);
+      const crown = pt(sign * hw, height, 0);
+      scenery.triangle(a, b, crown, wallCol, n);
+      const center = wallTop + roofH * 0.36;
+      const r = roofH * 0.19;
+      /** @param {number} u @param {number} dy @param {number} [out] */
+      const light = (u, dy, out = 0.08) => pt(sign * (hw + out), center + dy, -sign * u);
+      emitFanlight(scenery, light, n, r, 0.14, colonialHouseStyle.fanlight, true);
+      scenery.quad(light(-r,-0.03), light(r,-0.03), light(r,0.03), light(-r,0.03), colonialHouseStyle.trim, n);
+      scenery.quad(light(-0.03,-r), light(0.03,-r), light(0.03,r), light(-0.03,r), colonialHouseStyle.trim, n);
+      for (const eave of [a, b]) scenery.tube(eave, crown, 0.10, 0.10, colonialHouseStyle.sill, 4, false);
+    }
+  } else if (width >= depth) {
     const ridgeHalf = Math.max(0.35, (width - depth * 0.62) * 0.5);
     const rl = pt(-ridgeHalf, height, 0), rr = pt(ridgeHalf, height, 0);
     scenery.quad(fl, fr, rr, rl, colonialHouseStyle.roof, faceNormal(fl, fr, rr));
@@ -131,7 +206,6 @@ export function emitColonialHouse(
     scenery.triangle(bl, fl, rl, colonialHouseStyle.roofDark, faceNormal(bl, fl, rl));
     scenery.triangle(fr, br, rr, colonialHouseStyle.roof, faceNormal(fr, br, rr));
     scenery.box(pt(0, height + 0.03, 0), [ridgeHalf * 2 + 0.24, 0.14, 0.24], colonialHouseStyle.ridge, yaw);
-    scenery.box(pt(ridgeHalf * 0.55, height + 0.28, -depth * 0.16), [0.58, 0.85, 0.58], colonialHouseStyle.quoin, yaw);
   } else {
     const ridgeHalf = Math.max(0.35, (depth - width * 0.62) * 0.5);
     const rf = pt(0, height, ridgeHalf), rb = pt(0, height, -ridgeHalf);
@@ -140,7 +214,13 @@ export function emitColonialHouse(
     scenery.triangle(fl, fr, rf, colonialHouseStyle.roof, faceNormal(fl, fr, rf));
     scenery.triangle(br, bl, rb, colonialHouseStyle.roofDark, faceNormal(br, bl, rb));
     scenery.box(pt(0, height + 0.03, 0), [0.24, 0.14, ridgeHalf * 2 + 0.24], colonialHouseStyle.ridge, yaw);
-    scenery.box(pt(-width * 0.16, height + 0.28, ridgeHalf * 0.55), [0.58, 0.85, 0.58], colonialHouseStyle.quoin, yaw);
+  }
+  if (!isHall) {
+    // Start in the wall volume so the stack also meets steep roofs at its low corner.
+    const u = width >= depth ? width * 0.23 : -width * 0.16;
+    const v = width >= depth ? -depth * 0.16 : depth * 0.23;
+    scenery.box(pt(u, wallTop + roofH * 0.5 + 0.26, v), [0.53, roofH + 0.52, 0.53], colonialHouseStyle.quoin, yaw);
+    scenery.box(pt(u, height + 0.58, v), [0.64, 0.12, 0.64], colonialHouseStyle.eaves, yaw);
   }
 
   footprint?.(x, z, width, depth, yaw, height);
@@ -232,15 +312,16 @@ export function emitCliffOutcrop(
       const j = (i + 1) % sides;
       const sideCol = i % 2 === 0 ? cliffOutcropStyle.mid : cliffOutcropStyle.shadow;
       const capCol = mossyTop && i % 2 === 0 ? cliffOutcropStyle.moss : cliffOutcropStyle.top;
-      scenery.triangle(base[i], base[j], shoulder[j], cliffOutcropStyle.base, faceNormal(base[i], base[j], shoulder[j]));
-      scenery.triangle(base[i], shoulder[j], shoulder[i], sideCol, faceNormal(base[i], shoulder[j], shoulder[i]));
-      scenery.triangle(shoulder[i], shoulder[j], peak, capCol, faceNormal(shoulder[i], shoulder[j], peak));
+      scenery.triangle(base[i], shoulder[j], base[j], cliffOutcropStyle.base, faceNormal(base[i], shoulder[j], base[j]));
+      scenery.triangle(base[i], shoulder[i], shoulder[j], sideCol, faceNormal(base[i], shoulder[i], shoulder[j]));
+      scenery.triangle(shoulder[i], peak, shoulder[j], capCol, faceNormal(shoulder[i], peak, shoulder[j]));
     }
   };
 
-  emitPrism(0, 0, width * 0.44, height, depth * 0.44, 0.25, true);
-  emitPrism(-width * 0.24, depth * 0.14, width * 0.28, height * 0.72, depth * 0.30, 1.35, false);
-  emitPrism(width * 0.22, -depth * 0.16, width * 0.25, height * 0.56, depth * 0.26, 2.45, true);
+  const fracture = hash01(x, z) - 0.5;
+  emitPrism(0, 0, width * 0.44, height, depth * 0.44, 0.25 + fracture, true);
+  emitPrism(-width * 0.24, depth * 0.14, width * 0.28, height * (0.72 + fracture * 0.18), depth * 0.30, 1.35, false);
+  emitPrism(width * 0.22, -depth * 0.16, width * 0.25, height * (0.56 - fracture * 0.18), depth * 0.26, 2.45, true);
 
   footprint?.(x, z, width * 0.9, depth * 0.9, yaw, height);
 }
@@ -425,24 +506,43 @@ export function emitBrickChimney(
   /** @param {number} u @param {number} y @param {number} v */
   const pt = (u, y, v) => [x + u * cos + v * sin, y, z - u * sin + v * cos];
   const plinthH = clamp(height * 0.18, 1.8, 3.2);
-  const shaftBot = plinthH;
   const shaftTop = height - 0.85;
   const baseR = width * 0.52;
   const topR = width * 0.31;
 
-  // Square granite base pedestal + belt course.
-  scenery.box(pt(0, (plinthH - 0.65) * 0.5, 0), [width * 1.15, plinthH + 0.65, width * 1.15], brickChimneyStyle.plinth, yaw);
+  // Granite foot, ventilated brick base, projecting sill for the stack.
+  scenery.box(pt(0, -0.10, 0), [width * 1.15, 1.1, width * 1.15], brickChimneyStyle.plinth, yaw);
+  scenery.box(pt(0, (plinthH + 0.45) * 0.5, 0), [width * 1.12, plinthH - 0.45, width * 1.12], brickChimneyStyle.brickDark, yaw);
   scenery.box(pt(0, plinthH + 0.12, 0), [width * 1.24, 0.26, width * 1.24], brickChimneyStyle.band, yaw);
+  const ventR = Math.min(width * 0.19, plinthH * 0.22);
+  const head = plinthH - ventR - 0.28;
+  for (const [dx, dz] of [[0, 1], [1, 0], [0, -1], [-1, 0]]) {
+    /** @param {number} u @param {number} y @param {number} d */
+    const face = (u, y, d) => pt(dx * d + dz * u, y, dz * d - dx * u);
+    const n = [dx * cos + dz * sin, 0, dz * cos - dx * sin];
+    /** @param {number} u @param {number} dy @param {number} out */
+    const vent = (u, dy, out) => face(u, head + dy, width * 0.56 + out);
+    const bottom = 0.45 - head;
+    scenery.quad(vent(-ventR, bottom, 0.046), vent(ventR, bottom, 0.046),
+      vent(ventR, 0, 0.046), vent(-ventR, 0, 0.046), brickChimneyStyle.flue, n);
+    emitFanlight(scenery, vent, n, ventR, 0.11, brickChimneyStyle.flue);
 
-  // Two-stage tapered octagonal brick stack + stone belt rings + corbelled crown.
-  const midY = shaftBot + (shaftTop - shaftBot) * 0.52;
-  const midR = (baseR + topR) * 0.5;
-  scenery.tube(pt(0, shaftBot + 0.20, 0), pt(0, midY, 0), baseR, midR, brickChimneyStyle.brick, 8, true);
-  scenery.tube(pt(0, midY - 0.08, 0), pt(0, midY + 0.16, 0), midR * 1.10, midR * 1.08, brickChimneyStyle.band, 8, true);
-  scenery.tube(pt(0, midY + 0.14, 0), pt(0, shaftTop, 0), midR, topR, brickChimneyStyle.brickDark, 8, true);
-  scenery.tube(pt(0, shaftTop - 0.04, 0), pt(0, height - 0.28, 0), topR * 1.22, topR * 1.32, brickChimneyStyle.brick, 8, true);
-  scenery.tube(pt(0, height - 0.30, 0), pt(0, height, 0), topR * 1.36, topR * 1.30, brickChimneyStyle.band, 8, true);
-  scenery.box(pt(0, height + 0.02, 0), [topR * 1.15, 0.12, topR * 1.15], brickChimneyStyle.flue, yaw);
+    // The square shaft flares at the crown and folds back inside the rim.
+    /** @param {number} y0 @param {number} r0 @param {number} y1 @param {number} r1 @param {string} col */
+    const course = (y0, r0, y1, r1, col) => {
+      const a = face(-r0, y0, r0), b = face(r0, y0, r0), c = face(r1, y1, r1);
+      scenery.quad(a, b, c, face(-r1, y1, r1), col, faceNormal(a, b, c));
+    };
+    course(plinthH + 0.25, baseR, shaftTop, topR, brickChimneyStyle.brick);
+    course(shaftTop, topR, height - 0.34, topR * 1.25, brickChimneyStyle.brickDark);
+    course(height - 0.34, topR * 1.25, height - 0.20, topR * 1.32, brickChimneyStyle.brick);
+    course(height - 0.20, topR * 1.32, height, topR * 1.32, brickChimneyStyle.band);
+    course(height, topR * 1.32, height, topR * 0.74, brickChimneyStyle.band);
+    course(height, topR * 0.74, shaftTop, topR * 0.74, brickChimneyStyle.flue);
+  }
+  const bore = topR * 0.74;
+  scenery.quad(pt(-bore, shaftTop, bore), pt(bore, shaftTop, bore),
+    pt(bore, shaftTop, -bore), pt(-bore, shaftTop, -bore), brickChimneyStyle.flue, [0, 1, 0]);
 
   footprint?.(x, z, width * 1.15, width * 1.15, yaw, height);
 }
@@ -516,6 +616,8 @@ export function emitMountainPine(
   scenery.tube([x, -0.35, z], [x, trunkTop, z], 0.22 * s, 0.07 * s, mountainPineStyle.trunk, 6, false);
 
   const layers = 5;
+  const lean = yaw + TAU * hash01(x, z, 41);
+  const dx = Math.cos(lean) * 0.4 * s, dz = Math.sin(lean) * 0.4 * s;
   const colors = [
     mountainPineStyle.low,
     mountainPineStyle.low,
@@ -529,30 +631,23 @@ export function emitMountainPine(
     const y1 = height * (0.50 + t * 0.46) + (l === layers - 1 ? 0.35 * s : 0);
     const r = (2.15 * (1 - t * 0.62) + (l % 2 === 0 ? 0.14 : -0.06)) * s;
     const sides = 6;
-    const rot = yaw + l * 0.42;
+    const rot = lean + l * 0.78;
+    const cx = x + dx * t, cz = z + dz * t;
     const col = colors[l];
     /** @type {number[][]} */
     const ring = [];
     for (let i = 0; i < sides; i++) {
       const a = rot + (i / sides) * TAU;
-      const wob = 0.88 + 0.20 * hash01(x, z, l * 7 + i);
-      ring.push([x + Math.cos(a) * r * wob, y0 + (i % 2 === 0 ? 0.12 : -0.10) * s, z + Math.sin(a) * r * wob]);
+      const wob = 0.77 + 0.34 * hash01(x, z, l * 7 + i);
+      const droop = (wob - 0.86) * s;
+      ring.push([cx + Math.cos(a) * r * wob, y0 - droop, cz + Math.sin(a) * r * wob]);
     }
-    const apex = [x + Math.cos(rot) * 0.05 * s, y1, z + Math.sin(rot) * 0.05 * s];
-    const center = [x, y0 - 0.08 * s, z];
+    const apex = [cx + dx * 0.25, y1, cz + dz * 0.25];
+    const center = [cx, y0 - 0.30 * s, cz];
     for (let i = 0; i < sides; i++) {
       const j = (i + 1) % sides;
-      foliage.triangle(ring[i], ring[j], apex, col, faceNormal(ring[i], ring[j], apex));
-      const midAngle = rot + ((i + 0.5) / sides) * TAU;
-      const underNormal = [Math.cos(midAngle) * 0.34, -0.45, Math.sin(midAngle) * 0.34];
-      const uLen = Math.hypot(underNormal[0], underNormal[1], underNormal[2]);
-      foliage.triangle(
-        ring[j],
-        ring[i],
-        center,
-        mountainPineStyle.low,
-        [underNormal[0] / uLen, underNormal[1] / uLen, underNormal[2] / uLen],
-      );
+      foliage.triangle(ring[i], apex, ring[j], col, faceNormal(ring[i], apex, ring[j]));
+      foliage.triangle(ring[i], ring[j], center, mountainPineStyle.low, faceNormal(ring[i], ring[j], center));
     }
   }
 

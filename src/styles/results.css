@@ -1,0 +1,76 @@
+#medalDialog { width:min(620px,calc(100% - 28px)); }
+.medal-unlocks { color:#dec8ff; border-color:#9e77df4a; background:#251c39; padding:8px 10px; margin-top:8px; }
+.medal-scroll { max-height:min(57svh,475px); overflow:auto; margin-top:10px; scrollbar-width:thin; }
+.medal-group-title { position:sticky; top:0; margin:0; background:var(--control); color:var(--ink); padding:9px 10px; font-size:.9rem; font-weight:700; }
+.medal-list { list-style:none; margin:0; padding:0; border-top:1px solid var(--line); }
+.medal-item { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:9px; padding:8px 2px; border-bottom:1px solid var(--line); }
+.medal-info { min-width:0; }
+.medal-info strong { display:block; font-size:.86rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.medal-info small { display:block; margin-top:2px; color:#b7c9bb; font:500 .74rem var(--mono); }
+.medal-pill { display:inline-flex; align-items:center; justify-content:center; min-width:44px; padding:3px 8px; border-radius:var(--radius); font-size:.74rem; font-weight:700; border:1px solid #8ea59640; background:var(--control); color:var(--muted); }
+.medal-pill[data-tier="author"] { border-color:#c69effb8; background:#3b215d; color:#edd9ff; box-shadow:0 0 12px #b07cf940; }
+.medal-pill[data-tier="gold"] { border-color:#f4d36eb8; background:#463616; color:#ffeaa3; }
+.medal-pill[data-tier="silver"] { border-color:#c8d8e6b8; background:#2d3944; color:#e6f0f8; }
+.medal-pill[data-tier="bronze"] { border-color:#d3956ab8; background:#3f291c; color:#f6cfb0; }
+.medal-go { min-height:34px; padding:0 11px; font-size:.78rem; white-space:nowrap; }
+
+.review-table [data-gap="ahead"] { color:var(--signal); }
+.review-table [data-gap="behind"] { color:var(--danger); }
+.callout.has-review { display:flex; flex-direction:column; align-items:center; width:min(615px,calc(100% - 18px)); min-width:0; max-width:none; max-height:calc(100% - 48px); padding:14px 18px 12px; }
+.callout.has-review > :not(.race-review) { flex:none; }
+.callout.has-review p { margin-top:6px; }
+.race-review { min-height:0; width:100%; margin-top:10px; overflow:auto; scrollbar-width:thin; text-align:left; }
+.review-title { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:8px; margin:12px 0 3px; }
+.review-title strong { font-size:.83rem; }
+.review-title span { color:var(--muted); font-size:.71rem; }
+.corner-review { display:grid; gap:4px; padding:9px 11px; border:1px solid var(--line); border-radius:var(--radius); background:var(--control); color:var(--muted); font-size:.78rem; }
+.corner-review strong { font-size:.85rem; color:var(--signal); }
+.review-feedback { display:grid; gap:4px; margin-top:8px; padding:8px 11px; border:1px solid var(--line); border-radius:var(--radius); background:var(--control); color:var(--ink); font-size:.75rem; }
+.review-feedback strong { color:var(--signal); font-size:.8rem; }
+.review-feedback button { justify-self:start; }
+.review-table { border-collapse:collapse; width:100%; font-size:.76rem; text-align:right; }
+.review-table thead th { position:sticky; top:0; background:var(--surface); color:var(--muted); font-weight:500; }
+.review-table td, .review-table th { padding:7px 4px; border-bottom:1px solid var(--line); }
+.review-table th:first-child { text-align:left; }
+.review-table tbody th { font-weight:500; }
+.review-table td { font-variant-numeric:tabular-nums; font-family:var(--mono); }
+
+.finish-actions { display:flex; flex-wrap:wrap; justify-content:center; gap:var(--gap); }
+.callout.has-review .action { min-width:0; margin-top:6px; }
+.callout.has-review .review-feedback strong,.callout.has-review .review-title strong,.callout.has-review .corner-review strong { font-size:.9rem; }
+.callout.has-review .race-review > [data-ride-clip] { min-height:36px; }
+.callout.has-review #callDetail { max-height:4.5em; overflow:auto; }
+.stage:has(#callout.has-review:not([hidden])) .stage-controls { top:8px; right:8px; }
+.callout.has-review {
+  background:var(--surface);
+  --result-top:calc(var(--stage-controls-height,42px) + 15px);
+  top:var(--result-top); transform:translateX(-50%);
+  max-height:calc(100% - var(--result-top) - 9px);
+}
+.review-table tbody th { overflow-wrap:anywhere; }
+@media (max-width:640px),(max-height:500px) {
+  .callout.has-review { padding:10px; overflow:auto; }
+  .callout.has-review .action { padding:5px 7px; min-height:34px; font-size:.76rem; }
+  .callout.has-review .race-review { min-height:70px; }
+  .finish-actions { gap:4px; }
+  .medal-info small { font-size:.72rem; }
+  .medal-go { min-height:38px; }
+}
+@media (max-height:500px) and (orientation:landscape) {
+  .callout.has-review {
+    display:grid; grid-template-columns:minmax(128px,1fr) minmax(0,2.4fr);
+    grid-template-rows:auto auto auto minmax(0,1fr) auto; gap:4px 10px;
+    align-items:start; justify-items:stretch; padding:8px; text-align:left;
+    height:calc(100% - var(--result-top) - 9px);
+  }
+  .callout.has-review #callValue { font-size:1.32rem; }
+  .callout.has-review #callDetail { margin-top:4px; font-size:.72rem; }
+  .callout.has-review .race-review { grid-area:1/2/5/3; margin-top:0; height:100%; }
+  .callout.has-review .finish-actions { grid-area:5/1/6/3; }
+  .race-review > [data-ride-clip]:disabled { display:none; }
+  .race-review > [data-ride-clip][disabled] + .review-title { margin-top:0; }
+  .review-table td,.review-table th { padding:4px; }
+}
+@media (max-width:1024px),(max-height:500px) {
+  .stage:has(#callout.has-review:not([hidden])) #sceneHud { visibility:hidden; }
+}

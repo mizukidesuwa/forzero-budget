@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 import { PHYSICS_STEP } from '../src/core/clock.js';
@@ -24,6 +25,7 @@ const output = new URL('../src/world/maps/packs/tai-tam-tuk.json', import.meta.u
 const bounds = { minX: -200, maxX: 200, minZ: -240, maxZ: 240 };
 const columns = 77, rows = 93;
 const dx = 400 / (columns - 1), dz = 480 / (rows - 1);
+const roadBuffer = 8;
 const crest = 8, summit = 50, pool = 1.5;
 const damWest = [-89, 116], damEast = [22, 145], pass = [46, -156], cove = [-119, 87];
 const bridge = { id: 'cycle-footbridge', x: 114, z: 94, yaw: Math.atan2(2, 5), span: 34 };
@@ -166,17 +168,44 @@ const lakeIndex = indexStreets([thalweg], 83);
 const lakeWidths = [[0, 6], [34, 16], [91, 13], [137, 23], [174, 12], [220, 27], [258, 16], [310, 34], [370, 25]];
 const widthAt = profile(lakeWidths);
 const swell = (x, z, cx, cz, rx, rz) => Math.exp(-(((x - cx) / rx) ** 2 + ((z - cz) / rz) ** 2));
-function bedrock(x, z) {
+// Tai Tam Country Park's rain-cut catchment is compressed into a broken
+// rim and shorter spurs. These heights are designed for the riding scale.
+// https://www.afcd.gov.hk/english/country/cou_vis/cou_vis_cou/cou_vis_cou_tt/cou_vis_cou_tt.html
+const ridges = [
+  // crest x, z, half width, length, rise, eastward drift per metre south
+  [-109, -235, 61, 78, 46, -.32], [-42, -239, 49, 56, 48, .45],
+  [25, -238, 49, 44, 33, -.2], [142, -229, 56, 90, 34, -.24],
+  [-154, -162, 28, 52, 21, .19], [-115, -87, 48, 93, 18, -.35],
+  [-35, -134, 47, 61, 17, .33], [111, -169, 46, 56, 16, -.38],
+  [-131, 4, 42, 57, 13, .59], [144, 35, 48, 75, 12, .53],
+];
+function watershed(x, z) {
+  let ridge = 0;
+  for (const [cx, cz, rx, rz, rise, drift] of ridges) {
+    const u = Math.abs((x - cx - drift * (z - cz)) / rx), v = Math.abs((z - cz) / rz);
+    ridge = Math.max(ridge, rise * (1 - Math.max(u, v, .75 * (u + v))));
+  }
+  const cut = 11 * swell(x, z, -125 + 14 * Math.sin(z / 19), -109, 9, 88)
+    + 9 * swell(x, z, -51 + 12 * Math.sin(z / 15), -95, 8, 72)
+    + 7 * swell(x, z, 117 + 10 * Math.sin(z / 12), -197, 8, 56);
+  return ridge - cut;
+}
+function bedrock(x, z, detail = 0) {
   const relief = 6 + 40 * swell(x, z, -104, -153, 102, 121) + 50 * swell(x, z, 135, -194, 82, 113)
     + 20 * swell(x, z, 22, -209, 77, 66) + 18 * swell(x, z, -178, 11, 50, 74)
     + 13 * swell(x, z, -40, 202, 68, 47) + 2.3 * Math.sin(z / 23 + x / 36) + 1.6 * Math.cos(x / 20 - z / 46);
   const ravine = 14 * Math.tanh((x + 93 + 16 * Math.sin(z / 25)) / 3.1) * swell(x, z, -94, -103, 35, 95);
   const spur = 18 * Math.tanh((z + 176 - x * .29) / 3.4) * swell(x, z, -26, -178, 77, 30);
+  const upland = relief + ravine + spur + detail * watershed(x, z);
   const { distance, station } = nearest(lakeIndex, x, z);
-  if (!Number.isFinite(distance)) return relief + ravine + spur;
-  const bank = distance - widthAt(station);
+  if (!Number.isFinite(distance)) return upland;
+  // Side arms cut into the old river valley. Keep the dry tips above water
+  // between them, including the landing at the boathouse.
+  const mouths = 19 * swell(x, z, -39, 13, 29, 8) + 16 * swell(x, z, -18, 74, 25, 10)
+    + 14 * swell(x, z, 49, -67, 25, 9) - 8 * swell(x, z, -18, -10, 16, 16);
+  const bank = distance - widthAt(station) - detail * mouths;
   const waterbed = Math.max(-8.5, bank * .11 - 3.8 * ease(-bank / 14)) + 10 * ease((bank - 6) / 11);
-  return mix(waterbed, relief + ravine + spur, ease((bank - 5) / 30));
+  return mix(waterbed, upland, ease((bank - 5) / 30));
 }
 
 function makeCauseway(l, start, end, panels, side, toe, top, foot) {
@@ -185,9 +214,12 @@ function makeCauseway(l, start, end, panels, side, toe, top, foot) {
   for (let i = 0; i < panels; i++) {
     const a = at(mix(start, end, i / panels)), b = at(mix(start, end, (i + 1) / panels));
     const yaw = -Math.atan2(b.z - a.z, b.x - a.x);
+    // Recess the outer cornice below the crest so the lake is visible beyond
+    // the parapet. Stagger adjoining coping courses to avoid coplanar seams.
+    const coping = top - 3.2 + (i % 2) * .03;
     structures.push({ id: 'masonry-arch', x: round((a.x + b.x) / 2), z: round((a.z + b.z) / 2),
       yaw: round(yaw, 5), width: round(Math.hypot(b.z - a.z, b.x - a.x) - .08), depth: 8,
-      height: round(top - foot), bays: 3, collides: true, foundation: foot, coping: top });
+      height: round(coping - foot), bays: 3, collides: true, foundation: foot, coping });
   }
   return structures;
 }
@@ -221,9 +253,10 @@ function local(p, x, z) {
 const seabed = (x, z) => -1.85 + .42 * Math.sin(x / 27 + z / 44);
 function coastalShelf(x, z, height, roadEdge) {
   const west = x - bounds.minX, east = bounds.maxX - x, south = bounds.maxZ - z;
-  const widthW = 34 + 9 * Math.sin(z / 37) + 5 * Math.cos(z / 19);
-  const widthE = 30 + 10 * Math.sin(z / 49) + 4 * Math.cos(z / 17);
-  const widthS = 36 + 11 * Math.sin(x / 39) + 6 * Math.cos(x / 24);
+  const tide = ease((roadEdge - roadBuffer) / 8);
+  const widthW = 34 + 9 * Math.sin(z / 37) + 5 * Math.cos(z / 19) + tide * 34 * swell(x, z, -187, -95, 34, 12);
+  const widthE = 30 + 10 * Math.sin(z / 49) + 4 * Math.cos(z / 17) + tide * 52 * swell(x, z, 182, 29, 42, 16);
+  const widthS = 36 + 11 * Math.sin(x / 39) + 6 * Math.cos(x / 24) + tide * 49 * swell(x, z, 38, 220, 22, 46);
   const shore = Math.min(west / widthW, east / widthE, south / widthS);
   if (shore >= 1) return height;
   const roadShelf = (1 - ease((roadEdge - 6) / 12)) * ease(Math.min(west, east, south) / 5.2);
@@ -238,11 +271,13 @@ function makeTerrain() {
   const heights = [];
   for (let r = 0; r < rows; r++) for (let col = 0; col < columns; col++) {
     const x = bounds.minX + col * dx, z = bounds.minZ + r * dz;
-    let y = bedrock(x, z);
     const underSpan = Math.abs((x - bridge.x) * Math.cos(bridge.yaw) - (z - bridge.z) * Math.sin(bridge.yaw)) < 12;
     const near = nearest(roadIndex, x, z, seg => underSpan && seg.path === fly.path);
+    // An 8 m buffer covers the diagonal of every grid cell touched by a
+    // carriageway. Preserve the roadbed and the individual stone foundations.
+    const edge = near.path ? near.distance - near.path.width : Infinity;
+    let y = bedrock(x, z, ease((edge - roadBuffer) / 8));
     if (near.path) {
-      const edge = near.distance - near.path.width;
       y = mix(profiles.get(near.path)(near.station), y, ease((edge - 7.5) / (y < 1 ? 9 : 17)));
     }
     y = mix(summit, y, ease(Math.max((Math.hypot(x - lookout.x, z - lookout.z) - 15.5) / 7, (z + 139) / 10)));
@@ -250,7 +285,6 @@ function makeTerrain() {
     y = mix(pool, y, ease((Math.hypot((x + 41) / 49, (z - 147) / 14) - .72) / .39));
     // Feather the undeveloped coast first. Small level foundations on that
     // coast remain intact up to their toes and can blend back into the shore.
-    const edge = near.path ? near.distance - near.path.width : Infinity;
     y = coastalShelf(x, z, y, edge);
     for (const rock of tors) {
       const gap = boxGap(x, z, rock);
@@ -278,9 +312,29 @@ function makeTerrain() {
     const rim = Math.min(x - bounds.minX, bounds.maxX - x, bounds.maxZ - z);
     heights.push(mix(seabed(x, z), y, ease(rim / 5.2)));
   }
+  fairInlet(heights);
   fairRoadbed(heights);
-  return { columns, rows, heights: heights.map(h => round(h)), color: '#82946c' };
+  return { columns, rows, heights: heights.map(h => round(h)), color: '#698867' };
 }
+function fairInlet(heights) {
+  // At the foot of the lookout the 50 m descent meets two roads. On a
+  // fixed-diagonal grid a single abrupt ledge alternates dark and bright
+  // facets. Relax only the free vertices between those roadbeds.
+  const cuts = [];
+  for (let r = 1; r < rows - 1; r++) for (let c = 1; c < columns - 1; c++) {
+    const x = bounds.minX + c * dx, z = bounds.minZ + r * dz;
+    const weight = ease((1 - Math.hypot((x - 39) / 45, (z + 119) / 25)) * 3);
+    if (weight && Math.hypot(x - lookout.x, z - lookout.z) > 15.5 && edgeGap(x, z) > roadBuffer) cuts.push([r * columns + c, weight]);
+  }
+  for (let pass = 0; pass < 5; pass++) {
+    const h = heights.slice();
+    for (const [i, weight] of cuts) {
+      const average = (h[i - 1] + h[i + 1] + h[i - columns] + h[i + columns]) / 4;
+      heights[i] = mix(h[i], average, .73 * weight);
+    }
+  }
+}
+
 // The game interpolates two planes per grid cell. A smooth spline grade alone
 // can still twist the inside wheel track on a sharp bend. Project the three
 // vertex elevations of each road triangle onto its permitted slope interval.
@@ -367,7 +421,7 @@ function location(l, d) {
   const { x, z, yaw } = offset(l.path, d);
   return { point: [x, z], heading: -yaw };
 }
-const base = { format: 'forzero-map', schemaVersion: 2, assetVersion: 7, id: 'tai-tam-tuk', mapRevision: '3',
+const base = { format: 'forzero-map', schemaVersion: 2, assetVersion: 7, id: 'tai-tam-tuk', mapRevision: '4',
   name: '香港 · 大潭笃水塘 & 柏架山道', station: '大潭笃水塘 · 百年抽水站', bounds, terrain: makeTerrain(),
   roads: lanes.map(({ id, surface, halfWidth, points }) => ({ id, surface, halfWidth, points })),
   courses, spawn: location(coast, 230), resetPoints: [location(dam, 28), location(coast, 665), location(forest, 21),
@@ -407,8 +461,8 @@ function makeAssets(ground) {
       put('stone-parapet', { x: round((a.x + b.x) / 2), z: round((a.z + b.z) / 2), yaw }, { width, depth: .55, height: 1.05 }, width / 2);
     }
   }
-  // Broad granite shoulder flags span the last grid-cell transition between
-  // the crest earthfill and the arch coping. Their outer ends bear on the arch.
+  // Divide each existing 8 m shoulder footprint into two 4 m terraces.
+  // The inner flags back the parapet and the lower row bears on the arches.
   for (const [l, start, end, side, top] of [[dam, 17, dam.path.length - 15, -1, crest],
     [dam, 17, dam.path.length - 15, 1, crest], [coast, viaductStart, viaductEnd, -1, 10.5]]) {
     const n = Math.ceil((end - start) / 4);
@@ -416,12 +470,17 @@ function makeAssets(ground) {
       const a = offset(l.path, mix(start, end, i / n), side * 9.9);
       const b = offset(l.path, mix(start, end, (i + 1) / n), side * 9.9);
       const x = round((a.x + b.x) / 2), z = round((a.z + b.z) / 2);
-      const height = round(top + .3 - ground(x, z));
-      assert.ok(height >= .25, 'Shoulder below backing stone');
-      const dimensions = { width: 8, depth: round(Math.hypot(b.x - a.x, b.z - a.z) + .08), height, collides: true };
-      const placement = { x, z, yaw: round(-Math.atan2(b.z - a.z, b.x - a.x) + Math.PI / 2, 5) };
-      if (height >= 3) put('masonry-arch', placement, { ...dimensions, bays: 1 }, 2.5);
-      else put('quarry-block', placement, dimensions, 2.5);
+      const yaw = round(-Math.atan2(b.z - a.z, b.x - a.x) + Math.PI / 2, 5);
+      const depth = round(Math.hypot(b.x - a.x, b.z - a.z) + .08);
+      for (const [u, cap] of [[2 * side, top + .28], [-2 * side, top - 1.8]]) {
+        const p = { x: round(x + u * Math.cos(yaw), 5), z: round(z - u * Math.sin(yaw), 5), yaw };
+        const height = round(cap + (i % 2) * .03 - ground(p.x, p.z));
+        assert.ok(height >= .25, 'Shoulder below backing stone');
+        const dimensions = { width: 4, depth, height, collides: true };
+        if (height >= 3) put('masonry-arch', p, { ...dimensions, bays: 1 });
+        else put('quarry-block', p, dimensions);
+      }
+      reserved.push({ x, z, radius: 2.5 });
     }
   }
   for (const d of [9, forest.path.length * .50, forest.path.length - 28]) {
@@ -475,21 +534,37 @@ function makeAssets(ground) {
   }
   function grounded(p, w, d, inset) {
     const c = Math.cos(p.yaw), s = Math.sin(p.yaw), y = ground(p.x, p.z);
-    for (const u of [-w / 2, 0, w / 2]) for (const v of [-d / 2, 0, d / 2]) {
+    for (const u of [-w / 2, -w / 4, 0, w / 4, w / 2]) for (const v of [-d / 2, 0, d / 2]) {
       if (Math.abs(ground(p.x + u * c + v * s, p.z - u * s + v * c) - y) > inset) return false;
     }
     return true;
   }
+  // Two rows in the pump yard run parallel to the bridge ramps. Stagger
+  // their crowns between lamp poles so the carriageway stays lit at night.
+  for (const side of [-1, 1]) for (let v = 19.5; v < 65; v += 15) {
+    const [x, z] = bridgePoint(side * 8.2, v);
+    const p = { x: round(x), z: round(z), yaw: round(bridge.yaw - Math.PI / 2, 5) };
+    assert.ok(free(p, 1.5) && grounded(p, 2.4, 1.4, .12), 'Pump yard tree bed clearance');
+    put('tree-planter', p, {}, 1.5);
+  }
   const highRidges = [[-143,-184,42,34],[-101,-142,31,26],[-57,-156,31,25],[8,-197,30,21],
-    [74,-177,24,18],[135,-169,34,28],[111,-208,34,19]];
-  scatter('mountain-pine', 28, highRidges, () => [{ height: round(5.8 + random() * 3.8), collides: true }, 2.5],
+    [74,-177,24,18],[135,-169,34,28],[111,-208,34,19],[-77,-223,65,13]];
+  scatter('mountain-pine', 32, highRidges, () => [{ height: round(6.1 + random() * 4.1), collides: true }, 2.5],
     p => ground(p.x, p.z) >= 29 && edgeGap(p.x, p.z) > 10 && grounded(p, .75, .75, .3) && Math.hypot(p.x - lookout.x, p.z - lookout.z) > 15);
-  scatter('boundary-rail', 10, gardens, i => [{ width: 4 + i % 4 }, 4], (p, s) => grounded(p, s.width, .45, .12));
-  scatter('tree-planter', 8, gardens.slice(0, 2), () => [{}, 1.5], p => grounded(p, 2.4, 1.4, .12));
-  scatter('park-bench', 16, gardens, () => [{}, 1.3], p => grounded(p, 2, .8, .12));
+  scatter('boundary-rail', 10, gardens, i => [{ width: 4 + i % 4 }, 4], (p, s) => {
+    const house = houses.reduce((a, b) => boxGap(p.x, p.z, a) < boxGap(p.x, p.z, b) ? a : b);
+    const [u, v] = local(house, p.x, p.z);
+    p.yaw = round(house.yaw + (Math.abs(u) > Math.abs(v) ? Math.PI / 2 : 0), 5);
+    return grounded(p, s.width, .45, .12);
+  });
+  scatter('park-bench', 16, gardens, () => [{}, 1.3], p => {
+    const [x, z] = p.z < 0 ? [39, -83] : p.x < 0 ? [jetty.x, jetty.z] : [bridge.x, bridge.z];
+    p.yaw = round(Math.atan2(x - p.x, z - p.z), 5);
+    return grounded(p, 2, .8, .12);
+  });
   scatter('flowering-tree', 22, gardens, () => [{}, 2], p => grounded(p, .55, .55, .14));
 
-  // A low boathouse terrace, upper granite shelves and three damp reed beds require
+  // A low boathouse terrace, upper granite shelves and sheltered reed beds require
   // different elevation bands. Walk the actual mesh contour to find the wet-bank plants.
   const shore = [];
   for (let z = -158; z < bounds.maxZ; z += .61) for (let x = bounds.minX; x < bounds.maxX; x += .67) {
@@ -508,8 +583,11 @@ function makeAssets(ground) {
     assert.equal(planted, count, id + ' shoreline sites');
   }
   const inland = p => p.x > waterBox.minX && p.x < waterBox.maxX && p.z <= waterBox.maxZ;
-  plantShore('coastal-palm', 26, 2.5, p => inland(p) && p.z > -39 && grounded(p, .45, .45, .15));
-  plantShore('reed-clump', 40, .78, p => inland(p) && grounded(p, 1, .85, .13));
+  plantShore('coastal-palm', 22, 2.5, p => inland(p) && p.z > -39 && grounded(p, .45, .45, .15));
+  scatter('coastal-palm', 8, [[-118, 80, 26, 24], [-147, 112, 20, 15]],
+    () => [{ height: round(6.2 + random() * 2.4) }, 2.5], p => edgeGap(p.x, p.z) < 10 && grounded(p, .45, .45, .15));
+  const reedBeds = [[-63, 24], [-19, -4], [1, 33], [-27, 55], [-12, 86], [30, -42]];
+  plantShore('reed-clump', 40, .63, p => reedBeds.some(([x, z]) => Math.hypot(p.x - x, p.z - z) < 13) && grounded(p, 1, .85, .13));
   plantShore('reed-clump', 8, .78, p => !inland(p) && grounded(p, 1, .85, .13));
 
   const bluffs = [[-104, -115, 61, 69], [-8, -151, 59, 44], [54, -51, 38, 66], [-157, 8, 36, 75],
@@ -519,14 +597,23 @@ function makeAssets(ground) {
     return [{ width, depth, height: round(2.8 + random() * 5.2), collides: true }, Math.hypot(width, depth) / 2];
   }, (p, s) => grounded(p, s.width, s.depth, .42));
   // Granite boulders sit on rocky headlands rather than open roadside meadows.
-  scatter('quarry-block', 28, bluffs, () => [{ width: round(1 + random()), depth: 1, height: round(.5 + random() * .7),
-    collides: true }, 1.15], p => edgeGap(p.x, p.z) > 6 && grounded(p, 2, 1, .15));
+  scatter('quarry-block', 28, tors.map(a => [a.x, a.z, 19, 19]), () => [{ width: round(1 + random()), depth: 1,
+    height: round(.5 + random() * .7), collides: true }, 1.15], p => {
+    const face = tors.reduce((a, b) => boxGap(p.x, p.z, a) < boxGap(p.x, p.z, b) ? a : b);
+    p.yaw = round(face.yaw + (random() - .5) * .48, 5);
+    return edgeGap(p.x, p.z) > 6 && grounded(p, 2, 1, .15);
+  });
   const woods = [[-134, -177, 61, 48], [-75, -130, 74, 65], [-153, -73, 46, 64], [-128, 3, 66, 66],
     [-41, -72, 56, 70], [6, -192, 57, 44], [125, -167, 64, 66], [149, -18, 46, 84],
     [78, 42, 55, 46], [-147, 143, 50, 77], [-50, 188, 71, 43], [66, 180, 65, 48]];
-  scatter('tree-grove', 70, woods, (i) => {
-    const radius = round(6.2 + random() * 6.1);
-    return [{ radius, height: round(7.3 + random() * 3.4), density: i % 3 === 0 ? 6 : 5 }, radius + .6];
+  // Shorter open stands on windward shoulders, tall broadleaves in the
+  // protected folds below the saddle. Each root follows the triangular mesh.
+  scatter('tree-grove', 70, woods, (i, p) => {
+    const exposure = ease((ground(p.x, p.z) - 25) / 24);
+    const radius = round(6 + random() * 5.8);
+    const height = round(8.1 + random() * 2.8 - 2.6 * exposure);
+    const density = (i % 2 ? 6 : 5) - Math.round(exposure);
+    return [{ radius, height, density }, radius + .6];
   }, (p, s) => {
     // Check the entire planting ring so that a slope-grounded tree cannot land in the inlet.
     for (let i = 0; i < 12; i++) {
@@ -536,12 +623,16 @@ function makeAssets(ground) {
     return ground(p.x, p.z) > 1.5;
   });
   // Tighten the canopy at selected descent turns, leaving windows onto the lake.
-  const treeBends = [[-178,-141],[-71,-166],[-73,-115],[-42,-75],[-2,-72],[-114,-36],[-170,-24]].map(bend => {
-    const p = offset(forest.path, roadAt(forest, bend), 7);
-    return [p.x, p.z, 18, 15];
-  });
-  scatter('hillside-tree', 24, treeBends, () => [{ height: round(7 + 2 * random()) }, 1.7],
-    p => edgeGap(p.x, p.z) < 9 && grounded(p, .5, .5, .2));
+  const treeBends = [
+    [forest, [[-178,-141],[-71,-166],[-73,-115],[-42,-75],[-2,-72],[-114,-36],[-170,-24],[-179,1],[-149,40],[-99,45]]],
+    [coast, [[78,44],[83,-54],[147,-114],[153,-51],[174,-18],[177,-105],[143,-180]]],
+    [palm, [[-181,147],[-89,211],[-27,168]]],
+  ].flatMap(([l, bends]) => bends.map(bend => {
+    const p = offset(l.path, roadAt(l, bend), 7);
+    return [p.x, p.z, 17, 15];
+  }));
+  scatter('hillside-tree', 54, treeBends, () => [{ height: round(6.3 + 3.6 * random()) }, 1.7],
+    p => edgeGap(p.x, p.z) < 8 && grounded(p, .5, .5, .2));
   return assets;
 }
 // Grid rows stay compact while road and asset entries can still be diffed individually.
@@ -625,6 +716,12 @@ function checkJunctions(scene) {
 }
 
 function checkRoads(scene) {
+  // 4.1.0 revision 3. Retain all 2,695 road-adjacent height samples including
+  // the diagonal neighbours used by the wheel contact interpolation.
+  const roadbed = base.terrain.heights.filter((_, i) =>
+    edgeGap(bounds.minX + i % columns * dx, bounds.minZ + Math.floor(i / columns) * dz) <= roadBuffer);
+  assert.equal(createHash('sha256').update(JSON.stringify(roadbed)).digest('hex'),
+    'd2b4d13031cf867275ba4e54c7aecc6ed112c22c96947743e7fdddedc43cb9e0', 'Tai Tam revision 3 roadbed elevations');
   const { rideElevation: h, safeToRide, surfaceKindAt, flyoverAt, waterHazardAt } = scene.provider;
   const { footprints, bridges } = scene.authoring;
   const bridgePiers = new Set(bridges[0].piers.map(p => p.x + ',' + p.z));
@@ -711,10 +808,16 @@ function checkScenery(scene, pack) {
   }
   for (const wall of walls) {
     const base = h(wall.x, wall.z);
-    assert.ok(Math.abs(base + wall.height - wall.coping) < .04, 'Arch cornice at deck');
+    assert.ok(Math.abs(base + wall.height - wall.coping) < .04, 'Arch cornice meets its stepped coping');
     if (wall.foundation === pool) assert.ok(Math.abs(base - pool) < .03 && !scene.provider.waterHazardAt(wall.x, wall.z), 'Dry tailrace');
   }
   assert.equal(h(lookout.x, lookout.z), summit);
+  // The two western peaks and the east rim stand well above the pass, with
+  // the saddle between them low enough to preserve a distinct skyline.
+  for (const [x, z] of [[-109, -235], [-42, -239], [142, -229]]) {
+    assert.ok(h(x, z) > summit + 20, 'Missing highland crest');
+  }
+  assert.ok(h(-70, -237) < summit + 8, 'Western saddle filled in');
   // Sightlines from standing height on the pavilion's lake-facing terrace.
   const eyeX = lookout.x, eyeZ = lookout.z + 11, eyeY = h(eyeX, eyeZ) + 1.65;
   for (const [x, z] of [damWest, [-37, 120], damEast, [-53, 55], [5, -15], [19, -51]]) {
@@ -754,6 +857,27 @@ function checkShoreline(scene, pack) {
     if (level < .02) assert.ok(waterHazardAt(x, z), 'Submerged terrain outside interior water');
     if (r === 0 && Math.abs(x) <= 150) assert.ok(level > 15, 'Northern highland ridgeline');
   }
+  // Water follows the actual mesh edges, including its NW–SE diagonals.
+  // The tributaries must reach the reservoir and the three coves the sea.
+  const wet = new Uint8Array(rows * columns);
+  function flood(start, region) {
+    const pending = [start];
+    while (pending.length) {
+      const i = pending.pop();
+      if (wet[i] || pack.terrain.heights[i] >= waterBox.level) continue;
+      wet[i] = region;
+      for (const j of [i - 1, i + 1, i - columns, i + columns, i - columns - 1, i + columns + 1]) {
+        if (j >= 0 && j < wet.length && Math.abs(i % columns - j % columns) <= 1) pending.push(j);
+      }
+    }
+  }
+  const cell = (x, z) => Math.round((z - bounds.minZ) / dz) * columns + Math.round((x - bounds.minX) / dx);
+  flood(0, 1);
+  flood(cell(-49, 55), 2);
+  assert.ok(pack.terrain.heights.every((v, i) => v >= waterBox.level || wet[i]), 'Isolated pool');
+  for (const [x, z] of [[-187, -95], [182, 29], [38, 220]]) assert.equal(wet[cell(x, z)], 1, 'Closed sea cove');
+  for (const [x, z] of [[-39, 13], [-18, 74], [49, -67]]) assert.equal(wet[cell(x, z)], 2, 'Closed reservoir inlet');
+  assert.ok(!waterHazardAt(-18, -10), 'Headland between side arms submerged');
   const root = h(jetty.x, jetty.z);
   const bed = (u, v) => h(jetty.x + u * Math.cos(jetty.yaw) + v * Math.sin(jetty.yaw),
     jetty.z - u * Math.sin(jetty.yaw) + v * Math.cos(jetty.yaw));
@@ -959,5 +1083,11 @@ verifyGeometry(pack, scene);
 const events = coursesByCampus[pack.id];
 verifyCourseSurfaces(pack, events);
 await verifyRaces(events, scene.arrival.p);
-await writeFile(output, text, 'utf8');
-console.log('Wrote src/world/maps/packs/tai-tam-tuk.json after all checks passed.');
+if (process.argv.includes('--check')) {
+  const current = (await readFile(output, 'utf8')).replaceAll('\r\n', '\n');
+  assert.ok(current === text, 'Stale Tai Tam package. Run node scripts/generate-tai-tam-tuk.mjs to regenerate.');
+  console.log('Verified src/world/maps/packs/tai-tam-tuk.json matches the generator.');
+} else {
+  await writeFile(output, text, 'utf8');
+  console.log('Wrote src/world/maps/packs/tai-tam-tuk.json after all checks passed.');
+}

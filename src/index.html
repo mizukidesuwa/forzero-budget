@@ -13,8 +13,37 @@
 <main class="shell">
   <header class="masthead">
     <div class="identity"><span class="brand-badge" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 108"><g transform="translate(14,0) skewX(-10)" font-family="Arial Black, Arial, sans-serif"><text x="10" y="65" font-size="59" font-weight="950" letter-spacing="-2" fill="#FFFFFF">FOR<tspan fill="#FF6433">ZERO</tspan>:</text><text x="15" y="96" font-size="26" font-weight="900" letter-spacing="9" fill="#FF6433">BUDGET</text></g></svg></span><div><strong class="brand-zh">有限竞速：地贫线</strong><small lang="en">FORZERO: BUDGET · {{FORZERO_BUILD_VERSION}}</small></div></div>
+    <nav class="rcNav">
+      <button type="button" id="rcNav-run"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 21V4m0 0h7l2 2h6v10h-7l-2-2H5M9 4v10m7-8v10M5 9h6l2 2h7"/></svg><span></span></button>
+      <button type="button" id="rcNav-garage" aria-haspopup="dialog" aria-controls="settingsDialog"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 21V8l9-5 9 5v13h-4V11H7v10zM7 15h10m-10 4h10"/></svg><span></span></button>
+      <button type="button" id="rcNav-explore" aria-controls="rcExplore"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15m6-12v15"/></svg><span></span></button>
+      <button type="button" id="rcNav-challenges" aria-controls="rcChallenges"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 4h10v5a5 5 0 0 1-10 0zM7 6H3v1q0 5 5 5m9-6h4v1q0 5-5 5m-4 2v6M7 21h10"/></svg><span></span></button>
+    </nav>
     <div class="location" id="campusName">深圳大学 · 粤海校区</div>
   </header>
+  <div class="rcDrawer" hidden>
+    <section class="rcPane" id="rcExplore" hidden>
+      <div class="rcMenuItem"><button class="action" type="button" id="rcMap"></button><small></small></div>
+      <div class="rcMenuItem"><button class="action" type="button" id="rcRoute"></button><small></small></div>
+      <div class="rcMenuItem"><button class="action travel" id="travel" type="button" aria-haspopup="dialog" aria-controls="travelDialog">到深大站</button><small></small></div>
+      <div class="rcMenuItem"><button class="action" type="button" id="rcCourier"></button><small></small></div>
+      <div class="rcMenuItem"><button class="action" type="button" id="rcMedals"></button><small></small></div>
+      <details class="courier-launch" id="courierLaunch" hidden>
+        <summary>定点投递</summary>
+        <div class="actions">
+          <label>投递目的地<select id="courierDestination"></select></label>
+          <button class="action" id="courierLaunchTarget" type="button">开始投递</button>
+          <button class="action" id="courierReview" type="button" hidden>复盘</button>
+        </div>
+      </details>
+    </section>
+    <section class="rcPane" id="rcChallenges" hidden>
+      <div class="rcMenuItem"><button class="action seed-button" id="seedButton" type="button" aria-haspopup="dialog">每周挑战 / 种子</button><small></small></div>
+      <div class="rcMenuItem"><button class="action seed-button" id="routeCodeButton" type="button" aria-haspopup="dialog" hidden>路线代码</button><small></small></div>
+      <div class="rcMenuItem"><button class="action" id="friendButton" type="button" aria-haspopup="dialog" aria-controls="friendDialog">友人对战</button><small></small></div>
+      <div class="rcMenuItem"><button class="action" id="onlineButton" type="button" aria-haspopup="dialog" aria-controls="onlineDialog">联机</button><small></small></div>
+    </section>
+  </div>
   <section class="stage" tabindex="0" id="stage" data-phase="free" aria-label="FORZERO: BUDGET 有限竞速：地贫线">
     <canvas id="world" aria-label="FORZERO: BUDGET 三维骑行赛道"></canvas>
     <button type="button" id="exitRideClip" class="float-button" hidden>退出路边回放</button>
@@ -23,9 +52,17 @@
     <div id="sceneHud">
       <div class="shade"></div>
       <div class="intro" id="intro">
-        <h1 class="intro-brand" aria-label="FORZERO: BUDGET 有限竞速：地贫线"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 150" role="img" aria-label="FORZERO: BUDGET 有限竞速：地贫线"><g transform="translate(14,0) skewX(-10)" font-family="Arial Black, Arial, sans-serif"><text x="10" y="65" font-size="59" font-weight="950" letter-spacing="-2" fill="#FFFFFF">FOR<tspan fill="#FF6433">ZERO</tspan>:</text><text x="15" y="96" font-size="26" font-weight="900" letter-spacing="9" fill="#FF6433">BUDGET</text><text class="brand-zh" x="15" y="134" font-size="24" font-weight="900" letter-spacing="3.5" fill="#FFFFFF" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', sans-serif">有限竞速：<tspan fill="#FF6433">地贫线</tspan></text></g></svg></h1>
+        <div class="course-index"><b id="rcCourseIndex"></b><span id="rcConditions"></span></div>
+        <h1 id="rcCourseTitle"><span></span><small></small></h1>
         <p class="brief" id="courseBrief"></p>
-        <span class="measure" id="courseFacts"></span><span class="measure" id="goldGoal"></span>
+        <div class="course-detail">
+          <svg id="courseTrace" viewBox="0 0 140 84" aria-hidden="true">
+            <path fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/>
+            <circle r="4" fill="var(--accent)" stroke="currentColor" stroke-width="2"/>
+            <path d="M-4-4h8v8h-8z" fill="currentColor"/>
+          </svg>
+          <div><strong id="courseFacts"></strong><span id="goldGoal"></span></div>
+        </div>
       </div>
       <div class="hud-activity">
         <section class="hud-panel timing" id="timing" aria-label="比赛用时" hidden>
@@ -164,91 +201,105 @@
         </div>
       </div>
       <div id="displaySettings">
-      <div class="setting-line"><span>最近的骑行<small>骑行一秒后可看，最多回看八秒</small></span><button class="action" type="button" data-ride-clip disabled>路边回放</button></div>
-      <div class="setting-line"><label for="settingsLanguage">界面语言</label><select id="settingsLanguage">
-        <option value="zh-CN" lang="zh-CN">简体中文</option><option value="en" lang="en">English</option>
-      </select></div>
-      <div class="setting-line"><label for="driverName">骑手姓名</label>
-        <input id="driverName" type="text" maxlength="24" value="player" autocomplete="off" placeholder="player">
-      </div>
-      <div class="setting-line"><label for="settingsGraphicsQuality">画质分级<small>调节光效、阴影和路边细节</small></label><select id="settingsGraphicsQuality">
-        <option value="economy">节能</option><option value="standard" selected>标准（推荐）</option><option value="clear">清晰</option>
-      </select></div>
-      <div class="setting-line"><label for="settingsResolution">渲染分辨率</label><select id="settingsResolution">
-        <option value="auto">自动（推荐）</option><option value="native">原生</option><option value="fixed">指定分辨率</option>
-        <option value="sharp" hidden disabled>沿用原设置（清晰 125%）</option><option value="fast" hidden disabled>沿用原设置（性能 75%）</option>
-      </select></div>
-      <div class="setting-line" id="fixedResolutionRow" hidden><label for="fixedResolution">目标尺寸</label><select id="fixedResolution"></select></div>
-      <div class="settings-result resolution-status"><span>当前渲染</span> <span id="settingsStatus">等待 3D 画面</span>
-        <small id="resolutionLimit" hidden>已达到设备渲染尺寸上限</small></div>
-      <div class="setting-line"><label for="settingsAA">抗锯齿</label><select id="settingsAA">
-        <option value="auto">自动</option><option value="fxaa">FXAA</option><option value="msaa">MSAA + FXAA</option><option value="off">关闭</option>
-      </select></div>
-      <div class="setting-line"><label for="settingsWeather">时段与天气</label><select id="settingsWeather">
-        <option value="day">正午晴天</option><option value="sunset">黄昏日落</option><option value="night">夜间灯光</option><option value="rain">小雨湿地</option>
-      </select></div>
-      <div class="setting-line"><label for="settingsWindSpeed">地图风速（m/s）<small>0 为无风，0–15 m/s（周赛自带风场除外）</small></label><input id="settingsWindSpeed" type="number" min="0" max="15" step="0.5" value="0"></div>
-      <div class="setting-line"><label for="settingsWindMode">风场模式</label><select id="settingsWindMode"><option value="gust">阵风</option><option value="steady">恒定</option></select></div>
-      <div class="setting-line"><label for="settingsWindDir">地图风向</label><select id="settingsWindDir">
-        <option value="0">偏西风</option><option value="1">西北风</option><option value="2">偏北风</option><option value="3">东北风</option><option value="4">偏东风</option><option value="5">东南风</option><option value="6">偏南风</option><option value="7">西南风</option>
-      </select></div>
-      <div class="setting-line"><label for="settingsGhost">显示竞赛影子</label><input id="settingsGhost" type="checkbox" checked></div>
-      <div class="setting-line"><label for="settingsFps">显示 FPS<small>每 0.5 秒更新一次</small></label><input id="settingsFps" type="checkbox" checked></div>
-      <div class="setting-line">
-        <label for="settingsBrakeLine">刹车线<small>绿可加速 · 黄收力 · 红减速</small></label>
-        <input id="settingsBrakeLine" type="checkbox" checked>
-      </div>
-      <div class="setting-line">
-        <label for="settingsCameraMotion">动态视角随动<small>过弯轻倾与加减速拉扯（默认关闭，防晕眩）</small></label>
-        <input id="settingsCameraMotion" type="checkbox">
-      </div>
-      <div class="setting-line">
-        <label for="settingsSound">动态骑行音效<small>风噪 · 胎噪 · 飞轮棘轮与提示音</small></label>
-        <input id="settingsSound" type="checkbox" checked>
-      </div>
-      <div class="setting-line scale-setting"><label for="soundVolume">音效音量</label>
-        <div class="scale-control"><input id="soundVolume" type="range" min="0" max="100" step="1" value="100"><output id="soundVolumeValue" for="soundVolume">100%</output></div>
-      </div>
-      <div class="setting-line">
-        <label for="settingsTraffic">车流密度<small>计时赛发车前选择</small></label>
-        <select id="settingsTraffic"><option value="off">关闭</option><option value="sparse">稀疏（默认）</option><option value="standard">标准</option></select>
-      </div><div class="setting-line">
-        <label for="settingsCollision">车辆碰撞箱<small>本局开启后，与巡游车 / 车流产生实体碰撞</small></label>
-        <input id="settingsCollision" type="checkbox">
-      </div>
-      <div class="setting-line scale-setting"><label for="settingsHudScale">HUD 缩放<small>计时、速度、小地图和赛道提示</small></label>
-        <div class="scale-control"><input id="settingsHudScale" type="range" min="50" max="150" step="5" value="100"><output id="settingsHudScaleValue" for="settingsHudScale">自动</output><button id="settingsHudAuto" class="action" type="button" aria-pressed="true">自动</button></div>
-      </div>
-      <div class="setting-line scale-setting"><label for="settingsTouchSize">触屏按键大小<small>仅触屏模式生效，可调节按钮与热区尺寸</small></label>
-        <div class="scale-control"><input id="settingsTouchSize" type="range" min="50" max="150" step="5" value="100"><output id="settingsTouchSizeValue" for="settingsTouchSize">100%</output></div>
-      </div>
-      <div class="setting-line"><label>存档备份<small>启动器自动写入 save/player-data.json</small></label><div class="save-actions"><button class="action" id="saveExport" type="button">导出备份</button><button class="action" id="saveImport" type="button">导入备份</button><input id="saveFile" type="file" accept=".json,application/json" hidden></div></div>
-      <div class="setting-line">
-        <label>地图内容包</label>
-        <button class="action" id="mapPackageImport" type="button">导入地图</button>
-        <input id="mapPackageFile" type="file" accept=".json,application/json" hidden>
-      </div>
-      <div class="setting-line" id="mapPackageManage" hidden>
-        <label for="mapPackageSelect">已导入地图</label>
-        <div class="save-actions">
-          <select id="mapPackageSelect"></select>
-          <button class="action" id="mapPackageDelete" type="button">删除地图</button>
-        </div>
-      </div>
-      <p class="bike-note" id="mapPackageStatus" role="status"></p>
-      <details class="workshop-group" id="storyWorkshop">
-        <summary>剧情工坊</summary>
-        <div class="settings-actions">
-          <button class="action" id="storyImport" type="button">导入剧情 JSON</button>
-          <input id="storyFile" type="file" accept=".json,application/json" hidden>
-          <button class="action" id="storyFormal" type="button" disabled>正式游玩</button>
-          <button class="action" id="storyRehearsal" type="button" disabled>试演</button>
-        </div>
-        <p class="bike-note" id="storyStatus" role="status"></p>
-        <p id="storyDialogue" hidden></p>
-        <div class="settings-actions" id="storyActions"></div>
-      </details>
-      <p class="bike-note" id="saveStatus" role="status"></p>
+        <nav class="setting-index">
+          <button type="button" aria-controls="settingsGeneral"></button>
+          <button type="button" aria-controls="settingsRide"></button>
+          <button type="button" aria-controls="settingsInterface"></button>
+          <button type="button" aria-controls="settingsFiles"></button>
+        </nav>
+        <section id="settingsGeneral">
+          <div class="setting-line"><span>最近的骑行<small>骑行一秒后可看，最多回看八秒</small></span><button class="action" type="button" data-ride-clip disabled>路边回放</button></div>
+          <div class="setting-line"><label for="settingsLanguage">界面语言</label><select id="settingsLanguage">
+            <option value="zh-CN" lang="zh-CN">简体中文</option><option value="en" lang="en">English</option>
+          </select></div>
+          <div class="setting-line"><label for="driverName">骑手姓名</label>
+            <input id="driverName" type="text" maxlength="24" value="player" autocomplete="off" placeholder="player">
+          </div>
+          <div class="setting-line"><label for="settingsGraphicsQuality">画质分级<small>调节光效、阴影和路边细节</small></label><select id="settingsGraphicsQuality">
+            <option value="economy">节能</option><option value="standard" selected>标准（推荐）</option><option value="clear">清晰</option>
+          </select></div>
+          <div class="setting-line"><label for="settingsResolution">渲染分辨率</label><select id="settingsResolution">
+            <option value="auto">自动（推荐）</option><option value="native">原生</option><option value="fixed">指定分辨率</option>
+            <option value="sharp" hidden disabled>沿用原设置（清晰 125%）</option><option value="fast" hidden disabled>沿用原设置（性能 75%）</option>
+          </select></div>
+          <div class="setting-line" id="fixedResolutionRow" hidden><label for="fixedResolution">目标尺寸</label><select id="fixedResolution"></select></div>
+          <div class="settings-result resolution-status"><span>当前渲染</span> <span id="settingsStatus">等待 3D 画面</span>
+            <small id="resolutionLimit" hidden>已达到设备渲染尺寸上限</small></div>
+          <div class="setting-line"><label for="settingsAA">抗锯齿</label><select id="settingsAA">
+            <option value="auto">自动</option><option value="fxaa">FXAA</option><option value="msaa">MSAA + FXAA</option><option value="off">关闭</option>
+          </select></div>
+        </section>
+        <section id="settingsRide" hidden>
+          <div class="setting-line"><label for="settingsWeather">时段与天气</label><select id="settingsWeather">
+            <option value="day">正午晴天</option><option value="sunset">黄昏日落</option><option value="night">夜间灯光</option><option value="rain">小雨湿地</option>
+          </select></div>
+          <div class="setting-line"><label for="settingsWindSpeed">地图风速（m/s）<small>0 为无风，0–15 m/s（周赛自带风场除外）</small></label><input id="settingsWindSpeed" type="number" min="0" max="15" step="0.5" value="0"></div>
+          <div class="setting-line"><label for="settingsWindMode">风场模式</label><select id="settingsWindMode"><option value="gust">阵风</option><option value="steady">恒定</option></select></div>
+          <div class="setting-line"><label for="settingsWindDir">地图风向</label><select id="settingsWindDir">
+            <option value="0">偏西风</option><option value="1">西北风</option><option value="2">偏北风</option><option value="3">东北风</option><option value="4">偏东风</option><option value="5">东南风</option><option value="6">偏南风</option><option value="7">西南风</option>
+          </select></div>
+          <div class="setting-line">
+            <label for="settingsTraffic">车流密度<small>计时赛发车前选择</small></label>
+            <select id="settingsTraffic"><option value="off">关闭</option><option value="sparse">稀疏（默认）</option><option value="standard">标准</option></select>
+          </div><div class="setting-line">
+            <label for="settingsCollision">车辆碰撞箱<small>本局开启后，与巡游车 / 车流产生实体碰撞</small></label>
+            <input id="settingsCollision" type="checkbox">
+          </div>
+        </section>
+        <section id="settingsInterface" hidden>
+          <div class="setting-line"><label for="settingsGhost">显示竞赛影子</label><input id="settingsGhost" type="checkbox" checked></div>
+          <div class="setting-line"><label for="settingsFps">显示 FPS<small>每 0.5 秒更新一次</small></label><input id="settingsFps" type="checkbox" checked></div>
+          <div class="setting-line">
+            <label for="settingsBrakeLine">刹车线<small>绿可加速 · 黄收力 · 红减速</small></label>
+            <input id="settingsBrakeLine" type="checkbox" checked>
+          </div>
+          <div class="setting-line">
+            <label for="settingsCameraMotion">动态视角随动<small>过弯轻倾与加减速拉扯（默认关闭，防晕眩）</small></label>
+            <input id="settingsCameraMotion" type="checkbox">
+          </div>
+          <div class="setting-line">
+            <label for="settingsSound">动态骑行音效<small>风噪 · 胎噪 · 飞轮棘轮与提示音</small></label>
+            <input id="settingsSound" type="checkbox" checked>
+          </div>
+          <div class="setting-line scale-setting"><label for="soundVolume">音效音量</label>
+            <div class="scale-control"><input id="soundVolume" type="range" min="0" max="100" step="1" value="100"><output id="soundVolumeValue" for="soundVolume">100%</output></div>
+          </div>
+          <div class="setting-line scale-setting"><label for="settingsHudScale">HUD 缩放<small>计时、速度、小地图和赛道提示</small></label>
+            <div class="scale-control"><input id="settingsHudScale" type="range" min="50" max="150" step="5" value="100"><output id="settingsHudScaleValue" for="settingsHudScale">自动</output><button id="settingsHudAuto" class="action" type="button" aria-pressed="true">自动</button></div>
+          </div>
+          <div class="setting-line scale-setting"><label for="settingsTouchSize">触屏按键大小<small>仅触屏模式生效，可调节按钮与热区尺寸</small></label>
+            <div class="scale-control"><input id="settingsTouchSize" type="range" min="50" max="150" step="5" value="100"><output id="settingsTouchSizeValue" for="settingsTouchSize">100%</output></div>
+          </div>
+        </section>
+        <section id="settingsFiles" hidden>
+          <div class="setting-line"><label>存档备份<small>启动器自动写入 save/player-data.json</small></label><div class="save-actions"><button class="action" id="saveExport" type="button">导出备份</button><button class="action" id="saveImport" type="button">导入备份</button><input id="saveFile" type="file" accept=".json,application/json" hidden></div></div>
+          <div class="setting-line">
+            <label>地图内容包</label>
+            <button class="action" id="mapPackageImport" type="button">导入地图</button>
+            <input id="mapPackageFile" type="file" accept=".json,application/json" hidden>
+          </div>
+          <div class="setting-line" id="mapPackageManage" hidden>
+            <label for="mapPackageSelect">已导入地图</label>
+            <div class="save-actions">
+              <select id="mapPackageSelect"></select>
+              <button class="action" id="mapPackageDelete" type="button">删除地图</button>
+            </div>
+          </div>
+          <p class="bike-note" id="mapPackageStatus" role="status"></p>
+          <details class="workshop-group" id="storyWorkshop">
+            <summary>剧情工坊</summary>
+            <div class="settings-actions">
+              <button class="action" id="storyImport" type="button">导入剧情 JSON</button>
+              <input id="storyFile" type="file" accept=".json,application/json" hidden>
+              <button class="action" id="storyFormal" type="button" disabled>正式游玩</button>
+              <button class="action" id="storyRehearsal" type="button" disabled>试演</button>
+            </div>
+            <p class="bike-note" id="storyStatus" role="status"></p>
+            <p id="storyDialogue" hidden></p>
+            <div class="settings-actions" id="storyActions"></div>
+          </details>
+          <p class="bike-note" id="saveStatus" role="status"></p>
+        </section>
       </div>
       <div class="guide-panel" id="guideSettings" hidden>
         <section class="guide-card">
@@ -354,58 +405,62 @@
           </details>
         </div>
         <details class="workshop-group" id="riderSkinGroup"><summary>骑手皮肤</summary>
-          <div class="setting-line"><label for="riderSkin">当前皮肤</label><select id="riderSkin"></select></div>
-          <div id="riderSkinManage" hidden>
-            <div class="setting-line">
-              <label for="riderSkinName">皮肤名称</label>
-              <input id="riderSkinName" type="text" maxlength="32" placeholder="输入皮肤名称">
+          <div class="skin-workspace">
+            <div class="skin-editor">
+              <div class="setting-line"><label for="riderSkin">当前皮肤</label><select id="riderSkin"></select></div>
+              <div id="riderSkinManage" hidden>
+                <div class="setting-line">
+                  <label for="riderSkinName">皮肤名称</label>
+                  <input id="riderSkinName" type="text" maxlength="32" placeholder="输入皮肤名称">
+                </div>
+                <div class="skin-actions">
+                  <button class="action" type="button" id="riderSkinRename">保存改名</button>
+                  <button class="action" type="button" id="riderSkinLoadDraft">载入精修</button>
+                  <button class="action" type="button" id="riderSkinExport">导出模型</button>
+                  <button class="action" type="button" id="riderSkinDelete">删除皮肤</button>
+                </div>
+              </div>
+              <label for="riderSkinImport">导入 AI 皮肤模型文件</label>
+              <textarea id="riderSkinImport" rows="4" spellcheck="false" placeholder="粘贴 AI 生成的 SkinModelSpec JSON"></textarea>
+              <div class="setting-line">
+                <label for="riderSkinPromptFreedom">AI 造型自由度</label>
+                <select id="riderSkinPromptFreedom">
+                  <option value="low">低自由度</option>
+                  <option value="medium">中自由度</option>
+                  <option value="high">高自由度</option>
+                </select>
+              </div>
+              <div class="settings-actions seed-actions">
+                <button class="action" type="button" id="riderSkinFile">选择模型文件</button>
+                <button class="action" type="button" id="riderSkinPrompt">复制 AI 提示词</button>
+                <button class="action" type="button" id="riderSkinRefineFace">复制精修面部提示词</button>
+                <button class="action" type="button" id="riderSkinCompleteBody">复制补全全身提示词</button>
+                <button class="action" type="button" id="riderSkinClear" aria-controls="riderSkinImport">清空文本框</button>
+                <button class="action primary" type="button" id="riderSkinImportButton">导入并预览</button>
+              </div>
+              <input id="riderSkinFileInput" type="file" accept="application/json,.json" hidden>
+              <p class="bike-note" id="riderSkinStatus" role="status">AI 生成的模型文件只允许白名单图元、比例和挂点。</p>
+              <ul class="skin-diagnostics" id="riderSkinDiagnostics" hidden></ul>
             </div>
-            <div class="skin-actions">
-              <button class="action" type="button" id="riderSkinRename">保存改名</button>
-              <button class="action" type="button" id="riderSkinLoadDraft">载入精修</button>
-              <button class="action" type="button" id="riderSkinExport">导出模型</button>
-              <button class="action" type="button" id="riderSkinDelete">删除皮肤</button>
-            </div>
+            <section class="skin-preview" id="riderSkinPreview" hidden>
+              <canvas id="riderSkinCanvas" aria-label="骑手动作预览"></canvas>
+              <div class="setting-line">
+                <label for="riderSkinPreviewVehicle">预览载具</label><select id="riderSkinPreviewVehicle"></select>
+                <label for="riderSkinPreviewAction">预览动作</label>
+                <select id="riderSkinPreviewAction">
+                  <option value="idle">静止</option>
+                  <option value="ride">骑行</option>
+                  <option value="steer">转向</option>
+                  <option value="brake">制动</option>
+                </select>
+              </div>
+              <div class="settings-actions seed-actions">
+                <button class="action" type="button" id="riderSkinPreviewRotate">旋转视角</button>
+                <button class="action" type="button" id="riderSkinPreviewFocus">面部特写</button>
+                <button class="action primary" type="button" id="riderSkinApply">保存并应用皮肤</button>
+              </div>
+            </section>
           </div>
-          <label for="riderSkinImport">导入 AI 皮肤模型文件</label>
-          <textarea id="riderSkinImport" rows="4" spellcheck="false" placeholder="粘贴 AI 生成的 SkinModelSpec JSON"></textarea>
-          <div class="setting-line">
-            <label for="riderSkinPromptFreedom">AI 造型自由度</label>
-            <select id="riderSkinPromptFreedom">
-              <option value="low">低自由度</option>
-              <option value="medium">中自由度</option>
-              <option value="high">高自由度</option>
-            </select>
-          </div>
-          <div class="settings-actions seed-actions">
-            <button class="action" type="button" id="riderSkinFile">选择模型文件</button>
-            <button class="action" type="button" id="riderSkinPrompt">复制 AI 提示词</button>
-            <button class="action" type="button" id="riderSkinRefineFace">复制精修面部提示词</button>
-            <button class="action" type="button" id="riderSkinCompleteBody">复制补全全身提示词</button>
-            <button class="action" type="button" id="riderSkinClear" aria-controls="riderSkinImport">清空文本框</button>
-            <button class="action primary" type="button" id="riderSkinImportButton">导入并预览</button>
-          </div>
-          <input id="riderSkinFileInput" type="file" accept="application/json,.json" hidden>
-          <p class="bike-note" id="riderSkinStatus" role="status">AI 生成的模型文件只允许白名单图元、比例和挂点。</p>
-          <ul class="skin-diagnostics" id="riderSkinDiagnostics" hidden></ul>
-          <section class="skin-preview" id="riderSkinPreview" hidden>
-            <canvas id="riderSkinCanvas" aria-label="骑手动作预览"></canvas>
-            <div class="setting-line">
-              <label for="riderSkinPreviewVehicle">预览载具</label><select id="riderSkinPreviewVehicle"></select>
-              <label for="riderSkinPreviewAction">预览动作</label>
-              <select id="riderSkinPreviewAction">
-                <option value="idle">静止</option>
-                <option value="ride">骑行</option>
-                <option value="steer">转向</option>
-                <option value="brake">制动</option>
-              </select>
-            </div>
-            <div class="settings-actions seed-actions">
-              <button class="action" type="button" id="riderSkinPreviewRotate">旋转视角</button>
-              <button class="action" type="button" id="riderSkinPreviewFocus">面部特写</button>
-              <button class="action primary" type="button" id="riderSkinApply">保存并应用皮肤</button>
-            </div>
-          </section>
         </details>
       </div>
       <footer class="settings-actions">
@@ -624,25 +679,19 @@
     </div>
   </section>
   <div class="bar">
-    <div class="actions" aria-label="骑行控制"><button class="action travel" id="travel" type="button" aria-haspopup="dialog" aria-controls="travelDialog">到深大站</button><div class="course-field"><span class="course-picker"><label for="coursePicker">赛道</label><select id="coursePicker"></select></span><span id="courseVariants" class="course-variants" hidden><select id="courseDirection" class="race-option" aria-label="赛道方向"><option value="forward">正向</option><option value="reverse">反向</option></select><select id="courseLaps" class="race-option" aria-label="比赛圈数"><option value="1">1 圈</option><option value="2">2 圈</option><option value="3">3 圈</option></select></span></div>
-      <button class="action seed-button" id="seedButton" type="button" aria-haspopup="dialog">每周挑战 / 种子</button>
-      <button class="action seed-button" id="routeCodeButton" type="button" aria-haspopup="dialog" hidden>路线代码</button>
-      <button class="action" id="friendButton" type="button" aria-haspopup="dialog" aria-controls="friendDialog">友人对战</button>
-      <button class="action" id="onlineButton" type="button" aria-haspopup="dialog" aria-controls="onlineDialog">联机</button>
-        <label class="race-mode"><select id="raceMode" aria-label="单人比赛模式"><option value="solo">单人计时</option><option value="team">AI 车队赛</option><option value="chase">影子追捕</option></select></label>
+    <div class="actions" aria-label="骑行控制">
+      <button id="rcCurrentBuild" class="rcSummary" type="button" aria-haspopup="dialog" aria-controls="settingsDialog">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 3a6 6 0 0 0-6 8l-5 5a3.5 3.5 0 0 0 5 5l5-5a6 6 0 0 0 8-7l-4 4-5-5 4-4z"/></svg>
+        <span><b></b><small></small></span>
+      </button>
+      <div class="course-field"><span class="course-picker"><label for="coursePicker">赛道</label><select id="coursePicker"></select></span><span id="courseVariants" class="course-variants" hidden><select id="courseDirection" class="race-option" aria-label="赛道方向"><option value="forward">正向</option><option value="reverse">反向</option></select><select id="courseLaps" class="race-option" aria-label="比赛圈数"><option value="1">1 圈</option><option value="2">2 圈</option><option value="3">3 圈</option></select></span></div>
+      <label class="race-mode"><span class="rcModeTitle"></span><select id="raceMode" aria-label="单人比赛模式"><option value="solo">单人计时</option><option value="team">AI 车队赛</option><option value="chase">影子追捕</option></select></label>
         <label class="race-mode" id="aiOptions" hidden><select id="aiDifficulty" class="race-option" aria-label="AI 难度"><option value="standard">标准</option><option value="strong">强劲</option><option value="elite">紫牌挑战</option><option value="personal">个人最佳挑战</option></select><select id="aiCount" class="race-option" aria-label="对手数量"><option value="3" selected>3 名对手</option><option value="2">2 名对手</option><option value="1">1 名对手</option></select><small id="aiWins"></small></label>
       <button class="action primary" id="startTrial" type="button" aria-keyshortcuts="R">开始计时赛</button><small id="soloRulesStatus" class="mod-warning" role="status" hidden></small>
       <button class="action" id="storyContinue" type="button" hidden>继续剧情</button>
       <button class="action" id="pause" type="button" aria-keyshortcuts="P">暂停</button>
     </div>
-    <details class="courier-launch" id="courierLaunch" hidden>
-      <summary>定点投递</summary>
-      <div class="actions">
-        <label>投递目的地<select id="courierDestination"></select></label>
-        <button class="action" id="courierLaunchTarget" type="button">开始投递</button>
-        <button class="action" id="courierReview" type="button" hidden>复盘</button>
-      </div>
-    </details>
+
     <output id="friendReady" class="friend-ready" aria-live="polite" hidden></output>
     <div class="hints">
       <span class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 或方向键骑行</span>

@@ -31,8 +31,19 @@ export function assertPerformanceReport(output, {
     assert.ok(result.scenes.every(scene => scene.glError === 0), result.version + ' WebGL errors');
     if (result.version !== currentVersion) continue;
     const p95Limit = isSoftwareRenderer(result.renderer) ? budget.softwareP95Ms : budget.hardwareP95Ms;
+    const warmed = new Map();
     for (const scene of result.scenes) {
       const label = `${scene.campus} map cycle ${scene.cycle}`;
+      // The first circuit lazily compiles and uploads shared resources. Subsequent
+      // visits to the same map must not accumulate new GL owners.
+      if (scene.cycle === 2) warmed.set(scene.campus, scene);
+      if (scene.cycle > 2 && warmed.has(scene.campus)) {
+        for (const key of ['buffersLive', 'texturesLive', 'vertexArraysLive']) {
+          const limit = warmed.get(scene.campus)[key];
+          assert.ok(Number.isSafeInteger(scene[key]) && scene[key] >= 0 && scene[key] <= limit,
+            `${label}: ${key} grew from ${limit} to ${scene[key]}`);
+        }
+      }
       assert.ok(Number.isFinite(scene.p95) && scene.p95 <= p95Limit, `${label}: p95 ${scene.p95}ms exceeds ${p95Limit}ms`);
       assert.ok(Number.isFinite(scene.sampledJsHeapPeak) && scene.sampledJsHeapPeak <= budget.steadyJsHeapBytes,
         `${label}: steady-state JS heap peak ${scene.sampledJsHeapPeak} bytes exceeds ${budget.steadyJsHeapBytes}`);

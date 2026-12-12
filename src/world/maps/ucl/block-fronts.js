@@ -48,7 +48,17 @@ export function cityBlock(lot,skin=lot.style,opening=null) {
         }
       }
       const fascia=shopFrames[id%shopFrames.length];
-      if(!front) {
+      if(front) {
+        // Special entries occupy only their contracted span. Continue the
+        // ground floor on either side, including the Cruciform entrance.
+        const reveal=opening.width/2;
+        for(const [a,b] of [[left,Math.min(-reveal,right)],[Math.max(reveal,left),right]]) {
+          if(b-a<1.25) continue;
+          windowCourse(face,a,b,.46,base-.35,Math.max(1,Math.round((b-a)/2.62)),1,
+            metal?family.steel:family.roundHead,wall);
+          face.panel((a+b)/2,.37,b-a,.19,trim,.084);
+        }
+      } else {
         const store=retail&&(lot.side===undefined||lot.side===side||side%2===longSide);
         windowCourse(face,left,right,.16,base-.22,Math.max(1,store?Math.round(width/3.5):bays),1,
           store?family.shop:metal?family.steel:family.rusticated,store?fascia:metal?wall:trim);

@@ -1,4 +1,8 @@
 import { TAU } from '../core/math.js';
+import sharedRules from '../data/shared-rules.cjs';
+import { riderSkinRules } from '../data/rider-skins.js';
+import { analyzeSkinLimbs } from '../ride/skin-animation.js';
+import { fittedSkinChains } from '../ride/models.js';
 import { createWorkshopPreview } from '../render/workshop-preview.js';
 import { vehicleChoices } from '../ride/vehicles.js';
 import { bindText, message, setLabel, translate } from './language.js';
@@ -14,8 +18,20 @@ export function installWorkshopSkinPreview({ ui, race, driverProfile, apply, can
   const focus = document.getElementById('riderSkinPreviewFocus');
   const save = document.getElementById('riderSkinApply');
   const input = ui.riderSkinImport;
+  const cost = document.createElement('p');
+  cost.className = 'bike-note';
+  cost.id = 'riderSkinCost';
+  panel.append(cost);
   let pending, render, frame, previewDisabled = false, view = 'full', angle = 1.03, started = 0, lastDraw = 0;
   let drag = null;
+
+  function modelSummary() {
+    if (!pending) return '';
+    const parts = pending.model.parts;
+    const chains = fittedSkinChains(analyzeSkinLimbs(pending));
+    return message`图元 ${parts.length}/${riderSkinRules.maxModelParts} · 三角面 ${sharedRules.skinTriangleCount(parts)}/${pending.triangleBudget} · 精确绑定 ${chains}/4`;
+  }
+  bindText(cost, modelSummary);
 
   function syncFocusLabel() {
     setLabel(focus, view === 'face' ? '全身视角' : '面部特写');
@@ -101,6 +117,7 @@ export function installWorkshopSkinPreview({ ui, race, driverProfile, apply, can
     syncFocusLabel();
     started = performance.now();
     panel.hidden = false;
+    setLabel(cost, modelSummary());
     save.disabled = !canApply();
     setLabel(ui.riderSkinStatus,message`已通过校验：${pending.label}。保存后应用。`);
     refresh();

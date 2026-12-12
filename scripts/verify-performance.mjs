@@ -1,3 +1,4 @@
+import { auditMultiDraw } from './lib/draw-audit.mjs';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -10,6 +11,8 @@ import { PERFORMANCE_BUDGET, assertPerformanceReport, isSoftwareRenderer } from 
 import { mapDefinitions } from '../src/data/maps.js';
 
 const args = process.argv.slice(2);
+const requireHardware = args.includes('--hardware');
+assert.ok(!requireHardware || !args.includes('--software'), 'Choose either hardware or software');
 const baselineArg = args.find(arg => arg.startsWith('--baseline='));
 const baselineDir = baselineArg?.slice('--baseline='.length) ?? (args.includes('--baseline') ? process.env.FORZERO_BASELINE_DIR : null);
 if ((baselineArg || args.includes('--baseline')) && !baselineDir) throw Error('Provide a directory with --baseline=<directory> or FORZERO_BASELINE_DIR');
@@ -95,7 +98,28 @@ for (const [version, file] of editions) {
     const metrics = async () => Object.fromEntries((await rpc('Performance.getMetrics', {}, sessionId)).metrics.map(item => [item.name, item.value]));
     await rpc('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false }, sessionId);
     await rpc('Page.addScriptToEvaluateOnNewDocument', { source: `
-      window.gpuAudit={created:0,deleted:0,draws:0,triangles:0,meshSubmissions:0};
+      window.gpuAudit={created:0,deleted:0,buffers:0,draws:0,triangles:0,meshSubmissions:0,textures:0,vertexArrays:0};
+      // Count live GL handles, ignoring null and repeated deletion. Never keep objects alive through the probe.
+      for (const [type, metric] of [['Buffer','buffers'],['Texture','textures'],['VertexArray','vertexArrays']]) {
+        const live=new WeakSet(), proto=WebGL2RenderingContext.prototype;
+        const create=proto['create'+type], dispose=proto['delete'+type];
+        proto['create'+type]=function(){
+          const item=create.call(this);
+          if (item) {
+            live.add(item);
+            gpuAudit[metric]++;
+            if (type==='Buffer') gpuAudit.created++;
+          }
+          return item;
+        };
+        proto['delete'+type]=function(item){
+          if (live.delete(item)) {
+            gpuAudit[metric]--;
+            if (type==='Buffer') gpuAudit.deleted++;
+          }
+          return dispose.call(this,item);
+        };
+      }
       if (${measureMemory}) {
         globalThis.sampleTravelHeap = () => {
           const span = globalThis.travelHeap, used = performance.memory?.usedJSHeapSize;
@@ -110,10 +134,11 @@ for (const [version, file] of editions) {
           return bufferData.apply(this, args);
         };
       }
-      for(const [method,key] of [['createBuffer','created'],['deleteBuffer','deleted']]) {
-        const original=WebGL2RenderingContext.prototype[method];
-        WebGL2RenderingContext.prototype[method]=function(...args){gpuAudit[key]++;return original.apply(this,args)};
-      }
+      (${auditMultiDraw})((gl,ranges,triangles)=>{
+        gpuAudit.draws++;
+        gpuAudit.triangles+=triangles;
+        gpuAudit.meshSubmissions+=ranges;
+      });
       for(const [method,countIndex,instancesIndex] of [
         ['drawElements',1,0],['drawArrays',2,0],['drawElementsInstanced',1,4],['drawArraysInstanced',2,3]
       ]) {
@@ -143,6 +168,7 @@ for (const [version, file] of editions) {
     const coldMs = performance.now() - started;
     const renderer = await evalPage(`(()=>{const c=globalThis.__FORZERO__?globalThis.__FORZERO__.canvas:canvas;const g=c.getContext('webgl2'), e=g.getExtension('WEBGL_debug_renderer_info');return e?g.getParameter(e.UNMASKED_RENDERER_WEBGL):g.getParameter(g.RENDERER)})()`);
     console.log(version, 'renderer:', renderer);
+    if (requireHardware) assert.ok(renderer && !isSoftwareRenderer(renderer), 'Hardware renderer required');
     if (baselineDir && isSoftwareRenderer(renderer)) throw Error('Browser selected software rendering; historical hardware GPU comparison requires a hardware renderer');
     await evalPage("(()=>{const f=globalThis.__FORZERO__;if(f){f.preferences.aa='fxaa';f.preferences.resolution='fast';f.setActiveWeather('day');f.race.freeRide()}else{preferences.aa='fxaa';preferences.resolution='fast';setActiveWeather('day');race.freeRide()}})()");
     const scenes = [];
@@ -198,7 +224,17 @@ for (const [version, file] of editions) {
       const sample = await evalPage(`(async()=>{
         const f=globalThis.__FORZERO__, c=f?f.canvas:canvas, r=f?f.race:race, cf=f?f.courseFrame:courseFrame, cg=f?f.courseGround:courseGround;
         const gl=c.getContext('webgl2'), frame=()=>new Promise(res=>requestAnimationFrame(()=>{gl.finish();res(performance.now())}));
-        for(let i=0;i<30;i++) await frame();
+        // The first throttle tick can still have zero cadence. Exercise the shared
+        // pose stream before counting owners, independent of key release timing.
+        const pedalWarmup = ${index === 0} && r.rider.vehicle === 'bike';
+        const phase = r.rider.pedalPhase ?? 0;
+        for(let i=0;i<30;i++) {
+          if (pedalWarmup && (i===2 || i===4)) {
+            r.rider.pedalPhase = i===2 ? phase+.25 : phase;
+            if (f) f.cameraRevision++; else cameraRevision++;
+          }
+          await frame();
+        }
         let last=await frame(),peak=performance.memory?.usedJSHeapSize??null,low=peak;
         const before={...gpuAudit},times=[];
         for(let i=0;i<300;i++){
@@ -217,10 +253,11 @@ for (const [version, file] of editions) {
         const sorted=times.slice().sort((a,b)=>a-b);
         const mean=xs=>xs.reduce((sum,value)=>sum+value,0)/xs.length;
         const delta=Object.fromEntries(Object.keys(before).map(k=>[k,gpuAudit[k]-before[k]]));
-        return {intervals:times,meanMs:mean(times),fps:1000/mean(times),low1Fps:1000/mean(sorted.slice(-3)),
+        return {pedalWarmup,intervals:times,meanMs:mean(times),fps:1000/mean(times),low1Fps:1000/mean(sorted.slice(-3)),
           p95:sorted[284],p99:sorted[296],median:sorted[149],drawCallsPerFrame:delta.draws/times.length,
           trianglesPerFrame:delta.triangles/times.length,meshSubmissions:delta.meshSubmissions/times.length,
-          buffersCreated:delta.created,buffersDeleted:delta.deleted,buffersLive:gpuAudit.created-gpuAudit.deleted,
+          buffersCreated:delta.created,buffersDeleted:delta.deleted,buffersLive:gpuAudit.buffers,
+          texturesLive:gpuAudit.textures,vertexArraysLive:gpuAudit.vertexArrays,
           sampledJsHeapPeak:peak,sampledJsHeapLow:low,glError:gl.getError(),canvas:[c.width,c.height]};
       })()`);
       if (retainedHeap) {
@@ -241,6 +278,7 @@ for (const [version, file] of editions) {
       'No Windows GPU process memory counters for the test browser');
     output.push({
       version, browserVersion, renderer, coldMs, elapsedMs: performance.now() - editionStarted, budgets: PERFORMANCE_BUDGET,
+      sampling:'synchronous GL finish, 30 warmup + 300 frames per visit',
       settings: { viewport: [1280, 720], deviceScaleFactor: 1, weather: 'day', aa: 'fxaa', resolution: 'fast',
         cycles, followRoute, measureTravelInput, measureMemory, gpuMemory, retainedHeap }, scenes,
       ...(measureMemory ? { sampledProcessPeak, memorySamples } : {}),

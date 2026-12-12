@@ -1,3 +1,4 @@
+import { deckFixture } from './fixtures/deck-contract.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdtemp, readFile, unlink, rmdir, writeFile } from 'node:fs/promises';
@@ -66,7 +67,7 @@ try {
     config.dispatchEvent(new Event('change'));
   })()`);
   const assetCount = Object.keys(JSON.parse(files.get('ASSETS.json')).assets).length;
-  await editor.wait("document.querySelectorAll('#assets button').length==="+assetCount,'v1–v6 asset catalog');
+  await editor.wait("document.querySelectorAll('#assets button').length==="+assetCount,'v1–v8 asset catalog');
   const dimensions = await editor.evaluate(`(() => {
     document.getElementById('fit').click();
     const canvas = document.getElementById('canvas'), {x,y,width,height} = canvas.getBoundingClientRect();
@@ -90,7 +91,7 @@ try {
     document.getElementById('canvas').dispatchEvent(new DragEvent('drop',{clientX:${x},clientY:${y+28*scale},dataTransfer}));
   })()`);
   await editor.wait("!document.getElementById('export-map').disabled && document.getElementById('validation')?.textContent.includes('校验通过')",'Offline edited scene validation');
-  const exported = await editor.evaluate(`(async () => {
+  const exportScene = () => editor.evaluate(`(async () => {
     const create=URL.createObjectURL, click=HTMLAnchorElement.prototype.click;
     let download;
     URL.createObjectURL=blob=>{download=blob;return create.call(URL,blob);};
@@ -98,19 +99,32 @@ try {
     try { document.getElementById('export-map').click(); return JSON.parse(await download.text()); }
     finally { URL.createObjectURL=create; HTMLAnchorElement.prototype.click=click; }
   })()`);
+  assert.equal((await exportScene()).assetVersion,6);
+  await editor.evaluate(`(() => {
+    const canvas=document.getElementById('canvas');
+    for(const [i,id] of ['portal-crane','sawtooth-hall','transfer-plant','lock-gate','rock-bench'].entries()){
+      const dataTransfer=new DataTransfer();
+      dataTransfer.setData('application/x-forzero-asset',id);
+      canvas.dispatchEvent(new DragEvent('drop',{clientX:${x}+(i-2)*37*${scale},clientY:${y-38*scale},dataTransfer}));
+    }
+  })()`);
+  await editor.wait("!document.getElementById('export-map').disabled && document.getElementById('validation').textContent.includes('校验通过')",'Industrial scene validation');
+  const exported = await exportScene();
   assert.equal(exported.id,'editor-roundtrip');
-  assert.equal(exported.assetVersion,6);
+  assert.equal(exported.assetVersion,8);
+  assert.deepEqual(exported.assets.slice(1).map(a=>a.id),['portal-crane','sawtooth-hall','transfer-plant','lock-gate','rock-bench']);
+  assert.ok(exported.assets.slice(1).every(a=>a.collides===false && a.scale===1));
   assert.equal(exported.assets[0].id,'park-pavilion');
   assert.ok(Math.abs(exported.roads[0].points[1][0]-85)<.5,JSON.stringify(exported.roads[0].points));
   assert.ok(Math.abs(exported.terrain.heights[0]-1.5)<.05);
 
   await editor.evaluate(`(() => {
     const transfer = new DataTransfer(), select = document.getElementById('map-file');
-    transfer.items.add(new File([${JSON.stringify(files.get('willow-lock-crossing.json').toString())}],'willow-lock-crossing.json'));
+    transfer.items.add(new File([${JSON.stringify(deckFixture)}],'fixture-deck.json'));
     select.files=transfer.files; select.dispatchEvent(new Event('change'));
   })()`);
   await editor.wait(`document.getElementById('validation').textContent.includes('校验通过') &&
-    [...document.querySelectorAll('#inspector input')].some(input=>input.value==='willow-lock-crossing')`,'Open the official v6 map in the offline editor');
+    [...document.querySelectorAll('#inspector input')].some(input=>input.value==='fixture-deck')`,'Open the v6 compatibility fixture in the offline editor');
 
   const storage = new Map();
   setStorage({getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value)});

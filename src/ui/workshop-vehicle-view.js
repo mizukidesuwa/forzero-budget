@@ -199,6 +199,7 @@ export function setupVehicleView(container, onSelect) {
     const key = spec.vehicle === 'bike'
       ? JSON.stringify([spec.vehicle, spec.paintId, spec.look, spec.parts.tyres, spec.parts.frame])
       : spec.vehicle;
+    if (key === modelKey && last?.slot === spec.slot && last.labels[spec.slot] === spec.labels[spec.slot]) return;
     if (key !== modelKey) {
       geometry = projectVehicle(spec, project);
       modelKey = key;

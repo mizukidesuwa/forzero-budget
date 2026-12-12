@@ -1,0 +1,59 @@
+{
+  "szu": {
+    "geometryHash": "55390f2e7f13afb459b422999a532622c2a5fbf11571e25a8f4a1b554a9d7026",
+    "totalStaticTris": 401224,
+    "shapes": {
+      "masonry": { "verts": 173618, "tris": 86790 },
+      "scenery": { "verts": 231515, "tris": 121554 },
+      "urban": { "verts": 36836, "tris": 19270 }
+    }
+  },
+  "ucl": {
+    "geometryHash": "e1259cc91415bb49e254979dd887a020b5a83dcf583839f7b2e269f03fa12980",
+    "totalStaticTris": 304056,
+    "shapes": {
+      "masonry": { "verts": 312375, "tris": 159318 },
+      "scenery": { "verts": 153784, "tris": 83046 }
+    }
+  },
+  "landscapes": {
+    "shunde": {
+      "geometryHash": "8421239e6e7465162f70d2859b7cb7e6f93ba3e51a9d03b55b8e999d02846f4b",
+      "totalStaticTris": 115422,
+      "shapes": {
+        "masonry": { "verts": 23306, "tris": 12340 },
+        "scenery": { "verts": 72549, "tris": 40656 },
+        "foliage": { "verts": 64685, "tris": 53977 },
+        "water": { "verts": 3412, "tris": 2481 },
+        "pavement": { "verts": 5084, "tris": 2538 }
+      }
+    },
+    "szu": {
+      "geometryHash": "91eef9aee53068ea4ccc29d108a858ebfdd9076b4676d32449495db87b7eb62c",
+      "totalStaticTris": 408445,
+      "shapes": {
+        "masonry": { "verts": 174750, "tris": 87356 },
+        "urban": { "verts": 41076, "tris": 21390 },
+        "foliage": { "verts": 139487, "tris": 110799 },
+        "pavement": { "verts": 72836, "tris": 36366 }
+      }
+    },
+    "ucl": {
+      "geometryHash": "1cb63560702085b812a42f94642200654d8d8158d9b4f33ecd4baadf5fbc939a",
+      "totalStaticTris": 316780,
+      "shapes": {
+        "masonry": { "verts": 338836, "tris": 172042 }
+      }
+    },
+    "shunde2": {
+      "geometryHash": "c19a87d0cb2f0e52a02472b306d6c2203c8ecb815a6233ce74141f0b77f16979",
+      "totalStaticTris": 199095,
+      "shapes": {
+        "masonry": { "verts": 17180, "tris": 9404 },
+        "scenery": { "verts": 89184, "tris": 64267 },
+        "foliage": { "verts": 119886, "tris": 107883 },
+        "water": { "verts": 543, "tris": 181 }
+      }
+    }
+  }
+}

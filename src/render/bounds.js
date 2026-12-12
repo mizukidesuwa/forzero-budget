@@ -100,7 +100,7 @@ export function meshCells(gpu, shapes, material = 0, cellWidth = 32, lod = null)
   const buffers = crowns.size || lod?.terrainStep
     ? distantIndexBuffer(vertices, packedIndices, ranges, crowns, lod.terrainStep ?? 0)
     : { indices: packedIndices, distant: new Map() };
-  const owner = new gpu.Mesh({ vertices, indices: buffers.indices }, material);
+  const owner = new gpu.Mesh({ vertices, indices: buffers.indices, cellBuffer: true }, material);
   const { vao, texture } = owner;
   return ranges.map(range => {
     const mesh = { ...range, vao, texture, material, owner };

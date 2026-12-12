@@ -1,5 +1,25 @@
 # 更新日志（CHANGELOG）
 
+## 5.0.0 — Next Generation
+
+- **触控状态验证**　`scripts/verify-browser.mjs` 在四种尺寸逐一检查暂停时方向键和踏板隐藏、通过界面继续后恢复，再测量骑行布局。`scripts/verify-ui.mjs` 同步检查左右按钮组。用 1.15 秒长帧触发自动暂停后复验四种尺寸，原有边界断言和游戏规则保持不变。
+
+- **小屏横向骑行**　`src/styles/hud-compact.css` 按计时器和小地图的实际缩放宽度留出按钮区，英文按钮换行时导航信息避开冲刺键。通过 `node scripts/verify-ui.mjs --screenshots` 的四种触屏尺寸、150% 缩放和 568 × 320 宽按钮回归。
+
+- **香港 · 大潭笃水塘 & 柏架山道**　从发行页下载 `tai-tam-tuk.json`，通过「设置 → 存档与内容 → 地图内容包 → 导入地图」安装，从旅行站进入。修订 4 重塑水岸、山脊与林带，细化红砖抽水站、烟囱、石拱和栏墙。四条赛线、出生与复位点、八处闪送点沿用修订 3，旧修订与成绩独立保留。地图包与作者套件使用同一文件。
+- **四张内置地图与共享资产**　移除灰岭采石场、柳闸渡口及配套剧情，作者套件不附测试地图。保留旧资产目录 1–7，新增目录 8 的阶梯岩壁、输送台与料仓、门机、锯齿顶厂房及船闸。五项均走 `src/world/assets/industry.js`，沿用声明式导入、同源足迹与离线摆放器。双层通行与投递改用专用测试数据。地图包、离线编辑、剧情浏览器、发行暂存、CI 分流及类型检查通过，旧存档和地图包不做清理。
+- **栖霭湖山道**　`src/world/maps/shunde2/shore.js` 合并湖、渠外轮廓，消除约 99.63 平方米重叠水面。61 段外岸和浅滩取代两片独立水面，水面验收改为 181 面、面积、边界、绕序与深度 UV 连续性。坡林、苔草浅岸、林下植被、远山分层和随坡民居沿既有路网生成。苇汐桥、雾楹门、双塔及 22 栋村屋的发射器和净空检查见 `src/world/assets/` 与 `scripts/lib/verify-lake-architecture.mjs`。
+- **两校与公共渲染**　UCL 更新广场街屋、学院拱廊和庭院，深大更新图书馆、教学楼、湖岸、天桥与楼群。`campus-architecture.js` 与 `frontage-material.js` 共用立面编码、窗洞视差和夜灯。静态分块顶点在 LOD 生成后从 44 字节原地压到 28 字节，保留位置、UV 精度及斜墙窗光种子。深大与栖霭湖各用 1 MiB 覆盖纹理处理树下地表，栖霭湖路肩沿实际路缘生成。同步调整四种天气、树冠、水体和路面着色。
+- **四图精修**　顺峰山修复青云湖凹岸的水面填充，细化牌坊、桥拱与远山。深大清晰档从三处水体的岸线求反射裁剪范围，UCL 按街段重排立面构件。栖霭湖增加合流标线和坡面座椅接地验证。三档独立控制阴影、反射与远处道具。参考资料和建模入口见[地图指南](https://github.com/mizukidesuwa/forzero-budget/blob/v5.0.0/src/world/maps/README.md)。
+- **界面与皮肤**　发车区和旅行站共用赛线简图，车库显示换装差值。统一骑行 HUD、名牌避让、设置分组、复盘和触控布局。五种双语建模提示词共用预算计算，支持锁定部位、保留草稿和局部修改。用五份手工样本检查四种载具的动作、预览和同屏显示。外部模型对照流程见[皮肤指南](https://github.com/mizukidesuwa/forzero-budget/blob/v5.0.0/FORZERO-ROUTE-SKIN-DESIGN.md)。
+- **渲染与运行时**　`src/render/range-drawer.js` 按原顺序合批不连续区间，无多绘制扩展时逐段绘制。缓存重复的着色器参数，复用骑手倒角关节的网格拓扑，减少 HUD 重复写入。用 `verify-ride-stages.mjs` 核对三次构建的哈希、骑行输入、画面和对照门槛。
+- **兼容性与基线**　保持四图赛线、碰撞、物理、地图修订、种子、路线码、幽灵与成绩归属，24 条赛道的运行时快照及旧核显记录未更新。新增 `campus-architecture-5.json` 记录立面与景观替换引起的几何差异，`next-generation-control.json` 冻结改造前 4.1.0 工作树、场景成本及同机测试。桌面迁移入口增加 4.1.0，验证旧档只读迁入和安装隔离。
+- **验收**　`npm run lint`、`npm run typecheck`、`npm run build`、`npm test -- --skip-build`、`npm run build:release:win -- --pages`、`npm run verify:all -- --release-all --skip-build`（39 项）、`node scripts/verify-ci-scope.mjs`、`node scripts/verify-shunde2.mjs`、`npm run verify:map-assets-perf -- --uploads --harbor`、`node scripts/verify-render-visibility.mjs --benchmark`、`node scripts/verify-four-player.mjs --shunde2 --drive`、桌面和手机启动及骑行表现专项通过。四人各过 11 门并完成结算。Windows 便携包在空 PATH 下启动、迁移、建房，归档校验通过。
+- **样本核对**　`verify-ui.mjs --screenshots` 和 `verify-rider-skins.mjs --previews=<目录> --sample=<模型>` 实测桌面及离线手机构建。另用十个独立 Codex 子任务对照新旧五种提示词。新版五份初稿都可导入，四车预览与四肢绑定通过。样本与外部服务的复测方法见[皮肤指南](https://github.com/mizukidesuwa/forzero-budget/blob/v5.0.0/FORZERO-ROUTE-SKIN-DESIGN.md)。
+- **性能**　`npm run verify:all -- --hardware --skip-build`、`compare-ride-rendering.mjs --gate` 晴天单骑与雨天四骑、三档真实输入及四图 32 轮切换通过。切图专项首图预热固定踏板相位再复位，确保骑手动态缓冲按时进入统计。第 2 至 32 轮各图的缓冲区、纹理与 VAO 数量保持一致。合批减少了绘制提交，GPU 查询时间略升。详见[5.0 同机对照、预算与换机流程](https://github.com/mizukidesuwa/forzero-budget/blob/v5.0.0/src/render/next-performance.md)。手机仅做桌面浏览器触屏模拟，低端核显与手机实机留待独立验收。
+
+- **香港专项**　`node scripts/generate-tai-tam-tuk.mjs --check` 核对修订 4 生成结果、路基高程、岸线、桥上下层和四条赛线双向完赛。原始地图和新图实测可同时安装、延迟切换和恢复，八个成绩键独立。新版高精度地形按边界选择地表覆盖纹理，香港为 256 KiB。陡崖复用地形场控制岩层走向与风化。全图 170,796 个三角形，保留 175,000 上限。地图包、生成器和两种浏览器入口分别由 `verify-map-packages.mjs`、`tai-tam-tuk`、`map-published-browser` 和 `map-author-editor` 验收。
+
 ## 4.1.0
 
 - 稳定浏览器验收（`scripts/verify-four-player.mjs`、`scripts/verify-ride-audio.mjs`）。四人联机等待房主预算控件重新启用后再切换规则。落地音效先开启采样再触发落地，并使用能产生足够冲击差异的落差，继续验证轻重落地的冲击和实测音量。通过 `npm run lint`、`npm run typecheck`、`npm run build` 及 `node scripts/verify-all.mjs --skip-build --check=ride-audio`，沿用现有基线。

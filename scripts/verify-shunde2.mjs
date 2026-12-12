@@ -4,7 +4,7 @@ import { PreparedShape, readShapeGeometry } from '../src/core/shape.js';
 import { meshCells } from '../src/render/bounds.js';
 import { rideCourse } from './lib/drive-course.mjs';
 import serverRouteRules from '../server/route-rules.cjs';
-import { rgb } from '../src/core/math.js';
+import { WATER_Y, rgb } from '../src/core/math.js';
 import { mapDefinition } from '../src/data/maps.js';
 import { englishText } from '../src/data/english-text.js';
 import { shunde2Names as names } from '../src/data/shunde2-places.js';
@@ -71,6 +71,7 @@ import {
   park2WidthAt,
   raceEnvironmentKey,
   road,
+  scenery,
   setActiveCampus,
   setActiveWeather,
   setStorage,
@@ -370,12 +371,45 @@ assert.ok(!foliageVertices.some((nx, i) => i % 11 === 3 && (
   const canalTris = triangulatePoly2D(park2CanalPoly);
   assert.equal(canalTris.length, park2CanalPoly.length - 2, 'Canal polygon ear clipping must yield n-2 triangles');
 
-  let waterTris = 0;
-  for (let i = 0; i < water.vertices.length; i += 11) {
-    waterTris++;
-    assert.ok(water.vertices[i + 4] > 0.9, `Water face ${waterTris} normal ny=${water.vertices[i + 4]} must point up`);
+  // The two polygons overlap by 99.63415 m². Two crossings and the removal
+  // of three enclosed bank vertices leave 61 reaches in the external shore.
+  const reaches = 61, triangles = 2 * reaches + (reaches - 2);
+  assert.equal(water.indices.length, triangles * 3);
+  assert.equal(water.vertices.length, triangles * 3 * 11);
+  const { foamUv, deepUv } = shunde2Road.shoreline;
+  const edges = new Map(), depth = new Map();
+  let wetArea = 0;
+  for (let i = 0; i < water.indices.length; i += 3) {
+    const tri = water.indices.slice(i, i + 3).map(index => {
+      const offset = index * 11;
+      const [x, y, z, , ny, , , , , u, v] = water.vertices.slice(offset, offset + 11);
+      assert.equal(y, WATER_Y);
+      assert.ok(ny > .9, 'Water normals point up');
+      assert.ok(v === 0 && (u === foamUv || u === deepUv));
+      const key = [x, z].join();
+      assert.equal(depth.get(key) ?? u, u, 'Water depth is continuous across triangle edges');
+      depth.set(key, u);
+      return [x, z];
+    });
+    const [a, b, c] = tri;
+    assert.ok((b[1] - a[1]) * (c[0] - a[0]) > (b[0] - a[0]) * (c[1] - a[1]), 'No inverted shoal');
+    wetArea += triArea(tri);
+    for (const [j, p] of tri.entries()) {
+      const q = tri[(j + 1) % 3], key = p.join() + '/' + q.join();
+      assert.ok(!edges.has(key), 'No duplicate wet face');
+      if (!edges.delete(q.join() + '/' + p.join())) edges.set(key, [p, q]);
+    }
   }
-  assert.equal(waterTris, (lakeTris.length + canalTris.length) * 3, 'Water mesh must contain exactly the lake + canal triangles');
+  assert.ok(Math.abs(wetArea - (lakeAnalytic + shoelace(park2CanalPoly) - 99.63415043306)) < 1e-6);
+  assert.equal(edges.size, reaches);
+  assert.equal([...depth.values()].filter(u => u === deepUv).length, reaches);
+  const wet = (x, z) => pointInPoly2D(x, z, park2LakePoly) || pointInPoly2D(x, z, park2CanalPoly);
+  for (const [p, q] of edges.values()) {
+    assert.equal(depth.get(p.join()), foamUv);
+    const x = (p[0] + q[0]) * .5, z = (p[1] + q[1]) * .5;
+    const dx = (q[1] - p[1]) * .0001, dz = (p[0] - q[0]) * .0001;
+    assert.ok(wet(x + dx, z + dz) && !wet(x - dx, z - dz), 'Foam marks a physical water boundary');
+  }
 }
 
 // 6. Landmark placement & clearance
@@ -690,8 +724,33 @@ assert.ok(!foliageVertices.some((nx, i) => i % 11 === 3 && (
     assert.ok(Math.abs(park2WidthAt(park2RoadDistance(at)) - (before + after) / 2) < 1e-8);
     assert.ok(Math.abs(park2WidthAt(park2RoadDistance(at + span / 2)) - after) < 1e-8);
   }
+  const { vertices } = readShapeGeometry(scenery);
+  function pointsByColor(hex) {
+    const color = rgb(hex), points = [];
+    for (let i = 0; i < vertices.length; i += 11) {
+      if (color.every((n, j) => n === vertices[i + 6 + j])) points.push(vertices.slice(i, i + 6));
+    }
+    return points;
+  }
+  const hatches = pointsByColor(shunde2Road.mergeApron.color);
+  assert.equal(hatches.length, shunde2Road.mergeApron.count * 2 * 4);
+  for (const [x, y, z] of hatches) {
+    assert.ok(park2Paved(x, z) && !park2InWater(x, z), 'Merge apron stripe extends beyond the paved road');
+    const lift = y - park2Height(x, z) - ROAD_Y;
+    assert.ok(lift > 0 && lift < .015, 'Hatching must clear the road without floating');
+  }
+  const feet = pointsByColor('#3f5145').filter(p => p[4] < -.99), back = pointsByColor('#ab784d');
   for (const { x, z } of shunde2Detail.benches) {
     assert.ok(!park2Paved(x, z) && !park2InWater(x, z), 'Lookout bench must sit beside the road on dry ground');
+    const nearby = ([u, , v]) => Math.hypot(x - u, z - v) < 1.2;
+    const contacts = feet.filter(nearby);
+    assert.equal(contacts.length, 8, 'Both bench feet must have four contacts');
+    for (const [u, y, v] of contacts) {
+      const ground = query.terrainMeshHeight(u, v);
+      assert.ok(ground !== null && y <= ground + .001, `Bench at ${x}, ${z} floats above the baked terrain`);
+    }
+    const levels = back.filter(nearby).map(p => p[1]);
+    assert.ok(Math.abs(Math.max(...levels) - Math.min(...levels) - .382) < .0001, 'Bench timbers must stay level');
   }
 }
 

@@ -1,13 +1,16 @@
 // @ts-check
 
 export const nearShadowResolution = Object.freeze({
-  economy: 384, compact: 640, full: 1024, enterCompact: 480, leaveCompact: 540,
+  economy: 384, compact: 640, full: 1024, clear: 1792, enterCompact: 480, leaveCompact: 540,
 });
 
 export const graphicsPresets = Object.freeze({
-  economy: Object.freeze({ effects: 'off', propDistance: 64, propShadowDistance: 24, propDensity: .5 }),
-  standard: Object.freeze({ effects: 'auto', propDistance: 95, propShadowDistance: 34, propDensity: 1 }),
-  clear: Object.freeze({ effects: 'full', propDistance: 95, propShadowDistance: 34, propDensity: 1 }),
+  economy: Object.freeze({ effects: 'off', propDistance: 64, propFade: [46, 62], propShadowDistance: 24, propDensity: .5,
+    farShadow: 896, mirrorScale: .33, mirrorEdge: 384, mirrorHz: 20 }),
+  standard: Object.freeze({ effects: 'auto', propDistance: 95, propFade: [64, 84], propShadowDistance: 34, propDensity: 1,
+    farShadow: 1536, mirrorScale: .44, mirrorEdge: 640, mirrorHz: 30 }),
+  clear: Object.freeze({ effects: 'full', propDistance: 134, propFade: [96, 128], propShadowDistance: 44, propDensity: 1,
+    farShadow: 2048, mirrorScale: .625, mirrorEdge: 960, mirrorHz: 60 }),
 });
 
 /** @param {unknown} value @returns {keyof typeof graphicsPresets} */

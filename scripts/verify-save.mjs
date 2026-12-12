@@ -339,6 +339,14 @@ try {
   assert.deepEqual((await requestSave(createAppShell, saveDir, previous)).data, v265Portable, 'The other package form of 2.6.5 takes priority over 2.6.4');
   await writeFile(v265File, JSON.stringify(v265));
   assert.deepEqual((await requestSave(createAppShell, saveDir, previous)).data, v265, 'Matching package form takes priority within 2.6.5');
+  // Resolve the last installation before the 5.0 upgrade entirely inside the fixture tree.
+  const lastInstall = join(temp, 'forzero-budget-4.1.0', 'save');
+  await mkdir(lastInstall, { recursive: true });
+  const lastFile = join(lastInstall, 'player-data.json');
+  const lastSave = fixture('4.1.0 QA', '2026-12-10T12:00:00.000Z');
+  await writeFile(lastFile, JSON.stringify(lastSave));
+  assert.deepEqual((await requestSave(createAppShell, saveDir, previous)).data, lastSave);
+  assert.equal(await readFile(lastFile, 'utf8'), JSON.stringify(lastSave));
   assert.equal((await requestSave(createAppShell, saveDir, previous, 'POST', v265)).status, 200);
   const migrated = (await requestSave(createAppShell, saveDir, [])).data;
   assert.deepEqual(migrated.storage, v265.storage);
@@ -367,6 +375,8 @@ try {
   assert.deepEqual(JSON.parse(await readFile(v233File, 'utf8')), v233);
   assert.deepEqual(JSON.parse(await readFile(v232File, 'utf8')), v232);
   assert.deepEqual(JSON.parse(await readFile(priorFile, 'utf8')), prior);
+  assert.equal(await readFile(lastFile, 'utf8'), JSON.stringify(lastSave));
+  await rm(lastFile);
   await rm(v265File);
   await rm(v265PortableFile);
   await rm(v264File);
@@ -402,7 +412,7 @@ try {
   await writeFile(current, '{damaged current');
   assert.equal((await requestSave(createAppShell, saveDir, previous, 'POST', expected)).status, 409);
   assert.equal(await readFile(current, 'utf8'), '{damaged current');
-  console.log('Save migration through 2.6.5, package form preference, earlier fallbacks and damaged save protection passed.');
+  console.log('Save migration through 4.1.0, package form preference, earlier fallbacks and damaged save protection passed.');
 } finally {
   await rm(temp, { recursive: true, force: true });
 }

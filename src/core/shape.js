@@ -18,6 +18,48 @@ function sphereAngles(longitudes, latitudes) {
   return ellipsoidAngles.get(key);
 }
 
+/**
+ * Visit the 18 quads and 8 triangles in mesh order, before placement.
+ * @param {number[]} dimensions
+ * @param {number} bevelFraction
+ * @param {(face:number[][], normal:number[])=>void} visit
+ */
+export function beveledBoxFaces(dimensions, bevelFraction, visit) {
+  const half = scale(dimensions, .5);
+  const bevel = Math.min(...dimensions) * bevelFraction;
+  const inner = half.map(value => value - bevel);
+  const axes = [0, 1, 2], signs = [-1, 1];
+  const corner = (direction, face) => direction.map((sign, axis) => sign * (axis === face ? half[axis] : inner[axis]));
+  const emit = face => {
+    const [a, b, c] = face;
+    let normal = normalize(cross(subtract(b, a), subtract(c, a)));
+    if (dot(a, normal) < 0) {
+      face.reverse();
+      normal = scale(normal, -1);
+    }
+    visit(face, normal);
+  };
+  for (const axis of axes) {
+    const a = (axis + 1) % 3, b = (axis + 2) % 3;
+    const point = (along, first, second, face) => {
+      const direction = [];
+      direction[axis] = along;
+      direction[a] = first;
+      direction[b] = second;
+      return corner(direction, face);
+    };
+    for (const sign of signs) {
+      emit([point(sign, -1, -1, axis), point(sign, 1, -1, axis), point(sign, 1, 1, axis), point(sign, -1, 1, axis)]);
+    }
+    for (const u of signs) for (const v of signs) {
+      emit([point(-1, u, v, a), point(1, u, v, a), point(1, u, v, b), point(-1, u, v, b)]);
+    }
+  }
+  for (const x of signs) for (const y of signs) for (const z of signs) {
+    emit(axes.map(face => corner([x, y, z], face)));
+  }
+}
+
 export class Shape {
   constructor() {
     this.vertices = [];
@@ -82,43 +124,13 @@ export class Shape {
   }
 
   beveledBox(center, dimensions, color, bevelFraction, yaw = 0, roll = 0) {
-    const half = scale(dimensions, .5);
-    const bevel = Math.min(...dimensions) * bevelFraction;
-    const inner = half.map(value => value - bevel);
     const pose = placement(center, 0, yaw, roll);
-    const axes = [0, 1, 2], signs = [-1, 1];
-    const corner = (direction, face) => direction.map((sign, axis) => sign * (axis === face ? half[axis] : inner[axis]));
-    const emit = face => {
-      const [a, b, c] = face;
-      let normal = normalize(cross(subtract(b, a), subtract(c, a)));
-      if (dot(a, normal) < 0) {
-        face.reverse();
-        normal = scale(normal, -1);
-      }
+    beveledBoxFaces(dimensions, bevelFraction, (face, normal) => {
       const [p, q, r, s] = face.map(point => transform(pose, point));
       const direction = transform(pose, normal, 0);
       if (s) this.quad(p, q, r, s, color, direction);
       else this.triangle(p, q, r, color, direction);
-    };
-    for (const axis of axes) {
-      const a = (axis + 1) % 3, b = (axis + 2) % 3;
-      const point = (along, first, second, face) => {
-        const direction = [];
-        direction[axis] = along;
-        direction[a] = first;
-        direction[b] = second;
-        return corner(direction, face);
-      };
-      for (const sign of signs) {
-        emit([point(sign, -1, -1, axis), point(sign, 1, -1, axis), point(sign, 1, 1, axis), point(sign, -1, 1, axis)]);
-      }
-      for (const u of signs) for (const v of signs) {
-        emit([point(-1, u, v, a), point(1, u, v, a), point(1, u, v, b), point(-1, u, v, b)]);
-      }
-    }
-    for (const x of signs) for (const y of signs) for (const z of signs) {
-      emit(axes.map(face => corner([x, y, z], face)));
-    }
+    });
   }
 
   ellipsoid(p, radii, color, lon = 10, lat = 6, roll = 0, yaw = 0) {
@@ -205,6 +217,47 @@ export class Shape {
  */
 export function readShapeGeometry(shape) {
   return shape.borrowedGeometry ?? shape;
+}
+
+// Large world layers stream directly into double-precision staging buffers.
+// Only the live prefix is visible. Re-read it after extending a layer, as a
+// growth step may have replaced the backing allocation.
+export class SceneShape extends Shape {
+  /** @param {ArrayLike<number>} values */
+  set vertices(values) {
+    this.storage = new Float64Array(values);
+    this.used = values.length;
+    this.view = this.storage;
+  }
+
+  /** @returns {Float64Array} */
+  get vertices() {
+    if (this.view.length !== this.used) this.view = this.storage.subarray(0, this.used);
+    return this.view;
+  }
+
+  clearGeometry() {
+    this.indices.length = 0;
+    this.vertices = [];
+  }
+
+  /** @param {number[]} p @param {number[]} n @param {number[]} c
+   * @param {number} [u] @param {number} [v] @returns {number} */
+  vertex(p, n, c, u = 0, v = 0) {
+    const i = this.used;
+    let data = this.storage;
+    if (i + 11 > data.length) {
+      data = new Float64Array(Math.max(4096 * 11, i * 2));
+      data.set(this.storage);
+      this.storage = data;
+    }
+    data[i] = p[0]; data[i+1] = p[1]; data[i+2] = p[2];
+    data[i+3] = n[0]; data[i+4] = n[1]; data[i+5] = n[2];
+    data[i+6] = c[0]; data[i+7] = c[1]; data[i+8] = c[2];
+    data[i+9] = u; data[i+10] = v;
+    this.used += 11;
+    return i / 11;
+  }
 }
 
 // Complete prepared layers can borrow their retained source until a caller

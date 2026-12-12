@@ -1,4 +1,4 @@
-import { Shape } from '../core/shape.js';
+import { Shape, beveledBoxFaces } from '../core/shape.js';
 import { UP, TAU, add, cross, length, normalize, placement, scale, subtract, transform } from '../core/math.js';
 import { movingParts, movingPoweredSkinArms } from '../ride/models.js';
 
@@ -16,6 +16,7 @@ class PoseStream extends Shape {
     this.data = new Float32Array(count*6);
     this.cursor = 0;
     this.ellipsoids = new Map();
+    this.bevels = new Map();
   }
   vertex(p,n) {
     const i=this.cursor;
@@ -25,6 +26,32 @@ class PoseStream extends Shape {
   }
   triangle(a,b,c,color,n=UP) { this.vertex(a,n); this.vertex(b,n); this.vertex(c,n); }
   quad(a,b,c,d,color,n=UP) { this.triangle(a,b,c,color,n); this.vertex(d,n); }
+  beveledBox(center,dimensions,color,bevelFraction,yaw=0,roll=0) {
+    const key=dimensions.join('/')+'/'+bevelFraction;
+    let local=this.bevels.get(key);
+    if (!local) {
+      const values=[];
+      beveledBoxFaces(dimensions,bevelFraction,(face,normal) => {
+        for (const point of face) values.push(...point,...normal);
+      });
+      // Keep full precision through placement. Only round at the GPU stream boundary.
+      this.bevels.set(key,local=new Float64Array(values));
+    }
+    const m=placement(center,0,yaw,roll), out=this.data;
+    let i=this.cursor;
+    for (let k=0;k<local.length;k+=6) {
+      const x=local[k], y=local[k+1], z=local[k+2];
+      const u=local[k+3], v=local[k+4], w=local[k+5];
+      out[i++]=m[0]*x+m[4]*y+m[8]*z+m[12];
+      out[i++]=m[1]*x+m[5]*y+m[9]*z+m[13];
+      out[i++]=m[2]*x+m[6]*y+m[10]*z+m[14];
+      // Match transform(m,normal,0) including the sign of zero.
+      out[i++]=m[0]*u+m[4]*v+m[8]*w+m[12]*0;
+      out[i++]=m[1]*u+m[5]*v+m[9]*w+m[13]*0;
+      out[i++]=m[2]*u+m[6]*v+m[10]*w+m[14]*0;
+    }
+    this.cursor=i;
+  }
   ellipsoid(p,radii,color,lon=10,lat=6,roll=0,yaw=0) {
     const key=[...radii,lon,lat].join(',');
     let template=this.ellipsoids.get(key);
@@ -90,8 +117,8 @@ export function createRiderPoseMesh(gpu) {
       return update(rig,skin,turn,options.pedalPhase??distance,options.tuck,options.stand,options.brakePitch,options.bodyRoll,
         shape=>movingParts(distance,steer,rig.grip,{...options,skin},shape));
     },
-    arms(rig,skin,turn) {
-      update(rig,skin,turn,null,null,null,null,null,shape=>({ shape:movingPoweredSkinArms(skin,rig,turn,shape) }));
+    arms(rig,skin,turn,brakePitch=0) {
+      update(rig,skin,turn,null,null,null,brakePitch,null,shape=>({ shape:movingPoweredSkinArms(skin,rig,turn,shape,brakePitch) }));
     },
   };
 }

@@ -16,18 +16,20 @@
 
 栖霭湖山道可从本仓库源码构建。运行 `npm ci` 和 `npm run build:release` 后，桌面启动器在 `dist-v2/desktop/`，手机离线版和桌面 ZIP 的文件名与校验值见 `dist-v2/build-manifest.json`。在自由骑行中点到站按钮，再从「选择目的地」前往华南的雾楹门广场。 [版本变更](CHANGELOG.md) · [构建与迁移指南](FORZERO-WORK-GUIDE.md#栖霭湖山道迁移与验证)
 
-发行包可从 GitHub **[Releases（`v4.1.0`）](https://github.com/mizukidesuwa/forzero-budget/releases/tag/v4.1.0)** 下载。
+**[下载 FORZERO 5.0.0 · Next Generation](https://github.com/mizukidesuwa/forzero-budget/releases/tag/v5.0.0)**
 
-- **Windows 免安装完整版（强烈推荐，开箱即联机）**：下载 `forzero-budget-windows-x64-4.1.0.zip`（内置便携 `runtime\node.exe`），完整解压后双击 **`启动游戏.bat`** 即可直接本地自动存档与建房联机，**无需电脑提前安装 Node.js**。
-- **轻量跨平台版（需自备 Node.js 22+）**：下载 `forzero-budget-4.1.0.zip`，适合已安装 Node.js 22+ 或自行部署常驻服的用户。
-- **手机离线单文件版**：下载 `forzero-budget-mobile-4.1.0.html`，直接用手机浏览器打开即可离线游玩。
-- **地图作者套件**下载 `forzero-map-author-kit-4.1.0.zip`。其中有格式指南、资产目录和可导入的示例地图。
-- **灰岭采石场地图包**可直接下载 `grey-ridge-quarry.json`。进入「设置 → 地图内容包 → 导入地图」，再从装车坪站进入。
+栖霭湖山道更新了湖岸与坡林、苇汐桥和沿湖村落，顺峰山修整了回折湖岸、牌坊与桥拱，UCL 与深大更新了街屋、教学楼和湖滨景观。发车区直接显示赛线，车库可比较改装差值。骑手创作支持双语提示词、局部精修和预算预览。
+
+- **Windows 免安装完整版（强烈推荐，开箱即联机）**：下载 `forzero-budget-windows-x64-5.0.0.zip`（内置便携 `runtime\node.exe`），完整解压后双击 **`启动游戏.bat`** 即可直接本地自动存档与建房联机，**无需电脑提前安装 Node.js**。
+- **轻量跨平台版（需自备 Node.js 22+）**：下载 `forzero-budget-5.0.0.zip`，适合已安装 Node.js 22+ 或自行部署常驻服的用户。
+- **手机离线单文件版**：下载 `forzero-budget-mobile-5.0.0.html`，直接用手机浏览器打开即可离线游玩。
+- **香港 · 大潭笃水塘 & 柏架山道**　[下载独立地图包 `tai-tam-tuk.json`](https://github.com/mizukidesuwa/forzero-budget/releases/download/v5.0.0/tai-tam-tuk.json)。在「设置 → 存档与内容 → 地图内容包 → 导入地图」选择文件，关闭设置后从旅行站前往百年抽水站。修订 4 保留四条原赛线和八个投递点，与旧修订分开记录成绩。
+- **地图作者套件**下载 `forzero-map-author-kit-5.0.0.zip`。其中有格式指南、离线摆放器、资产目录和同版本建模源码。
 - **源码与自行构建**：本仓库主干仅保留工程源码与验证脚本，发行产物可通过 `npm run build:release` 在本地 `dist-v2/` 生成。
 
 ### 3.1.16 新功能
 
-- **柳闸渡口**的地图包 `willow-lock-crossing.json` 可从发行附件下载，也随作者套件提供。套件中的 `willow-lock-story.json` 可从「设置 → 剧情工坊」打开。分别选择「正式游玩」和「试演」可保存两份进度。 [地图与剧情制作指南](src/world/maps/UGC.md)
+- **自制地图**可用独立的地图作者套件制作，在「设置 → 存档与内容 → 地图内容包」导入。地图与剧情工坊继续支持自己的作品和旧版内容包。[地图与剧情制作指南](src/world/maps/UGC.md)
 - 房主导入地图包后前往该图的固定赛道并建房。好友打开邀请链接时由房间自动下发地图，离房时返回本机地图。
 - 单人完赛复盘会按实际碎石和上坡用时提示配件及换件后的预算，点「车库改装」可直接打开对应配件槽。联机结算可回看本轮走线，街区捉人和 1 追 N 还可跳到抓捕时刻。
 - 手机第一次联网打开 Pages 在线版，通过浏览器「添加到主屏幕」，之后可离线启动。继续使用同一 Pages 地址即可读取原站点存档。 [GitHub Pages 在线版](https://mizukidesuwa.github.io/forzero-budget/)
@@ -81,18 +83,18 @@
 ## 本地运行方式
 
 ### 1. 桌面完整版（推荐，支持本地自动存档与好友联机）
-- 从 GitHub Releases 下载并完整解压 **`forzero-budget-windows-x64-4.1.0.zip`**（免装 Node.js）或轻量版 `forzero-budget-4.1.0.zip`（或自行执行 `npm run build:release:win` / 打开 `dist-v2/desktop/`）：
+- 从 GitHub Releases 下载并完整解压 **`forzero-budget-windows-x64-5.0.0.zip`**（免装 Node.js）或轻量版 `forzero-budget-5.0.0.zip`（或自行执行 `npm run build:release:win` / 打开 `dist-v2/desktop/`）：
   - **Windows 一键启动**：双击 **`启动游戏.bat`**（优先调用包内 `runtime\node.exe`，自动启动本地应用壳并将存档同步至 `save/player-data.json`，关闭网页约 8 秒后后台自动退出；若轻量版未检测到 Node.js 会降级打开 `index.html`）。
   - **直接浏览器游玩**：直接用现代浏览器打开 `index.html`（支持 `file://` 离线单人游玩与导入/导出 JSON 备份）。
   - **常驻服务部署**（需要 Node.js 22+）：
     ```sh
-    cd forzero-budget-4.1.0
+    cd forzero-budget-5.0.0
     HOST=127.0.0.1 PORT=8787 node server.mjs
     ```
 
 ### 2. 手机单文件离线版
 - 在「设置 → 显示」可选择自动、原生或指定短边尺寸（540、720、900、1080、1440 像素）。选项下方显示实际渲染尺寸。旧版清晰和性能设置会继续生效，直到手动改选。若手机浏览器把新版离线文件作为独立存储空间，可在旧文件中导出存档，再到新版设置中导入。
-- 从当前正式版下载 `forzero-budget-mobile-4.1.0.html`，或使用当前构建在 `dist-v2/build-manifest.json` 的 `mobile.file` 标出的 HTML。手机浏览器可直接打开，支持竖屏与横屏触屏。
+- 下载 `forzero-budget-mobile-5.0.0.html`，或使用当前构建在 `dist-v2/build-manifest.json` 的 `mobile.file` 标出的 HTML。手机浏览器可直接打开，支持竖屏与横屏触屏。
 
 ### 3. 本地构建与自动化测试
 

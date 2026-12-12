@@ -30,18 +30,18 @@ const SKIN_CONSTANTS = sharedRules.SKIN_CONSTANTS;
 const SKIN_VERSION = SKIN_CONSTANTS.schemaVersion;
 const SKIN_IDS = new Set(['default']);
 const REMOVED_SKIN_IDS = new Set(SKIN_CONSTANTS.retiredIds);
-const SKIN_ID_PATTERN = new RegExp(`^[a-z0-9][a-z0-9_-]{0,${SKIN_CONSTANTS.maxIdLength-1}}$`);
+const SKIN_ID_PATTERN = new RegExp(SKIN_CONSTANTS.skinIdPattern);
 const SKIN_TRIANGLE_COSTS = SKIN_CONSTANTS.modelTriangleCosts;
 const SKIN_ACCESSORIES = new Set(SKIN_CONSTANTS.accessories);
 const SKIN_VEHICLES = new Set(SKIN_CONSTANTS.vehicles);
 const SKIN_HEAD_MODES = new Set(SKIN_CONSTANTS.headModes);
 const SKIN_LIMB_MODES = new Set(SKIN_CONSTANTS.limbModes);
 const SKIN_ANIMATION_PROFILES = new Set(SKIN_CONSTANTS.animationProfiles);
-const SKIN_ANCHORS = new Set(['body','head','neck','back','leftHand','rightHand','leftFoot','rightFoot']);
+const SKIN_ANCHORS = new Set(SKIN_CONSTANTS.modelAnchors);
 const SKIN_ACCESSORY_ANCHORS = new Set(['body','head','back','leftHand','rightHand']);
-const SKIN_PART_ID = /^[a-z][a-z0-9_-]{0,31}$/;
-const SKIN_MATERIAL = /^[a-z][a-zA-Z0-9_-]{0,23}$/;
-const FORBIDDEN_SKIN_PART = /helmet|backpack/i;
+const SKIN_PART_ID = new RegExp(SKIN_CONSTANTS.partIdPattern);
+const SKIN_MATERIAL = new RegExp(SKIN_CONSTANTS.materialPattern);
+const FORBIDDEN_SKIN_PART = new RegExp(SKIN_CONSTANTS.forbiddenPartPattern,'i');
 const SKIN_GEOMETRY_RULES = SKIN_CONSTANTS.geometryRules;
 const RIDER_HIP = SKIN_CONSTANTS.riderHip;
 const MAX_SKIN_SPEC_BYTES = SKIN_CONSTANTS.maxSpecBytes;
@@ -114,11 +114,11 @@ function sanitizeSkinSpec(value, requestedId) {
   if (unlock!==null&&(typeof unlock!=='string'||unlock.length>80)) return null;
   const model=value.model;
   if (!model||model.version!==1||!Array.isArray(model.parts)||model.parts.length<2||model.parts.length>SKIN_CONSTANTS.maxModelParts) return null;
-  const vector=(input,limits=[-2.5,2.5])=>Array.isArray(input)&&input.length===3&&input.every(number=>typeof number==='number'&&Number.isFinite(number)&&number>=limits[0]&&number<=limits[1]);
+  const vector=(input,limits=SKIN_CONSTANTS.coordinateRange)=>Array.isArray(input)&&input.length===3&&input.every(number=>typeof number==='number'&&Number.isFinite(number)&&number>=limits[0]&&number<=limits[1]);
   const partIds=new Set(), parts=[];
   for (const part of model.parts) {
     if (!part||typeof part!=='object'||Array.isArray(part)||typeof part.id!=='string'||!SKIN_PART_ID.test(part.id)||FORBIDDEN_SKIN_PART.test(part.id)||partIds.has(part.id)||
-        !Object.hasOwn(SKIN_TRIANGLE_COSTS,part.primitive)||typeof part.material!=='string'||!SKIN_MATERIAL.test(part.material)||!Object.hasOwn(cleanPalette,part.material)||
+        typeof part.primitive!=='string'||!Object.hasOwn(SKIN_TRIANGLE_COSTS,part.primitive)||typeof part.material!=='string'||!SKIN_MATERIAL.test(part.material)||!Object.hasOwn(cleanPalette,part.material)||
         (part.anchor!=null&&!SKIN_ANCHORS.has(part.anchor))) return null;
     partIds.add(part.id);
     const id=part.id, primitive=part.primitive, material=part.material;
@@ -129,10 +129,11 @@ function sanitizeSkinSpec(value, requestedId) {
     const common={id,primitive,material,yaw,roll,...(anchor?{anchor}: {})};
     if (primitive==='tube') {
       const radius=part.radius, radius2=part.radius2??part.radius;
-      if (!vector(part.from)||!vector(part.to)||!Number.isFinite(radius)||!Number.isFinite(radius2)||radius<.004||radius>.45||radius2<.004||radius2>.45) return null;
+      const [min,max]=SKIN_CONSTANTS.radiusRange;
+      if (!vector(part.from)||!vector(part.to)||!Number.isFinite(radius)||!Number.isFinite(radius2)||radius<min||radius>max||radius2<min||radius2>max) return null;
       parts.push({...common,from:part.from.slice(),to:part.to.slice(),radius,radius2});
     } else {
-      if (!vector(part.center)||!vector(part.size,[.004,1.2])||part.size.some(number=>Number(number)<.004)) return null;
+      if (!vector(part.center)||!vector(part.size,SKIN_CONSTANTS.sizeRange)) return null;
       parts.push({...common,center:part.center.slice(),size:part.size.slice()});
     }
   }
@@ -164,7 +165,7 @@ function sanitizeSkinSpec(value, requestedId) {
   if (Math.max(Math.abs(minX-RIDER_HIP[0]),Math.abs(maxX-RIDER_HIP[0]))>depthLimit ||
       Math.max(Math.abs(minY-RIDER_HIP[1]),Math.abs(maxY-RIDER_HIP[1]))>heightLimit ||
       Math.max(Math.abs(minZ),Math.abs(maxZ))>widthLimit) return null;
-  const modelTriangles=parts.reduce((sum,part)=>sum+(SKIN_TRIANGLE_COSTS[part.primitive]??0),0);
+  const modelTriangles=sharedRules.skinTriangleCount(parts);
   if (modelTriangles>triangleBudget) return null;
   return {
     schemaVersion:SKIN_VERSION,id:value.id,label,class:'model',rig:SKIN_CONSTANTS.rig,palette:cleanPalette,
@@ -903,7 +904,7 @@ async function listenWithFallback(server,host,requestedPort,allowFallback) {
 const gameVersion = (page, assets) => /(?:FORZERO:\s*BUDGET[^<]*?|荔园环骑)\s+([0-9.]+)<\/title>/
   .exec(String(assets?.['/index.html']?.body ?? page))?.[1] ?? null;
 
-const desktopSaveVersions = ['4.0.5','4.0.4','4.0.3','4.0.2','4.0.1','4.0.0','3.1.19','3.1.18','3.1.17','3.1.16','3.1.15','3.1.14','3.1.13','3.1.12','3.1.11','3.1.10','3.1.9','3.1.8','3.1.7','3.1.6','3.1.5','3.1.4','3.1.3','3.1.2','3.1.1','3.1.0','3.0.2','3.0.1','3.0.0','2.6.6fork-b7','2.6.6fork-b6','2.6.6fork-b5','2.6.6','2.6.5','2.6.4','2.6.3','2.6.2','2.6.1','2.6.0','2.5.7','2.5.6','2.5.5','2.5.4','2.5.3','2.5.2','2.5.1.1','2.5.1','2.5.0','2.4.0','2.3.4','2.3.3.1','2.3.3','2.3.2','2.3.1',
+const desktopSaveVersions = ['4.1.0','4.0.5','4.0.4','4.0.3','4.0.2','4.0.1','4.0.0','3.1.19','3.1.18','3.1.17','3.1.16','3.1.15','3.1.14','3.1.13','3.1.12','3.1.11','3.1.10','3.1.9','3.1.8','3.1.7','3.1.6','3.1.5','3.1.4','3.1.3','3.1.2','3.1.1','3.1.0','3.0.2','3.0.1','3.0.0','2.6.6fork-b7','2.6.6fork-b6','2.6.6fork-b5','2.6.6','2.6.5','2.6.4','2.6.3','2.6.2','2.6.1','2.6.0','2.5.7','2.5.6','2.5.5','2.5.4','2.5.3','2.5.2','2.5.1.1','2.5.1','2.5.0','2.4.0','2.3.4','2.3.3.1','2.3.3','2.3.2','2.3.1',
   '2.1.0','2.0.0','1.9.1.1','1.9.1','1.9.0','1.8.8','1.8.7','1.8.6','1.8.5','1.8.1'];
 const legacySaveVersions = ['1.8.0','1.7.0','1.6.6','1.6.5','1.6.4','1.6.3','1.6.2','1.6.1','1.6.0','1.5.0'];
 

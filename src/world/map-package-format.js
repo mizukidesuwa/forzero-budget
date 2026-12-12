@@ -7,11 +7,11 @@ import { legacyMapPackageVersion, legacyMapAssetCatalogVersion, mapAssetCatalogV
 /** @typedef {{ road: string, start: number, end: number }} MapSection */
 /** @typedef {{ at: number, name: string, halfWidth: number }} MapGate */
 /** @typedef {{ id: string, name: string, description: string, sections: MapSection[], gates: MapGate[], flyover?: true }} MapCourse */
-/** @typedef {typeof legacyMapAssetCatalogVersion | 2 | 3 | 4 | 5 | 6 | typeof mapAssetCatalogVersion} AssetVersion */
+/** @typedef {typeof legacyMapAssetCatalogVersion | 2 | 3 | 4 | 5 | 6 | 7 | typeof mapAssetCatalogVersion} AssetVersion */
 /** @typedef {{ x: number, z: number, yaw: number }} AssetPlacement */
 /** @typedef {AssetPlacement & { width: number, collides: boolean }} SolidAssetPlacement */
 /** @typedef {'sash-window'|'canted-bay'|'stepped-gable'} FacadeAssetId */
-/** @typedef {(AssetPlacement & {id:FacadeAssetId, y:number, width:number, height:number, collides:false}) | (AssetPlacement & {id:"street-frontage",y:number,width:number,height:number,finish:"brick"|"stone"|"steel",collides:false}) | (AssetPlacement & {id:"boundary-rail",width:number,collides:true}) | (SolidAssetPlacement & ({ id: 'barrier', kind: 'works' | 'clearance' } | { id: 'quarry-block', depth: number, height: number } | { id: 'masonry-arch', depth: number, height: number, bays: number } | { id: 'stone-parapet', depth: number, height: number } | { id: 'cliff-outcrop', depth: number, height: number })) | (AssetPlacement & { id: 'park-bench' | 'street-lamp' | 'reed-clump', collides: false }) | (AssetPlacement & { id: 'road-chevron', count: number, spacing: number, collides: false }) | (AssetPlacement & {id:'tree-planter'|'campus-portal'|'park-pavilion'|'flowering-tree',collides:true}) | (AssetPlacement & {id:'hillside-tree'|'coastal-palm'|'mountain-pine',height:number,collides:true}) | (AssetPlacement & {id:'valve-tower',height:number,radius:number,collides:true}) | (AssetPlacement & {id:'brick-chimney',height:number,width:number,collides:true}) | (AssetPlacement & {id:'timber-jetty',length:number,width:number,collides:boolean}) | (AssetPlacement & {id:'colonial-house',width:number,depth:number,height:number,style:'brick'|'ochre'|'stone',collides:true}) | (AssetPlacement & {id:'tree-grove',radius:number,height:number,density:number,collides:true}) | (AssetPlacement & {id:'trail-arch',width:number,height:number,collides:true}) | (AssetPlacement & {id:'cycle-footbridge',span:number,collides:true})} MapAsset */
+/** @typedef {(AssetPlacement & {id:FacadeAssetId, y:number, width:number, height:number, collides:false}) | (AssetPlacement & {id:"street-frontage",y:number,width:number,height:number,finish:"brick"|"stone"|"steel",collides:false}) | (AssetPlacement & {id:"boundary-rail",width:number,collides:true}) | (SolidAssetPlacement & ({ id: 'barrier', kind: 'works' | 'clearance' } | { id: 'quarry-block', depth: number, height: number } | { id: 'masonry-arch', depth: number, height: number, bays: number } | { id: 'stone-parapet', depth: number, height: number } | { id: 'cliff-outcrop', depth: number, height: number })) | (AssetPlacement & { id: 'park-bench' | 'street-lamp' | 'reed-clump', collides: false }) | (AssetPlacement & { id: 'road-chevron', count: number, spacing: number, collides: false }) | (AssetPlacement & {id:'tree-planter'|'campus-portal'|'park-pavilion'|'flowering-tree',collides:true}) | (AssetPlacement & {id:'hillside-tree'|'coastal-palm'|'mountain-pine',height:number,collides:true}) | (AssetPlacement & {id:'valve-tower',height:number,radius:number,collides:true}) | (AssetPlacement & {id:'brick-chimney',height:number,width:number,collides:true}) | (AssetPlacement & {id:'timber-jetty',length:number,width:number,collides:boolean}) | (AssetPlacement & {id:'colonial-house',width:number,depth:number,height:number,style:'brick'|'ochre'|'stone',collides:true}) | (AssetPlacement & {id:'tree-grove',radius:number,height:number,density:number,collides:true}) | (AssetPlacement & {id:'trail-arch',width:number,height:number,collides:true}) | (AssetPlacement & {id:'cycle-footbridge',span:number,collides:true}) | (AssetPlacement & {id:'rock-bench'|'transfer-plant'|'portal-crane'|'sawtooth-hall'|'lock-gate',scale:number,collides:boolean})} MapAsset */
 /** @typedef {{ point: Point, heading: number }} MapSpawn */
 /** @typedef {Bounds & { level: number }} MapWater */
 /** @typedef {import('../data/courier-sites.js').CourierSite} CourierSite */
@@ -100,13 +100,20 @@ function asset(value, index, bounds, version) {
   const source = object(value, path);
   const id = source.id;
   const facade = id === 'street-frontage' || id === 'sash-window' || id === 'canted-bay' || id === 'stepped-gable';
-  if (!facade && id !== 'colonial-house' && id !== 'tree-grove' && id !== 'cliff-outcrop' && id !== 'coastal-palm' && id !== 'trail-arch' && id !== 'road-chevron' && id !== 'valve-tower' && id !== 'brick-chimney' && id !== 'timber-jetty' && id !== 'mountain-pine' && id !== 'hillside-tree' && id !== 'masonry-arch' && id !== 'stone-parapet' && id !== 'flowering-tree' && id !== 'reed-clump' && id !== 'park-pavilion' && id !== 'boundary-rail' && id !== 'barrier' && id !== 'quarry-block' && id !== 'park-bench' && id !== 'street-lamp' && id !== 'tree-planter' && id !== 'cycle-footbridge' && id !== 'campus-portal') {
+  const industrial = id === 'rock-bench' || id === 'transfer-plant' || id === 'portal-crane' || id === 'sawtooth-hall' || id === 'lock-gate';
+  if (!industrial && !facade && id !== 'colonial-house' && id !== 'tree-grove' && id !== 'cliff-outcrop' && id !== 'coastal-palm' && id !== 'trail-arch' && id !== 'road-chevron' && id !== 'valve-tower' && id !== 'brick-chimney' && id !== 'timber-jetty' && id !== 'mountain-pine' && id !== 'hillside-tree' && id !== 'masonry-arch' && id !== 'stone-parapet' && id !== 'flowering-tree' && id !== 'reed-clump' && id !== 'park-pavilion' && id !== 'boundary-rail' && id !== 'barrier' && id !== 'quarry-block' && id !== 'park-bench' && id !== 'street-lamp' && id !== 'tree-planter' && id !== 'cycle-footbridge' && id !== 'campus-portal') {
     return fail(path + '.id', 'unknown public asset ' + String(id).slice(0, limits.id));
   }
   const { since, parameters } = mapAssetDefinitions[id];
   if (version < since) return fail(path + '.id', id + ' requires public asset catalogue version ' + since);
   const [x, z] = point([source.x, source.z], path + '.position', bounds);
   const yaw = number(source.yaw ?? parameters.yaw.default, path + '.yaw', parameters.yaw.min, parameters.yaw.max);
+  if (industrial) {
+    const rules = mapAssetDefinitions[id].parameters;
+    const collides = source.collides ?? rules.collides.default;
+    if (typeof collides !== 'boolean') return fail(path+'.collides','expected boolean');
+    return {id,x,z,yaw,collides,scale:number(source.scale ?? rules.scale.default,path+'.scale',rules.scale.min,rules.scale.max)};
+  }
   if (facade) {
     const rules=mapAssetDefinitions[id].parameters;
     if (source.collides != null && source.collides !== false) return fail(path+'.collides','expected false for decorative asset');
@@ -347,8 +354,8 @@ export function validateMapPackage(input) {
     return fail('schemaVersion', 'courier sites and hazards require version ' + mapPackageVersion);
   }
   const assetVersion = data.assetVersion;
-  if (assetVersion !== legacyMapAssetCatalogVersion && assetVersion !== 2 && assetVersion !== 3 && assetVersion !== 4 && assetVersion !== 5 && assetVersion !== 6 && assetVersion !== mapAssetCatalogVersion) {
-    return fail('assetVersion', 'requires public asset catalogue version 1, 2, 3, 4, 5, 6 or ' + mapAssetCatalogVersion);
+  if (assetVersion !== legacyMapAssetCatalogVersion && assetVersion !== 2 && assetVersion !== 3 && assetVersion !== 4 && assetVersion !== 5 && assetVersion !== 6 && assetVersion !== 7 && assetVersion !== mapAssetCatalogVersion) {
+    return fail('assetVersion', 'requires public asset catalogue version 1, 2, 3, 4, 5, 6, 7 or ' + mapAssetCatalogVersion);
   }
   const id = identifier(data.id, 'id');
   const mapRevision = identifier(data.mapRevision, 'mapRevision', /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/, limits.revision);

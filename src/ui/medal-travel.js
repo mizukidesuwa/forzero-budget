@@ -4,7 +4,9 @@ import { MEDAL_LABELS, courseMedalSummary, isPaintUnlocked } from '../race/recor
 import { vehicleChoices } from '../ride/vehicles.js';
 import { mapDefinition } from '../data/maps.js';
 import { getCampusProvider } from '../world/registry.js';
-import { campuses } from '../world/scene-builder.js';
+import { campuses, courseByCampus } from '../world/scene-builder.js';
+import { drawTrace } from './course-trace.js';
+import { bindGroupKeys } from './control-groups.js';
 import { refreshInstalledMapRevisions } from '../world/map-packages.js';
 import {
   courseTitle, message, setLanguageAttribute, setLabel as setText, setText as setRawText, translate,
@@ -145,6 +147,8 @@ export function createMedalTravelController({
   }
 
   function initMedalDialog() {
+    bindGroupKeys(ui.travelChoices, 'button', 'vertical');
+    bindGroupKeys(ui.medalSections, '.medal-go', 'vertical');
     ui.medalButton?.addEventListener('click', openMedalDialog);
     ui.medalClose?.addEventListener('click', () => { ui.medalDialog.close(); focusStage(); });
     ui.medalDialog?.addEventListener('close', () => { setPriorTimestamp(undefined); clearInput(); });
@@ -158,14 +162,14 @@ export function createMedalTravelController({
     const chart = ui.elevationChart, ctx = chart.getContext('2d'), w = chart.width, h = chart.height;
     const maxHeight = Math.max(...stats.profile.map(item => item[1]), .1);
     ctx.clearRect(0, 0, w, h);
-    ctx.fillStyle = '#1e3026'; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#0e1115'; ctx.fillRect(0, 0, w, h);
     ctx.beginPath(); ctx.moveTo(0, h - 8);
     for (const [distance, elevation] of stats.profile) {
       ctx.lineTo(distance / race.event.length * w, h - 8 - elevation / maxHeight * (h - 17));
     }
     ctx.lineTo(w, h - 8); ctx.closePath();
-    ctx.fillStyle = '#6c8b50'; ctx.fill();
-    ctx.strokeStyle = '#dce8b5'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = '#24554f'; ctx.fill();
+    ctx.strokeStyle = '#8ae4ce'; ctx.lineWidth = 2; ctx.stroke();
     chart.setAttribute('aria-label', message`从起点到终点的路线剖面。累计爬升 ${stats.gain.toFixed(1)} 米，下降 ${stats.loss.toFixed(1)} 米`);
   }
 
@@ -203,7 +207,15 @@ export function createMedalTravelController({
     const choices = Object.entries(campuses).filter(([id]) => id !== getActiveCampus()).map(([id, site]) => {
       const button = document.createElement('button');
       button.type = 'button'; button.className = 'action'; button.dataset.destination = id;
-      button.textContent = translate(site.name) + ' · ' + translate(site.station);
+      const trace = document.getElementById('courseTrace').cloneNode(true);
+      trace.removeAttribute('id');
+      drawTrace(trace, courseByCampus[id]);
+      const label = document.createElement('span'), title = document.createElement('strong');
+      const station = document.createElement('small');
+      title.textContent = translate(site.name);
+      station.textContent = translate(site.station) + ' · ' + courseTitle(courseByCampus[id]);
+      label.append(title, station);
+      button.append(trace, label);
       button.addEventListener('click', () => {
         if (!canTravel() || !atTravelPoint() || !ui.travelDialog.open) return;
         ui.travelDialog.close();

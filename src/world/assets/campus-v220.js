@@ -1,6 +1,5 @@
 import { emitSashWindow } from './architectural-frontage.js';
 import { clamp } from '../../core/math.js';
-import { emitStoneRail } from './rail-fence.js';
 import { emitCourtyardBench, emitPlanter } from './street-furniture.js';
 import { emitLowTree } from './trees.js';
 
@@ -199,24 +198,26 @@ export function emitSzuFrontageDetails(spec, sinks) {
   }
 }
 
-// The real Shunfengshan gate opens onto a broad paved forecourt with low stone
-// bridge rails. These visual rails stop short of the three arch openings.
+// The three openings align with the stone causeways. Keep all the inlays
+// flush with the plaza, including the leads onto the central riding line.
 export function emitShundeGateDetails({ center: [x, z], style }, sinks) {
   const { pavement, scenery, lamp } = sinks;
   pavement.box([x, .028, z], [34, .056, 46], '#c7bba6');
-  for (const side of [-1, 1]) {
-    emitStoneRail({ from: [x + side * 11.8, z - 17], to: [x + side * 11.8, z - 3], height: 1.05, rail: style.rail }, sinks);
-    emitStoneRail({ from: [x + side * 11.8, z + 3], to: [x + side * 11.8, z + 17], height: 1.05, rail: style.rail }, sinks);
-  }
-  for (const bridge of [-1, 1]) {
-    const bx = x + bridge * 7.4;
-    scenery.box([bx, .21, z], [2.8, .42, 6.1], style.stone);
-    scenery.box([bx, .48, z], [2.35, .12, 5.65], style.trim);
-    scenery.box([bx, .62, z - 2.72], [2.55, .16, .18], style.roof);
-    lamp?.([bx, .75, z - 2.72]);
+  for (const dz of [-13,0,13]) {
+    const half = dz ? 3.7 : 5.4;
+    for (const sign of [-1,1]) {
+      pavement.box([x,.056,z+dz+sign*half],[33.8,.018,.32],style.rail);
+      pavement.box([x,.056,z+dz+sign*(half-.40)],[33.8,.018,.08],style.stone);
+    }
   }
   for (const side of [-1, 1]) {
-    scenery.box([x + side * 3.05, 10.62, z], [.12, .16, 9.8], style.roof);
-    scenery.box([x + side * 3.05, 10.80, z], [.18, .09, 9.1], style.tile);
+    const bx = x + side * 7.4;
+    for (const dz of [-2.72,2.72]) {
+      pavement.box([bx,.059,z+dz],[2.66,.023,.4],style.trim);
+      pavement.box([bx,.066,z+dz],[2.48,.023,.18],style.roof);
+    }
+    lamp?.([bx,.75,z-2.72]);
+    scenery.box([x + side * 2.38, 11.97, z], [.12, .16, 9.8], style.roof);
+    scenery.box([x + side * 2.38, 12.15, z], [.18, .09, 9.1], style.tile);
   }
 }

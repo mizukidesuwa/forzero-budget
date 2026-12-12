@@ -1,13 +1,13 @@
 import { signCanvas } from '../../core/canvas.js';
 import {
-  CITY_ASPHALT, ROAD_Y, TAU, UP, add, choose, clamp, cross, dot, lerpPoint,
+  CITY_ASPHALT, ROAD_Y, TAU, UP, WATER_Y, add, choose, clamp, cross, dot, lerpPoint,
   mix, normalize, random, randomSource, range, rgb, scale, subtract, tint,
 } from '../../core/math.js';
 import { Shape } from '../../core/shape.js';
 import { getActiveCampus, worldState } from '../../core/state.js';
 import { OBSTACLE_MARGIN, nearestStreet, treeBlocks } from '../collision-index.js';
 import {
-  academicBlock, along, bench, buildingNameplate, campusFixtures, campusFootprint,
+  along, bench, buildingNameplate, campusFixtures, campusFootprint,
   cityJunctions, citySolid, cityVehicles, closeToBlock, courseFrame, emitTerrain,
   facadeName, facadeOf, fitsBetweenBuildings, foliage, glazing,
   inOutline, indexStreets, lamppost, landmark, londonPaving, lotBox, lotPart, lotPoint,
@@ -16,6 +16,7 @@ import {
   street, streetCell, streetGapSquared, treeSites, urban,
   wallPanel, water,
 } from '../geometry.js';
+import { groundCover } from '../../data/map-assets.js';
 import { registerCampus } from '../registry.js';
 import { mapDefinition } from '../../data/maps.js';
 import {
@@ -37,8 +38,12 @@ import { emitSzuFrontageDetails } from '../assets/campus-v220.js';
 import { emitLowHedgeBorder } from '../assets/rail-fence.js';
 import { emitCityTrafficVehicle } from '../assets/traffic-vehicles.js';
 import { emitDeciduous, emitPalm, emitGatePalm, emitCycleFootbridge, emitStreetTreeBed, emitCampusPortal } from '../assets/index.js';
+import {
+  emitAzaleaBed, emitFrontageCourse, emitShadedCourse, emitTeachingWing, emitLakeGarden,
+  emitBridgePlanters, emitSedgeBank,
+} from '../assets/index.js';
 import { streetTreeBedStyle } from '../../data/map-authoring.js';
-import { szuFrontageDetailStyles, szuStreetRenewal } from '../../data/map-assets.js';
+import { frontageMaterial as family, szuFrontageDetailStyles, szuStreetRenewal } from '../../data/map-assets.js';
 import { dujuanHill, hillHeight, hillGrade, hillNormal, szuRiderGrade, flyover, flyoverHeight, flyoverAt, baishiBridge, ridingDeckAt } from './szu/terrain.js';
 import {
   lakeRoute, libraryRoute, teachingRoute, ringPath, ringLength, enduranceFlyoverParts,
@@ -70,9 +75,9 @@ const originalCampus = [
 
 // Wenshan Lake shorelines follow the guide's long axes and use the same outline for riding and drawing.
 const basins = [
-  {name:'下文山湖', x:-104,z:164,rx:23.5,rz:12.3,y:.017,angle:.52,yaw:-1.31},
-  {name:'上文山湖', x:-31,z:125,rx:25.5,rz:13.3,y:.017,angle:2.2,yaw:.53},
-  {name:'', x:-78,z:-125.8,rx:7.9,rz:4.2,y:.017,angle:1.22,yaw:.77}
+  {name:'下文山湖', x:-104,z:164,rx:23.5,rz:12.3,y:WATER_Y,angle:.52,yaw:-1.31},
+  {name:'上文山湖', x:-31,z:125,rx:25.5,rz:13.3,y:WATER_Y,angle:2.2,yaw:.53},
+  {name:'', x:-78,z:-125.8,rx:7.9,rz:4.2,y:WATER_Y,angle:1.22,yaw:.77}
 ].map(basin=>({...basin,c:Math.cos(basin.yaw),s:Math.sin(basin.yaw)}));
 
 function bankRatio(basin,angle) {
@@ -625,12 +630,22 @@ const courts=[
   {name:'南馆前庭',xy:[13,98],w:18,d:10}
 ];
 
+let basinReflectionBounds = [];
 function programBasins() {
+  // Accumulate the actual rotated shore as it is emitted. A fresh list keeps
+  // previously uploaded scenes independent when the campus is rebuilt.
+  const bounds = [];
   for (const basin of basins) {
-    const center=water.vertex([basin.x,basin.y,basin.z],UP,rgb('#619f8b'),0,0);
+    const { x, y, z } = basin, low = [x, y, z], high = [x, y, z];
+    const center=water.vertex([x,y,z],UP,rgb('#619f8b'),0,0);
     for (let i=0;i<=144;i++) {
       const a=TAU*i/144,b=TAU*(i+1)/144;
-      const p=water.vertex(bank(basin,a),UP,rgb('#619f8b'),Math.cos(a),Math.sin(a));
+      const point = bank(basin, a);
+      low[0] = Math.min(low[0], point[0]);
+      low[2] = Math.min(low[2], point[2]);
+      high[0] = Math.max(high[0], point[0]);
+      high[2] = Math.max(high[2], point[2]);
+      const p=water.vertex(point,UP,rgb('#619f8b'),Math.cos(a),Math.sin(a));
       if (i) water.indices.push(center,p,p-1);
       if (i===144) break;
       pavement.quad(bank(basin,a,.12,.032),bank(basin,b,.12,.032),bank(basin,b,-.64,.053),bank(basin,a,-.64,.053),'#a29f7d');
@@ -638,15 +653,29 @@ function programBasins() {
       if (nearestStreet(outerA[0],outerA[2]).distance>4.7)
         pavement.quad(bank(basin,a,-1.09,.020),bank(basin,b,-1.09,.020),outerB,outerA,'#c3b59b');
     }
+    bounds.push({ x, z, low, high });
     if (basin.rx<20) continue;
+    // Cluster rushes on the concave shore and leave the long view open.
+    for(let i=0;i<54;i++) {
+      const a=TAU*i/54, form=bankRatio(basin,a);
+      if(form>1.01) continue;
+      const [x,y,z]=bank(basin,a,.87), q=bank(basin,a+.01,.87);
+      const yaw=Math.atan2(q[2]-z,q[0]-x);
+      emitSedgeBank({x,y,z,yaw,size:.65+(1.01-form)*2.25},{foliage});
+      const [px,,pz]=bank(basin,a,-3.05);
+      if(nearestStreet(px,pz).distance<6 || szuBuildingAt(px,pz,2.7)) continue;
+      emitAzaleaBed({x:px,y:0,z:pz,yaw,size:.81,flowering:i%9<4},{foliage});
+    }
     for (let i=0;i<32;i++) {
-      const p=bank(basin,range(0,TAU),range(-.42,.08),.036);
+      const angle=range(0,TAU), p=bank(basin,angle,range(-.42,.08),.036);
+      if(i%4===0) emitLakeGarden({angle,index:i,bank:(a,d)=>bank(basin,a,d)},{scenery});
       for (let j=0;j<7;j++) {
         const root=add(p,[range(-.19,.19),0,range(-.19,.19)]);
         scenery.tube(root,add(root,[range(-.23,.23),range(.21,.56),range(-.2,.22)]),.013,.006,choose(['#68864e','#82914c','#9b995d']),4,false);
       }
     }
   }
+  basinReflectionBounds = bounds;
 }
 
 function groundCampuses() {
@@ -855,16 +884,16 @@ function huiyuanBuilding(block) {
 
 function huiwenBuilding(block) {
   const {w,depth,floors,wing}=block;
-  const brick=wing%2?'#a7503d':'#aa5945', ivory='#efebe0', glass='#465d60';
+  const brick=wing%2?'#a7503d':'#aa5945', ivory='#efebe0';
   const pitch=2.36, h=floors*pitch+.68;
   const body=lotPart(block,0,0,w-1.5,depth-1.0,h);
   lotBox(body,0,h/2,0,body.w,h,body.depth,brick);
   for(const side of [0,2]) {
     const face=facadeOf(body,side), cols=Math.max(4,Math.round(w/2.35));
+    emitFrontageCourse({face,left:-face.width/2+.17,right:face.width/2-.17,base:.35,top:h-.33,
+      bays:cols,floors,family:family.curtainWall,color:'#657e80'},{masonry});
     for(let floor=0;floor<floors;floor++) {
       const y=1.53+floor*pitch;
-      face.panel(0,y,face.width-.34,1.52,glass);
-      for(let col=1;col<cols;col++) face.panel(face.width*(col/cols-.5),y,.12,1.54,'#d1d4cb',.04);
       const v=(side===0?1:-1)*(depth/2-.19);
       lotBox(block,0,y-.92,v,w-.08,.27,.83,ivory);
       lotBox(block,0,y-.61,v,w-.14,.45,.16,brick);
@@ -896,12 +925,10 @@ function huiziBuilding(block) {
   lotBox(inner,0,h/2,0,inner.w,h,inner.depth,'#7b5043');
   for(let side=0;side<4;side++) {
     const face=facadeOf(inner,side), width=face.width;
-    for(let i=0;i<floors;i++) {
-      face.panel(0,1.34+i*pitch,width-.2,1.37,'#535e5b');
-      face.panel(0,.88+i*pitch,width-.18,.18,'#8b6252',.04);
-    }
     const streetFace=facadeOf(block,side,.09);
     const bays=Math.max(3,Math.round(streetFace.width/2.46));
+    emitFrontageCourse({face,left:-width/2+.10,right:width/2-.10,base:.26,top:h-.10,
+      bays,floors,family:family.curtainWall,color:'#688180'},{masonry});
     for(let j=0;j<=bays;j++) {
       const point=streetFace.point((j/bays-.5)*(streetFace.width-.36),h/2);
       masonry.box(point,[.29,h,.33],brick,streetFace.yaw);
@@ -928,8 +955,11 @@ function huixingBuilding(block) {
   const {w,depth}=block, silver='#bac5c7', sill='#d8dfe0', blue='#526e80';
   const podium=lotPart(block,0,0,w,depth,5.6);
   lotBox(podium,0,2.8,0,w,5.6,depth,silver);
-  for(let side=0;side<4;side++) for(let floor=0;floor<4;floor++)
-    glazing(facadeOf(podium,side),.88+floor*1.28,Math.ceil((side%2?depth:w)/2.0),blue,.80);
+  for(let side=0;side<4;side++) {
+    const face=facadeOf(podium,side);
+    emitFrontageCourse({face,left:-face.width/2+.30,right:face.width/2-.30,base:.24,top:5.45,
+      bays:Math.ceil(face.width/2.0),floors:4,family:family.steel,color:silver,offset:.026},{masonry});
+  }
   lotBox(block,0,5.67,0,w+.3,.24,depth+.32,sill);
   const tower=lotPart(block,1.3,-.46,w*.69,depth*.80,23.05);
   const lo=13.3, hi=19.75, base=5.77, top=tower.height;
@@ -959,7 +989,8 @@ function huixingBuilding(block) {
 }
 
 function huidianBuilding(block) {
-  const {w,depth}=block, white='#e9e5d9', stone='#d3cdbd', glass='#567379';
+  const {w,depth}=block, white='#e9e5d9', stone='#d3cdbd';
+  const readingRoom=['#63878b','#789695','#63888c','#658487','#799696','#719297','#688b8c'];
   const levels=[
     {width:w,deep:depth,bottom:0,top:7.5},
     {width:w-2.2,deep:depth-1.6,bottom:7.5,top:11.63},
@@ -977,6 +1008,13 @@ function huidianBuilding(block) {
       lotBox(block,0,top+.10,sign*(deep/2-.10),width,.28,.20,white);
     }
     const shell=lotPart(block,0,0,width,deep,top);
+    // The deep white edges of the reading-room terraces wrap the lightwell.
+    for(const sign of [-1,1]) {
+      lotBox(block,0,top-.09,sign*(deep/2+.13),width+.68,.17,.43,white);
+      lotBox(block,sign*(width/2+.13),top-.09,0,.43,.17,deep+.68,white);
+      lotBox(block,sign*courtW/2,top+.13,0,.16,.33,courtD,white);
+      lotBox(block,0,top+.13,sign*courtD/2,courtW,.33,.16,white);
+    }
     for(let side=0;side<4;side++) {
       const face=facadeOf(shell,side), cols=Math.max(3,Math.floor((face.width-.7)/2.35));
       const bay=(face.width-.9)/cols;
@@ -988,7 +1026,8 @@ function huidianBuilding(block) {
         const a=face.point(u-hw,row-hh,.035),b=face.point(u+hw,row-hh,.035);
         const c=face.point(u+hw,row+hh,.035),d=face.point(u-hw,row+hh,.035);
         const outer=(x,y)=>face.point(u+x,row+y,.19);
-        glazedQuad(a,b,c,d,face.normal,glass,'#899c9c');
+        emitFrontageCourse({face,left:u-hw,right:u+hw,base:row-hh,top:row+hh,bays:1,floors:1,
+          family:family.curtainWall,color:readingRoom[(i+side+Math.round(row*5))%readingRoom.length],offset:.035},{masonry});
         masonry.quad(outer(-hw-.09,hh+.11),outer(hw+.09,hh+.11),c,d,'#b4b4a9',[0,-1,0]);
         masonry.quad(outer(-hw-.09,-hh-.12),outer(hw+.09,-hh-.12),b,a,white);
         masonry.quad(outer(-hw-.09,-hh-.12),a,d,outer(-hw-.09,hh+.11),stone,face.normal);
@@ -996,15 +1035,40 @@ function huidianBuilding(block) {
       }
       if(side===0 && bottom<11) {
         const upper=top-.39,lower=bottom===0?2.06:bottom;
-        face.panel(0,(upper+lower)/2,width*.43,upper-lower,'#5b8288');
-        for(let j=-3;j<=3;j++) face.panel(j*width*.055,(upper+lower)/2,.067,upper-lower,'#bdc7be',.041);
-        for(let y=lower+1.58;y<upper;y+=1.70) face.panel(0,y,width*.43,.10,white,.044);
+        emitFrontageCourse({face,left:-width*.215,right:width*.215,base:lower,top:upper,
+          bays:8,floors:bottom===0?3:2,family:family.curtainWall,color:'#77a1a1',offset:.022},{masonry});
+        // Deep reveals on the stepped reading room, visible on the approach from the east.
+        const sill=Math.max(3,lower);
+        for(let j=-3;j<=3;j++) masonry.box(face.point(j*width*.05375,(upper+sill)/2,.105),
+          [.084,upper-sill,.28],white,face.yaw);
+        const levels=bottom===0 ? [3.97,5.56] : [9.44];
+        for(const y of levels) masonry.box(face.point(0,y,.18),[width*.445,.135,.47],white,face.yaw);
       }
     }
   }
   lotBox(block,0,.26,0,courtW,.52,courtD,'#a4aba0');
   const front=depth/2;
   lotBox(block,0,1.98,8.27,17.95,.37,1.71,white);
+  // Open sided loggia. Keep the door plane behind the supports and
+  // the reading terrace handrail behind the name board.
+  const entry=facadeOf(block);
+  emitFrontageCourse({face:entry,left:-7.22,right:7.22,base:.05,top:1.86,bays:12,
+    floors:1,family:family.shop,color:'#425d5c',offset:.09},{masonry});
+  for(const sign of [-1,1]) {
+    for(let i=0;i<5;i++) lotBox(block,sign*(1.03+i*1.62),2.53,8.93,.064,.80,.064,'#4f6562');
+    lotBox(block,sign*4.06,2.95,8.93,8.11,.066,.07,'#79867e');
+    lotBox(block,sign*4.06,2.57,8.93,8.11,.04,.05,'#79867e');
+    for(let i=0;i<3;i++) {
+      const [x,y,z]=lotPoint(block,sign*(1.86+i*2.36),.12,9.38);
+      emitAzaleaBed({x,y,z,size:.57,yaw:-block.yaw,flowering:i===1},{foliage});
+    }
+  }
+  lotBox(block,0,.017,11.09,21.8,.038,3.18,'#b9b79f',pavement);
+  for(let j=-5;j<=5;j++) lotBox(block,j*2,.04,11.09,.096,.014,3.18,'#837f6c',pavement);
+  for(const u of [-7.2,0,7.2]) {
+    lotBox(block,u,1.81,8.32,.43,.22,1.78,stone);
+    lotBox(block,u,.16,8.37,.74,.32,.79,stone);
+  }
   for(const u of [-7.3,-3.65,0,3.65,7.3]) lotBox(block,u,.91,8.41,.52,1.82,.58,stone);
   for(const dir of [-1,1]) for(let n=0;n<10;n++) {
     const h=(n+1)*.215;
@@ -1015,7 +1079,8 @@ function huidianBuilding(block) {
     masonry.tube(lotPoint(block,x,.64,front+2.27),lotPoint(block,x,2.82,front-.24),.045,.045,'#9baba6',6);
     for(let i=0;i<4;i++) lotBox(block,x,.37+i*.67,front+2.19-i*.78,.065,.72,.065,'#889a95');
   }
-  facadeName(facadeOf(block),'深圳大学图书馆','',2.50,8.8,.70,white,'#624334');
+  // Set the sign on the projecting terrace, not flush with the glazing.
+  facadeName(facadeOf(lotPart(block,0,8.30,15.8,1.7,2.16)),'深圳大学图书馆','',2.50,8.8,.70,white,'#624334');
 }
 
 function glassPassage(start,end,y,w=2.40) {
@@ -1051,7 +1116,8 @@ function huizhiBuilding(block) {
   lotBox(inner,0,inner.height/2,0,inner.w,inner.height,inner.depth,'#c4ccc7');
   for(let side=0;side<4;side++) {
     const back=facadeOf(inner,side);
-    for(let i=0;i<5;i++) glazing(back,1.13+2.25*i,Math.ceil(back.width/1.7),'#476770',1.47);
+    emitFrontageCourse({face:back,left:-back.width/2,right:back.width/2,base:.05,top:h-.46,
+      bays:Math.ceil(back.width/1.7),floors:5,family:family.curtainWall,color:'#628887'},{masonry});
   }
   // Rays through the oculi reach glazing set behind the white concrete screen.
   // Square cells share their boundaries. The inner reveal has actual depth.
@@ -1091,8 +1157,8 @@ function huizhiBuilding(block) {
     lotBox(part,0,part.height+.08,0,part.w+.21,.24,part.depth+.21,white);
     for(let side=0;side<4;side++) {
       const face=facadeOf(part,side);
-      for(let i=0;i<(part===annex?2:5);i++)
-        glazing(face,1.18+2.20*i,Math.ceil(face.width/1.60),'#64808b',1.54);
+      emitShadedCourse({face,base:.14,top:part.height-.16,bays:Math.ceil(face.width/1.60),
+        floors:part===annex?2:5,family:family.steel,color:'#95aba9',trim:white,projection:.28,inset:.26},{masonry});
     }
   }
   glassPassage(lotPoint(reading,0,0,-reading.depth/2),lotPoint(annex,0,0,annex.depth/2),4.14,2.43);
@@ -1189,7 +1255,8 @@ function renderCampusLandmark(block) {
       lotBox(block,0,h+.10,0,block.w+.34,.23,block.depth+.36,'#b4bbad');
       for(let side=0;side<4;side++) {
         const face=facadeOf(block,side);
-        for(let i=0;i<block.floors;i++) glazing(face,1.64+2.28*i,Math.floor(face.width/1.68));
+        emitShadedCourse({face,base:.45,top:h-.36,bays:Math.floor(face.width/1.68),floors:block.floors,
+          family:family.classroom,color:block.palette[0],trim:block.palette[1],projection:.38,inset:.18},{masonry});
       }
       facadeName(facadeOf(block),block.name,block.use,2.66,Math.min(block.w*.58,8.7),.73);
       break;
@@ -1510,8 +1577,9 @@ function drawFlyover() {
 
 function walkBridge() {
   const {point,half,w,run,top,yaw}=baishiBridge;
-  emitCycleFootbridge(baishiBridge,{scenery,footprint:(x,z,width,depth,angle,h)=>
+  emitCycleFootbridge(baishiBridge,{scenery,insetPiers:true,footprint:(x,z,width,depth,angle,h)=>
     citySolid.push(campusFootprint(x,z,width,depth,angle,h))});
+  emitBridgePlanters(baishiBridge,{scenery});
   for(const side of [-1,1]) {
     const u=side*half;
     const sign=namedSign('人行天桥','骑行坡道  /  RAMP','#345b56','#fff2d6');
@@ -1527,23 +1595,43 @@ function walkBridge() {
 function officeTower(x,z,w,d,h,skin,band,kind) {
   citySolid.push({x,z,w:w+3.9,d:d+2.1,kind:'tower'});
   const roof = tint(skin,.72);
-  urban.box([x,h*.5,z],[w,h,d],skin);
+  const type=kind===1 ? 0 : 1+Math.abs(Math.round(x*.23+z*.18))%3;
+  const crown=type===2 ? h*.19 : type===3 ? h*.10 : 0;
+  const parapet=h-crown;
+  urban.box([x,parapet*.5,z],[w,parapet,d],skin);
   urban.box([x,1.2,z],[w+3.5,2.4,d+2.05],'#c5c4b2');
   urban.box([x,2.37,z],[w+3.9,.32,d+2.1],kind===1?'#807665':'#91a9a3');
-  urban.box([x,h+.21,z],[w+.64,.45,d+.51],tint(skin,1.16));
-  for(let y=3.95;y<h-.45;y+=kind===1?2.22:2.06) {
-    const strip = kind===1 ? .22 : .16;
-    for (const side of [-1,1]) {
-      wallPanel(urban,x,y,z+side*(d/2+.0475),w+.095,strip,band,0,side);
-      wallPanel(urban,x+side*(w/2+.0475),y,z,d+.095,strip,band,side,0);
+  urban.box([x,parapet+.21,z],[w+.64,.45,d+.51],tint(skin,1.16));
+  const lot=campusFootprint(x,z,w,d);
+  const floors=Math.max(1,Math.round((parapet-2.7)/(kind===1?2.22:2.65)));
+  for(let side=0;side<4;side++) {
+    const face=facadeOf(lot,side), span=face.width-.24;
+    emitFrontageCourse({face,left:-span/2,right:span/2,base:2.55,top:parapet-.13,
+      bays:Math.round(span/2.35),floors,family:kind===1?family.classroom:family.curtainWall,
+      color:skin},{masonry:urban});
+    // Occasional service floors break up the curtain wall at skyline scale.
+    for(let floor=7;floor<floors;floor+=9) {
+      const y=2.55+(parapet-2.68)*floor/floors;
+      wallPanel(urban,...face.point(0,y,.12),face.width,.66,band,face.normal[0],face.normal[2]);
     }
   }
-  const bars = Math.min(11,Math.max(3,Math.floor(w/2.35))), trim = tint(band,.94);
-  for(let i=1;i<bars;i++) {
-    const off=-.5+i/bars;
-    for (const side of [-1,1]) {
-      wallPanel(urban,x+w*off,h*.523,z+side*(d/2+.0715),.094,h*.953,trim,0,side);
-      wallPanel(urban,x+side*(w/2+.07),h*.523,z+d*off,.096,h*.953,trim,side,0);
+  // Shekou-facing residential slabs, office fins and setback plant floors
+  // vary independently of the old street clearances and skyline corridors.
+  if(type===1) {
+    for(const side of [-1,1]) urban.box([x+side*(w/2-.65),h*.51,z],[1.21,h*.98,d+.58],'#bec9c4');
+  } else if(crown>0) {
+    const top=lotPart(lot,type===2?.11*w:0,0,w*(type===2?.71:.89),d*.82,h);
+    const finish=type===2?'#649193':'#839ca8';
+    lotBox(top,0,h-crown/2,0,top.w,crown,top.depth,finish,urban);
+    for(let side=0;side<4;side++) {
+      const face=facadeOf(top,side);
+      emitFrontageCourse({face,left:-face.width/2,right:face.width/2,
+        base:parapet+.37,top:h,bays:Math.round(face.width/2),floors:Math.max(1,Math.round(crown/2.7)),
+        family:type===2?family.curtainWall:family.louvre,color:finish},{masonry:urban});
+    }
+    lotBox(top,0,h+.11,0,top.w+.42,.32,top.depth+.42,'#bfcbc4',urban);
+    if(type===3) for(const sign of [-1,1]) {
+      urban.box([x+sign*w*.40,h-crown*.44,z],[.4,crown*1.12,d*.91],band);
     }
   }
   if(kind===1) {
@@ -1605,21 +1693,22 @@ function perimeterConflict(x,z,w,d) {
   return intersects(lixiangPark)||perimeterLots.some(intersects);
 }
 
-/** Legacy 2.1.2 street block retained as the structural base for 2.2.0 facade details. */
+/** Draw setbacks and windows on the same clear-skyline envelope as each street block. */
 function drawStreetBlock(lot) {
   const {w,depth:d,side,style}=lot;
   const h=clearSkylineView(lot.x,lot.z,lot.height);
   const homes=style==='housing',tower=style==='tower';
-  const wall=homes?'#cbbba5':tower?'#598493':'#9eaeb0',glass=homes?'#697b78':'#5e7d85';
+  const wall=homes?'#cbbba5':tower?'#598493':'#9eaeb0';
   // Keep the podium, roof and facade panels inside the solid footprint.
   lotBox(lot,0,1.53,0,w,3.06,d,homes?'#988775':'#9aaba8',urban);
   lotBox(lot,0,(h+3)/2,0,w-2.8,h-3,d-2.8,wall,urban);
   lotBox(lot,0,h-.16,0,w-2.3,.32,d-2.3,'#d1cfbd',urban);
   for(let s=0;s<4;s++) {
     const front=facadeOf(lot,s,1.34);
-    const stripe=(y,width,height,color)=>wallPanel(urban,...front.point(0,y,.04),width,height,color,front.normal[0],front.normal[2]);
-    const floorPitch=homes?2.5:3.0;
-    for(let y=4.65;y<h-.8;y+=floorPitch) stripe(y,front.width-4,homes?.78:1.25,glass);
+    const width=front.width-3.5;
+    emitFrontageCourse({face:front,left:-width/2,right:width/2,base:3.15,top:h-.34,
+      bays:Math.max(1,Math.round(width/(homes?2.2:3))),floors:Math.max(1,Math.round((h-3.5)/(homes?2.5:3))),
+      family:homes?family.classroom:tower?family.curtainWall:family.steel,color:wall},{masonry:urban});
     if(s===side||tower) {
       const frame=homes?'#c1ac92':'#c3d0cb';
       for(let u=-front.width/2+4;u<front.width/2-2;u+=homes?4.3:6) {
@@ -1630,10 +1719,8 @@ function drawStreetBlock(lot) {
   }
   const frontage=facadeOf(lot,side);
   const bays=Math.max(2,Math.floor(frontage.width/4.2));
-  for(let i=0;i<bays;i++) {
-    const pitch=frontage.width/bays,p=frontage.point((i+.5-bays/2)*pitch,1.34,.04);
-    wallPanel(urban,...p,pitch-.55,2.28,i%3?'#586e71':'#526768',frontage.normal[0],frontage.normal[2]);
-  }
+  emitFrontageCourse({face:frontage,left:-frontage.width/2,right:frontage.width/2,base:.06,top:2.6,
+    bays,floors:1,family:family.shop,color:homes?'#897761':'#759292'},{masonry:urban});
   if(homes) {
     for(let i=0;i<bays;i++) {
       const u=(i+.5-bays/2)*frontage.width/bays;
@@ -1693,7 +1780,10 @@ function denseBlocks() {
     if(!roadClearsBuilding(x,z,(w+3.9)/2,(d+2.1)/2)) continue;
     if(perimeterConflict(x,z,w+8.6,d+8.2)||citySolid.some(b=>
       Math.abs(x-b.x)<(w+3.9+b.w)/2+1&&Math.abs(z-b.z)<(d+2.1+b.d)/2+1)) continue;
-    officeTower(x,z,w,d,clearSkylineView(x,z,h),color,tint(color,c.tint?.72:.81),c.tint);
+    // Lower the office podiums at the campus edge. Taller inland towers
+    // remain visible through the gaps, without closing landmark corridors.
+    const setback= !c.tint && (i+2*j)%4===1 ? .58 : 1;
+    officeTower(x,z,w,d,clearSkylineView(x,z,h*setback),color,tint(color,c.tint?.72:.81),c.tint);
     pavement.box([x,.008,z],[w+8.6,.024,d+8.2],c.tint?'#c4b7a4':'#acb8ac');
   }
   // Lower street walls and storefront plinths break up the tower frontage across Nanhai Avenue.
@@ -1845,13 +1935,13 @@ function landscapeInterior() {
 }
 
 function renderCampusBlock(block) {
-  if (renderCampusLandmark(block)) {
-    // Keep facade shading draws from shifting the campus trees and the city blocks.
-    const shadeSamples = block.floors * Math.floor(block.w / 2.1);
-    for (let i = 0; i < shadeSamples; i++) random();
-    return;
-  }
-  academicBlock(block);
+  // The old windows drew one random shade per bay. Reserve those positions
+  // for every block so the trees, city lots and traffic keep their exact seed.
+  const shadeSamples=block.floors*Math.floor(block.w/2.1);
+  for(let i=0;i<shadeSamples;i++) random();
+  if(renderCampusLandmark(block)) return;
+  const lot=campusFootprint(block.x,block.z,block.w,block.depth);
+  emitTeachingWing(block,{masonry,faceAt:side=>facadeOf(lot,side)});
   if(block.kind==='hall') {
     const top=3.18+1.93*block.floors;
     masonry.box([block.x,top+.18,block.z],[block.w+1.45,.24,block.depth+.70],'#98aba1');
@@ -2047,6 +2137,9 @@ function szuTimingSpan(frame, cityAccess, fallback, minimum = 0) {
 const szuCampusInfo = mapDefinition('szu').display;
 
 registerCampus('szu', {
+  groundCover: groundCover.campus,
+  getReflectionBounds: () => basinReflectionBounds,
+  clearReflectionsOnly: true,
   buildScene: campusUrbanWorld,
   roadNameAt: (x, z) => inCampus(x, z) ? null : cityStreetAt(x, z)?.name ?? null,
   roadLabelWhenPaved: '深大校内道路',

@@ -11,8 +11,10 @@ import sharedRules from '../src/data/shared-rules.cjs';
 import { emitAnimatedSkinLimbs } from '../src/ride/skin-animation.js';
 import * as game from '../src/test-exports.js';
 import { pathToFileURL } from 'node:url';
+import { verifySkinAuthoring } from './lib/rider-skin-authoring.mjs';
 
 export function verifyRiderSkins() {
+  verifySkinAuthoring();
   const event = game.coursesByCampus.szu[0];
   const baseSkin = {
     schemaVersion: 1,
@@ -550,4 +552,13 @@ export function verifyRiderSkins() {
   console.log('Rider skin validation, library management, prompt tiers, mesh budgets, animated joints and ghost round trip passed.');
 }
 
-if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) verifyRiderSkins();
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  verifyRiderSkins();
+  const option = name => process.argv.find(arg=>arg.startsWith('--'+name+'='))?.slice(name.length+3);
+  const samples = process.argv.filter(arg=>arg.startsWith('--sample=')).map(arg=>arg.slice('--sample='.length));
+  if (samples.length) assert.ok(option('previews'), '--sample requires --previews=<output directory>');
+  if (option('previews')) {
+    const {captureSkinPreviews} = await import('./lib/rider-skin-previews.mjs');
+    await captureSkinPreviews(option('desktop') ?? 'dist-v2/desktop', option('previews'),option('mobile'),samples);
+  }
+}

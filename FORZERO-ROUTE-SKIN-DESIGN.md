@@ -30,56 +30,20 @@
 
 在车库的骑手皮肤区复制提示词，导入 JSON 文本或模型文件并预览。共享白名单与规范哈希（`computeSkinSpecHash`，统一将缺失的 `unlock` 归一为 `null`）位于 `src/data/shared-rules.cjs`；`src/ride/rider-skin.js` 与 `server/server.mjs` 复用同一单源哈希函数，`src/ride/rider-skin.js` 还负责校验与本地注册，`src/ride/models.js` 与 `src/ride/skin-animation.js` 负责网格、四种载具挂点和四肢姿态。游戏内三档双语提示词由 `src/data/rider-skin-prompt.js` 提供。
 
-（注：`SKIN_CONSTANTS` 校验器硬上限为 `palette` 最多 16 键、`model.parts` 最多 72 个图元、`triangleBudget` 上限 4000 面、`label` 最多 64 字、单个模型 JSON 最大 50 KB；下文第 4.2 节提示词模板中的 8 键 / 32 图元 / 2400 面为推荐给外部 AI 的保守安全生成配额，以确保稳定通过导入检验。）
+车库和联机共享单模型上限，最多 16 个色键、72 个图元、4000 面、64 字符的模型名称。车库对整个输入、联机对发送的规范分别限制为 50,000 个 UTF-8 字节。重命名另有 32 字符的输入限制。
 
 ### 3.1 `SkinModelSpec` 标准字段
 
-```js
-{
-  schemaVersion: 1,
-  id: 'yellow-creature',
-  label: '黄色圆腹骑手',
-  class: 'model',
-  rig: 'shared-rider-v1',
-  palette: {
-    body: '#e6b84f',
-    belly: '#f2dfaa',
-    eye: '#172719',
-    accent: '#6e7b39'
-  },
-  proportions: {
-    heightScale: 1.00,
-    bodyWidthScale: 1.14,
-    bodyDepthScale: 1.12,
-    headWidthScale: 1.06,
-    headHeightScale: 1.04,
-    limbRadiusScale: 0.92,
-    handScale: 0.96,
-    footScale: 0.90,
-    neckWidthScale: 1.08,
-    neckLengthScale: 0.08
-  },
-  model: {
-    version: 1,
-    parts: [
-      { id: 'body', primitive: 'ellipsoid', center: [0, 1.15, 0], size: [.22, .30, .20], material: 'body' },
-      { id: 'head', primitive: 'ellipsoid', center: [0, 1.55, 0], size: [.18, .20, .16], material: 'body' }
-    ]
-  },
-  headMode: 'separate' | 'integrated',
-  limbMode: 'full' | 'simplified' | 'hidden',
-  animationProfile: 'seated' | 'seated-soft' | 'upright',
-  accessories: [],
-  allowedVehicles: ['bike', 'ebike', 'chair', 'trail'],
-  bounds: {
-    width: 1.10,
-    height: 1.82,
-    depth: 0.86
-  },
-  triangleBudget: 2400,
-  unlock: null
-}
+车库接受完整规范或 `{"spec":…,"confidence":0.8,"unresolved":[],"previewNotes":[]}` 包装。置信度范围为 0～1，后两项分别保存未确定特征和预览建议，各保留最多 12 条字符串。复制提示词中的示例可以直接导入。以下命令输出同一份有效的起始模型。
+
+```powershell
+node --input-type=module -e "import {riderSkinTemplate} from './src/data/rider-skin-prompt.js'; console.log(JSON.stringify(riderSkinTemplate()))"
 ```
+
+- `schemaVersion: 1`、`class: "model"`、`rig: "shared-rider-v1"`、`model.version: 1` 保持不变。导入新角色先设置独立的 `id`。已保留的名称会在预览时标出，同名自定义皮肤保存后会更新该模型。
+- `palette` 以 `#RRGGBB` 表示不透明颜色。每件图元的 `material` 都引用已定义的色键。可见装备与服饰直接放在 `model.parts`，保留 `accessories: []`。
+- `headMode`、`limbMode`、`animationProfile` 描述设计意图。声明式模型以实际提供的图元绘制。需要一体式头身时，分别放置 `head` 和 `body` 并留出合理重叠。没有手脚的角色可以省去对应图元。
+- `allowedVehicles` 控制可用车型，建议保留示例四项。预览会显示可选车型、图元与声明面数使用量、精确绑定的肢体数。手脚少于四条的设计仍可导入。
 
 ### 3.2 标准骑手坐标和挂点
 
@@ -97,7 +61,7 @@
 
 ### 3.3 比例与几何校验
 
-这些范围由客户端与服务端按同一规则校验。比例字段是相对标准骑手的倍率，不是米数，默认值为 `1.00`。声明式图元先按比例缩放，再参与最终外包络校验。
+这些范围由客户端与服务端按同一规则校验。比例字段默认值为 `1.00`，其中 `neckLengthScale` 例外，默认为 `0.08`。声明式图元先按比例缩放，再参与最终外包络校验。
 
 | 参数 | 校验范围 | 目的 |
 |---|---:|---|
@@ -150,129 +114,71 @@ AI 输出 SkinModelSpec JSON/ModelFile
 
 AI 只输出声明式 JSON，不输出 JavaScript、HTML、Shader、外部链接或任意网格脚本。
 
-### 4.2 给其他 AI 使用的提示词模板
+### 4.2 生成与局部编辑
 
-```text
-你是 FORZERO: BUDGET 的离线图片识别器和 SkinModelSpec 编译器。
-你只能执行一件事：读取用户提供的单张参考图，识别其中一个角色的可见外形，然后把识别结果编译成 shared-rider-v1 的声明式 JSON。你不是建模脚本生成器，不是纹理生成器，也不是游戏代码生成器。
+中英文提示词由同一个模板生成。用 `riderSkinPrompt('zh','medium')` 导出生成指令，`riderSkinRefinePrompt('en','refine-face',draftJson)` 导出带草稿的局部编辑指令。车库不连接外部模型。复制动作只准备文字，向外部工具提交前应自行核对参考图和草稿内容。
 
-输出纪律，违反任意一条都必须重新生成，不能解释原因：
-1. 只能输出一个合法 JSON 对象。禁止 Markdown 代码围栏、标题、解释、注释、自然语言前后缀、JavaScript、Python、HTML、CSS、Shader、SVG、Base64、图片、文件路径和 URL。
-2. 顶层只能有四个字段：spec、confidence、unresolved、previewNotes。禁止添加 sourceImage、prompt、mesh、texture、script、physics、collision、vehicle、route 或任何自定义字段。
-3. spec 只能包含 schemaVersion、id、label、class、rig、palette、proportions、headMode、limbMode、animationProfile、accessories、allowedVehicles、bounds、triangleBudget、model、unlock。不要输出其它 spec 字段。
+| 入口 | 推荐用法 |
+|---|---|
+| 低自由度 `low` | 沿用已验证模板的体型和挂点，靠配色、发型或领口体现身份。支持无五官设计。 |
+| 中自由度 `medium` | 保留关节链，调整衣装层次、装备、体型和发束。低、中档的分配建议均按真实面数求和。 |
+| 高自由度 `high` | 自行设计轮廓和图元分配，包括动物、机械角色或简化四肢。仍遵守同一协议。 |
+| 精修头部 `refine-face` | 修改 `id=head` 或 `anchor=head` 的部件，保留身体、姿态、服装和它们使用的色键。 |
+| 补全全身 `complete-body` | 锁定上行定义的头部区域，从颈部接点延伸身体与衣装。 |
 
-固定身份字段：
-- schemaVersion 必须是数字 1。
-- class 必须是字符串 "model"。
-- rig 必须是字符串 "shared-rider-v1"。
-- id 必须匹配 /^[a-z0-9][a-z0-9_-]{0,47}$/，只能使用小写英数字、下划线和连字符。
-- label 必须是长度不超过 64 的短名称。
-- unlock 必须是 null，不能编造解锁条件。
+局部编辑会扣除锁定区占用的图元、面数和不同色键，返回剩余可用量。共享色键需要分离时只改编辑区，保持锁定区引用不变。返回完整 JSON 后再次预览，检查侧后方轮廓、头颈接缝与转向动作。若浏览器无法读写剪贴板，含草稿的输入框会保留原文，提示词另放在只读框中供手动复制。
 
-角色建模目标：
-- 必须表达完整、可辨认的角色本体。主体轮廓、头部、躯干连接，以及图中可见的四肢和主要附属轮廓必须写入 model.parts。眼睛等小细节可以写入 model.parts，也可以使用白名单 accessory。
-- 不能用换色、衣服、头盔、背包、单个配饰或人类默认骑手代替角色本体。
-- 非人类角色或头躯干相连角色必须使用 headMode="integrated"。有可见颈部时用 neck 部件和 neckWidthScale、neckLengthScale 表达，不得新增骨骼。
-- limbMode 默认使用 "full"。只有参考图确实无法判断四肢时才使用 "simplified"，不要使用 "hidden" 隐藏应当存在的部位。
-- animationProfile 必须是 "seated-soft"，不得改成其它动作配置。
-- 不得自动添加安全帽或背包。accessories 中禁止 helmet 和 backpack，model.parts 的 id 也禁止包含 helmet 或 backpack。
+### 4.3 精确绑定与兼容
 
-palette 规则：
-- palette 必须是对象，最多 8 个键。
-- 键只能匹配 /^[a-z][a-zA-Z0-9_-]{0,23}$/。
-- 值必须全部是小写或大写均可的 #RRGGBB，不得使用渐变、透明度、纹理、材质脚本或图片。
-- model.parts 的每个 material 必须精确引用 palette 中已有的键。
+所有坐标共享骑手原点，挂点表示动画分组。以下为可选的精准手脚绑定约定。以左侧为例，右侧将 `left` 换成 `right` 并镜像 Z。
 
-proportions 必须一次性提供以下全部 10 个字段。它们是相对标准骑手的倍率，不是米数：前 9 项默认使用 1.00，**唯独 neckLengthScale 必须写在 0.04–0.22（默认 0.08，绝对不能填 1.00）**。声明式 model 会先按这些倍率缩放，再绘制图元。为避免重复放大，除非有明确理由，前 9 项不要偏离 1.00：
-- heightScale 0.94–1.06，影响相对髋部的 y 坐标
-- bodyWidthScale 0.88–1.14，影响 z 方向身体宽度
-- bodyDepthScale 0.88–1.14，影响相对髋部的 x 方向前后深度
-- headWidthScale 0.90–1.12，只额外影响 id 含 head 或 eye 的图元 z 尺寸
-- headHeightScale 0.90–1.12，只额外影响 id 含 head 或 eye 的图元 y 尺寸
-- limbRadiusScale 0.85–1.12，只影响 tube 的 radius 和 radius2
-- handScale、footScale 0.85–1.15，只用于兼容标准身体路径，对声明式 model.parts 不自动改变尺寸
-- neckWidthScale 0.88–1.14、neckLengthScale 0.04–0.22（默认 0.08，禁止填 1.00），只用于兼容标准身体路径。声明式 model 的颈部必须直接写入图元坐标和尺寸
+| 挂点 | 零件和要求 |
+|---|---|
+| `leftHand` | `left_sleeve`、`left_forearm` 使用相接的两段 tube，肩、肘、手沿 X 增大。腕端对齐 `left_hand` 盒中心。 |
+| `leftFoot` | `left_upper_leg`、`left_lower_leg` 使用相接的两段 tube，髋、膝、踝沿 Y 降低。踝端接 `left_shoe` 盒，鞋中心不高于踝端，距离小于 0.12 米且 yaw 为 0。 |
 
-bounds 必须一次性提供 width、height、depth，单位是米，分别限制在 0.76–1.10、1.42–1.92、0.60–0.96，且必须大于等于所有图元合并后的实际尺寸。为避免在写 model.parts 前估小导致报错，**建议直接填写安全上限值 `{"width": 1.04, "height": 1.80, "depth": 0.96}`**（绝不要猜 `0.72` 或低于 `1.42` 的紧凑值）。allowedVehicles 必须精确写成 ["bike","ebike","chair","trail"]，不得删减、添加或改名。
+肘、膝和腕的端点偏差控制在缩放后的 3 毫米内。手鞋中心位于对应一侧。单车复用标准骑手的肘膝解算，手随转向，鞋底跟随踏板。电单车与越野摩托的鞋底落在踏板或脚蹬上。轮椅左右手分别对齐扶手和控制杆。附加袖口、绑带与对应肢体共享挂点。每条链独立识别，未匹配的旧模型继续使用通用动作。
 
-坐标和尺寸的唯一含义：
-- 全部数值单位都是米。原点是座位髋部 hip=[-0.222,0.990,0]。
-- x 正方向朝车把，y 正方向向上，z 正方向朝骑手一侧，左右使用 ±z。车把参考点约为 [0.43,1.052,±0.238]。
-- center 是图元中心。ellipsoid 的 size 是三个半径，不是直径；box 的 size 是完整长宽高，不是半尺寸；tube 的 from/to 是两端点，radius 和 radius2 是实际半径。
-- body 中心必须落在 x=-0.35–0.15、y=1.05–1.30、z=-0.10–0.10。body 使用 ellipsoid 时每轴半径必须为 x=0.15–0.27、y=0.21–0.35、z=0.14–0.29，使用 box 时每轴完整尺寸必须为 x=0.30–0.54、y=0.42–0.70、z=0.28–0.58。
-- head 中心必须落在 x=-0.05–0.20、y=1.45–1.72、z=-0.10–0.10。head 使用 ellipsoid 时每轴半径必须为 0.11–0.22，使用 box 时每轴完整尺寸必须为 0.22–0.44。
-- head 缩放、旋转后，沿 x、y、z 三轴测得的包围盒边长最大为 0.56 米。默认倍率下，圆头 size=[0.20,0.20,0.20] 且 roll=0.05 时，最大边长仍为 0.40 米。
-- 四肢和颈部 tube 的 radius、radius2 推荐 0.025–0.11，手脚图元的实际尺寸推荐 0.04–0.20。不要使用接近全局上限的尺寸。
-- 所有图元缩放、旋转后必须严格满足以下**安全坐标盒**（含每个图元的实际包围盒），即可一次性通过外包络和 hip 偏移校验：
-  - **`x` 总包络必须在 `[-0.44, +0.45]`**：特别注意尾巴或背部部件的端点 `x` **不得小于 `-0.38`**（半径 ≤ `0.06`），手部可伸至车把 `x ≈ 0.40–0.42`（半尺寸 ≤ `0.03`），这样 `maxX - minX ≤ 0.89 ≤ 0.96` 且相对 `hip=[-0.222,0.990,0]` 的 x 偏移 ≤ `0.68 ≤ 0.76`。
-  - **`y` 总包络必须在 `[0.48, 1.84]`**：脚部底面 ≤ `0.62`、头顶/耳朵顶面 ≥ `1.74`，确保总高度在 `1.12–1.36` 米（稳落 `1.08–1.90` 米内，且相对 hip 的 y 偏移 ≤ `0.85 ≤ 1.80×0.75`）。
-  - **`z` 总包络必须在 `[-0.45, +0.45]`**：手臂或躯干左右至少伸到 `±0.22`，确保总宽度在 `0.44–0.90` 米（稳落 `0.40–1.10` 米内，且 |z| ≤ `0.45 ≤ 1.04×0.72`）。
-- 若未直接采用上面的安全 `bounds` 推荐值，则在输出前必须计算全部图元极值，确保 `actualDepth ∈ [0.45, 0.96]`、`actualHeight ∈ [1.08, 1.90]`、`actualWidth ∈ [0.40, 1.10]`，且 `bounds` 三轴均 ≥ `actual` 并落在 `[0.76–1.10, 1.42–1.92, 0.60–0.96]` 内；同时相对 hip 偏移满足 x ≤ `max(bounds.depth×0.72, 0.76)`、y ≤ `bounds.height×0.75`、|z| ≤ `bounds.width×0.72`。
+### 4.4 预算和验证
 
-model 规则：
-- model.version 必须是数字 1。
-- model.parts 必须是 2–32 个对象，必须有且只能有一个 id="body" 和一个 id="head"。body 表示主体质量，head 表示头部质量，不能把它们省略或改名。
-- primitive 可用 `ellipsoid`、`tube`、`box` 和 `bevel-box`。倒角盒适合硬壳、护板和靴尖。
-- 每个图元必须有唯一小写 id、primitive、material。id 必须匹配 /^[a-z][a-z0-9_-]{0,31}$/，不得重复，且不得包含 helmet 或 backpack。
-- ellipsoid、box 和 bevel-box 使用 center、size 及可选 anchor、yaw、roll。tube 使用 from、to、radius 及可选 radius2、anchor、yaw、roll。
-- center、size、from、to 都必须是恰好三个数字的数组。所有局部坐标每轴必须在 -2.5–2.5，ellipsoid 半径和 box 尺寸每轴必须在 0.004–1.2，radius 和 radius2 必须在 0.004–0.45。实际生成尺寸还必须满足上面的部位推荐范围和最终外包络范围。
-- yaw、roll 使用弧度，必须是有限数字，绝对值不能超过 4π。ellipsoid 和 box 先绕 z 轴旋转 roll，再绕 y 轴旋转 yaw。不得使用 NaN、Infinity、字符串数字或数学表达式。
-- anchor 只能是 body、head、neck、back、leftHand、rightHand、leftFoot、rightFoot。身体部件应挂到合理挂点，不能发明新挂点。
-- 身体原点接近座位髋部，车辆把手参考位置约为 [0.43, 1.052, ±0.238]。手臂和手部可以合法延伸到该把手参考点，不要为了贴近髋部而截断手臂。不要生成车架、车轮、道路、碰撞盒或场景。
+- `src/data/shared-rules.cjs` 提供图元、色键、挂点、各轴范围、外包络、面数和规范哈希。椭球 288 面、管 40 面、盒 12 面、倒角盒 44 面。累计面数不得超过这一份模型自己的 `triangleBudget`。
+- 总预算保留 4000 面。四人同时使用上限模型时，角色图元合计最多 16,000 面，车辆另计。静态网格按需为当前载具创建，同一皮肤换回同一车型时复用，皮肤缓存淘汰时一起释放。
+- 车库由 `inspectSkinImport` 检查 JSON、保留 ID、图元与几何约束。程序只读取白名单字段，未知字段不会成为可执行内容。联机服务端重新校验和计算哈希。未更改规范版本、哈希输入、存档或影子格式。
 
-面数和配饰：
-- 每个 ellipsoid 按 288 个三角面、tube 按 40 个、box 按 12 个、bevel-box 按 44 个计算。总三角面硬上限为 **2400**，最多 32 个图元。
-- **直接按以下图元配额编写（无需心算即可稳保 ≤ 2400）**：
-  - `ellipsoid` 最多 **6 个**（仅用于 `body`、`head` 等核心圆润主体）
-  - `tube` 最多 **8 个**（用于四肢、尾巴等）
-  - `box` 最多 **14 个**（用于手、脚、耳朵、口鼻、眼睛等小部位）
-  - `bevel-box` 最多 **4 个**（用于头壳、护板和鞋尖）
-  （合计 `6×288 + 8×40 + 14×12 + 4×44 = 2392` 面）。
-- **`triangleBudget` 请直接固定填写 `2400`**（不要自己猜 `800`、`1200`、`1800` 等偏小数字导致低于实际图元面数）。
-- accessories 最多 6 个，只能是 eye、belly、scarf、vest、tail、antenna。anchor 只能是 body、head、back、leftHand、rightHand，scale 只能是 0.5–1.5，color 只能是 #RRGGBB。
+### 4.5 参考案例和可复现评估
 
-固定生成步骤，只按此顺序执行：
-A. 只识别参考图中的一个角色，不猜测图片外内容。
-B. 标出主体、头部、连接部位和所有可见四肢或附属轮廓。
-C. 按所选档位的建议配额和安全坐标盒（`x ∈ [-0.44, +0.45]`、`y ∈ [0.48, 1.84]`、`z ∈ [-0.45, +0.45]`）编写每个部位。
-D. 填满全部固定字段：`neckLengthScale` 填 `0.08`、`triangleBudget` 填 `2400`、`bounds` 填 `{"width": 1.04, "height": 1.80, "depth": 0.96}`（或经核验覆盖全部图元的更大合规值），逐项检查范围、挂点、材质引用和唯一 id。
-E. 检查没有 helmet、backpack、车辆、碰撞、路线、脚本、纹理和未知字段。
-F. 只输出最终 JSON，不输出草稿，不输出自检过程。
+`scripts/fixtures/rider-skin-reference.mjs` 保存按公开照片的特征手工建模的独立样本。照片只供目视研究，游戏资源和测试不依赖网络。人物发型和简化装备由作者设计。
 
-图片无法确认的背面、关节或动作必须写入 unresolved 字符串数组，最多 12 项。previewNotes 最多 12 项且只能是简短预览备注。confidence 必须是 0–1 的数字。任何检查失败都必须修正 JSON 后再输出，不能用解释代替字段。
-```
+| 样本 | 观察重点 | 图元 / 三角面 |
+|---|---|---:|
+| low | [Showers Pass 通勤骑行](https://showerspass.com/pages/shop-urban-and-commute) 的绿外套、深色长裤，配短发与留白面部 | 19 / 1288 |
+| draft → head → medium | [Bike Plus 林地骑行](https://bike-plus.com/blogs/ride-reports/trailadventure-yokohama) 的蓝色骑行衣和反光镜片，分步补入马尾、护目镜、袖口、衣摆和背部色带 | 16 / 1156 → 30 / 2484 → 42 / 2948 |
+| high | [史密森尼国家动物园小熊猫](https://nationalzoo.si.edu/animals/news/how-care-red-pandas) 的红褐毛色、浅色耳缘、深色四肢和环纹尾 | 34 / 3632 |
 
-### 4.3 非人类骑手的处理标准
+构建后执行 `node scripts/verify-rider-skins.mjs --desktop=dist-v2/desktop --previews=dist-v2/skin-previews`。改用 `--mobile=dist-v2/forzero-budget-mobile.html --previews=dist-v2/skin-mobile` 可在浏览器的触屏模拟模式下检查离线单文件。独立浏览器上下文依次导入五个样本，输出可导入的 JSON、四车、头部和四人同屏截图。四人场景走本地 AI 渲染路径，联机另用房间测试。纯 Node 验证还检查同一角色两次编辑的锁定区、双语模板、实际网格面数、踏板周期、把手跟随、固定支撑、刹车和缓存释放。
 
-图中的黄色圆腹生物应归类为 `model`，因为它需要完整身体轮廓和头躯干一体模型。
+外部模型对照可按以下步骤复验。手工样本只证明导入、姿态及预算，没有外部模型首次通过率的统计意义。
 
-推荐映射为：
+1. 分别在 4.1.0 和候选版的车库复制五种提示词。使用同一张原始参考图和相同的玩家要求。局部编辑分别以同一 `draft` 和 `head` 作为起点。
+2. 记录服务、模型版本、语言、图片摘要、采样参数和可控种子。每组使用相同次数的全新会话，交替提交两版，保存每次未经修改的首次回复。
+3. 用对应版本的 `inspectSkinImport` 逐条检查，同时单独记录可直接 `JSON.parse` 的比例。记录第一次预览成功数 / 总尝试数、首错字段、图元和面数使用率，以及修复到首次通过需要的追加轮数。拒答、截断、无法修复均保留在分母。
+4. 隐去版本后对照参考图复查头身比例、侧后方辨识度、服饰、关节和四车动作。局部编辑另核对锁定的图元和色值。不同模型、语言、自由度分别汇总。
 
-- 圆腹和躯干使用椭球图元，并在 `model.parts` 中分别声明。
-- 浅色腹部使用独立 overlay。
-- 大眼睛使用标准 `eye` 配饰挂点。
-- 手臂使用 `tube` 图元，手部挂到车辆把手。
-- 腿部使用 `hidden` 或 `simplified`。
-- 头部和躯干使用 `integrated` 模式。
-- 使用 `seated-soft`，保持车辆驾驶动作稳定。
+### 4.6 首次输出在本地的复查
 
-AI 无法从一张图片可靠推断背面、关节和完整动作。缺失部分必须回退到共享骨架，不允许通过生成任意新骨骼解决。
+将模型的原始回复保存在输出目录以外。给预览命令追加一个或多个 `--sample=<文件>`，脚本先用车库导入器检查原文，再在浏览器中导入。固定样本仍会逐个测试。附加样本按参数顺序输出 `sample-1-bike.png`、`sample-1-face.png` 等画面。该专项要求四肢精确绑定，适合有完整四肢、需要跟随车把与踏板的模型。普通导入仍允许静态肢体或无肢体模型。比较首次结果时应先逐份统计可导入性，再比较动作。
 
-### 4.4 规格校验器
+本地 5.0 候选用同一 Codex 会话模型的十个独立子任务作对照。每个子任务只收到一版提示词、相同题目的面部和骑行参考截图与简短目标，允许使用 JavaScript 序列化，首次输出前不运行校验器。参考图由上节的手工样本在车库渲染，局部修改题的草稿包含在提示词里。每种任务每版仅一次，未设置模型种子和采样参数，未调用外部模型服务。下列数字仅描述这十份输出。
 
-当前客户端和联机服务端校验器检查：
+| 任务与语言 | 4.1.0 首次导入 | 5.0.0 首次导入 | 5.0.0 图元 / 面数 |
+| --- | --- | --- | --- |
+| 简洁通勤骑手 · 中文 | 通过，绑定 0/4 | 通过，绑定 4/4 | 19 / 1288 |
+| 蓝色骑行衣、马尾与护目镜 · 英文 | 未通过 | 通过，绑定 4/4 | 50 / 3144 |
+| 环尾小熊猫 · 中文 | 通过，绑定 0/4 | 通过，绑定 4/4 | 35 / 3608 |
+| 精修面部 · 英文 | 通过，绑定 4/4 | 通过，绑定 4/4 | 31 / 2780 |
+| 补齐服饰与装备 · 中文 | 通过，绑定 4/4 | 通过，绑定 4/4 | 50 / 3724 |
 
-- `schemaVersion` 和 `rig` 是否受支持。
-- `id` 是否符合白名单格式。
-- 比例是否在范围内。
-- `headMode`、`limbMode` 和 `animationProfile` 是否受支持。
-- body/head 图元、标准挂点和共享动作骨架是否完整。
-- 配饰数量、颜色数量和图元数量是否超限。
-- 三角面预算是否超限。
-- 声明式图元按 emitter 固定成本计算预计三角面，预计值不得超过 `triangleBudget`。
-- 包围盒是否超出骑手边界。
-- 四种车型是否能找到有效挂点。
-- 是否包含外部 URL、脚本字段或未登记的发射器，服务端还校验规范哈希。
+十份原始输出都可直接解析为 JSON。用各自版本的 `inspectSkinImport` 判断导入，用 5.0 的 `analyzeSkinLimbs` 和 `fittedSkinChains` 统一检查动作。两版的局部修改均保持锁定区图元和颜色。4.1.0 中档首错是 `spec.model.parts[0].primitive`，模型写成了 `type`。追加一次纠错后可以导入，精确绑定仍为 0/4。外部服务、纯文本回复和多次随机采样的效果需单独测量。
 
 ## 5. 验证与性能
 

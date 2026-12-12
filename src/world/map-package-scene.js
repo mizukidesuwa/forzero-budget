@@ -1,10 +1,11 @@
 // @ts-check
-import { frontageMaterial as finish, londonBoundaryRail } from '../data/map-assets.js';
+import { frontageMaterial as finish, groundCover, londonBoundaryRail } from '../data/map-assets.js';
 import { add, clamp, cross, mix, normalize, ROAD_Y, scale, subtract, WATER_Y } from '../core/math.js';
 import { flyoverClearance } from '../data/traffic.js';
 import { terrainStepRules } from '../data/surfaces.js';
 import { facadeMaterials, mapAuthoringLimits as limits, mapColliderMargin, mapTerrainAppearance } from '../data/map-authoring.js';
 import {
+  emitRockBench, emitTransferPlant, emitPortalCrane, emitSawtoothHall, emitLockGate,
   emitFloweringTree, emitMountainTree, emitMasonryArch, emitStoneParapet,
   emitColonialHouse, emitTreeGrove, emitCliffOutcrop, emitCoastalPalm, emitTrailArch, emitRoadChevron,
   emitValveTower, emitBrickChimney, emitTimberJetty, emitMountainPine, emitParkBackdropHill,
@@ -27,6 +28,11 @@ import { courseDeckRiseAt } from './query.js';
 /** @param {MapAsset} spec @param {MapAssetSinks} sinks */
 function emitMapAsset(spec, sinks) {
   switch (spec.id) {
+    case 'rock-bench': return emitRockBench(spec,sinks);
+    case 'transfer-plant': return emitTransferPlant(spec,sinks);
+    case 'portal-crane': return emitPortalCrane(spec,sinks);
+    case 'sawtooth-hall': return emitSawtoothHall(spec,sinks);
+    case 'lock-gate': return emitLockGate(spec,sinks);
     case 'sash-window': return emitSashWindow({...spec,...facadeMaterials},{masonry:sinks.scenery});
     case 'canted-bay': return emitCantedBay({...spec,...facadeMaterials,projection:Math.min(1.5,spec.width*.2)},{masonry:sinks.scenery});
     case 'stepped-gable': return emitSteppedGable({...spec,...facadeMaterials},{masonry:sinks.scenery});
@@ -276,7 +282,15 @@ export function createMapPackageScene(pack) {
     }
   }
 
-  const useMarkedRoadUvs = rows > 33 || columns > 33 || pack.assetVersion >= 7;
+  const detailedTerrain = rows > 33 || columns > 33;
+  const useMarkedRoadUvs = detailedTerrain || pack.assetVersion >= 7;
+  // Use one metre per texel only if the whole terrain and guard band fit.
+  // Coarse grids and oversized worlds keep their original ground material.
+  const span = Math.max(maxX - minX, maxZ - minZ) + 2 * groundCover.margin;
+  const size = span <= groundCover.compactSize ? groundCover.compactSize : groundCover.size;
+  const cover = detailedTerrain && span <= size ? {
+    x: (minX + maxX - size) / 2, z: (minZ + maxZ - size) / 2, size, shoulders: true,
+  } : undefined;
   const flyoverRoadIds = new Set(courses.filter(course => course.flyover).flatMap(course => course.sections.map(part => part.road)));
 
   function buildScene() {
@@ -440,7 +454,7 @@ export function createMapPackageScene(pack) {
           triangle(a,b,c,color,normal) { foliage.triangle(lift(a),lift(b),lift(c),color,normal); },
         },
         scenery: {
-          box(center, size, color, yaw) { scenery.box(lift(center), size, color, yaw); },
+          box(center, size, color, yaw, roll) { scenery.box(lift(center), size, color, yaw, roll); },
           triangle(a,b,c,color,normal) { scenery.triangle(lift(a),lift(b),lift(c),color,normal); },
           quad(a, b, c, d, color, normal) { scenery.quad(lift(a), lift(b), lift(c), lift(d), color, normal); },
           tube(a, b, r1, r2, color, sides, capped) { scenery.tube(lift(a), lift(b), r1, r2, color, sides, capped); },
@@ -454,6 +468,7 @@ export function createMapPackageScene(pack) {
     events,
     authoring: { lanes, footprints, bridges },
     provider: {
+      groundCover: cover,
       buildScene, getCourses: () => events, getReplayPaths: () => paths, getBuildings: () => footprints,
       getSpawnPoints: () => recovery.map(({ p, heading }, i) => ({ position: p, heading, name: i ? '复位点 ' + i : pack.station })),
       buildingAt, safeToRide, surfaceKindAt, flyoverAt, courierSites, waterHazardAt, cliffHazardAt,

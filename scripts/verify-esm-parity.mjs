@@ -31,6 +31,20 @@ if (baseline) {
   baseline.deterministic.batchStats.ucl.totalStaticTris = ucl.totalStaticTris;
   Object.assign(baseline.deterministic.batchStats.ucl, ucl.counts);
   Object.assign(baseline.deterministic.collisionProbes.ucl.grid, ucl.grid);
+  const architecture = JSON.parse(readFileSync(new URL('./fixtures/campus-architecture-5.json', import.meta.url), 'utf8'));
+  for (const campus of ['szu', 'ucl']) {
+    const previous = baseline.deterministic.batchStats[campus], current = architecture[campus];
+    assert.ok(current.totalStaticTris < previous.totalStaticTris, campus + ' frontage geometry savings');
+    Object.assign(previous.shapes, current.shapes);
+    previous.totalStaticTris = current.totalStaticTris;
+  }
+  for (const campus of ['szu', 'ucl', 'shunde']) {
+    const previous = baseline.deterministic.batchStats[campus], landscape = architecture.landscapes[campus];
+    // Retain the first frontage pass above. Only authored scenery may change.
+    assert.ok(landscape.totalStaticTris <= previous.totalStaticTris * 1.05, campus + ' landscape allowance');
+    Object.assign(previous.shapes, landscape.shapes);
+    previous.totalStaticTris = landscape.totalStaticTris;
+  }
 }
 const physicsPath = new URL('./fixtures/ride-controls-runtime-v4.json', import.meta.url);
 const physics = captureRelease || captureCurrentPhysics ? null : JSON.parse(readFileSync(physicsPath, 'utf8'));
@@ -77,7 +91,7 @@ game.setPreferences({
   collision: false,
 });
 
-// 1. Verify all 20 courses & checkpoints
+// 1. Verify all 24 courses & checkpoints
 const allCourses = Object.entries(game.coursesByCampus).flatMap(([camp, list]) => list.map(c => [camp, c]));
 const coursesSummary = allCourses.map(([camp, c]) => ({
   id: c.id,

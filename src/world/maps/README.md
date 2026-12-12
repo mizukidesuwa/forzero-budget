@@ -2,7 +2,13 @@
 
 先用一条短赛道跑通进图、自由骑行、计时和路线码，再扩展地图范围和所需玩法。本文用 `harbor`（港湾）作为新地图的示例 ID，并用深大、UCL、顺峰山的现有实现作为参考。项目开发规则见 [AGENTS.md](../../../AGENTS.md)。
 
-通过设置导入独立的 JSON 地图时，参阅 [地图内容包制作](UGC.md)。用 `node scripts/build-map-author-kit.mjs` 生成含同版本资产目录、源码和示例地图的套件。
+通过设置导入独立的 JSON 地图时，参阅 [地图内容包制作](UGC.md)。用 `node scripts/build-map-author-kit.mjs` 生成含同版本资产目录、建模源码和离线摆放器的套件。
+
+## 香港独立地图
+
+[大潭笃水塘与柏架山道](packs/tai-tam-tuk.json) 在仓库根目录用 `node scripts/generate-tai-tam-tuk.mjs` 再生成。加 `--check` 只读核对，包含净空、岸线、桥上下层、四线双向单人和三对手完赛。路网与地形由生成器维护，通用石构件和水务建筑见 [masonry-arch.js](../assets/masonry-arch.js) 和 [mountain-scenery.js](../assets/mountain-scenery.js)。`scripts/build-manifest.mjs` 统一登记独立下载和作者套件的地图包。新增内容不能沿用已经交付的修订号。
+
+地图按骑行尺度重排，选景参考香港水务署的[水务文物径](https://www.wsd.gov.hk/filemanager/common/pdf/monuments/tai_tam.pdf)、[抽水站资料](https://www.wsd.gov.hk/filemanager/sc/share/pdf/TaiTamTukPS_a.pdf)与渔护署的[大潭郊野公园导览](https://www.afcd.gov.hk/english/country/cou_vis/cou_vis_cou/cou_vis_cou_tt/cou_vis_cou_tt.html)。全部几何由代码生成。
 
 ## 内置地图最小接入清单
 
@@ -25,10 +31,27 @@ Harbor 测试地图用一条道路和一条固定赛道演示接入。`installHa
 
 [街段装配](ucl/streetscape.js) 负责 IOE、Grafton Way、Gower Street 和 Russell Square 的地标组合。[建筑构件](../assets/architectural-frontage.js) 的 `emitSashWindow`、`emitCantedBay`、`emitSteppedGable` 从资产索引导入，接收底边中点 `x/y/z`、弧度 `yaw`、米制 `width/height` 和 `{ masonry }` 网格。颜色、凸窗挑出深度见各函数的 JSDoc。游戏坐标的 y 为绝对高度，地图内容包会先加上放置点的地面高程。[内容包用例](UGC.md#建筑立面构件)
 
-通用多层立面使用资产索引的 `emitFrontageCourse(spec, { masonry })`。`face` 提供 `point(u,y,v)` 和 `normal`，`left/right` 给出墙段两端，`base/top` 是绝对高度。`bays/floors` 设定开间与层数，`family` 从 `frontageMaterial` 选取，`color` 指定砖石颜色。每段的开间数应小于 `familyStride`。每个墙段只提交两个三角形，凸窗、门廊、烟囱和檐线另建实体。围界使用 `emitBoundaryRail({from,to,style},{scenery})`，端点为地图平面坐标；UCL 将碰撞边界与栏杆内缘对齐。
+围界使用 `emitBoundaryRail({from,to,style},{scenery})`，端点为地图平面坐标。UCL 将碰撞边界与栏杆内缘对齐。
+
+Gower Street 的门楣参考[伦敦影像档案中的街屋](https://www.londonpicturearchive.org.uk/view-item?i=110276)。用 `emitFanlight({x,y,z,yaw,width,height,stone},{masonry})` 把扇窗底边中点放在门头，局部 +Z 朝街，`stone` 为拱券颜色。主楼圆顶、采光亭和庭院参考 [Wilkins 主楼历史影像](https://historicengland.org.uk/images-books/photos/item/MBW02/027) 与 [UCL 主庭修缮实景](https://www.ucl.ac.uk/news/2026/may/ucl-completes-main-quad-and-wilkins-building-transformation-part-bicentennial-physical-legacy)。
 
 [UoL 校园模型](ucl/university-precinct.js) 使用 [SOAS 校园图](https://www.soas.ac.uk/about/visit-soas)、[College Buildings 登录资料](https://historicengland.org.uk/listing/the-list/list-entry/1379007)、[Brunei Gallery 建筑师实景](https://www.nicholashare.co.uk/projects/view/brunei-gallery-soas)、[Birkbeck 校园实景](https://www.bbk.ac.uk/prospective/our-campus/campus-buildings) 和[伦敦大学 North Quad 实景](https://www.london.ac.uk/about/estate)作为参考。普通街坊按压缩后的地块组合伦敦街屋构件。
 
+
+### 校园立面、湖岸和天桥
+
+内置地图通过[资产索引](../assets/index.js)调用下列发射器。地图内容包可用的资产 ID 以[公开目录](UGC.md)为准。尺寸用米，角度用弧度。
+
+深大以[校园地图](https://www.szu.edu.cn/xxgk/xydt.htm)核对图书馆与文山湖的相对方位，结合[图书馆楼层分布](https://www.lib.szu.edu.cn/about/floor-plan)和[汇典楼照片](https://commons.wikimedia.org/wiki/File:Shenzhen_University_Library_%28Huidian_building%29.jpg)组织入口台阶、阅览露台和遮阳构件。沿用游戏内教学地块与通行范围。
+
+`emitFrontageCourse(spec, { masonry })` 用两个三角形绘制一段墙面。`face` 提供 `point(u,y,v)` 和 `normal`，`left/right` 指定左右边界，`base/top` 沿用该立面的高度坐标。`bays/floors` 是开间数和层数，开间数须小于 `familyStride`。`color` 指定底色，`family` 取自 [frontageMaterial](../../data/map-assets.js)。UCL 的窄拱窗、拱廊分别用 `roundHead`、`arcade`，深大教学楼与玻璃幕墙用 `classroom`、`curtainWall`。窗洞、窗格和夜间窗光由[立面着色器](../../render/frontage-material.js)生成。凸窗、门廊和烟囱另建实体。
+
+| [校园资产](../assets/campus-architecture.js) | 参数与接入 |
+| --- | --- |
+| `emitShadedCourse(spec, { masonry })` | 沿用墙段的 `face/base/top/bays/floors/family/color`，从 `face.width` 和可选的两端退距 `inset` 求墙宽。`trim` 控制檐色，`projection` 控制挑出量。每层增加六个三角形，适合学院檐带和图书馆遮阳板。 |
+| `emitTeachingWing(spec, { masonry, faceAt })` | [深大](szu.js)无旋转的教学楼用 `x/z/w/depth/floors` 定位。宽度和进深各至少容纳一个 `teachingWing.bay`，楼层为正整数。按墙面、收边、底层、屋顶的顺序传入四种 `palette` 颜色。`faceAt(side)` 从同一地块调用 `facadeOf(lot, side)`，四面按 0 至 3 编号。碰撞仍由地块登记。 |
+| `emitLakeGarden({ bank, angle, index }, { scenery })` | `bank(angle, inset)` 返回从岸向水内退入指定距离后的 `[x,y,z]`，`y` 为水位。文山湖沿已有芦苇选点，`index` 用于荷叶大小与颜色变化。 |
+| `emitBridgePlanters(bridge, { scenery })` | 白石路天桥将 `createCycleFootbridge()` 的同一份布局交给桥体、通行查询和桥外花篮。花篮避开转弯平台，无额外碰撞。 |
 
 ### 查找和接入地图资产
 
@@ -44,11 +67,35 @@ node --input-type=module -e "import * as assets from './src/world/assets/index.j
 2. 新增可复用资产时，在对应分类实现 `emitXxx(spec, dependencies)`，经 `index.js` 重导出，再由地图调用。地图传入实际使用的网格和碰撞接收函数。对参与阻挡的资产，核对放置后的碰撞范围与可见尺寸。 [资产模块约定](../../../AGENTS.md)
 3. 改动共享资产时，按发射器名称查找现有地图调用和验收用例。检查改动后的模型、碰撞与面数预算。在新增资产分类或改变接入方式时，同步更新本节中受影响的用法。 [资产回归](../../../scripts/verify-assets.mjs) · [面数和分块预算](../../../scripts/verify-map-assets-perf.mjs)
 
-栖霭湖山道的门楼发射器接收 `masonry` 和 `campusFixtures`，由后者登记石柱碰撞。湖心雕塑和塔体使用 `masonry`，远山和民居使用 `scenery`。可骑入的街区按民居的实际墙体范围登记碰撞，庭院与街巷保持通行。外围植被由地图用独立种子摆放，再传入树木发射器。`emitDeciduous`、`emitLowTree` 和 `emitMountainTree` 的可选 `trunkFootprint(root, top, radius)` 接收发射器实际绘制的主树干坐标和根部半径。栖霭湖将可骑范围内的树干贴到地形三角面，登记圆形足迹并索引。 [门楼](../assets/park-gate.js) · [湖心雕塑](../assets/lake-sculpture.js) · [双塔](../assets/pagodas.js) · [远景与民居](../assets/park-backdrop.js) · [树木](../assets/trees.js)
+### 栖霭湖岸线、山林和地标
 
-远山使用共享的山脊网格，可用 `axis` 指定脊线沿局部 X 或 Z 轴。沿路山林传入 `roadside: true` 启用带分叉的树干。路肩微地景沿地图提供的 `getReplayPaths()` 有序中线取样，宽度变化的地图可实现 `roadsideHalfWidth(path, distance)`，返回该里程的单侧宽度（米）。
+[栖霭湖山道](shunde2.js)用 [shoreline(lake, canal)](shunde2/shore.js) 拼合湖渠外岸。此函数只适用于当前两条按 XZ 逆时针排列、渠口有两处交点的轮廓。沿用当前起点和交点顺序，再用 `emitShallows(bank, triangulatePoly2D, water)` 一次绘制岸带与深水，避免在渠口横铺浪线。[shunde2Road.shoreline](../../data/shunde2-road.js) 管理浅滩宽度、窄岸收缩、材质坐标、植被间距和独立种子。改岸线时同步核对水域查询和铺装豁口。
 
-切石料块由 `emitQuarryBlock()` 输出倒角网格，经 `scenery.quad` 接收，并可通过 `footprint` 登记同尺寸、同朝向的碰撞。公开地图包通过资产目录 2 的 `quarry-block` 使用它，游戏将几何和碰撞抬到放置点的地面高程。 [切石料块](../assets/quarry-block.js) · [地图包指南](UGC.md)
+| 资产 | 参数、依赖与碰撞 |
+| --- | --- |
+| [山林](../assets/trees.js) | `emitMountainTree({ x, y, z, height, habitat, roadside, withTrunk }, { scenery, foliage, trunkFootprint })` 以树根高程定位。`habitat` 可选林地 `grove`、山脊 `ridge` 或岸边 `bank`。路旁大树开启 `roadside`，低灌木关闭 `withTrunk`。与 `emitDeciduous`、`emitLowTree` 共用可选的 `trunkFootprint(root, top, radius)`，由地图在可骑区域按实际树干登记圆形足迹。 |
+| [莎草与林下蕨丛](../assets/trees.js) | `emitSedgeBank` 和 `emitWoodlandFloor` 都接收 `{ x, y, z, yaw, size }` 与 `{ foliage }`。莎草的 `y` 取水位，局部 X 轴沿岸线。蕨丛取地形三角面高度。摆放时避开铺装，两者均无碰撞。 |
+| [杜鹃花丛](../assets/trees.js) | `emitAzaleaBed({x,y,z,size,yaw,flowering},{foliage})` 沿局部 X 轴成片种植，`flowering` 控制是否开花。根部取地形三角面高度，摆放前检查两端坡差、临水距离和路缘净空。 |
+| [山脊、楼群与民居](../assets/park-backdrop.js) | 均写入 `scenery`。`emitParkBackdropHill` 用 `x/z/rx/rz/height/color/yaw` 定位，可用 `axis` 指定局部脊线方向，传 `towards:{x,z}` 指向湖心，让迎湖坡加密、背坡减面。`emitParkBackdropBuilding`、`emitParkBackdropHouse` 共用 `x/z/base/width/depth/height/color/yaw`。可骑街区的民居开启 `inhabited`，在依赖中传入 `groundAt(x,z)` 使石基贴坡。地图用返回的屋脊标高和墙体范围登记碰撞，留出院巷。 |
+| [支路标线和长椅](../assets/street-furniture.js) | `emitMergeHatching(shunde2Road.mergeApron,{scenery,point})` 的 `point(d,lateral)` 从支路终点回退 d 米，沿道路侧向量横移后返回标线绝对坐标。导流区沿用铺装和碰撞边界。`emitParkBench` 可在依赖中接收 `groundAt(x,z)`，按每只脚的四角确定脚长，保持座面水平。此时 `y` 只传额外偏移。 |
+| [苇汐桥](../assets/canal-bridge.js) | `emitCanalBridge({ rail, supports }, { masonry, frameAt, heightAt, footprint })` 使用 `shunde2Road.bridgeRail` 与 `bridgeSupports`。按桥上里程给出 `frameAt(d)` 的位置和侧向量、`heightAt(d)` 的桥面高程。路面由铺装网格生成，栏杆按 `footprint(x,z,width,depth,yaw,top,base)` 登记。 |
+| [雾楹门](../assets/park-gate.js)、[双塔](../assets/pagodas.js)与[湖心雕塑](../assets/lake-sculpture.js) | 均写入 `masonry`。`emitParkGate` 接收 `x/z/yaw/base`，用 `campusFixtures` 登记柱脚，可传 `lamp(position)` 登记灯位。`emitPagodaBase` 接收 `x/z/base`，`emitPagoda` 的 `base` 取台基顶面，另传 `floors` 和依赖中的 `palette`，色板见 `pagodaPalettes`。`emitLeapingCarp` 接收 `x/y/z/yaw/size`，`y` 取水位。 |
+
+路肩微地景沿 `getReplayPaths()` 有序中线取样，变宽路段可用 `roadsideHalfWidth(path, distance)` 返回该里程的单侧宽度。深大和栖霭湖在地图提供者上设置 [groundCover](../../data/map-assets.js)，用 `x/z` 指定[地表覆盖图](../../render/ground-cover.js)原点。树位默认取 `treeSites`，也可由 `groundCoverTrees()` 逐个提供 `{ x, z, r }`。只有具备专用路缘 UV 的地图才开启 `shoulders`。
+
+栖霭湖是虚构地图。丘陵和林缘取材于[广东地貌与植被研究](https://stxb.ijournals.cn/stxb/article/html/stxb202510262788)，水乡的榕荫、石埠和镬耳山墙参考[广东文史资料](https://www.gdwsw.gov.cn/wsbl/content/post_32983.html)与[广东工业大学逢简村实景](https://lncl.gdut.edu.cn/lngclgk/yz/fssdxtzfjc.htm)。沿湖高层按组团调整退距和屋顶，骑行视线保留山脊与双塔之间的空隙。
+
+### 顺峰山湖面和岩壁
+
+[顺峰山](shunde.js)参考[公园实景](https://www.foshannews.net/h/5026/20230310/589361.html)安排牌坊、湿地和沿湖种植。原有湖岸在桥头多次回折。[湖盆发射器](../assets/water-basin.js) `emitWaterBasin({bank,...shundeLakeStyle},{water,opening})` 接收首尾重复的闭合 XZ 轮廓，按奇偶规则填充岸间水域。`opening(x,z)` 从完整岸线的 0 过渡到桥下通水口的 1。[浅滩参数](../../data/map-assets.js)控制宽度与深浅水材质坐标。改岸后用 [verify-maps](../../../scripts/verify-maps.mjs) 对照水面三角形与水域查询。
+
+神步山的岩壁写入 `scenery`，单个岩面三个顶点均使用 `UV=(2,0)` 标记。建筑、铺装等其他表面应避开该值。[资产回归](../../../scripts/verify-assets.mjs)检查岩壁标记、四图有序几何和树位，[几何快照](../../../scripts/fixtures/campus-architecture-5.json)的 `landscapes` 保存本轮数据。参考照片只用于观察空间和构件，所有模型由代码生成。
+
+### 其他公共资产
+
+切石料块由 `emitQuarryBlock()` 输出倒角网格，经 `scenery.quad` 接收，并可通过 `footprint` 登记同尺寸、同朝向的碰撞。公开地图包通过资产目录 2 的 `quarry-block` 使用它，游戏将几何和碰撞抬到放置点的地面高程。 [切石料块](../assets/quarry-block.js)
+
+目录 8 的[岩壁、输送带与仓组、门机、厂房、船闸](../assets/industry.js)使用 `emitXxx({x,z,y,yaw,scale,collides},{scenery,footprint})`，统一变换局部几何和足迹。地图包由装配器补地面高度，内置图可传入绝对高度 y。碰撞默认关闭。设施应选平坦台地，按实际支脚和闸叶留出通道。 · [地图包指南](UGC.md)
 
 目录 2 的 `park-bench` 和 `street-lamp` 复用 `emitParkBench()` 与 `emitStreetLamp()`。可将地图包的弧度朝向转为路灯方向后交给发射器。两者经随地形抬升的 `scenery` 输出视觉几何。 [长椅](../assets/street-furniture.js) · [路灯](../assets/lamps.js)
 
@@ -56,7 +103,7 @@ node --input-type=module -e "import * as assets from './src/world/assets/index.j
 
 ## 2. 接入场景和自由骑行
 
-深大和公开资产目录 3 共用骑行天桥、行道树花坛及校门门架。用 `createCycleFootbridge()` 生成一次桥面、坡脚和桥墩布局，再将同一份布局交给 `emitCycleFootbridge()` 和地图的 `flyoverAt()`。地面查询使用实际道路和坡脚铺装。已有树木可向 `emitStreetTreeBed()` 传入 `includeTree: false` 并登记花坛足迹。作者套件内的 `cycle-crossing.json` 提供可骑行的完整示例。[天桥](../assets/cycle-footbridge.js) · [花坛与门架](../assets/street-furniture.js)
+深大和公开资产目录 3 共用骑行天桥、行道树花坛及校门门架。用 `createCycleFootbridge()` 生成一次桥面、坡脚和桥墩布局，再将同一份布局交给 `emitCycleFootbridge()` 和地图的 `flyoverAt()`。地面查询使用实际道路和坡脚铺装。已有树木可向 `emitStreetTreeBed()` 传入 `includeTree: false` 并登记花坛足迹。`scripts/lib/verify-cycle-crossing.mjs` 验证上下层通行。[天桥](../assets/cycle-footbridge.js) · [花坛与门架](../assets/street-furniture.js)
 
 | 接入位置 | 新地图提供的内容 |
 | --- | --- |
@@ -180,7 +227,7 @@ export const harborStraight = makeCourse(
 
 ### 联机地图与版本
 
-外部地图的局域网房间可由房主上传游戏内已导入的地图包，客机加入时临时载入。房间在固定赛道按修订、规范化内容 SHA-256 和布局指纹校验。格式 2 的柳闸渡口提供可在离线摆放器打开的目录 6 示例。 [作者套件与联机操作](UGC.md)
+外部地图的局域网房间可由房主上传游戏内已导入的地图包，客机加入时临时载入。房间在固定赛道按修订、规范化内容 SHA-256 和布局指纹校验。格式 2 支持上下层通行与定点投递。 [作者套件与联机操作](UGC.md)
 
 通过目录的 `online` 声明服务端安装的修订支持哪些路线类型。选择框读取已安装并准入联机的地图。服务端核对路线身份、编码和修订，客户端使用对应本机地图重建并对比赛道 ID 和布局指纹。验收时，在两个客户端选择或导入同一条路线并发车，再检查版本或布局不同的情形是否给出明确提示。 [联机地图选择](../../index.html) · [服务端验码](../../../server/server.mjs) · [客户端重建](../../online/client.js)
 

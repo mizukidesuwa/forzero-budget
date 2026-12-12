@@ -13,6 +13,26 @@ function frame({ x, y, z, yaw = 0 }) {
   return { point, normal: [s, 0, c] };
 }
 
+/**
+ * Semi-circular Georgian fanlight. Origin is the head of the door.
+ * @param {Opening & {stone:string}} spec
+ * @param {{masonry:FacadeMesh}} sinks
+ */
+export function emitFanlight(spec, { masonry }) {
+  const { point:p, normal:n } = frame(spec);
+  const { width, height, stone } = spec;
+  /** @param {number} i @param {number} trim @param {number} offset */
+  const rim = (i,trim,offset) => {
+    const a = Math.PI * i / 8;
+    return p((width*.5 + trim) * Math.cos(a), (height + trim) * Math.sin(a), offset);
+  };
+  for(let k=0;k<8;k++) {
+    masonry.triangle(p(0,0,0),rim(k,0,0),rim(k+1,0,0),'#44545e',n);
+    masonry.quad(rim(k,0,.02),rim(k,.11,.02),rim(k+1,.11,.02),rim(k+1,0,.02),stone,n);
+    if(k%2) masonry.triangle(p(0,0,.04),rim(k-.13,0,.04),rim(k+.13,0,.04),'#d6d2bc',n);
+  }
+}
+
 /** A recessed sash, its stone reveal, meeting rail and projecting sill.
  * @param {Opening & {frame:string, glass:string, sill:string}} spec
  * @param {{masonry:FacadeMesh}} sinks */

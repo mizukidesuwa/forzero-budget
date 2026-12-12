@@ -49,6 +49,7 @@ const ROUTE_RULES = Object.freeze({
 
 const maps = require('./maps.cjs');
 
+const SKIN_ID_LIMIT = 48;
 const SKIN_CONSTANTS = Object.freeze({
   retiredIds: Object.freeze(['yellow-orb', 'forzero-club-rider']),
   schemaVersion: 1,
@@ -56,11 +57,19 @@ const SKIN_CONSTANTS = Object.freeze({
   maxAccessories: 6,
   maxTriangleBudget: 4000,
   maxModelParts: 72,
-  maxIdLength: 48,
+  maxIdLength: SKIN_ID_LIMIT,
+  skinIdPattern: `^[a-z0-9][a-z0-9_-]{0,${SKIN_ID_LIMIT-1}}$`,
   maxLabelLength: 64,
   maxPaletteEntries: 16,
   maxUnresolvedEntries: 12,
   maxSpecBytes: 50_000,
+  modelAnchors: Object.freeze(['body', 'head', 'neck', 'back', 'leftHand', 'rightHand', 'leftFoot', 'rightFoot']),
+  partIdPattern: '^[a-z][a-z0-9_-]{0,31}$',
+  materialPattern: '^[a-z][a-zA-Z0-9_-]{0,23}$',
+  forbiddenPartPattern: 'helmet|backpack',
+  coordinateRange: Object.freeze([-2.5, 2.5]),
+  sizeRange: Object.freeze([.004, 1.2]),
+  radiusRange: Object.freeze([.004, .45]),
   modelTriangleCosts: Object.freeze({ ellipsoid: 288, tube: 40, box: 12, 'bevel-box': 44 }),
   classes: Object.freeze(['palette', 'accessory', 'model']),
   headModes: Object.freeze(['separate', 'integrated']),
@@ -125,6 +134,14 @@ const SKIN_CONSTANTS = Object.freeze({
   }),
   riderHip: Object.freeze([-0.222, 0.990, 0]),
 });
+
+/** Count validated primitives using the same costs as Shape and the LAN admission gate.
+ * @param {readonly {primitive:string}[]} parts @returns {number}
+ */
+function skinTriangleCount(parts) {
+  const costs = /** @type {Record<string,number>} */ (SKIN_CONSTANTS.modelTriangleCosts);
+  return parts.reduce((sum, p) => sum + costs[p.primitive], 0);
+}
 
 /**
  * @typedef {'ellipsoid' | 'tube' | 'box' | 'bevel-box'} SkinPrimitiveKind
@@ -406,6 +423,7 @@ module.exports = {
   encodeCanonicalRouteCode,
   ...maps,
   SKIN_CONSTANTS,
+  skinTriangleCount,
   skinModelEnvelope,
   canonicalSkinText,
   computeSkinSpecHash,

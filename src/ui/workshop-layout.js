@@ -3,6 +3,7 @@ import { workshopBudget } from '../ride/budget.js';
 import tuning from '../data/tuning-190.cjs';
 import { translate } from '../ui/language.js';
 import { setupVehicleView } from './workshop-vehicle-view.js';
+import { bindGroupKeys } from './control-groups.js';
 const bicycleSlots = bicyclePartKeys.map(key => ({ key, label: workshopPartLabels[key], options: bikePartOptions[key] }));
 const roadSpeed = ['铺装极速', 'Road speed', 'roadSpeed'];
 const roadGrip = ['铺装抓地', 'Road grip', 'roadGrip'];
@@ -95,6 +96,20 @@ export function installGarage(race, getOnlineRoom) {
   closeTop.onclick = () => $('settingsContinue').click();
   let shownVehicle, shownOptions, slot, candidate;
   const stage = setupVehicleView($('rcDiagram'), chooseSlot);
+  bindGroupKeys($('rcSlots'), 'button');
+  bindGroupKeys($('rcChoices'), 'button', 'vertical');
+  bindGroupKeys($('rcDiagram'), 'button', 'both');
+  const preview = $('riderSkinPreview');
+  new MutationObserver(() => {
+    if (!preview.hidden && dialog.open && !root.hidden)
+      preview.scrollIntoView({ block:'nearest' });
+  }).observe(preview, { attributes:true, attributeFilter:['hidden'] });
+  for (const group of sections.querySelectorAll('.rcMore')) {
+    group.addEventListener('toggle', () => {
+      if (group.open && dialog.open && !root.hidden)
+        group.scrollIntoView({ block:'nearest' });
+    });
+  }
   function chooseSlot(next) {
     slot = next;
     candidate = null;
@@ -176,37 +191,46 @@ export function installGarage(race, getOnlineRoom) {
       b.replaceChildren(node('i', 'rcRadio'), node('strong', '', translate(options[key].name)));
       if (key === active) b.append(node('small', '', tr('已装', 'Fitted')));
       if (tuning.illegalParts.has(key)) b.append(node('small', 'warn', tr('违禁', 'Unranked')));
+      if (key !== active && limit !== null && total - prices[active] + prices[key] > limit)
+        b.append(node('small', 'warn', tr('超预算', 'Over')));
       b.append(node('b', 'price', yen(prices[key])));
     }
-    const compare = $('rcCompare');
-    compare.replaceChildren();
+    const compare = document.createDocumentFragment();
     const head = node('div', 'rcCompareRow rcCompareHead');
     head.append(
       node('span', '', tr('配件对比', 'Compare parts')),
       node('b', '', tr('当前', 'Current')),
-      node('b', '', tr('换装后', 'After fitting'))
+      node('b', '', tr('换装后', 'After')),
+      node('b', '', tr('变化', 'Change'))
     );
     compare.append(head);
     for (const [zh, en, prop] of (isBike ? bikeMetrics : poweredMetrics)[slot]) {
       const before = comparisonValue(installed, stock, prop), after = comparisonValue(assembled, stock, prop);
       const row = node('div', 'rcCompareRow');
+      // Subtract displayed readings. Percentages are compared in percentage points.
+      const delta = Number((parseFloat(after) - parseFloat(before)).toFixed(1));
+      const unit = prop.endsWith('Speed') ? '' : tr(' 点', ' pp');
       row.append(
         node('span', '', tr(zh, en)),
         node('b', '', before),
-        node('b', after !== before ? 'changed' : '', after)
+        node('b', after !== before ? 'changed' : '', after),
+        node('b', delta ? 'rcDelta' : '', delta ? (delta > 0 ? '+' : '') + delta + unit : '—')
       );
       compare.append(row);
     }
-    const budget = node('div', 'rcCompareRow');
+    const budget = node('div', 'rcCompareRow rcBudget');
+    const difference = limit === null ? totalAfter - total : total - totalAfter;
     budget.append(
       node('span', '', limit === null ? tr('配装总价', 'Build total') : tr('剩余预算', 'Remaining budget')),
       node('b', '', yen(limit === null ? total : limit - total)),
-      node('b', totalAfter === total ? '' : 'changed', yen(limit === null ? totalAfter : limit - totalAfter))
+      node('b', totalAfter === total ? '' : 'changed', yen(limit === null ? totalAfter : limit - totalAfter)),
+      node('b', difference ? 'rcDelta' : '', difference ? (difference > 0 ? '+' : '−') + yen(Math.abs(difference)) : '—')
     );
     compare.append(budget);
     compare.append(node('p', 'rcPartNote', translate(options[candidate].note)));
     if (limit !== null && totalAfter > limit)
       compare.append(node('small', 'warn', tr('超出预算 ', 'Over budget by ') + yen(totalAfter - limit)));
+    $('rcCompare').replaceChildren(compare);
     const control = controlFor(vehicle, slot);
     $('rcInstall').disabled = control.disabled || candidate === active;
     $('rcInstall').textContent =

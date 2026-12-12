@@ -1,132 +1,400 @@
-.brand-badge { display:inline-flex; align-items:center; justify-content:center; padding:3px 6px; border-radius:10px; background:#0b0d0f; border:1px solid #ff643344; flex:none; box-shadow:0 2px 10px #00000055; }
-  .brand-badge svg { display:block; height:34px; width:auto; }
-  .intro { top:clamp(22px,3.2vh,38px); }
-  .intro-brand { margin:0 0 6px; line-height:0; }
-  .intro-brand svg { display:block; width:clamp(168px,18vw,232px); height:auto; filter:drop-shadow(0 4px 14px #000000cc); }
-  .intro h1 { font-size:clamp(1.75rem,3.1vw,2.95rem); letter-spacing:-.04em; line-height:1.05; }
-  .intro .brief { margin-top:10px; font-size:.9rem; line-height:1.45; }
-  .intro .measure { margin-top:7px; }
-  .boot-loader { position:absolute; inset:0; z-index:9; display:grid; place-items:center; align-content:center; gap:10px; padding:24px; text-align:center; background:radial-gradient(circle at 50% 38%,#1b1412 0%,#0b0d0f 72%); pointer-events:none; }
-  .boot-loader svg { width:min(310px,72vw); height:auto; display:block; filter:drop-shadow(0 8px 28px #000000a0); }
-  .boot-loader strong { font-size:1.15rem; letter-spacing:.08em; color:#f3f5e8; }
-  .boot-loader small { font-size:.84rem; color:#ff9d7a; letter-spacing:.06em; }
-  .boot-loader span { font-size:.8rem; color:#b9c6b4; letter-spacing:.08em; margin-top:4px; }
-  .setting-line input[type="number"] { width:100%; min-height:39px; padding:0 8px; color:var(--ink); background:#2e4334; border:1px solid #dceac638; border-radius:8px; font:inherit; font-size:.84rem; }
-  .workshop-loadouts { margin:6px 0 10px; }
-  .workshop-presets { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; margin:5px 0 8px; }
-  .workshop-presets button { display:grid; gap:2px; min-height:44px; white-space:normal; text-align:left; padding:7px 9px; }
-  .workshop-presets button strong { font-size:.83rem; font-weight:650; line-height:1.25; }
-  .workshop-presets button small { font-size:.73rem; color:#bfd0b6; font-variant-numeric:tabular-nums; }
-  .workshop-presets button[data-selected="true"] { border-color:#d8e39b; box-shadow:inset 0 0 0 1px #d8e39b66; }
-  .workshop-presets button[aria-pressed="true"] { color:#ecf2d4; background:#425532; border-color:#b7c583; }
-  .workshop-presets button[aria-pressed="true"] small { color:#dce8c4; }
-  .loadout-editor { display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:6px; margin-top:6px; align-items:center; }
-  .loadout-editor input[type="text"] { width:100%; min-height:38px; padding:0 9px; color:var(--ink); background:#2e4334; border:1px solid #dceac638; border-radius:8px; font:inherit; font-size:.83rem; }
-  .loadout-editor button { min-height:38px; padding:0 10px; font-size:.8rem; }
-  .workshop-ability { display:grid; grid-template-columns:1fr 1fr; gap:8px 13px; margin:8px 0 13px; }
-  .workshop-ability div { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:3px; font-size:.79rem; }
-  .workshop-ability meter { grid-row:2; grid-column:1/-1; width:100%; height:.65rem; }
-  .workshop-ability output { color:#c9d7bf; font-variant-numeric:tabular-nums; }
-  .workshop-ability [data-change="up"] output { color:#b9e98c; }
-  .workshop-ability [data-change="down"] output { color:#ffaf78; }
-  .workshop-ability [data-change="down"] meter::-webkit-meter-optimum-value { background:#dc985f; }
-  .workshop-group { margin-top:7px; border-block-start:1px solid var(--line); }
-  .workshop-group summary { cursor:pointer; padding:10px 0; color:#dceac9; font-weight:650; }
-  #bikeParts .bike-stats:not(.workshop-speeds) { display:none; }
-  .bike-stats.workshop-speeds { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,7rem),1fr)); margin:0 0 11px; }
-  .settings-head { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; }
-  .settings-head-main { min-width:0; }
-  .settings-guide-btn { min-height:36px; padding:0 11px; font-size:.82rem; flex:none; }
-  .guide-panel { display:grid; gap:10px; border-top:1px solid var(--line); padding-top:12px; }
-  .guide-card { padding:10px 12px; border:1px solid var(--line); border-radius:10px; background:#233629; }
-  .guide-card h3 { margin:0 0 6px; font-size:.89rem; color:var(--lime); }
-  .guide-card ul { margin:0; padding-left:18px; display:grid; gap:4px; font-size:.81rem; line-height:1.48; color:#dbe7d4; }
-  .stage {
-    --touch-scale:1; --touch-inset:10px; --touch-bottom:10px;
-    --touch-steer-base:62px; --touch-brake-base:58px;
-    --touch-gas-base:64px; --touch-sprint-base:46px;
-    container-type:inline-size;
-    --touch-gap:clamp(6px,calc(10px * var(--touch-scale)),14px);
-    --touch-hit:calc(6px * var(--touch-scale));
-    --touch-room:calc(100cqw - 2 * var(--touch-inset) - 2 * var(--touch-gap) - 2 * var(--touch-hit) - 4px);
-    --touch-steer-w:min(calc(68px * var(--touch-scale)),calc(var(--touch-room) / 4.1));
-    --touch-brake-w:calc(var(--touch-steer-w) * .94);
-    --touch-gas-w:calc(var(--touch-steer-w) * 1.15);
-    --touch-steer-h:calc(var(--touch-steer-base) * var(--touch-scale));
-    --touch-brake-h:calc(var(--touch-brake-base) * var(--touch-scale));
-    --touch-gas-h:calc(var(--touch-gas-base) * var(--touch-scale));
-    --touch-sprint-h:calc(var(--touch-sprint-base) * var(--touch-scale));
-    --touch-hud-bottom:calc(var(--touch-bottom) + var(--touch-sprint-h) + var(--touch-gap) + var(--touch-gas-h) + var(--touch-hit) + 5px);
-    --touch-side-clear:calc(var(--touch-inset) + var(--touch-brake-w) + var(--touch-gas-w) + var(--touch-gap) + var(--touch-hit) + 8px);
-  }
-  .touch { align-items:flex-end; left:var(--touch-inset); right:var(--touch-inset); bottom:var(--touch-bottom); touch-action:none; }
-  .touch .touch-steer { display:flex; align-items:flex-end; gap:var(--touch-gap); touch-action:none; }
-  .touch .touch-steer button { width:var(--touch-steer-w); height:var(--touch-steer-h); min-width:0; min-height:0; }
-  .touch .touch-pedals { display:grid; grid-template-columns:var(--touch-brake-w) var(--touch-gas-w); grid-template-rows:var(--touch-sprint-h) var(--touch-gas-h); grid-template-areas:". sprint" "brake gas"; align-items:end; gap:var(--touch-gap); touch-action:none; }
-  .touch .touch-pedals [data-drive="sprint"] { grid-area:sprint; width:100%; height:var(--touch-sprint-h); min-width:0; min-height:0; }
-  .touch .touch-pedals [data-drive="brake"] { grid-area:brake; width:100%; height:var(--touch-brake-h); min-width:0; min-height:0; }
-  .touch .touch-pedals [data-drive="gas"] { grid-area:gas; width:100%; height:var(--touch-gas-h); min-width:0; min-height:0; }
-  .touch button { position:relative; padding:0 1px; border-radius:calc(14px * var(--touch-scale)); font-size:clamp(.55rem,calc(.88rem * var(--touch-scale)),calc(var(--touch-steer-w) / 4.4)); touch-action:none; }
-  .touch button::after { content:""; position:absolute; inset:calc(-1 * var(--touch-hit)); pointer-events:auto; touch-action:none; }
-  #mapScreen:not([hidden]) ~ .touch,
-  #callout:not([hidden])[data-mode="paused"] ~ .touch,
-  #callout:not([hidden])[data-mode="done"] ~ .touch { display:none !important; }
-  @media (pointer:coarse) {
-    .map-screen { padding-bottom:10px; }
-  }
-  @media (max-width:640px) {
-    .brand-badge { padding:2px 5px; border-radius:8px; }
-    .brand-badge svg { height:25px; }
-    .identity { gap:8px; }
-    .identity strong { font-size:.95rem; }
-    .identity small { font-size:9px; letter-spacing:.12em; }
-    .intro { top:68px; left:16px; right:16px; }
-    .intro-brand { margin:0 0 4px; }
-    .intro-brand svg { width:148px; }
-    .intro h1 { font-size:1.65rem; }
-    .intro .brief { margin-top:6px; font-size:.8rem; max-width:255px; }
-    .intro .measure { margin-top:5px; font-size:.73rem; }
-    .stage-controls { right:8px; top:8px; gap:5px; }
-    .float-button { height:40px; min-height:40px; padding:0 9px; font-size:.77rem; }
-    .float-button.icon { width:40px; }
-    .action { min-height:44px; padding:0 9px; font-size:.82rem; }
-    .course-field { min-height:44px; }
-    .course-field select { min-height:42px; }
-    #stationList li { flex-wrap:nowrap; flex:none; padding:4px 6px; }
-  }
-  @media (max-height:500px) {
-    .shell { padding:0 10px 6px; }
-    .masthead { height:36px; }
-    .brand-badge { padding:2px 4px; border-radius:7px; }
-    .brand-badge svg { height:22px; }
-    .identity strong { font-size:.88rem; }
-    .identity small { display:none; }
-    .stage { height:calc(100svh - 94px); min-height:220px; border-radius:12px; }
-    .stage-controls { top:8px; right:8px; gap:5px; }
-    .stage-controls .float-button { min-height:38px; height:38px; padding:0 9px; font-size:.76rem; }
-    .stage-controls .float-button.icon { width:38px; }
-    .stage-controls kbd { display:none; }
-    .intro { top:10px; left:12px; }
-    .intro-brand { margin:0 0 2px; }
-    .intro-brand svg { width:118px; }
-    .intro h1 { font-size:1.18rem; }
-    .intro .brief { display:none; }
-    .measure { display:none; }
-    .bar { padding-top:6px; gap:6px; }
-    .bar .action,.course-field { min-height:38px; font-size:.78rem; }
-    .course-field select { min-height:36px; font-size:.78rem; }
-    .hints { display:none; }
-    .map-screen { grid-template:34px 1fr / minmax(0,1fr) 190px; padding:10px; gap:8px; }
-  }
-  @media (max-height:500px) and (pointer:coarse) {
-    .stage {
-      --touch-steer-base:56px; --touch-brake-base:52px;
-      --touch-gas-base:58px; --touch-sprint-base:42px;
-      --touch-inset:8px; --touch-bottom:7px;
-    }
-  }
-  .workshop-budget { margin:8px 0 12px; }
-  .workshop-budget [data-over="true"],.mod-warning { color:#ffb4b0; }
-  .bike-settings select[data-over-budget="true"] { outline:2px solid #ff765d; outline-offset:1px; }
-  .mod-warning { display:inline-block; padding:2px 6px; background:#51314f; border-radius:6px; }
-  .mod-warning[hidden] { display:none; }
+.workshop-loadouts { margin:6px 0 10px; }
+.workshop-presets { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; margin:5px 0 8px; }
+.workshop-presets button { display:grid; gap:2px; min-height:44px; white-space:normal; text-align:left; padding:7px 9px; }
+.workshop-presets button strong { font-size:.83rem; font-weight:650; line-height:1.25; }
+.workshop-presets button small { font-size:.73rem; color:var(--muted); font-variant-numeric:tabular-nums; }
+.workshop-presets button[data-selected="true"] { border-color:var(--accent); box-shadow:inset 0 0 0 1px #ff743e55; }
+.workshop-presets button[aria-pressed="true"] { color:var(--ink); background:#462b20; border-color:var(--accent); }
+.workshop-presets button[aria-pressed="true"] small { color:var(--ink); }
+.loadout-editor { display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:6px; margin-top:6px; align-items:center; }
+.loadout-editor input { width:100%; }
+.loadout-editor button { min-height:38px; padding:0 10px; font-size:.8rem; }
+.workshop-ability { display:grid; grid-template-columns:1fr 1fr; gap:8px 13px; margin:8px 0 13px; }
+.workshop-ability div { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:3px; font-size:.79rem; }
+.workshop-ability meter { grid-row:2; grid-column:1/-1; width:100%; height:.65rem; }
+.workshop-ability output { color:var(--muted); font-variant-numeric:tabular-nums; }
+.workshop-ability [data-change="up"] output { color:#b9e98c; }
+.workshop-ability [data-change="down"] output { color:#ffaf78; }
+.workshop-ability [data-change="down"] meter::-webkit-meter-optimum-value { background:#dc985f; }
+.workshop-group { margin-top:7px; border-block-start:1px solid var(--line); }
+.workshop-group summary { cursor:pointer; padding:10px 0; color:var(--ink); font-weight:650; }
+#bikeParts .bike-stats:not(.workshop-speeds) { display:none; }
+.bike-stats.workshop-speeds { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,7rem),1fr)); margin:0 0 11px; }
+
+.workshop-budget { margin:8px 0 12px; }
+.workshop-budget [data-over="true"],.mod-warning { color:#ffb4b0; }
+.bike-settings select[data-over-budget="true"] { outline:2px solid #ff765d; outline-offset:1px; }
+.mod-warning { display:inline-block; padding:2px 6px; background:#51314f; border-radius:var(--radius); }
+.mod-warning[hidden] { display:none; }
+.bike-stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; margin:13px 0 0; }
+.bike-stats div { padding:8px; border:1px solid var(--line); border-radius:var(--radius); background:var(--control); }
+.bike-stats dt { margin:0 0 5px; color:var(--muted); font-size:.73rem; }
+.bike-stats dd { margin:0; color:var(--accent-ink); font:600 .81rem var(--mono); }
+
+.skin-actions { margin-block:.4rem .7rem; }
+#riderSkinGroup { min-width:0; }
+.skin-editor > label { display:block; margin-block:10px 6px; font-size:.9rem; }
+#riderSkinImport { width:100%; min-height:110px; resize:vertical; font:500 .83rem/1.45 var(--mono); }
+#riderSkinGroup .settings-actions { gap:6px; }
+#riderSkinGroup .settings-actions button { flex:auto; }
+#riderSkinGroup:has(#riderSkinDiagnostics:not([hidden])) #riderSkinStatus { border-color:var(--danger); }
+.skin-diagnostics { margin-block:8px; }
+@media (min-width:840px) {
+  .skin-workspace:has(#riderSkinPreview:not([hidden])) { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:22px; }
+  .skin-preview .setting-line { display:grid; grid-template-columns:auto minmax(0,1fr); }
+}
+.skin-preview { min-width:0; padding-top:8px; }
+.skin-preview #riderSkinCost { margin:12px 0 0; color:var(--signal); }
+.skin-preview canvas { display:block; width:100%; height:clamp(160px,27vh,270px); border-radius:var(--radius); background:var(--surface); touch-action:none; cursor:grab; }
+.skin-preview canvas:active { cursor:grabbing; }
+.skin-preview canvas[hidden] { display:none; }
+.skin-preview .setting-line { gap:.45rem; margin-top:.6rem; }
+.skin-diagnostics { padding-inline-start:1.25rem; color:#ffbd9c; }
+.skin-diagnostics button { color:inherit; background:none; border:0; padding:.18rem 0; text-align:start; text-decoration:underline; overflow-wrap:anywhere; }
+
+#settingsDialog[data-rc-garage] {
+  width: min(1100px, calc(100% - 36px));
+  max-height: 94svh;
+}
+.rcGarageControls {
+  display: grid;
+  grid-template-columns: minmax(150px, 1fr) minmax(210px, 1.3fr);
+  gap: 6px 32px;
+  align-items: start;
+  margin-bottom: 10px;
+}
+.rcGarageControls .setting-line {
+  padding: 2px 0;
+  border: 0;
+  grid-template-columns: 85px 1fr;
+}
+.rcGarageControls .workshop-budget {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: none;
+}
+.rcGarageControls .workshop-budget p {
+  margin: 4px 0 0;
+  text-align: right;
+  font-size: 11px;
+}
+.rcGarageControls select {
+  min-height: 32px;
+}
+.rcEditor {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(335px, 1fr);
+  border: 1px solid var(--edge);
+  border-radius:var(--radius);
+  overflow: hidden;
+}
+.rcWorkLeft {
+  display: flex;
+  flex-direction: column;
+  background: var(--control);
+  min-width: 0;
+}
+.rcWorkRight {
+  background: var(--surface);
+  border-left: 1px solid var(--edge);
+  padding: 15px 17px;
+}
+.rcWorkTitle {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.rcWorkTitle strong {
+  font-size: 19px;
+  color: var(--ink);
+  letter-spacing: -0.025em;
+}
+.rcWorkTitle small {
+  font-size: 11px;
+  color: var(--muted);
+}
+.rcWorkLeft > .rcWorkTitle {
+  padding: 15px 17px 11px;
+}
+.rcWorkLeft #rcDiagram {
+  margin: auto 0;
+  width: 100%;
+  aspect-ratio: 2;
+  position: relative;
+  background:#c5d3d1;
+}
+#rcDiagram canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: crosshair;
+}
+.rcPin {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  border: 1px solid #7a898a;
+  background: #f4f7f5;
+  color: #203032;
+  border-radius:var(--radius);
+  font-size: 12px;
+  font-weight: 700;
+  min-height: 25px;
+  padding: 2px 8px;
+  max-width: 25%;
+  line-height: 1.15;
+}
+.rcPin[aria-pressed='true'] {
+  background: var(--accent);
+  color: #221a15;
+  border-color: #56290d;
+}
+.rcPin:hover {
+  outline: 2px solid var(--accent);
+}
+#rcSlots {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+  padding: 12px 10px;
+  background: var(--control);
+}
+.rcSlot {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  color: var(--ink);
+  text-align: left;
+  border-radius:var(--radius);
+  border: 1px solid var(--edge);
+  background: var(--control);
+  padding: 7px 6px;
+}
+.rcSlot span {
+  font-size: 13px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.rcSlot small {
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.rcSlot[aria-pressed='true'],
+.rcChoice[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: #462b20;
+}
+#rcChoices {
+  display: grid;
+  gap: 5px;
+  margin: 10px 0;
+}
+.rcChoice {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 4px 9px;
+  border: 1px solid var(--edge);
+  border-radius:var(--radius);
+  background: var(--control);
+  color: var(--ink);
+}
+.rcChoice strong {
+  font-size: 13px;
+}
+.rcChoice small {
+  font-size: 11px;
+}
+.rcRadio {
+  width: 11px;
+  height: 11px;
+  border: 1px solid var(--muted);
+  border-radius: 50%;
+  flex:none;
+}
+.rcChoice[aria-pressed='true'] .rcRadio {
+  border: 3px solid var(--accent);
+}
+.rcChoice .price {
+  margin-left: auto;
+  font:600 14px var(--mono);
+}
+.rcChoice:hover,
+.rcSlot:hover {
+  border-color: #c1b5a9;
+}
+.warn {
+  color: var(--accent-ink) !important;
+}
+.rcCompareRow {
+  display: grid;
+  grid-template-columns: minmax(0,1.35fr) 1fr 1fr .9fr;
+  gap: 3px;
+  align-items: center;
+  padding: 5px 1px;
+  font-size: 12px;
+}
+.rcCompareRow b {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.rcCompareHead {
+  border-bottom: 1px solid var(--edge);
+  color: var(--muted);
+  margin-bottom: 3px;
+}
+.rcCompareHead b {
+  font-size: 10px;
+}
+.rcCompareRow .changed {
+  color: var(--accent-ink);
+}
+.rcPartNote {
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--muted);
+  min-height: 1.6em;
+  margin: 7px 0;
+}
+.rcWorkRight #rcInstall {
+  width: 100%;
+  min-height: var(--target);
+}
+.rcWorkRight #rcInstall:disabled {
+  background: var(--control);
+  color: var(--muted);
+  border-color: var(--edge);
+  opacity: 1;
+}
+.rcMore {
+  margin: 9px 0 2px;
+  border: 1px solid var(--edge);
+  border-radius:var(--radius);
+  padding: 6px 11px;
+}
+.rcMore summary {
+  cursor: pointer;
+  color: var(--ink);
+  font-size: 13px;
+  min-height: 23px;
+  line-height: 23px;
+}
+
+.rcSpeedCaption {
+  color: var(--muted);
+  font-size: 11px;
+  padding: 5px 13px 1px;
+  border-top: 1px solid var(--edge);
+  background: var(--control);
+}
+.rcWorkLeft .workshop-speeds {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0;
+  padding: 5px 12px 11px;
+  background: var(--control);
+  gap: 6px;
+}
+.rcWorkLeft .workshop-speeds > div {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  padding: 0 4px;
+}
+.rcWorkLeft .workshop-speeds dt {
+  font-size: 11px;
+  color: var(--muted);
+}
+.rcWorkLeft .workshop-speeds dd {
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--ink);
+  margin: 2px 0 0;
+}
+.rcGarageSections {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  margin: 9px 0;
+}
+.rcGarageSections :is(#bikeParts, #motorTuning):not([hidden]) {
+  display: contents;
+}
+.rcWorkLeft .workshop-speeds:has(#vehTopSpeed) {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.rcGarageSections :is(.rcMore, .workshop-group) {
+  margin: 0;
+}
+.rcGarageSections .rcMore[open] {
+  grid-column: 1/-1;
+}
+.rcGarageSections .rcMore > summary {
+  padding: 4px 0;
+  font-weight: 600;
+}
+.rcGarageSections .workshop-ability {
+  max-width: none;
+}
+@media (max-width: 700px) {
+.rcGarageSections {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.rcWorkLeft .workshop-speeds dd {
+  font-size: 13px;
+}
+}
+#rcPerformance .bike-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 4px 0 10px;
+}
+.rcDataCaption {
+  font-size: 12px;
+  color: var(--muted);
+  margin: 8px 0 3px;
+}
+.rcCloseGarage {
+  font: 22px/1 Arial;
+  min-height: 32px;
+  min-width: 36px;
+  padding: 0 9px;
+}
+.rcBudget { border-top:1px solid var(--line); margin-top:3px; }
+.rcDelta { color:var(--signal); }
+.rcCompareRow { overflow-wrap:anywhere; }
+.rcChoice:focus-visible,.rcSlot:focus-visible { outline-offset:0; }
+@media (max-width:960px) {
+  .rcCompareRow { font-size:.72rem; }
+  .rcWorkRight { min-width:0; }
+}
+@media (max-width:820px) {
+  .rcGarageControls { gap:8px; }
+  .rcWorkTitle { align-items:start; }
+  .rcWorkRight,.rcWorkLeft > .rcWorkTitle { padding:11px; }
+  .rcEditor { grid-template-columns:minmax(0,1.2fr) minmax(280px,1fr); }
+}
+@media (max-width:600px) {
+  .rcEditor { grid-template-columns:1fr; }
+  .rcWorkRight { border-left:0; border-top:1px solid var(--edge); scroll-margin-top:55px; }
+  .rcWorkLeft #rcDiagram { max-width:460px; margin-inline:auto; }
+  .rcSlot { padding:6px 4px; }
+  .rcPin { font-size:10px; padding:1px 5px; min-height:22px; }
+  #rcSlots { gap:3px; padding:6px; }
+  .rcGarageControls { grid-template-columns:1fr 1.3fr; gap:10px; }
+  .rcGarageControls .setting-line { display:grid; grid-template-columns:1fr; }
+  .rcGarageControls .workshop-budget p { text-align:left; }
+  #settingsDialog[data-rc-garage] { width:calc(100% - 12px); max-height:97svh; --inset:10px; }
+  #rcPerformance .bike-stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .rcWorkLeft .workshop-speeds dd { overflow-wrap:anywhere; }
+  .rcWorkTitle strong { font-size:16px; }
+  #rcChoices .rcChoice,.rcSlot { min-height:40px; }
+}
+@media (max-height:490px) and (min-width:601px) {
+  .rcWorkTitle small { display:none; }
+  .rcGarageControls { margin-bottom:3px; }
+}

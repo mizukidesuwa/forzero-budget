@@ -981,6 +981,14 @@ try {
       Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
         writeText: async () => { throw Error('Clipboard unavailable'); }
       } });
+      const originalDraft = f.ui.riderSkinImport.value;
+      document.getElementById('riderSkinRefineFace').click();
+      await Promise.resolve();
+      const manual = document.getElementById('riderSkinManualPrompt');
+      if (!manual?.readOnly || manual.value !== copied[3] || f.ui.riderSkinImport.value !== originalDraft)
+        throw Error('Manual prompt copying must keep the refinement draft intact');
+      f.ui.riderSkinClear.click();
+      if (document.getElementById('riderSkinManualPrompt')) throw Error('Stale prompt after clearing');
       selector.value = 'high';
       f.ui.riderSkinPrompt.click();
       await Promise.resolve();
@@ -1084,6 +1092,8 @@ try {
       return !document.getElementById('riderSkinPreview').hidden && !canvas.hidden &&
         (canvas.width!==300 || canvas.height!==150); })()`, 'The ' + tier + ' preview did not render');
     assert.equal(await evaluate('__FORZERO__.ui.riderSkin.value'), previousSkin, 'Previewing a draft must preserve the equipped skin');
+    assert.ok((await evaluate("document.getElementById('riderSkinCost').textContent")).includes('Parts ' + proposal.spec.model.parts.length + '/'),
+      'Preview must show part usage for the current model');
     const previewRect = await evaluate(`(async () => {
       const canvas = document.getElementById('riderSkinCanvas');
       const action = document.getElementById('riderSkinPreviewAction');
@@ -2274,6 +2284,18 @@ try {
     for (const [width,height] of [[320,568],[390,844],[844,390],[568,320]]) {
       await rpc('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:2,mobile:true},sessionId);
       await wait(`innerWidth===${width}`, 'Mobile viewport did not resize');
+      // Resizing a software-rendered canvas can stall a frame for over one
+      // second. The game then pauses and intentionally hides both touch groups.
+      // Exercise that state on every host, then resume through the player UI.
+      const pausedControls = await evaluate(`(() => {
+        const {race,ui}=__FORZERO__;
+        if (!race.paused) ui.pause.click();
+        const hidden = selector => document.querySelector(selector).getClientRects().length === 0;
+        const state=[race.paused,ui.callout.dataset.mode,hidden('.touch-steer'),hidden('.touch-pedals')];
+        ui.pause.click();
+        return [...state,race.paused];
+      })()`);
+      assert.deepEqual(pausedControls,[true,'paused',true,true,false], 'Paused touch controls at ' + width);
       if (width === 844) {
         await verifyTouchRightToLeft();
         await verifyTouchSteering();
@@ -2283,6 +2305,8 @@ try {
       }
       const fit = await evaluate(`(()=>{
         const f=__FORZERO__, u=f.ui, r=f.race, box=element=>element.getBoundingClientRect();
+        if (r.paused) u.pause.click();
+        if (r.paused || r.phase !== 'race') throw Error('An active race is required for HUD measurements');
         const rider=r.rider, campus=f.activeCampus, query=r.worldQuery;
         const missedGate=r.missedGate;
         const sample=${JSON.stringify(shenbuGravel)};
@@ -2318,7 +2342,7 @@ try {
             warningFits:fitsHorizontally(warning,view) && warning.top>=view.top && warning.bottom<=view.bottom &&
               next.height>0 && (warning.bottom<=next.top || next.bottom<=warning.top),
             touchRecovery:u.routeWarning.textContent,
-            bounds:[view,next,warning].map(({left,right,top,bottom})=>[left,right,top,bottom]),
+            bounds:[view,next,warning,left,right].map(({left,right,top,bottom})=>[left,right,top,bottom]),
           };
         } finally {
           r.rider=rider;
@@ -2329,7 +2353,7 @@ try {
         }
       })()`);
       const { bounds, statusBounds, guidance, routeFits, buttonsFit, cameraFits, warningFits, touchRecovery, ...drivingFit } = fit;
-      const layout = `${width}×${height} at 150%, stage/route/warning bounds ${JSON.stringify(bounds)}`;
+      const layout = `${width}×${height} at 150%, stage/route/warning/steering/pedal bounds ${JSON.stringify(bounds)}`;
       assert.deepEqual(drivingFit,{gripFits:true,speedFits:true,roadFits:true,roadNameFits:true,statusFits:true},
         `Driving HUD: ${layout}, status text and horizontal bounds ${JSON.stringify(statusBounds)}`);
       assert.ok(warningFits,'Route warning and next checkpoint: '+layout);

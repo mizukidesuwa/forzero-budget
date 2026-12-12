@@ -1,3 +1,5 @@
+import sharedRules from './shared-rules.cjs';
+
 export const bicycleBase = {
   roadSpeed: 11.85, sprintSpeed: 15.35, grassSpeed: 7.15,
   roadGrip: 11.15, grassGrip: 6.62,
@@ -7,12 +9,19 @@ export const MAX_ROAD_SPEED = bicycleBase.roadSpeed;
 export const MAX_SPRINT_SPEED = bicycleBase.sprintSpeed;
 export const MAX_GRASS_SPEED = bicycleBase.grassSpeed;
 
-export const RIDER_SKIN_HIP = Object.freeze([-.222, .990, 0]);
+export const RIDER_SKIN_HIP = sharedRules.SKIN_CONSTANTS.riderHip;
 export const vehicleSkinMounts = Object.freeze({
   bike: Object.freeze({ hip: RIDER_SKIN_HIP, scale: 1 }),
   ebike: Object.freeze({ hip: Object.freeze([-.240, .871, 0]), scale: 1 }),
   chair: Object.freeze({ hip: Object.freeze([-.120, .660, 0]), scale: .92 }),
   trail: Object.freeze({ hip: Object.freeze([-.270, .843, 0]), scale: 1 }),
+});
+
+// Sole contacts at the top surfaces of the deck, footrest and pegs. Chair controls are asymmetric.
+export const riderContacts = Object.freeze({
+  ebike: { sole:[.089,.3865,.066] },
+  chair: { sole:[.415,.158,.109], left:[.11,.75,-.275], right:[.213,.822,.269] },
+  trail: { sole:[-.183,.412,.158] },
 });
 
 export const poweredDefaults = {

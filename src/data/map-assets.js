@@ -4,7 +4,14 @@
 // Architectural wall coordinates are expressed in bays and storeys. Every
 // individual wall section must span fewer bays than one family stride.
 export const frontageMaterial = Object.freeze({ origin: 32, familyStride: 128,
-  sash: 0, stone: 1, steel: 2, shop: 3, rusticated: 4, louvre: 5, brickwork: 6, gallery: 7 });
+  sash: 0, stone: 1, steel: 2, shop: 3, rusticated: 4, louvre: 5, brickwork: 6, gallery: 7,
+  roundHead: 8, arcade: 9, classroom: 10, curtainWall: 11 });
+
+export const teachingWing = Object.freeze({ ground: 2.48, storey: 1.93, bay: 2.1, overhang: .36 });
+export const lakesidePlanting = Object.freeze({
+  pads: ['#6b9056', '#5f834e', '#8fa35a'], petals: ['#f2b5aa', '#fedccb'],
+  bridge: ['#9f3e63', '#cc5770', '#ea8292'], foliage: ['#4e774e', '#688644'],
+});
 export const londonBoundaryRail = Object.freeze({ pitch: 3.2, height: 1.24, curb: .24, northVerge: 3.2,
   rail: '#2e413f', stone: '#aca99b', cap: '#c6bda9' });
 
@@ -119,6 +126,8 @@ export const szuFrontageDetailStyles = {
   housing: { frame: '#d0bda5', glass: '#647975', shade: '#8d9271', canopy: '#b27759' },
 };
 
+export const shundeLakeStyle = Object.freeze({ shallows: 6, deepUv: .42, foamUv: .98 });
+
 export const shundeSummitStyle = Object.freeze({
   stationFromEnd: 7, offset: 11, floor: 34, radius: 5.45, entryHalfWidth: 1.75,
   gradingRadius: 7.6, gradingFeather: 5, maxTreeSlope: .72,
@@ -132,6 +141,13 @@ export const shundeGateDetailStyle = {
   tile: '#a85b38',
 };
 
+// A texel spans one metre. Keep a neutral guard band outside the playable area.
+export const groundCover = Object.freeze({
+  size: 1024, compactSize: 512, margin: 4, rootMin: 1.65, canopyFactor: 1.38, verge: 2.15,
+  campus: { x: -512, z: -512, shoulders: false },
+  lake: { x: -256, z: -128, shoulders: true, trunkScale: .82 },
+});
+
 export const mapDetailPerformanceBudget = {
   maxTriangleMultiplier: 1.10,
   maxMeshCellMultiplier: 1.10,
@@ -143,7 +159,7 @@ export const distantDetail = Object.freeze({
 });
 export const cloudDensityTexture = Object.freeze({ size: 1024, min: [-4, -14], span: [26, 35] });
 
-export const groundMeshBatching = Object.freeze({ minTriangles: 16_384, cellWidth: 128 });
+export const groundMeshBatching = Object.freeze({ minTriangles: 8192, cellWidth: 128, compactCellWidth: 48 });
 export const visibilityBlockSize = 16;
 
 export const szuStreetRenewal = Object.freeze({
