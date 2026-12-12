@@ -1,3 +1,5 @@
+import { assetIndex } from './lib/asset-index.mjs';
+import { previewHtml } from './lib/asset-preview.mjs';
 import { deckFixture } from './fixtures/deck-contract.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -28,6 +30,7 @@ for (let at=0;archive.readUInt32LE(at)===0x04034b50;) {
 }
 const scratch = await mkdtemp(join(tmpdir(),'forzero-editor-'));
 const editorPath = join(scratch,'map-editor.html');
+const modelPath = join(scratch,'sculpture.html');
 await writeFile(editorPath,files.get('map-editor.html'));
 let browser, server;
 
@@ -91,6 +94,47 @@ try {
     document.getElementById('canvas').dispatchEvent(new DragEvent('drop',{clientX:${x},clientY:${y+28*scale},dataTransfer}));
   })()`);
   await editor.wait("!document.getElementById('export-map').disabled && document.getElementById('validation')?.textContent.includes('校验通过')",'Offline edited scene validation');
+
+  async function verifyPreview(tab,name,triangles,solids) {
+    await tab.wait("document.getElementById('asset-3d')?.dataset.view",'3D asset preview');
+    const stats=await tab.evaluate(`(() => {
+      const panel=document.getElementById('asset-preview');
+      const canvas=panel.querySelector('#asset-3d'),gl=canvas.getContext('webgl2');
+      const poses=[],images=[];
+      for(const button of panel.querySelectorAll('footer button')) {
+        button.click();
+        poses.push(canvas.dataset.view);
+        const bytes=new Uint8Array(canvas.width*canvas.height*4);
+        gl.readPixels(0,0,canvas.width,canvas.height,gl.RGBA,gl.UNSIGNED_BYTE,bytes);
+        let lit=0;
+        for(let i=0;i<bytes.length;i+=4) if(bytes[i]>65 || bytes[i+1]>85) lit++;
+        images.push(lit);
+      }
+      const overlay=panel.querySelector('canvas+canvas');
+      const toggle=panel.querySelector('input'), previous=overlay.toDataURL();
+      toggle.click();
+      return {open:panel.open,name:panel.querySelector('strong').textContent,stats:panel.querySelector('output').textContent,
+        poses,images,error:gl.getError(),toggle:overlay.toDataURL()!==previous};
+    })()`);
+    assert.equal(stats.name,name);
+    assert.ok(stats.open && stats.stats.includes(triangles+' 三角面') && stats.stats.includes(solids+' 处足迹'),JSON.stringify(stats));
+    assert.equal(stats.error,0);
+    assert.equal(new Set(stats.poses).size,4);
+    assert.ok(stats.images.every(lit=>lit>100) && new Set(stats.images).size>=3,JSON.stringify(stats));
+    assert.equal(stats.toggle,solids>0);
+  }
+  await editor.evaluate("document.getElementById('inspect-asset').click()");
+  await verifyPreview(editor,'park-pavilion',884,6);
+  const box=await editor.evaluate("document.getElementById('asset-3d').getBoundingClientRect().toJSON()");
+  await drag(box.x+60,box.y+60,box.x+140,box.y+90);
+  assert.notEqual(await editor.evaluate("document.getElementById('asset-3d').dataset.view"),'0.000,1.570');
+  await editor.evaluate("document.getElementById('asset-close').click()");
+  await editor.wait("!document.getElementById('asset-preview').open",'Close preview');
+  await writeFile(modelPath,await previewHtml(assetIndex().find(r=>r.id==='emitLeapingCarp')));
+  const sculpture=await page(pathToFileURL(modelPath).href);
+  await verifyPreview(sculpture,'emitLeapingCarp',924,0);
+  console.log('Verified offline pavilion and standalone carp geometry, four rendered views, rotation and six footings.');
+
   const exportScene = () => editor.evaluate(`(async () => {
     const create=URL.createObjectURL, click=HTMLAnchorElement.prototype.click;
     let download;
@@ -242,5 +286,6 @@ try {
   await browser?.close();
   if (server) await new Promise(resolveClose => server.close(resolveClose));
   await unlink(editorPath);
+  await unlink(modelPath).catch(error=>{if(error.code!=='ENOENT') throw error;});
   await rmdir(scratch);
 }

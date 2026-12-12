@@ -8,6 +8,7 @@ import { starter } from '../src/data/asset-examples.js';
 
 const usage = [
   'node scripts/assets.mjs search [关键词 ...] [--json]',
+  'node scripts/assets.mjs preview <id|symbol> [--json]',
   'node scripts/assets.mjs describe <id|symbol> [--json]',
   'node scripts/assets.mjs example <id|symbol> [--map] [--json]',
   'node scripts/assets.mjs check <id|symbol|all|file.json|-> [--json]',
@@ -91,6 +92,11 @@ try {
     else console.log(matches.map(r=>[r.kind,r.id,r.symbol===r.id?'':r.symbol,r.source].join('\t')).join('\n')||'没有匹配项');
   } else if(command==='check') check();
   else if(!row) throw Error('未找到 '+key+'，请先用 search 查询。');
+  else if(command==='preview' && row.kind!=='helper') {
+    const {writeAssetPreview}=await import('./lib/asset-preview.mjs');
+    const path=await writeAssetPreview(row);
+    if(json) print({path}); else console.log(path);
+  }
   else if(command==='describe') print(describe(row));
   else if(command==='example' && row.kind==='public'){
     const map=exampleMap(row.id);

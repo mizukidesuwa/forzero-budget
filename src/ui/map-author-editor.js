@@ -1,3 +1,5 @@
+import { showAssetPreview } from './asset-preview.js';
+import { inspectPlacement } from './asset-inspection.js';
 import { initialPlacement, starter } from '../data/asset-examples.js';
 import { mapAuthoringLimits as limits, mapPackageVersion } from '../data/map-authoring.js';
 import { footprintCorners } from '../world/geometry.js';
@@ -335,6 +337,11 @@ function renderInspector() {
   if (type === 'courses') renderCourse(content,item);
   if (type === 'assets') {
     const asset = catalog.assets[item.id];
+    content.append(button('查看三维模型',()=>{
+      check();
+      if(!checked || !preview) return;
+      showAssetPreview(inspectPlacement(preview,index,checked.assets[index]),preview.provider.rideElevation);
+    },{id:'inspect-asset'}));
     content.append(element('p',asset?.name ?? item.id),element('small',asset?.collision ?? '此目录未包含该资产。'));
     for (const [key, rule] of Object.entries(asset?.parameters ?? {})) {
       content.append(field(key + (rule.unit ? ' / ' + rule.unit : ''),item[key] ?? rule.default,

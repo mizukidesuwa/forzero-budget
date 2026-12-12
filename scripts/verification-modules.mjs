@@ -24,6 +24,7 @@ export const verificationModules = [
   module('deck-contract', /^scripts\/fixtures\/deck-contract\.mjs$/, ['map-packages'], ['map-lock-browser','career-browser','map-author-editor']),
   module('map-import', /^(?:src\/world\/map-package[^/]*\.js|src\/ui\/(?:map-package-controls\.js|map-author-editor\.(?:js|html))|scripts\/build-map-author-kit\.mjs)$/,
     ['map-packages'], ['map-contract-browser', 'map-handoff-browser', 'map-lock-browser', 'map-author-editor']),
+  module('mesh-preview', /^src\/render\/preview-mesh\.js$/, ['asset-authoring','browser'], ['map-author-editor','browser']),
   module('asset-authoring', /^(?:scripts\/(?:assets|lib\/asset-[^/]+|verify-asset-authoring)\.mjs|src\/(?:ui\/asset-[^/]+|data\/asset-examples|world\/map-package-(?:scene|format))\.js)$/, ['asset-authoring'], ['map-author-editor']),
   module('map-assets', /^(?:src\/world\/assets\/|src\/data\/(?:industry|map-(?:assets|authoring))\.js$)/,
     ['assets', 'asset-authoring', 'maps', 'maps-shunde2', 'map-assets-perf', 'map-packages'], ['map-handoff-browser', 'map-lock-browser']),
