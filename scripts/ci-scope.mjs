@@ -9,7 +9,7 @@ const git = (...args) => execFileSync('git', args, { encoding: 'utf8' });
 const version = /^\d+\.\d+\.\d+$/;
 const commitHash = /^[a-f0-9]{40}$/;
 const releaseTag = /^v\d+\.\d+\.\d+$/;
-const docsOrConfig = /^(?:[^/]+\.md|\.github\/.*|\.editorconfig|\.gitignore|LICENSE|server\/README\.md|server\/sound-readme\.txt|src\/world\/maps\/[^/]+\.md)$/;
+const docsOrConfig = /^(?:[^/]+\.md|\.github\/.*|\.editorconfig|\.gitignore|LICENSE|server\/README\.md|server\/sound-readme\.txt|src\/(?:world\/maps|render)\/[^/]+\.md)$/;
 const activeCode = /^(?:src\/.*\.(?:js|cjs|css|html)|server\/(?!verify\.mjs$).*\.(?:mjs|cjs))$/;
 const planFiles = new Set([
   'scripts/ci-scope.mjs', 'scripts/verification-catalog.mjs', 'scripts/verification-modules.mjs',
@@ -30,15 +30,26 @@ for (const id of allChecks) {
 for (const [file, ids] of Object.entries({
   'scripts/verify-data.mjs': ['data'],
   'scripts/verify-maps.mjs': ['maps'],
-  'scripts/verify-map-packages.mjs': ['map-packages', 'map-contract-browser', 'map-handoff-browser', 'map-quarry-browser', 'map-published-browser'],
+  'scripts/verify-map-packages.mjs': ['map-packages', 'map-contract-browser', 'map-handoff-browser', 'map-lock-browser', 'map-published-browser'],
   'scripts/verify-four-player.mjs': ['multiplayer-network', 'multiplayer-host'],
   'scripts/browser-runner.mjs': ['browser-startup', 'multiplayer-network', 'ride-audio'],
   'scripts/lib/drive-fixed-course.mjs': ['budget-browser', 'career-browser'],
   'scripts/lib/display-resolution-check.mjs': ['browser'],
   'scripts/lib/drive-path.js': ['runtime-parity'],
+  'scripts/lib/verify-lake-architecture.mjs': ['assets', 'maps-shunde2'],
+  'scripts/lib/rider-skin-authoring.mjs': ['rider-skins'],
+  'scripts/lib/rider-skin-previews.mjs': ['rider-skins'],
+  'scripts/fixtures/rider-skin-reference.mjs': ['rider-skins','ui'],
+  'scripts/lib/draw-audit.mjs': ['player-performance','performance'],
+  'scripts/lib/ride-comparison.mjs': ['player-performance', 'performance'],
+  'scripts/verify-ride-stages.mjs': ['player-performance', 'performance'],
+  'scripts/compare-ride-rendering.mjs': ['player-performance', 'performance'],
+  'scripts/lib/performance-budget.mjs': ['player-performance', 'performance'],
 })) testFiles.set(file, ids);
 
 const fixtureTests = [
+  [/\/campus-architecture-5\.json$/, ['runtime-parity', 'assets']],
+  [/\/next-generation-control\.json$/, ['map-assets-perf', 'player-performance', 'performance']],
   [/\/(?:harbor-ugc|riverworks-ugc|map-author-budget)\.json$/, ['map-packages', 'map-contract-browser', 'map-handoff-browser']],
   [/\/(?:map-registration|map-registered-regression|harbor-map)\.[^/]+$/, ['maps', 'map-registration']],
   [/\/map-regression\.json$/, ['maps', 'browser']],
@@ -141,7 +152,7 @@ export function planVerification(files, read = () => [null, null], { release = f
     'browser-startup': 'browser',
     'map-contract-browser': 'map-package-browser',
     'map-handoff-browser': 'map-package-browser',
-    'map-quarry-browser': 'map-package-browser',
+    'map-lock-browser': 'map-package-browser',
   };
   const ids = allChecks.filter(id => selected.has(id) && !selected.has(coveredBy[id]));
   const hosted = ids.filter(id => !localPerformanceChecks.has(id));

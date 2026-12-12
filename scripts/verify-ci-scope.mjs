@@ -5,6 +5,7 @@ import { dirname, resolve } from 'node:path';
 import { planVerification } from './ci-scope.mjs';
 import { checks, fastChecks, legacyBrowserChecks, localPerformanceChecks, releaseAllChecks, staticChecks } from './verification-catalog.mjs';
 import { PERFORMANCE_BUDGET, assertPerformanceReport, isSoftwareRenderer } from './lib/performance-budget.mjs';
+import { compareRides } from './lib/ride-comparison.mjs';
 import { verificationModules } from './verification-modules.mjs';
 
 const root = resolve(import.meta.dirname, '..');
@@ -19,18 +20,31 @@ const planned = (files, expected, options) => {
 
 planned(['README.md', '.github/workflows/release.yml', 'scripts/verify-ci-scope.mjs'], []);
 assert.equal(planned(['eslint.config.mjs'], []).lint, true);
+planned(['src/render/README.md', 'src/render/next-performance.md'], []);
+planned(['src/render/static-vertices.js', 'src/render/ground-cover.js'],
+  ['assets', 'map-assets-perf', 'rider-skins', 'browser-startup', 'ride-presentation', 'render-visibility']);
+planned(['scripts/lib/verify-lake-architecture.mjs'], ['assets', 'maps-shunde2']);
+planned(['scripts/fixtures/campus-architecture-5.json'], ['runtime-parity', 'assets']);
+assert.deepEqual(planned(['scripts/fixtures/next-generation-control.json'], ['map-assets-perf']).localPerformance,
+  ['player-performance', 'performance']);
+for (const path of ['scripts/compare-ride-rendering.mjs', 'scripts/lib/ride-comparison.mjs', 'scripts/lib/performance-budget.mjs']) {
+  assert.deepEqual(planned([path], []).localPerformance, ['player-performance', 'performance']);
+}
 planned(['src/ui/audio.js'], ['ride-audio']);
 planned(['scripts/verify-ride-audio.mjs'], ['ride-audio']);
 planned(['src/ride/skin-animation.js', 'scripts/fixtures/rider-skin-quarry-models.json'], ['rider-skins']);
 planned(['src/world/maps/shunde2/layout.js'], ['maps-shunde2']);
-planned(['src/world/maps/packs/grey-ridge-quarry.json'], ['map-packages']);
+planned(['scripts/fixtures/deck-contract.mjs'], ['map-packages']);
 const jsonOnlyPlan = planned(['src/world/maps/packs/new-map.json'], ['map-packages']);
 assert.equal(jsonOnlyPlan.build, false);
 assert.equal(jsonOnlyPlan.lint, false);
 assert.equal(jsonOnlyPlan.tools, true, 'Checks importing build tools (e.g. map-packages -> esbuild) must request CI npm install');
 planned(['src/world/maps/packs/new-map.json'], ['map-published-browser'], { release: true });
-planned(['src/world/maps/packs/grey-ridge-quarry.json'], ['map-quarry-browser'], { release: true });
-planned(['src/world/maps/packs/grey-ridge-quarry.json', 'src/ui/audio.js'], ['map-packages', 'ride-audio']);
+planned(['src/world/maps/packs/tai-tam-tuk.json'], ['map-packages','tai-tam-tuk']);
+planned(['scripts/generate-tai-tam-tuk.mjs'], ['tai-tam-tuk']);
+planned(['src/world/maps/packs/tai-tam-tuk.json'], ['map-published-browser'], { release: true });
+planned(['scripts/fixtures/deck-contract.mjs'], ['map-lock-browser','career-browser','map-author-editor'], { release: true });
+planned(['scripts/fixtures/deck-contract.mjs', 'src/ui/audio.js'], ['map-packages', 'ride-audio']);
 planned(['server/route-rules.cjs'], ['online', 'multiplayer-network']);
 planned(['src/ui/save-sync.js'], ['personal-results', 'save', 'desktop-start']);
 planned(['src/ride/physics.js'], ['terrain-transition', 'ride-controls', 'deterministic-race', 'runtime-parity']);
@@ -41,8 +55,8 @@ assert.deepEqual(planned(['src/render/webgl-renderer.js'], ['browser-startup', '
 assert.deepEqual(planned(['scripts/verify-performance.mjs'], []).localPerformance, ['performance']);
 assert.deepEqual(planned(['scripts/fixtures/hardware-perf.json'], []).localPerformance, ['player-performance', 'performance']);
 planned(['server/route-rules.cjs'], ['map-author-editor','multiplayer-host'], { release: true });
-planned(['src/ui/map-author-editor.html'], ['map-author-editor','map-contract-browser','map-handoff-browser','map-quarry-browser'], { release:true });
-planned(['src/ui/settings-dialog.js', 'src/ui/app.js'], ['browser', 'deterministic-race', 'multiplayer-network', 'save']);
+planned(['src/ui/map-author-editor.html'], ['map-author-editor','map-contract-browser','map-handoff-browser','map-lock-browser'], { release:true });
+planned(['src/ui/settings-dialog.js', 'src/ui/app.js'], ['browser', 'ui', 'deterministic-race', 'multiplayer-network', 'save']);
 assert.equal(planned(['src/world/assets/quarry-block.js'], ['assets', 'maps', 'maps-shunde2', 'map-assets-perf', 'map-packages']).lint, true);
 
 for (const file of ['src/future-module/new-contract.js', 'scripts/build.mjs']) {
@@ -53,7 +67,9 @@ for (const file of ['src/future-module/new-contract.js', 'scripts/build.mjs']) {
 }
 const full = filePlan([], {}, { full: true, release: true });
 assert.equal(full.full, true);
-assert.equal(full.browser.length, 8);
+assert.equal(full.browser.length, 9);
+assert.ok(full.browser.includes('ui'));
+planned(['src/ui/course-trace.js','src/styles/launch.css'], ['browser-startup','ui']);
 assert.ok(full.browser.includes('ride-audio') && full.browser.includes('map-package-browser'));
 assert.deepEqual(full.localPerformance, ['player-performance', 'performance']);
 assert.ok(full.localPerformance.every(id => !ids(full).includes(id)));
@@ -82,8 +98,8 @@ for (const file of versionFiles) {
 }
 
 const manifest = 'scripts/build-manifest.mjs';
-const mapList = "export const releaseMapPacks = Object.freeze(['grey-ridge-quarry.json']);";
-const expanded = "export const releaseMapPacks = Object.freeze(['grey-ridge-quarry.json', 'new-map.json']);";
+const mapList = "export const releaseMapPacks = Object.freeze([]);";
+const expanded = "export const releaseMapPacks = Object.freeze(['new-map.json']);";
 assert.deepEqual(ids(filePlan([manifest], { [manifest]: [mapList, expanded] })), ['map-packages']);
 assert.deepEqual(ids(filePlan([manifest], { [manifest]: [mapList, expanded] }, { release: true })), ['map-published-browser']);
 assert.ok(ids(filePlan([manifest], { [manifest]: [mapList, expanded + '\notherChange();'] })).includes('release-staging'));
@@ -125,7 +141,7 @@ const releaseIds = dryRun('--release-all').map(step => step.id);
 assert.deepEqual(releaseIds, dryRun().map(step => step.id));
 assert.deepEqual(releaseIds, releaseAllChecks);
 assert.equal(new Set(releaseIds).size, releaseIds.length);
-for (const required of [...staticChecks, 'maps-shunde2', ...legacyBrowserChecks, 'pages-pwa']) {
+for (const required of [...staticChecks, 'maps-shunde2', ...legacyBrowserChecks, 'map-published-browser', 'pages-pwa']) {
   assert.ok(releaseIds.includes(required), `Full release suite must include ${required}`);
 }
 assert.deepEqual(dryRun('--hardware').map(step => step.id), [...localPerformanceChecks]);
@@ -136,6 +152,24 @@ for (const option of ['--check=invalid', '--module=invalid', '--cehck=ride-audio
 assert.equal(isSoftwareRenderer('Microsoft Basic Render Driver'), true);
 assert.equal(isSoftwareRenderer('Google SwiftShader'), true);
 assert.equal(isSoftwareRenderer('ANGLE (AMD, AMD Radeon(TM) 610M Direct3D11, D3D11)'), false);
+const hardware = dryRun('--hardware');
+assert.ok(hardware.every(step => step.args.includes('--hardware')));
+assert.ok(hardware.find(step => step.id === 'player-performance').args.includes('--require-target'));
+const rides = Array.from({length:12}, (_, i) => ({
+  version:i%2 ? 'after' : 'before', renderer:'ANGLE GPU', canvas:[920,389], course:'lake', frameCount:360,
+  glError:0, meanMs:10, p95:12, p99:15, low1Fps:60, gpuMs:5, gpuSamples:356, callbackMs:1,
+  travelMs:400, triangles:100000, draws:100,
+}));
+assert.ok(compareRides(rides).every(row => row.pass));
+for (const metric of ['meanMs','p95','p99','gpuMs','callbackMs','travelMs','triangles','draws','low1Fps']) {
+  const changed = rides.map(row => row.version === 'before' ? row : {...row,[metric]:metric === 'low1Fps' ? 40 : row[metric]*2});
+  assert.deepEqual(compareRides(changed).filter(r=>!r.pass).map(r=>r.metric), [metric]);
+}
+for (const bad of [{renderer:'different GPU'}, {canvas:[1920,1080]}, {gpuSamples:4}, {glError:1}, {meanMs:NaN}]) {
+  assert.throws(()=>compareRides([{...rides[0],...bad}, ...rides.slice(1)]));
+}
+assert.throws(()=>compareRides(rides.map(r=>({...r,renderer:'SwiftShader'}))));
+assert.ok(!compareRides(rides.map(r=>({...r,gpuMs:null,gpuSamples:0}))).some(r=>r.metric==='gpuMs'));
 const perfVersion = '3.1.18';
 assertPerformanceReport([{
   version: perfVersion,
@@ -161,4 +195,9 @@ assert.throws(() => assertPerformanceReport([{
     switchHeap: { peak: PERFORMANCE_BUDGET.switchJsHeapBytes + 1 },
   }],
 }], { currentVersion: perfVersion }), /transient JS heap peak/);
+const stable = {campus:'szu',cycle:2,glError:0,p95:10,sampledJsHeapPeak:1000,buffersLive:2,texturesLive:4,vertexArraysLive:3};
+for (const key of ['buffersLive','texturesLive','vertexArraysLive']) {
+  const scenes = [stable, {...stable, cycle:3, [key]:stable[key]+1}];
+  assert.throws(()=>assertPerformanceReport([{scenes,version:perfVersion,renderer:'GPU'}],{currentVersion:perfVersion}), new RegExp(key));
+}
 console.log('Verification module ownership, changed-file plans, release boundaries, performance budget rules, and legacy entry points passed.');

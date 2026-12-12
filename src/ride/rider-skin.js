@@ -229,6 +229,11 @@ function persistCustomSkinSpecs(custom, deletion) {
   return true;
 }
 
+/** @param {string} id @returns {boolean} */
+export function reservedSkinId(id) {
+  return REMOVED_SKIN_IDS.has(id) || Object.hasOwn(BUILTIN_SKINS,id);
+}
+
 /**
  * Validate and persist a custom model SkinSpec into localStorage and the active registry.
  * @param {unknown} input
@@ -236,7 +241,7 @@ function persistCustomSkinSpecs(custom, deletion) {
  */
 export function registerSkinSpec(input) {
   const spec = normalizeSkinSpec(input);
-  if (!spec || spec.class !== 'model' || REMOVED_SKIN_IDS.has(spec.id) || Object.hasOwn(BUILTIN_SKINS, spec.id)) return null;
+  if (!spec || spec.class !== 'model' || reservedSkinId(spec.id)) return null;
   const custom = readCustomSkinSpecs().filter(item => item.id !== spec.id);
   custom.push(spec);
   if (!persistCustomSkinSpecs(custom, { id: spec.id, deleted: false })) return null;
@@ -275,14 +280,16 @@ export function removeSkinSpec(id) {
 }
 
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
-const ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,47}$/;
+const ID_PATTERN = new RegExp(sharedRules.SKIN_CONSTANTS.skinIdPattern);
 const ACCESSORY_ANCHORS = new Set(['body', 'head', 'back', 'leftHand', 'rightHand']);
 const PROP_KEYS = Object.keys(skinProportionRules);
 const BOUNDS_KEYS = Object.keys(skinBoundsRules);
 const MODEL_PRIMITIVES = new Set(Object.keys(riderSkinRules.modelTriangleCosts));
-const MODEL_MATERIAL = /^[a-z][a-zA-Z0-9_-]{0,23}$/;
-const MODEL_ANCHORS = new Set(['body', 'head', 'neck', 'back', 'leftHand', 'rightHand', 'leftFoot', 'rightFoot']);
-const FORBIDDEN_MODEL_PART = /helmet|backpack/i;
+const { SKIN_CONSTANTS: skinLimits } = sharedRules;
+const MODEL_MATERIAL = new RegExp(skinLimits.materialPattern);
+const MODEL_ID = new RegExp(skinLimits.partIdPattern);
+const MODEL_ANCHORS = new Set(skinLimits.modelAnchors);
+const FORBIDDEN_MODEL_PART = new RegExp(skinLimits.forbiddenPartPattern, 'i');
 
 /**
  * @param {unknown} value
@@ -316,7 +323,7 @@ function normalizePalette(value, errors) {
   /** @type {Record<string, string>} */
   const palette = {};
   for (const [key, color] of Object.entries(value).slice(0, riderSkinRules.maxPaletteEntries)) {
-    if (!/^[a-z][a-zA-Z0-9_-]{0,23}$/.test(key) || typeof color !== 'string' || !HEX_COLOR.test(color)) {
+    if (!MODEL_MATERIAL.test(key) || typeof color !== 'string' || !HEX_COLOR.test(color)) {
       errors.push(error(`palette.${key}`, '必须是 #RRGGBB 颜色'));
       continue;
     }
@@ -409,10 +416,10 @@ function normalizedVehicles(value, errors) {
  * @param {number} length
  * @param {string} path
  * @param {SkinDiagnostic[]} errors
- * @param {readonly [number, number]} [limits]
+ * @param {readonly number[]} [limits]
  * @returns {number[]}
  */
-function finiteVector(value, length, path, errors, limits = [-2.5, 2.5]) {
+function finiteVector(value, length, path, errors, limits = skinLimits.coordinateRange) {
   if (!Array.isArray(value) || value.length !== length) {
     errors.push(error(path, `必须是 ${length} 个数字`));
     return Array(length).fill(0);
@@ -452,7 +459,7 @@ function normalizeModel(value, errors) {
   for (const [index, source] of raw.parts.entries()) {
     const path = `model.parts[${index}]`;
     if (!source || typeof source !== 'object' || Array.isArray(source)) { errors.push(error(path, '图元格式无效')); continue; }
-    const id = typeof source.id === 'string' && /^[a-z][a-z0-9_-]{0,31}$/.test(source.id) ? source.id : '';
+    const id = typeof source.id === 'string' && MODEL_ID.test(source.id) ? source.id : '';
     const primitive = source.primitive;
     const material = typeof source.material === 'string' && MODEL_MATERIAL.test(source.material) ? source.material : '';
     const anchor = source.anchor == null ? null : source.anchor;
@@ -468,11 +475,11 @@ function normalizeModel(value, errors) {
       part.to = finiteVector(source.to, 3, `${path}.to`, errors);
       part.radius = source.radius;
       part.radius2 = source.radius2 ?? part.radius;
-      if (!numberIn(part.radius, [.004, .45])) errors.push(error(path + '.radius', '半径必须在 0.004–0.45'));
-      if (source.radius2 != null && !numberIn(part.radius2, [.004, .45])) errors.push(error(path + '.radius2', '半径必须在 0.004–0.45'));
+      if (!numberIn(part.radius, skinLimits.radiusRange)) errors.push(error(path + '.radius', '半径必须在 0.004–0.45'));
+      if (source.radius2 != null && !numberIn(part.radius2, skinLimits.radiusRange)) errors.push(error(path + '.radius2', '半径必须在 0.004–0.45'));
     } else {
       part.center = finiteVector(source.center, 3, `${path}.center`, errors);
-      part.size = finiteVector(source.size ?? source.radii, 3, `${path}.${source.size == null && source.radii != null ? 'radii' : 'size'}`, errors, [.004, 1.2]);
+      part.size = finiteVector(source.size ?? source.radii, 3, `${path}.${source.size == null && source.radii != null ? 'radii' : 'size'}`, errors, skinLimits.sizeRange);
     }
     part.yaw = source.yaw ?? 0;
     part.roll = source.roll ?? 0;
@@ -564,15 +571,19 @@ function parseSkinSpec(input) {
   if (!skinClasses.includes(skinClass)) errors.push(error('class', '类型不支持'));
   if (raw.rig !== riderSkinRules.rig) errors.push(error('rig', '动作骨架不支持'));
   const palette = normalizePalette(raw.palette, errors);
+  const modelStart = errors.length;
   const model = normalizeModel(raw.model, errors);
+  const validParts = errors.length === modelStart;
   if (skinClass === 'model' && !model) errors.push(error('model', 'model 类型必须包含声明式模型'));
   if (model) {
     for (const [index, part] of model.parts.entries()) {
       if (!Object.hasOwn(palette, part.material)) errors.push(error(`model.parts[${model.sourceIndexes[index]}].material`, '材质必须引用 palette 中的颜色'));
     }
   }
+  const scaleStart = errors.length;
   const proportions = normalizeProportions(raw.proportions, errors);
   const bounds = normalizeBounds(raw.bounds, errors);
+  const validScale = errors.length === scaleStart;
   const headMode = raw.headMode;
   const limbMode = raw.limbMode;
   const animationProfile = raw.animationProfile;
@@ -588,14 +599,11 @@ function parseSkinSpec(input) {
   const allowedVehicles = normalizedVehicles(raw.allowedVehicles, errors);
   const triangleBudget = raw.triangleBudget;
   if (!Number.isInteger(triangleBudget) || triangleBudget < 1 || triangleBudget > riderSkinRules.maxTriangleBudget) errors.push(error('triangleBudget', '面数预算超限'));
-  const triangleCosts = /** @type {Record<string, number>} */ (riderSkinRules.modelTriangleCosts);
-  const modelTriangles = model
-    ? model.parts.reduce((sum, part) => sum + (triangleCosts[part.primitive] ?? 0), 0)
-    : 0;
+  const modelTriangles = model && validParts ? sharedRules.skinTriangleCount(model.parts) : 0;
   if (model && Number.isInteger(triangleBudget) && modelTriangles > triangleBudget) {
     errors.push(error('model.parts', `声明式图元预计 ${modelTriangles} 三角面，超过 triangleBudget ${triangleBudget}`));
   }
-  if (model && proportions && bounds) validateModelEnvelope(model, proportions, bounds, errors);
+  if (model && validParts && validScale && proportions && bounds) validateModelEnvelope(model, proportions, bounds, errors);
   const unlock = raw.unlock == null ? null : typeof raw.unlock === 'string' && raw.unlock.length <= 80 ? raw.unlock : null;
   if (raw.unlock != null && unlock === null) errors.push(error('unlock', '解锁条件格式不合法'));
   if (errors.length || !proportions || !bounds) return { spec: null, errors };

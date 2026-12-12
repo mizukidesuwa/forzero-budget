@@ -8,7 +8,8 @@ import { getOnlineRoom, showOnlineDialog, syncOnlineProfile } from '../online/cl
 import { ShadowChase } from '../race/chase.js';
 import { isPaintUnlocked } from '../race/records.js';
 import { knownWeather } from '../data/weather.js';
-import { knownSkinId, riderSkinRegistry, skinForProfile, skinSpecHash } from '../ride/rider-skin.js';
+import { installSettingsIndex } from './control-groups.js';
+import { extractSkinJsonText, knownSkinId, riderSkinRegistry, skinForProfile, skinSpecHash } from '../ride/rider-skin.js';
 import { bicyclePaints, knownPaint, riderName, storeDriverProfile, vehicleChoices } from '../ride/vehicles.js';
 import { knownWindMode } from '../world/environment.js';
 import { knownTraffic } from '../world/traffic.js';
@@ -149,10 +150,20 @@ export function createSettingsController({
     }
   }
 
+  let shownWidth, shownHeight, shownSamples, shownFxaa, shownLanguage, shownLimit;
   function updateGraphicsStatus(frame, limited) {
+    const language = getLanguage();
+    if (shownWidth === frame.width && shownHeight === frame.height && shownSamples === frame.samples &&
+        shownFxaa === frame.fxaa && shownLanguage === language && shownLimit === limited) return;
+    shownWidth = frame.width;
+    shownHeight = frame.height;
+    shownSamples = frame.samples;
+    shownFxaa = frame.fxaa;
+    shownLanguage = language;
+    shownLimit = limited;
     const aa = frame.samples ? frame.samples + '× MSAA + FXAA' : frame.fxaa ? 'FXAA' : translate('抗锯齿已关闭');
     setText(ui.settingsStatus, frame.width + ' × ' + frame.height + ' · ' + aa);
-    ui.resolutionLimit.hidden = !limited;
+    if (ui.resolutionLimit.hidden === limited) ui.resolutionLimit.hidden = !limited;
   }
 
   function applyHudScale() {
@@ -261,6 +272,7 @@ export function createSettingsController({
     ui.displaySettings.hidden = garage || guide;
     ui.bikeSettings.hidden = !garage;
     if (ui.guideSettings) ui.guideSettings.hidden = !guide;
+    ui.settingsDialog.scrollTop = 0;
     updateSettingsLabels();
     if (garage) workshop.showBikeSetup();
     else if (!guide) ui.driverName.value = driverProfile.name;
@@ -323,6 +335,7 @@ export function createSettingsController({
   }
 
   function initSettings(initMapReplay) {
+    installSettingsIndex();
     workshop.initWorkshop(refreshSkinManagement);
     initMapReplay();
     for (const edge of fixedShortEdges) ui.fixedResolution.add(new Option(String(edge), String(edge)));
@@ -383,14 +396,31 @@ export function createSettingsController({
       canApply:() => !skinControlsLocked(),
     });
     installSkinManagement();
+    let manualPrompt;
+    const removeManualPrompt = () => { manualPrompt?.remove(); manualPrompt = null; };
+    ui.riderSkinImport.addEventListener('input',removeManualPrompt);
+    ui.settingsDialog.addEventListener('close',removeManualPrompt);
     async function copySkinPrompt(promptText, successStatus) {
+      removeManualPrompt();
       try {
         await navigator.clipboard.writeText(promptText);
         setText(ui.riderSkinStatus, successStatus);
       } catch {
-        skinPreview.reset();
-        ui.riderSkinImport.value = promptText;
-        ui.riderSkinImport.select();
+        const input = ui.riderSkinImport;
+        if (input.value.trim()) {
+          // Clipboard access can be unavailable in a local file. Leave the draft and preview intact.
+          removeManualPrompt();
+          manualPrompt = document.createElement('textarea');
+          manualPrompt.id = 'riderSkinManualPrompt';
+          manualPrompt.readOnly = true;
+          manualPrompt.rows = 3;
+          manualPrompt.setAttribute('aria-labelledby',ui.riderSkinPrompt.id);
+          input.after(manualPrompt);
+        }
+        const target = manualPrompt ?? input;
+        target.value = promptText;
+        target.focus();
+        target.select();
         setText(ui.riderSkinStatus, '提示词已放入文本框，可手动复制。');
       }
     }
@@ -403,23 +433,24 @@ export function createSettingsController({
     });
     document.getElementById('riderSkinRefineFace')?.addEventListener('click', () => {
       void copySkinPrompt(
-        riderSkinRefinePrompt(getLanguage(), 'refine-face', ui.riderSkinImport.value),
-        '已复制精修面部提示词，请将草稿与提示词交给其他 AI。',
+        riderSkinRefinePrompt(getLanguage(), 'refine-face', extractSkinJsonText(ui.riderSkinImport.value)),
+        '已复制头部精修提示词。有效草稿会附在末尾。',
       );
     });
     document.getElementById('riderSkinCompleteBody')?.addEventListener('click', () => {
       void copySkinPrompt(
-        riderSkinRefinePrompt(getLanguage(), 'complete-body', ui.riderSkinImport.value),
-        '已复制补全全身提示词，请将草稿与提示词交给其他 AI。',
+        riderSkinRefinePrompt(getLanguage(), 'complete-body', extractSkinJsonText(ui.riderSkinImport.value)),
+        '已复制全身补全提示词。有效草稿会附在末尾。',
       );
     });
     ui.riderSkinFile.addEventListener('click', () => ui.riderSkinFileInput.click());
-    ui.riderSkinClear.addEventListener('click', () => { skinPreview.reset(); ui.riderSkinImport.value = ''; });
+    ui.riderSkinClear.addEventListener('click', () => { removeManualPrompt(); skinPreview.reset(); ui.riderSkinImport.value = ''; });
     ui.riderSkinFileInput.addEventListener('change', async () => {
       const file = ui.riderSkinFileInput.files?.[0];
       if (!file) return;
       try {
         const source = await file.text();
+        removeManualPrompt();
         skinPreview.reset();
         ui.riderSkinImport.value = source;
         setText(ui.riderSkinStatus, message`已读取 ${file.name}，点击“导入并预览”完成校验。`);

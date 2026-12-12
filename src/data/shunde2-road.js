@@ -78,6 +78,7 @@ export const shunde2Road = /** @type {const} */ ({
   // Reference road chainage, before the local alignments in shunde2/layout.js.
   mountainGravel: { from: 2459, to: 2599 },
   asphalt: '#53564f',
+  mergeApron: { count:5, step:1.52, inner:2.41, outer:3.60, width:.24, color:'#ded4b8', stone:'#a79979' },
   gravel: '#aa956d',
   gravelShoulder: '#8b7d5c',
   footpath: '#a89572',
@@ -164,7 +165,13 @@ export const shunde2Road = /** @type {const} */ ({
     ground: { minX: 305, maxX: 355, minZ: 325, maxZ: 365, bedInset: .06 },
   },
   shoreDistance: { exactTo: 30, boxFrom: 72, limit: 200 },
-  terrain: { step: 5, inset: .185, seam: { minLift: .018, up: .35 }, shoreDepth: 1.4, east: 620, south: 870 },
+  shoreline: {
+    shallows: 8, neckFraction: .43, foamUv: .98, deepUv: .42,
+    reedSpacing: 14, reedSeed: 4183, woodSeed: 37867, woodSpacing: 17, bedSpacing: 6,
+    sand: '#a5966a', rush: '#6f8959', meadow: '#8d9d60', copse: '#65815b',
+    granite: '#827964', shoulder: '#8b805f',
+  },
+  terrain: { step: 5, inset: .185, seam: { minLift: .018, up: .69 }, shoreDepth: 1.4, east: 620, south: 870 },
   lakeFoot: { from: 1342, to: 1694 },
   gravelPostSetback: .85,
   shorePlanting: { step: 7.5, minOffset: 1.8, maxOffset: 5.2, minHeight: .65, maxHeight: 1.35 },

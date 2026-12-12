@@ -42,11 +42,7 @@ export const defaultRiderSkin = Object.freeze({
   palette: Object.freeze({
     body: '#e87542', belly: '#e87542', eye: '#172719', accent: '#e6e2c5',
   }),
-  proportions: Object.freeze({
-    heightScale: 1, bodyWidthScale: 1, bodyDepthScale: 1, headWidthScale: 1,
-    headHeightScale: 1, limbRadiusScale: 1, handScale: 1, footScale: 1,
-    neckWidthScale: 1, neckLengthScale: 0.08,
-  }),
+  proportions: skinSpec.proportionDefaults,
   headMode: 'separate',
   limbMode: 'full',
   animationProfile: 'seated',

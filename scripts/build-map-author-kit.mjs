@@ -65,10 +65,7 @@ export async function makeMapAuthorKit(version) {
   ];
   const sources = [
     ['README.md', 'src/world/maps/UGC.md'],
-    ['harbor.json', 'scripts/fixtures/harbor-ugc.json'],
-    ['cycle-crossing.json', 'scripts/fixtures/cycle-crossing-ugc.json'],
     ...releaseMapPacks.map(file => [file, join(releaseMapDirectory, file)]),
-    ['willow-lock-story.json', 'src/data/stories/willow-lock-story.json'],
     ['LICENSE', 'LICENSE'],
     ...collectRelativeModules(Object.values(mapAssetDefinitions).map(asset => asset.source)).map(file => [file, file]),
   ];

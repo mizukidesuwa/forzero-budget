@@ -1,4 +1,7 @@
+import { createMapPackageScene } from '../src/world/map-package-scene.js';
+import { deckFixture, deliveryStory } from './fixtures/deck-contract.mjs';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { rideCourse } from './lib/drive-course.mjs';
 import { CampusCourier, courierLandmarkAt } from '../src/race/courier.js';
 import { loadStoryPackage } from '../src/race/story-package.js';
@@ -24,7 +27,9 @@ import { crossesRaceLine, courseMedalThresholds } from '../src/race/records.js';
 import { replayFromArchivedGhost } from '../src/replay/ghost-replay.js';
 import { open as openReplay } from '../src/replay/replay-player.js';
 import { getStorage } from '../src/core/state.js';
-import { courseDecor } from '../src/render/scene-upload.js';
+import { courseDecor, disposeRidingScene, uploadRidingScene } from '../src/render/scene-upload.js';
+import { groundCoverPixels } from '../src/render/ground-cover.js';
+import { readShapeGeometry } from '../src/core/shape.js';
 import { applySaveSnapshot } from '../src/ui/save-sync.js';
 import {
   ROAD_Y, TimeTrial, buildRidingScene, checkpointRecordKey, coursesByCampus, createWorldQuery, getCampusProvider, meshCells, resolveMap, resolveRouteRef,
@@ -71,7 +76,7 @@ for (const { source } of Object.values(mapAssetDefinitions)) {
 }
 assert.equal(files.get('src/core/math.js'), await readFile(resolve(root, 'src/core/math.js'), 'utf8'));
 const uniqueEmitterSources = [...new Set(Object.values(mapAssetDefinitions).map(asset => asset.source))];
-assert.equal(uniqueEmitterSources.length, 12, 'Expected 12 distinct asset emitter modules');
+assert.equal(uniqueEmitterSources.length, 13, 'Expected 13 distinct asset emitter modules');
 const kitSmokeDir = await mkdtemp(join(tmpdir(), 'forzero-kit-smoke-'));
 try {
   for (const [entryPath, content] of files) {
@@ -87,7 +92,15 @@ try {
   await rm(kitSmokeDir, { recursive: true, force: true });
 }
 
-const sample = JSON.parse(files.get('harbor.json'));
+const content = name => readFile(resolve(root, 'scripts/fixtures', name), 'utf8');
+const harborText = await content('harbor-ugc.json');
+const crossingText = await content('cycle-crossing-ugc.json');
+for (const name of files.keys()) {
+  if (name.endsWith('.json') && !['MAP-KIT.json','ASSETS.json','package.json'].includes(name)) {
+    assert.ok(releaseMapPacks.includes(name), 'Undeclared test content in author kit: ' + name);
+  }
+}
+const sample = JSON.parse(harborText);
 const name = sample.name;
 const v2 = structuredClone(sample);
 v2.mapRevision = '2';
@@ -107,7 +120,7 @@ assert.throws(() => installMapPackage(JSON.stringify(unknownAsset)), /assets\[0\
 assert.throws(() => installMapPackage(JSON.stringify(incompatible)), /requires forzero-map version 1/);
 assert.throws(() => installMapPackage(JSON.stringify({ ...sample, id: 'szu' })), /installed game map/);
 assert.equal(saved.size, 0);
-assert.equal(installMapPackage(files.get('harbor.json')).mapRevision, '1');
+assert.equal(installMapPackage(harborText).mapRevision, '1');
 const oldState = saved.get(installedMapPackagesKey);
 assert.throws(() => installMapPackage(JSON.stringify(conflicted)), /revision is already installed/);
 assert.equal(saved.get(installedMapPackagesKey), oldState);
@@ -228,8 +241,8 @@ assert.equal(streetQuery.buildingAt(50,12),null);
 for(const z of [7,12,17]) assert.ok(streetQuery.buildingAt(88,z));
 assert.equal(streetQuery.buildingAt(89.5,12),null);
 const raised=streetQuery.rideElevation(50,12)+3;
-assert.deepEqual(scenery.vertices.slice(0,3),[50,raised,17]);
-assert.deepEqual(scenery.vertices.slice(22,25),[50,raised+9,7]);
+assert.deepEqual(scenery.vertices.slice(0,3),Float64Array.of(50,raised,17));
+assert.deepEqual(scenery.vertices.slice(22,25),Float64Array.of(50,raised+9,7));
 assert.ok(scenery.vertices[10]<0 && scenery.vertices[32]<scenery.vertices[10]);
 
 const shelter = { id: 'park-pavilion', x: 88, z: 12, yaw: Math.PI / 6 };
@@ -316,6 +329,11 @@ assert.ok(scenery.indices.length > 100 && scenery.vertices.every(Number.isFinite
     assets: Array.from({ length: 640 }, (_, i) => ({ id: 'reed-clump', x: 10 + (i % 32) * 2, z: -20 - Math.floor(i / 32), yaw: 0 })),
   };
   assert.doesNotThrow(() => parseMapPackage(JSON.stringify(bigGrid)));
+  const grid = parseMapPackage(JSON.stringify(bigGrid));
+  for (const [width, size] of [[504, 512], [505, 1024], [1016, 1024], [1017, undefined]]) {
+    const bounds = { ...grid.bounds, maxX: grid.bounds.minX + width };
+    assert.equal(createMapPackageScene({ ...grid, bounds }).provider.groundCover?.size, size);
+  }
   assert.throws(() => parseMapPackage(JSON.stringify({
     ...bigGrid, terrain: { columns: 98, rows: 2, heights: Array(196).fill(0), color: '#8d9b75' },
   })), /terrain\.columns/);
@@ -325,7 +343,58 @@ assert.ok(scenery.indices.length > 100 && scenery.vertices.every(Number.isFinite
 }
 
 const packDir = resolve(root, releaseMapDirectory);
-const packFiles = (await readdir(packDir)).filter(file => file.endsWith('.json'));
+assert.deepEqual(releaseMapPacks, ['tai-tam-tuk.json'], 'Player downloads must contain only the official Hong Kong map');
+const hongKong = JSON.parse(files.get('tai-tam-tuk.json'));
+assert.deepEqual([hongKong.id, hongKong.mapRevision], ['tai-tam-tuk','4']);
+// Revision 3 (4.1.0) is still installed in existing libraries. Keep its four
+// course definitions and access points, while revision 4 owns its own records.
+const { roads, courses, spawn, resetPoints, courierSites } = hongKong;
+assert.equal(createHash('sha256').update(JSON.stringify([roads,courses,spawn,resetPoints,courierSites])).digest('hex'),
+  '1b39fe3ffaef574739895075304d82d9fd08c2a2dffb9415e873acb616596be1', 'Tai Tam revision 3 route and station continuity');
+{
+  const { id, mapRevision } = hongKong;
+  installMapPackage(files.get('tai-tam-tuk.json'));
+  setActiveCampus(id);
+  buildRidingScene(id);
+  const domain = getCampusProvider(id).groundCover;
+  assert.deepEqual(domain, { x: -256, z: -256, size: 512, shoulders: true });
+  const pixels = groundCoverPixels(domain, treeSites, readShapeGeometry(road));
+  assert.equal(pixels.byteLength, 256 * 1024);
+  assert.ok(pixels.some(v => v < 32), 'Tai Tam tree roots');
+  assert.ok(pixels.some(v => v > 224), 'Tai Tam road verges');
+  for (let i = 0; i < domain.size; i++) {
+    const row = i * domain.size;
+    assert.ok([i, pixels.length - 1 - i, row, row + domain.size - 1].every(k => pixels[k] === 128), 'neutral border');
+  }
+  const live = new Set();
+  class BufferOwner {
+    constructor() { live.add(this); }
+    dispose() { assert.ok(live.delete(this), 'dispose a shared resource exactly once'); }
+  }
+  const { world, cars } = uploadRidingScene({
+    Mesh: BufferOwner, bake() {},
+    groundCover(layout) { assert.deepEqual(layout, domain); return new BufferOwner(); },
+    instanceMeshes(entries) { return Object.assign(new BufferOwner(), { meshes: entries.map(() => ({})) }); },
+  }, id);
+  const ranges = world.ground.map(([mesh]) => mesh);
+  assert.ok(ranges.length > 1 && ranges.length <= 144, 'bounded terrain visibility groups');
+  assert.ok(ranges[0].owner && ranges.every(m => m.owner === ranges[0].owner));
+  let indices = 0;
+  for (const range of ranges) {
+    assert.equal(range.offset, indices * Uint32Array.BYTES_PER_ELEMENT);
+    indices += range.count;
+  }
+  assert.equal(indices, 6 * (hongKong.terrain.columns - 1) * (hongKong.terrain.rows - 1));
+  disposeRidingScene(world, cars, new Map());
+  assert.equal(live.size, 0);
+  setActiveCampus('szu');
+  buildRidingScene('szu');
+  uninstallMapPackage(id, mapRevision);
+}
+const packFiles = (await readdir(packDir).catch(error => {
+  if (error.code === 'ENOENT' && releaseMapPacks.length === 0) return [];
+  throw error;
+})).filter(file => file.endsWith('.json'));
 for (const file of releaseMapPacks) {
   assert.ok(packFiles.includes(file), 'Missing release map pack: ' + file);
 }
@@ -334,37 +403,90 @@ for (const file of packFiles) {
   assert.doesNotThrow(() => parseMapPackage(text), 'Invalid map pack: ' + file);
   if (releaseMapPacks.includes(file)) assert.equal(files.get(file), text, 'Incorrect author kit copy of ' + file);
 }
-const quarryText = files.get('grey-ridge-quarry.json');
-const quarry = JSON.parse(quarryText);
-assert.throws(() => installMapPackage(JSON.stringify({ ...quarry, assetVersion: 1 })), /quarry-block requires public asset catalogue version 2/);
-const invalidBlock = { ...quarry.assets[0], height: -2 };
-assert.throws(() => installMapPackage(JSON.stringify({ ...quarry, assets: [invalidBlock] })), /assets\[0\]\.height/);
-assert.equal(installMapPackage(quarryText).id, quarry.id);
-setActiveCampus(quarry.id);
-buildRidingScene(quarry.id);
-const quarryQuery = createWorldQuery(quarry.id);
-const solidBlock = quarry.assets.find(item => item.id === 'quarry-block' && item.collides);
-const visualBlock = quarry.assets.find(item => item.id === 'quarry-block' && !item.collides);
-assert.ok(quarryQuery.buildingAt(solidBlock.x, solidBlock.z), 'Solid quarry block must register a footprint');
-assert.equal(quarryQuery.buildingAt(visualBlock.x, visualBlock.z), null, 'Decorative quarry block must have no footprint');
-for (const id of ['park-bench', 'street-lamp']) {
-  const prop = quarry.assets.find(item => item.id === id);
-  assert.equal(quarryQuery.buildingAt(prop.x, prop.z), null, id + ' is decorative');
-  assert.throws(() => installMapPackage(JSON.stringify({ ...quarry, assets: [{ ...prop, collides: true }] })), /expected false for decorative asset/);
+// Catalogue v2 remains available for player maps. Exercise it on a compact
+// synthetic loop and a measured 450 m gravel section, outside the release list.
+const block = {id:'quarry-block',x:110,z:8,width:3.2,depth:1.6,height:.94,yaw:.48,collides:true};
+const industrial = {...sample,id:'asset-catalogue-two',assetVersion:2,
+  bounds:{minX:-20,minZ:-35,maxX:510,maxZ:150},
+  spawn:{point:[80,0],heading:0},resetPoints:[{point:[70,0],heading:0},{point:[35,-23],heading:0}],
+  assets:[block,{...block,x:137,collides:false},{id:'street-lamp',x:140,z:13},{id:'park-bench',x:158,z:12}],
+  roads:[
+    {id:'loop',halfWidth:4,surface:'paved',points:[[85,0],[210,0],[260,40],[240,110],[65,126],[0,85],[0,16],[22,0],[85,0]]},
+    {id:'gravel',halfWidth:5,surface:'gravel',points:[[0,-23],[155,-23],[310,-23],[500,-23]]}],
+  courses:['loop','gravel'].map((id,i)=>({...sample.courses[0],id:'sample-'+id,
+    sections:[{road:id,start:i?.05:0,end:i?.95:1}]}))};
+assert.throws(()=>installMapPackage(JSON.stringify({...industrial,assetVersion:1})),/quarry-block requires public asset catalogue version 2/);
+assert.throws(()=>installMapPackage(JSON.stringify({...industrial,assets:[{...block,height:-2}]})),/assets\[0\]\.height/);
+assert.equal(installMapPackage(JSON.stringify(industrial)).id,industrial.id);
+setActiveCampus(industrial.id);
+buildRidingScene(industrial.id);
+const industrialQuery=createWorldQuery(industrial.id);
+assert.ok(industrialQuery.buildingAt(block.x,block.z),'Solid quarry block must register a footprint');
+assert.equal(industrialQuery.buildingAt(137,8),null,'Decorative quarry block must have no footprint');
+for(const prop of industrial.assets.slice(2)){
+  assert.equal(industrialQuery.buildingAt(prop.x,prop.z),null,prop.id+' is decorative');
+  assert.throws(()=>installMapPackage(JSON.stringify({...industrial,assets:[{...prop,collides:true}]})),/expected false for decorative asset/);
 }
-const [quarryLoop, quarryDescent] = coursesByCampus[quarry.id];
-assert.deepEqual(quarryLoop.gates[0].p, quarryLoop.gates.at(-1).p, 'Quarry loop must close at the timing line');
-assert.ok(Math.abs(quarryDescent.length - 450) < 1);
-assert.ok(quarryDescent.path.rows.every(({ p: [x, , z] }) => quarryQuery.surfaceKindAt(x, z) === 'gravel'));
-const quarryTriangles = worldShapes.reduce((sum, shape) => sum + shape.indices.length / 3, 0);
-const quarryCells = meshCells({ Mesh: class {} }, worldShapes).length;
-assert.ok(quarryTriangles <= 9500 && quarryCells <= 300, JSON.stringify({ quarryTriangles, quarryCells }));
-console.log('Grey Ridge Quarry passed catalogue, both layouts, collision and geometry budgets: ' + quarryTriangles +
-  ' triangles, ' + quarryCells + ' mesh cells.');
+const [closedCourse,gravelCourse]=coursesByCampus[industrial.id];
+assert.deepEqual(closedCourse.gates[0].p,closedCourse.gates.at(-1).p,'Loop must close at the timing line');
+assert.ok(Math.abs(gravelCourse.length-450)<1);
+assert.ok(gravelCourse.path.rows.every(({p:[x,,z]})=>industrialQuery.surfaceKindAt(x,z)==='gravel'));
+const industrialTriangles=worldShapes.reduce((sum,shape)=>sum+shape.indices.length/3,0);
+const industrialCells=meshCells({Mesh:class{}},worldShapes).length;
+assert.ok(industrialTriangles<=9500&&industrialCells<=300,JSON.stringify({industrialTriangles,industrialCells}));
+console.log('Catalogue 2 passed loop, gravel, footprints and geometry budgets.');
 
-const crossing=JSON.parse(files.get('cycle-crossing.json'));
+{
+  const assets = [
+    {id:'rock-bench',x:50,z:60,collides:true},
+    {id:'transfer-plant',x:100,z:60,scale:.7,collides:true},
+    {id:'portal-crane',x:150,z:60,yaw:Math.PI/2,scale:1.5,collides:true},
+    {id:'sawtooth-hall',x:200,z:60,yaw:Math.PI/2,collides:true},
+    {id:'lock-gate',x:320,z:60,collides:true},
+    {id:'transfer-plant',x:410,z:60},
+  ];
+  const site = {...industrial,id:'industrial-contract',assetVersion:8,assets};
+  for (const item of assets) {
+    const text = change => JSON.stringify({...site,assets:[{...item,...change}]});
+    assert.throws(()=>parseMapPackage(JSON.stringify({...site,assetVersion:7,assets:[item]})),/version 8/);
+    for(const scale of [.49,2.01,'1']) assert.throws(()=>parseMapPackage(text({scale})),/\.scale/);
+    assert.throws(()=>parseMapPackage(text({collides:1})),/\.collides/);
+  }
+  assert.equal(parseMapPackage(JSON.stringify(site)).assets.at(-1).collides,false);
+  assert.equal(installMapPackage(JSON.stringify(site)).id,site.id);
+  setActiveCampus(site.id);
+  buildRidingScene(site.id);
+  const q=createWorldQuery(site.id);
+  for (const [x,z] of [[50,60],[100,60],[144,52.5],[156,67.5],[200,72],[314,61.6],[326,61.6]]) {
+    assert.ok(q.buildingAt(x,z), 'Missing industrial footprint at '+[x,z]);
+  }
+  for (const [x,z] of [[150,60],[200,74],[211,60],[410,60],[320,65]]) {
+    assert.equal(q.buildingAt(x,z),null,'Unexpected industrial footprint at '+[x,z]);
+  }
+  for (const scale of [.5,1,2]) for (const yaw of [0,.37,Math.PI/2]) {
+    const gate={id:'lock-gate',x:320,z:60,collides:true,scale,yaw};
+    const {provider}=createMapPackageScene(parseMapPackage(JSON.stringify({...site,assets:[gate]})));
+    const point=(u,d)=>[320+scale*(u*Math.cos(yaw)+d*Math.sin(yaw)),60+scale*(d*Math.cos(yaw)-u*Math.sin(yaw))];
+    for(const side of [-1,1]) {
+      for(const [u,d] of [[16,16*Math.tan(.26)],[12.55,3.24],[6,6*Math.tan(.26)]]) {
+        const [x,z]=point(side*u,d);
+        assert.ok(provider.buildingAt(x,z,0),JSON.stringify({gate,u,d,side}));
+        assert.equal(provider.safeToRide(x,z),false);
+      }
+      assert.equal(provider.buildingAt(...point(side*16,7),0),null);
+    }
+  }
+  const faces=scenery.indices.length/3;
+  assert.ok(faces>1500 && faces<=3100, 'Industrial geometry: '+faces);
+  const before=Array.from(scenery.vertices);
+  assert.ok(before.every(Number.isFinite));
+  buildRidingScene(site.id);
+  assert.deepEqual(Array.from(scenery.vertices),before);
+  console.log('Catalogue 8 passed 5 emitters, shared footprint transforms and '+faces+' deterministic scenery faces.');
+}
+const crossing=JSON.parse(crossingText);
 assert.throws(()=>installMapPackage(JSON.stringify({...crossing,assetVersion:2})),/requires public asset catalogue version 3/);
-installMapPackage(files.get('cycle-crossing.json'));
+installMapPackage(crossingText);
 setActiveCampus(crossing.id);
 buildRidingScene(crossing.id);
 const crossingQuery=createWorldQuery(crossing.id);
@@ -485,25 +607,25 @@ for (const count of [1, 3]) {
 }
 console.log('Map format v2 passed fixed delivery, both hazard recoveries and fixed-course AI starts.');
 
-const willow = installMapPackage(files.get('willow-lock-crossing.json'));
-const willowPack = parseMapPackage(files.get('willow-lock-crossing.json'));
-assert.equal(willowPack.schemaVersion,2);
-assert.equal(willowPack.assetVersion,6);
-setActiveCampus(willow.id);
-buildRidingScene(willow.id);
-const willowQuery = createWorldQuery(willow.id,willow.mapRevision);
-assert.equal(willowQuery.waterHazardAt(-82,-12),true);
-assert.equal(willowQuery.cliffHazardAt(109,108),true);
-assert.ok(!willowQuery.safeToRide(81,72),'Flowering tree trunk must have collision');
-const [lock,deck] = coursesByCampus[willow.id];
+const deckMap = installMapPackage(deckFixture);
+const deckMapPack = parseMapPackage(deckFixture);
+assert.equal(deckMapPack.schemaVersion,2);
+assert.equal(deckMapPack.assetVersion,6);
+setActiveCampus(deckMap.id);
+buildRidingScene(deckMap.id);
+const deckMapQuery = createWorldQuery(deckMap.id,deckMap.mapRevision);
+assert.equal(deckMapQuery.waterHazardAt(-82,-12),true);
+assert.equal(deckMapQuery.cliffHazardAt(109,108),true);
+assert.ok(!deckMapQuery.safeToRide(81,72),'Flowering tree trunk must have collision');
+const [lock,deck] = coursesByCampus[deckMap.id];
 assert.ok(Math.hypot(lock.gates[1].p[0]-deck.gates[1].p[0],lock.gates[1].p[2]-deck.gates[1].p[2]) < .05);
-assert.ok(willowQuery.courseGround(deck,deck.gates[1].p)[1] - willowQuery.courseGround(lock,lock.gates[1].p)[1] > 5);
-for (const route of coursesByCampus[willow.id]) {
+assert.ok(deckMapQuery.courseGround(deck,deck.gates[1].p)[1] - deckMapQuery.courseGround(lock,lock.gates[1].p)[1] > 5);
+for (const route of coursesByCampus[deckMap.id]) {
   for (const direction of ['forward','reverse']) {
     const run = rideCourse(getCourseVariant(route,{ direction }),false,75);
     assert.equal(run.phase,'done',JSON.stringify(run));
     assert.equal(run.passed,route.gates.length);
-    console.log(`Willow Lock ${route.id} ${direction}: ${(run.elapsed/1000).toFixed(3)} s.`);
+    console.log(`Deck fixture ${route.id} ${direction}: ${(run.elapsed/1000).toFixed(3)} s.`);
   }
 }
 for (const count of [1, 3]) {
@@ -516,11 +638,11 @@ for (const count of [1, 3]) {
   assert.equal(trial.lastRun.advice?.name,'越野胎');
   assert.equal(trial.lastRun.advice?.total,180);
 }
-assert.equal(loadStoryPackage(JSON.parse(files.get('willow-lock-story.json')),{
+assert.equal(loadStoryPackage(JSON.parse(deliveryStory),{
   map:(id,revision)=>Boolean(resolveMap(id,revision)),
   route:({routeCode})=>Boolean(resolveRouteRef(routeCode)),
   landmark:({mapId,mapRevision,landmarkId})=>Boolean(courierLandmarkAt(mapId,landmarkId,mapRevision)),
-}).id,'willow-lock-dispatch');
+}).id,'fixture-dispatch');
 
 // B13: reverse start approach near boundary/obstacle disables reverse instead of spawning out-of-bounds.
 {
@@ -645,7 +767,7 @@ assert.equal(loadStoryPackage(JSON.parse(files.get('willow-lock-story.json')),{
 }
 
 const browserCase = process.argv.slice(2).find(arg => arg.startsWith('--browser-case='))?.split('=')[1];
-assert.ok(browserCase === undefined || ['contract', 'handoff', 'quarry', 'published'].includes(browserCase), 'Unknown map browser case');
+assert.ok(browserCase === undefined || ['contract', 'handoff', 'lock', 'published'].includes(browserCase), 'Unknown map browser case');
 if (browserCase === undefined && !process.argv.includes('--browser')) process.exit(0);
 
 function followCourse({ race, along, clamp }, maxSeconds) {
@@ -833,7 +955,7 @@ try {
   };
 
   if (browserCase === undefined || browserCase === 'contract') {
-    await importPackage(files.get('harbor.json'), true);
+    await importPackage(harborText, true);
     await travelTo('harbor');
     assert.equal(await evaluate('__FORZERO__.ui.campusName.textContent'), name);
     // B14: medal dialog dynamically renders installed UGC courses matching total denominator.
@@ -997,7 +1119,7 @@ try {
     await travelTo('harbor');
     assert.equal(await evaluate('__FORZERO__.race.event.mapRevision'), '2');
     await reviewGhost(oldGhost, null, false);
-    await importPackage(files.get('harbor.json'), true, /再次旅行/);
+    await importPackage(harborText, true, /再次旅行/);
     await reviewGhost(oldGhost, '1', false);
     assert.deepEqual(await evaluate('(() => { const f=__FORZERO__; return [f.race.event.mapRevision, f.courseGround(f.race.event,[50,0,0])[1]]; })()'), liveBefore);
     console.log('Player build imported, blocked at ' + collisionX.toFixed(2) + ' m, recovered, required all gates, timed ' +
@@ -1005,7 +1127,7 @@ try {
   }
 
   if (browserCase === undefined || browserCase === 'handoff') {
-    await importPackage(files.get('cycle-crossing.json'),true);
+    await importPackage(crossingText,true);
     await travelTo(crossing.id);
     assert.equal(await evaluate('__FORZERO__.race.event.campus'),crossing.id);
     const crossingRun = await evaluate(`(() => {
@@ -1081,11 +1203,13 @@ try {
       ' ms, recovered and reloaded.');
   }
 
-  if (browserCase === undefined || browserCase === 'quarry') {
-    await importPackage(quarryText, true);
-    await travelTo(quarry.id);
-    assert.equal(await evaluate('__FORZERO__.ui.campusName.textContent'), quarry.name);
-    for (const course of quarry.courses) {
+  if (browserCase === undefined || browserCase === 'lock') {
+    const lockText = deckFixture;
+    const authoredLock = JSON.parse(lockText);
+    await importPackage(lockText, true);
+    await travelTo(authoredLock.id);
+    assert.equal(await evaluate('__FORZERO__.ui.campusName.textContent'), authoredLock.name);
+    for (const course of authoredLock.courses) {
       const run = await evaluate(`(() => {
         const f = __FORZERO__, { race, ui } = f;
         ui.exitActivity.click();
@@ -1101,10 +1225,10 @@ try {
       assert.equal(run.phase, 'done', JSON.stringify(run));
       assert.equal(run.splits.length, course.gates.length);
       assert.equal(run.splits.at(-1), run.timeMs);
-      console.log('Grey Ridge Quarry ' + run.id + ' finished with ' + run.splits.length + ' gates in ' + run.timeMs.toFixed(2) + ' ms.');
+      console.log('Deck fixture ' + run.id + ' finished with ' + run.splits.length + ' gates in ' + run.timeMs.toFixed(2) + ' ms.');
     }
     await evaluate('__FORZERO__.ui.exitActivity.click()');
-    await checkFrameBudget(quarry.name);
+    await checkFrameBudget(authoredLock.name);
 
     // Test two-step map package deletion from Settings while another map is active, plus reload persistence.
     await travelTo('szu');
@@ -1114,7 +1238,7 @@ try {
       const select = document.querySelector('#mapPackageSelect');
       const del = document.querySelector('#mapPackageDelete');
       const status = document.querySelector('#mapPackageStatus');
-      const key = ${JSON.stringify(quarry.id + '@' + quarry.mapRevision)};
+      const key = ${JSON.stringify(authoredLock.id + '@' + authoredLock.mapRevision)};
       const beforeVisible = !manage.hidden && [...select.options].some(o => o.value === key);
       select.value = key;
       select.dispatchEvent(new Event('change'));
@@ -1126,7 +1250,7 @@ try {
       __FORZERO__.closeSettings();
       __FORZERO__.arriveAtStation();
       __FORZERO__.ui.travel.click();
-      const inStation = Boolean(__FORZERO__.ui.travelChoices.querySelector('[data-destination=${quarry.id}]'));
+      const inStation = Boolean(__FORZERO__.ui.travelChoices.querySelector('[data-destination=${authoredLock.id}]'));
       __FORZERO__.ui.travelClose.click();
       return { beforeVisible, confirming, stillListed: afterOptions.includes(key), afterStatus, inStation };
     })()`);
@@ -1140,12 +1264,12 @@ try {
     await wait('performance.timeOrigin !== ' + beforeReloadOrigin + ' && globalThis.__FORZERO__?.ready', 'Reload after map deletion failed');
     const persistedGone = await evaluate(`(() => {
       __FORZERO__.openSettings();
-      const key = ${JSON.stringify(quarry.id + '@' + quarry.mapRevision)};
+      const key = ${JSON.stringify(authoredLock.id + '@' + authoredLock.mapRevision)};
       const listed = [...document.querySelector('#mapPackageSelect').options].some(o => o.value === key);
       __FORZERO__.closeSettings();
       __FORZERO__.arriveAtStation();
       __FORZERO__.ui.travel.click();
-      const inStation = Boolean(__FORZERO__.ui.travelChoices.querySelector('[data-destination=${quarry.id}]'));
+      const inStation = Boolean(__FORZERO__.ui.travelChoices.querySelector('[data-destination=${authoredLock.id}]'));
       __FORZERO__.ui.travelClose.click();
       return !listed && !inStation;
     })()`);
@@ -1153,8 +1277,9 @@ try {
   }
 
   if (browserCase === 'published') {
-    for (const file of releaseMapPacks) {
-      const text = files.get(file);
+    const candidates = releaseMapPacks.length ? releaseMapPacks : ['test-only'];
+    for (const file of candidates) {
+      const text = file === 'test-only' ? deckFixture : files.get(file);
       const authored = JSON.parse(text);
       await importPackage(text, true);
       await travelTo(authored.id);

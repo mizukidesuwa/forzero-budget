@@ -1,7 +1,7 @@
 import { IDENTITY, ROAD_Y, add, scale } from '../core/math.js';
 import { Shape, readShapeGeometry } from '../core/shape.js';
 import { worldState } from '../core/state.js';
-import { groundMeshBatching } from '../data/map-assets.js';
+import { groundCover as coverLayout, groundMeshBatching } from '../data/map-assets.js';
 import { brakingPaint } from '../race/records.js';
 import {
   cityVehicles, clearWorldShapes, courseFrame, foliage, lampSites, masonry, offsetVertex,
@@ -85,14 +85,20 @@ export function uploadRidingScene(gpu, campus) {
   gpu.bake(shadowCasters);
   const labels = signs.map(({ shape, canvas }) => [new gpu.Mesh(shape, 5, canvas), IDENTITY]);
   signs.length = 0;
+  const provider = getCampusProvider(campus);
+  // A compact mountain grid still has thousands of triangles behind the rider.
+  // Keep one buffer and refine the visibility ranges within its small domain.
+  const groundCellWidth = provider?.groundCover?.size === coverLayout.compactSize
+    ? groundMeshBatching.compactCellWidth : groundMeshBatching.cellWidth;
   const ground = (readShapeGeometry(terrain).indices.length >= groundMeshBatching.minTriangles * 3
-    ? meshCells(gpu, [terrain], 1, groundMeshBatching.cellWidth,
+    ? meshCells(gpu, [terrain], 1, groundCellWidth,
       campus === 'shunde2' ? { model: IDENTITY, terrainStep: shunde2Road.terrain.step } : null)
     : [new gpu.Mesh(terrain, 1)]).map(mesh => [mesh, IDENTITY]);
   releaseShapes(terrain);
-  const provider = getCampusProvider(campus);
   const layoutKey = worldState.seededLayout === provider ? provider : null;
   const roadsideProps = buildRoadsideProps(gpu, campus, treeSites, layoutKey);
+  const groundCover = provider?.groundCover && gpu.groundCover?.(
+    provider.groundCover, provider.groundCoverTrees?.() ?? treeSites, readShapeGeometry(road));
   const surfaces = [];
   for (const [shape, material] of [[road, 2], [pavement, 4], [water, 3]]) {
     for (const mesh of meshCells(gpu, [shape], material)) surfaces.push([mesh, IDENTITY]);
@@ -106,10 +112,12 @@ export function uploadRidingScene(gpu, campus) {
     mirrored: shadowCasters.concat(labels),
     shadowCasters,
     ground,
+    groundCover,
     roadsideProps,
     lampSites: lampSites.slice(),
     hasWater: campus !== 'ucl',
     waterBounds: provider?.getReflectionBounds?.(),
+    clearReflectionsOnly: provider?.clearReflectionsOnly === true,
   };
   clearWorldShapes();
   const cars = new Map();
@@ -129,6 +137,7 @@ export function disposeRidingScene(world, cars, routeMeshes) {
     for (const [mesh] of [...arrows, ...braking]) meshes.add(mesh.owner ?? mesh);
   }
   for (const mesh of meshes) mesh.dispose();
+  world.groundCover?.dispose();
   world.roadsideProps?.dispose?.();
   routeMeshes.clear();
 }

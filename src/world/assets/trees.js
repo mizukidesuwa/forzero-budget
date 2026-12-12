@@ -106,16 +106,43 @@ export function emitLowTree({ x, z, size, crown }, { scenery, foliage, trunkFoot
 
 /**
  * Emit a lightweight hillside tree silhouette with optional LOD trunk detail.
- * @param {{ x: number, y: number, z: number, height: number, roadside?: boolean, withTrunk?: boolean }} spec
- * @param {{ scenery: Pick<PropScenerySink, 'tube'>, foliage: Pick<PropFoliageSink, 'ellipsoid'>, trunkFootprint?: TreeTrunkSink }} sinks
+ * @param {{ x: number, y: number, z: number, height: number, roadside?: boolean, withTrunk?: boolean, habitat?: 'grove' | 'ridge' | 'bank' }} spec
+ * @param {{ scenery: Pick<PropScenerySink, 'tube'>, foliage: Pick<PropFoliageSink, 'ellipsoid'> & Partial<Pick<import('../../core/shape.js').Shape,'vertex'|'indices'>>, trunkFootprint?: TreeTrunkSink }} sinks
  */
-export function emitMountainTree({ x, y, z, height, roadside = false, withTrunk = true }, { scenery, foliage, trunkFootprint }) {
+export function emitMountainTree({ x, y, z, height, roadside = false, withTrunk = true, habitat }, { scenery, foliage, trunkFootprint }) {
+  // Keep each stand related, with individual changes in height and lean.
+  const stand = habitat ? Math.sin(x * .069 + z * .047) + .8 * Math.cos(z * .115 - x * .038) : 0;
   if (!roadside || !withTrunk || height < 1.6) {
-    foliage.ellipsoid([x, y + height * .73, z], [height * .52, height * .47, height * .51],
-      height > 5 ? '#4f7245' : '#668248', 6, 3);
+    if (habitat && !withTrunk) {
+      foliage.ellipsoid([x, y + height * .29, z], [height * .83, height * .48, height * .64],
+        stand > .25 ? '#819247' : '#50784c', 5, 3, .08 * stand, x + z);
+    } else if (habitat && foliage.vertex && foliage.indices) {
+      // Two staggered whorls. The high pine skirt and low, spreading broadleaf
+      // canopy use the same twelve vertices, with individual lean and colour.
+      const h = height, lean = .13 * Math.sin(x * .38 + z * .32);
+      const pine = habitat === 'ridge' && stand < .72;
+      const color = pine ? '#3f735c' : stand > .38 ? '#789844' : stand < -.83 ? '#47785c' : '#5f8c47';
+      const bottom = foliage.vertex([x, y + h * (pine ? .45 : .28), z], [0, -1, 0], tint('#385846', .84));
+      const top = foliage.vertex([x + h * lean, y + h * (pine ? 1.34 : 1.06 + lean * .22), z], [0, 1, 0], tint(color, 1.24));
+      for (let i = 0; i < 5; i++) {
+        const angle = x + z + TAU * i / 5, c = Math.cos(angle), s = Math.sin(angle);
+        const spread = (pine ? .36 : .54) + .11 * Math.sin(angle * 2 + z);
+        const skirt = (pine ? .59 : .52) + .12 * Math.cos(angle * 2 - x);
+        foliage.vertex([x + c * h * spread, y + h * skirt, z + s * h * spread],
+          [.94*c, -.33, .94*s], tint(color, .73));
+        const shoulder = spread * (pine ? .63 : .92);
+        foliage.vertex([x + h * ((c - s*.24) * shoulder + lean), y + h * (skirt + .30), z + h * (s + c*.24) * shoulder],
+          [.8*c, .60, .8*s], tint(color, 1 + .08 * s));
+        const a = bottom + 2 + 2 * i, b = bottom + 2 + 2 * ((i + 1) % 5);
+        foliage.indices.push(bottom, a, b, a, a+1, b, b, a+1, b+1, top, b+1, a+1);
+      }
+    } else {
+      foliage.ellipsoid([x, y + height * .73, z], [height * .52, height * .47, height * .51],
+        height > 5 ? '#4f7245' : '#668248', 6, 3);
+    }
     if (withTrunk) {
       const root = [x, y - .13, z], top = [x, y + height * .73, z], radius = .15;
-      scenery.tube(root, top, radius, .07, '#756750', 4, false);
+      scenery.tube(root, top, radius, .07, '#756750', habitat && !roadside ? 3 : 4, false);
       trunkFootprint?.(root, top, radius);
     }
     return;
@@ -126,7 +153,9 @@ export function emitMountainTree({ x, y, z, height, roadside = false, withTrunk 
   const wide = Math.sin(x * .12 + z * .083) + .45 * Math.cos(z * .33) > -.31;
   const bark = seed < .48 ? '#716452' : '#665741';
   const palettes = [['#618551','#51754a','#78914e'], ['#729051','#607e4a','#899b5c'], ['#587a4e','#4e704c','#769151']];
-  const palette = palettes[Math.floor(seed * palettes.length)];
+  const palette = habitat === 'ridge' ? ['#527d5c', '#32594b', '#759557']
+    : habitat === 'bank' ? (stand > 1.05 ? ['#bc8042', '#67783d', '#d8aa49'] : ['#639152', '#406747', '#a5ad51'])
+    : palettes[Math.floor(seed * palettes.length)];
   /** @param {number} u @param {number} h @param {number} v */
   const point = (u, h, v) => [x + height * (u*c - v*s), y + h*height, z + height * (u*s + v*c)];
   const root = point(0, -.026, 0), fork = point(.035, .43, -.018), radius = height * .045;
@@ -139,7 +168,25 @@ export function emitMountainTree({ x, y, z, height, roadside = false, withTrunk 
     scenery.tube(fork, end, height * .028, height * .013, bark, 4, false);
     foliage.ellipsoid(end, [height * width, height * rise, height * width * .87], palette[hue], sides, 3, .055*s, yaw+u);
   }
-  if (wide) {
+  if (habitat === 'bank' && wide) {
+    // Banyans overhang the lake. Hanging aerial roots stop well above
+    // the verge, preserving the single trunk footprint of each tree.
+    branch(.12, .91, .04, .63, .31, 0, 7);
+    branch(-.47, .70, .05, .45, .23, 1, 5);
+    branch(.06, .71, -.45, .44, .20, 2, 5);
+    if (height > 4.4 && stand < 1.05) {
+      branch(.44, .68, .28, .42, .20, 1, 5);
+      for (let i = 0; i < 5; i++) {
+        const u = i < 3 ? -.41 + i * .063 : .34 + (i - 3) * .071;
+        const v = i < 3 ? .05 : .24;
+        scenery.tube(point(u, .63, v), point(u - .012, .34 + .045 * (i % 3), v), .031, .008, bark, 3, false);
+      }
+    }
+  } else if (habitat === 'ridge') {
+    branch(.14, 1.02, .03, .33, .43, 0, 7);
+    branch(-.20, .68, .04, .31, .24, 1, 5);
+    branch(.15, .66, -.17, .26, .19, 2, 5);
+  } else if (wide) {
     branch(.15, .86, .05, .46, .26, 0, 7);
     branch(-.33, .71, .10, .37, .22, 1, 5);
     branch(.06, .66, -.35, .34, .19, 2, 5);
@@ -147,6 +194,80 @@ export function emitMountainTree({ x, y, z, height, roadside = false, withTrunk 
     branch(.065, .91, .015, .31, .41, 0, 7);
     branch(-.21, .67, .07, .29, .25, 1, 5);
     branch(.12, .61, -.14, .23, .16, 2, 5);
+  }
+}
+
+/**
+ * A mound of overlapping azalea shoots. The skirts close below ground.
+ * @param {{x:number,y:number,z:number,size:number,yaw:number,flowering:boolean}} spec
+ * @param {{foliage:Pick<import('../../core/shape.js').Shape,'vertex'|'indices'>}} sinks
+ */
+export function emitAzaleaBed({ x, y, z, size, yaw, flowering }, { foliage }) {
+  const c = Math.cos(yaw), s = Math.sin(yaw);
+  for (let i = 0; i < 3; i++) {
+    const dx = (i - 1) * 1.24, dz = i === 1 ? .34 : -.27, h = i === 1 ? .86 : .59;
+    const px = x + size * (dx*c - dz*s), pz = z + size * (dx*s + dz*c);
+    const leaf = i === 1 ? '#639141' : '#457646';
+    const tip = i === 1 ? '#8da647' : '#759956';
+    const top = foliage.vertex([px + size * .20, y + size * h, pz], [0, 1, 0], tint(tip, 1));
+    for (let j = 0; j < 5; j++) {
+      const angle = yaw + j * TAU / 5 + i, a = Math.cos(angle), b = Math.sin(angle);
+      foliage.vertex([px + size * a, y - size * .23, pz + size * b], [a, 0, b], tint(leaf, .64));
+      foliage.vertex([px + size * a * .75, y + size * (.58 * h + a * .11), pz + size * b * .75],
+        [.8 * a, .6, .8 * b], tint(j === 1 ? tip : leaf, 1.04));
+      const l = top + 1 + j * 2, r = top + 1 + (j + 1) % 5 * 2;
+      foliage.indices.push(l, l+1, r, r, l+1, r+1, top, r+1, l+1);
+    }
+    if (!flowering || i === 0) continue;
+    // A rosette of bright calyces above the leaves. Keep the colour mass
+    // distinct from the green base even at a grazing angle.
+    const inner = foliage.vertex([px + .20*size,y + h*size,pz], [0,1,0], tint('#b72e38',1));
+    for(let k=0;k<5;k++) {
+      const a = yaw + TAU*k/5, l = Math.cos(a), r = Math.sin(a);
+      foliage.vertex([px + size*(.2 + .38*l),y + size*(h + .08*(k%2)),pz + size*.38*r],
+        [l*.6,.8,r*.6], tint(k%2 ? '#fb8781' : '#df465f',1));
+      foliage.indices.push(inner, inner+1+(k+1)%5, inner+1+k);
+    }
+  }
+}
+
+/**
+ * Broad, folded blades and pale panicles on a shallow patch of open water.
+ * Local +x follows the bank. y is water level, in metres.
+ * @param {{x:number, y:number, z:number, yaw:number, size:number}} spec
+ * @param {{foliage:Pick<import('../../core/shape.js').Shape,'triangle'>}} sinks
+ */
+export function emitSedgeBank({ x, y, z, yaw, size }, { foliage }) {
+  const c = Math.cos(yaw), s = Math.sin(yaw);
+  /** @param {number} u @param {number} h @param {number} v */
+  const point = (u, h, v) => [x + size * (u*c - v*s), y + size*h, z + size * (u*s + v*c)];
+  for (let i = 0; i < 10; i++) {
+    const u = (i - 4.5) * .32, v = Math.sin(i * 2.4 + x) * .38;
+    const h = (.83 + .30 * Math.cos(i * 2.58 + z)) * (1 - .20 * Math.abs(u));
+    const a = point(u - .23, -.12, v), b = point(u + .23, -.12, v);
+    const ridge = point(u, .04, v - .18), tip = point(u * 1.29 + .10, h, v * 1.48);
+    foliage.triangle(a, ridge, tip, i % 2 ? '#4c7247' : '#608045', [-.48, .8, .36]);
+    foliage.triangle(ridge, b, tip, i % 2 ? '#89a255' : '#a3a75e', [.5, .86, .1]);
+    if (i % 3 === 1) foliage.triangle(point(u * 1.29 + .02, h * .86, v * 1.48),
+      point(u * 1.29 + .18, h * .86, v * 1.48), point(u * 1.29 + .22, h + .34, v * 1.48), '#dfc78b');
+  }
+}
+
+/**
+ * Low, split fern fronds under the canopy. All leaf bases share the terrain contact.
+ * @param {{x:number, y:number, z:number, yaw:number, size:number}} spec
+ * @param {{foliage:Pick<import('../../core/shape.js').Shape,'triangle'|'ellipsoid'>}} sinks
+ */
+export function emitWoodlandFloor({ x, y, z, yaw, size }, { foliage }) {
+  foliage.ellipsoid([x, y + size * .12, z], [size, size * .45, size * .60], '#456b42', 5, 2, 0, yaw);
+  const root = [x, y - size * .08, z];
+  for (let i = 0; i < 6; i++) {
+    const angle = yaw + i * 2.4, c = Math.cos(angle), s = Math.sin(angle);
+    const span = size * (.83 + .17 * (i % 3)), h = size * (i % 2 ? .55 : .80);
+    const left = [x + span * (.54*c - .14*s), y + h, z + span * (.54*s + .14*c)];
+    const right = [x + span * (.54*c + .14*s), y + h * .84, z + span * (.54*s - .14*c)];
+    foliage.triangle(root, left, right, '#527a45');
+    foliage.triangle(right, left, [x + span*c, y + h * .68, z + span*s], i % 2 ? '#759646' : '#97a754');
   }
 }
 

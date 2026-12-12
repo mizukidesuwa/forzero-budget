@@ -1,12 +1,15 @@
 /* global window, document, requestAnimationFrame, WebGL2RenderingContext */
+import { auditMultiDraw } from './lib/draw-audit.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
-import { openTestBrowser } from './browser-runner.mjs';
+import { cpus, platform, release } from 'node:os';
+import { compareRides } from './lib/ride-comparison.mjs';
+import { openTestBrowser, isSoftwareRenderer } from './browser-runner.mjs';
 import { weatherChoices } from '../src/render/atmosphere.js';
 
 const option = name => process.argv.find(arg => arg.startsWith('--'+name+'='))?.slice(name.length+3);
@@ -16,15 +19,49 @@ assert.ok(riders===1 || riders===4, 'Use --riders=1 or --riders=4');
 const resolution = option('resolution') ?? 'sharp';
 assert.ok(['fast','sharp'].includes(resolution), 'Use --resolution=fast or sharp');
 const weather = option('weather') ?? 'rain';
-const campus = option('map') ?? 'shunde2';
-assert.ok(['szu', 'ucl', 'shunde', 'shunde2'].includes(campus), 'Choose an installed map');
+// Use the real file input in an isolated profile. Record the pack independently
+// of the game bundle, even when comparing two maps on the same client.
+const packTexts = {}, mapPackages = {};
+if (option('pack-before') || option('pack-after')) {
+  assert.ok(option('course') && !process.argv.includes('--reuse-tab'), 'Map packages need --course and isolated tabs');
+  for (const version of ['before', 'after']) {
+    const file = option('pack-' + version);
+    assert.ok(file, 'Supply both --pack-before and --pack-after');
+    const text = await readFile(file, 'utf8');
+    const { id, mapRevision, roads, courses } = JSON.parse(text);
+    assert.match(id, /^[a-z][a-z0-9-]*$/);
+    const course = courses.find(c => c.id === option('course'));
+    assert.ok(course, 'Selected course missing from ' + version + ' package');
+    packTexts[version] = text;
+    mapPackages[version] = {
+      id, mapRevision, sha256: createHash('sha256').update(text).digest('hex'),
+      routeSha256: createHash('sha256').update(JSON.stringify([roads, course])).digest('hex'),
+    };
+  }
+  assert.equal(mapPackages.before.id, mapPackages.after.id, 'Map IDs differ');
+  assert.equal(mapPackages.before.routeSha256, mapPackages.after.routeSha256, 'Road or course definitions differ');
+}
+const campus = option('map') ?? mapPackages.before?.id ?? 'shunde2';
+if (mapPackages.before) assert.equal(campus, mapPackages.before.id);
+else assert.ok(['szu', 'ucl', 'shunde', 'shunde2'].includes(campus), 'Choose an installed map');
 assert.ok(['rain', 'day', 'sunset', 'night'].includes(weather), 'Use --weather=rain, day, sunset or night');
+const targetCourse = option('course');
 const scenario = weather === 'sunset' || weather === 'night'
   ? { start: 2, metersPerFrame: .016, speed: .96 }
   : { start: 1395, metersPerFrame: .23, speed: 13.8 };
+const gate = process.argv.includes('--gate');
+const qualityPreset = option('quality') ?? 'standard';
+assert.ok(['standard','clear','economy'].includes(qualityPreset));
+const start = option('start') == null ? null : Number(option('start'));
+assert.ok(start == null || Number.isFinite(start) && start >= 0);
+const disableMultiDraw = process.argv.includes('--no-multi-draw');
+const profile = process.argv.includes('--profile');
+assert.ok(!profile || !gate, 'Extra GL instrumentation requires a separate run');
 const imagesOnly = process.argv.includes('--images-only');
+assert.ok(!gate || !imagesOnly, '--gate needs measured runs');
 const motion = process.argv.includes('--motion');
 const visualFrames = motion ? Array.from({length:60}, (_, i) => 60 + 6 * i) : [80,220,370];
+const captureOriginMs = 120000;
 const capture = { frames:visualFrames, maxWidth:motion ? 640 : null };
 const directories = { before: resolve(option('baseline')), after: resolve(option('candidate') ?? 'dist-v2/desktop') };
 const output = resolve(option('out') ?? 'dist-v2/render-comparison');
@@ -38,7 +75,7 @@ async function bundleHash(directory) {
 const bundleSha256 = { before: await bundleHash(directories.before), after: await bundleHash(directories.after) };
 
 // Sample actual rAF intervals. Drive the camera and physics on a fixed timeline so both builds draw the same poses.
-function instrument(campus = 'shunde2') {
+function instrument(campus, audit, disableMulti, profileGL) {
   const clock = performance.now.bind(performance);
   const raf = requestAnimationFrame.bind(window);
   const lab = window.renderComparison = { active:false, frame:null, readyAt:null, arrivedAt:null };
@@ -71,17 +108,39 @@ function instrument(campus = 'shunde2') {
     if (lab.frame && timeLocations.has(location)) value=lab.sequence/60;
     return uniform.call(this,location,value);
   };
+  function begin(gl) {
+    if (!lab.frame.calls && lab.timer && lab.pending.length<32) {
+      lab.query=gl.createQuery();
+      if (lab.query) gl.beginQuery(lab.timer.TIME_ELAPSED_EXT,lab.query);
+    }
+    lab.frame.calls++;
+  }
+  audit((gl,ranges,triangles)=>{
+    if (!lab.frame || gl!==lab.gl) return;
+    begin(gl);
+    lab.frame.multi++;
+    lab.frame.meshSubmissions+=ranges;
+    lab.frame.triangles+=triangles;
+  },disableMulti);
+  if (profileGL) {
+    for (const method of ['useProgram','bindVertexArray','bindTexture','uniform1i','uniformMatrix4fv','bufferData','bufferSubData']) {
+      const original=proto[method];
+      proto[method]=function(...args){
+        if (lab.frame && this===lab.gl) {
+          lab.frame[method]=(lab.frame[method]??0)+1;
+          if (method==='bufferSubData') lab.frame.streamedBytes+=args[4]?args[4]*args[2].BYTES_PER_ELEMENT:args[2].byteLength;
+        }
+        return original.apply(this,args);
+      };
+    }
+  }
   for (const [name,countIndex,instanceIndex] of [
     ['drawElements',1,0], ['drawArrays',2,0], ['drawElementsInstanced',1,4], ['drawArraysInstanced',2,3],
   ]) {
     const original = proto[name];
     proto[name] = function(...args) {
       if (lab.frame && this === lab.gl) {
-        if (!lab.frame.calls && lab.timer && lab.pending.length<32) {
-          lab.query=this.createQuery();
-          if (lab.query) this.beginQuery(lab.timer.TIME_ELAPSED_EXT,lab.query);
-        }
-        lab.frame.calls++;
+        begin(this);
         const instances = instanceIndex ? args[instanceIndex] : 1;
         if (name.startsWith('drawElements')) lab.frame.meshSubmissions += instances;
         if (args[0] === this.TRIANGLES) lab.frame.triangles += args[countIndex] * instances / 3;
@@ -99,7 +158,7 @@ function instrument(campus = 'shunde2') {
       if (f?.ready && f.activeCampus===campus && !f.pendingCampus && lab.arrivedAt===null) lab.arrivedAt=clock();
       return;
     }
-    const row={calls:0,triangles:0,meshSubmissions:0,interval:now-lab.lastWall};
+    const row={calls:0,multi:0,streamedBytes:0,triangles:0,meshSubmissions:0,interval:now-lab.lastWall,atMs:clock()};
     lab.frame=row;
     const gl=lab.gl, ext=lab.timer;
     const start=clock();
@@ -138,11 +197,11 @@ function instrument(campus = 'shunde2') {
   });
 }
 
-function ride(capture,riderCount,scenario) {
+function ride(capture,riderCount,scenario,epoch) {
   const f=window.__FORZERO__, lab=window.renderComparison, race=f.race;
   const gl=f.canvas.getContext('webgl2'), info=gl.getExtension('WEBGL_debug_renderer_info');
   const renderer=info && gl.getParameter(info.UNMASKED_RENDERER_WEBGL);
-  if (!renderer || /swiftshader|software|llvmpipe|basic render/i.test(renderer)) throw Error('Hardware WebGL required');
+  if (!renderer) throw Error('WebGL renderer unavailable');
   f.race.freeRide();
   if (riderCount===4) {
     f.ui.raceMode.value='team';
@@ -154,8 +213,12 @@ function ride(capture,riderCount,scenario) {
     race.freeRide(); race.rivals=rivals;
   }
   f.stage.focus(); f.cameraRevision++;
+  // Keep the timed rAF path on the browser timeline. Readback-only rides use a
+  // common epoch so fractional particle emission cannot inherit sub-ms offsets
+  // from page startup. The game caps the first integration step before warmup.
+  const origin=capture ? epoch : lab.lastTimestamp+1000/60;
   Object.assign(lab,{active:true,gl,timer:gl.getExtension('EXT_disjoint_timer_query_webgl2'),pending:[],rows:[],images:[],
-    sequence:0,origin:lab.lastTimestamp+1000/60,lastWall:performance.now(),capture});
+    sequence:0,origin,lastWall:performance.now(),capture});
   const advance=race.advance;
   race.advance=function() {
     this.freeClock = lab.sequence / 60;
@@ -182,21 +245,27 @@ function ride(capture,riderCount,scenario) {
     lab.pending.length=0;
     const intervals=lab.rows.map(r=>r.interval), gpu=lab.rows.map(r=>r.gpu).filter(Number.isFinite);
     const slowest=intervals.slice().sort((a,b)=>b-a).slice(0,Math.ceil(intervals.length*.01));
-    const result={ renderer, canvas:[gl.drawingBufferWidth,gl.drawingBufferHeight], course:race.event.id, sun:Array.from(lab.sun),
+    // Include background work that completed after the first playable frame.
+    const result={ renderer, workers:lab.workers, canvas:[gl.drawingBufferWidth,gl.drawingBufferHeight], course:race.event.id, sun:Array.from(lab.sun),
       frameCount:intervals.length, fps:1000/mean(intervals), p50:pct(intervals,.5), p95:pct(intervals,.95),p99:pct(intervals,.99),
       meanMs:mean(intervals), low1Fps:1000/mean(slowest), callbackMs:mean(lab.rows.map(r=>r.callbackMs)),
-      meshSubmissions:mean(lab.rows.map(r=>r.meshSubmissions)), frames:lab.rows,
+      multi:mean(lab.rows.map(r=>r.multi)), meshSubmissions:mean(lab.rows.map(r=>r.meshSubmissions)), frames:lab.rows,
       gpuMs:gpu.length?mean(gpu):null,gpuSamples:gpu.length,triangles:mean(lab.rows.map(r=>r.triangles)),draws:mean(lab.rows.map(r=>r.calls)),
       glError:gl.getError(),images:lab.images };
     resolveRide(result);
   };});
 }
 
-const {rpc,close}=await openTestBrowser({hardwarePreferred:true,timeoutMs:120000});
+const {rpc,close}=await openTestBrowser({hardwarePreferred:true,timeoutMs:120000,launchArgs:['--enable-precise-memory-info']});
 const results=[], images={before:[],after:[]};
 const imageRuns = {};
-try {
-  const {targetId}=await rpc('Target.createTarget',{url:'about:blank'});
+// Navigations in the same renderer can charge a later build for reclaiming
+// hundreds of MiB from its predecessor. Isolate JS heaps and origin storage
+// while keeping the same browser, driver, GPU process and fixed warmup.
+const reuseTab = process.argv.includes('--reuse-tab');
+async function openRidePage() {
+  const {browserContextId}=await rpc('Target.createBrowserContext',{disposeOnDetach:true});
+  const {targetId}=await rpc('Target.createTarget',{url:'about:blank',browserContextId});
   const {sessionId}=await rpc('Target.attachToTarget',{targetId,flatten:true});
   const call=(method,params={})=>rpc(method,params,sessionId);
   const evaluate=async expression=>{
@@ -211,16 +280,43 @@ try {
   await call('Page.enable');
   await call('Emulation.setDeviceMetricsOverride',{width:1280,height:720,mobile:false,deviceScaleFactor:1});
   await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
-  await call('Page.addScriptToEvaluateOnNewDocument',{source:'('+instrument.toString()+')('+JSON.stringify(campus)+')'});
+  await call('Page.addScriptToEvaluateOnNewDocument',{source:`(${instrument})(${JSON.stringify(campus)},${auditMultiDraw},${disableMultiDraw},${profile})`});
   await rpc('Target.activateTarget',{targetId});
+  return {browserContextId, call, evaluate, wait};
+}
+try {
   const browser=(await rpc('Browser.getVersion')).product;
+  const { gpu } = await rpc('SystemInfo.getInfo');
+  const host = { os:platform(), release:release(), cpu:cpus()[0]?.model,
+    drivers:gpu.devices.map(({deviceString,driverVersion})=>({deviceString,driverVersion})) };
   const order = imagesOnly ? ['before', 'after'] : ['before', 'after', 'after', 'before', 'before', 'after'];
+  // Balance run position and driver warmup. Defer PNG readback until all timed runs finish.
   if (process.argv.includes('--reverse')) order.reverse();
-  for (const [index, version] of order.entries()) {
+  if (gate) order.push(...order.map(v=>v==='before'?'after':'before'));
+  let referenceScenario;
+  const sequence = imagesOnly ? order : order.concat(['before', 'after']);
+  let page;
+  for (const [index, version] of sequence.entries()) {
+    if (!reuseTab && page) await rpc('Target.disposeBrowserContext',{browserContextId:page.browserContextId});
+    if (!reuseTab || !page) page=await openRidePage();
+    const {call, evaluate, wait}=page;
     await call('Page.navigate',{url:pathToFileURL(join(directories[version],'index.html')).href+'?comparison='+index});
     await wait('globalThis.renderComparison?.readyAt>0');
-    await evaluate(`(()=>{const f=__FORZERO__;Object.assign(f.preferences,{resolution:${JSON.stringify(resolution)},aa:'fxaa',weather:${JSON.stringify(weather)},
+    await evaluate(`(()=>{const f=__FORZERO__;Object.assign(f.preferences,{graphicsQuality:${JSON.stringify(qualityPreset)},resolution:${JSON.stringify(resolution)},aa:'fxaa',weather:${JSON.stringify(weather)},
       cameraView:'third',cameraMotion:false,collision:false,sound:false});f.race.freeRide();})()`);
+    if (packTexts[version]) {
+      await evaluate(`(() => {
+        __FORZERO__.openSettings();
+        const files = new DataTransfer();
+        files.items.add(new File([${JSON.stringify(packTexts[version])}], 'map.json', {type:'application/json'}));
+        const input = document.querySelector('#mapPackageFile');
+        input.files = files.files;
+        input.dispatchEvent(new Event('change'));
+      })()`);
+      await wait("!document.querySelector('#mapPackageImport').disabled");
+      assert.match(await evaluate("document.querySelector('#mapPackageStatus').textContent"), /已安装|installed/i);
+      await evaluate('__FORZERO__.closeSettings();__FORZERO__.ui.exitActivity.click()');
+    }
     if (await evaluate('__FORZERO__.activeCampus') !== campus) {
       await evaluate('__FORZERO__.arriveAtStation();__FORZERO__.ui.travel.click()');
       await delay(1200);
@@ -228,15 +324,38 @@ try {
     }
     await wait('renderComparison.arrivedAt>0');
     const meta=await evaluate('({startupMs:renderComparison.readyAt,travelMs:renderComparison.clicked ? renderComparison.arrivedAt-renderComparison.clicked : null,workers:renderComparison.workers})');
-    if (campus !== 'shunde2') {
+    if (targetCourse) {
+      const active = await evaluate(`(() => {
+        const f = __FORZERO__, picker = f.ui.coursePicker;
+        picker.value = ${JSON.stringify(targetCourse)};
+        picker.dispatchEvent(new Event('change'));
+        return f.race.event.id;
+      })()`);
+      assert.equal(active, targetCourse, 'Course not present in both builds');
+    }
+    if (campus !== 'shunde2' || targetCourse) {
       const length=await evaluate('__FORZERO__.race.event.length');
       scenario.start=length*.25;
       scenario.metersPerFrame=Math.min(.23,length*.5/420);
       scenario.speed=scenario.metersPerFrame*60;
     }
+    if (start != null) {
+      assert.ok(start + scenario.metersPerFrame * 419 < await evaluate('__FORZERO__.race.event.length'), 'Capture extends past course end');
+      scenario.start = start;
+    }
+    referenceScenario ??= { ...scenario };
+    assert.deepEqual(scenario, referenceScenario, 'Course change altered the benchmark path. Use a shared fixed section.');
+    const {vehicle, preset, resolutionMode, aa} = await evaluate(`(() => {
+      const {race, preferences:p} = __FORZERO__;
+      return {vehicle:race.rider.vehicle, preset:p.graphicsQuality, resolutionMode:p.resolution, aa:p.aa};
+    })()`);
+    assert.deepEqual([preset, resolutionMode, aa], [qualityPreset, resolution, 'fxaa']);
+    assert.equal(vehicle, 'bike');
     await evaluate('window.__FORZERO__.preferences.weather=' + JSON.stringify(weather) + ';window.__FORZERO__.setActiveWeather(' + JSON.stringify(weather) + ')');
-    if (!imagesOnly) {
+    if (!imagesOnly && index < order.length) {
+      meta.rideStartHeap=await evaluate('performance.memory?.usedJSHeapSize ?? null');
       const sample = await evaluate('(' + ride.toString() + ')(false,' + riders + ',' + JSON.stringify(scenario) + ')');
+      assert.ok(!isSoftwareRenderer(sample.renderer), 'Hardware WebGL required');
       assert.equal(sample.glError, 0);
       assert.equal(sample.frameCount, 360);
       assert.ok(sample.sun.every((v,i)=>Math.abs(v-weatherChoices[weather].sun[i]) < 1e-5), 'Unexpected weather during ride');
@@ -245,9 +364,8 @@ try {
       const { frames, ...summary } = results.at(-1);
       assert.equal(frames.length, 360);
       console.log(version, JSON.stringify(summary));
-    }
-    if(!images[version].length) {
-      const visual=await evaluate('('+ride.toString()+')('+JSON.stringify(capture)+','+riders+','+JSON.stringify(scenario)+')');
+    } else {
+      const visual=await evaluate('('+ride.toString()+')('+JSON.stringify(capture)+','+riders+','+JSON.stringify(scenario)+','+captureOriginMs+')');
       assert.equal(visual.glError,0);
       assert.equal(visual.images.length, visualFrames.length);
       assert.ok(visual.sun.every((v,i)=>Math.abs(v-weatherChoices[weather].sun[i]) < 1e-5), 'Unexpected weather during image capture');
@@ -258,6 +376,7 @@ try {
     }
   }
   assert.deepEqual(imageRuns.before, imageRuns.after, 'Image captures must match renderer, native canvas and course');
+  const {evaluate}=page;
   const quality=[];
   for(let i=0;i<visualFrames.length;i++) {
     const score=await evaluate(`(async()=>{
@@ -281,6 +400,12 @@ try {
       assert.equal(row.course, results[0].course);
     }
   }
-  await writeFile(join(output,'comparison.json'),JSON.stringify({browser,bundleSha256,riders,campus,scenario,capture,imageRuns,viewport:[1280,720],settings:weather + ', ' + resolution + ', FXAA, third person',results,quality},null,2)+'\n');
+  const comparison = results.length ? compareRides(results) : [];
+  await writeFile(join(output,'comparison.json'),JSON.stringify({host,browser,reuseTab,disableMultiDraw,profile,captureOriginMs,vehicle:'bike',qualityPreset,comparison,bundleSha256,mapPackages,riders,campus,scenario,capture,imageRuns,viewport:[1280,720],settings:weather + ', ' + resolution + ', FXAA, third person',results,quality},null,2)+'\n');
+  if (gate) {
+    console.table(comparison);
+    if (!comparison.some(row=>row.metric==='gpuMs')) console.warn('GPU timer unavailable. GPU acceptance pending.');
+    assert.deepEqual(comparison.filter(row=>!row.pass), [], 'Ride regression against interleaved control');
+  }
   console.log('Image comparison',JSON.stringify(quality));
 } finally { await close(); }

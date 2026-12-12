@@ -981,6 +981,14 @@ try {
       Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
         writeText: async () => { throw Error('Clipboard unavailable'); }
       } });
+      const originalDraft = f.ui.riderSkinImport.value;
+      document.getElementById('riderSkinRefineFace').click();
+      await Promise.resolve();
+      const manual = document.getElementById('riderSkinManualPrompt');
+      if (!manual?.readOnly || manual.value !== copied[3] || f.ui.riderSkinImport.value !== originalDraft)
+        throw Error('Manual prompt copying must keep the refinement draft intact');
+      f.ui.riderSkinClear.click();
+      if (document.getElementById('riderSkinManualPrompt')) throw Error('Stale prompt after clearing');
       selector.value = 'high';
       f.ui.riderSkinPrompt.click();
       await Promise.resolve();
@@ -1084,6 +1092,8 @@ try {
       return !document.getElementById('riderSkinPreview').hidden && !canvas.hidden &&
         (canvas.width!==300 || canvas.height!==150); })()`, 'The ' + tier + ' preview did not render');
     assert.equal(await evaluate('__FORZERO__.ui.riderSkin.value'), previousSkin, 'Previewing a draft must preserve the equipped skin');
+    assert.ok((await evaluate("document.getElementById('riderSkinCost').textContent")).includes('Parts ' + proposal.spec.model.parts.length + '/'),
+      'Preview must show part usage for the current model');
     const previewRect = await evaluate(`(async () => {
       const canvas = document.getElementById('riderSkinCanvas');
       const action = document.getElementById('riderSkinPreviewAction');

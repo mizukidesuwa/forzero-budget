@@ -1,9 +1,10 @@
 import { guihaiWalk, orchidIsland } from '../src/world/maps/shunde/layout.js';
 import { summitCenter } from '../src/world/maps/shunde/overlook.js';
-import { parkEdgesList } from '../src/world/maps/shunde.js';
+import { parkEdgesList, parkWaterPoly, pointInPoly2D } from '../src/world/maps/shunde.js';
+import { emitWaterBasin } from '../src/world/assets/index.js';
 import { uclBuildings, uclBounds } from '../src/world/maps/ucl.js';
 import { facadeOf } from '../src/world/geometry.js';
-import { frontageMaterial, londonBoundaryRail } from '../src/data/map-assets.js';
+import { frontageMaterial, londonBoundaryRail, shundeLakeStyle } from '../src/data/map-assets.js';
 import assert from 'node:assert/strict';
 import { verifyCycleCrossing, rideStreetWaypoints } from './lib/verify-cycle-crossing.mjs';
 import { baishiBridge } from '../src/world/maps/szu/terrain.js';
@@ -96,7 +97,39 @@ function mapSnapshot(campus) {
   };
 }
 
+function assertShundeBasin() {
+  const water = new game.Shape();
+  emitWaterBasin({bank:parkWaterPoly,...shundeLakeStyle},{water,opening:()=>0});
+  const { vertices:v, indices } = water;
+  const triangles=[];
+  for(let i=0;i<indices.length;i+=3) {
+    const tri = indices.slice(i,i+3).map(k => [v[11*k],v[11*k+2]]);
+    const [[ax,az],[bx,bz],[cx,cz]] = tri;
+    assert.ok((bz-az)*(cx-ax) > (bx-ax)*(cz-az), 'Non-degenerate upward lake surface');
+    assert.ok(pointInPoly2D((ax+bx+cx)/3,(az+bz+cz)/3,parkWaterPoly), 'Water triangle inside physical shore');
+    triangles.push(tri);
+  }
+  // Compare wet spans through the folds beside the gate and across the
+  // entire basin. Summed lengths also detect duplicate, overlapping faces.
+  function wetSpan(poly,z) {
+    const cuts=[];
+    for (let i=0;i<poly.length;i++) {
+      const [x,a]=poly[i], [u,b]=poly[(i+1)%poly.length];
+      if ((a>z)!==(b>z)) cuts.push(x+(u-x)*(z-a)/(b-a));
+    }
+    cuts.sort((a,b)=>a-b);
+    let span=0;
+    for(let i=1;i<cuts.length;i+=2) span+=cuts[i]-cuts[i-1];
+    return span;
+  }
+  for (const z of [19.56,19.78,20.41,20.8,21.18,...Array.from({length:110},(_,i)=>i*2.8+.137)]) {
+    const drawn=triangles.reduce((sum,tri)=>sum+wetSpan(tri,z),0);
+    assert.ok(Math.abs(drawn-wetSpan(parkWaterPoly,z)) < 1e-6, 'Wet span at z='+z);
+  }
+}
+
 function assertShundeParkExploration() {
+  assertShundeBasin();
   const roots = [], tube = game.scenery.tube;
   game.scenery.tube = function (a, b, r1, r2, color, ...rest) {
     if (color === '#756750' && r1 === .15 && r2 === .07) roots.push(a);

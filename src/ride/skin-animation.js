@@ -1,6 +1,7 @@
 // @ts-check
 import { add, clamp, lerpPoint, subtract, transform } from '../core/math.js';
 import { skinBoxBevelFraction } from '../data/rider-skins.js';
+import { RIDER_SKIN_HIP as RIDER_HIP } from '../data/vehicles.js';
 
 /**
  * @typedef {'leftHand' | 'rightHand' | 'leftFoot' | 'rightFoot'} SkinLimbRole
@@ -36,7 +37,6 @@ import { skinBoxBevelFraction } from '../data/rider-skins.js';
  * }} SkinLimbAnalysis
  */
 
-const RIDER_HIP = [-.222, .990, 0];
 const DEFAULT_SHIRT = '#e87542';
 const LEG_ID_PATTERN = /(?:leg|foot|feet|thigh|calf|shin|knee|ankle|shoe|boot|sock|hind[_-]?paw)/i;
 const ARM_ID_PATTERN = /(?:arm|hand|wrist|sleeve|forearm|shoulder|elbow|front[_-]?paw)/i;
@@ -225,13 +225,19 @@ function emitPartGeometry(mesh, part, center, from, to, yaw = part.yaw, roll = p
  * @param {SkinLimbExclusion} [excludeLimbs]
  * @param {((mesh: any, part: ScaledSkinPart, spec: Readonly<SkinSpec>) => boolean) | null} [partEmitter]
  * @param {SkinTube | null} [drawTube]
+ * @param {Partial<Record<SkinLimbRole, { point:(p:number[])=>number[], shoe?:ScaledSkinPart }>>} [fits]
  */
-export function emitStaticSkinParts(mesh, spec, excludeLimbs = 'none', partEmitter = null, drawTube = null) {
+export function emitStaticSkinParts(mesh, spec, excludeLimbs = 'none', partEmitter = null, drawTube = null, fits) {
   if (!spec?.model?.parts?.length) return;
   const analysis = analyzeSkinLimbs(spec);
   /** @param {ScaledSkinPart} part */
   const emit = part => {
-    if (!partEmitter?.(mesh, part, spec)) {
+    const fit = part.role && fits?.[part.role];
+    if (fit) {
+      /** @param {number[] | undefined} p */
+      const point = p => p && /** @type {[number, number, number]} */ (fit.point(p));
+      emitPartGeometry(mesh,part,point(part.center),point(part.from),point(part.to),part.yaw,fit.shoe?.id === part.id ? 0 : part.roll);
+    } else if (!partEmitter?.(mesh, part, spec)) {
       emitPartGeometry(mesh, part, undefined, undefined, undefined, part.yaw, part.roll, drawTube);
     }
   };
@@ -264,7 +270,7 @@ export function emitStaticSkinParts(mesh, spec, excludeLimbs = 'none', partEmitt
  *   crankRadius?: number,
  *   skinTransform?: Float32Array | number[] | null,
  *   drawTube?: SkinTube | null,
- *   fitArm?: ((parts: ScaledSkinPart[], side: number, grip: number[], bodyPose: Float32Array | number[] | null) => (point: readonly number[]) => number[]) | null,
+ *   fitArm?: ((parts: ScaledSkinPart[], side: number, grip: number[], bodyPose: Float32Array | number[] | null) => ((point: readonly number[]) => number[]) | null) | null,
  *   fitLeg?: ((parts: ScaledSkinPart[], side: number, angle: number, bodyPose: Float32Array | number[] | null) => BicycleLegFit | null) | null,
  * }} options
  */

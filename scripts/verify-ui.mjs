@@ -1,0 +1,216 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
+import { openTestBrowser } from './browser-runner.mjs';
+import { readBuildManifest } from './build-manifest.mjs';
+import { skinReferences } from './fixtures/rider-skin-reference.mjs';
+
+const root = resolve(process.env.FORZERO_BUILD_DIR || 'dist-v2');
+const desktop = resolve(process.env.FORZERO_RELEASE_DIR || join(root, 'desktop'), 'index.html');
+const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+const mobile = resolve(process.env.FORZERO_MOBILE_HTML || join(root, readBuildManifest(root, pkg).mobile.file));
+const output = process.argv.includes('--screenshots') && join(root, 'ui-screenshots');
+if (output) await mkdir(output, { recursive:true });
+
+const { rpc, close } = await openTestBrowser();
+try {
+  const { browserContextId } = await rpc('Target.createBrowserContext', { disposeOnDetach:true });
+  const { targetId } = await rpc('Target.createTarget', { url:'about:blank', browserContextId });
+  const { sessionId } = await rpc('Target.attachToTarget', { targetId, flatten:true });
+  const send = (method, args = {}) => rpc(method, args, sessionId);
+  async function evaluate(expression) {
+    const result = await send('Runtime.evaluate', { expression, awaitPromise:true, returnByValue:true });
+    if (result.exceptionDetails) throw Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
+    return result.result.value;
+  }
+  async function wait(expression, label) {
+    const deadline = Date.now() + 45000;
+    while (!await evaluate(expression)) {
+      if (Date.now() > deadline) throw Error(label);
+      await delay(80);
+    }
+  }
+  async function size(width, height, touch = false) {
+    await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor:1, mobile:touch });
+    await send('Emulation.setTouchEmulationEnabled', { enabled:touch, maxTouchPoints:2 });
+    await evaluate('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))');
+  }
+  async function capture(file) {
+    if (!output) return;
+    const { data } = await send('Page.captureScreenshot', { format:'png' });
+    await writeFile(join(output, file + '.png'), Buffer.from(data, 'base64'));
+  }
+  async function open(entry) {
+    const result = await send('Page.navigate', { url:pathToFileURL(entry).href });
+    assert.ok(!result.errorText, result.errorText);
+    await wait('globalThis.__FORZERO__?.ready === true && !document.getElementById("bootLoader")?.offsetWidth',
+      'Game did not reach the launch screen');
+    await evaluate(`
+      const f=__FORZERO__, u=f.ui, q=id=>document.getElementById(id);
+      const click=(...ids)=>ids.forEach(id=>q(id).click());
+      const change=(id,value)=>{const field=q(id);field.value=value;field.dispatchEvent(new Event('change',{bubbles:true}))};
+      const box=selector=>document.querySelector(selector).getBoundingClientRect();
+      const visible=selector=>{const b=box(selector);return b.width>0&&b.height>0&&b.left>=-1&&b.top>=-1&&b.right<=innerWidth+1&&b.bottom<=innerHeight+1};
+      const separate=(first,second)=>{const a=box(first),b=box(second);return a.left>=b.right || b.left>=a.right || a.top>=b.bottom || b.top>=a.bottom};
+      const fits=()=>document.documentElement.scrollWidth<=innerWidth+1 &&
+        [...document.querySelectorAll('dialog[open]')].every(d=>d.scrollWidth<=d.clientWidth+1);
+      const trace=()=>q('courseTrace').firstElementChild.getAttribute('d');
+      const title=()=>q('rcCourseTitle').textContent;
+    `);
+  }
+  async function key(key) {
+    await send('Input.dispatchKeyEvent', { type:'keyDown', key, code:key });
+    await send('Input.dispatchKeyEvent', { type:'keyUp', key, code:key });
+  }
+  await send('Page.enable');
+  await send('Page.addScriptToEvaluateOnNewDocument', { source:`
+    globalThis.uiErrors=[];
+    addEventListener('error', e=>uiErrors.push(e.message));
+    addEventListener('unhandledrejection', e=>uiErrors.push(String(e.reason)));
+  ` });
+  await size(1280, 720);
+  await open(desktop);
+  assert.ok(await evaluate("fits() && visible('#startTrial') && visible('#rcCourseTitle') && title()===f.race.event.name"));
+  assert.ok(await evaluate("trace().startsWith('M') && !u.courseFacts.textContent.includes(title())"));
+  const redundantWrites = await evaluate(`(async () => {
+    const writes=[];
+    const observer = new MutationObserver(records => {
+      for (const row of records) {
+        if (row.target.getAttribute('hidden')===row.oldValue) writes.push(row.target.id);
+      }
+    });
+    for (const node of document.querySelectorAll('#resolutionLimit,.rider-tag,.gate-tag')) {
+      observer.observe(node,{attributes:true,attributeFilter:['hidden'],attributeOldValue:true});
+    }
+    for (let i=0;i<8;i++) await new Promise(requestAnimationFrame);
+    observer.disconnect();
+    return writes;
+  })()`);
+  assert.deepEqual(redundantWrites, [], 'Idle labels and display status should not rewrite unchanged visibility');
+  await capture('launch-zh');
+  const initial = await evaluate('trace()');
+  await evaluate("change('courseDirection','reverse')");
+  assert.notEqual(await evaluate('trace()'), initial, 'Reverse course must start at the other end');
+  await evaluate("click('settingsButton');change('settingsLanguage','en')");
+  assert.match(await evaluate('title()'), /Reverse/);
+  await capture('settings-en');
+  await evaluate("u.driverName.value='UI check';document.querySelector('[aria-controls=settingsFiles]').click()");
+  assert.ok(await evaluate("visible('#saveExport') && visible('#saveImport') && fits()"));
+  await evaluate("document.querySelector('[aria-controls=settingsGeneral]').click()");
+  assert.equal(await evaluate('u.driverName.value'), 'UI check', 'Switching groups must preserve edits');
+  await evaluate("click('settingsGuideBtn')");
+  assert.ok(await evaluate("fits() && visible('#guideSettings h3')"));
+  await evaluate("click('settingsContinue');change('courseDirection','forward');q('rcNav-garage').focus()");
+  await key('ArrowRight');
+  assert.equal(await evaluate('document.activeElement.id'), 'rcNav-explore');
+  await key('ArrowDown');
+  assert.ok(await evaluate("document.activeElement.id==='rcMap' && visible('#rcRoute')"));
+  await key('Escape');
+  assert.deepEqual(await evaluate("[document.activeElement.id,document.querySelector('.rcDrawer').hidden,u.settingsDialog.open]"),
+    ['rcNav-explore',true,false]);
+  await evaluate("click('rcNav-explore','rcRoute')");
+  assert.ok(await evaluate("visible('#routeBuilderStatus') && visible('#routeBuildApply') && fits()"));
+  await capture('route-workshop');
+  await evaluate("click('mapReturn','rcNav-garage')");
+  await wait("q('rcChoices').children.length>1", 'Garage did not populate');
+  await evaluate("q('rcChoices').children[1].click()");
+  assert.ok(await evaluate("fits() && !q('rcInstall').disabled && document.querySelector('#rcCompare .changed') && document.querySelector('.rcBudget .rcDelta')?.textContent.includes('¥')"));
+  await capture('garage-compare');
+  const example = Object.values(skinReferences)[0];
+  await evaluate("q('riderSkinGroup').open=true;u.riderSkinImport.value=" + JSON.stringify(JSON.stringify(example)) +
+    ";click('riderSkinImportButton')");
+  await wait("visible('#riderSkinCanvas') && !q('riderSkinPreview').hidden && q('riderSkinCanvas').width!==300", 'Preview hidden');
+  assert.ok(await evaluate("fits() && separate('#riderSkinCanvas','#riderSkinImport')"));
+  await capture('skin-preview');
+  await evaluate("click('settingsContinue','rcNav-challenges','onlineButton')");
+  assert.ok(await evaluate("visible('#onlineJoin') && visible('#onlineCreate') && fits()"));
+  await capture('online');
+  await evaluate("click('onlineClose','rcNav-explore','rcMedals')");
+  assert.ok(await evaluate("visible('#medalSections') && fits()"));
+  await capture('medals');
+  await evaluate("click('medalClose','rcNav-explore','travel');if(!u.travelDialog.open)click('travel')");
+  assert.ok(await evaluate("visible('#travelChoices') && [...u.travelChoices.children].every(b=>b.querySelector('svg path')?.getAttribute('d')?.startsWith('M'))"));
+  await capture('travel');
+  assert.deepEqual(await evaluate('uiErrors'), []);
+
+  await size(390, 844, true);
+  await open(mobile);
+  await evaluate("click('settingsButton');change('settingsLanguage','en');click('settingsContinue')");
+  for (const [width, height] of [[390,844],[320,568],[844,390],[568,320]]) {
+    await size(width, height, true);
+    for (const mode of ['solo','team']) {
+      await evaluate("change('raceMode','" + mode + "')");
+      assert.ok(await evaluate("fits() && visible('#startTrial') && visible('#coursePicker') && visible('#rcNav-challenges') && separate('#rcNav-explore','#stage')"),
+        width + '×' + height + ' ' + mode + ' launch alignment');
+      if (mode === 'team') assert.ok(await evaluate("visible('#aiDifficulty') && visible('#aiCount')"));
+      if (mode === 'solo') await capture('touch-' + width);
+    }
+  }
+  await size(390, 844, true);
+  await evaluate("change('raceMode','solo');click('settingsButton');document.querySelector('[aria-controls=settingsInterface]').click()");
+  await evaluate("change('settingsHudScale',150);change('settingsTouchSize',150);click('settingsContinue')");
+  assert.equal(await evaluate("getComputedStyle(document.querySelector('.speedometer')).scale"), '1.5');
+  const gas = await evaluate("(()=>{const b=box('[data-drive=gas]');return {x:b.x+b.width/2,y:b.y+b.height/2,id:1}})()");
+  await send('Input.dispatchTouchEvent', { type:'touchStart', touchPoints:[gas] });
+  await wait("document.querySelector('[data-drive=gas]').classList.contains('active')", 'Touch did not engage the throttle');
+  await send('Input.dispatchTouchEvent', { type:'touchEnd', touchPoints:[] });
+  await wait("!document.querySelector('[data-drive=gas]').classList.contains('active')", 'Throttle did not release');
+  await evaluate("click('startTrial');for(let ticks=f.race.countdownTicks+130;ticks>0;ticks--)f.race.step(f.updateDrive());f.updateHud()");
+  await wait("f.race.phase==='race' && !u.next.hidden", 'Race HUD did not open');
+  for (const [width,height] of [[320,568],[568,320],[844,390],[390,844]]) {
+    await size(width, height, true);
+    const regions = ['.speedometer','#timing','#miniButton','.touch-steer','[data-drive=gas]','[data-drive=sprint]','.stage-controls'];
+    const overlap = await evaluate(`(() => {
+      const panels=${JSON.stringify(regions)};
+      return panels.flatMap((a,i)=>!visible(a) ? [[a,'outside']] :
+        panels.slice(i+1).filter(b=>!separate(a,b)).map(b=>[a,b]));
+    })()`);
+    assert.deepEqual(overlap, [], width + '×' + height + ' HUD and touch controls at 150%');
+    await capture('hud-150-' + width);
+  }
+  await evaluate("f.race.splits=f.race.event.gates.map((_,i)=>55000*i/(f.race.event.gates.length-1));f.race.finishAt(55000);f.updateHud()");
+  for (const [w,h] of [[390,844],[844,390]]) {
+    await size(w,h,true);
+    assert.ok(await evaluate("visible('#raceReview') && separate('#callout','.stage-controls') && visible('#reviewMapButton') && fits()"),
+      w + '×' + h + ' finish alignment');
+    await capture('results-' + w);
+  }
+  await evaluate("click('reviewMapButton')");
+  assert.ok(await evaluate("visible('#mapReturn') && visible('#bigMap') && fits()"));
+  await capture('review-map');
+  // Exercise real projected nameplates with three AI riders close enough to share screen space.
+  await evaluate(`
+    click('mapReturn','exitActivity','settingsButton','settingsHudAuto');
+    change('settingsTouchSize',100);
+    click('settingsContinue');
+    change('raceMode','team');change('aiCount','3');click('startTrial');
+    const rivals=[...f.race.rivals];
+    f.race.freeRide();
+    const pose=(distance,offset)=>{
+      const frame=f.courseFrame(f.race.event.path,distance);
+      const p=frame.p.map((v,k)=>v+frame.side[k]*offset);
+      return { position:f.courseGround(f.race.event,p), heading:Math.atan2(frame.f[2],frame.f[0]) };
+    };
+    f.race.rivals=rivals;
+    Object.assign(f.race.rider,pose(15,0),{speed:0});
+    f.race.moved=true;
+    f.cameraRevision++;
+    rivals.forEach((rider,i)=>Object.assign(rider,{
+      pose:{ ...pose(i===1 ? 18 : 16.6,(i-1)*1.32), id:rider.id, vehicle:'bike',
+        name:'Team rider 0'+(i+1), speed:0, travel:16, steering:0 }
+    }));
+    f.updateHud();
+  `);
+  await wait("['#onlineTag0','#onlineTag1','#onlineTag2'].every(visible)", 'AI rider tags missing');
+  await evaluate('new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))))');
+  assert.ok(await evaluate(`separate('#onlineTag0','#onlineTag1') && separate('#onlineTag0','#onlineTag2') &&
+    separate('#onlineTag1','#onlineTag2')`), 'Nearby riders must have separate nameplates');
+  await capture('rider-tags');
+  assert.deepEqual(await evaluate('uiErrors'), []);
+  console.log('verify-ui passed · desktop and offline touch · zh/en · 4 touch viewports · 150% controls');
+} finally {
+  await close();
+}

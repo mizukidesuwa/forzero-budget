@@ -1,75 +1,89 @@
 // @ts-check
-// 顺峰山「中华第一牌坊」：实景宽 88 m / 高 38 m / 主跨 35 m / 16 根龙柱。
-// 游戏单位 = 实景 ÷ 2：宽 44 m、高 19 m、主跨 17.5 m。
-// base 为牌坊所在地面高度，所有构件 Y 值都以 base 为基准抬升。
+// 栖霭湖雾楹门。六列十二柱，明间净轴宽 17.5 m，保留原有柱脚和灯位。
+import { cross, normalize, subtract } from '../../core/math.js';
 
 /**
- * @typedef {{ box: Function, tube: Function, quad: Function }} MasonrySink
+ * @typedef {Pick<import('../../core/shape.js').Shape, 'box'|'tube'|'quad'|'triangle'>} MasonrySink
  * @typedef {{ name: string, x: number, z: number, w: number, depth: number, height: number, c: number, s: number }} CampusFixture
  */
 
 /**
- * Emit the Shunfengshan memorial archway with stone columns, lintels and tiled eaves.
+ * Emit the five openings, paired stone columns and glazed roofs of Wuying Gate.
  * @param {{ x?: number, z?: number, yaw?: number, base?: number }} spec
  * @param {{ masonry: MasonrySink, campusFixtures: CampusFixture[], lamp?: (position: number[]) => void }} sinks
  */
 export function emitParkGate(spec, { masonry, campusFixtures, lamp }) {
   const { x = 0, z = 0, yaw = 0, base = 0 } = spec;
-  const stone = '#bda990', trim = '#e4cda3', roof = '#97522f';
+  const stone = '#b6a68e', trim = '#edd7ae', roof = '#2e5955', wood = '#9d402d', gold = '#daa24c';
   const c = Math.cos(yaw), s = Math.sin(yaw);
-  /** @type {(dx: number, dz: number) => [number, number]} */
-  const at = (dx, dz) => [x + dx * c + dz * s, z - dx * s + dz * c];
-  const COLUMNS = [-22, -14.5, -8.75, 8.75, 14.5, 22];   // 6 排 = 12 柱（前后各一）
-  const tallTo = 19;
-  for (const gz of COLUMNS) {
+  /** @param {number} dx @param {number} dy @param {number} dz */
+  const at = (dx, dy, dz) => [x + dx * c + dz * s, base + dy, z - dx * s + dz * c];
+  /** @param {number} dx @param {number} dy @param {number} dz @param {number[]} size @param {string} color */
+  const block = (dx, dy, dz, size, color) => masonry.box(at(dx, dy, dz), size, color, yaw);
+  for (const gz of [-22, -14.5, -8.75, 8.75, 14.5, 22]) {
     const tall = Math.abs(gz) <= 8.75;
+    const h = tall ? 19 : 14.6;
     for (const gx of [-2.4, 2.4]) {
-      const [px, pz] = at(gx, gz);
-      const h = tall ? tallTo : 14.6;
-      masonry.box([px, base + .3, pz], [2.2, .6, 2.2], stone);
-      masonry.box([px, base + .82, pz], [1.8, .44, 1.8], trim);
-      masonry.tube([px, base + 1.0, pz], [px, base + h, pz], .85, .72, trim, 8);
+      const [px, , pz] = at(gx, 0, gz);
+      block(gx, .23, gz, [2.2, .62, 2.2], '#81776a');
+      block(gx, .79, gz, [1.89, .5, 1.89], stone);
+      masonry.tube(at(gx, 1.04, gz), at(gx, 1.35, gz), 1.02, .82, trim, 8, false);
+      masonry.tube(at(gx, 1.35, gz), at(gx, h, gz), .82, .72, trim, 8, false);
+      masonry.tube(at(gx, h - 1.9, gz), at(gx, h - 1.45, gz), .82, 1.1, gold, 8, false);
+      block(gx, h - 1.13, gz, [1.93, .64, 1.93], wood);
       campusFixtures.push({ name: '牌坊龙柱', x: px, z: pz, w: 2.2, depth: 2.2, height: base + h, c: 1, s: 0 });
-      if (Math.abs(gz) === 8.75 && lamp) {
-        const [lx, lz] = at(gx, gz - Math.sign(gz) * .94);
-        lamp([lx, base + 2.65, lz]);
+      if (tall) {
+        const lampZ = gz - Math.sign(gz) * .94;
+        block(gx, 2.65, lampZ, [.39, .68, .29], '#ffce76');
+        for (const y of [2.26, 3.04]) block(gx, y, lampZ, [.51, .11, .32], wood);
+        lamp?.(at(gx, 2.65, lampZ));
       }
     }
-    if (!tall) continue;
-    const [bx, bz] = at(0, gz);
-    masonry.box([bx, base + tallTo - .2, bz], [.5, .5, 3.2], trim);
+    block(0, h - .35, gz, [6.4, .69, 1.06], wood);
   }
-  // 三道门洞过梁 + 檐
+  // Tie the side openings into the tall centre bay and the outer pavilions.
+  for (const gz of [-11.625, 11.625]) for (const gx of [-2.4, 2.4]) {
+    block(gx, 11.3, gz, [1.08, 1.14, 5.75], wood);
+    block(gx, 11.98, gz, [1.62, .24, 5.75], roof);
+    block(gx, 10.61, gz, [1.26, .24, 5.75], gold);
+  }
+
   for (const [gz, w, h] of [[-18.2, 7.3, 15.6], [0, 17.5, 20.2], [18.2, 7.3, 15.6]]) {
-    for (const gx of [-2.4, 2.4]) {
-      const [px, pz] = at(gx, gz);
-      masonry.box([px, base + h - .4, pz], [1.15, 1.7, w], stone);
-      masonry.box([px, base + h - 1.3, pz], [1.42, .34, w + .5], trim);
-      for (let i = -3; i <= 3; i++) {
-        const [qx, qz] = at(gx, gz + i * w / 7);
-        masonry.box([qx, base + h + .5, qz], [2.1, .36, .55], trim);
-      }
-    }
+    block(0, h + .43, gz, [6.35, .54, w + 1.65], '#704431');
+    block(0, h + 2.65, gz, [.51, .39, w + 2.2], gold);
     for (const side of [-1, 1]) {
-      for (let i = 0; i < 10; i++) {
-        /** @type {(j: number, eave: boolean) => [number, number, number]} */
-        const tile = (j, eave) => {
-          const t = j / 5 - 1;
-          const [px, pz] = at(side * (eave ? 3.6 : .26), gz + t * (w / 2 + (eave ? 1.8 : .55)));
-          return [px, base + h + (eave ? .6 : 2.7) + Math.abs(t) ** 4 * .9, pz];
-        };
-        masonry.quad(tile(i, true), tile(i + 1, true), tile(i + 1, false), tile(i, false),
-          i % 2 ? roof : '#a05e39');
+      const gx = 2.4 * side;
+      block(gx, h - .59, gz, [1.18, 1.59, w + 1.1], wood);
+      block(gx, h - 1.44, gz, [1.46, .26, w + 1.32], trim);
+      for (let i = -2; i <= 2; i++) block(gx, h + .15, gz + i * w / 5, [2.12, .48, .48], gold);
+
+      // Bend the eave profile twice, with the greatest lift at the hip ends.
+      /** @param {number} t @param {number} reach @param {number} rise */
+      const edge = (t, reach, rise) => at(side * reach, h + rise + t ** 4 * reach * .31,
+        gz + t * (w / 2 + .63 + reach * .32));
+      const ribs = [[.18, 2.64], [2.1, 1.12], [3.84, .67], [3.84, .43], [3.1, .36]];
+      for (let i = 0; i < 8; i++) {
+        const t = side * (i / 4 - 1), next = t + side * .25;
+        for (let j = 1; j < ribs.length; j++) {
+          const [u, y] = ribs[j - 1], [v, y2] = ribs[j];
+          const a = edge(t, u, y), b = edge(next, u, y), d = edge(t, v, y2);
+          const color = j < 3 ? (i % 2 ? roof : '#396860') : j === 3 ? gold : wood;
+          masonry.quad(a, b, edge(next, v, y2), d, color, normalize(cross(subtract(b, a), subtract(d, a))));
+        }
       }
+      const end = gz + side * (w / 2 + .63);
+      masonry.tube(at(0, h + 2.7, end), at(0, h + 3.38, end + side * .74), .32, .10, gold, 6);
     }
-    const [cx2, cz2] = at(0, gz);
-    masonry.box([cx2, base + h + 3.0, cz2], [.55, .45, w + 2.2], trim);
   }
-  // 明间匾额：石框 + 内嵌刻字底板（masonry 顶点色管线无贴图，字面用深色石料示意）
+  // A cutout of the two peaks against a recessed turquoise plaque.
   for (const side of [-1, 1]) {
-    const [px, pz] = at(side * 2.6, 0);
-    masonry.box([px, base + 17.2, pz], [.16, 1.9, 8.2], stone);
-    masonry.box([px - side * .06, base + 17.2, pz], [.06, 1.5, 7.5], '#8f5a3c');
-    masonry.box([px - side * .10, base + 17.2, pz], [.03, .74, 6.9], '#6f442e');
+    block(side * 2.4, 17.81, 0, [1.09, 1.15, 17.5], wood);
+    block(side * 3, 17.72, 0, [.34, 2.23, 8.2], gold);
+    block(side * 3.18, 17.72, 0, [.09, 1.91, 7.88], '#244748');
+    const n = [side * c, 0, -side * s];
+    for (const [z0, w, h] of [[-1.15, 1.84, 18.48], [1.26, 1.73, 18.03]]) {
+      masonry.triangle(at(side * 3.25, 17.09, side * (z0 + w)), at(side * 3.25, 17.09, side * (z0 - w)),
+        at(side * 3.25, h, side * z0), gold, n);
+    }
   }
 }

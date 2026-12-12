@@ -1,6 +1,6 @@
 // @ts-check
 import { riderSkinRules } from '../data/rider-skins.js';
-import { extractSkinJsonText, validateSkinProposal, validateSkinSpec } from '../ride/rider-skin.js';
+import { extractSkinJsonText, reservedSkinId, validateSkinProposal, validateSkinSpec } from '../ride/rider-skin.js';
 
 /** @typedef {import('../ride/rider-skin.js').SkinSpec} SkinSpec */
 /** @typedef {{path:string, reason:string, start?:number, end?:number}} Diagnostic */
@@ -82,6 +82,9 @@ export function inspectSkinImport(text) {
   const diagnostics = [...result.diagnostics];
   if (spec && (spec.class!=='model' || !spec.model?.parts.length)) diagnostics.push({
     path:wrapped?'spec.class':'class',reason:'模型文件必须是 class=model，并包含完整 model.parts。',
+  });
+  if (spec && reservedSkinId(spec.id)) diagnostics.push({
+    path:wrapped?'spec.id':'id', reason:'此皮肤 ID 已保留，请更换 ID。',
   });
   return {
     text:source,spec:diagnostics.length ? null : spec ?? null,

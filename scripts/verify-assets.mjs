@@ -1,3 +1,9 @@
+import { groundCoverPixels } from '../src/render/ground-cover.js';
+import { groundCover } from '../src/data/map-assets.js';
+import { SceneShape } from '../src/core/shape.js';
+import { cross, dot, subtract } from '../src/core/math.js';
+import { compactStaticVertices, staticStride, enableStaticAttributes } from '../src/render/static-vertices.js';
+import { verifyLakeArchitecture } from './lib/verify-lake-architecture.mjs';
 import { emitFrontageCourse } from '../src/world/assets/index.js';
 import { frontageMaterial } from '../src/data/map-assets.js';
 import { createLabelTextures, uploadStaticInstances } from '../src/render/mesh-resources.js';
@@ -19,6 +25,7 @@ import {
   emitLowHedgeBorder,
   emitLowTree,
   emitMountainTree,
+  emitParkBackdropBuilding,
   emitParkBench,
   emitParkShuttleVehicle,
   emitPlanter,
@@ -38,6 +45,107 @@ import {
   emitTimberJetty,
   emitMountainPine,
 } from '../src/world/assets/index.js';
+
+verifyLakeArchitecture();
+
+// Cross staging growth boundaries, edit a previously emitted vertex and
+// append again. Preserve the same indices and binary64 values as Shape.
+{
+  const staged = new SceneShape(), reference = new game.Shape();
+  for (const mesh of [staged, reference]) {
+    for (let i = 0; i < 175; i++) {
+      mesh.ellipsoid([i/7, 1, i/11], [.51, .92, .7], '#89a578', 9, 7);
+      if (i === 2) mesh.vertices[1] += .1234567890123;
+    }
+    mesh.box([5, 2, 1], [1, 2, 3], '#998876', .78);
+  }
+  assert.deepEqual(staged.vertices, Float64Array.from(reference.vertices));
+  assert.deepEqual(staged.indices, reference.indices);
+  staged.clearGeometry();
+  assert.equal(staged.vertices.buffer.byteLength, 0);
+  assert.equal(staged.indices.length, 0);
+  assert.equal(staged.vertex([1,2,3], [0,1,0], [1,1,1]), 0);
+  assert.equal(staged.vertices.length, 11);
+}
+
+// Cross-lane edges must not paint a dirt stripe through the centre of the road.
+{
+  const road = new game.Shape();
+  road.triangle([4.5,0,3.5],[4.5,0,15.5],[16.5,0,15.5],'#aaa',[0,1,0],[[1,4],[1,16],[-1,16]]);
+  const domain = { x:0, z:0, shoulders:true };
+  const sites = [{ x:25.5, z:10.5, r:3 }];
+  const pixels = groundCoverPixels(domain, sites, road);
+  const read = (x,z) => pixels[x+z*groundCover.size];
+  assert.equal(read(4,8), 255);
+  assert.ok(read(5,8) > read(6,8));
+  assert.equal(read(10,15), 128);
+  assert.equal(read(25,10), 0);
+  assert.ok(read(26,10) < read(27,10));
+  assert.equal(groundCoverPixels({...domain,shoulders:false},sites,road)[4+8*groundCover.size],128);
+  assert.deepEqual(pixels, groundCoverPixels(domain,sites,road));
+}
+
+// The shader consumes the same world coordinates and UVs, even for long road chains
+// and negative frontage codes. Test aliasing on a nonzero typed array offset.
+{
+  const source = new Float32Array(11 * 101 + 2).subarray(1, -1);
+  const random = game.randomSource(555);
+  for (let i = 0; i < source.length; i += 11) {
+    source.set([i, -i, random(), ...game.normalize([random()-.5, random()-.5, random()-.5]),
+      random(), random(), random(), i * 17.13, -i * 18.549], i);
+  }
+  const extended = source.slice();
+  extended[extended.length - 3] = 1.01;
+  const original = extended.slice();
+  assert.equal(compactStaticVertices(extended), null);
+  assert.deepEqual(extended, original);
+  const before = source.slice(), bytes = compactStaticVertices(source);
+  assert.equal(bytes.buffer, source.buffer);
+  assert.equal(bytes.byteLength, 101 * staticStride);
+  const signed = new Int8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  for (let i = 0, j = 0; i < before.length; i += 11, j += staticStride) {
+    for (let a = 0; a < 3; a++) {
+      assert.equal(source[j/4+a], before[i+a]);
+      assert.ok(Math.abs(signed[j+12+a]/127 - before[i+3+a]) <= .5/127 + 1e-7);
+      assert.ok(Math.abs(bytes[j+16+a]/255 - before[i+6+a]) <= .5/255 + 1e-7);
+    }
+    assert.equal(source[j/4+5], before[i+9]);
+    assert.equal(source[j/4+6], before[i+10]);
+  }
+  const pointers = [];
+  enableStaticAttributes({ FLOAT: 1, BYTE: 2, UNSIGNED_BYTE: 3, enableVertexAttribArray() {},
+    vertexAttribPointer(...args) { pointers.push(args); } });
+  assert.deepEqual(pointers, [[0,3,1,false,28,0],[1,4,2,true,28,12],[2,4,3,true,28,16],[3,2,1,false,28,20]]);
+}
+
+// The fifth building in the north-bank row is oblique. Its packed normal
+// crosses a projection bin within a single pane grid, unlike the authored one.
+{
+  const scenery = new game.Shape(), yaw = .05;
+  emitParkBackdropBuilding({ x:-51 + 97 * Math.cos(yaw), z:-157 + 97 * Math.sin(yaw),
+    width:17, depth:14, height:25, yaw, color:'#c2b29b' }, { scenery });
+  const source = Float32Array.from(scenery.vertices);
+  const bytes = compactStaticVertices(source.slice());
+  const signed = new Int8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const project = (index, packed) => {
+    const i = index * 11, n = index * staticStride + 12;
+    const nx = packed ? signed[n] / 127 : source[i+3];
+    const nz = packed ? signed[n+2] / 127 : source[i+5];
+    return Math.floor((source[i] * nx + source[i+2] * nz) * .73 + .379) & 255;
+  };
+  let split = 0;
+  for (let i = 0; i < scenery.indices.length; i += 3) {
+    const face = scenery.indices.slice(i, i + 3);
+    if (source[face[0] * 11 + 10] > -frontageMaterial.origin) continue;
+    const expected = project(face[0], false);
+    if (face.some(v => project(v, true) !== project(face[0], true))) split++;
+    for (const v of face) {
+      assert.equal(project(v, false), expected, 'The authored wall lies in one lighting bin');
+      assert.equal(bytes[v * staticStride + 19], expected, 'All corners retain the pre-quantization window seed');
+    }
+  }
+  assert.ok(split > 0, 'The fixture must reproduce the split caused by projecting packed normals');
+}
 
 const fence = game.gordonNorthFence;
 const fakeGpu = { Mesh: class { } };
@@ -379,6 +487,37 @@ for (const shape of mountainShapes) {
   assert.ok(shape.indices.length > 0);
   assert.ok(shape.vertices.every(Number.isFinite));
 }
+// Imported v7 assets must keep their physical envelope while the lit surfaces change.
+const hallSpec = { x: 162, z: 111, width: 16, depth: 9, height: 7.5, style: 'brick', yaw: .38 };
+const hall = new game.Shape(), duplicateHall = new SceneShape(), villa = new game.Shape(), narrowArcade = new game.Shape();
+emitColonialHouse(hallSpec, { scenery: hall });
+emitColonialHouse(hallSpec, { scenery: duplicateHall });
+assert.equal(digest(hall), digest(duplicateHall));
+emitColonialHouse({ x: 0, z: 0, width: 7, depth: 5, height: 4, style: 'stone' }, { scenery: villa });
+emitMasonryArch({ x: 0, z: 0, width: 4, depth: 1.4, height: 3, bays: 8 }, { scenery: narrowArcade });
+assert.deepEqual(chimneyFootprints, [[14, -12, 2.2 * 1.15, 2.2 * 1.15, .4, 15]]);
+for (const [name, shape, limit] of [
+  ['Tai Tam engine hall', hall, 960], ['cottage', villa, 300], ['stack', landmarkShapes[1], 196],
+  ['granite arcade', masonryArchShape, 380], ['narrow arcade', narrowArcade, 760],
+  ['parapet', stoneParapetShape, 180], ['pine', landmarkShapes[3], 72], ['crag', mountainShapes[2], 45],
+]) {
+  const { vertices, indices } = shape;
+  assert.ok(indices.length > 0 && indices.length <= limit * 3, name + ' triangle budget');
+  for (let i = 0; i < indices.length; i += 3) {
+    const [a, b, c] = indices.slice(i, i + 3).map(index => vertices.slice(index * 11, index * 11 + 6));
+    const face = cross(subtract(b, a), subtract(c, a));
+    assert.ok(Math.hypot(...face) > 1e-8, name + ' collapsed face ' + i / 3);
+    for (const v of [a, b, c]) assert.ok(dot(face, v.slice(3)) > 0, name + ' inverted normal ' + i / 3);
+  }
+}
+// A reversed face and reversed normal agree with each other, but blacken a sunlit crown.
+for (const shape of [landmarkShapes[3], mountainShapes[2]]) {
+  const v = shape.vertices, ys = v.filter((_, i) => i % 11 === 1), peak = Math.max(...ys);
+  for (let i = 0; i < v.length; i += 11) if (v[i + 1] === peak) assert.ok(v[i + 4] > 0);
+}
+const rim = new Set(), flue = landmarkShapes[1].vertices;
+for (let i = 0; i < flue.length; i += 11) if (flue[i + 1] === 15) rim.add([flue[i], flue[i + 2]].join(','));
+assert.equal(rim.size, 8, 'square chimney lip and open flue');
 assert.equal(gatePalmSolids.length, 1);
 assert.equal(gateRailFootprints.length, 1);
 assert.deepEqual(gateRailFootprints[0].slice(0, 4), [2, 0, 4, .085]);
@@ -398,20 +537,35 @@ emitFrontageCourse({face,left:-3,right:3,base:4,top:13,bays:3,floors:3,
 assert.deepEqual(materialProbe.indices,[0,1,2,0,2,3]);
 assert.deepEqual([materialProbe.vertices[9],materialProbe.vertices[10],materialProbe.vertices[31],materialProbe.vertices[32]],
   [frontageMaterial.familyStride,-frontageMaterial.origin,frontageMaterial.familyStride+3,-frontageMaterial.origin-3]);
-const preExtraction = {
-  szu: '198a23355f1bd938b822b5019fbbe1fb54fbf6ddbfa31b43b52f30ee6a24bf1a',
-  ucl: JSON.parse(readFileSync(new URL('./fixtures/ucl-streetscape-3.1.13.json', import.meta.url), 'utf8')).geometryHash,
-  shunde: JSON.parse(readFileSync(new URL('./fixtures/shunde-riding-art.json', import.meta.url), 'utf8')).geometryHash,
-};
-for (const campus of ['shunde', 'szu', 'ucl']) {
+const architecture = JSON.parse(readFileSync(new URL('./fixtures/campus-architecture-5.json', import.meta.url), 'utf8'));
+for (const campus of ['shunde', 'szu', 'ucl', 'shunde2']) {
   game.setActiveCampus(campus);
   game.buildRidingScene(campus);
+  const expected = architecture.landscapes[campus];
+  let staticTriangles = 0;
+  for (const [key, stats] of Object.entries(expected.shapes)) {
+    const shape = game[key];
+    assert.deepEqual({verts: shape.vertices.length/11, tris: shape.indices.length/3}, stats, campus+' '+key);
+  }
   const hash = createHash('sha256');
   for (const shape of game.worldShapes) {
+    if (shape !== game.terrain) staticTriangles += shape.indices.length / 3;
     hash.update(Buffer.from(Float64Array.from(shape.vertices).buffer));
     hash.update(Buffer.from(Uint32Array.from(shape.indices).buffer));
   }
   hash.update(JSON.stringify(game.treeSites));
-  assert.equal(hash.digest('hex'), preExtraction[campus], campus);
+  assert.equal(hash.digest('hex'), expected.geometryHash, campus);
+  assert.equal(staticTriangles, expected.totalStaticTris, campus+' non-terrain geometry');
+  let rockVertices = 0;
+  for (const shape of [game.masonry,game.scenery,game.urban]) {
+    const v = shape.vertices;
+    for (let i = 0; i < v.length; i += 11) {
+      if (v[i+9] <= 1.99 || Math.abs(v[i+10]) >= .001) continue;
+      assert.equal(shape === game.scenery && campus === 'shunde', true, 'Only Shenbu cuts use the rock tag');
+      assert.ok(v[i+4] > 0 && v[i+9] === 2 && v[i+10] === 0, 'Upright cut normal and exact rock tag');
+      rockVertices++;
+    }
+  }
+  assert.equal(rockVertices, campus === 'shunde' ? 904*3 : 0, campus+' tagged rock vertices');
 }
-console.log('All 3 maps match the ordered geometry snapshots, materials and tree positions.');
+console.log('All 4 maps match the ordered geometry snapshots, materials and tree positions.');

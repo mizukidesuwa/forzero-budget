@@ -1,9 +1,9 @@
 import { signCanvas } from '../core/canvas.js';
 import {
   ROAD_Y, add, clamp, dot, length, lerpPoint, mix,
-  normalize, placement, random, range, scale, subtract, tint, transform, unitRight,
+  normalize, placement, range, scale, subtract, transform, unitRight,
 } from '../core/math.js';
-import { PreparedShape, Shape, readShapeGeometry } from '../core/shape.js';
+import { PreparedShape, SceneShape, Shape, readShapeGeometry } from '../core/shape.js';
 import { getActiveCampus } from '../core/state.js';
 import { getCampusProvider } from './registry.js';
 import { courseDeckRiseAt } from './query.js';
@@ -14,13 +14,13 @@ import { emitDeciduous, emitPalm } from './assets/trees.js';
 import { ROAD_CELL, streetCell } from './spatial-grid.js';
 
 export const terrain = new PreparedShape();
-export const masonry = new Shape();
-export const pavement = new Shape();
+export const masonry = new SceneShape();
+export const pavement = new SceneShape();
 export const road = new PreparedShape();
-export const foliage = new Shape();
-export const scenery = new Shape();
+export const foliage = new SceneShape();
+export const scenery = new SceneShape();
 export const water = new Shape();
-export const urban = new Shape();
+export const urban = new SceneShape();
 
 // Visual LOD uses the same vertices as these full-detail solids.
 foliage.lodEllipsoids = [];
@@ -127,60 +127,6 @@ export function palm(x, z, size, light = true) {
 export function wallPanel(shape, x, y, z, w, h, color, nx, nz) {
   const dx = nz * w * .5, dz = -nx * w * .5, lo = y - h * .5, hi = y + h * .5;
   shape.quad([x - dx, lo, z - dz], [x + dx, lo, z + dz], [x + dx, hi, z + dz], [x - dx, hi, z - dz], color, [nx, 0, nz]);
-}
-
-export function academicBlock({ x, z, w, depth, floors, palette }) {
-  const [plaster, trim, dark, roof] = palette;
-  const front = z + depth / 2, back = z - depth / 2, postH = 2.48, spacing = 1.93;
-  const h = postH + floors * spacing;
-  const bayCount = Math.floor(w / 2.1);
-  const bay = w / bayCount;
-  masonry.box([x, .16, z + .7], [w + 1.6, .32, depth + 2.9], '#b6b295');
-  masonry.box([x, .34, z + .4], [w + .83, .23, depth + 1.8], trim);
-  masonry.box([x, 1.38, z - .28], [w - .2, 2.34, depth - .80], dark);
-  masonry.box([x, (postH + h) / 2, z], [w, h - postH, depth], plaster);
-  masonry.box([x, postH, z], [w + .38, .28, depth + .48], trim);
-  for (let i = 0; i <= bayCount; i++) {
-    const p = x - w / 2 + .12 + (w - .24) * i / bayCount;
-    masonry.box([p, 1.37, front - .02], [.35, 2.18, .50], trim);
-    masonry.box([p, .37, front], [.45, .29, .61], tint(trim, .8));
-  }
-  for (let f = 0; f < floors; f++) {
-    const y = postH + .91 + spacing * f;
-    masonry.box([x, y - .71, front + .065], [w, .13, .22], tint(trim, .92));
-    masonry.box([x, y + .8, back - .05], [w, .15, .20], trim);
-    for (let i = 0; i < bayCount; i++) {
-      const p = x - w / 2 + bay * (i + .5);
-      const shade = random();
-      const glass = shade > .61 ? '#809592' : shade > .21 ? '#6d8884' : '#526c6b';
-      wallPanel(masonry, p, y, front + .062, bay * .74, 1.30, trim, 0, 1);
-      wallPanel(masonry, p, y, front + .113, bay * .65, 1.15, dark, 0, 1);
-      wallPanel(masonry, p, y + .013, front + .138, bay * .61, 1.08, glass, 0, 1);
-      wallPanel(masonry, p, y + .34, front + .162, bay * .61, .075, tint(glass, 1.24), 0, 1);
-      wallPanel(masonry, p, y, front + .172, .053, 1.10, dark, 0, 1);
-      wallPanel(masonry, p, y, back - .089, bay * .64, 1.16, glass, 0, -1);
-      if (f === 0) {
-        masonry.box([p, 1.50, front - .67], [bay * .73, 1.75, .11], '#3c5651');
-        masonry.box([p, 1.5, front - .59], [.08, 1.76, .045], '#a2a087');
-      }
-    }
-    for (const side of [-1, 1]) {
-      for (let i = 0; i < Math.floor(depth / 2.07); i++) {
-        const p = back + 1.3 + i * 1.9;
-        wallPanel(masonry, x + side * (w / 2 + .105), y, p, 1.39, 1.20, trim, side, 0);
-        wallPanel(masonry, x + side * (w / 2 + .149), y, p, 1.23, 1.04, '#6d8581', side, 0);
-      }
-    }
-  }
-  masonry.box([x, h + .12, z], [w + .6, .28, depth + .57], trim);
-  masonry.box([x, h + .37, z], [w + .45, .27, depth + .36], roof);
-  masonry.box([x, h + .54, z], [w + .73, .10, depth + .57], tint(roof, 1.12));
-  masonry.box([x, h + .74, z], [w - 1.67, .35, depth - 1.34], tint(plaster, .94));
-  for (let i = 0; i < Math.floor(w / 8); i++) {
-    const sx = x - w / 2 + 3.6 + i * 7.3;
-    masonry.box([sx, h + 1.02, z - 1.6], [2.15, .56, 2.75], '#a6aaa0');
-    masonry.box([sx, h + 1.37, z - 1.6], [2.34, .15, 2.91], tint(roof, 1.09));
-  }
 }
 
 export function travelTable(positions, width = 3.52) {
@@ -401,7 +347,7 @@ export function buildingNameplate(block) {
     ctx.fillText(block.use, w / 2, 153);
   });
   const w = Math.max(3.3, 1.12 * block.name.length);
-  plate(canvas, [block.x, 2.87, block.z + block.depth / 2 + .22], w, .90);
+  plate(canvas, [block.x, 2.87, block.z + block.depth / 2 + .66], w, .90);
   if (block.x > 37) plate(canvas, [block.x + block.w / 2 + .176, 3.36, block.z], w, .90, Math.PI / 2);
 }
 

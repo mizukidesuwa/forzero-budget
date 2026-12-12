@@ -2,7 +2,7 @@ import { windowCourse } from './block-fronts.js';
 import { frontageMaterial as family } from '../../../data/map-assets.js';
 import { ioeConcourse } from '../../../data/map-assets.js';
 import { facadeOf, lotBox, lotPart, lotPoint, masonry, pavement, scenery } from '../../geometry.js';
-import { emitCantedBay, emitSashWindow, emitSteppedGable, emitStreetTreeBed } from '../../assets/index.js';
+import { emitCantedBay, emitFanlight, emitSashWindow, emitSteppedGable, emitStreetTreeBed } from '../../assets/index.js';
 
 const sinks = { masonry };
 const brick = '#9b5341',
@@ -34,36 +34,72 @@ function rearWindows(lot,side,floors,base,pitch,spacing) {
   windowCourse(face,-face.width/2,face.width/2,base,base+floors*pitch-.20,
     Math.max(1,Math.round(face.width/spacing)),floors,family.sash,'#a18470');
 }
-export function terraceBlock(lot, side, tone = brick) {
-  const h = lot.height,
-    f = facadeOf(lot, side),
-    houses = Math.max(1, Math.round(f.width / 6.5));
-  const width = f.width / houses,
-    pitch = (h - 1.2) / 4;
-  lotBox(lot, 0, h / 2, 0, lot.w, h, lot.depth, tone);
-  cornice(lot, h - 0.34, 0.28, 0.28, limestone);
-  for (const direction of [0, 1, 2, 3]) if (direction !== side) rearWindows(lot, direction, 4, 0, pitch, 3.35);
-  for (let i = 0; i < houses; i++) {
-    const u = (i + 0.5 - houses / 2) * width;
-    const wall = [tone, '#8b6453', '#a07961', '#8b6958'][i % 4];
-    f.panel(u, h * 0.5, width - 0.1, h - 0.9, wall, 0.04);
-    f.panel(u, pitch * 0.49, width - 0.1, pitch, '#cabb9e', 0.12);
-    for (let row = 0; row < 4; row++)
-      for (let col = 0; col < 3; col++) {
-        const pos = u + (col - 1) * width * 0.3;
-        if (row === 0 && col === 0) {
-          beam(f, pos, 1.36, 0.16, width * 0.24, 2.7, 0.3, limestone);
-          f.panel(pos, 1.17, width * 0.18, 2.33, ['#283e39', '#472f30', '#273843'][i % 3], 0.37);
-          f.panel(pos, 2.4, width * 0.18, 0.32, '#535e5c', 0.38);
-          beam(f, pos, 0.1, 0.43, width * 0.32, 0.2, 0.86, '#aa9b84');
-        } else sash(f, pos, pitch * row + 0.73, 0.15, width * 0.205, pitch * (row === 1 ? 0.68 : 0.57));
-      }
-    beam(f, u, h - 0.12, 0.17, width - 0.09, 0.24, 0.4, '#c6b8a1');
-    // Party-wall chimney stacks break the roof silhouette at each house.
-    beam(f, u - width * 0.4, h + 0.75, -2.5, 0.85, 1.55, 1.38, wall);
-    for (const du of [-0.21, 0.21]) beam(f, u - width * 0.4 + du, h + 1.77, -2.5, 0.24, 0.49, 0.29, terra);
-    f.panel(u + width * 0.17, 0.92, width * 0.54, 0.095, '#353c3a', 0.65);
-    for (const du of [-0.23, 0, 0.23]) f.panel(u + width * (0.17 + du), 0.5, 0.065, 0.91, '#424341', 0.65);
+// A frontage range shares its roofline, but each house gets its own open area,
+// first-floor ironwork, chimney stack and fanlight facing the street.
+export function terraceBlock(lot, side, tone=brick) {
+  const h=lot.height, f=facadeOf(lot,side), square=lot.style==='terrace';
+  const houses=Math.max(1,Math.round(f.width/(square?5.65:6.5)));
+  const width=f.width/houses, base=Math.min(3.42,h*.26);
+  const walls=square?[tone,'#857462','#907d6a','#7d6c60']:[tone,'#8b6453','#a07961','#8b6958'];
+  const doors=['#2b4845','#503835','#283a46','#47503d'], rail='#3d4646';
+  lotBox(lot,0,h/2,0,lot.w,h,lot.depth,tone);
+  cornice(lot,h-.34,.28,.28,limestone);
+  // Two pitches with an inset slate roof behind the continuous parapet.
+  const depth = side%2 ? lot.w : lot.depth;
+  const deck = Math.min(2.8,depth*.32);
+  for (const edge of [0,-depth]) {
+    const run = edge===0 ? -deck : deck;
+    const a = f.point(-f.width/2,h,edge), b = f.point(f.width/2,h,edge);
+    const c = f.point(f.width/2,h+1.86,edge+run), d = f.point(-f.width/2,h+1.86,edge+run);
+    const scale = 1/Math.hypot(1.86,deck), out = -Math.sign(run)*1.86*scale;
+    const n = [f.normal[0]*out,deck*scale,f.normal[2]*out];
+    if(edge===0) masonry.quad(a,b,c,d,'#525d61',n);
+    else masonry.quad(b,a,d,c,'#62696a',n);
+  }
+  beam(f,0,h+1.79,-depth/2,f.width,.14,depth-2*deck,'#696969');
+  for (const sign of [-1,1]) {
+    const u = sign*f.width/2;
+    const n = [sign*Math.cos(f.yaw),0,-sign*Math.sin(f.yaw)];
+    masonry.quad(f.point(u,h,0),f.point(u,h,-depth),f.point(u,h+1.86,deck-depth),f.point(u,h+1.86,-deck),tone,n);
+  }
+  for(let k=0;k<4;k++) if(k!==side) rearWindows(lot,k,4,0,h/4,2.8);
+  for(let i=0;i<houses;i++) {
+    const u=(i+.5-houses/2)*width, left=u-width/2, wall=walls[i%walls.length];
+    const door=u-width/3, leaf=width*.18;
+    windowCourse(f,left,left+width,.08,base,3,1,family.arcade,'#c7baa6');
+    windowCourse(f,left,left+width,base,h-.46,3,3,family.sash,wall);
+    f.panel(door,base*.35,leaf+.16,base*.68,limestone,.11);
+    f.panel(door,base*.35,leaf,base*.65,doors[i%doors.length],.16);
+    for(const du of [-.22,.22]) for(const row of [.23,.49])
+      f.panel(door+du*leaf,base*row,leaf*.31,base*.20,'#293536',.195);
+    f.panel(door+leaf*.32,base*.34,.062,.135,'#b9985c',.22);
+    emitFanlight({...placed(f,door,base*.675,.18,leaf,Math.min(leaf*.5,base*.24)),stone:limestone}, sinks);
+    for (const s of [-1,1]) {
+      const jamb = door+s*(leaf*.5+.085);
+      f.panel(jamb,base*.36,.14,base*.61,limestone,.21);
+      f.panel(jamb,base*.65,.22,.15,'#e6dbc7',.23);
+    }
+    beam(f,door,.105,.43,leaf+.53,.21,.86,'#ad9e8b');
+    beam(f,u,base,.11,width-.04,.19,.35,limestone);
+    // Cast-iron balcony rails and basement area bars. Use one surface
+    // per bar, with a physical cap that reads as a silhouette at street level.
+    const area=u+width/6, span=width*.58;
+    for(const y of [.27,.91]) f.panel(area,y,span,.065,rail,.62);
+    for(let k=0;k<=6;k++) f.panel(area+span*(k/6-.5),.53,.042,.92,rail,.59);
+    if((i+side)%3!==1) {
+      beam(f,u,base+.32,.23,width-.41,.14,.73,'#b8ac9a');
+      beam(f,u,base+1.19,.52,width-.49,.067,.065,rail);
+      for(let k=0;k<=10;k++) f.panel(u+(width-.53)*(k/10-.5),base+.78,.042,.82,rail,.52);
+    }
+    f.panel(u,h-.17,width-.09,.29,'#c6b8a1',.17);
+    beam(f,u-width*.40,h+1.35,-deck,.85,2.71,1.38,wall);
+    beam(f,u-width*.40,h+2.68,-deck,1,.14,1.46,limestone);
+    for(const du of [-.21,.21]) beam(f,u-width*.40+du,h+2.96,-deck,.24,.49,.29,terra);
+    const bay = Math.min(1.35,width*.25);
+    beam(f,u,h+.72,-deck*.48,bay,1.30,deck*.66,'#706c65');
+    f.panel(u,h+.78,bay-.24,.85,'#455564',-deck*.15+.04);
+    f.panel(u,h+.78,.06,.85,limestone,-deck*.15+.08);
+    beam(f,u,h+1.37,-deck*.48,bay+.16,.14,deck*.78,'#a6a392');
   }
 }
 

@@ -52,22 +52,48 @@ export function emitStreetTreeBed({x,z,yaw,includeTree=true},{scenery,footprint}
 /**
  * Emit a wooden park bench with dark metal legs and three backrest slats.
  * @param {{ x: number, z: number, y?: number, yaw?: number }} spec
- * @param {{ scenery: FurnitureBoxSink }} sinks
+ * @param {{ scenery: FurnitureBoxSink, groundAt?:(x:number,z:number)=>number }} sinks
  */
-export function emitParkBench({ x, z, y = 0, yaw = 0 }, { scenery }) {
-  const m = placement([x, y, z], 0, yaw);
+export function emitParkBench({ x, z, y = 0, yaw = 0 }, { scenery, groundAt }) {
+  // Keep the timbers level while each foot meets all four of its contacts.
+  const c = Math.cos(yaw), s = Math.sin(yaw);
+  const feet = [-.79, .79].map(d => {
+    const contacts = [];
+    for (const u of [d - .05, d + .05]) for (const v of [-.29, .29]) {
+      contacts.push(groundAt ? groundAt(x + u*c + v*s, z - u*s + v*c) : 0);
+    }
+    return { d, low: Math.min(...contacts), high: Math.max(...contacts) };
+  });
+  const base = Math.max(...feet.map(f => f.high));
+  const m = placement([x, y + base, z], 0, yaw);
   /**
    * @param {readonly [number, number, number]} p
    * @param {readonly [number, number, number]} size
    * @param {string} color
    */
   const box = (p, size, color) => scenery.box(transform(m, p), size, color, yaw);
-  for (const d of [-.79, .79]) {
-    box([d, .235, 0], [.10, .47, .58], '#3f5145');
+  for (const { d, low } of feet) {
+    const extension = base - low;
+    box([d, .235 - extension*.5, 0], [.10, .47 + extension, .58], '#3f5145');
     box([d, .59, -.23], [.075, .67, .072], '#3c4b3f');
   }
   for (let i = 0; i < 5; i++) box([0, .451, -.245 + i * .112], [2.07, .078, .088], i % 2 ? '#b88755' : '#c68c59');
   for (let i = 0; i < 3; i++) box([0, .65 + i * .14, -.25], [2.07, .102, .069], '#ab784d');
+}
+
+/**
+ * Tapered hatch markings at the end of a wider, paved connector.
+ * @param {{count:number,step:number,inner:number,outer:number,width:number,color:string}} spec
+ * @param {{scenery:Pick<import('../../core/shape.js').Shape,'quad'>, point:(d:number,lateral:number)=>number[]}} sinks
+ */
+export function emitMergeHatching({ count, step, inner, outer, width, color }, { scenery, point }) {
+  for (const side of [-1, 1]) for (let i = 0; i < count; i++) {
+    const d = (i + .35) * step, span = (outer - inner) * (1 - i / count);
+    const a = side * outer, b = side * (outer - span);
+    const edge = [point(d, a), point(d + width, a), point(d + width + span, b), point(d + span, b)];
+    if (side > 0) edge.reverse();
+    scenery.quad(edge[0], edge[1], edge[2], edge[3], color);
+  }
 }
 
 /**

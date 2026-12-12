@@ -30,7 +30,7 @@ import { createRideFeedback } from '../ride/ride-feedback.js';
 import { currentTerrainContact } from '../ride/terrain-contact.js';
 import {
   bicycleRigCache,
-  poweredPose, riderSkinBodyCache, uploadPoweredRig,
+  poweredRiderPose, riderSkinBodyCache, uploadPoweredRig,
 } from '../ride/models.js';
 import { tuning190 } from '../ride/tuning-rules.js';
 import {
@@ -59,6 +59,7 @@ import { installRaceOptions, updateRaceOptions } from './race-options.js';
 import { getChaseHud, getCourierHud, getOnlineChaseHud, localActivityExitLabel } from './mode-hud.js';
 import { describeCheckpoint, describeRaceCallout, describeRaceNavigation } from './race-hud.js';
 import { createRaceReviewController } from './race-review-ui.js';
+import { createProjectedLabels } from './projected-labels.js';
 import { createSceneHud } from './scene-hud.js';
 import { createSeedDialogController } from './seed-dialog.js';
 import { installBudgetChallenges } from './budget-challenge-ui.js';
@@ -244,7 +245,7 @@ function rebuildCourseHud() {
   ui.coursePicker.value=event.id;
   setRawText(ui.courseBrief,courseDescription(event));
   const distance=event.stages?message`${(event.length/1000).toFixed(2)} 公里`:message`${Math.round(event.length)} 游戏米`;
-  setRawText(ui.courseFacts,courseTitle(event)+' · '+distance);
+  setRawText(ui.courseFacts,distance);
   updateElevationMap();
   const goldTime=timeLabel(race.medalTimes.gold);
   setRawText(ui.goldGoal,event.stages?message`${count} 个赛段 · 金牌 ${goldTime}`:message`${count} 个检查点 · 金牌 ${goldTime}`);
@@ -871,17 +872,6 @@ function initInput() {
   document.addEventListener('fullscreenchange',fullscreenLabel);
 }
 
-function projectTag(element, camera, point, width, height) {
-  const clip = transform(camera.vp,point);
-  const x = (.5 + .5 * clip[0]/clip[3]) * width;
-  const y = (.5 - .5 * clip[1]/clip[3]) * height;
-  element.hidden = !(clip[3] > .1 && x > 32 && x < width-32 && y > 42 && y < height-22);
-  if (!element.hidden) {
-    element.style.transform = 'translate3d(' + x.toFixed(1) + 'px,' + y.toFixed(1) +
-      'px,0) translate(-50%,-100%)';
-  }
-}
-
 function unavailable(message) {
   document.getElementById('bootLoader')?.setAttribute('hidden','');
   ready = false;
@@ -951,8 +941,6 @@ async function run() {
   };
   const vehicleSkin = (entry, vehicle) =>
     entry && skinAllowedOnVehicle(entry.skin, vehicle) ? entry : standardSkinEntry;
-  const activeSkinMesh = (entry, vehicle) =>
-    vehicle === 'bike' ? entry.bikeBodyMesh : vehicle === 'chair' ? entry.mesh : entry.poweredBodyMesh;
   function prepareMotor(vehicle) {
     if(vehicle!=='bike'&&!motorRigs.has(vehicle)) motorRigs.set(vehicle,uploadPoweredRig(gpu,vehicle));
   }
@@ -1005,6 +993,10 @@ async function run() {
   };
   refreshBicycleModels();
   const cheer=chairCheerClock();
+  const onlineTags = [ui.onlineTag0, ui.onlineTag1, ui.onlineTag2];
+  const labels = createProjectedLabels([
+    ui.riderTag, ui.friendTag, ...onlineTags, ui.chairCheer, ui.courierTag, ui.gateTag,
+  ]);
   const courierBeacon=new gpu.Mesh(makeCourierBeaconShape());
   function ghostMeshes(ghost,limbMesh=ghostLimbs) {
     if (!ghost || length(subtract(ghost.position,race.rider.position))>65) return [];
@@ -1013,14 +1005,12 @@ async function run() {
     const selectedSkin = ghost.id ? remoteSkins.get(ghost.id) ??
       (ghost.skin ? resolveSkinEntry({skinId: ghost.skin.id, skinSpec: ghost.skin}) : null) : friendSkin;
     const skinEntry = vehicleSkin(selectedSkin, kind);
-    const customSkin=activeSkinMesh(skinEntry,kind);
     if(kind!=='bike') {
       const shake=(ghost.contactShake??0)*Math.sin(waterTime*42)*.14;
       const lean=(kind==='chair'?0:ghost.steering*clamp(Math.abs(ghost.speed)*.026,0,.216))+shake, rig=getRig(kind);
-      const armed=(kind==='ebike'||kind==='trail')&&customSkin&&skinEntry?.hasArms;
-      if (armed) limbMesh.arms(rig,skinEntry.skin,ghost.steering??0);
-      return poweredPose(rig,placement(add(ghost.position,[0,.006,0]),lean,-ghost.heading,pitch),ghost,customSkin,armed?limbMesh.mesh:null);
+      return poweredRiderPose(rig,placement(add(ghost.position,[0,.006,0]),lean,-ghost.heading,pitch),ghost,skinEntry,limbMesh);
     }
+    const customSkin=skinEntry.bikeBodyMesh;
     const rig=ghost.id?remoteBicycles.get(ghost.id)??ownBicycle:friendBicycle;
     const shake=(ghost.contactShake??0)*Math.sin(waterTime*42)*.16;
     const lean=ghost.steering*clamp(Math.abs(ghost.speed)*.026,0,.216)+shake;
@@ -1034,7 +1024,7 @@ async function run() {
   let renderedSettings=-1,lastStageWidth=0,lastStageHeight=0;
   const rideFeedback = createRideFeedback();
   const roadsideCamera = createRoadsideCamera();
-  let previousCamera, steering=Infinity, waterTime=0, animationId, lastCameraRevision=-1, poseRig, poseSkin;
+  let previousCamera, waterTime=0, animationId, lastCameraRevision=-1;
 
   let recordedRider, recordedSkin, recordedRig, recordedWeather;
   let lastHud = -Infinity, lastMapAt = -Infinity, lastMap;
@@ -1061,26 +1051,20 @@ async function run() {
       poseVisual.lean + visual.vibration, -poseVisual.heading, pitch);
     let riderMeshes,tagHeight=1.88;
     const skinEntry = vehicleSkin(ownSkin, rider.vehicle);
-    const customSkin=activeSkinMesh(skinEntry,rider.vehicle);
     if (firstPerson) riderMeshes = noRoute;
     else if (bicycle) {
       const angle = -.253 * (visual.steering + visual.vibration);
       const phase=rider.pedalPhase??0, tuck=Math.round((rider.tuck??0)*256)/256, stand=Math.round((rider.stand??0)*256)/256;
       const brakePitch=Math.round(visual.brakePitch*1024)/1024;
       riderMeshes = bicycleRenderPose(ownBicycle, limbs, root, {
-        turn: angle, travel: poseVisual.travel, skin: skinEntry.skin, body: customSkin, forkTravel: bicycle.forkTravel,
+        turn: angle, travel: poseVisual.travel, skin: skinEntry.skin, body: skinEntry.bikeBodyMesh, forkTravel: bicycle.forkTravel,
         options: { pedalPhase: phase, tuck, stand, brakePitch, bodyRoll: bicycle.bodyRoll },
       }).items;
-      poseRig = ownBicycle;
       tagHeight+=stand*.11-tuck*.16;
     } else {
       const steer=visual.steering+visual.vibration;
-      const rig=getRig(rider.vehicle), angle=-.25*steer, armed=(rider.vehicle==='ebike'||rider.vehicle==='trail')&&skinEntry.hasArms;
-      if (armed&&(poseRig!==rig||poseSkin!==skinEntry.skin||steering!==angle)) {
-        limbs.arms(rig,skinEntry.skin,steer);
-        poseRig=rig; poseSkin=skinEntry.skin; steering=angle;
-      }
-      riderMeshes=poweredPose(rig,root,{ steering:steer, brakePitch:visual.brakePitch, travel:poseVisual.travel },customSkin,armed?limbs.mesh:null);
+      const rig=getRig(rider.vehicle);
+      riderMeshes=poweredRiderPose(rig,root,{ steering:steer, brakePitch:visual.brakePitch, travel:poseVisual.travel },skinEntry,limbs);
       tagHeight=rig.tagHeight;
     }
     if (playback) {
@@ -1158,18 +1142,17 @@ async function run() {
     if (currentWeather().rain) drawRainOverlay(ui.weatherOverlay, rider.speed, performance.now());
     settings.updateGraphicsStatus(renderedFrame, renderedFrame.width < Math.round(width * requestedScale) ||
       renderedFrame.height < Math.round(height * requestedScale));
-    if (firstPerson) ui.riderTag.hidden = true;
-    else projectTag(ui.riderTag,previousCamera,transform(root,[-.08,tagHeight,0]),width,height);
+    labels.begin(previousCamera.vp, width, height);
+    if (!firstPerson) labels.place(ui.riderTag,transform(root,[-.08,tagHeight,0]));
     if (chasePose) {
       setText(ui.friendTag, '逃跑影子');
       const tagY = chasePose.vehicle === 'chair' ? 1.57 : 1.93;
-      projectTag(ui.friendTag, previousCamera, add(chasePose.position, [0, tagY, 0]), width, height);
+      labels.place(ui.friendTag, add(chasePose.position, [0, tagY, 0]));
     } else if (race.opponent&&ghost&&ghosts.length) {
       setRawText(ui.friendTag, race.opponent.kind === race.opponent.name ? translate(race.opponent.name) : race.opponent.name);
       const tagY=race.opponent.vehicle==='chair'?1.57:1.93;
-      projectTag(ui.friendTag,previousCamera,add(ghost.position,[0,tagY,0]),width,height);
-    } else ui.friendTag.hidden=true;
-    const onlineTags=[ui.onlineTag0,ui.onlineTag1,ui.onlineTag2];
+      labels.place(ui.friendTag, add(ghost.position,[0,tagY,0]));
+    }
     const maxTagDist = onlineChaseView?.snap?.active ? 95 : 65;
     for (let i=0;i<onlineTags.length;i++) {
       const remote=extraRiders[i], tag=onlineTags[i];
@@ -1178,25 +1161,25 @@ async function run() {
         const baseLabel = remote.tagLabel ?? (remote.skill ? `${remote.name} · ${translate(remote.skill)}` : remote.name||DEFAULT_RIDER_NAME);
         setRawText(tag, remote.tagLabel ? message`${remote.name} · ${Math.round(remote.chaseDistance)}m` : baseLabel);
         const tagY=remote.vehicle==='chair'?1.57:1.96;
-        projectTag(tag,previousCamera,add(remote.position,[0,tagY,0]),width,height);
-      } else tag.hidden=true;
+        labels.place(tag, add(remote.position,[0,tagY,0]));
+      }
     }
     const remark=cheer(dt,rider.vehicle==='chair'&&rider.speed>1.1&&!settingsOpen&&!race.paused);
     if(remark && !firstPerson) {
       setText(ui.chairCheer,remark);
-      projectTag(ui.chairCheer,previousCamera,transform(root,[-.08,tagHeight+.31,0]),width,height);
-    } else ui.chairCheer.hidden=true;
+      labels.place(ui.chairCheer, transform(root,[-.08,tagHeight+.31,0]));
+    }
     if(!getOnlineRoom()&&race.phase==='free'&&CampusCourier.active&&CampusCourier.target&&CampusCourier.campus===getActiveCampus()&&ui.courierTag) {
       setRawText(ui.courierTag,message`闪送 · ${translate(CampusCourier.target.name)}`);
-      projectTag(ui.courierTag,previousCamera,add(CampusCourier.target.p,[0,7.5,0]),width,height);
-    } else if(ui.courierTag) ui.courierTag.hidden=true;
+      labels.place(ui.courierTag, add(CampusCourier.target.p,[0,7.5,0]));
+    }
     const gates=race.event.gates,gate=gates[race.nextGate];
     if (race.phase === 'race' && gate && length(subtract(p,gate.p)) < 96) {
       setText(ui.gateTag,gate.index > 0 && gate.index < gates.length-1 ? message`检查点 ${gate.number}` : gate.number);
       const markerHeight = getCampusProvider(race.worldQuery.campus, race.worldQuery.mapRevision)?.gateTagHeight ?? 6.04;
-      projectTag(ui.gateTag, previousCamera,
-        race.worldQuery.courseGround(race.event, [gate.p[0], markerHeight, gate.p[2]], gate.rise), width, height);
-    } else ui.gateTag.hidden = true;
+      labels.place(ui.gateTag, race.worldQuery.courseGround(race.event, [gate.p[0], markerHeight, gate.p[2]], gate.rise));
+    }
+    labels.end();
   }
 
   function completeTravel() {

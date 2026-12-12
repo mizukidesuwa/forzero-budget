@@ -76,7 +76,9 @@ if (!has('--skip-build') && (!isFocused || ids.some(id => checks[id].build))) {
 for (const id of ids) {
   const entry = checks[id];
   // Preserve the named legacy release probe. The unrestricted suite still checks every participant.
-  const argv = id === 'four-player' && (e2eGroup === 'multiplayer' || e2eCheck === 'four-player') ?
+  const argv = hardware && id === 'player-performance' ? [...entry.args, '--hardware', '--desktop-only', '--require-target'] :
+    hardware && id === 'performance' ? [...entry.args, '--hardware'] :
+    id === 'four-player' && (e2eGroup === 'multiplayer' || e2eCheck === 'four-player') ?
     checks['multiplayer-host'].args : entry.args;
   plan.push({ id, args: argv, ...(entry.env ? { env: entry.env } : {}) });
 }

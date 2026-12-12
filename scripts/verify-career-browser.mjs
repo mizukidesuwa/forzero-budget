@@ -1,3 +1,4 @@
+import { deckFixture as authoredMap, deliveryStory as authoredStory } from './fixtures/deck-contract.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
@@ -154,8 +155,6 @@ try {
     assert.deepEqual(recovered.completedChapters, ['first-ride']);
   }
 
-  const authoredStory = await readFile(new URL('../src/data/stories/willow-lock-story.json',import.meta.url),'utf8');
-  const authoredMap = await readFile(new URL('../src/world/maps/packs/willow-lock-crossing.json',import.meta.url),'utf8');
   const authoredTarget = createMapPackageScene(parseMapPackage(authoredMap)).provider
     .getCourses().find(event=>event.id==='terrace-delivery').gates.at(-1).p;
   const existingFormal = await evaluate(`localStorage.getItem(${JSON.stringify(careerSaveKey)})`);
@@ -179,7 +178,7 @@ try {
   await choose('下一句');
   await choose('用 ¥400 配装跑桥下计时');
   await choose('开始剧情任务');
-  await wait("__FORZERO__.activeCampus==='willow-lock-crossing' && !document.getElementById('storyContinue').hidden",'Story travel to the authored map');
+  await wait("__FORZERO__.activeCampus==='fixture-deck' && !document.getElementById('storyContinue').hidden",'Story travel to the authored map');
   async function tyres(value,frame) {
     await evaluate(`(() => {
       const f=__FORZERO__; f.closeSettings(); f.openSettings('bike');

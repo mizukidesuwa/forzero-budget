@@ -1,6 +1,6 @@
 import { signCanvas } from '../../core/canvas.js';
 import {
-  ROAD_Y, TAU, UP, add, clamp, mix, normalize, rgb, scale,
+  ROAD_Y, TAU, UP, add, clamp, cross, mix, normalize, rgb, scale, subtract,
 } from '../../core/math.js';
 import { Shape } from '../../core/shape.js';
 import { worldState } from '../../core/state.js';
@@ -8,6 +8,7 @@ import { cityVehicles } from '../geometry.js';
 import { brakingCorners, buildCornerCuts } from '../../race/course-benchmarks.js';
 import { referenceCornerScores } from '../../replay/replay-core.js';
 import { emitLondonLantern } from '../assets/lamps.js';
+import { emitShadedCourse } from '../assets/index.js';
 import { emitBoundaryRail, emitIronGateRail, emitRailFence, emitSlopedCourtRail } from '../assets/rail-fence.js';
 import { emitUclArrivalCourtDetails, emitUclGardenDetails, emitUclStreetWall, emitUclUrbanInfill } from '../assets/campus-v220.js';
 import { OBSTACLE_MARGIN, treeBlocks, uclFixtureAt } from '../collision-index.js';
@@ -454,7 +455,11 @@ function frontLodgeBuilding(lot) {
   lotBox(lot,0,3.065,0,w+.25,.16,depth+.25,'#e4ddd0');
   for(let i=0;i<4;i++) {
     const face=facadeOf(lot,i);
-    for(let y=.29;y<2.99;y+=.138) face.panel(0,y,face.width,.012,'#977360',.005);
+    windowCourse(face,-face.width/2,face.width/2,.22,3,2,1,family.brickwork,'#845344',.012);
+    if(i===0 || i===2) {
+      windowCourse(face,-face.width/2+.15,face.width/2-.15,.25,2.93,2,1,family.roundHead,'#845344',.033);
+      face.panel(0,.39,face.width-.27,.13,'#c4b59d',.09);
+    }
   }
   const front=facadeOf(lot,3);
   lodgeFanlight(front);
@@ -463,6 +468,20 @@ function frontLodgeBuilding(lot) {
   back.panel(0,1.26,1.15,2.38,'#344141',.046);
   back.panel(0,1.68,.91,.76,'#708185',.051);
   back.panel(0,1.25,.058,2.31,'#c3b8a7',.056);
+  back.panel(0,1.69,.91,.044,'#c3b8a7',.062);
+  for(const sign of [-1,1]) back.panel(sign*.242,.77,.36,.79,'#293936',.059);
+  masonry.box(back.point(0,2.60,.125),[1.64,.16,.32],'#d8ccaf',back.yaw);
+  for(const sign of [-1,1]) {
+    back.panel(sign*.225,1.75,.40,.6,'#55777b',.087);
+    back.panel(sign*.225,1.75,.038,.6,'#cfcec0',.12);
+    back.panel(sign*.225,1.75,.4,.034,'#cfcec0',.12);
+    for(const face of [front,back]) {
+      for(let i=0;i<7;i++) face.panel(sign*(face.width/2-.13),.43+i*.389,
+        i%2?.25:.45,.32,'#cfb9a3',.08);
+      masonry.tube(face.point(sign*(face.width/2-.29),.16,.14),
+        face.point(sign*(face.width/2-.29),3.06,.14),.06,.06,'#394343',6,false);
+    }
+  }
 
   const [left,right]=[x-w/2-.16,x+w/2+.16];
   const [near,far]=[z-depth/2-.16,z+depth/2+.16];
@@ -848,6 +867,18 @@ function uclMainQuad() {
   // shared map-assets beds. Keep uclQuadPlanting as a layout exclusion mask
   // for building candidates, but do not render a second flowerbed layer here.
   mainQuadGates();
+  // Compass paving at the centre of the court. Keep the collision surface
+  // and the East-West route through the two pavilions undisturbed.
+  const ring=(i,r)=>[29+r*Math.cos(i*TAU/32),ROAD_Y+.013,r*Math.sin(i*TAU/32)];
+  for(let i=0;i<32;i++) {
+    scenery.quad(ring(i,4.72),ring(i+1,4.72),ring(i+1,5.04),ring(i,5.04),
+      i%4===0?'#887664':'#a18e7c',UP);
+    if(i%2===0) {
+      const tip=ring(i,i%8===0?4.51:i%4===0?3.46:2.47);
+      scenery.triangle(ring(i,.18),ring(i-1,1.48),tip,'#9c8a77',UP);
+      scenery.triangle(ring(i,.18),tip,ring(i+1,1.48),'#e1cfae',UP);
+    }
+  }
   for(const sign of [-1,1]) {
     const x=29,z=sign*8.7;
     const disk=(y,h,r1,r2,c,n)=>masonry.tube([x,y,z],[x,y+h,z],r1,r2,c,n);
@@ -1385,6 +1416,14 @@ function wilkinsBuilding(lot) {
         point(u+Math.cos(angle)*.282,9.12,v+Math.sin(angle)*.282),.019,.016,shadow,4,false);
     }
     masonry.tube(point(u,9.12,v),point(u,9.49,v),.28,.51,cap,12);
+    // Alternating acanthus leaves catch side light under the square abacus.
+    for(let k=0;k<12;k++) {
+      const angle=k*TAU/12;
+      const leaf=(offset,y,r)=>point(u+r*Math.cos(angle+offset),y,v+r*Math.sin(angle+offset));
+      const a=leaf(-.23,9.12,.32),b=leaf(.23,9.12,.32),c=leaf(0,9.41,k%2?.58:.53);
+      const mid=leaf(0,9.23,.46);
+      for(const [p,q] of [[a,mid],[mid,b]]) masonry.triangle(p,c,q,cap,normalize(cross(subtract(c,p),subtract(q,p))));
+    }
     box(u,9.53,v,1.07,.24,1.06,cap);
   }
   box(0,9.87,4.28,24.55,.22,7.68,cap);
@@ -1398,9 +1437,18 @@ function wilkinsBuilding(lot) {
   for(const s of [-1,1]) {
     const a=point(s*12.42,base+.04,8.31),b=point(0,apex+.08,8.31);
     const c=point(0,apex+.08,.19),d=point(s*12.42,base+.04,.19);
-    masonry.quad(a,b,c,d,'#a8a899',normalize([s*.24,.97,0]));
+    masonry.quad(a,b,c,d,'#a8a899',normalize([0,.97,s*.24]));
     masonry.tube(a,b,.11,.11,cap,6,false);
   }
+  // Recess behind the cornice, with a sunburst carved into the tympanum.
+  masonry.triangle(point(-10.45,10.80,8.25),point(10.45,10.80,8.25),
+    point(0,13.42,8.25),'#b7a991',f.normal);
+  for(let i=-12;i<=12;i++) {
+    const radius=1.92-.060*Math.abs(i);
+    masonry.triangle(point(i*.32-.14,10.94,8.30),point(i*.32+.14,10.94,8.30),
+      point(i*.415,10.94+radius,8.36),i%2?cap:pale,f.normal);
+  }
+  for(let i=-24;i<=24;i++) box(i*.49,10.34,8.09,.20,.19,.33,cap);
   const banner=signCanvas(124,248,(ctx,w,h)=>{
     ctx.fillStyle='#503486';ctx.fillRect(0,0,w,h);
     ctx.textAlign='center';ctx.fillStyle='#fcf1dc';ctx.font='800 49px sans-serif';
@@ -1427,8 +1475,22 @@ function wilkinsBuilding(lot) {
     const normal=normalize([Math.cos(middle)*Math.cos(angle),1.43*Math.sin(middle),Math.cos(middle)*Math.sin(angle)]);
     masonry.quad(p,q,r,s,col%4===0?'#6b8680':'#789089',normal);
   }
-  masonry.tube([drum[0],y+5.56,drum[2]],[drum[0],y+6.70,drum[2]],.91,.66,cap,16);
-  masonry.ellipsoid([drum[0],y+6.77,drum[2]],[.76,.60,.76],'#6b807d',16,6);
+  // The lantern and raised copper seams remain legible above Gower Street.
+  const axis=h=>[drum[0],y+h,drum[2]];
+  for(let i=0;i<16;i++) {
+    const angle=i*TAU/16;
+    for(let k=0;k<8;k++) masonry.tube(dome(angle,k*Math.PI/18,5.92),
+      dome(angle,(k+1)*Math.PI/18,5.92),.055,.055,'#456765',4,false);
+    if(i%2===0) {
+      const foot=add(axis(5.69),[Math.cos(angle)*.83,0,Math.sin(angle)*.83]);
+      masonry.tube(foot,add(foot,[0,.99,0]),.089,.089,cap,6,false);
+    }
+  }
+  masonry.tube(axis(5.41),axis(5.74),1.18,1.03,cap,16);
+  masonry.tube(axis(5.74),axis(6.68),.68,.68,'#425459',16,false);
+  masonry.tube(axis(6.64),axis(6.83),.97,1.04,cap,16);
+  masonry.ellipsoid(axis(6.83),[1,.63,1],'#6b807d',16,5);
+  masonry.tube(axis(7.41),axis(8.15),.18,.042,'#95815d',6);
 }
 
 function cruciformBuilding(lot) {
@@ -1440,8 +1502,12 @@ function cruciformBuilding(lot) {
     lotBox(tower,0,11.0,0,tower.w,22,tower.depth,'#a25843');
     for(let side=0;side<4;side++) {
       const face=facadeOf(tower,side);
-      for(const y of [3.2,7.3,11.5,15.4,19.2]) for(const u of [-2.05,0,2.05])
-        londonArch(face,u,y,1.25,2.8,'#54646c','#d5aa86');
+      windowCourse(face,-3.075,3.075,1.18,21.18,3,5,family.roundHead,'#a25843');
+      for(const sign of [-1,1]) {
+        const u=sign*(face.width/2-.41);
+        masonry.box(face.point(u,11,.085),[.42,21.86,.31],'#b97050',face.yaw);
+        for(const y of [5.26,12.95,21]) face.panel(u,y,.63,.42,'#dab897',.23);
+      }
     }
     for(const y of [5.3,12.93,20.95,22.03]) lotBox(tower,0,y,0,8.44,.27,8.28,'#d2ad8c');
     masonry.tube(lotPoint(tower,0,22.0,0),lotPoint(tower,0,25.0,0),5.35,1.10,'#6d6e72',4);
@@ -1838,47 +1904,6 @@ function soasLibrary(lot) {
   }
 }
 
-function londonTerraceRange(lot) {
-  const face=facadeOf(lot,lot.side), h=lot.height, houses=Math.max(2,Math.round(face.width/5.65));
-  const width=face.width/houses, buff='#c8beab', brick='#827262';
-  lotBox(lot,0,h/2,0,lot.w,h,lot.depth,brick);
-  for(let side=0;side<4;side++) if(side!==lot.side) {
-    const end=facadeOf(lot,side);
-    windowCourse(end,-end.width/2,end.width/2,.34,h-.42,Math.max(1,Math.round(end.width/2.8)),4,family.sash,brick);
-    end.panel(0,.21,end.width,.42,buff,.10);
-  }
-  lotBox(lot,0,h-.21,0,lot.w+.26,.30,lot.depth+.26,buff);
-  face.panel(0,1.63,face.width,3.23,'#c9c2b2',.05);
-  for(let i=0;i<houses;i++) {
-    const center=(i+.5-houses/2)*width;
-    face.panel(center,h-.36,width-.12,.54,i%3?'#b9afa0':'#c7b79e',.10);
-    masonry.box(face.point(center-width*.46,h+.70,-3.8),[.82,1.54,1.36],brick,face.yaw);
-    for(const du of [-.21,.21]) masonry.tube(face.point(center-width*.46+du,h+1.46,-3.8),
-      face.point(center-width*.46+du,h+1.98,-3.8),.13,.16,'#9c7159',6);
-    for(let bay=0;bay<3;bay++) {
-      const u=center+(bay-1)*width*.30;
-      for(let floor=0;floor<4;floor++) {
-        const door=bay===0&&floor===0, y=door?1.35:[1.72,5.06,8.38,11.62][floor]*h/14.7;
-        const pane=width*(door?.22:.20), tall=door?2.64:floor===1?2.08:1.62;
-        face.panel(u,y,pane+.23,tall+.24,buff,.08);
-        face.panel(u,y,pane,tall,door?['#344744','#3c3936','#504744'][i%3]:'#4c575a',.16);
-        if(door) {
-          masonry.box(face.point(u,.16,.39),[pane+.64,.26,.76],buff,face.yaw);
-        } else if(floor<2) {
-          face.panel(u,y,pane,.09,'#b5b2a8',.19);
-          face.panel(u,y-tall/2-.12,pane+.39,.13,'#d7cebd',.23);
-        }
-      }
-    }
-    for(const y of [.34,.88]) masonry.box(face.point(center+.65,y,.70),
-      [width*.62,.075,.07],'#424544',face.yaw);
-    for(let j=0;j<4;j++) {
-      const [px,,pz]=face.point(center+.65+(j/3-.5)*width*.62,.50,.70);
-      masonry.tube([px,.01,pz],[px,.99,pz],.032,.032,'#454844',4,false);
-    }
-  }
-}
-
 function byngChurch(lot) {
   const stone='#c3b9a3', slate='#655d59';
   lotBox(lot,0,5.45,0,lot.w,10.9,lot.depth,stone);
@@ -1923,18 +1948,19 @@ function quadStoneRange(lot) {
   lotBox(lot,0,h-.32,0,lot.w+.52,.38,lot.depth+.52,cap);
   for(let side=0;side<4;side++) {
     const face=facadeOf(lot,side), n=Math.max(3,Math.round(face.width/3.6)), bay=face.width/n;
-    face.panel(0,h*.35,face.width+.22,.32,cap,.14);
-    face.panel(0,h*.85,face.width+.22,.24,cap,.14);
+    emitShadedCourse({face,base:.22,top:h*.365,bays:n,floors:1,family:family.arcade,
+      color:'#ccbea5',trim:cap,projection:.24},{masonry});
+    emitShadedCourse({face,base:h*.365,top:h*.86,bays:n,floors:1,family:family.stone,
+      color:cream,trim:cap,projection:.31},{masonry});
     for(let i=0;i<n;i++) {
       const u=(i+.5-n/2)*bay;
-      londonArch(face,u,h*.18,bay*.52,h*.23,'#68695f',cap);
-      face.panel(u,h*.59,bay*.60,h*.29,'#b1a38c',.09);
-      face.panel(u,h*.59,bay*.49,h*.25,'#526062',.16);
-      face.panel(u,h*.59,bay*.49,.09,'#c4bcaa',.19);
-      face.panel(u,h*.59,.083,h*.25,'#c4bcaa',.19);
-      face.panel(u,h*.753,bay*.74,.14,cap,.16);
+      face.panel(u,h*.319,.30,.41,cap,.13);
       face.panel(u,h*.918,bay*.51,.66,'#8c8877',.06);
-      if(i%3===0) face.panel(u-bay*.47,h*.60,.33,h*.48,cap,.16);
+      if(i%3===0) {
+        const axis=u-bay*.44;
+        masonry.box(face.point(axis,h*.60,.092),[.36,h*.49,.31],cream,face.yaw);
+        masonry.box(face.point(axis,h*.797,.14),[.61,.25,.42],cap,face.yaw);
+      }
     }
   }
 }
@@ -2023,7 +2049,7 @@ function renderLondonBuilding(lot,shopLabels) {
   else if(lot.style==='front-lodge') frontLodgeBuilding(lot);
   else if(lot.style==='senate') senateHouseBuilding(lot);
   else if(lot.style==='ioe') ioeBuilding(lot);
-  else if(lot.style==='terrace') londonTerraceRange(lot);
+  else if(lot.style==='terrace') terraceBlock(lot,lot.side,'#827262');
   else if(lot===stPancras) stPancrasChurch();
   else if(lot.style==='street-wall') emitUclStreetWall({ ...lot, width: lot.w, depth: lot.depth, height: lot.height, style: lot.wallStyle }, { urban, scenery });
   else if(lot.style==='infill') emitUclUrbanInfill({ ...lot, style: lot.urbanStyle }, { urban, scenery });

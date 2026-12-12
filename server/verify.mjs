@@ -8,6 +8,7 @@ import { resolve } from 'node:path';
 import { skinSpecHash, validateSkinSpec } from '../src/ride/rider-skin.js';
 import { encodeRouteCode, parseRouteCode } from '../src/race/route-code.js';
 import { lanRiderSkin } from '../scripts/fixtures/lan-rider-skin.mjs';
+import { skinReferences } from '../scripts/fixtures/rider-skin-reference.mjs';
 import { createRideServer } from './server.mjs';
 import { prepareHostedMap } from './map-packages.mjs';
 import { createMapPackageScene } from '../src/world/map-package-scene.js';
@@ -197,6 +198,17 @@ try {
   const rejectedSkin = a.stream.state().players.find(player => player.id === b.id);
   assert.equal(rejectedSkin.skinId, 'default');
   assert.equal(rejectedSkin.skinSpec, null);
+
+  for (const {spec} of Object.values(skinReferences)) {
+    await command(b,'profile',{skinId:spec.id,skinSpec:spec});
+    const delivered = a.stream.state().players.find(player=>player.id===b.id);
+    assert.equal(delivered.skinSpecHash, skinSpecHash(spec));
+    assert.deepEqual(delivered.skinSpec, validateSkinSpec(spec).spec);
+  }
+  const malformed = structuredClone(skinReferences.low.spec);
+  malformed.model.parts[0].primitive = ['ellipsoid'];
+  await command(b,'profile',{skinId:malformed.id,skinSpec:malformed});
+  assert.equal(a.stream.state().players.find(player=>player.id===b.id).skinId,'default');
 
   const { maxSpecBytes } = sharedRules.SKIN_CONSTANTS;
   // Optional authoring metadata contributes to the upload size and is stripped from the room model.
