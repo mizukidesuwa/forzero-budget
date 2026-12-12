@@ -4,6 +4,8 @@ import { resolve } from 'node:path';
 import * as emitters from '../src/world/assets/index.js';
 import { mapAssetDefinitions } from '../src/data/map-authoring.js';
 import { parseMapPackage } from '../src/world/map-package-format.js';
+import { Shape } from '../src/core/shape.js';
+import { structureIssues } from '../src/ui/asset-structure.js';
 import { worldShapes, treeSites, lampSites } from '../src/world/geometry.js';
 import { exampleMap, inspectMap } from '../src/ui/asset-inspection.js';
 import { assetIndex, search } from './lib/asset-index.mjs';
@@ -55,3 +57,14 @@ for(const [bad,part] of [[{...sample,width:undefined},'width'],[{...sample,yaw:9
   for(const field of ['code','asset','part','input','actual','expected','hint']) assert.ok(Object.hasOwn(error,field));
 }
 console.log('Checked '+available.length+' public map assets and '+internal.length+' internal examples, strict input and isolated geometry.');
+
+const full=cli(['check','all']);
+assert.equal(full.cases,21);
+assert.equal(full.count,available.length+internal.length);
+const damaged=new Shape();
+const spec={id:'emitCourtyardBench',x:0,z:0,yaw:Math.PI/4};
+emitters.emitCourtyardBench(spec,{scenery:damaged});
+for(let i=2;i<24*11;i+=11) damaged.vertices[i]+=3;
+assert.equal(structureIssues(spec,damaged,[],()=>0)[0].code,'SEAT_CONTACT');
+assert.throws(()=>emitters.localFrame({x:0,z:0,scale:0}),RangeError);
+console.log('Verified 21 rotation, slope and crane clearance scenarios, including a detached-seat negative control.');

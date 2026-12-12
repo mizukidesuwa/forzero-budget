@@ -72,7 +72,8 @@ function emitMapAsset(spec, sinks) {
     case 'tree-planter': return emitStreetTreeBed(spec,sinks);
     case 'barrier': return emitBarrier(spec, sinks);
     case 'quarry-block': return emitQuarryBlock(spec, sinks);
-    case 'park-bench': return emitParkBench(spec, sinks);
+    // lift() adds the centre elevation once. Feet only need the difference.
+    case 'park-bench': return emitParkBench(spec, {scenery:sinks.scenery,groundAt:sinks.groundOffset});
     case 'street-lamp': return emitStreetLamp({ ...spec, direction: [Math.cos(spec.yaw), 0, -Math.sin(spec.yaw)] }, sinks);
   }
 }

@@ -1,4 +1,5 @@
 // @ts-check
+import { structureIssues } from './asset-structure.js';
 import { Shape } from '../core/shape.js';
 import { shapeBounds } from '../render/bounds.js';
 import { initialPlacement, starter } from '../data/asset-examples.js';
@@ -6,9 +7,9 @@ import { mapAssetDefinitions } from '../data/map-authoring.js';
 import { parseMapPackage } from '../world/map-package-format.js';
 import { createMapPackageScene } from '../world/map-package-scene.js';
 
-/** @typedef {ReturnType<typeof createMapPackageScene>} AssetScene */
-/** @typedef {ReturnType<AssetScene['authoring']['drawAsset']>} Footprints */
-/** @typedef {{code:string,asset:string,part:string,input:unknown,actual:unknown,expected:unknown,hint:string}} Diagnostic */
+/** @typedef {import('./asset-structure.js').AssetScene} AssetScene */
+/** @typedef {import('./asset-structure.js').Footprints} Footprints */
+/** @typedef {import('./asset-structure.js').Diagnostic} Diagnostic */
 
 /** @param {keyof typeof mapAssetDefinitions} id */
 export function exampleMap(id) {
@@ -44,6 +45,7 @@ export function inspectPlacement(scene,index,spec) {
   const mesh = new Shape();
   const solids = scene.authoring.drawAsset(index,mesh);
   const report = inspectGeometry(spec.id,spec,mesh,solids);
+  if (!report.issues.length) report.issues.push(...structureIssues(spec,mesh,solids,scene.provider.rideElevation));
   if (spec.collides !== Boolean(solids.length)) report.issues.push({
     code:'COLLISION',asset:spec.id,part:'footprints',input:spec,actual:solids.length,expected:spec.collides?'one or more':0,
     hint:'核对目录碰撞规则与 footprint 回调。'

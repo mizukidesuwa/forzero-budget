@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { assetIndex, references, search } from './lib/asset-index.mjs';
+import { probeStructure } from './lib/asset-probes.mjs';
 import { internalSample, recipes } from './lib/asset-examples.mjs';
 import { exampleMap, inspectMap } from '../src/ui/asset-inspection.js';
 import { mapAssetDefinitions, mapAuthoringLimits } from '../src/data/map-authoring.js';
@@ -64,12 +65,21 @@ function check() {
       else results.push(internalSample(item.symbol).report);
     }
   }
+  let cases=0;
+  const checked=new Set();
+  for(const report of results) {
+    if(checked.has(report.asset)) continue;
+    checked.add(report.asset);
+    const probes=probeStructure(report.asset);
+    cases+=probes.cases;
+    report.issues.push(...probes.issues);
+  }
   const issues=results.flatMap(r=>r.issues);
   const ok=issues.length===0;
-  if(json) print({ok,count:results.length,results});
+  if(json) print({ok,count:results.length,cases,results});
   else if(!ok) print(issues);
-  else if(results.length===1) print(results[0]);
-  else console.log(results.length+' 个资产的网格和足迹校验通过');
+  else if(results.length===1) print({...results[0],cases});
+  else console.log(results.length+' 个资产的网格和足迹校验通过，另验 '+cases+' 个结构场景');
   if(!ok) process.exitCode=1;
 }
 

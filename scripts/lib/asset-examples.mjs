@@ -5,6 +5,7 @@ import * as styles from '../../src/data/map-assets.js';
 import { shunde2Road } from '../../src/data/shunde2-road.js';
 import { Shape } from '../../src/core/shape.js';
 import { campusFootprint, facadeOf } from '../../src/world/geometry.js';
+import { structureIssues } from '../../src/ui/asset-structure.js';
 import { inspectGeometry } from '../../src/ui/asset-inspection.js';
 
 const origin={x:0,z:0}, point=(u,y,v=0)=>[u,y,v];
@@ -76,5 +77,7 @@ export function internalSample(symbol) {
   }
   assets[symbol](spec,sinks);
   for(const f of dependencies.campusFixtures??[]) solids.push(campusFootprint(f.x,f.z,f.w,f.depth,0,f.height));
-  return {mesh,solids,report:inspectGeometry(symbol,spec,mesh,solids)};
+  const report=inspectGeometry(symbol,spec,mesh,solids);
+  if(symbol==='emitCourtyardBench') report.issues.push(...structureIssues({id:symbol,...spec},mesh,solids,()=>0));
+  return {mesh,solids,report};
 }

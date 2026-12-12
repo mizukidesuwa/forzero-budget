@@ -137,7 +137,7 @@ export function universityWalk() {
     precinctTree(x,z,Math.PI/2,1.85);
   }
   for(const z of [282,298,312]) {
-    emitCourtyardBench({x:120.4,z,yaw:Math.PI/2},{scenery});
+    emitCourtyardBench({reverse:true,x:120.4,z,yaw:Math.PI/2},{scenery});
     uclFixtures.push(campusFootprint(120.4,z,2.1,.65,Math.PI/2,.9));
   }
   for(const x of [138,149,160,171,182]) {

@@ -1,4 +1,5 @@
 // @ts-check
+import { localFrame, localModel } from './local-model.js';
 import { placement, transform } from '../../core/math.js';
 import { streetTreeBedStyle } from '../../data/map-authoring.js';
 
@@ -46,7 +47,7 @@ export function emitStreetTreeBed({x,z,yaw,includeTree=true},{scenery,footprint}
 }
 
 /**
- * @typedef {{ box: Function }} FurnitureBoxSink
+ * @typedef {Pick<import('../../core/shape.js').Shape,'box'>} FurnitureBoxSink
  */
 
 /**
@@ -56,11 +57,11 @@ export function emitStreetTreeBed({x,z,yaw,includeTree=true},{scenery,footprint}
  */
 export function emitParkBench({ x, z, y = 0, yaw = 0 }, { scenery, groundAt }) {
   // Keep the timbers level while each foot meets all four of its contacts.
-  const c = Math.cos(yaw), s = Math.sin(yaw);
+  const {ground} = localFrame({x,z,yaw});
   const feet = [-.79, .79].map(d => {
     const contacts = [];
     for (const u of [d - .05, d + .05]) for (const v of [-.29, .29]) {
-      contacts.push(groundAt ? groundAt(x + u*c + v*s, z - u*s + v*c) : 0);
+      contacts.push(ground(u,v,groundAt));
     }
     return { d, low: Math.min(...contacts), high: Math.max(...contacts) };
   });
@@ -97,21 +98,16 @@ export function emitMergeHatching({ count, step, inner, outer, width, color }, {
 }
 
 /**
- * Emit a courtyard bench with four seat slats and a single backrest rail.
- * @param {{ x: number, z: number, yaw?: number }} spec
+ * Seat facing local +Z. Reverse the layout for the existing UCL garden pairs.
+ * @param {{ x: number, z: number, yaw?: number, reverse?:boolean }} spec
  * @param {{ scenery: FurnitureBoxSink }} sinks
  */
-export function emitCourtyardBench({ x, z, yaw = 0 }, { scenery }) {
-  const c = Math.cos(yaw), s = Math.sin(yaw);
-  /**
-   * @param {number} u
-   * @param {number} y
-   * @param {number} [v]
-   */
-  const point = (u, y, v = 0) => [x + c * u - s * v, y, z + s * u + c * v];
-  for (const side of [-.72, .72]) scenery.box(point(side, .27), [.12, .54, .54], '#46564e', yaw);
-  for (let i = 0; i < 4; i++) scenery.box(point(0, .47, -.19 + i * .125), [1.95, .08, .09], i % 2 ? '#b78455' : '#c3925e', yaw);
-  scenery.box(point(0, .75, -.21), [1.95, .08, .08], '#a6754e', yaw);
+export function emitCourtyardBench({ x, z, yaw = 0, reverse = false }, sinks) {
+  const {box}=localModel({x,z,yaw},sinks);
+  const sign=reverse?-1:1;
+  for (const side of [-.72, .72]) box([sign*side,.27,0], [.12, .54, .54], '#46564e');
+  for (let i = 0; i < 4; i++) box([0,.47,sign*(-.19+i*.125)], [1.95, .08, .09], i % 2 ? '#b78455' : '#c3925e');
+  box([0,.75,sign*-.21], [1.95, .08, .08], '#a6754e');
 }
 
 /**

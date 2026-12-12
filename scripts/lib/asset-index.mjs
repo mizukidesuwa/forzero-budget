@@ -10,6 +10,7 @@ const location = (file,source,index) => file + ':' + source.slice(0,index).split
 
 // Search synonyms only. Public IDs, capabilities, versions and inputs come from the actual modules.
 const aliases = [
+  [/localFrame|localModel/,'局部 坐标 旋转 缩放 碰撞 地形 接地 transform footprint'], [/faceNormal/,'法线 三角面 normal'],
   [/ParkBench|CourtyardBench|Seating/,'长椅 座椅 凳子 休息 seat'], [/Crane/,'门机 起重机 吊车 gantry'], [/LockGate/,'船闸 水闸'],
   [/TransferPlant/,'输送带 仓组 工业'], [/Sawtooth/,'厂房 工业'], [/RockBench|Cliff|Quarry/,'石料 岩壁 矿场 rock'],
   [/Carp/,'双鲤 鲤鱼 雕塑 地标 变截面 曲面 鱼 sculpture fish'], [/Pagoda/,'塔楼 双塔 地标'],
@@ -36,7 +37,7 @@ function entry(symbol,file,pattern,kind) {
   const source=load(file), found=pattern.exec(source);
   if (!found) throw Error('Missing declaration for '+symbol+' in '+file);
   const start=found.index, before=source.slice(0,start).trimEnd();
-  const doc=before.endsWith('*/') ? before.slice(before.lastIndexOf('/**')).replace(/\s*\n\s*\* ?/g,' ').trim() : '';
+  const doc=before.endsWith('*/') ? before.slice(before.lastIndexOf('/**')+3,-2).replace(/\s*\n\s*\* ?/g,' ').trim() : '';
   const def=publicByEmitter.get(symbol);
   const words=aliases.filter(([re])=>re.test(symbol)).map(([,words])=>words).join(' ');
   const signature=found[0].trim().replace(/\s+/g,' ');
