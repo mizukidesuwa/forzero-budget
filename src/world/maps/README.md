@@ -137,6 +137,9 @@ node --input-type=module -e "import * as assets from './src/world/assets/index.j
 
 ## 2. 接入场景和自由骑行
 
+独立模拟在构建场景后调用 `captureSimulationWorld(campus, revision)` 保留本图查询。依赖场景索引的地图提供者需把最后一个可选的 `scene` 参数传到碰撞和路面查询。参数顺序见 [createWorldQuery](../query.js) 的 `safeToRide`、`buildingAt`、`cityWallAt` 和 `surfaceAt`。默认实时查询继续使用当前场景。切换地图后复查旧实例的地表、高度和障碍，运行 `node scripts/verify-runtime-architecture.mjs`。
+
+
 深大和公开资产目录 3 共用骑行天桥、行道树花坛及校门门架。用 `createCycleFootbridge()` 生成一次桥面、坡脚和桥墩布局，再将同一份布局交给 `emitCycleFootbridge()` 和地图的 `flyoverAt()`。地面查询使用实际道路和坡脚铺装。已有树木可向 `emitStreetTreeBed()` 传入 `includeTree: false` 并登记花坛足迹。`scripts/lib/verify-cycle-crossing.mjs` 验证上下层通行。[天桥](../assets/cycle-footbridge.js) · [花坛与门架](../assets/street-furniture.js)
 
 | 接入位置 | 新地图提供的内容 |

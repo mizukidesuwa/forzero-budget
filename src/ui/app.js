@@ -1,9 +1,12 @@
 import { createAdaptiveQuality, displayPreferences, graphicsPresets, requestedRenderScale } from '../data/display-resolution.js';
-import { neutralDrive } from '../core/clock.js';
+import { createWorldLifecycle } from '../runtime/world-lifecycle.js';
+import { advanceRideFrame, frameTime } from '../runtime/ride-frame.js';
+import { presentationUpdates } from './presentation-updates.js';
 import { desktopInstallId } from '../core/browser-storage.js';
 import { add, clamp, length, normalize, placement, subtract, transform } from '../core/math.js';
 import { getActiveCampus, getStorage, setPreferences, worldState } from '../core/state.js';
-import { getGameplayProfileId } from '../core/gameplay-profiles.js';
+import { registerTravelActivity } from '../runtime/travel-activity.js';
+import { mapContent } from '../runtime/content-catalog.js';
 import { CampusCourier, makeCourierBeaconShape, nearestCourierLandmark } from '../race/courier.js';
 import { ShadowChase } from '../race/chase.js';
 import { knownLaunchMode } from '../data/modes.js';
@@ -11,7 +14,8 @@ import { localLampLight } from '../data/ride-presentation.js';
 import { districtChaseSpawn } from '../race/district-chase.js';
 import { raceLaunchOptions } from '../race/launch-options.js';
 import { activeStage } from '../race/race-review.js';
-import { authorMedalTime, liveDeltaMs, vehicleBenchmark } from '../race/records.js';
+import { registerChaseActivity } from '../race/chase-activity.js';
+import { liveDeltaMs } from '../race/records.js';
 import { aiRank } from '../race/rivals.js';
 import { hasSeedCourses } from '../race/seed-code.js';
 import { TimeTrial } from '../race/time-trial.js';
@@ -39,7 +43,7 @@ import {
 } from '../ride/vehicles.js';
 import { knownWindMode, rainPuddleShape, windEffectLabel } from '../world/environment.js';
 import { mapDefinition } from '../data/maps.js';
-import { prepareRoomMapReturn, releaseRoomMapPackages } from '../world/map-packages.js';
+import { releaseRoomMapPackages } from '../world/map-packages.js';
 import { getCampusProvider } from '../world/registry.js';
 import { courseGround, riderGrade } from '../world/query.js';
 import { getRideLocation } from './ride-location.js';
@@ -70,7 +74,7 @@ import { createMedalTravelController } from './medal-travel.js';
 import { createWorkshopController } from './workshop-ui.js';
 import { installMenus } from './launch-menus.js';
 import { createSettingsController } from './settings-dialog.js';
-import { createRideSession, loadTravelDestination } from './ride-session.js';
+import { createRideSession } from './ride-session.js';
 import { createCareerRuntime } from './career-runtime.js';
 import { installStoryWorkshop } from './story-workshop.js';
 import { createCourierControls, registerCourierActivity } from './courier-activity.js';
@@ -191,6 +195,7 @@ const rideClips = createRideClipControls({
     (race.phase === 'free' || race.phase === 'done'),
 });
 const rideSession = createRideSession({ race, clearInput });
+registerChaseActivity(race, ShadowChase, networkForCampus);
 const courierActivity=registerCourierActivity(race,()=>driverProfile.name);
 const courierControls=createCourierControls({
   race,activity:courierActivity,update:updateHud,focusStage,openReplay:record=>worldState.hooks.openReplayRecord?.(record),
@@ -359,7 +364,7 @@ export function updateHud() {
     previousGate = race.nextGate;
   }
   const { rider } = race;
-  const gradeAt = worldState.hooks.riderGrade ?? race.worldQuery.riderGrade;
+  const gradeAt = race.worldQuery.riderGrade;
   const { roadName, surface, streetName } = getRideLocation(race.worldQuery, rider);
   updateDrivingHud(rider, {
     roadName, surface,
@@ -495,7 +500,7 @@ function beginTrialWithReason(selection) {
     return { reason: 'environment-mismatch' };
   }
   if (typeof CampusCourier !== 'undefined') CampusCourier.stop(false);
-  if (ShadowChase.active) {
+  if (ShadowChase.active && !ShadowChase.isRunning()) {
     ShadowChase.stop();
     race.freeRide();
   }
@@ -504,7 +509,7 @@ function beginTrialWithReason(selection) {
   race.raceMode = raceMode;
   race.aiDifficulty = aiDifficulty;
   race.aiCount = aiCount;
-  const attempt = race.gameplay.requestWithReason('time-trial', {
+  const attempt = race.gameplay.requestWithReason(launchMode === 'chase' ? 'shadow-chase' : 'time-trial', {
     ...rideSession.timedContext(launchMode), profileId: selection.profileId,
     storyBudget: selection.storyBudget,
   }, { beforeStart: selection.beforeStart });
@@ -515,34 +520,6 @@ function beginTrialWithReason(selection) {
       workshop.highlightBudgetParts();
     }
     return attempt;
-  }
-  if (launchMode === 'chase') {
-    const { rideEnvironment, environmentKey, raceTraffic } = race;
-    const illegal = Boolean(race.unranked);
-    const targetVehicle = race.opponent?.vehicle ?? race.entryVehicle;
-    const { run, medals } = vehicleBenchmark(race.event, targetVehicle);
-    const strong = aiDifficulty === 'strong';
-    const reference = race.opponent ?? (strong && race.bestRun?.samples?.length ? race.bestRun : run);
-    const targetMs = race.opponent?.time ?? (strong ? Math.min(reference === run ? Infinity : reference.time,
-      authorMedalTime(race.event, targetVehicle)) : medals.gold);
-    const runnerProfile = race.opponent
-      ? { ...race.opponent, vehicle: targetVehicle }
-      : { name: '逃跑影子', vehicle: targetVehicle };
-    race.freeRide();
-    race.moved = true;
-    if (ShadowChase.start({
-      event: race.event,
-      vehicle: targetVehicle,
-      difficulty: aiDifficulty,
-      reference,
-      targetMs,
-      runnerProfile,
-      unranked: illegal,
-      environmentKey,
-      campus: getActiveCampus(),
-      network: race.opponent ? null : networkForCampus(getActiveCampus()),
-      seed: Math.floor((race.freeClock ?? 0) * 1000) + 1,
-    })) Object.assign(race, { rideEnvironment, environmentKey, raceTraffic, freeClock: 0 });
   }
   rideSession.syncWeather();
   refreshBicycleModels();
@@ -573,7 +550,8 @@ function exitRideActivity() {
 }
 
 function setTrialPaused(paused) {
-  if (!race.attemptId || !race.gameplay.setPaused(race.attemptId, paused)) race.paused = paused;
+  const attempt = race.gameplay.active;
+  if (!attempt || !race.gameplay.setPaused(attempt.attemptId, paused)) race.paused = paused;
 }
 
 function pauseTrial() {
@@ -715,29 +693,9 @@ const raceReview = createRaceReviewController({
   syncWeather: rideSession.syncWeather,
 });
 
-race.gameplay.register('travel', request => {
-  const { destination, mapRevision = null, targetCourseId, at, profileId = getGameplayProfileId() } = request ?? {};
-  if (!ready) return { reason: 'game-not-ready' };
-  if (getOnlineRoom()) return { reason: 'online-room-active' };
-  if (!Object.hasOwn(coursesByCampus, destination)) return { reason: 'map-revision-unavailable' };
-  if (targetCourseId && !coursesByCampus[destination].some(event => event.id === targetCourseId)) return { reason: 'route-unavailable' };
-  return {
-    profileId,
-    snapshot: { mapId: destination, mapRevision, targetCourseId: targetCourseId ?? null },
-    start: ({ attemptId }) => {
-      rideSession.prepareTravel();
-      race.freeRide('travel-started');
-      if (destination === getActiveCampus()) {
-        arriveAtStation();
-        race.gameplay.finish(attemptId, 'completed', { mapId: destination, courseId: race.event.id });
-        return;
-      }
-      pendingCampus = { destination, targetCourseId, at: at ?? performance.now(), attemptId };
-    },
-    release: ({ attemptId }) => {
-      if (pendingCampus?.attemptId === attemptId) pendingCampus = null;
-    },
-  };
+registerTravelActivity(race, {
+  ready: () => ready, inRoom: () => Boolean(getOnlineRoom()), prepare: rideSession.prepareTravel,
+  arrive: arriveAtStation, getPending: () => pendingCampus, setPending: travel => { pendingCampus = travel; },
 });
 
 const career = createCareerRuntime({
@@ -926,7 +884,13 @@ async function run() {
     return;
   }
 
-  let {world,cars}=uploadRidingScene(gpu,getActiveCampus());
+  const routeMeshes = new Map(), noRoute = [];
+  const scenes = createWorldLifecycle({
+    initial: uploadRidingScene(gpu, getActiveCampus()),
+    upload: campus => uploadRidingScene(gpu, campus),
+    dispose: previous => disposeRidingScene(previous.world, previous.cars, routeMeshes),
+  });
+  let { world, cars } = scenes.current;
   const limbs=createRiderPoseMesh(gpu);
   const ghostLimbs=createRiderPoseMesh(gpu), roomLimbs=[];
   const motorRigs=new Map(), bicycleRigs=bicycleRigCache(gpu), riderSkins=riderSkinBodyCache(gpu);
@@ -1019,7 +983,6 @@ async function run() {
       turn: -.253 * ghost.steering, travel: ghost.travel, skin: customSkin ? skinEntry.skin : null, body: customSkin,
     }).items;
   }
-  const routeMeshes = new Map(), noRoute = [];
   const adaptiveQuality = createAdaptiveQuality();
   let renderedSettings=-1,lastStageWidth=0,lastStageHeight=0;
   const rideFeedback = createRideFeedback();
@@ -1187,50 +1150,31 @@ async function run() {
     pendingCampus=null;
     if (online && online.session !== getOnlineRoom()) return;
     if (attemptId && race.gameplay.active?.attemptId !== attemptId) return;
-    let challenge, challengeExtra=[], onlineCourse;
-    let destinationScene;
-    const loadDestination = target => {
-      const rollbackReturn = returnFromRoom ? prepareRoomMapReturn(target) : () => {};
-      try {
-        return loadTravelDestination(target, () => {
-          if (ghost) {
-            challenge=loadFriendGhost(ghost);
-            if (extraGhosts?.length) challengeExtra=extraGhosts.map(item=>loadFriendGhost(item).opponent);
-            const error = friendEnvironmentError(challenge.event, [challenge.opponent, ...challengeExtra]);
-            if (error) throw new GhostFileError(error);
-          }
-          if (online) onlineCourse=findOnlineCourse(online.route);
-          return uploadRidingScene(gpu,target);
-        });
-      } catch (error) {
-        rollbackReturn();
-        throw error;
-      }
-    };
-    try {
-      destinationScene = loadDestination(destination);
-    } catch(error) {
-      if (returnFromRoom && destination !== 'szu') {
-        try {
-          destinationScene = loadDestination('szu');
-        } catch (fallbackError) {
-          console.error(fallbackError);
-          rideSession.syncWeather();
-          setText(ui.notice,'目的地暂时无法加载，请重试。');
-          return;
-        }
-      } else {
-        if (!ghost) console.error(error);
-        rideSession.syncWeather();
-        if (attemptId) race.gameplay.finish(attemptId, 'failed', { reason: 'map-load-failed', mapId: destination });
-        if (ghost) friendImportFailed(error);
-        else if (online) online.reject(error);
-        else setText(ui.notice,'目的地暂时无法加载，请重试。');
-        return;
-      }
+    if (attemptId && !mapContent(destination, race.gameplay.active.snapshot.mapRevision)?.selected) {
+      race.gameplay.finish(attemptId, 'failed', { reason: 'map-revision-unavailable', mapId: destination });
+      setText(ui.notice, '目的地暂时无法加载，请重试。');
+      return;
     }
-    disposeRidingScene(world,cars,routeMeshes);
-    ({world,cars}=destinationScene);
+    let challenge, challengeExtra=[], onlineCourse;
+    try {
+      ({ world, cars } = scenes.travel(destination, Boolean(returnFromRoom), () => {
+        if (ghost) {
+          challenge = loadFriendGhost(ghost);
+          if (extraGhosts?.length) challengeExtra = extraGhosts.map(item => loadFriendGhost(item).opponent);
+          const error = friendEnvironmentError(challenge.event, [challenge.opponent, ...challengeExtra]);
+          if (error) throw new GhostFileError(error);
+        }
+        if (online) onlineCourse = findOnlineCourse(online.route);
+      }));
+    } catch (error) {
+      if (!ghost) console.error(error);
+      rideSession.syncWeather();
+      if (attemptId) race.gameplay.finish(attemptId, 'failed', { reason: 'map-load-failed', mapId: destination });
+      if (ghost) friendImportFailed(error);
+      else if (online) online.reject(error);
+      else setText(ui.notice, '目的地暂时无法加载，请重试。');
+      return;
+    }
     if (!getOnlineRoom()) releaseRoomMapPackages();
     updateCampusLabels();
     if (challenge) activateFriendChallenge(challenge,archive ? ghost : null,challengeExtra);
@@ -1264,9 +1208,7 @@ async function run() {
     if (pendingCampus && !getCampusProvider(pendingCampus.destination)?.prepareScene?.() && now >= pendingCampus.at) completeTravel();
     tickOnline(now);
     rideSession.syncWeather();
-    const frameStart = priorTimestamp ?? now;
-    const wallTime = Math.max(0, (now - frameStart) / 1000);
-    const dt = Math.min(wallTime, .16);
+    const { wallTime, dt } = frameTime(now, priorTimestamp);
     if(mapOpen) updateMapReplay(dt);
     priorTimestamp = now;
     if(!race.paused&&!settingsOpen&&!rideClips.playing) waterTime+=dt;
@@ -1280,39 +1222,28 @@ async function run() {
     const chaseLocked = (!getOnlineRoom() && ShadowChase.phase === 'headstart') ||
       Boolean(chaseSnap && (chaseSnap.phase === 'count' || chaseSnap.hunterLocked || chaseSnap.isCaught));
     driveInput.pollGamepad(now, race.rider, (roomRacing || freeRunning) && !race.paused && !chaseLocked && !mapOpen);
-    if (roomRacing || freeRunning) {
-      if (!roomRacing && wallTime > 1 && (race.phase === 'race' || race.phase === 'count' || ShadowChase.isRunning())) {
-        setTrialPaused(true);
-        clearInput();
-      }
-      const simulationTime = race.phase === 'free' ? dt : wallTime;
-      const simulationStart = now - simulationTime * 1000;
-      if (!(ShadowChase.active && !ShadowChase.isRunning())) {
-        race.advance(simulationTime, chaseLocked ? neutralDrive : offset => driveInput.at(simulationStart + offset * 1000));
-      }
-      if (freeRunning && !race.paused) {
-        if (ShadowChase.isRunning()) {
-          ShadowChase.tick(dt, race.rider, { playSound: playCustomSound, landmarkAt: nearestCourierLandmark });
-        } else if (race.phase === 'free' && !ShadowChase.active) {
-          CampusCourier.tick(dt, race.rider, getActiveCampus(), now);
-        }
-      }
-    }
+    advanceRideFrame({
+      race, chase: ShadowChase, courier: CampusCourier, driveInput, setTrialPaused, clearInput,
+      playSound: playCustomSound, landmarkAt: nearestCourierLandmark, campus: getActiveCampus(),
+      now, dt, wallTime, roomRacing, freeRunning, chaseLocked,
+    });
     if (typeof updateRideAudio === 'function') updateRideAudio(race.rider, dt, !rideClips.playing && !settingsOpen && !race.paused && !mapOpen && !pendingCampus);
     const progressChanged = previousPhase !== race.phase || previousPaused !== race.paused || previousGate !== race.nextGate || previousChasePhase !== ShadowChase.phase;
-    if (progressChanged || now - lastHud >= 30) {
-      updateHud();
-      lastHud = now;
-    }
     const graphicsChanged = renderedSettings !== graphicsRevision || width !== lastStageWidth ||
       height !== lastStageHeight || Math.round(width * dpr) !== canvas.width ||
       Math.round(height * dpr) !== canvas.height;
-    if ((!mapOpen && !settingsOpen) || (graphicsChanged && (!mapOpen || settingsOpen))) {
+    const map = mapOpen ? ui.bigMap : ui.miniMap;
+    const updates = presentationUpdates({
+      now, progressChanged, graphicsChanged, settingsOpen, mapOpen, lastHud, lastMapAt, targetChanged: map !== lastMap,
+    });
+    if (updates.hud) {
+      updateHud();
+      lastHud = now;
+    }
+    if (updates.scene) {
       drawScene(settingsOpen ? 0 : dt, width, height, dpr, requestedScale, chaseLocked || (!roomRacing && !freeRunning));
     }
-    const map = mapOpen ? ui.bigMap : ui.miniMap;
-    if (map !== lastMap || progressChanged || (settingsOpen && graphicsChanged) ||
-        (!settingsOpen && now - lastMapAt >= (mapOpen ? 30 : 48))) {
+    if (updates.map) {
       renderCampusMap(map, race, !mapOpen, mapOpen && zoomMap, mapControls.currentOverlay());
       lastMap = map;
       lastMapAt = now;
@@ -1375,10 +1306,6 @@ bindOnlineApp({
   timeLabel,
 });
 
-worldState.hooks.selectCourse = (event, opponent = null, extraOpponents = []) => selectCourse(event, opponent, extraOpponents);
-worldState.hooks.pauseTrial = pauseTrial;
-worldState.hooks.updateHud = updateHud;
-worldState.hooks.focusStage = focusStage;
 worldState.hooks.refreshBicycleModels = () => refreshBicycleModels?.();
 worldState.hooks.setPendingCampus = queueCampusTravel;
 worldState.hooks.getPendingCampus = () => pendingCampus;

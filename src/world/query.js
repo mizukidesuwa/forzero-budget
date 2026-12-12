@@ -5,6 +5,8 @@ import { getActiveCampus, worldState } from '../core/state.js';
 import { sampleMeshSurface } from './mesh-surface.js';
 import { getCampusProvider } from './registry.js';
 
+/** @typedef {Pick<typeof worldState,'activeCampus'|'indexedRoads'|'groundSurfaces'|'ridingObstacles'> & {fixtures?:unknown[]}} SceneQueries */
+
 /**
  * Reuse consecutive samples from one immutable height field. Movement,
  * cliff and obstacle checks can ask for exactly the same ground coordinate.
@@ -41,9 +43,9 @@ export function surfaceKindAt(x, z, exploring = false, campus = getActiveCampus(
   return providerSurfaceKind(getCampusProvider(campus), x, z, exploring);
 }
 
-/** @param {ReturnType<typeof getCampusProvider>} provider @param {number} x @param {number} z @param {boolean} exploring */
-function providerSurfaceKind(provider, x, z, exploring) {
-  return provider?.surfaceKindAt?.(x, z, exploring) ?? (provider?.surfaceAt?.(x, z, exploring) ? 'paved' : 'grass');
+/** @param {ReturnType<typeof getCampusProvider>} provider @param {number} x @param {number} z @param {boolean} exploring @param {SceneQueries} [scene] */
+function providerSurfaceKind(provider, x, z, exploring, scene = worldState) {
+  return provider?.surfaceKindAt?.(x, z, exploring, scene) ?? (provider?.surfaceAt?.(x, z, exploring, scene) ? 'paved' : 'grass');
 }
 
 /** @param {number} x @param {number} z */
@@ -72,11 +74,11 @@ export function terrainMeshHeight(x, z, campus = getActiveCampus()) {
 
 /**
  * @param {string} campus @param {string | null} revision @param {number} x @param {number} z
- * @param {ReturnType<typeof getCampusProvider>} provider
+ * @param {ReturnType<typeof getCampusProvider>} provider @param {SceneQueries} [scene]
  * @returns {number | null}
  */
-function revisionMeshHeight(campus, revision, x, z, provider) {
-  const obstacles = /** @type {ReturnType<typeof import('./collision-index.js').indexRidingObstacles> | null} */ (worldState.ridingObstacles);
+function revisionMeshHeight(campus, revision, x, z, provider, scene = worldState) {
+  const obstacles = /** @type {ReturnType<typeof import('./collision-index.js').indexRidingObstacles> | null} */ (scene.ridingObstacles);
   if (obstacles && obstacles.region === campus && obstacles.mapRevision === revision) {
     return sampleMeshSurface(obstacles.ground, x, z)?.height ?? null;
   }
@@ -144,12 +146,13 @@ export function courseGround(event, p, rise) {
  * Bind every spatial lookup to one registered map revision. The live terrain
  * index is shared only when its map and revision match this query.
  * @param {string} [campus] @param {string | null} [mapRevision]
+ * @param {SceneQueries} [scene]
  */
-export function createWorldQuery(campus = getActiveCampus(), mapRevision = null) {
+export function createWorldQuery(campus = getActiveCampus(), mapRevision = null, scene = worldState) {
   const revision = mapRevision ?? mapDefinition(campus)?.mapRevision ?? null;
   const provider = getCampusProvider(campus, revision);
   /** @param {number} x @param {number} z */
-  const meshHeight = (x, z) => revisionMeshHeight(campus, revision, x, z, provider);
+  const meshHeight = (x, z) => revisionMeshHeight(campus, revision, x, z, provider, scene);
   /** @param {number} x @param {number} z */
   const elevation = (x, z) => provider?.rideElevation?.(x, z) ?? meshHeight(x, z) ?? 0;
   /** @param {number} x @param {number} z @param {string} [courseId] */
@@ -157,7 +160,7 @@ export function createWorldQuery(campus = getActiveCampus(), mapRevision = null)
   const courseSurfaces = { flyoverAt: deckAt, rideElevation: elevation };
   /** @param {number} x @param {number} z */
   const materialAt = (x, z, exploring = false, onDeck = false) =>
-    onDeck ? 'paved' : providerSurfaceKind(provider, x, z, exploring);
+    onDeck ? 'paved' : providerSurfaceKind(provider, x, z, exploring, scene);
 
   return {
     campus,
@@ -165,9 +168,9 @@ export function createWorldQuery(campus = getActiveCampus(), mapRevision = null)
     available: provider !== null,
     hasSurfaceKinds: Boolean(provider?.surfaceKindAt),
     /** @param {number} x @param {number} z */
-    safeToRide: (x, z, exploring = false, skipHazard = false) => provider?.safeToRide?.(x, z, exploring, skipHazard) ?? false,
+    safeToRide: (x, z, exploring = false, skipHazard = false) => provider?.safeToRide?.(x, z, exploring, skipHazard, scene) ?? false,
     /** @param {number} x @param {number} z */
-    surfaceAt: (x, z, exploring = false) => provider?.surfaceAt?.(x, z, exploring) ?? false,
+    surfaceAt: (x, z, exploring = false) => provider?.surfaceAt?.(x, z, exploring, scene) ?? false,
     surfaceKindAt: materialAt,
     /** @param {CourseGroundReference} event @param {readonly number[]} position */
     courseSurfaceKind(event, [x, , z]) {
@@ -175,9 +178,9 @@ export function createWorldQuery(campus = getActiveCampus(), mapRevision = null)
       return materialAt(x, z, campus === 'szu', deck !== null && deck - CITY_ASPHALT >= elevation(x, z));
     },
     /** @param {number} x @param {number} z */
-    buildingAt: (x, z, margin = .38, y = 0) => provider?.buildingAt?.(x, z, margin, y) ?? null,
+    buildingAt: (x, z, margin = .38, y = 0) => provider?.buildingAt?.(x, z, margin, y, scene) ?? null,
     /** @param {number} x @param {number} z */
-    cityWallAt: (x, z, y = 0) => provider?.cityWallAt?.(x, z, y) ?? false,
+    cityWallAt: (x, z, y = 0) => provider?.cityWallAt?.(x, z, y, scene) ?? false,
     rideElevation: elevation,
     terrainMeshHeight: meshHeight,
     /** @param {readonly number[]} position */

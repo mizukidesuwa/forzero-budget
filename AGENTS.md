@@ -19,6 +19,8 @@
 
 - src/ 保存当前生效源码。
 - src/data/ 保存玩法参数、价格、车辆、路面、赛事、车流和环境数据。
+- src/runtime/ 装配活动、内容依赖、跨图切换和骑行帧。6.0 的[未来计划](src/runtime/PLAN.md)待维护者审核。
+- src/simulation/ 保存共享固定步进与脱离浏览器运行的单车模拟。
 - src/ride/ 保存物理、车辆和驾驶状态机。
 - src/race/ 保存赛事、AI、幽灵、赛道变体和成绩逻辑。
 - src/world/ 保存地图、路网、碰撞查询和场景构建。
@@ -50,6 +52,14 @@
 - 新增或大幅修改纯逻辑与契约模块（如 `src/data/`、`src/race/`、`src/ride/` 纯规则、路线/皮肤校验、状态机或协议桥接）时，在文件首行添加 `// @ts-check` 并用 JSDoc（`@typedef` / `@param` / `@returns`）声明公开数据结构与函数签名；修改已开启 `// @ts-check` 的文件时，禁止通过移除 `// @ts-check` 或添加 `@ts-ignore` 绕过类型错误。
 - 2.2.0 地图资产优先使用 src/world/assets/campus-v220.js 和 src/data/map-assets.js。旧资产保留为 legacy，纯视觉细节不新增碰撞体。
 - 不得通过删除、注释或弱化断言来绕过验证。合法的地图、资产或版本变化要同步检查对应基线，并在更新日志说明原因。
+
+## 运行时开发规范
+
+- **模拟**　实骑和批量模拟共用 `src/simulation/step.js` 与 `PHYSICS_STEP`。离线实例显式传入地图修订对应的查询、载具、配装和冻结环境。单独保存骑手、时间余量和车流。模拟模块不读取 DOM、玩家存档、系统时钟或联机房间，不通过切换全局地图推进另一场模拟。
+- **玩法**　独立活动通过 `GameplaySession.register` 登记，先校验再替换，暂停、结果和清理按 `attemptId` 归属。迟到或重复的回调不得影响新局。共享发车规则放在 `src/race/ride-launch.js`。运动阶段和玩法身份分别判断。成绩资格走 `result-policy.js`，个人成绩证据、勋章和写入走 `record-settlement.js`，回放核对尝试编号。保留违禁、挑战、练习、AI、联机和剧情试演隔离。
+- **内容与世界**　通过 `src/runtime/content-catalog.js` 解析地图修订、路线和地标。区分已安装与当前选中的修订，异步等待后在使用前重验。地图包沿用既有格式、哈希和安装所有权。旅行在新场景校验、构建和上传成功后释放旧资源。失败恢复旧索引与本地修订，回收已创建的资源。
+- **表现**　帧循环保持输入采样、固定物理步、玩法时钟和表现刷新之间的先后顺序。画质、HUD、音效和小地图刷新不得改变计时及成绩。入口负责绑定具体控制器与平台能力。新增跨模块调用优先传入受限接口，不向 `worldState.hooks` 堆入业务规则。
+- **验收**　改动以上契约运行 `node scripts/verify-runtime-architecture.mjs`。按影响补充地图、浏览器、存档、联机和性能验收。新玩法需覆盖拒绝、重试、暂停、结束、取消及切换活动。模拟需对拍同一输入下的独立与交错执行。不得用重采基线掩盖重构差异。
 
 ## 构建和验证
 
@@ -91,6 +101,6 @@
 - 地图源码位于 `src/world/maps/shunde2.js`、`src/world/maps/shunde2/` 和 `src/data/shunde2-road.js`，虚构地名和双语文案集中在 `src/data/shunde2-places.js`。门楼、湖心雕塑、远景和双塔发射器位于 `src/world/assets/{park-gate,lake-sculpture,park-backdrop,pagodas}.js`，从资产索引导出。地图键为 `shunde2`，四条赛线沿用 `shunde2-loop-3:` 成绩前缀。原版 `shunde` 使用自己的地图和成绩键。
 - 核对世界注册、场景上传、碰撞与高程、碎石物理、风场、计时与闪送、导览与旅行、勋章与好友影子、中英文、联机和测试导出。联机和路线代码共用客户端与服务端的地图资料。栖霭湖山道的局域网房间使用固定赛道。
 - `scripts/fixtures/runtime-baseline.json` 的课程快照共 **24 条**。上游的 20 条来自 v2.6.0 的发布快照，另外 4 条来自 fork 的 b5 基线。同步后按目标版验证并记录合法差异。
-- 栖霭湖山道随主线正式版交付。开发阶段在独立分支记录阶段提交，整版验收后更新 `package.json`、锁文件、构建版本、CHANGELOG 和存档迁移入口，统一发行 3.0.0。桌面、手机、服务端说明和包名从同一正式版本生成。
+- 栖霭湖山道随主线正式版交付。3.0.0 已完成合流。后续随主线版本更新，保持地图修订、成绩前缀和存档迁移入口兼容。桌面、手机、服务端说明和包名从同一正式版本生成。
 - 必需门禁包括 `npm run lint`、`npm run typecheck`、`npm run build` 和 `node scripts/verify-shunde2.mjs`。改动面较大时运行 `npm run verify:all`，并用 `node scripts/verify-four-player.mjs --shunde2` 验证新图联机。
 - 本地归档 `szu-litchi-dev/`、构建目录 `dist-v2/` 和玩家存档 `save/` 留在本机。

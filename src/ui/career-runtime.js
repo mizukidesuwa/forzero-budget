@@ -1,29 +1,18 @@
 // @ts-check
 import { bindGameplayProfile, getGameplayProfileId, personalProfileId, setGameplayProfileId } from '../core/gameplay-profiles.js';
 import { getActiveCampus, worldState } from '../core/state.js';
-import { mapDefinition } from '../data/maps.js';
+import { activityRoute, mapContent, storyContent } from '../runtime/content-catalog.js';
 import { createCareerRunner } from '../race/career-runner.js';
 import { createCareerStore } from '../race/career-store.js';
-import { courierLandmarkAt } from '../race/courier.js';
 import { loadStoryPackage } from '../race/story-package.js';
-import { getCampusProvider } from '../world/registry.js';
-import { resolveRouteRef } from '../world/route-resolver.js';
-import { makeNetworkCourse, makeSeedCourse, networkForCampus } from '../world/seed-courses.js';
 
-/** @typedef {import('../race/story-package.js').StoryParameters} StoryParameters */
 /** @typedef {import('../race/gameplay-session.js').GameplayAttempt} GameplayAttempt */
 /** @typedef {import('../race/gameplay-session.js').GameplayLaunchResult} GameplayLaunchResult */
 /** @typedef {import('../race/time-trial.js').TimeTrial} TimeTrial */
 
-/** @param {StoryParameters} parameters */
-function routeFor({ mapId, mapRevision, routeCode }) {
-  const route = resolveRouteRef(routeCode, { mapRevision, makeSeedCourse, makeNetworkCourse, networkFor: networkForCampus });
-  return route?.route?.campus === mapId ? route : null;
-}
-
 /**
  * @param {{ race: TimeTrial, ready: () => boolean, resetProfile: (profileId: string) => void, scheduleSave: (profileId: string) => void,
- * selectRoute: (route: NonNullable<ReturnType<typeof routeFor>>) => void,
+ * selectRoute: (route: NonNullable<ReturnType<typeof activityRoute>>) => void,
  * launchTrial: (profileId: string, bind: (attempt: GameplayAttempt) => void, budget?: number) => GameplayLaunchResult }} options
  */
 export function createCareerRuntime({ race, ready, resetProfile, scheduleSave, selectRoute, launchTrial }) {
@@ -38,11 +27,7 @@ export function createCareerRuntime({ race, ready, resetProfile, scheduleSave, s
 
   /** @param {unknown} input */
   function validate(input) {
-    return loadStoryPackage(input, {
-      map: (id, revision) => Boolean(getCampusProvider(id, revision)),
-      route: parameters => Boolean(routeFor(parameters)),
-      landmark: ({ mapId, mapRevision, landmarkId }) => Boolean(courierLandmarkAt(mapId, landmarkId, mapRevision)),
-    });
+    return loadStoryPackage(input, storyContent);
   }
 
   /** @type {import('../race/career-runner.js').StartActivity} */
@@ -51,9 +36,9 @@ export function createCareerRuntime({ race, ready, resetProfile, scheduleSave, s
     if (worldState.onlineRoom) return { reason: 'online-room-active' };
     if (race.phase !== 'free' && race.phase !== 'done') return { reason: 'activity-active' };
     const { mapId, mapRevision } = node.parameters;
-    if (mapDefinition(mapId)?.mapRevision !== mapRevision) return { reason: 'map-revision-unavailable' };
+    if (!mapContent(mapId, mapRevision)?.selected) return { reason: 'map-revision-unavailable' };
     if (node.action !== 'travel' && mapId !== getActiveCampus()) return { reason: 'wrong-map' };
-    const route = node.action === 'time-trial' ? routeFor(node.parameters) : null;
+    const route = node.action === 'time-trial' ? activityRoute(node.parameters) : null;
     if (node.action === 'time-trial' && !route) return { reason: 'route-unavailable' };
     const previousProfileId = getGameplayProfileId();
     chooseProfile(context.profileId);

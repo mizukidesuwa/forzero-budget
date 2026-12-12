@@ -8,18 +8,15 @@ import { GHOST_FORMAT } from '../replay/ghost.js';
 import { selectedParts } from '../ride/budget.js';
 import tuning190 from '../ride/tuning-rules.js';
 import { vehicleChoices } from '../ride/vehicles.js';
-import { coursesByCampus } from '../world/scene-builder.js';
-import { resolveRouteRef, routeRefForCourse } from '../world/route-resolver.js';
-import { makeNetworkCourse, makeSeedCourse, networkForCampus } from '../world/seed-courses.js';
+import { routeRefForCourse } from '../world/route-resolver.js';
+import { resolveContentRoute } from '../runtime/content-catalog.js';
 import { courseTitle, message, translate } from './language.js';
 import { scheduleLocalSave } from './save-sync.js';
 
 const participantKey = 'szu-litchi-budget-participant-v1';
 const lastResultKey = 'szu-litchi-budget-last-result-v1';
 const dependencies = {
-  resolveRoute: (route, options) => resolveRouteRef(route, {
-    coursesByCampus, makeSeedCourse, networkFor: networkForCampus, makeNetworkCourse, ...options,
-  }),
+  resolveRoute: resolveContentRoute,
   rulesFor: revision => isKnownRideRulesRevision(revision) ? tuning190 : null,
 };
 

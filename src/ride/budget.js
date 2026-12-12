@@ -7,6 +7,7 @@ export function selectedParts(trial, vehicle = trial.rider.vehicle) {
   return worldState.vehicleTunings?.[vehicle] ?? null;
 }
 
+/** @param {string | number} [mode] */
 export function soloBudget(trial, mode = getPreferences()?.soloBudget ?? 'open', parts) {
   const limit = tuning190.budgetLimit(mode), vehicle = trial.entryVehicle;
   const equipped = vehicle === 'bike' ? trial.bike : worldState.vehicleTunings?.[vehicle];

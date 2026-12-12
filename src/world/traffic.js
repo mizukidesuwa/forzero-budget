@@ -54,6 +54,7 @@ export function trafficSeedFor(event, round) {
   return [trafficRules.seedPrefix, trafficRules.seedVersion, event?.campus ?? 'unknown', event?.id ?? 'course', variant, weather, wind].join(':');
 }
 
+/** @param {number[] | null} [spawn] @param {number | null} [heading] */
 export function makeTrafficFormation(actors, mode, seed, spawn = null, countdown = 3, heading = null) {
   if (mode === 'off') return [];
   let hash = 2166136261;

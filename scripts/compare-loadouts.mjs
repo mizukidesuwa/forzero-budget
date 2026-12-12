@@ -1,6 +1,9 @@
 // Reproducible, isolated handling comparison. It never opens a player save or posts a time.
 // Usage: node scripts/compare-loadouts.mjs shenbu-climb ebike 400 day [--keyboard] [--json]
 import { readFileSync } from 'node:fs';
+import { captureSimulationWorld } from '../src/world/simulation-world.js';
+import { createRideSimulation } from '../src/simulation/ride.js';
+import { createRideEnvironment } from '../src/world/ride-environment.js';
 import * as game from '../src/test-exports.js';
 import { installMapPackage } from '../src/world/map-packages.js';
 import { vehicleHandling } from '../src/data/ride-controls.js';
@@ -29,9 +32,10 @@ if (!event) throw Error('Unknown course: ' + course);
 const { campus, path, length, gates } = event;
 game.setActiveCampus(campus);
 game.buildRidingScene(campus);
-const query = game.createWorldQuery(campus, event.mapRevision);
+const world = captureSimulationWorld(campus, event.mapRevision);
+const { query } = world;
 const handling = vehicleHandling[vehicle], cycling = vehicle === 'bike', wet = rideWeather[weather].rain;
-const environment = { weather, collision: true };
+const environment = createRideEnvironment({ campus, id: course }, { collision: true, traffic: 'off' }, null, null, { weather });
 
 // Sample every metre. Progress and gate order always refer to the actual course.
 const reference = Array.from({ length: Math.ceil(length) + 3 }, (_, i) => {
@@ -103,9 +107,10 @@ function speedPlan(build, line, cut) {
 }
 
 function drive(parts, line, cut) {
-  const bike = cycling ? game.buildBike(parts.tyres, parts.gears, parts.brakes, parts.frame, parts.sprint) : game.stockBike;
-  const build = cycling ? bike : game.buildVehicleTuning(vehicle, parts);
-  const rider = game.makeCyclist(event, bike, vehicle, build, query), cap = speedPlan(build, line, cut);
+  const simulation = createRideSimulation({ world, event, vehicle, parts, environment });
+  const { rider } = simulation;
+  const build = cycling ? rider.bike : rider.tuning;
+  const cap = speedPlan(build, line, cut);
   const input = { gas: true, brake: false, steering: 0, sprint: false, brakePressure: cut ? .96 : .90 };
   let index = 0, gate = 0, highWater = 0, lastProgress = 0, ready = true, grass = 0, peakOffset = 0;
   let key = 0, keyDown = 0;
@@ -157,7 +162,7 @@ function drive(parts, line, cut) {
       input.sprint = input.gas && boost && (ready || (cut && vehicle === 'ebike'));
     }
     if (keyboard) input.steering = rampKeyboardSteering(key, (tick - keyDown) * dt * 1000);
-    const before = game.moveCyclist(rider, input, dt, campus === 'szu', null, tick * dt, [], query, environment);
+    const before = simulation.step(input);
     if (rider.hazard) break;
     if (rider.terrainContact?.rearSurface === 'grass') grass += speed * dt;
     const fraction = game.crossesRaceLine(gates[gate], before, rider.position, event, query);

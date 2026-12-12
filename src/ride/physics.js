@@ -130,6 +130,8 @@ export function updateVehicleSkill(rider, input, dt, grounded = true) {
   rider.energy = clamp(rider.energy, 0, 1);
 }
 
+/** @param {ReturnType<typeof createWorldQuery>|null} [worldQuery]
+ * @param {ReturnType<typeof buildVehicleTuning>|null} [tuning] */
 export function makeCyclist(event, bike = stockBike, vehicle = 'bike', tuning = null, worldQuery = null) {
   const activeTuning = vehicle === 'bike'
     ? null
@@ -273,6 +275,9 @@ export function resolveVehicleCollisions(rider, x, z, y, trafficClock, mayRide, 
 }
 
 /**
+ * @param {import('../world/ride-environment.js').RideWind | null} [wind]
+ * @param {number|null} [trafficClock]
+ * @param {ReturnType<typeof createWorldQuery>|null} [worldQuery]
  * @param {import('../world/ride-environment.js').RideEnvironment | null} [environment]
  * @param {ReturnType<typeof capturePhysicsStep>} [stepContext]
  */

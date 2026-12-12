@@ -45,7 +45,9 @@ export function legacyCheckpointRecordKey(event, vehicle, environment = null) {
   return environment === null ? courseKey : courseKey + environmentRecordMarker + encodeURIComponent(environment);
 }
 
-/** An omitted environment addresses the historical, unscoped archive. */
+/** An omitted environment addresses the historical, unscoped archive.
+ * @param {string|null} [environment]
+ */
 export function checkpointRecordKey(event, vehicle, environment = null, rulesRevision) {
   const base = legacyCheckpointRecordKey(event, vehicle);
   const group = environment && personalConditions(event, vehicle, environment, rulesRevision);

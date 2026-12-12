@@ -2,9 +2,8 @@
 import { ShadowChase } from '../race/chase.js';
 import { CampusCourier } from '../race/courier.js';
 import { setActiveWeather } from '../world/weather.js';
-import { getActiveCampus, getPreferences, setActiveCampus, worldState } from '../core/state.js';
-import { clearWorldShapes, sceneLists } from '../world/geometry.js';
-import { buildRidingScene } from '../world/scene-builder.js';
+import { getPreferences, worldState } from '../core/state.js';
+export { loadTravelDestination } from '../runtime/world-lifecycle.js';
 
 /**
  * @param {{ race: import('../race/time-trial.js').TimeTrial, clearInput: () => void }} options
@@ -65,30 +64,4 @@ export function createRideSession({ race, clearInput }) {
       return true;
     },
   };
-}
-
-/**
- * @template T
- * @param {string} destination
- * @param {() => T} prepare
- * @returns {T}
- */
-export function loadTravelDestination(destination, prepare) {
-  const previous = getActiveCampus();
-  const lists = sceneLists.map(items => items.slice());
-  const { ridingObstacles, groundSurfaces, indexedRoads, trafficSceneRevision } = worldState;
-  try {
-    setActiveCampus(destination);
-    buildRidingScene(destination);
-    return prepare();
-  } catch (error) {
-    setActiveCampus(previous);
-    for (const [index, items] of sceneLists.entries()) {
-      items.length = 0;
-      for (const item of lists[index]) items.push(item);
-    }
-    Object.assign(worldState, { ridingObstacles, groundSurfaces, indexedRoads, trafficSceneRevision });
-    clearWorldShapes();
-    throw error;
-  }
 }

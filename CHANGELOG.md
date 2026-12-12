@@ -1,5 +1,13 @@
 # 更新日志（CHANGELOG）
 
+## 5.2.0 — 骑行模拟与玩法生命周期
+
+- **影子追捕与计时**　每次追捕从发车到抓获、逃脱或退出都使用同一个对局编号。暂停、重开、切图和进房按对局处理。计时与追捕在 `src/race/ride-launch.js` 共享预算、配装和环境校验。`chase-activity.js` 负责追捕，`result-policy.js` 与 `record-settlement.js` 负责计时成绩资格、勋章与个人成绩写入。沿用原有追捕进度和正式成绩键。
+- **实骑和配装实跑**　`src/simulation/` 提供共享的 120 Hz 物理步和独立模拟实例，`src/world/simulation-world.js` 保留各图的碰撞、地表和车流资料。`scripts/compare-loadouts.mjs` 用同一套步进比较走线。深大和 UCL 各 360 步交错运行与单独运行的骑手状态一致。`node scripts/compare-loadouts.mjs shenbu-climb ebike 400 day --keyboard --json` 的完整输出与改造前逐字节一致。
+- **切图与显示**　`src/runtime/` 集中处理地图修订、赛线和地标依赖、旅行及骑行帧。新场景加载失败时恢复原场景索引，`src/render/scene-upload.js` 回收上传中断前创建的资源。`src/ui/presentation-updates.js` 独立安排仪表、主画面和地图更新。保留地图包、剧情包、预算挑战、回放和房间协议格式。
+- **兼容与开发**　桌面存档迁移兼容 5.1.1。下载标题和香港地图附件链接随版本同步，公开指南与更新日志移除本机绝对路径。保留 `ride-controls-v6`、四张内置地图的 24 条课程快照、香港随附地图、旧版成绩和奖牌门槛。本次未更改物理、地图、资产或硬件性能基线。开发边界写入 `AGENTS.md` 与 `FORZERO-WORK-GUIDE.md`，[6.0 未来计划](src/runtime/PLAN.md)待审核。
+- **验证**　通过 `npm run lint`、`npm run typecheck`、`npm run build`、`node scripts/verify-ci-scope.mjs`、`node scripts/verify-runtime-architecture.mjs`、`node scripts/verify-shunde2.mjs`、`npm run build:release -- --bundle-node` 以及 `node scripts/verify-all.mjs --skip-build` 的 30 项源码、桌面启动、发行归档、地图与静态渲染检查。新增追捕生命周期、32 种成绩资格组合、两图模拟、视图刷新、内容依赖与上传失败回收测试。通过 `node scripts/verify-browser.mjs` 和 `node scripts/verify-four-player.mjs --shunde2`，覆盖追捕暂停和退出、四端地图切换、12 条 WebRTC 通道、房间重连和完赛排名。中英文触屏、预算挑战、剧情、地图导入、作者工具、四人比赛和骑行音效专项通过。独立源码包通过 `npm test`。下载标题和附件链接通过下一补丁版本往返检查。
+
 ## 5.1.1 — 配装与走线
 
 - **配件**　`src/data/parts.js`、`src/data/vehicles.js`、`src/data/surfaces.js`、`src/ride/vehicles.js` 和 `src/ride/physics.js` 让低齿比、轻量爬坡架、攀爬大牙盘、强扭电控和爬坡电机在铺装与碎石上坡减少限速损失，保留重力、草地缓冲和长切阻力。自行车长齿比平路加成从 8% 调至 5.5%，改善起步、爆发冲刺和车架收益。四种自行车轮胎独立设置碎石限速。电自标准输出保留 45 km/h，强扭爬坡和平顺控弯分别调至 44、44.5 km/h，同步调整低阻胎与两种温控。电动轮椅平路巡航支持与双电机分配组合，爆发限速为常速的 107%。价格、预算和违禁规则不变。
@@ -345,20 +353,20 @@
 - **`app.js` 职责边界拆分（`race-review-ui.js`）**：将完赛分段复盘面板（`populateRaceReview`）、行车提示与出弯对比（`updateCoach`）及俯视地图单练入口/退出控制（`startSectorPractice` / `renderMapStationExtras` / `exitSectorPractice`）从 `src/ui/app.js` 独立抽取至 `src/ui/race-review-ui.js`，为后续发车区与车库功能留出充足维护余量。
 - **车库全载具 4 槽自定义配装（Custom Loadouts）**：将原自行车专属固定预设升级为 **4 种载具（自行车 / 电自 / 林道小摩托 / 电动轮椅）通用 4 槽自定义配装库**（`loadoutRules` / `src/ride/loadouts.js` 开启 `// @ts-check` + JSDoc 契约），支持一键切换、实时展示当前槽位配件总价与违禁标识、自定义槽位命名（最大 16 字并自动过滤控制字符）、覆盖保存至当前槽位及单槽恢复默认配置；存档键 `szu-litchi-loadouts-1` 自动接入桌面同步与 JSON 导入导出。关联 `src/data/{parts,english-text}.js`、`src/ride/loadouts.js`、`src/ui/{workshop-loadouts,workshop-ui,app}.js`、`src/styles/bike-workshop.css`、`src/index.html`、`scripts/verify-data.mjs` 与 `FORZERO-WORK-GUIDE.md`。
 - **版本与迁移升级**：版本号升级至 `3.1.4`，桌面启动器优先迁移同级 `3.1.3` 存档，随后回退至 `3.1.2`、`3.1.1`、`3.1.0` 及更早版本。关联 `package.json`、`package-lock.json`、`scripts/build.mjs`、`server/server.mjs`、`scripts/verify-desktop-start.mjs` 与 `README.md`。
-- **版本验收**：通过 `npm run lint`（`v3.1.4`，`app.js` 1435 行，`0` 未翻译 UI 标签）、`npm run typecheck`、`npm run build:release`、`npm run release:stage -- --skip-build`、`npm run release:github -- --skip-build`（导出纯净仓 `npm test` 23 项全过），以及 `verify-personal-results`、`verify-data`、`verify-deterministic-race`、`verify-save`、`verify-drafting-ai`、`verify-esm-parity`、`verify-desktop-start` 与 `verify-release-staging`（按要求跳过无显卡在线/托管浏览器测试；本机 `D:\nodejs` 缺少 `LICENSE` 未捆绑 Windows 便携版）。
+- **版本验收**：通过 `npm run lint`（`v3.1.4`，`app.js` 1435 行，`0` 未翻译 UI 标签）、`npm run typecheck`、`npm run build:release`、`npm run release:stage -- --skip-build`、`npm run release:github -- --skip-build`（导出纯净仓 `npm test` 23 项全过），以及 `verify-personal-results`、`verify-data`、`verify-deterministic-race`、`verify-save`、`verify-drafting-ai`、`verify-esm-parity`、`verify-desktop-start` 与 `verify-release-staging`（按要求跳过无显卡在线/托管浏览器测试；本机 `Node.js 安装目录` 缺少 `LICENSE` 未捆绑 Windows 便携版）。
 
 ## 3.1.3
 
 - **AI 起步公平性与全档位固定真实配速**：收紧起步领先距离（`gridLead: [0.9, 0.5, 0.15]`），在 `rivalPaceProfile` 中保留前 `24 m` 真实 `1.0×` 起步加速（`launchDistance: 24`）并将战术冲刺延后至发车 `5.0 s` 后（`tactics.minStartSeconds: 5.0`），彻底杜绝紫牌 AI 起跑瞬移；移除全档位 AI 的改车动态缩放（`rivalBuildPace`）与领跑橡皮筋控速（`packCohesion`），使各档位 AI 严格按当前赛道与车型跑固定真实基准节奏（由玩家按路况改车去挑战固定 AI）。关联 `src/data/race.js`、`src/race/{rival-pace,rivals}.js` 与 `scripts/verify-drafting-ai.mjs`。
 - **版本与迁移升级**：版本号升级至 `3.1.3`，桌面启动器优先迁移同级 `3.1.2` 存档，随后回退至 `3.1.1`、`3.1.0`、`3.0.2` 及更早版本。关联 `package.json`、`package-lock.json`、`scripts/build.mjs`、`server/server.mjs`、`scripts/verify-desktop-start.mjs` 与 `README.md`。
-- **版本验收**：通过 `npm run lint`（`v3.1.3`，`app.js` 1559 行，`0` 未翻译 UI 标签）、`npm run typecheck`、`npm run build:release`、`npm run release:stage -- --skip-build`、`npm run release:github -- --skip-build`（导出仓内 23 项 `verify-all --fast` 全部通过），以及 `verify-drafting-ai`、`verify-deterministic-race`、`verify-ride-controls`、`verify-esm-parity`、`verify-data`、`verify-shunde2`、`verify-desktop-start` 与 `verify-release-staging`（按要求跳过无显卡在线/托管浏览器测试；本机 `D:\nodejs` 缺少 `LICENSE` 未捆绑 Windows 便携版）。
+- **版本验收**：通过 `npm run lint`（`v3.1.3`，`app.js` 1559 行，`0` 未翻译 UI 标签）、`npm run typecheck`、`npm run build:release`、`npm run release:stage -- --skip-build`、`npm run release:github -- --skip-build`（导出仓内 23 项 `verify-all --fast` 全部通过），以及 `verify-drafting-ai`、`verify-deterministic-race`、`verify-ride-controls`、`verify-esm-parity`、`verify-data`、`verify-shunde2`、`verify-desktop-start` 与 `verify-release-staging`（按要求跳过无显卡在线/托管浏览器测试；本机 `Node.js 安装目录` 缺少 `LICENSE` 未捆绑 Windows 便携版）。
 
 ## 3.1.2
 
 - **操控与草坪路肩平衡（方案 A + D）**：适度回调 `corneringPhysics` 倾角跨零变线阻尼与满舵推头（`flipYawRateScale: 0.72`、`saturationStart: 0.90`、`understeerSlope: 0.14`、`overLimitScrub: 2.1`），在保持 3.1.0 真实入弯挑战的同时提高连弯稳定性；新增草坪路肩 `0.42 s` 渐进缓冲（`surfacePhysics.grassShoulder`，初触草缘只受 `25%` 惩罚，持续踩草再进入满额减速）并将电自/轮椅默认草坪减速由 `8.85` 调优至 `5.20`。关联 `src/data/{ride-controls,surfaces,vehicles}.js`、`src/ride/physics.js` 与 `scripts/fixtures/ride-controls-runtime-v2.json`。
 - **AI 难度、改装收益与窄道超车（方案 B + C）**：新增发车区 **「对手数量」**（`1 / 2 / 3 名对手`）选择；重校三档 AI 节奏（标准 `1.04`、强劲 `0.965`、紫牌 `0.90`），减少起步领先距离并引入目标时间防超跑封顶，修正「改车越快 AI 越强」的反向缩放（改为 40% 部分跟随）；窄道禁用横向封线、玩家靠近 `3.5 m` 内时 AI 主动微让行，侧碰改为 AI 承受更明显横向退让与掉速而玩家仅受轻度干扰，并防止 AI 在闭环终点撞上停在起点的空闲玩家车辆。关联 `src/data/race.js`、`src/race/{rivals,launch-options,time-trial}.js`、`src/ride/physics.js`、`src/index.html`、`src/ui/{app,race-options}.js` 与 `src/data/english-text.js`。
 - **版本与迁移升级**：版本号升级至 `3.1.2`，桌面启动器优先迁移同级 `3.1.1` 存档，随后回退至 `3.1.0`、`3.0.2` 及更早版本。关联 `package.json`、`package-lock.json`、`scripts/build.mjs`、`server/server.mjs`、`scripts/verify-desktop-start.mjs` 与 `README.md`。
-- **版本验收**：沿用并刷新 `scripts/fixtures/ride-controls-runtime-v2.json`（保留 v2.6.0 直线基线与全部 9 条自动跑圈金牌），实测通过 `npm run lint`、`npm run typecheck`、`npm run build:release`、`npm run release:stage -- --skip-build` 及全部核心离线/Node 验证（`verify-esm-parity`、`verify-ride-controls`、`verify-drafting-ai`、`verify-deterministic-race`、`verify-terrain-transition`、`verify-shunde2`、`verify-data`、`verify-maps`、`verify-map-packages`、`verify-personal-results`、`verify-save`、`verify-desktop-start`、`verify-release-staging`、`verify-ci-scope` 与 `server/verify.mjs`；按要求跳过无显卡在线/托管浏览器测试；本机 `D:\nodejs` 缺少 `LICENSE` 未捆绑 Windows 便携版）。
+- **版本验收**：沿用并刷新 `scripts/fixtures/ride-controls-runtime-v2.json`（保留 v2.6.0 直线基线与全部 9 条自动跑圈金牌），实测通过 `npm run lint`、`npm run typecheck`、`npm run build:release`、`npm run release:stage -- --skip-build` 及全部核心离线/Node 验证（`verify-esm-parity`、`verify-ride-controls`、`verify-drafting-ai`、`verify-deterministic-race`、`verify-terrain-transition`、`verify-shunde2`、`verify-data`、`verify-maps`、`verify-map-packages`、`verify-personal-results`、`verify-save`、`verify-desktop-start`、`verify-release-staging`、`verify-ci-scope` 与 `server/verify.mjs`；按要求跳过无显卡在线/托管浏览器测试；本机 `Node.js 安装目录` 缺少 `LICENSE` 未捆绑 Windows 便携版）。
 
 ## 3.1.1
 
@@ -377,7 +385,7 @@
 - **自由闪送多单与损耗**：自由校园闪送支持同时生成 3 处不重复地标任意顺序送达并实时补单，大小地图同步标注全部待送点与序号，新增碰撞（`−3 s`）与重颠簸（`−1.5 s`）损耗惩罚与冷却；定点投递与生涯复盘契约保持不变。关联 `src/data/courier-sites.js`、`src/race/courier.js`、`src/ui/{minimap,mode-hud,presentation-text,app}.js`。
 - **版本与归档迁移**：版本号升级至 `3.1.0`，桌面版优先迁移同级 `3.0.2` 存档，再依次回退至 `3.0.1`、`3.0.0` 及更早版本；补充标准/便携构建与发行归档编排。关联 `package.json`、`package-lock.json`、`scripts/build.mjs`、`server/server.mjs` 和 `scripts/verify-desktop-start.mjs`。
 - **输入、反馈与 CI 编排**：接入键盘两段转向、原生标准手柄（左摇杆/扳机/震动）、第三人称镜头随动、两段抓地胎噪、三款动力车型专属合成音与路面微冲击；按模块编排本地/PR/Release 验收、AudioWorklet PCM 棘轮校验及地图包性能采样。关联 `src/ui/drive-input.js`、`src/ride/{control-state,ride-feedback}.js`、`src/render/ride-camera.js`、`scripts/verification-*.mjs` 与 `.github/workflows/`。
-- **版本验收**：通过 `npm run lint`、`npm run typecheck`、`npm run build:release`、`npm run release:stage -- --skip-build`，以及全量 `verify-all` 静态/地图/资产/对拍/音效/浏览器/性能检查与 `node scripts/verify-four-player.mjs`（含 `--shunde2`）联机全流程验收（更新并复核 `scripts/fixtures/ride-controls-runtime-v2.json`；本机因 `D:\nodejs` 缺少 `LICENSE` 未捆绑 Windows 便携压缩包）。
+- **版本验收**：通过 `npm run lint`、`npm run typecheck`、`npm run build:release`、`npm run release:stage -- --skip-build`，以及全量 `verify-all` 静态/地图/资产/对拍/音效/浏览器/性能检查与 `node scripts/verify-four-player.mjs`（含 `--shunde2`）联机全流程验收（更新并复核 `scripts/fixtures/ride-controls-runtime-v2.json`；本机因 `Node.js 安装目录` 缺少 `LICENSE` 未捆绑 Windows 便携压缩包）。
 
 ## 3.0.2
 
@@ -433,7 +441,7 @@
 
 ### 3.0.0 开发记录 — 主线构建与地图作者套件
 
-- 版本统一为 3.0.0，沿用 `D:\forzero-shunde2-fork` 的栖霭湖山道、四条赛线和记录键，游戏内双语帮助列出四站直达。桌面启动器迁移旧 b7、b6、b5 安装存档，再读取 2.6.6 及更早的正式版。
+- 版本统一为 3.0.0，沿用 `栖霭湖山道开发副本` 的栖霭湖山道、四条赛线和记录键，游戏内双语帮助列出四站直达。桌面启动器迁移旧 b7、b6、b5 安装存档，再读取 2.6.6 及更早的正式版。
 - 发行构建同时生成桌面、手机和地图作者套件，暂存清单分别校验三个文件。地图作者套件公开 JSON 格式、资产参数、围挡朝向与示例性能预算。通过 `npm run build:release`、`npm run release:stage -- --skip-build`、`node scripts/verify-desktop-start.mjs`、`node scripts/verify-release-staging.mjs`、`node scripts/verify-map-packages.mjs`、lint 和类型检查。24 条既有赛线基线沿用。
 - 独立作者仅根据 3.0.0 套件制作了 Alderwick Riverworks。`node scripts/verify-map-packages.mjs --browser` 用干净玩家环境验收导入、围挡、边界复位、漏门与全程过门。实测完赛 22866.36 毫秒，934 个三角面与 14 个网格分块，快渲染及 FXAA 的 SwiftShader 帧耗时 P95 为 121.0 毫秒。上坡驶出作者地图的边界时现在能正常复位。
 
@@ -805,7 +813,7 @@
 - 修正合法模型到达车把参考点时的误判。x 方向偏移检查保留最终 depth 和髋部安全约束，同时允许覆盖 `[0.43, 1.052, ±0.238]` 的把手位置，并在提示词中明确手臂可延伸到该挂点。客户端和联机服务端规则同步。
 - 将髋部偏移阈值写入 `skinGeometryRules.hipOffset`，并把客户端、联机服务端使用的同一计算公式加入图片识别 Prompt 和设计文档。生成器现在必须预检 `x=max(bounds.depth×0.72,0.76)`、`y=bounds.height×0.75`、`z=bounds.width×0.72` 三轴限制。
 - 定向验证运行 `npm run build`、`npm run build:release`、`node scripts/verify-maps.mjs ucl`、`node scripts/verify-assets.mjs`、`npm run verify:map-assets-perf`、`node scripts/verify-esm-parity.mjs`、`node szu-litchi-dev/online/verify.mjs` 及 SkinSpec 冒烟检查，未执行全量回归。
-- 数值边界补丁追加运行 `node --check src/ride/rider-skin.js`、`node --check szu-litchi-dev/online/server.mjs`、合法/恶意 SkinSpec 冒烟、`node scripts/verify-data.mjs`、`node scripts/verify-esm-parity.mjs`、PowerShell 设置 `FORZERO_RELEASE_DIR=D:\\FORZERO\\github-upload-2.3.1` 后运行 `node szu-litchi-dev/online/verify.mjs` 和 `node scripts/verify-browser.mjs`，均通过。上传包已在最终 `npm run build:release` 后刷新。
+- 数值边界补丁追加运行 `node --check src/ride/rider-skin.js`、`node --check szu-litchi-dev/online/server.mjs`、合法/恶意 SkinSpec 冒烟、`node scripts/verify-data.mjs`、`node scripts/verify-esm-parity.mjs`、PowerShell 设置 `FORZERO_RELEASE_DIR=github-upload-2.3.1` 后运行 `node szu-litchi-dev/online/verify.mjs` 和 `node scripts/verify-browser.mjs`，均通过。上传包已在最终 `npm run build:release` 后刷新。
 
 ## 2.3.0 — 路线代码、SkinModelSpec UCG 与第一阶段性能优化
 
@@ -830,8 +838,8 @@
 - 新增 FPS HUD 与设置开关，复用现有 HUD，不增加一级菜单按钮。
 - 统一骑手初始 drafting 状态，保持 ESM 与旧运行时交通验收结果一致。
 - 删除旧迁移 Prompt、阶段维护脚本和旧阶段命名残留，将持续验证入口改为按职责命名的 `verify-assets.mjs`、`verify-maps.mjs`、`verify-browser.mjs`、`verify-performance.mjs` 等。
-- 在 `D:\\zeroprompt4GPT\\FORZERO-GPT-开发指导.md` 补齐当前 2.2.0 的源码、资产、发布和验收交接说明。
-- 新增 `D:\\zeroprompt4GPT\\UCL-穿模定点修复Prompt.md`，将 UCL 穿模排查限制为坐标复现、局部读取、视觉/碰撞分层和定向验证。
+- 在 `FORZERO-GPT-开发指导.md` 补齐当前 2.2.0 的源码、资产、发布和验收交接说明。
+- 新增 `UCL-穿模定点修复Prompt.md`，将 UCL 穿模排查限制为坐标复现、局部读取、视觉/碰撞分层和定向验证。
 - 新增 `scripts/verify-map-assets-perf.mjs` 与 2.1.2 基线 fixture，UCL 精修后为 323,428 静态三角面，仍处于 10% 资产预算内。
 - 通过 `npm run build`、`npm run build:release`、`node scripts/verify-runtime-parity.mjs`、`node scripts/verify-data.mjs`、`node scripts/verify-assets.mjs`、`node scripts/verify-maps.mjs`、`node scripts/verify-esm-parity.mjs`、`node scripts/verify-210.mjs`、`node scripts/verify-212.mjs`、`npm run verify:map-assets-perf`、`node scripts/verify-save.mjs`、`node scripts/verify-browser.mjs`、`node scripts/verify-performance.mjs --repeat-maps --route --memory`、`node scripts/verify-four-player.mjs --drive` 和 `node szu-litchi-dev/online/verify.mjs`。地图与资产基线已同步更新。
 
@@ -940,7 +948,7 @@
   - 新增联机**改车时间**设置（`0–180s`，UI 默认 `30s`）与**车辆碰撞箱**房间规则；房主发车后若设定改车时间大于 `0`，全房进入 `tuning` 阶段，支持直接在车库/工坊内查看实时倒计时、即时同步配件与涂装、个人点「完成改装」提前就绪（全员完成或倒计时结束自动进入发车倒计时，房主亦可点「立即发车」跳过）。
   - `server.mjs` 本地存档迁移序列新增 `../forzero-budget-1.8.1/save/player-data.json` 最高优先级。
 - **1.8.5 性能与减面专项优化**：
-  - **顺峰山物理 CPU 大幅减负**：[qingyun.js](file:///d:/szubikeGPT/szu-litchi-dev/ride-update/qingyun.js) 新增 `parkWaterBounds` 湖区 AABB 预剔除，[shunde-mountain.js](file:///d:/szubikeGPT/szu-litchi-dev/ride-update/shunde-mountain.js) 预计算 `shundeHighRiskShortcuts` 段向量与外接框，且 `moveCyclist` 与 `parkRideable(x,z,true)` 合并重复落水/悬崖/路面判定。120 Hz 单步耗时：`shunde-endur-default` 由 `150.38 µs` 降至 **`29.71 µs`**（约 **5.06×** 提速，60 Hz 单帧 `0.059 ms`），`shunde-lake` 由 `121.30 µs` 降至 **`32.07 µs`**，`shunde-endur-coll+wind` 由 `148.76 µs` 降至 **`45.70 µs`**。
+  - **顺峰山物理 CPU 大幅减负**：qingyun.js 新增 `parkWaterBounds` 湖区 AABB 预剔除，shunde-mountain.js 预计算 `shundeHighRiskShortcuts` 段向量与外接框，且 `moveCyclist` 与 `parkRideable(x,z,true)` 合并重复落水/悬崖/路面判定。120 Hz 单步耗时：`shunde-endur-default` 由 `150.38 µs` 降至 **`29.71 µs`**（约 **5.06×** 提速，60 Hz 单帧 `0.059 ms`），`shunde-lake` 由 `121.30 µs` 降至 **`32.07 µs`**，`shunde-endur-coll+wind` 由 `148.76 µs` 降至 **`45.70 µs`**。
   - **深大 / UCL 静态减面（零可见轮廓损失）**：`deciduous`/`palm` 默认使用 `light = true` 树冠细分（完整保留树位随机数序列）并将荔枝果改为紧凑小方块；深大 `lamppost` 灯头改用盒体/6 边管体；UCL 收敛 `londonFence`（`1.35m` 间距 4 边无盖管）、`londonLantern`、`londonArch` 细分并仅在 1–2 层保留细窗棂/窄窗台。深大静态三角面由 `689,567` 降至 **`432,323`**（`-37.3%`），UCL 由 `426,032` 降至 **`302,654`**（`-29.0%`），顺峰山维持 **`105,324`** 不变。
   - **渲染与加载提速**：硬件 GPU（`1280×720` `auto`）深大起点 `74.8 → 192.0 FPS`、UCL `73.1 → 165.0 FPS`、顺峰山牌坊 `72.4 → 170.6 FPS`、伏波桥 `82.0 → 172.2 FPS`，冷启动 `1,086 → 790 ms`；SwiftShader 纯软渲染（`987×522` `fast` + `fxaa`）深大起点 `24.5 → 30.4 FPS`、UCL `24.2 → 26.6 FPS`；稳态显存缓冲 `0 / 0`。
 

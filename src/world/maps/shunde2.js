@@ -554,15 +554,15 @@ function park2FixtureHit(fixture, x, z, margin, y) {
   return (x - fixture.x) ** 2 + (z - fixture.z) ** 2 < (fixture.radius + margin) ** 2;
 }
 
-export function park2Fixture(x, z, margin, y) {
-  const index = worldState.ridingObstacles;
+export function park2Fixture(x, z, margin, y, scene = worldState) {
+  const index = scene.ridingObstacles;
   if (index?.region === 'shunde2' && margin <= OBSTACLE_MARGIN) {
     for (const { part } of index.buildings.get(streetCell(x, z)) ?? []) {
       if (park2FixtureHit(part, x, z, margin, y)) return part;
     }
     return null;
   }
-  for (const fixture of campusFixtures) {
+  for (const fixture of scene.fixtures ?? campusFixtures) {
     if (park2FixtureHit(fixture, x, z, margin, y)) return fixture;
   }
   return null;
@@ -577,10 +577,10 @@ function park2WithinBounds(x, z) {
   return x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ;
 }
 
-export function park2Rideable(x, z, skipHazard = false) {
+export function park2Rideable(x, z, skipHazard = false, scene = worldState) {
   if (!park2WithinBounds(x, z)) return false;
   if (!skipHazard && park2InWater(x, z)) return false;
-  if (park2Fixture(x, z, .28, park2Height(x, z))) return false;
+  if (park2Fixture(x, z, .28, park2Height(x, z), scene)) return false;
   return true;
 }
 
@@ -1323,10 +1323,10 @@ registerCampus('shunde2', {
   roadLabel: names.map,
   parkPath: park2Path,
   timingSpan: (frame) => ({ half: park2Width(frame.p[0], frame.p[2]) - .24 }),
-  safeToRide: (x, z, _exploring, skipHazard) => park2Rideable(x, z, skipHazard),
+  safeToRide: (x, z, _exploring, skipHazard, scene) => park2Rideable(x, z, skipHazard, scene),
   surfaceAt: (x, z) => park2FirmSurface(x, z),
   surfaceKindAt: (x, z) => park2SurfaceKind(x, z),
-  buildingAt: (x, z, margin, y) => park2Fixture(x, z, margin, y),
+  buildingAt: park2Fixture,
   rideElevation: (x, z) => park2Height(x, z),
   riderGrade: (position, heading) => {
     const [x, , z] = position, dx = .5 * Math.cos(heading), dz = .5 * Math.sin(heading);
