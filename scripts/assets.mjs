@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { assetIndex, references, search } from './lib/asset-index.mjs';
 import { probeStructure } from './lib/asset-probes.mjs';
-import { internalSample, recipes } from './lib/asset-examples.mjs';
+import { helperExample, internalSample, recipes } from './lib/asset-examples.mjs';
 import { exampleMap, inspectMap } from '../src/ui/asset-inspection.js';
 import { mapAssetDefinitions, mapAuthoringLimits } from '../src/data/map-authoring.js';
 import { starter } from '../src/data/asset-examples.js';
@@ -26,7 +26,7 @@ const internalCode=symbol=>"import { internalSample } from './scripts/lib/asset-
 function describe(item) {
   const {kind,id,symbol,definition}=item;
   const refs=references(symbol);
-  const sample=kind==='public'?exampleMap(id).assets[0]:kind==='internal'?internalCode(symbol):undefined;
+  const sample=kind==='public'?exampleMap(id).assets[0]:kind==='internal'?internalCode(symbol):helperExample(symbol);
   const units='米，弧度，Y 向上。地图包 +yaw 将 +X 转向 −Z。';
   const origin=kind==='public' ? ('y' in definition.parameters?'立面底边中心，y 是离地高度。':'放置点取地面高程，朝向及净空见 description。')
     : symbol==='emitLeapingCarp'?'水位为 y，保留雕塑原有 +yaw 从 +X 转向 +Z。':'坐标依该函数的局部约定，见签名和调用。';
@@ -43,7 +43,7 @@ function checkFile(file) {
   const pack=data?.format!==undefined ? data : {...starter(),assets:[data],assetVersion:mapAssetDefinitions[data?.id]?.since??1};
   input=pack;
   const reports=inspectMap(JSON.stringify(pack));
-  for (const [i,spec] of pack.assets.entries()) {
+  for (const [i,spec] of (pack.assets??[]).entries()) {
     const fields=mapAssetDefinitions[spec.id].parameters;
     for (const name of Object.keys(spec)) {
       if(name==='id'||name==='collides'||Object.hasOwn(fields,name)) continue;
@@ -101,6 +101,9 @@ try {
   else if(command==='example' && row.kind==='public'){
     const map=exampleMap(row.id);
     print(args.includes('--map')?map:map.assets[0]);
+  } else if(command==='example' && row.kind==='helper' && !args.includes('--map') && helperExample(row.symbol)) {
+    const code=helperExample(row.symbol);
+    if(json) print({kind:row.kind,code}); else console.log(code);
   } else if(command==='example' && row.kind==='internal' && !args.includes('--map')) {
     if(json) print({kind:row.kind,code:internalCode(row.symbol)});
     else console.log(internalCode(row.symbol));

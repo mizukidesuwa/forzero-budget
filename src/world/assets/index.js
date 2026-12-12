@@ -1,5 +1,6 @@
 // @ts-check
 
+export { ellipseSections, loftRings, appendModel } from './sections.js';
 export { localFrame, localModel, faceNormal } from './local-model.js';
 export { emitAzaleaBed, emitSedgeBank, emitWoodlandFloor, emitDeciduous, emitFloweringTree, emitReedClump, emitPalm, emitLowTree, emitMountainTree, emitGatePalm } from './trees.js';
 export { emitBoundaryRail, emitRailFence, emitStoneRail, emitIronGateRail, emitLowHedgeBorder, emitPlantedMedian, emitSlopedCourtRail } from './rail-fence.js';

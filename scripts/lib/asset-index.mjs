@@ -10,6 +10,7 @@ const location = (file,source,index) => file + ':' + source.slice(0,index).split
 
 // Search synonyms only. Public IDs, capabilities, versions and inputs come from the actual modules.
 const aliases = [
+  [/ellipseSections|loftRings/,'截面 轮廓 椭圆 放样 路径 曲面 接环 loft sweep profile'], [/appendModel/,'缓存 合并 追加 网格 变换 mesh transform'],
   [/localFrame|localModel/,'局部 坐标 旋转 缩放 碰撞 地形 接地 transform footprint'], [/faceNormal/,'法线 三角面 normal'],
   [/ParkBench|CourtyardBench|Seating/,'长椅 座椅 凳子 休息 seat'], [/Crane/,'门机 起重机 吊车 gantry'], [/LockGate/,'船闸 水闸'],
   [/TransferPlant/,'输送带 仓组 工业'], [/Sawtooth/,'厂房 工业'], [/RockBench|Cliff|Quarry/,'石料 岩壁 矿场 rock'],

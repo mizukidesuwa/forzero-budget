@@ -1,5 +1,6 @@
 // @ts-check
-import { TAU, cross, normalize, subtract } from '../../core/math.js';
+import { faceNormal } from './local-model.js';
+import { appendModel, ellipseSections, loftRings } from './sections.js';
 import { Shape } from '../../core/shape.js';
 
 /** @typedef {[number, number, number]} Point3 */
@@ -17,7 +18,7 @@ function buildLeapingCarp() {
   const mesh = new Shape();
   /** @param {Point3} a @param {Point3} b @param {Point3} c @param {string} color */
   const face = (a, b, c, color) => {
-    mesh.triangle(a, b, c, color, normalize(cross(subtract(b, a), subtract(c, a))));
+    mesh.triangle(a, b, c, color, faceNormal(a,b,c));
   };
   mesh.tube([0, -.55, 0], [0, .18, 0], 4.3, 4.13, '#77766b', 18);
   mesh.tube([0, .16, 0], [0, .50, 0], 3.88, 3.63, '#bbb19a', 18);
@@ -32,21 +33,8 @@ function buildLeapingCarp() {
     const at = ([u, v, w]) => [offset[0] + (u * c - w * s) * scale,
       offset[1] + v * scale, offset[2] + (u * s + w * c) * scale];
     const sides = 12;
-    const rings = carpBody.map(([u, v, dorsal, width], i) => {
-      const prev = carpBody[Math.max(i - 1, 0)], next = carpBody[Math.min(i + 1, carpBody.length - 1)];
-      const du = next[0] - prev[0], dv = next[1] - prev[1], span = Math.hypot(du, dv);
-      return Array.from({ length: sides }, (_, n) => {
-        const angle = n * TAU / sides, r = Math.cos(angle) * dorsal;
-        return at([u - r * dv / span, v + r * du / span, width * Math.sin(angle)]);
-      });
-    });
-    for (let i = 1; i < rings.length; i++) for (let j = 0; j < sides; j++) {
-      const a = rings[i - 1][j], b = rings[i - 1][(j + 1) % sides];
-      const d = rings[i][j], e = rings[i][(j + 1) % sides];
-      const color = j < 2 || j >= sides - 2 ? bronze.back : j >= 4 && j < 8 ? bronze.belly : bronze.body;
-      face(a, e, d, color);
-      face(a, b, e, color);
-    }
+    const rings = ellipseSections(carpBody, sides, at);
+    loftRings(mesh, rings, j => j < 2 || j >= sides - 2 ? bronze.back : j >= 4 && j < 8 ? bronze.belly : bronze.body);
     const snout = at([3.32, 5.42, 0]);
     const rim = rings[rings.length - 1];
     for (let j = 0; j < sides; j++) face(snout, rim[j], rim[(j + 1) % sides], bronze.belly);
@@ -87,12 +75,6 @@ let model;
  * @param {{ masonry: Pick<Shape, 'vertices' | 'vertex' | 'indices'> }} sinks
  */
 export function emitLeapingCarp({ x, y, z, yaw = 0, size = 1 }, { masonry }) {
-  const { vertices, indices } = model ??= buildLeapingCarp();
-  const c = Math.cos(yaw), s = Math.sin(yaw), base = masonry.vertices.length / 11;
-  for (let i = 0; i < vertices.length; i += 11) {
-    const [u, v, w, nx, ny, nz, r, g, b, tx, ty] = vertices.slice(i, i + 11);
-    masonry.vertex([x + size * (c * u - s * w), y + size * v, z + size * (s * u + c * w)],
-      [c * nx - s * nz, ny, s * nx + c * nz], [r, g, b], tx, ty);
-  }
-  for (const index of indices) masonry.indices.push(base + index);
+  // This sculpture historically measures heading from +X towards +Z.
+  appendModel(masonry, model ??= buildLeapingCarp(), {x,y,z,yaw:-yaw,scale:size});
 }

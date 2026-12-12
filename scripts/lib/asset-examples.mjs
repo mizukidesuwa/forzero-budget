@@ -81,3 +81,25 @@ export function internalSample(symbol) {
   if(symbol==='emitCourtyardBench') report.issues.push(...structureIssues({id:symbol,...spec},mesh,solids,()=>0));
   return {mesh,solids,report};
 }
+
+/** Executable from the repository root, with only production modules imported. */
+export function helperExample(symbol) {
+  if(['ellipseSections','loftRings','appendModel','faceNormal'].includes(symbol)) return [
+    "import {Shape} from './src/core/shape.js';",
+    "import {ellipseSections,loftRings,appendModel,faceNormal} from './src/world/assets/index.js';",
+    "const part=new Shape(), scene=new Shape();",
+    "const rings=ellipseSections([[0,0,.2,.1],[1,.4,.4,.3],[2,.5,.1,.1]],8);",
+    "loftRings(part,rings,side=>side<2?'#ab8146':'#477866');",
+    "appendModel(scene,part,{x:4,y:1,z:7,yaw:Math.PI/4,scale:1.5});",
+    "console.log(scene.indices.length/3,faceNormal(rings[0][0],rings[1][1],rings[1][0]));",
+  ].join('\n');
+  if(['localFrame','localModel'].includes(symbol)) return [
+    "import {Shape} from './src/core/shape.js';",
+    "import {localModel,localFrame} from './src/world/assets/index.js';",
+    "const site={x:5,y:2,z:8,yaw:Math.PI/4,collides:true};",
+    "const scenery=new Shape(), pads=[];",
+    "const {box,solid}=localModel(site,{scenery,footprint:(...args)=>pads.push(args)});",
+    "for(const u of [-2,2]) { box([u,1,0],[.4,2,.4],'#876952'); solid(u,0,.4,.4,2); }",
+    "console.log(localFrame(site).direction(0,0,1),scenery.indices.length/3,pads);",
+  ].join('\n');
+}

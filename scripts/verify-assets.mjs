@@ -328,6 +328,11 @@ assert.equal(railShape.indices.length / 3, 512);
     emitLeapingCarp({ x: 20, y: 3, z: 14, yaw: Math.PI / 2, size: 2 }, { masonry: turned });
   });
   assert.equal(digest(standard), digest(repeat));
+  // Pre-extraction v5.0.3 mesh, including colours, winding and per-face normals.
+  assert.equal(digest(standard),'72cbbecf8fca1aa27f456d9bee93d7c94dff010176f6d72180005ad62eddd84c');
+  const scaled=new game.Shape();
+  emitLeapingCarp({x:17,y:1,z:-29,yaw:.371,size:1.3},{masonry:scaled});
+  assert.equal(digest(scaled),'dca7cd4f14561fdad745d0f19bdcae95b3f854ac702689692b7b0325b549caba');
   assert.deepEqual(standard.indices, turned.indices);
   assert.ok(standard.indices.length / 3 > 450 && standard.indices.length / 3 < 1200);
   assert.ok(standard.vertices.every(Number.isFinite) && turned.vertices.every(Number.isFinite));

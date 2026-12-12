@@ -68,3 +68,31 @@ for(let i=2;i<24*11;i+=11) damaged.vertices[i]+=3;
 assert.equal(structureIssues(spec,damaged,[],()=>0)[0].code,'SEAT_CONTACT');
 assert.throws(()=>emitters.localFrame({x:0,z:0,scale:0}),RangeError);
 console.log('Verified 21 rotation, slope and crane clearance scenarios, including a detached-seat negative control.');
+
+for(const symbol of ['emitLeapingCarp','localModel','loftRings']) {
+  const {code}=cli(['example',symbol]);
+  const sample=spawnSync(process.execPath,['--input-type=module','-'],{cwd:resolve(import.meta.dirname,'..'),input:code,encoding:'utf8'});
+  assert.equal(sample.status,0,sample.stderr);
+}
+const profile=[[0,0,.2,.1],[1,.4,.4,.3],[2,.5,.1,.1]];
+const rings=emitters.ellipseSections(profile,8);
+const part=new Shape(), target=new Shape();
+emitters.loftRings(part,rings,side=>side<2?'#ab8146':'#477866');
+assert.equal(part.indices.length,32*3);
+assert.throws(()=>emitters.ellipseSections(profile,2),RangeError);
+assert.throws(()=>emitters.ellipseSections([...profile,profile.at(-1)],8),RangeError);
+assert.throws(()=>emitters.loftRings(part,[rings[0],rings[1].slice(1)],()=>''),RangeError);
+assert.throws(()=>emitters.appendModel(part,part,{x:0,z:0}),/itself/);
+target.box([0,0,0],[1,1,1],'#778899');
+const offset=target.vertices.length/11, start=target.indices.length;
+part.vertices[9]=2;
+part.vertices[10]=-32;
+emitters.appendModel(target,part,{x:10,y:3,z:8,yaw:Math.PI/2,scale:2});
+assert.deepEqual(target.indices.slice(start),part.indices.map(i=>i+offset));
+for(let i=0;i<part.vertices.length;i+=11) {
+  const [x,y,z,nx,ny,nz]=part.vertices.slice(i,i+6);
+  const out=target.vertices.slice(offset*11+i,offset*11+i+11);
+  [10+2*z,3+2*y,8-2*x,nz,ny,-nx].forEach((expected,j)=>assert.ok(Math.abs(out[j]-expected)<1e-8));
+  assert.deepEqual(out.slice(6),part.vertices.slice(i+6,i+11));
+}
+console.log('Executable helper examples and cached, transformed, indexed ring meshes passed.');
