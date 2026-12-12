@@ -1,5 +1,13 @@
 # 更新日志（CHANGELOG）
 
+## 5.1.0 — 资产检索、三维预览与建模工具
+
+- **地图作者**　离线摆放器选中资产后可打开三维预览，旋转、缩放或切换四个固定视角，核对地面、方向轴、碰撞足迹、面数和检查提示。地图包沿用格式 2 和资产目录 8。入口见 `src/ui/asset-preview.js`、`src/world/map-package-scene.js` 和 `src/world/maps/UGC.md`。车库和作者预览共用 `src/render/preview-mesh.js`。
+- **开发与 Agent**　从仓库根目录运行 `node scripts/assets.mjs search 长椅` 查找能力，用 `describe` 查参数和源码，`example` 生成样例，`check` 实测网格、足迹和部件，`preview` 生成独立离线页面。支持 `--json`。33 个公开 ID 和 45 个内部发射器都有可执行示例。公开示例与摆放器共用 `src/data/asset-examples.js`。未引入第三方运行时依赖。
+- **模型**　`src/world/assets/local-model.js` 让组合模型和碰撞共用局部坐标，修正庭院长椅斜放时支脚错位和地图包公园椅在坡上悬空的问题。门机保留四处独立支脚和中央通道。`sections.js` 提供椭圆截面、接环和缓存网格变换，湖心双鲤保留 924 个三角面和原有朝向。
+- **回归**　`node scripts/verify-asset-authoring.mjs` 检查全部示例、错误输入、21 个结构场景和可执行建模示例。通过 `npm run lint`、`npm run typecheck`、`npm run build`、`node scripts/verify-ci-scope.mjs`、`npm run verify:map-assets-perf` 及 `node scripts/verify-all.mjs --skip-build --checks=assets,maps,maps-shunde2,map-packages,tai-tam-tuk,runtime-parity,render-visibility,browser,map-author-editor` 对应专项。新增双鲤原点与旋转缩放的改造前网格摘要断言，未更新已有几何、地图、运行时或性能预算基线。
+- **硬件与发行**　Chrome 158、NVIDIA GeForce RTX 5070 Ti Laptop GPU，`node scripts/verify-player-performance.mjs --hardware --desktop-only --require-target` 雨天栖霭湖 1280×720 快渲染 FXAA 的帧间隔 P95 为 3.4 ms，输入响应 P95 为 10 ms。`node scripts/verify-performance.mjs --hardware --repeat-maps --route --memory` 五图四轮稳态及切图 JS 堆峰值分别为 385.8 和 446.6 MiB。通过 `npm run build:release -- --bundle-node`、`node scripts/verify-desktop-start.mjs` 和 `node scripts/verify-release-staging.mjs`。
+
 ## 5.0.3 — 深大校门与道路、UCL 庭院和大潭笃石栏
 
 - **深大粤海校区**　重建八座校门，按校图补齐南区致新、致诚、致恒三处步行入口。立德门保留校名石与分流车道，立功门采用折面门洞，立言门以双塔和岗亭围合，立业门的门架与车道重新对齐。布局和模型见 `src/world/maps/szu/entrances.js`、`src/world/assets/campus-entrances.js`。

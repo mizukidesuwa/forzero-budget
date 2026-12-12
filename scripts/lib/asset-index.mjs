@@ -69,7 +69,7 @@ export function search(rows,query) {
   const terms=query.toLowerCase().split(/\s+/).filter(Boolean);
   return rows.filter(row=>{
     const text=[row.kind,row.id,row.symbol,row.source,row.keywords,row.signature,row.doc,JSON.stringify(row.definition??{})].join(' ').toLowerCase();
-    return terms.every(term=>text.includes(term));
+    return terms.every(term=>['public','internal','helper'].includes(term)?row.kind===term:text.includes(term));
   });
 }
 

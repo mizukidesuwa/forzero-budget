@@ -67,7 +67,7 @@ export const recipes={
   emitCampusEntrance:()=>[{name:'正门',form:'west',yaw:0,point,accent:paint},{solid:()=>{},plaque:()=>{}}],
 };
 
-export function internalSample(symbol) {
+export function internalInputs(symbol) {
   const mesh=new Shape(), solids=[];
   const [spec,dependencies={}]=recipes[symbol]();
   const sinks={scenery:mesh,masonry:mesh,foliage:mesh,urban:mesh,pavement:mesh,water:mesh,shape:mesh,
@@ -75,8 +75,13 @@ export function internalSample(symbol) {
   if(symbol==='emitUclArrivalCourtDetails') {
     sinks.footprint=({x,z,width,depth,yaw,height})=>solids.push(campusFootprint(x,z,width,depth,yaw,height));
   }
+  return {spec,sinks,mesh,solids};
+}
+
+export function internalSample(symbol) {
+  const {spec,sinks,mesh,solids}=internalInputs(symbol);
   assets[symbol](spec,sinks);
-  for(const f of dependencies.campusFixtures??[]) solids.push(campusFootprint(f.x,f.z,f.w,f.depth,0,f.height));
+  for(const f of sinks.campusFixtures??[]) solids.push(campusFootprint(f.x,f.z,f.w,f.depth,0,f.height));
   const report=inspectGeometry(symbol,spec,mesh,solids);
   if(symbol==='emitCourtyardBench') report.issues.push(...structureIssues({id:symbol,...spec},mesh,solids,()=>0));
   return {mesh,solids,report};

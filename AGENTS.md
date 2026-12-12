@@ -13,6 +13,8 @@
 
 除非用户明确要求追溯历史，不要读取 HISTORY.md。
 
+做模型先在仓库根目录用 `node scripts/assets.mjs search 长椅` 和 `node scripts/assets.mjs describe park-bench --json` 查现有实现、调用与测试。只有 `public` ID 能写入地图包。`example <ID> --map` 输出完整示例，`check <ID或地图.json> --json` 实测网格和足迹，`preview <ID或发射器名>` 生成离线三维预览。内部示例和局部变换见[地图制作指南](src/world/maps/README.md#查找和接入地图资产)。
+
 ## 当前代码入口
 
 - src/ 保存当前生效源码。

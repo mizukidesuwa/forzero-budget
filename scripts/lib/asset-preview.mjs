@@ -12,8 +12,6 @@ export async function previewHtml(item) {
   let sample;
   if(item.kind==='public') {
     const map=exampleMap(item.id);
-    if(map.assets[0].collides===false && item.definition.parameters.collides?.values===undefined &&
-        item.definition.parameters.collides?.type==='boolean') map.assets[0].collides=true;
     const pack=parseMapPackage(JSON.stringify(map));
     sample=inspectPlacement(createMapPackageScene(pack),0,pack.assets[0]);
   } else sample=internalSample(item.symbol);

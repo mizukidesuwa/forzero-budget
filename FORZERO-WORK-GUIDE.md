@@ -4,6 +4,16 @@
 
 新地图的场景、危险区、固定赛道、路线码和验收步骤见 [地图制作指南](src/world/maps/README.md)。每周挑战的路网输入、通用引擎边界和复验步骤见 [每周挑战接入规范](src/world/maps/README.md#每周挑战接入规范)。WebGL2 渲染管线、风格化色彩光照与核显预算见 [美术与渲染指南](src/render/README.md)。
 
+## 查找、建模与验收
+
+| 任务 | 入口 | 命令 |
+| --- | --- | --- |
+| 按中文、英文、功能找已有代码 | [命令行](scripts/assets.mjs)、[从源码索引](scripts/lib/asset-index.mjs)、[内部示例](scripts/lib/asset-examples.mjs) | `node scripts/assets.mjs search 接地`、`node scripts/assets.mjs describe emitLeapingCarp --json` |
+| 生成一个可导入的示例地图 | [初始化](src/data/asset-examples.js)、[包内资产装配](src/world/map-package-scene.js)、[作者指南](src/world/maps/UGC.md) | `node scripts/assets.mjs example campus-portal --map` |
+| 组合、碰撞与曲面 | [局部坐标](src/world/assets/local-model.js)、[截面与缓存](src/world/assets/sections.js)、[用法](src/world/maps/README.md#查找和接入地图资产) | `node scripts/assets.mjs example localModel`、`node scripts/assets.mjs example loftRings` |
+| 生成可离线打开的单模型页面 | [生成器](scripts/lib/asset-preview.mjs)、[作者预览](src/ui/asset-preview.js)、[共享 WebGL2 网格](src/render/preview-mesh.js) | `node scripts/assets.mjs preview emitLeapingCarp`、`node scripts/verify-map-author-editor.mjs` |
+| 无画面检查几何、接地、通行 | [几何报告](src/ui/asset-inspection.js)、[结构诊断](src/ui/asset-structure.js)、[测试场景](scripts/lib/asset-probes.mjs)、[目录回归](scripts/verify-asset-authoring.mjs) | `node scripts/assets.mjs check all --json`、`node scripts/verify-asset-authoring.mjs` |
+
 ## 生效源码索引
 
 2.5.1 在 2.5.0 基础上新增 ESLint AST 静态检查（`eslint.config.mjs`，拦截 `no-undef` 等语法缺陷，零运行时依赖），并将活跃服务端与自动跑圈助手迁移至 `server/` 与 `scripts/lib/drive-path.js`（彻底将历史包 `szu-litchi-dev/` 移出公开仓库）。玩法功能、地图、资产与物理基线与 2.5.0 完全一致。

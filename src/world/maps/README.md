@@ -64,6 +64,31 @@ Gower Street 的门楣参考[伦敦影像档案中的街屋](https://www.londonp
 
 ### 查找和接入地图资产
 
+先用 `node scripts/assets.mjs search 长椅` 缩小范围，再用 `node scripts/assets.mjs describe park-bench --json` 读取参数、单位、原点、朝向、地形、碰撞、源码和调用行号。`public` 是地图包 ID，`internal` 是源码发射器，`helper` 是几何工具。搜索词取交集，例如 `search public crane`、`search helper 截面`。不带关键词列出全部。脚本在仓库根目录运行。机读输出加 `--json`。
+
+**只摆放现有资产**　用第一条命令生成可导入的直路示例。发布自己的地图前修改地图 ID 和修订。第二条复验实文件，也可给 `check -` 传入标准输入中的单条放置记录或完整地图。独立放置记录使用示例地图边界，超出时请改用完整地图。
+
+```powershell
+node scripts/assets.mjs example campus-portal --map | Set-Content -Encoding utf8 portal.json
+node scripts/assets.mjs check portal.json --json
+node scripts/assets.mjs preview portal-crane
+```
+
+**组合一件新模型**　先找 `localModel` 的调用。它用同一个局部坐标变换生成盒子和足迹。所有尺寸用米，Y 向上，正 yaw 从 +X 转向 −Z，角度用弧度。局部原点设在两脚中心的地面上。`box` 取中心和全尺寸，`solid(u,v,宽,深,顶高)` 仅在 `collides: true` 且传入 `footprint` 时生效。给两脚各一个足迹，中间留空。以下命令会打印可复制的 ES 模块，末条直接在 Node 运行。
+
+```powershell
+node scripts/assets.mjs example localModel
+node scripts/assets.mjs example localModel | node --input-type=module -
+```
+
+新增实现放在对应的资产分类，经 `index.js` 导出。为内部发射器在 [recipes](../../../scripts/lib/asset-examples.mjs) 加一条真实调用。示例把各层几何收进私有网格，标牌文字等依赖使用无界面替身，实际地图仍需注入对应回调。公开资产由 [mapAssetDefinitions](../../data/map-authoring.js) 生成默认示例，导入类型、版本白名单与装配分派仍须显式接入。示例的自动填参只用于新建，导入已有 JSON 时不会补齐必填项。
+
+**贴坡与方向**　用 `localFrame(site).ground(u,v,sample)` 将脚部位置转到地图平面再取高度。公园椅在内置地图可传绝对 `groundAt`，此时 `y` 是额外偏移。地图包由装配器把相对 `groundOffset` 传给椅脚，最后只加一次中心高程。庭院椅默认面向局部 +Z，原有 UCL 布置使用 `reverse:true` 保留朝向。门机应放在平坦地面，四块支座可选碰撞。
+
+**多截面与缓存**　运行 `node scripts/assets.mjs example loftRings | node --input-type=module -`。每行输入为 `[x,y,切线法向半径,Z半径]`。`ellipseSections` 沿 XY 平面路径生成等点数椭圆环，半径为正，避免重合点或折返零切线。`loftRings` 也接受自定义环，首尾点不重复，按边序号与段号配色。端面由造型者封口。`appendModel` 用正比例缩放，把独立缓存网格追加到已有层，保留法线、颜色、UV 与索引顺序。双鲤沿用旧的相反旋向，在发射器边界转换 yaw。可运行 `node scripts/assets.mjs preview emitLeapingCarp` 查看实物。
+
+**验收**　`node scripts/assets.mjs check all` 覆盖全部样例。指定 `check park-bench --json` 也会运行接地专项。遇到非零退出，按诊断中的 `asset`、`part`、`input`、`actual`、`expected` 和 `hint` 定位问题。结构检查只对已声明部件语义的模型生效。完整验收再跑 `node scripts/verify-asset-authoring.mjs` 及下方资产、地图和预算检查。
+
 公共目录 6 增加 `park-pavilion`。将 `{ "id": "park-pavilion", "x": 20, "z": 18, "yaw": 0 }` 放在已整平的地块上，四面预留 4.65 米屋檐净空。六根柱脚有碰撞，亭中可骑。同目录的 `flowering-tree`（宫粉紫荆）和 `reed-clump`（蒲苇）均支持 `x`、`z`、`yaw`。树干参与碰撞。内置顺峰山的整平台地和石板入口见 `shunde/overlook.js`。公共目录 7 新增 `hillside-tree`（复用 `emitMountainTree`）、`masonry-arch` 与 `stone-parapet`（`src/world/assets/masonry-arch.js`），以及 `colonial-house`、`tree-grove`、`cliff-outcrop`、`coastal-palm`、`trail-arch`、`road-chevron`、`valve-tower`、`brick-chimney`、`timber-jetty`、`mountain-pine`（`src/world/assets/mountain-scenery.js`），并将地图包地形网格上限放宽至 `97`、资产上限放宽至 `640`。
 
 在仓库根目录运行下面的命令，列出当前公开的资产发射器。新资产经 `src/world/assets/index.js` 重导出后，这条命令就会列出它。 [资产导出入口](../assets/index.js)

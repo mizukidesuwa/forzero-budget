@@ -21,16 +21,23 @@ const rows=assetIndex();
 const print=value=>console.log(JSON.stringify(value,null,json?0:2));
 const row=rows.find(r=>r.id===key || r.symbol===key);
 const summary=({kind,id,symbol,source})=>({kind,id,symbol,source});
-const internalCode=symbol=>"import { internalSample } from './scripts/lib/asset-examples.mjs';\n"+
-  "const {mesh,solids,report}=internalSample('"+symbol+"');\nconsole.log(report);";
+const internalCode=symbol=>[
+  "import { "+symbol+" } from './src/world/assets/index.js';",
+  "import { internalInputs } from './scripts/lib/asset-examples.mjs';",
+  "const {spec,sinks,mesh}=internalInputs('"+symbol+"');",
+  symbol+"(spec,sinks);",
+  "console.log(mesh.indices.length/3);",
+].join('\n');
 function describe(item) {
   const {kind,id,symbol,definition}=item;
   const refs=references(symbol);
+  if(kind!=='helper') refs.tests.push('scripts/verify-asset-authoring.mjs');
   const sample=kind==='public'?exampleMap(id).assets[0]:kind==='internal'?internalCode(symbol):helperExample(symbol);
   const units='米，弧度，Y 向上。地图包 +yaw 将 +X 转向 −Z。';
   const origin=kind==='public' ? ('y' in definition.parameters?'立面底边中心，y 是离地高度。':'放置点取地面高程，朝向及净空见 description。')
     : symbol==='emitLeapingCarp'?'水位为 y，保留雕塑原有 +yaw 从 +X 转向 +Z。':'坐标依该函数的局部约定，见签名和调用。';
   return {...item,units,origin,example:sample,
+    terrain:id==='park-bench'?'groundAt 取脚部四角，地图包适配为相对高差，最后统一抬升。':undefined,
     recipe:kind==='internal'?recipes[symbol].toString():undefined,...refs,
     verify:kind==='helper'?'node scripts/verify-assets.mjs':'node scripts/assets.mjs check '+id};
 }
@@ -85,6 +92,7 @@ function check() {
 }
 
 try {
+  if(args.includes('--map') && (command!=='example'||row?.kind!=='public')) throw Error('--map 仅用于公开资产的 example。');
   if(!command||command==='--help'||command==='help') console.log(usage);
   else if(command==='search') {
     const matches=search(rows,key).map(summary);
