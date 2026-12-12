@@ -1,4 +1,5 @@
-import { mapAuthoringLimits as limits, mapPackageFormat, mapPackageVersion } from '../data/map-authoring.js';
+import { initialPlacement, starter } from '../data/asset-examples.js';
+import { mapAuthoringLimits as limits, mapPackageVersion } from '../data/map-authoring.js';
 import { footprintCorners } from '../world/geometry.js';
 import { parseMapPackage } from '../world/map-package-format.js';
 import { createMapPackageScene } from '../world/map-package-scene.js';
@@ -17,19 +18,6 @@ let draft = starter(), preview, checked, pendingCheck, drag, previous = [], next
 let mode = 'select', placement = null;
 let view = { x:0, z:0, scale:1, width:1, height:1 };
 let terrainCanvas, terrainCtx, cachedTerrainVersion = -1, terrainVersion = 0;
-
-function starter() {
-  return {
-    format:mapPackageFormat, schemaVersion:mapPackageVersion, assetVersion:1, id:'new-map', mapRevision:'1',
-    name:'新地图', station:'出发站', bounds:{minX:-100,maxX:100,minZ:-70,maxZ:70}, rotation:0,
-    terrain:{ rows:9, columns:13, heights:Array(117).fill(0), color:'#8d9b75' },
-    spawn:{point:[-65,0],heading:0}, resetPoints:[],
-    roads:[{id:'main-road',halfWidth:3.5,surface:'paved',points:[[-80,0],[80,0]]}],
-    courses:[{id:'straight',name:'主路计时',sections:[{road:'main-road',start:.15,end:.9}],
-      gates:[{at:0,name:'起点',halfWidth:3},{at:1,name:'终点',halfWidth:3}]}],
-    assets:[],
-  };
-}
 
 function element(tag, text) {
   const item = document.createElement(tag);
@@ -572,11 +560,7 @@ function paint() {
 function placeAsset(id, point) {
   if (!Object.hasOwn(catalog.assets,id)) return;
   const asset = catalog.assets[id];
-  const spec = {id,x:point[0],z:point[1]};
-  for (const [key,rule] of Object.entries(asset.parameters)) {
-    if (key==='x' || key==='z') continue;
-    spec[key] = rule.default ?? Math.min(rule.max ?? 2,Math.max(rule.min ?? 0,2));
-  }
+  const spec = initialPlacement(id, asset, point);
   change(() => {
     draft.assetVersion = Math.max(draft.assetVersion,asset.since);
     draft.assets.push(spec);

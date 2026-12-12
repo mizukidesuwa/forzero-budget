@@ -28,6 +28,7 @@ export const checks = Object.freeze({
   'personal-results': check('scripts/verify-personal-results.mjs'),
   'replay-record': check('scripts/verify-replay-record.mjs'),
   'legacy-replay': check('scripts/verify-legacy-replay.mjs'),
+  'asset-authoring': check('scripts/verify-asset-authoring.mjs'),
   assets: check('scripts/verify-assets.mjs'),
   maps: check('scripts/verify-maps.mjs'),
   'map-registration': check('scripts/verify-map-registration.mjs', 'fast', { tools: true }),
