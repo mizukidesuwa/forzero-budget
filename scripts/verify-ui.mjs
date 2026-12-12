@@ -164,11 +164,15 @@ try {
     await size(width, height, true);
     const regions = ['.speedometer','#timing','#miniButton','.touch-steer','[data-drive=gas]','[data-drive=sprint]','.stage-controls'];
     const overlap = await evaluate(`(() => {
+      if (f.race.paused) u.pause.click();
+      if (f.race.paused || f.race.phase !== 'race') throw Error('Expected an active mobile race');
       const panels=${JSON.stringify(regions)};
       return panels.flatMap((a,i)=>!visible(a) ? [[a,'outside']] :
         panels.slice(i+1).filter(b=>!separate(a,b)).map(b=>[a,b]));
     })()`);
     assert.deepEqual(overlap, [], width + '×' + height + ' HUD and touch controls at 150%');
+    assert.ok(await evaluate("visible('.touch-pedals') && separate('.touch-steer','.touch-pedals')"),
+      width + '×' + height + ' touch group bounds');
     await capture('hud-150-' + width);
     if (width === 568) {
       // Exercise wide fallback fonts even on hosts with narrower English labels.
