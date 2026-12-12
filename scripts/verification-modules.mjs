@@ -14,6 +14,10 @@ function module(name, paths, source, release = [], windows = []) {
 
 // Match boundaries that have their own checks. Shared contracts deliberately match each affected boundary.
 export const verificationModules = [
+  module('runtime-architecture', /^(?:src\/(?:simulation\/|runtime\/|race\/(?:ride-launch|chase-activity|chase|result-policy|record-settlement|time-trial|gameplay-session)\.js$|ui\/(?:ride-session|presentation-updates)\.js$|world\/simulation-world\.js$|data\/frame-timing\.js$|core\/content-identity\.js$)|scripts\/(?:verify-runtime-architecture|compare-loadouts)\.mjs$)/,
+    ['runtime-architecture', 'deterministic-race', 'chase-blind', 'runtime-parity', 'personal-results'], ['browser', 'career-browser']),
+  module('content-catalog', /^src\/(?:runtime\/(?:content-catalog|travel-activity)|core\/content-identity|ui\/courier-activity)\.js$/,
+    ['runtime-architecture', 'career', 'map-packages', 'budget-challenge', 'online'], ['career-browser', 'budget-browser', 'map-contract-browser']),
   module('display-resolution', /^src\/data\/display-resolution\.js$/, ['browser'], ['browser', 'player-performance']),
   module('map-packs', /^src\/world\/maps\/packs\/[^/]+\.json$/, ['map-packages']),
   module('published-maps', /^src\/world\/maps\/packs\/[^/]+\.json$/, [], ['map-published-browser']),

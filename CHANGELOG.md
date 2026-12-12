@@ -1,5 +1,13 @@
 # 更新日志（CHANGELOG）
 
+## 5.2.0 — 骑行模拟与玩法生命周期
+
+- **影子追捕与计时**　每次追捕从发车到抓获、逃脱或退出都使用同一个对局编号。暂停、重开、切图和进房按对局处理。计时与追捕在 `src/race/ride-launch.js` 共享预算、配装和环境校验。`chase-activity.js` 负责追捕，`result-policy.js` 与 `record-settlement.js` 负责计时成绩资格、勋章与个人成绩写入。沿用原有追捕进度和正式成绩键。
+- **实骑和配装实跑**　`src/simulation/` 提供共享的 120 Hz 物理步和独立模拟实例，`src/world/simulation-world.js` 保留各图的碰撞、地表和车流资料。`scripts/compare-loadouts.mjs` 用同一套步进比较走线。深大和 UCL 各 360 步交错运行与单独运行的骑手状态一致。`node scripts/compare-loadouts.mjs shenbu-climb ebike 400 day --keyboard --json` 的完整输出与改造前逐字节一致。
+- **切图与显示**　`src/runtime/` 集中处理地图修订、赛线和地标依赖、旅行及骑行帧。新场景加载失败时恢复原场景索引，`src/render/scene-upload.js` 回收上传中断前创建的资源。`src/ui/presentation-updates.js` 独立安排仪表、主画面和地图更新。保留地图包、剧情包、预算挑战、回放和房间协议格式。
+- **兼容与开发**　桌面存档迁移兼容 5.1.1。保留 `ride-controls-v6`、四张内置地图的 24 条课程快照、香港随附地图、旧版成绩和奖牌门槛。本次未更改物理、地图、资产或硬件性能基线。开发边界写入 `AGENTS.md` 与 `FORZERO-WORK-GUIDE.md`，[6.0 未来计划](src/runtime/PLAN.md)待审核。
+- **验证**　通过 `npm run lint`、`npm run typecheck`、`npm run build`、`node scripts/verify-ci-scope.mjs`、`node scripts/verify-runtime-architecture.mjs`、`node scripts/verify-shunde2.mjs`、`npm run build:release -- --bundle-node` 以及 `node scripts/verify-all.mjs --skip-build` 的 30 项源码、桌面启动、发行归档、地图与静态渲染检查。新增追捕生命周期、32 种成绩资格组合、两图模拟、视图刷新、内容依赖与上传失败回收测试。通过 `node scripts/verify-browser.mjs` 和 `node scripts/verify-four-player.mjs --shunde2`，覆盖追捕暂停和退出、四端地图切换、12 条 WebRTC 通道、房间重连和完赛排名。
+
 ## 5.1.1 — 配装与走线
 
 - **配件**　`src/data/parts.js`、`src/data/vehicles.js`、`src/data/surfaces.js`、`src/ride/vehicles.js` 和 `src/ride/physics.js` 让低齿比、轻量爬坡架、攀爬大牙盘、强扭电控和爬坡电机在铺装与碎石上坡减少限速损失，保留重力、草地缓冲和长切阻力。自行车长齿比平路加成从 8% 调至 5.5%，改善起步、爆发冲刺和车架收益。四种自行车轮胎独立设置碎石限速。电自标准输出保留 45 km/h，强扭爬坡和平顺控弯分别调至 44、44.5 km/h，同步调整低阻胎与两种温控。电动轮椅平路巡航支持与双电机分配组合，爆发限速为常速的 107%。价格、预算和违禁规则不变。

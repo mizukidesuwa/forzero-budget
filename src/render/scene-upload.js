@@ -74,7 +74,29 @@ function releaseShapes(...shapes) {
   }
 }
 
+// Keep resources private until the entire scene has uploaded. meshCells can fail
+// between owners, so record each allocation as soon as it succeeds.
 export function uploadRidingScene(gpu, campus) {
+  const owned = new Set();
+  const retain = resource => {
+    if (resource) owned.add(resource);
+    return resource;
+  };
+  const staging = {
+    Mesh: function (...args) { return retain(new gpu.Mesh(...args)); },
+    bake: casters => gpu.bake(casters),
+    groundCover: (...args) => retain(gpu.groundCover?.(...args)),
+    instanceMeshes: entries => retain(gpu.instanceMeshes(entries)),
+  };
+  try {
+    return buildSceneResources(staging, campus);
+  } catch (error) {
+    for (const resource of owned) resource.dispose?.();
+    throw error;
+  }
+}
+
+function buildSceneResources(gpu, campus) {
   const solid = meshCells(gpu, [masonry, scenery, urban], 0, undefined, { model: IDENTITY }).map(mesh => [mesh, IDENTITY]);
   releaseShapes(masonry, scenery, urban);
   const sculptedFoliage = sculptFoliageShape(foliage);

@@ -32,17 +32,12 @@ export const worldState = {
     onlineDraftingAt: null,
     onlineRiderPoses: null,
     sendOnlineRiderContact: null,
-    selectCourse: null,
-    pauseTrial: null,
-    updateHud: null,
-    focusStage: null,
     openCourseDialog: null,
     refreshBicycleModels: null,
     setPendingCampus: null,
     getPendingCampus: null,
     makeSeedCourse: null,
     onlineRoundBuild: null,
-    riderGrade: null,
   },
 };
 

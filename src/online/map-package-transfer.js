@@ -1,4 +1,5 @@
 // @ts-check
+import { matchesMap } from '../core/content-identity.js';
 import { mapAuthoringLimits } from '../data/map-authoring.js';
 import { parseMapPackage } from '../world/map-package-format.js';
 import { installedMapPackageContent } from '../world/map-packages.js';
@@ -39,7 +40,7 @@ export async function verifyTransferredMap(route, remote) {
   const conflict = () => new Error('地图包内容哈希不一致，请安装房主使用的同一份地图包。');
   const pack = parseMapPackage(remote?.content);
   const local = installedMapPackageContent(route.campus, route.mapRevision);
-  if (pack.id !== route.campus || pack.mapRevision !== route.mapRevision || JSON.stringify(pack) !== remote.content ||
+  if (!matchesMap({mapId:route.campus,mapRevision:route.mapRevision}, pack) || JSON.stringify(pack) !== remote.content ||
       remote.mapHash !== route.mapHash || (local !== null && local !== remote.content) ||
       await mapContentHash(remote.content) !== route.mapHash) throw conflict();
   return pack;

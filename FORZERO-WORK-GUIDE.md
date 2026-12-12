@@ -16,7 +16,19 @@
 
 ## 生效源码索引
 
-2.5.1 在 2.5.0 基础上新增 ESLint AST 静态检查（`eslint.config.mjs`，拦截 `no-undef` 等语法缺陷，零运行时依赖），并将活跃服务端与自动跑圈助手迁移至 `server/` 与 `scripts/lib/drive-path.js`（彻底将历史包 `szu-litchi-dev/` 移出公开仓库）。玩法功能、地图、资产与物理基线与 2.5.0 完全一致。
+### 5.2 运行时与模拟
+
+| 任务 | 入口 | 定向验证 |
+| --- | --- | --- |
+| 发车与追捕 | `src/race/{ride-launch,chase-activity,gameplay-session}.js` 分别负责发车快照、影子追捕和本局生命周期 | `node scripts/verify-chase-blind.mjs`、`node scripts/verify-browser.mjs` |
+| 成绩与回放 | `src/race/{result-policy,record-settlement,time-trial}.js`、`src/replay/timed-replay.js` | `node scripts/verify-personal-results.mjs`、`node scripts/verify-replay-record.mjs` |
+| 独立模拟 | `src/world/simulation-world.js` 保留当前修订查询，`src/simulation/{step,ride}.js` 提供 120 Hz 步进和单车实例。`scripts/compare-loadouts.mjs` 使用此接口 | `node scripts/verify-runtime-architecture.mjs`、`node scripts/verify-esm-parity.mjs` |
+| 内容与旅行 | `src/core/content-identity.js`、`src/runtime/{content-catalog,travel-activity,world-lifecycle}.js` 负责修订键、玩法依赖与切图回退 | `npm run verify:all -- --module=content-catalog` |
+| 帧调度 | `src/data/frame-timing.js`、`src/runtime/ride-frame.js`、`src/ui/presentation-updates.js` 分开推进模拟和刷新视图 | `npm run verify:all -- --module=runtime-architecture` |
+
+[6.0 未来计划](src/runtime/PLAN.md)待审核。当前版本保留驾驶规则 v6、已有地图包和持久化格式。
+
+### 其他生效入口
 
 | 入口 | 依赖 | 定向测试 |
 | --- | --- | --- |

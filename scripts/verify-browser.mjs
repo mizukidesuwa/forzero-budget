@@ -753,14 +753,18 @@ try {
       u.startTrial.click();
       const chase=state(), chaseExit=u.exitActivity.textContent;
       const chaseTitle=u.activityTitle.textContent;
+      const chaseAttempt=r.gameplay.active;
       u.pause.click();
       const paused=state();
       u.miniButton.click();
       const mapHidesCallout=!visible(u.callout)&&visible(u.mapScreen);
       u.mapReturn.click();
       const resumedCallout=state();
+      const retained=chaseAttempt && chaseAttempt.attemptId===r.gameplay.active?.attemptId;
       u.exitActivity.click();
+      const chaseResult=chaseAttempt && r.gameplay.getResult(chaseAttempt.attemptId);
       return {free,courier,courierTitle,countdown,timedExit,missed,rejoined,chase,chaseTitle,chaseExit,paused,
+        chaseSession:[chaseAttempt?.actionId, retained, chaseResult?.status, r.gameplay.active],
         mapHidesCallout,resumedCallout,after:state()};
     } finally {
       if (!u.mapScreen.hidden) u.mapReturn.click();
@@ -769,6 +773,7 @@ try {
     }
   })()`);
   const emptyHud = {driving:true,timing:false,activity:null,callout:null,warning:null};
+  assert.deepEqual(hudModes.chaseSession, ['shadow-chase', true, 'cancelled', null]);
   assert.deepEqual(hudModes.free, emptyHud);
   assert.deepEqual(hudModes.courier, {...emptyHud,activity:'courier'});
   assert.match(hudModes.courierTitle, /^闪送目标/);

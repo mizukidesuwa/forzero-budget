@@ -1,4 +1,4 @@
-import { getActiveCampus, worldState } from '../core/state.js';
+import { worldState } from '../core/state.js';
 import { readShapeGeometry } from '../core/shape.js';
 import { terrainIndexCellLimit } from '../data/surfaces.js';
 import {
@@ -40,26 +40,26 @@ export function indexRidingObstacles(region, mapRevision = null) {
   return { region, mapRevision, buildings, trees, fixtures, city, ground };
 }
 
-export function uclFixtureAt(x, z) {
-  const nearby = worldState.ridingObstacles?.region === 'ucl'
-    ? worldState.ridingObstacles.fixtures.get(streetCell(x, z))
+export function uclFixtureAt(x, z, scene = worldState) {
+  const nearby = scene.ridingObstacles?.region === 'ucl'
+    ? scene.ridingObstacles.fixtures.get(streetCell(x, z))
     : uclFixtures;
   return nearby?.some(lot => closeToBlock(x, z, lot, .28)) ?? false;
 }
 
-export function treeBlocks(x, z, margin) {
-  const candidates = worldState.ridingObstacles?.region === getActiveCampus()
-    ? worldState.ridingObstacles.trees.get(streetCell(x, z))
+export function treeBlocks(x, z, margin, scene = worldState) {
+  const candidates = scene.ridingObstacles?.region === scene.activeCampus
+    ? scene.ridingObstacles.trees.get(streetCell(x, z))
     : treeSites;
   return candidates?.some(tree => Math.abs(tree.x - x) < margin && Math.abs(tree.z - z) < margin) ?? false;
 }
 
-export function nearestStreet(x, z, skip = null) {
-  if (!worldState.indexedRoads) {
+export function nearestStreet(x, z, skip = null, scene = worldState) {
+  if (!scene.indexedRoads) {
     const roads = getCampusProvider('szu')?.getRoads?.() ?? [];
-    worldState.indexedRoads = indexStreets(roads);
+    scene.indexedRoads = indexStreets(roads);
   }
-  const candidates = worldState.indexedRoads.get(streetCell(x, z)) ?? [];
+  const candidates = scene.indexedRoads.get(streetCell(x, z)) ?? [];
   let best = Infinity, street = null;
   for (const s of candidates) {
     if (s.path === skip) continue;

@@ -20,8 +20,8 @@ export function indexGroundSurfaces(asphaltSpans = []) {
   worldState.groundSurfaces = index;
 }
 
-export function pavedGroundAt(x, z) {
-  return sampleMeshSurface(worldState.groundSurfaces, x, z)?.hard ?? false;
+export function pavedGroundAt(x, z, scene = worldState) {
+  return sampleMeshSurface(scene.groundSurfaces, x, z)?.hard ?? false;
 }
 
 export const szuHighRiskShortcuts = [];

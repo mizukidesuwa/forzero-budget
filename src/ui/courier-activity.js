@@ -2,8 +2,8 @@
 import { bindGameplayProfile, getGameplayProfileId } from '../core/gameplay-profiles.js';
 import { getActiveCampus, worldState } from '../core/state.js';
 import { courierRulesRevision } from '../data/courier-sites.js';
-import { mapDefinition } from '../data/maps.js';
-import { CampusCourier, courierLandmarkAt, courierLandmarks } from '../race/courier.js';
+import { mapContent } from '../runtime/content-catalog.js';
+import { CampusCourier, courierLandmarks } from '../race/courier.js';
 import { createCourierRecording } from '../replay/courier-replay.js';
 import { riderName } from '../ride/vehicles.js';
 import { translate } from './language.js';
@@ -18,12 +18,13 @@ export function registerCourierActivity(race,getName=()=>riderName()) {
   race.gameplay.register('courier',request=>{
     const {mapId=getActiveCampus(),mapRevision,landmarkId,profileId=getGameplayProfileId()}=
       /** @type {{mapId?:string,mapRevision?:string,landmarkId?:string,profileId?:string}} */ (request??{});
-    const installedRevision=mapDefinition(mapId)?.mapRevision;
+    const content=mapContent(mapId,mapRevision);
     if (worldState.onlineRoom) return {reason:'online-room-active'};
     if (race.phase!=='free') return {reason:'activity-active'};
     if (mapId!==getActiveCampus()) return {reason:'wrong-map'};
-    if (!installedRevision || mapRevision && mapRevision!==installedRevision) return {reason:'map-revision-unavailable'};
-    const target=landmarkId?courierLandmarkAt(mapId,landmarkId,installedRevision):null;
+    if (!content?.selected) return {reason:'map-revision-unavailable'};
+    const installedRevision=content.mapRevision;
+    const target=landmarkId?content.landmark(landmarkId):null;
     if (landmarkId?!target:!courierLandmarks(mapId).length) return {reason:'landmark-unavailable'};
     const profile=bindGameplayProfile(profileId);
     const replay=target?createCourierRecording():null;
@@ -59,7 +60,7 @@ export function createCourierControls({race,activity,update,focusStage,openRepla
 
   function render() {
     if (!panel || !review) return;
-    const mapId=getActiveCampus(), revision=mapDefinition(mapId)?.mapRevision;
+    const mapId=getActiveCampus(), revision=mapContent(mapId)?.mapRevision;
     panel.hidden=race.phase!=='free' || Boolean(worldState.onlineRoom) || !revision;
     if (panel.hidden) return;
     const context=mapId+'@'+revision+'@'+document.documentElement.lang;

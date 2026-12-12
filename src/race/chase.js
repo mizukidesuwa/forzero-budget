@@ -83,6 +83,14 @@ export function sampleChaseRunner(event, record, runnerElapsedMs, campus = event
 export function createShadowChase() {
   /** @type {Map<string, ChaseProgress>} */
   const profiles = new Map();
+  /** @type {((outcome: 'caught' | 'escaped' | 'cancelled') => void) | null} */
+  let report = null;
+  /** @param {'caught' | 'escaped' | 'cancelled'} outcome */
+  function notify(outcome) {
+    const listener = report;
+    report = null;
+    listener?.(outcome);
+  }
   /** @param {Profile} profile */
   function progressFor(profile) {
     let progress = profiles.get(profile.id);
@@ -148,15 +156,17 @@ export function createShadowChase() {
 
     /** @param {{ event: ChaseCourse, vehicle?: string, difficulty?: string, reference: ChaseRecord,
      * targetMs?: number, runnerProfile?: RunnerProfile | null, unranked?: boolean, campus?: string,
-     * environmentKey?: string | null, network?: Parameters<typeof createNetworkEvader>[0]['network'] | null, seed?: number }} options */
+     * environmentKey?: string | null, profile?: Profile, reportResult?: typeof report,
+     * network?: Parameters<typeof createNetworkEvader>[0]['network'] | null, seed?: number }} options */
     start({
       event, vehicle = 'bike', difficulty = 'standard', reference,
       targetMs = reference?.time,
       runnerProfile = null, unranked = false, campus = event?.campus ?? getActiveCampus(),
-      environmentKey = null, network = null, seed = 1,
+      environmentKey = null, network = null, seed = 1, profile = bindGameplayProfile(), reportResult = null,
     }) {
       if (!event || !reference?.samples?.length || !(targetMs > 0)) return false;
-      this.profile = bindGameplayProfile();
+      this.profile = profile;
+      report = reportResult;
       this.difficulty = difficulty === 'strong' ? 'strong' : 'standard';
       this.rules = chaseRules.difficulties[this.difficulty] ?? chaseRules.difficulties.standard;
       this.event = event;
@@ -214,6 +224,7 @@ export function createShadowChase() {
       this.distance = Infinity;
       this.visible = false;
       this.proximity = 'far';
+      notify('cancelled');
     },
 
     /** @param {number} dt @param {Rider} rider @param {{playSound?: PlaySound | null, landmarkAt?: LandmarkLookup | null, query?: import('./chase-contact.js').SightQuery}} [options] */
@@ -272,17 +283,19 @@ export function createShadowChase() {
       this.phase = 'caught';
       this.visible = true;
       playSound?.('catch');
-      if (this.unranked) return;
-      const profile = this.profile ?? bindGameplayProfile();
-      const progress = progressFor(profile);
-      const key = chaseCourseKey(this.event, this.vehicle, this.environmentKey, this.difficulty);
-      const prev = progress.bestByKey[key];
-      this.isBest = prev === undefined || this.elapsedMs < prev;
-      if (this.isBest) progress.bestByKey[key] = this.elapsedMs;
-      this.bestMs = progress.bestByKey[key];
-      progress.wins += 1;
-      progress.attempts += 1;
-      saveChaseProgress(progress, profile.storage);
+      if (!this.unranked) {
+        const profile = this.profile ?? bindGameplayProfile();
+        const progress = progressFor(profile);
+        const key = chaseCourseKey(this.event, this.vehicle, this.environmentKey, this.difficulty);
+        const prev = progress.bestByKey[key];
+        this.isBest = prev === undefined || this.elapsedMs < prev;
+        if (this.isBest) progress.bestByKey[key] = this.elapsedMs;
+        this.bestMs = progress.bestByKey[key];
+        progress.wins += 1;
+        progress.attempts += 1;
+        saveChaseProgress(progress, profile.storage);
+      }
+      notify('caught');
     },
 
     /** @param {PlaySound | null} [playSound] */
@@ -291,11 +304,13 @@ export function createShadowChase() {
       this.phase = 'escaped';
       this.visible = false;
       playSound?.('rejoin');
-      if (this.unranked) return;
-      const profile = this.profile ?? bindGameplayProfile();
-      const progress = progressFor(profile);
-      progress.attempts += 1;
-      saveChaseProgress(progress, profile.storage);
+      if (!this.unranked) {
+        const profile = this.profile ?? bindGameplayProfile();
+        const progress = progressFor(profile);
+        progress.attempts += 1;
+        saveChaseProgress(progress, profile.storage);
+      }
+      notify('escaped');
     },
 
     /** @param {Rider} rider @param {ReturnType<typeof createWorldQuery> | null} [query] @param {PlaySound | null} [playSound] */

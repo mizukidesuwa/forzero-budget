@@ -1,4 +1,5 @@
 // @ts-check
+import { mapContentKey } from '../core/content-identity.js';
 import { mapDefinition } from '../data/maps.js';
 
 /** @typedef {import('../data/maps.cjs').MapBounds} MapBounds */
@@ -20,10 +21,10 @@ const mapViews = new Map();
 /** @param {string} id @param {CampusProvider} provider @param {string | null} [mapRevision] */
 export function registerCampus(id, provider, mapRevision) {
   const revision = mapRevision ?? mapDefinition(id)?.mapRevision ?? unversioned;
-  if (revision && !mapDefinition(id, revision)) throw new Error('Undeclared map revision: ' + id + '@' + revision);
+  if (revision && !mapDefinition(id, revision)) throw new Error('Undeclared map revision: ' + mapContentKey(id, revision));
   let versions = campusProviders.get(id);
   if (!versions) campusProviders.set(id, versions = new Map());
-  if (versions.has(revision)) throw new Error('Map provider already registered: ' + id + '@' + revision);
+  if (versions.has(revision)) throw new Error('Map provider already registered: ' + mapContentKey(id, revision));
   const installed = Object.freeze({ ...provider });
   versions.set(revision, installed);
   return installed;
@@ -40,7 +41,7 @@ export function unregisterCampus(id, revision) {
   const versions = campusProviders.get(id);
   if (!versions?.delete(revision)) return;
   if (!versions.size) campusProviders.delete(id);
-  mapViews.delete(id + '@' + revision);
+  mapViews.delete(mapContentKey(id, revision));
 }
 
 /**
@@ -91,7 +92,7 @@ function makeMapView(definition, provider) {
 export function resolveMap(mapId, mapRevision) {
   const definition = mapDefinition(mapId, mapRevision), provider = getCampusProvider(mapId, mapRevision);
   if (!definition || !provider?.rideElevation) return null;
-  const key = mapId + '@' + mapRevision;
+  const key = mapContentKey(mapId, mapRevision);
   let view = mapViews.get(key);
   if (!view) mapViews.set(key, view = makeMapView(definition, provider));
   return view;

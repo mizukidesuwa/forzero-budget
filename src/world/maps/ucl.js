@@ -232,10 +232,10 @@ const uclLandmarks=[
 ];
 
 
-function uclBuildingAt(x,z,margin=.38,y=0) {
+function uclBuildingAt(x,z,margin=.38,y=0,scene=worldState) {
   const contains=part=>y<part.height&&y+.1>=(part.bottom??0)&&closeToBlock(x,z,part,margin);
-  if (worldState.ridingObstacles?.region === 'ucl' && margin<=OBSTACLE_MARGIN) {
-    return worldState.ridingObstacles.buildings.get(streetCell(x,z))?.find(entry=>contains(entry.part))?.lot??null;
+  if (scene.ridingObstacles?.region === 'ucl' && margin<=OBSTACLE_MARGIN) {
+    return scene.ridingObstacles.buildings.get(streetCell(x,z))?.find(entry=>contains(entry.part))?.lot??null;
   }
   for(const lot of uclBuildings) {
     if((lot.parts??[lot]).some(contains)) return lot;
@@ -243,15 +243,15 @@ function uclBuildingAt(x,z,margin=.38,y=0) {
   return null;
 }
 
-function canRideUcl(x,z) {
+function canRideUcl(x,z,scene=worldState) {
   const {minX,maxX,minZ,maxZ}=uclBounds;
   return x>minX+.6&&x<maxX-.6&&z>minZ+londonBoundaryRail.northVerge+.21&&z<maxZ-.6&&
-    !uclBuildingAt(x,z)&&!uclFixtureAt(x,z)&&
-    !treeBlocks(x,z,.31);
+    !uclBuildingAt(x,z,.38,0,scene)&&!uclFixtureAt(x,z,scene)&&
+    !treeBlocks(x,z,.31,scene);
 }
 
-function uclSurfaceAt(x,z) {
-  return Boolean(uclStreetAt(x,z,.20)||pavedGroundAt(x,z)||shortcutRibbonContains(uclHighRiskShortcuts,x,z)||
+function uclSurfaceAt(x,z,scene=worldState) {
+  return Boolean(uclStreetAt(x,z,.20)||pavedGroundAt(x,z,scene)||shortcutRibbonContains(uclHighRiskShortcuts,x,z)||
     !uclQuadPlanting.some(lot=>closeToBlock(x,z,lot))&&
     !londonGardens.some(({outline})=>inOutline(x,z,outline)));
 }
@@ -2037,9 +2037,9 @@ registerCampus('ucl', {
   gateTagHeight: 4.36,
   buildTraffic: () => buildLondonTraffic(cityVehicles),
   timingSpan: (frame, _c, fallback) => londonGateSpan(frame, fallback),
-  safeToRide: (x, z) => canRideUcl(x, z),
-  surfaceAt: (x, z) => uclSurfaceAt(x, z),
-  buildingAt: (x, z, margin, y) => uclBuildingAt(x, z, margin, y),
+  safeToRide: (x, z, _exploring, _skip, scene) => canRideUcl(x, z, scene),
+  surfaceAt: (x, z, _exploring, scene) => uclSurfaceAt(x, z, scene),
+  buildingAt: uclBuildingAt,
   rideElevation: concourseHeight,
   riderGrade: ([x,,z], heading) => {
     const dx=.5*Math.cos(heading), dz=.5*Math.sin(heading);

@@ -357,8 +357,8 @@ function publicStreetMeshes(ground) {
 }
 
 
-function cityBlocked(x,z) {
-  const nearby=worldState.ridingObstacles?.region === 'szu'?worldState.ridingObstacles.city.get(streetCell(x,z)):citySolid;
+function cityBlocked(x,z,scene=worldState) {
+  const nearby=scene.ridingObstacles?.region === 'szu'?scene.ridingObstacles.city.get(streetCell(x,z)):citySolid;
   return nearby?.some(b => b.depth === undefined
     ? Math.abs(x-b.x)<b.w/2+.34 && Math.abs(z-b.z)<b.d/2+.34
     : closeToBlock(x, z, b, .34))??false;
@@ -1802,16 +1802,16 @@ function raiseDeckPaint(shape) {
   }
 }
 
-function szuBuildingAt(x, z, margin = .38, y = 0) {
+function szuBuildingAt(x, z, margin = .38, y = 0, scene = worldState) {
   const floor = hillHeight(x, z);
   const contains = part => y < floor + (part.height ?? 3.9 + part.floors * 1.93) && closeToBlock(x, z, part, margin) &&
     (!part.outline || insidePlan(x - part.x, z - part.z, part.outline, margin));
-  const obs = worldState.ridingObstacles;
+  const obs = scene.ridingObstacles;
   if (obs?.region === 'szu' && margin <= OBSTACLE_MARGIN) {
     return obs.buildings.get(streetCell(x, z))?.find(entry => contains(entry.part))?.lot;
   }
   return campus.find(block => block.parts ? block.parts.some(contains) : contains(block)) ||
-    campusFixtures.find(contains);
+    (scene.fixtures ?? campusFixtures).find(contains);
 }
 
 // Use the same tangent construction as city junctions, with a tighter
@@ -1949,24 +1949,24 @@ function drawGateLinkBorders() {
   }
 }
 
-function szuCityWallAt(x, z, y) {
+function szuCityWallAt(x, z, y, scene = worldState) {
   if (inCampus(x, z) || y >= 38) return false;
-  const obs = worldState.ridingObstacles;
+  const obs = scene.ridingObstacles;
   const nearby = obs?.region === 'szu' ? obs.city.get(streetCell(x, z)) : citySolid;
   return nearby?.some(b => (b.kind === 'frontage' || b.kind === 'tower') &&
     Math.abs(x - b.x) < b.w / 2 + .34 && Math.abs(z - b.z) < b.d / 2 + .34) ?? false;
 }
 
-function szuSurfaceAt(x, z, exploring = false) {
-  const hit = nearestStreet(x, z);
-  return Boolean(hit.street && hit.distance <= hit.street.width + .21 || baishiBridge.landingAt(x,z) || pavedGroundAt(x, z) ||
+function szuSurfaceAt(x, z, exploring = false, scene = worldState) {
+  const hit = nearestStreet(x, z, null, scene);
+  return Boolean(hit.street && hit.distance <= hit.street.width + .21 || baishiBridge.landingAt(x,z) || pavedGroundAt(x, z, scene) ||
     shortcutRibbonContains(szuHighRiskShortcuts, x, z) || (cityStreetAt(x, z) || onParkWalk(x, z) || gateApronAt(x, z)));
 }
 
-function szuSafeToRide(x, z, exploring = false, skipHazard = false) {
+function szuSafeToRide(x, z, exploring = false, skipHazard = false, scene = worldState) {
   const { minX, maxX, minZ, maxZ } = cityExtent;
-  if (x < minX || x > maxX || z < minZ || z > maxZ || cityBlocked(x, z)) return false;
-  return (skipHazard || lakeClearance(x, z) > .25) && !szuBuildingAt(x, z) && !treeBlocks(x, z, .28);
+  if (x < minX || x > maxX || z < minZ || z > maxZ || cityBlocked(x, z, scene)) return false;
+  return (skipHazard || lakeClearance(x, z) > .25) && !szuBuildingAt(x, z, .38, 0, scene) && !treeBlocks(x, z, .28, scene);
 }
 
 function szuTimingSpan(frame, cityAccess, fallback, minimum = 0) {

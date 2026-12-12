@@ -19,7 +19,7 @@
 | 旅行、小地图、工坊 | `course-trace.js`、`medal-travel.js`、`minimap.js`、`map-controls.js` | `route-map.css`、`dialogs-and-travel.css` |
 | 联机、友人、成绩与复盘 | `../online/client.js`、`friend-duel.js`、`race-review-ui.js`、`map-review.js` | `online.css`、`friend-board.css`、`results.css` |
 
-脚本路径相对本目录，样式从 [main.css](../styles/main.css) 导入。`app.js` 负责装配控制器、帧循环与阶段同步。改标题先看 `language.js` 的 `courseTitle` 和 `app.js` 的 `rebuildCourseHud`，改物理或成绩规则回到对应领域模块。
+脚本路径相对本目录，样式从 [main.css](../styles/main.css) 导入。`app.js` 负责装配控制器、帧循环与阶段同步。骑行阶段调用 [advanceRideFrame](../runtime/ride-frame.js) 处理长帧暂停、控制采样和玩法时钟。[presentationUpdates](presentation-updates.js) 根据阶段变化和刷新期限选择 HUD、场景与地图。追捕以活动编号管理，骑手可以处于自由移动阶段。改标题先看 `language.js` 的 `courseTitle` 和 `app.js` 的 `rebuildCourseHud`，改物理或成绩规则回到对应领域模块。
 
 ## 视觉与操作
 

@@ -80,8 +80,8 @@ export function parkPaved(x, z, margin = 0) {
   const width = parkWidth(x, z) - margin;
   return parkSegments.get(streetCell(x, z))?.some(seg => streetGapSquared(seg, x, z) <= width * width) ?? false;
 }
-export function parkFixture(x, z, margin, y) {
-  const obs = worldState.ridingObstacles;
+export function parkFixture(x, z, margin, y, scene = worldState) {
+  const obs = scene.ridingObstacles;
   const candidates = obs?.region === 'shunde' ? obs.buildings.get(streetCell(x, z)) : null;
   return candidates?.find(({ part }) => y < part.height && closeToBlock(x, z, part, part.collisionPadding ?? margin))?.lot;
 }
@@ -134,13 +134,13 @@ export function parkSurfaceKind(x, z) {
   if (sc) return sc.firm ? 'paved' : 'gravel';
   return 'grass';
 }
-export function parkRideable(x, z, skipHazard = false) {
+export function parkRideable(x, z, skipHazard = false, scene = worldState) {
   if (x < -185 || x > 505 || z < -76 || z > 332) return false;
   if (parkBridgeRailBlocked(x, z)) return false;
   if (!skipHazard && parkInWater(x, z)) return false;
   if (!skipHazard && parkMountainDropOff(x, z)) return false;
-  if (parkFixture(x, z, .28, parkHeight(x, z))) return false;
-  if (treeBlocks(x, z, .28)) return false;
+  if (parkFixture(x, z, .28, parkHeight(x, z), scene)) return false;
+  if (treeBlocks(x, z, .28, scene)) return false;
   if (parkPaved(x, z, .1)) return true;
   const branch = mountainRoadAt(x, z, true);
   if (branch && branch.gap <= branch.lane.path.width) return true;
@@ -177,10 +177,10 @@ registerCampus('shunde', {
   getReplayPaths: () => [parkPath, ...mountainRoads.map(road => road.path), pavilionWalk],
   parkPath,
   timingSpan: (frame) => ({ half: parkWidth(frame.p[0], frame.p[2]) - .24 }),
-  safeToRide: (x, z, _exploring, skipHazard) => parkRideable(x, z, skipHazard),
+  safeToRide: (x, z, _exploring, skipHazard, scene) => parkRideable(x, z, skipHazard, scene),
   surfaceAt: (x, z) => parkFirmSurface(x, z),
   surfaceKindAt: (x, z) => parkSurfaceKind(x, z),
-  buildingAt: (x, z, margin, y) => parkFixture(x, z, margin, y),
+  buildingAt: parkFixture,
   rideElevation: (x, z) => parkHeight(x, z),
   riderGrade: (position, heading) => {
     const [x, , z] = position, dx = .5 * Math.cos(heading), dz = .5 * Math.sin(heading);

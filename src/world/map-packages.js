@@ -1,4 +1,5 @@
 // @ts-check
+import { mapContentKey } from '../core/content-identity.js';
 import { getActiveCampus, getStorage, worldState } from '../core/state.js';
 import { mapAuthoringLimits as limits } from '../data/map-authoring.js';
 import { mapDefinition, registerMapDefinition, selectMapRevision, unregisterMapDefinition } from '../data/maps.js';
@@ -26,13 +27,13 @@ const roomSelections = new Map();
 const pendingUninstalled = new Map();
 
 /** @param {MapPackage} pack */
-const identity = pack => pack.id + '@' + pack.mapRevision;
+const identity = pack => mapContentKey(pack.id, pack.mapRevision);
 
 /** @param {string} id @param {string} revision */
 export function installedMapPackageContent(id, revision) {
   const shipped = bundled.get(id);
   if (shipped?.mapRevision === revision) return shipped.text;
-  return installed.get(id + '@' + revision) ?? null;
+  return installed.get(mapContentKey(id, revision)) ?? null;
 }
 
 /**
@@ -348,7 +349,7 @@ export function installMapPackage(text) {
  * @param {string} revision
  */
 export function uninstallMapPackage(id, revision) {
-  const key = id + '@' + revision;
+  const key = mapContentKey(id, revision);
   const meta = installedMeta.get(key);
   if (!installed.has(key) || !meta) {
     throw new MapPackageError(key, 'map package is not installed');

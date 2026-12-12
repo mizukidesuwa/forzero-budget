@@ -35,6 +35,7 @@ export const checks = Object.freeze({
   'map-packages': check('scripts/verify-map-packages.mjs', 'fast', { tools: true }),
   'terrain-transition': check('scripts/verify-terrain-transition.mjs'),
   'ride-controls': check('scripts/verify-ride-controls.mjs'),
+  'runtime-architecture': check('scripts/verify-runtime-architecture.mjs'),
   'chase-blind': check('scripts/verify-chase-blind.mjs'),
   career: check('scripts/verify-career.mjs'),
   'route-builder-chase': check('scripts/verify-route-builder-chase.mjs'),
