@@ -40,9 +40,14 @@ assert.equal(jsonOnlyPlan.build, false);
 assert.equal(jsonOnlyPlan.lint, false);
 assert.equal(jsonOnlyPlan.tools, true, 'Checks importing build tools (e.g. map-packages -> esbuild) must request CI npm install');
 planned(['src/world/maps/packs/new-map.json'], ['map-published-browser'], { release: true });
-planned(['src/world/maps/packs/tai-tam-tuk.json'], ['map-packages','tai-tam-tuk']);
+planned(['src/world/maps/packs/tai-tam-tuk.json'], ['map-packages','tai-tam-tuk','map-published-browser']);
 planned(['scripts/generate-tai-tam-tuk.mjs'], ['tai-tam-tuk']);
 planned(['src/world/maps/packs/tai-tam-tuk.json'], ['map-published-browser'], { release: true });
+for (const file of ['src/entry.js', 'src/world/map-packages.js']) {
+  for (const release of [false, true]) {
+    assert.ok(filePlan([file], {}, { release }).browser.includes('map-published-browser'));
+  }
+}
 planned(['scripts/fixtures/deck-contract.mjs'], ['map-lock-browser','career-browser','map-author-editor'], { release: true });
 planned(['scripts/fixtures/deck-contract.mjs', 'src/ui/audio.js'], ['map-packages', 'ride-audio']);
 planned(['server/route-rules.cjs'], ['online', 'multiplayer-network']);

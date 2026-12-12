@@ -329,9 +329,13 @@ try {
         const f = __FORZERO__, picker = f.ui.coursePicker;
         picker.value = ${JSON.stringify(targetCourse)};
         picker.dispatchEvent(new Event('change'));
-        return f.race.event.id;
+        return { id: f.race.event.id, mapRevision: f.race.event.mapRevision };
       })()`);
-      assert.equal(active, targetCourse, 'Course not present in both builds');
+      assert.equal(active.id, targetCourse, 'Course not present in both builds');
+      if (mapPackages[version]) {
+        assert.equal(active.mapRevision, mapPackages[version].mapRevision,
+          version + ' build selected a different revision of ' + campus + '. Use a build that activates the requested package.');
+      }
     }
     if (campus !== 'shunde2' || targetCourse) {
       const length=await evaluate('__FORZERO__.race.event.length');

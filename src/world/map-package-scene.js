@@ -13,7 +13,7 @@ import {
   createCycleFootbridge, emitCycleFootbridge, emitCampusPortal, emitBarrier, emitParkBench, emitQuarryBlock, emitStreetLamp, emitStreetTreeBed,
 } from './assets/index.js';
 import {
-  addLampSite, along, courseFrame, foliage, campusFootprint, closeToBlock, emitTerrain, indexStreets, joinTrack,
+  addLampSite, along, courseFrame, foliage, campusFootprint, closeToBlock, emitTerrain, indexFootprint, indexStreets, joinTrack,
   makeCourse, nearestPathSpot, offsetVertex, ribbon, road, scenery, street, streetCell, streetGapSquared, treeSites, water,
 } from './geometry.js';
 import { MapPackageError } from './map-package-format.js';
@@ -141,9 +141,14 @@ export function createMapPackageScene(pack) {
     });
   }
 
+  // Check every course sample without scanning all lots. The active riding
+  // scene later builds its own index, so discard these buckets after validation.
+  /** @type {Map<number, typeof footprints> | null} */
+  let probeIndex = new Map();
+  for (const lot of footprints) indexFootprint(probeIndex, lot, lot, mapColliderMargin);
   /** @param {number} x @param {number} z @param {number} [margin] @param {number} [y] */
   const buildingAt = (x, z, margin = .38, y = rideElevation(x, z)) =>
-    footprints.find(lot => {
+    (probeIndex && margin <= mapColliderMargin ? probeIndex.get(streetCell(x, z)) : footprints)?.find(lot => {
       if ((lot.height ?? Infinity) + .2 < y || !closeToBlock(x, z, lot, margin)) return false;
       const deck = pierBridges.get(lot)?.deckAt(x, z);
       return deck == null || y < deck - flyoverClearance.deckTolerance;
@@ -264,6 +269,8 @@ export function createMapPackageScene(pack) {
       throw new MapPackageError('courierSites[' + i + '].gateIndex', 'use an open paved or gravel ground-level gate');
     }
   }
+
+  probeIndex = null;
 
   /** @param {import('./map-package-format.js').MapWater} pond */
   const isReflectivePond = pond => Math.abs(pond.level - WATER_Y) <= 0.15;
