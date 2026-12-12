@@ -369,7 +369,7 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
   const effectiveWindSpeed = wind ? wind.speed * handling.windGustScale : 0;
   const windSpeedScale = wind ? clamp(1 + windAlong * effectiveWindSpeed * windRules.topSpeedEffect, windRules.topSpeedMin, windRules.topSpeedMax) : 1;
   const windDragScale = wind ? clamp(1 - windAlong * effectiveWindSpeed * windRules.dragEffect, windRules.dragMin, windRules.dragMax) : 1;
-  const limit = ((bike.magicGrip && !paved ? Math.max(flatLimit, bike.roadSpeed) : flatLimit) + (vehicle === 'trail' ? (rider.boostBonus ?? 0) : 0)) *
+  const limit = (flatLimit + (vehicle === 'trail' ? (rider.boostBonus ?? 0) : 0)) *
     (topSpeedEffect + tuck * clamp(-grade * .27, 0, .032)) * (slingshot ? wakeTuning.burstLimit : rider.drafting ? wakeTuning.draftLimit : 1) * windSpeedScale * (rider.skillLimit ?? 1);
   const gravelDrag = cycling ? mix(bike.rolling, bike.grassRolling, bicycleGravel.rollingBlend) : bike.gravelRolling;
   const grassDrag = mix(bike.rolling, bike.grassRolling ?? poweredDefaults.grassRolling, grassFactor);

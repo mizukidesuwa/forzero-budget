@@ -20,7 +20,14 @@ export function knownCameraView(value) {
 
 export const alternateCamera = Object.freeze({
   // Lens height above the rider position in world meters.
-  first: { eye: { bike: 1.78, ebike: 1.72, trail: 1.82, chair: 1.42 }, forward: .18, look: 14, near: .20 },
+  first: Object.freeze({
+    eye: { bike: 1.78, ebike: 1.72, trail: 1.82, chair: 1.42 },
+    forward: .18, look: 14, near: .20, fov: 1.02, portraitFov: 1.15,
+    // Aim at the road, in radians. Keep the horizon level through turns.
+    gazeDown: 6 * Math.PI / 180, slopeWeight: .82, maxSlope: 13 * Math.PI / 180,
+    leadSeconds: .11, maxLead: 5 * Math.PI / 180, leadSpeed: 7,
+    tuckDrop: .12, standRise: .05, response: 10,
+  }),
   second: { forward: 6, side: .7, height: 2.65, lookHeight: 1.30 },
   third: Object.freeze({
     distance: 6.3, portraitDistance: 6.7, height: 3.05, shoulder: .94,

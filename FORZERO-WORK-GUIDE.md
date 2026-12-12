@@ -90,7 +90,8 @@
 - 玩家性能目标以可用的硬件 WebGL、1280×720、快渲染及 FXAA 为参照（保留 Radeon 610M 作为低端历史样本），在雨天栖霭湖山道以 60 Hz 预算统计。帧间隔 P95 ≤ 18.67 ms、P99 ≤ 35.33 ms，超过一帧预算加 2 ms 的比例 ≤ 5%，超过两帧预算加 2 ms 的比例 ≤ 1%。输入到物理响应和首次 WebGL 提交的 P95 分别 ≤ 50 ms 与 66.67 ms。
 - Windows 上执行 `node scripts/verify-player-performance.mjs --hardware --desktop-only --require-target`，避免和其他负载同时运行。可加 `--baseline=<目录>` 进行同显卡对比。报告位于 `dist-v2/player-performance.verify.json`。
 - 托管 CI 使用 Chrome 软件渲染检查键盘、手机布局、触屏、地图导入和完赛等功能。帧时、输入延迟和运行内存预算在本机或有代表性的真机上验证。手机真机按同地图、天气和画质采集性能轨迹，记录具体机型、浏览器、刷新率和屏幕分辨率。
-- `npm run build:release` 生成 `dist-v2/desktop/`、桌面 ZIP、手机离线 HTML、地图作者套件。仅四张官方地图随游戏交付，独立地图清单为空。游戏和套件文件名使用 `package.json` 的正式版本号。`npm run build` 的开发版手机文件为 `forzero-budget-mobile.html`。执行 `npm run build:release:win` 可生成内置 `runtime/node.exe` 的 Windows ZIP。
+- `npm run build:release` 生成 `dist-v2/desktop/`、桌面 ZIP、手机离线 HTML 和地图作者套件。游戏和套件文件名使用 `package.json` 的正式版本号。`npm run build` 的开发版手机文件为 `forzero-budget-mobile.html`。执行 `npm run build:release:win` 可生成内置 `runtime/node.exe` 的 Windows ZIP。
+- 游戏随附五张官方地图，共 28 条固定赛道。四张原生地图的 24 条赛道由 `verify-esm-parity.mjs` 对照快照。香港通过 `src/entry.js` 注册，另四条赛道用 `node scripts/generate-tai-tam-tuk.mjs --check` 和 `node scripts/verify-map-packages.mjs --browser-case=published` 验收。独立下载与作者套件共用 `scripts/build-manifest.mjs` 登记的 `tai-tam-tuk.json`。
 - `npm run build -- --pages` 生成 `dist-v2/pages/`。Pages 工作流上传此目录，内容哈希绑定离线入口、脚本和样式。Service Worker 在线时优先请求最新入口，网络不可用时使用同一构建的缓存。新缓存安装完成后立即生效，已打开的游戏页面继续运行。
 - `npm run release:stage` 将归档和校验清单暂存到 `dist-v2/release/v<构建标识>/`。`npm run release:github` 默认按完整正式发布（含 Windows ZIP 与 Node 22 运行时）生成 `github-upload-<构建标识>/repo/` 和 `release-assets/`；仅生成无便携执行器的轻量对照包时显式传入 `--light`（`npm run release:github:light`）。
 - GitHub 导出先校验候选源码，再在隔离副本中运行 `npm ci` 和 `npm test`。验证通过后才替换旧导出，测试生成的依赖和构建文件留在隔离目录。
@@ -101,7 +102,7 @@
 - 地图包浏览器验收可分别选 map-contract-browser、map-handoff-browser、map-lock-browser 或 map-published-browser。已有标签的补验可在 main 手动运行 CI 并传入 `release_tag`。
 - `dist-v2/build-manifest.json` 指定本次构建的手机 HTML 和发行附件及其校验值。浏览器验收 `node scripts/verify-browser.mjs` 和手机预览 `node scripts/serve-phone.mjs` 从该清单选择手机文件。手动指定其他构建时使用 `FORZERO_BUILD_DIR`，或通过 `FORZERO_MOBILE_HTML` 提供明确文件。
 - fork 工作区的 `szu-litchi-dev/` 是本地历史归档，发行产物沿用上游 2.x 构建链。
-- 运行时向后查找旧版桌面存档的兼容目录清单位于 `src/ui/save-sync.js`，由 `scripts/sync-release-version.mjs` 在发版递增版本号时自动追加上一个正式版目录（当前已覆盖 `3.1.x`、`3.0.x`、`2.x` 与早期测试版）。手机单文件通过游戏设置导出和导入备份。
+- 桌面启动器从 `server/server.mjs` 的 `desktopSaveVersions` 依次查找旧版存档。`scripts/sync-release-version.mjs` 升版时将上一正式版加到列表开头。浏览器与启动器的同步、手机单文件的备份导入和导出见 `src/ui/save-sync.js`。用 `node scripts/verify-save.mjs` 核对旧版优先级和原文件保护。
 
 深大与外部地图共用的天桥模型和上下层查询在 `src/world/assets/cycle-footbridge.js`，与门架、花坛一起登记于 `src/data/map-authoring.js`。不随套件交付的回归输入为 `scripts/fixtures/cycle-crossing-ugc.json`。两端上桥、下桥、桥下通行与校门进出的实骑检查在 `scripts/lib/verify-cycle-crossing.mjs`，由深大地图和地图包验证调用。
 

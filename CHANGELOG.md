@@ -1,5 +1,13 @@
 # 更新日志（CHANGELOG）
 
+## 5.0.2 — 第一人称视线与胶水胎平衡
+
+- **旅行站**　`src/ui/settings-dialog.js` 在退出车库和设置时立即恢复旅行按钮，快速打开目的地列表无需等到下一帧。通过 `node scripts/verify-all.mjs --skip-build --checks=ui,browser-startup` 的同帧按钮状态、旅行站赛线图、香港入口和桌面及手机启动检查。
+- **第一人称**　1P 视线略向下看路，随车轮下的坡面平滑抬头或低头，过弯时最多向弯内看 5°。伏身和站姿会轻微改变眼高，地平线不随车身侧倾。系统开启减少动态效果时关闭转弯前视与骑姿升降。镜头参数和实现见 `src/data/interface.js`、`src/render/ride-camera.js`。
+- **超级胶水胎**　四种载具保留高抓地和短暂压草缓冲。持续在平坦草地行驶时，基础极速为同配装铺装极速的 88%。仅换胶水胎的自行车，草地实测从 59.20 降至 37.54 km/h，铺装仍为 42.66 km/h。车库和实际骑行共用 `src/ride/vehicles.js` 算出的速度，`src/ride/physics.js` 移除了草地限速的铺装保底。胶水胎仍属违禁配件。
+- **文档与存档**　README 将下载、骑行变化和创作说明分开。工作指南说明五图 28 线的交付与验证方式。桌面启动器优先读取 5.0.1 存档，保留旧文件和更早版本的回退路径。
+- **验证**　通过 `npm run lint`、`npm run typecheck`、`npm run build` 和 `node scripts/verify-browser.mjs`。用 `scripts/verify-ride-controls.mjs` 验证四车入草、持续行驶、返回铺装和 1P 转向、坡度、减动及帧率一致性。数据、存档、地图、栖霭湖、地形、确定性、ESM 对拍、骑行音画和联机服务端检查通过。未更新基线。
+
 ## 5.0.1 — 香港地图默认开放
 
 - **入口回归**　`node scripts/verify-ui.mjs --screenshots` 在桌面及四种触屏尺寸核对香港按钮完整显示在旅行站首屏，并确认点击位置没有被遮挡。

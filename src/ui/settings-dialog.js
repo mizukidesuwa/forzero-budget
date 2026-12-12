@@ -297,6 +297,8 @@ export function createSettingsController({
     managedSkin = null;
     skinPreview?.reset();
     ui.settingsDialog.close();
+    // Restore actions such as station travel before the next input, even on a slow frame.
+    updateHud();
     if (getOnlineRoom()) {
       if (getOnlineRoom().state.phase !== 'race') { syncOnlineProfile(); showOnlineDialog(); }
       else focusStage();
@@ -482,6 +484,7 @@ export function createSettingsController({
         resetMapPackageDelete();
         managedSkin = null;
         setSettingsOpen(false); setPriorTimestamp(undefined); clearInput(); focusStage();
+        updateHud();
       }
     });
     ui.settingsGraphicsQuality.addEventListener('change', () => {

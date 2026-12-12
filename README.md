@@ -12,23 +12,24 @@
 
 ## 直接下载游玩（玩家入口）
 
-进入「车库」后，先选载具，再点整车图上的部件或部件名。选中候选配件可与已装配件比较性能和价格，确认后点「装上」。每车有五个改装槽和四个可命名的配装保存槽。到栖霭湖山道后，从「地图与旅行」打开俯视地图进入工坊，点选沿途路口并生成路线。可在工坊复制分享码，也可在发车区「每周挑战 / 种子」中重新导入。
+**[下载 FORZERO 5.0.2 · Next Generation](https://github.com/mizukidesuwa/forzero-budget/releases/tag/v5.0.2)** · [在线游玩](https://mizukidesuwa.github.io/forzero-budget/) · [版本变更](CHANGELOG.md)
 
-栖霭湖山道可从本仓库源码构建。运行 `npm ci` 和 `npm run build:release` 后，桌面启动器在 `dist-v2/desktop/`，手机离线版和桌面 ZIP 的文件名与校验值见 `dist-v2/build-manifest.json`。在自由骑行中点到站按钮，再从「选择目的地」前往华南的雾楹门广场。 [版本变更](CHANGELOG.md) · [构建与迁移指南](FORZERO-WORK-GUIDE.md#栖霭湖山道迁移与验证)
+- **Windows 免安装完整版（强烈推荐，开箱即联机）**：下载 `forzero-budget-windows-x64-5.0.2.zip`（内置便携 `runtime\node.exe`），完整解压后双击 **`启动游戏.bat`** 即可直接本地自动存档与建房联机，**无需电脑提前安装 Node.js**。
+- **轻量跨平台版（需自备 Node.js 22+）**：下载 `forzero-budget-5.0.2.zip`，适合已安装 Node.js 22+ 或自行部署常驻服的用户。
+- **手机离线单文件版**：下载 `forzero-budget-mobile-5.0.2.html`，直接用手机浏览器打开即可离线游玩。
+- **香港 · 大潭笃水塘 & 柏架山道已内置**。打开「地图与旅行」，到站后在「选择目的地」中选择香港即可前往百年抽水站，无需下载或导入。创作者仍可[单独下载地图源文件](https://github.com/mizukidesuwa/forzero-budget/releases/download/v5.0.2/tai-tam-tuk.json)。
+- **地图作者套件**下载 `forzero-map-author-kit-5.0.2.zip`。其中有格式指南、离线摆放器、资产目录和同版本建模源码。
+- **源码与自行构建**　在仓库根目录依次运行 `npm ci` 和 `npm run build:release`。桌面启动器位于 `dist-v2/desktop/`，手机离线版和桌面 ZIP 的文件名与校验值见 `dist-v2/build-manifest.json`。[构建与迁移指南](FORZERO-WORK-GUIDE.md)
 
-**[下载 FORZERO 5.0.1 · Next Generation](https://github.com/mizukidesuwa/forzero-budget/releases/tag/v5.0.1)**
+### 5.0.2 骑行变化
 
-栖霭湖山道更新了湖岸与坡林、苇汐桥和沿湖村落，顺峰山修整了回折湖岸、牌坊与桥拱，UCL 与深大更新了街屋、教学楼和湖滨景观。发车区直接显示赛线，车库可比较改装差值。骑手创作支持双语提示词、局部精修和预算预览。
+- **第一人称**　按 V 或点视角按钮切到 1P。视线略向下看路，沿车轮所在的坡面平滑抬头或低头，过弯时稍微看向弯内。开启系统的减少动态效果后，视线保持正前方，眼高不随骑姿变化。
+- **超级胶水胎**　四种载具都保留高抓地。平路持续骑草地时，基础极速为同一配装铺装极速的 88%。例如原厂电动自行车装胶水胎后，铺装可跑 25 km/h，草地可跑 22 km/h。短暂压到路肩仍有缓冲。
 
-- **Windows 免安装完整版（强烈推荐，开箱即联机）**：下载 `forzero-budget-windows-x64-5.0.1.zip`（内置便携 `runtime\node.exe`），完整解压后双击 **`启动游戏.bat`** 即可直接本地自动存档与建房联机，**无需电脑提前安装 Node.js**。
-- **轻量跨平台版（需自备 Node.js 22+）**：下载 `forzero-budget-5.0.1.zip`，适合已安装 Node.js 22+ 或自行部署常驻服的用户。
-- **手机离线单文件版**：下载 `forzero-budget-mobile-5.0.1.html`，直接用手机浏览器打开即可离线游玩。
-- **香港 · 大潭笃水塘 & 柏架山道已内置**。打开「地图与旅行」，到站后在「选择目的地」中选择香港即可前往百年抽水站，无需下载或导入。创作者仍可[单独下载地图源文件](https://github.com/mizukidesuwa/forzero-budget/releases/download/v5.0.1/tai-tam-tuk.json)。
-- **地图作者套件**下载 `forzero-map-author-kit-5.0.1.zip`。其中有格式指南、离线摆放器、资产目录和同版本建模源码。
-- **源码与自行构建**：本仓库主干仅保留工程源码与验证脚本，发行产物可通过 `npm run build:release` 在本地 `dist-v2/` 生成。
+### 车库、旅行与创作
 
-### 3.1.16 新功能
-
+- 进入「车库」后先选载具，再点整车图上的部件或部件名。比较性能和价格后点「装上」。每车有五个改装槽和四个可命名的配装保存槽。
+- 在自由骑行中点到站按钮，从「选择目的地」前往华南的雾楹门广场。打开俯视地图进入路线工坊，点选沿途路口并生成路线。可在工坊复制分享码，也可在发车区「每周挑战 / 种子」中重新导入。
 - **自制地图**可用独立的地图作者套件制作，在「设置 → 存档与内容 → 地图内容包」导入。地图与剧情工坊继续支持自己的作品和旧版内容包。[地图与剧情制作指南](src/world/maps/UGC.md)
 - 房主导入地图包后前往该图的固定赛道并建房。好友打开邀请链接时由房间自动下发地图，离房时返回本机地图。
 - 单人完赛复盘会按实际碎石和上坡用时提示配件及换件后的预算，点「车库改装」可直接打开对应配件槽。联机结算可回看本轮走线，街区捉人和 1 追 N 还可跳到抓捕时刻。
@@ -84,18 +85,18 @@
 ## 本地运行方式
 
 ### 1. 桌面完整版（推荐，支持本地自动存档与好友联机）
-- 从 GitHub Releases 下载并完整解压 **`forzero-budget-windows-x64-5.0.1.zip`**（免装 Node.js）或轻量版 `forzero-budget-5.0.1.zip`（或自行执行 `npm run build:release:win` / 打开 `dist-v2/desktop/`）：
+- 从 GitHub Releases 下载并完整解压 **`forzero-budget-windows-x64-5.0.2.zip`**（免装 Node.js）或轻量版 `forzero-budget-5.0.2.zip`（或自行执行 `npm run build:release:win` / 打开 `dist-v2/desktop/`）：
   - **Windows 一键启动**：双击 **`启动游戏.bat`**（优先调用包内 `runtime\node.exe`，自动启动本地应用壳并将存档同步至 `save/player-data.json`，关闭网页约 8 秒后后台自动退出；若轻量版未检测到 Node.js 会降级打开 `index.html`）。
   - **直接浏览器游玩**：直接用现代浏览器打开 `index.html`（支持 `file://` 离线单人游玩与导入/导出 JSON 备份）。
   - **常驻服务部署**（需要 Node.js 22+）：
     ```sh
-    cd forzero-budget-5.0.1
+    cd forzero-budget-5.0.2
     HOST=127.0.0.1 PORT=8787 node server.mjs
     ```
 
 ### 2. 手机单文件离线版
 - 在「设置 → 显示」可选择自动、原生或指定短边尺寸（540、720、900、1080、1440 像素）。选项下方显示实际渲染尺寸。旧版清晰和性能设置会继续生效，直到手动改选。若手机浏览器把新版离线文件作为独立存储空间，可在旧文件中导出存档，再到新版设置中导入。
-- 下载 `forzero-budget-mobile-5.0.1.html`，或使用当前构建在 `dist-v2/build-manifest.json` 的 `mobile.file` 标出的 HTML。手机浏览器可直接打开，支持竖屏与横屏触屏。
+- 下载 `forzero-budget-mobile-5.0.2.html`，或使用当前构建在 `dist-v2/build-manifest.json` 的 `mobile.file` 标出的 HTML。手机浏览器可直接打开，支持竖屏与横屏触屏。
 
 ### 3. 本地构建与自动化测试
 

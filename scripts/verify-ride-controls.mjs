@@ -89,6 +89,40 @@ if (captureFrom) {
   const { createRideFeedback, rideAudioTargets } = await import('../src/ride/ride-feedback.js');
   const { rampKeyboardSteering } = await import('../src/ride/control-state.js');
   const { keyboardSteering, vehicleHandling } = await import('../src/data/ride-controls.js');
+  // Cross a grass strip under full throttle. The workshop value must survive
+  // the actual speed limiter and the rear wheel's shoulder grace period.
+  const strip = 'glue-grass-probe';
+  let paved = true;
+  game.registerCampus(strip, {
+    rideElevation: () => 0, riderGrade: () => 0, safeToRide: () => true, surfaceAt: () => paved,
+  });
+  const stripQuery = game.createWorldQuery(strip);
+  for (const vehicle of vehicles) {
+    paved = true;
+    const bike = game.buildBike('glue');
+    const tuning = game.buildVehicleTuning(vehicle, { [vehicle === 'chair' ? 'wheels' : 'tyres']: 'glue' });
+    const build = vehicle === 'bike' ? bike : tuning;
+    const rider = game.makeCyclist({ campus: strip, spawn: [0, game.ROAD_Y, 0], heading: 0 }, bike, vehicle, tuning, stripQuery);
+    const ride = (ticks, sprint = false) => {
+      for (let i = 0; i < ticks; i++) game.moveCyclist(rider, { ...neutral, gas: true, sprint }, step,
+        false, null, null, [], stripQuery, { weather: 'day', collision: false });
+    };
+    ride(1200);
+    const road = rider.speed;
+    assert.ok(Math.abs(road - build.roadSpeed) < 1e-6, vehicle + ' reaches its paved limit');
+    paved = false;
+    ride(6);
+    assert.ok(rider.speed < road && rider.speed > build.grassSpeed, vehicle + ' slows progressively on entry');
+    ride(600);
+    assert.ok(Math.abs(rider.speed - road * .88) < 1e-6, vehicle + ' cannot accelerate past its road speed on grass');
+    if (vehicle === 'bike') {
+      ride(60, true);
+      assert.ok(rider.sprinting && rider.speed < road, 'grass sprint cannot bypass the limit');
+    }
+    paved = true;
+    ride(600);
+    assert.ok(Math.abs(rider.speed - road) < 1e-6, vehicle + ' regains speed on pavement');
+  }
   const baseline = JSON.parse(fs.readFileSync(new URL('fixtures/ride-controls-v2.6.6.json', import.meta.url)));
   assert.equal(baseline.sourceRevision, sourceRevision);
   for (const [key, actual] of Object.entries(matrix)) {
@@ -309,6 +343,26 @@ if (captureFrom) {
   assert.ok(camSway.roll !== 0 && Math.abs(camSway.roll) <= alternateCamera.third.maxRoll + 1e-9, 'Opted-in sway roll stays within gentle limit');
   assert.ok(camSway.elastic !== 0 && Math.abs(camSway.elastic) <= alternateCamera.third.maxElasticOffset + 1e-9);
   assert.ok(alternateCamera.third.maxRoll <= .8 * Math.PI / 180 && alternateCamera.third.maxElasticOffset <= .35);
+
+  const first = (rider, prior, dt = 1 / 60, reduced = false) =>
+    rideCamera({ ...camRace, rider }, 16 / 9, prior, dt, 'first', reduced);
+  const straight = { ...camRace.rider, yawRate: 0 };
+  const level = first(straight);
+  assert.ok(level.target[1] < level.eye[1] && level.target[0] > level.eye[0], '1P looks down the road');
+  const bend = { ...camRace.rider, tuck: 1, terrainContact: { position: straight.position, pitch: .2 } };
+  const turn = first(bend, level);
+  const settled = first(bend, level, .5);
+  assert.ok(turn.target[2] > level.target[2] && turn.target[2] < settled.target[2], 'gaze eases into the turn');
+  assert.ok(turn.gaze > 0 && turn.gaze < settled.gaze && settled.target[1] > settled.eye[1], 'gaze follows wheel slope smoothly');
+  assert.ok(settled.eye[1] < level.eye[1] && settled.right[1] === 0, 'tuck lowers the eye without rolling the horizon');
+  assert.ok(first({ ...bend, yawRate: -4 }, level, 1).lead >= -alternateCamera.first.maxLead);
+  const still = first(bend, level, .5, true);
+  assert.equal(still.lead, 0);
+  assert.deepEqual(still.eye, level.eye);
+  assert.equal(still.gaze, settled.gaze);
+  let fine = level;
+  for (let i = 0; i < 60; i++) fine = first(bend, fine, 1 / 120);
+  for (const field of ['gaze', 'lead', 'lift']) assert.ok(Math.abs(fine[field] - settled[field]) < 1e-9, '1P response is frame-rate independent');
 
   const playerWinCallout = describeRaceCallout({
     phase: 'done', paused: false, practice: null, unranked: false,
