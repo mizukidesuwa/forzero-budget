@@ -1,4 +1,5 @@
-import { bicyclePartKeys, bikePartOptions, buildBike, buildVehicleTuning, stockBike, vehicleTuningChoices, workshopPartLabels } from '../ride/vehicles.js';
+import { bicycleGravelSpeed, bicyclePartKeys, bikePartOptions, buildBike, buildVehicleTuning, stockBike, vehicleTuningChoices, workshopPartLabels } from '../ride/vehicles.js';
+import { surfacePhysics, uphillSpeedScale } from '../data/surfaces.js';
 import { workshopBudget } from '../ride/budget.js';
 import tuning from '../data/tuning-190.cjs';
 import { translate } from '../ui/language.js';
@@ -6,6 +7,9 @@ import { setupVehicleView } from './workshop-vehicle-view.js';
 import { bindGroupKeys } from './control-groups.js';
 const bicycleSlots = bicyclePartKeys.map(key => ({ key, label: workshopPartLabels[key], options: bikePartOptions[key] }));
 const roadSpeed = ['铺装极速', 'Road speed', 'roadSpeed'];
+const grade = surfacePhysics.uphill.comparisonGrade;
+const uphillSpeed = [`${grade * 100}% 坡极速`, `${grade * 100}% climb`, 'uphillSpeed'];
+const gravelSpeed = ['碎石极速', 'Gravel speed', 'gravelSpeed'];
 const roadGrip = ['铺装抓地', 'Road grip', 'roadGrip'];
 const force = ['低速推力', 'Low-speed force', 'force'];
 const brakes = [
@@ -13,25 +17,27 @@ const brakes = [
   ['带刹转向损失', 'Turn loss under braking', 'brakeTurnLoss'],
 ];
 const bikeMetrics = {
-  tyres: [roadSpeed, roadGrip], gears: [roadSpeed, force], brakes, frame: [roadSpeed, force],
+  tyres: [roadSpeed, gravelSpeed, roadGrip], gears: [roadSpeed, uphillSpeed, force], brakes, frame: [roadSpeed, uphillSpeed, force],
   sprint: [['冲刺极速', 'Sprint speed', 'sprintSpeed'], ['冲刺耗能', 'Sprint drain', 'sprintDrain']],
 };
 const gravelGrip = ['碎石抓地', 'Gravel grip', 'gravelGrip'];
 const steering = ['转向响应', 'Steering response', 'steerScale'];
-const wheelMetrics = [gravelGrip, ['草地极速', 'Grass speed', 'grassSpeed'], ['铺装滚阻', 'Rolling resistance', 'rolling']];
+const wheelMetrics = [gravelSpeed, gravelGrip, ['草地极速', 'Grass speed', 'grassSpeed'], ['铺装滚阻', 'Rolling resistance', 'rolling']];
 const poweredMetrics = {
   tyres: wheelMetrics, wheels: wheelMetrics, brakes,
-  motor: [roadSpeed, force, ['高速推力', 'High-speed force', 'highForce']],
-  gears: [roadSpeed, force, ['高速推力', 'High-speed force', 'highForce']],
+  motor: [roadSpeed, uphillSpeed, force, ['高速推力', 'High-speed force', 'highForce']],
+  gears: [roadSpeed, uphillSpeed, force, ['高速推力', 'High-speed force', 'highForce']],
   geometry: [steering, ['高速抓地修正', 'High-speed grip factor', 'highRoadGripScale'], brakes[1]],
   suspension: [gravelGrip, steering, brakes[0]], caster: [steering, roadGrip],
-  traction: [['牵引推力', 'Exit boost force', 'boostForce'], ['牵引时长', 'Boost duration', 'boostTime']],
+  traction: [['中段增压推力', 'Mid-range boost', 'midForce'], ['增压消耗', 'Boost drain', 'drain'], ['回充速度', 'Recharge rate', 'recovery']],
   thermal: [['超频耗电', 'Overclock drain', 'drain'], ['过热冷却时间', 'Overheat cooldown', 'overheatTime'],
     ['回充速度', 'Regen rate', 'regenRecovery'], ['超频推力与限速', 'Overclock force and limit', 'forceAndLimit']],
   motorSplit: [['低速爆发推力', 'Low-speed boost', 'lowSpeedForce'], ['回充速度', 'Recharge rate', 'recovery']],
 };
 function comparisonValue(build, stock, key) {
-  const value = build[key] ?? build.skillTuning?.[key] ?? 1;
+  const value = key === 'uphillSpeed' ? build.roadSpeed * uphillSpeedScale(grade, build.uphillLossScale)
+    : key === 'gravelSpeed' ? build.gravelSpeed ?? bicycleGravelSpeed(build)
+    : build[key] ?? build.skillTuning?.[key] ?? 1;
   if (key.endsWith('Speed')) return (value * 3.6).toFixed(1) + ' km/h';
   if (key === 'brakeTurnLoss') return Number((value * 100).toFixed(1)) + '%';
   return Number((100 * value / (stock[key] ?? 1)).toFixed(1)) + '%';

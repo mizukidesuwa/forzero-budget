@@ -18,7 +18,7 @@ import { advanceRiderContactDrift, resolveOnlineRiderContacts } from './rider-co
 import { resolveRivalContacts } from './rival-contact.js';
 import { bicycleGravelSpeed, buildVehicleTuning, stockBike, wetBrakeScale, wetGripScale } from './vehicles.js';
 
-import { surfacePhysics, terrainContactRules, terrainStepRules, windPhysics } from '../data/surfaces.js';
+import { grassSlowdownScale, surfacePhysics, terrainContactRules, terrainStepRules, uphillSpeedScale, windPhysics } from '../data/surfaces.js';
 import { rocketSkill, skillPhysics } from '../data/vehicle-skills.js';
 import { poweredDefaults } from '../data/vehicles.js';
 
@@ -122,7 +122,7 @@ export function updateVehicleSkill(rider, input, dt, grounded = true) {
       rider.skill = '双电机爆发';
       const lowSpeedForce = skill.lowSpeedForce * (skillTuning?.lowSpeedForce ?? 1);
       rider.skillForce = mix(lowSpeedForce, skill.highSpeedForce, clamp(speed / skill.forceFadeSpeed, 0, 1));
-      rider.skillLimit = skill.limit;
+      rider.skillLimit = skillTuning?.limit ?? skill.limit;
       rider.energy -= skill.drain * dt;
     } else rider.energy += skill.recovery * dt * (skillTuning?.recovery ?? 1);
   }
@@ -141,7 +141,8 @@ export function makeCyclist(event, bike = stockBike, vehicle = 'bike', tuning = 
     bike, tuning: activeTuning, vehicle, position, heading: event.heading, speed: 0, steering: 0, travel: 0, paved: surfaceKind === 'paved',
     energy: 1, sprinting: false, sprintLocked: false, throttle: 0, brake: 0, yawRate: 0, lean: 0, slip: 0,
     stationaryBrake: 0, surfaceKind, hazard: null, drafting: false,
-    offroadTime: 0, offroadDist: 0, pavedStableTime: 0, puddleDepth: 0, landingRecovery: 0, powerSlip: 0, boostBonus: 0,
+    lastRoadSurface: surfaceKind, offroadTime: 0, offroadDist: 0, pavedStableTime: 0,
+    puddleDepth: 0, landingRecovery: 0, powerSlip: 0, boostBonus: 0,
   };
 }
 
@@ -342,6 +343,7 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
   const hillAcceleration = grade * 9.81;
   const grassShoulder = surfacePhysics.grassShoulder;
   if (paved || gravel) {
+    rider.lastRoadSurface = driveSurface;
     rider.pavedStableTime = (rider.pavedStableTime ?? 0) + dt;
     if (rider.pavedStableTime >= grassShoulder.recoveryDelay) {
       const recovery = dt * grassShoulder.recoveryRate * (bike.offroadRecoveryScale ?? 1);
@@ -359,11 +361,14 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
   const shoulderUsage = Math.max((rider.offroadTime ?? 0) / grassShoulder.graceSeconds,
     (rider.offroadDist ?? 0) / grassShoulder.graceDistance);
   const grassFactor = mix(grassShoulder.minPenalty, 1, clamp(shoulderUsage, 0, 1));
-  const grassLimit = mix(bike.roadSpeed, bike.grassSpeed, grassFactor);
   const gravelBase = cycling ? bicycleGravelSpeed(bike) : bike.gravelSpeed;
+  // Use the last drive surface so entering grass from gravel never grants a paved-speed boost.
+  const approachLimit = rider.lastRoadSurface === 'gravel' ? gravelBase : bike.roadSpeed;
+  const grassLimit = mix(approachLimit, bike.grassSpeed, grassFactor);
   const gravelSprint = Math.min(bike.sprintSpeed, gravelBase * bicycleGravel.sprintSpeedScale);
   const flatLimit = paved ? (rider.sprinting ? bike.sprintSpeed : bike.roadSpeed) : gravel ? (rider.sprinting ? gravelSprint : gravelBase) : grassLimit;
-  const topSpeedEffect = 1 - clamp(grade * 1.25, 0, .22) + ((paved || gravel) && cycling ? clamp(-grade * (paved ? .92 : .55), 0, paved ? .12 : .07) : 0);
+  const topSpeedEffect = uphillSpeedScale(grade, paved || gravel ? bike.uphillLossScale : 1) +
+    ((paved || gravel) && cycling ? clamp(-grade * (paved ? .92 : .55), 0, paved ? .12 : .07) : 0);
   const windAlong = wind ? Math.cos(rider.heading) * wind.vector[0] + Math.sin(rider.heading) * wind.vector[1] : 0;
   rider.downwindDescent = grade < -.025 && windAlong > .25;
   const effectiveWindSpeed = wind ? wind.speed * handling.windGustScale : 0;
@@ -375,12 +380,16 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
   const grassDrag = mix(bike.rolling, bike.grassRolling ?? poweredDefaults.grassRolling, grassFactor);
   const drag = (.48 + Math.abs(rider.speed) * .047) * (paved ? bike.rolling : gravel ? gravelDrag : grassDrag) *
     (rider.drafting ? wakeTuning.drag : 1) * (1 - tuck * .36) * windDragScale + (rider.regenDrag ?? 0);
+  const grassSlowdown = !paved && !gravel && rider.speed > limit
+    ? (bike.grassSlowdown ?? poweredDefaults.grassSlowdown) * grassFactor * grassSlowdownScale(rider.speed, rider.offroadDist) : 0;
 
   if (!grounded) {
     rider.speed *= Math.exp(-terrainContactRules.airDrag * dt);
   } else if (input.brake) {
     const deceleration = wheelGrip * rider.brake * handling.brakeBase * (bike.brakePower ?? 1) * wetBrake * (poweredOnGravel ? bike.gravelBrake : 1) + drag + hillAcceleration;
-    if (rearLoaded || rider.speed > 0) applyBraking(rider, deceleration, dt);
+    // A light brake must not bypass grass resistance. Never stack both losses.
+    const grassBrake = grassSlowdown > 0 ? Math.min(grassSlowdown, (rider.speed - limit) / dt) : 0;
+    if (rearLoaded || rider.speed > 0) applyBraking(rider, Math.max(deceleration, grassBrake), dt);
   } else {
     const fast = clamp((rider.speed / Math.max(1, limit) - .42) / .56, 0, 1);
     const gearing = mix(bike.force, bike.highForce ?? bike.force, fast);
@@ -391,7 +400,6 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
       gearing * (rider.skillForce ?? 1) * pedalPulse + (slingshot ? rider.throttle * wakeTuning.thrust : 0);
     const gravelSlowdown = cycling ? mix(bicycleGravel.slowdownMin, bicycleGravel.slowdownMax,
       clamp((bike.grassSlowdown - bicycleGravel.grassSlowdownMin) / bicycleGravel.grassSlowdownRange, 0, 1)) : bike.gravelSlowdown;
-    const grassSlowdown = (bike.grassSlowdown ?? poweredDefaults.grassSlowdown) * grassFactor;
     if (rider.speed > limit) rider.speed = Math.max(limit, rider.speed - dt * (paved ? road.overspeedSlowdown : gravel ? gravelSlowdown : grassSlowdown));
     else if (rider.speed >= 0 && grade !== 0) rider.speed = clamp(rider.speed + dt * (force - drag - hillAcceleration), 0, limit);
     else if (force > drag) rider.speed = Math.min(limit, rider.speed + dt * (force - drag));

@@ -83,7 +83,9 @@ export function makeBenchmark(event, vehicle = 'bike', drive = null, useBuildPac
   const acceleration = cycling ? benchmarkRules.bikeAcceleration * (drive?.force ?? 1) : benchmarkRules.poweredAcceleration * tuning.force;
   const query = createWorldQuery(event.campus, event.mapRevision);
   const variedSurface = query.hasSurfaceKinds;
-  const gravelTop = cycling ? bicycleGravelSpeed(tuning) : tuning.gravelSpeed ?? Math.min(tuning.roadSpeed, tuning.grassSpeed * 1.18);
+  const gravelTop = cycling
+    ? (drive ? bicycleGravelSpeed(drive) : benchmarkRules.stockBikeGravelSpeed)
+    : tuning.gravelSpeed ?? Math.min(tuning.roadSpeed, tuning.grassSpeed * 1.18);
   const interval = recordingRules(vehicle).interval;
   const cornerPace = useBuildPace ? tuning.cornerPace : vehicle === 'trail' ? Math.sqrt(tuning.roadGrip / stockBike.roadGrip) : 1;
   const braking = benchmarkRules.braking * (useBuildPace ? tuning.brakePower : 1);

@@ -48,7 +48,7 @@ if (baseline) {
     previous.totalStaticTris = landscape.totalStaticTris;
   }
 }
-const physicsPath = new URL('./fixtures/ride-controls-runtime-v4.json', import.meta.url);
+const physicsPath = new URL('./fixtures/ride-controls-runtime-v6.json', import.meta.url);
 const physics = captureRelease || captureCurrentPhysics ? null : JSON.parse(readFileSync(physicsPath, 'utf8'));
 const game = await import(pathToFileURL(join(sourceRoot, 'src/test-exports.js')));
 const snapshots = {};
@@ -292,7 +292,14 @@ if (baseline) {
   const lapGates = runs => Object.fromEntries(Object.entries(runs).map(([id, lap]) => [
     id, { phase: lap.phase, passed: lap.passed, medal: lap.medal, progress: lap.progress },
   ]));
-  assert.deepEqual(lapGates(laps), lapGates(baseline.deterministic.laps), 'Current physics preserves reference lap completion');
+  const reference = lapGates(baseline.deterministic.laps);
+  // The v6 stock tyre is faster on gravel. Medal thresholds, gates and lengths stay fixed.
+  for (const id of ['shenbu-climb', 'shenbu-descent']) {
+    assert.equal(reference[id].medal, '金牌');
+    assert.ok(laps[id].elapsed < baseline.deterministic.laps[id].elapsed, id + ' stock gravel improvement');
+    reference[id].medal = '紫牌';
+  }
+  assert.deepEqual(lapGates(laps), reference, 'Current physics preserves reference lap completion');
 }
 comparePhysicsSnapshot('laps', laps);
 

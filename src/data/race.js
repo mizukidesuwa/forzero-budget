@@ -15,6 +15,8 @@ export const rivalStartProtection = 3;
 
 export const benchmarkRules = {
   step: .034, startOffset: 5.2, tunedBikeSpeedScale: .975, stockBikeSpeed: 11.55,
+  // Keep the medal ghost's gravel pace in m/s independent of workshop upgrades.
+  stockBikeGravelSpeed: 8.778,
   poweredSpeedScale: .96, bikeAcceleration: 4.86, poweredAcceleration: 4.34, braking: 6.85,
 };
 
