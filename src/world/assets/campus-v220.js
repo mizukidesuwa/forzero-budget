@@ -19,8 +19,8 @@ export function emitUclGardenDetails(spec, sinks) {
   const width = clamp(box.maxX - box.minX, 18, 82), depth = clamp(box.maxZ - box.minZ, 18, 82);
   const axis = Math.min(width, depth) * .50;
   emitPlanter({ x: cx, z: cz, width: Math.max(4.2, width * .12), depth: Math.max(3.2, depth * .08), paving, planter }, sinks);
-  emitCourtyardBench({ x: cx - axis * .42, z: cz, yaw: Math.PI / 2 }, sinks);
-  emitCourtyardBench({ x: cx + axis * .42, z: cz, yaw: -Math.PI / 2 }, sinks);
+  emitCourtyardBench({reverse:true, x: cx - axis * .42, z: cz, yaw: Math.PI / 2 }, sinks);
+  emitCourtyardBench({reverse:true, x: cx + axis * .42, z: cz, yaw: -Math.PI / 2 }, sinks);
   for (let row = 0; row < treeRows; row++) {
     const t = (row + 1) / (treeRows + 1);
     const span = Math.max(4, width * (.28 + row * .08));
@@ -288,7 +288,7 @@ export function emitUclJapaneseGarden({ cherries, monument }, { scenery, foliage
     }
     footprint(x,z,2.85,3.88,0,.54);
     const bx=x+(x>monument[0]+5?-1:1)*1.67;
-    emitCourtyardBench({x:bx,z,yaw:Math.PI/2},{scenery});
+    emitCourtyardBench({reverse:true,x:bx,z,yaw:Math.PI/2},{scenery});
     footprint(bx,z,.56,1.95,0,.76);
   }
   const [x,z]=monument;

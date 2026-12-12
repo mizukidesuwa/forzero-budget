@@ -1,32 +1,20 @@
 // @ts-check
-import { cross, normalize, subtract, tint } from '../../core/math.js';
+import { faceNormal, localModel } from './local-model.js';
+import { tint } from '../../core/math.js';
 import { rockFaces } from '../../data/industry.js';
 
-/** @typedef {{x:number, z:number, y?:number, yaw?:number, scale?:number, collides?:boolean}} Site */
+/** @typedef {import('./local-model.js').Site} Site */
 /** @typedef {Pick<import('../../core/shape.js').SceneShape, 'triangle'|'tube'|'box'>} Mesh */
 /** @typedef {{scenery:Mesh, footprint?:(x:number,z:number,width:number,depth:number,yaw:number,height:number)=>void}} Sinks */
 
 /** One transform for solid parts, inclined belts and the footprint pass.
  * @param {Site} spec @param {Sinks} sinks */
-function placement({x,z,y=0,yaw=0,scale:k=1,collides=false},{scenery,footprint}) {
-  const c=Math.cos(yaw)*k,s=Math.sin(yaw)*k;
-  /** @param {number} u @param {number} h @param {number} d */
-  const p=(u,h,d)=>[x+u*c+d*s,y+h*k,z-u*s+d*c];
-  /** @param {number[]} center @param {number[]} size @param {string} color */
-  function box([u,h,d],[w,b,l],color,turn=0,roll=0) {
-    scenery.box(p(u,h,d),[w*k,b*k,l*k],color,yaw+turn,roll);
-  }
-  /** @param {number} u @param {number} d @param {number} w @param {number} l @param {number} h */
-  function solid(u,d,w,l,h,turn=0) {
-    if(!collides || !footprint) return;
-    const [cx,top,cz]=p(u,h,d);
-    footprint(cx,cz,w*k,l*k,yaw+turn,top);
-  }
+function placement(spec,sinks) {
   /** @param {number[]} a @param {number[]} b @param {number[]} t @param {string|number[]} color */
   function facet(a,b,t,color) {
-    scenery.triangle(a,b,t,color,normalize(cross(subtract(b,a),subtract(t,a))));
+    sinks.scenery.triangle(a,b,t,color,faceNormal(a,b,t));
   }
-  return {p,box,solid,facet,k};
+  return {...localModel(spec,sinks),facet};
 }
 
 /** Closed stepped cut. The foot faces +Z. The top has a narrow turf cap.
@@ -68,7 +56,7 @@ export function emitRockBench(spec,sinks) {
 /** A rising covered conveyor above its trestles and three storage silos.
  * @param {Site} spec @param {Sinks} sinks @returns {void} */
 export function emitTransferPlant(spec,sinks) {
-  const {p,box,solid,k}=placement(spec,sinks);
+  const {p,box,solid,k}=localModel(spec,sinks);
   const steel='#5f635f', paint='#bb7138', grade=3.2/11;
   box([0,-.16,0],[51,1.32,19],'#817569');
   solid(0,0,51,19,15.2);
@@ -94,7 +82,7 @@ export function emitTransferPlant(spec,sinks) {
 /** Gantry feet are independent, leaving both approaches open.
  * @param {Site} spec @param {Sinks} sinks @returns {void} */
 export function emitPortalCrane(spec,sinks) {
-  const {box,solid}=placement(spec,sinks);
+  const {box,solid}=localModel(spec,sinks);
   const ochre='#c88239';
   for(const dx of [-5,5])for(const dz of [-4,4]) {
     box([dx,9,dz],[.84,18,.94],ochre);
@@ -140,7 +128,7 @@ export function emitSawtoothHall(spec,sinks) {
 /** Mitred timber leaves meet at the origin. Place the centre at water level.
  * @param {Site} spec @param {Sinks} sinks @returns {void} */
 export function emitLockGate(spec,sinks) {
-  const {box,solid}=placement(spec,sinks);
+  const {box,solid}=localModel(spec,sinks);
   for(const side of [-1,1]) {
     const u=side*6, turn=side*-.26,d=6*Math.tan(.26);
     box([u,-.34,d],[12.7,2.3,.58],'#423b33',turn);

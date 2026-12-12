@@ -72,7 +72,8 @@ function emitMapAsset(spec, sinks) {
     case 'tree-planter': return emitStreetTreeBed(spec,sinks);
     case 'barrier': return emitBarrier(spec, sinks);
     case 'quarry-block': return emitQuarryBlock(spec, sinks);
-    case 'park-bench': return emitParkBench(spec, sinks);
+    // lift() adds the centre elevation once. Feet only need the difference.
+    case 'park-bench': return emitParkBench(spec, {scenery:sinks.scenery,groundAt:sinks.groundOffset});
     case 'street-lamp': return emitStreetLamp({ ...spec, direction: [Math.cos(spec.yaw), 0, -Math.sin(spec.yaw)] }, sinks);
   }
 }
@@ -131,15 +132,18 @@ export function createMapPackageScene(pack) {
     return null;
   }
   const surfaces = { flyoverAt, rideElevation };
-  for (const { spec, y } of assetsAtHeight) {
-    if (!spec.collides) continue;
+  /** @param {{spec:MapAsset,y:number}} item @param {typeof footprints} output */
+  function drawFootprints({ spec, y }, output) {
+    if (!spec.collides || spec.id === 'cycle-footbridge') return;
     emitMapAsset(spec, {
       scenery: { box() {}, quad() {}, tube() {}, triangle() {} },
       foliage: { ellipsoid() {}, tube() {}, triangle() {} },
       groundOffset: (tx, tz) => rideElevation(tx, tz) - y,
-      footprint: (x, z, w, depth, yaw, top) => footprints.push(campusFootprint(x, z, w, depth, yaw, y + top)),
+      footprint: (x, z, w, depth, yaw, top) => output.push(campusFootprint(x, z, w, depth, yaw, y + top)),
     });
   }
+
+  for (const item of assetsAtHeight) drawFootprints(item, footprints);
 
   // Check every course sample without scanning all lots. The active riding
   // scene later builds its own index, so discard these buckets after validation.
@@ -435,45 +439,70 @@ export function createMapPackageScene(pack) {
       }
     }
     for (const bridge of bridges) emitCycleFootbridge(bridge, { scenery, insetPiers: useMarkedRoadUvs });
-    for (const { spec, y } of assetsAtHeight) {
-      if (spec.id === 'hillside-tree' || spec.id === 'flowering-tree') {
-        treeSites.push({ x: spec.x, z: spec.z, r: spec.id === 'hillside-tree' ? spec.height * 0.45 : 2.1, color: 0 });
-      }
-      /** @param {number[]} p */
-      const lift = ([x, base, z]) => [x, y + base, z];
-      if(spec.id==='street-frontage') {
-        const {x,z,yaw,width,height}=spec,c=Math.cos(yaw),s=Math.sin(yaw);
-        const face={normal:[s,0,c],point:(/** @type {number} */ u,/** @type {number} */ h,/** @type {number} */ v)=>
-          [x+u*c+v*s,h+y+spec.y,z-u*s+v*c]};
-        const {family,color}={brick:{family:finish.sash,color:'#a07863'},stone:{family:finish.stone,color:'#c4b8a1'},
-          steel:{family:finish.steel,color:'#aaa89d'}}[spec.finish];
-        emitFrontageCourse({face,left:-width/2,right:width/2,base:0,top:height,bays:Math.max(1,Math.round(width/2.8)),
-          floors:Math.max(1,Math.round(height/3.15)),family,color,offset:0},{masonry:scenery});
-        continue;
-      }
-      emitMapAsset(spec, {
-        lamp: position => addLampSite(lift(position)),
-        treeSite: (tx, tz, radius) => treeSites.push({ x: tx, z: tz, r: radius, color: 0 }),
-        groundOffset: (tx, tz) => rideElevation(tx, tz) - y,
-        foliage: {
-          ellipsoid(p,r,color,lon,lat,roll,yaw) { foliage.ellipsoid(lift(p),r,color,lon,lat,roll,yaw); },
-          tube(a,b,r1,r2,color,sides,capped) { foliage.tube(lift(a),lift(b),r1,r2,color,sides,capped); },
-          triangle(a,b,c,color,normal) { foliage.triangle(lift(a),lift(b),lift(c),color,normal); },
-        },
-        scenery: {
-          box(center, size, color, yaw, roll) { scenery.box(lift(center), size, color, yaw, roll); },
-          triangle(a,b,c,color,normal) { scenery.triangle(lift(a),lift(b),lift(c),color,normal); },
-          quad(a, b, c, d, color, normal) { scenery.quad(lift(a), lift(b), lift(c), lift(d), color, normal); },
-          tube(a, b, r1, r2, color, sides, capped) { scenery.tube(lift(a), lift(b), r1, r2, color, sides, capped); },
-        },
-      });
-    }
+    for (const item of assetsAtHeight) drawPlacement(item,scenery,foliage,treeSites,addLampSite);
   }
+
+  /** Share the exact placement and lift with isolated authoring meshes.
+   * @param {{spec:MapAsset,y:number}} item
+   * @param {Pick<import('../core/shape.js').Shape, 'box'|'tube'|'triangle'|'quad'|'vertex'|'indices'>} scenery
+   * @param {Pick<import('../core/shape.js').Shape, 'ellipsoid'|'tube'|'triangle'>} foliage
+   * @param {typeof treeSites} sites @param {typeof addLampSite} lamp
+   */
+  function drawPlacement({spec,y}, scenery, foliage, sites, lamp) {
+    if (spec.id === 'hillside-tree' || spec.id === 'flowering-tree') {
+      sites.push({ x: spec.x, z: spec.z, r: spec.id === 'hillside-tree' ? spec.height * 0.45 : 2.1, color: 0 });
+    }
+    /** @param {number[]} p */
+    const lift = ([x, base, z]) => [x, y + base, z];
+    if(spec.id==='street-frontage') {
+      const {x,z,yaw,width,height}=spec,c=Math.cos(yaw),s=Math.sin(yaw);
+      const face={normal:[s,0,c],point:(/** @type {number} */ u,/** @type {number} */ h,/** @type {number} */ v)=>
+        [x+u*c+v*s,h+y+spec.y,z-u*s+v*c]};
+      const {family,color}={brick:{family:finish.sash,color:'#a07863'},stone:{family:finish.stone,color:'#c4b8a1'},
+        steel:{family:finish.steel,color:'#aaa89d'}}[spec.finish];
+      emitFrontageCourse({face,left:-width/2,right:width/2,base:0,top:height,bays:Math.max(1,Math.round(width/2.8)),
+        floors:Math.max(1,Math.round(height/3.15)),family,color,offset:0},{masonry:scenery});
+      return;
+    }
+    emitMapAsset(spec, {
+      lamp: position => lamp(lift(position)),
+      treeSite: (tx, tz, radius) => sites.push({ x: tx, z: tz, r: radius, color: 0 }),
+      groundOffset: (tx, tz) => rideElevation(tx, tz) - y,
+      foliage: {
+        ellipsoid(p,r,color,lon,lat,roll,yaw) { foliage.ellipsoid(lift(p),r,color,lon,lat,roll,yaw); },
+        tube(a,b,r1,r2,color,sides,capped) { foliage.tube(lift(a),lift(b),r1,r2,color,sides,capped); },
+        triangle(a,b,c,color,normal) { foliage.triangle(lift(a),lift(b),lift(c),color,normal); },
+      },
+      scenery: {
+        box(center, size, color, yaw, roll) { scenery.box(lift(center), size, color, yaw, roll); },
+        triangle(a,b,c,color,normal) { scenery.triangle(lift(a),lift(b),lift(c),color,normal); },
+        quad(a, b, c, d, color, normal) { scenery.quad(lift(a), lift(b), lift(c), lift(d), color, normal); },
+        tube(a, b, r1, r2, color, sides, capped) { scenery.tube(lift(a), lift(b), r1, r2, color, sides, capped); },
+      },
+    });
+  }
+
+  /** Draw into private buffers without touching the live scene.
+   * @param {number} index @param {import('../core/shape.js').Shape} mesh */
+  function drawAsset(index, mesh) {
+    const item = assetsAtHeight[index];
+    if (item.spec.id === 'cycle-footbridge') {
+      const bridge = createCycleFootbridge(item.spec,rideElevation);
+      emitCycleFootbridge(bridge,{scenery:mesh,insetPiers:useMarkedRoadUvs});
+      return bridge.piers.map(pier => campusFootprint(pier.x,pier.z,pier.width,pier.depth,bridge.yaw,pier.high));
+    }
+    drawPlacement(item,mesh,mesh,[],()=>{});
+    /** @type {typeof footprints} */
+    const solids = [];
+    drawFootprints(item,solids);
+    return solids;
+  }
+
 
   return {
     arrival,
     events,
-    authoring: { lanes, footprints, bridges },
+    authoring: { lanes, footprints, bridges, drawAsset },
     provider: {
       groundCover: cover,
       buildScene, getCourses: () => events, getReplayPaths: () => paths, getBuildings: () => footprints,
