@@ -117,16 +117,20 @@ export function emitStoneParapet({ x, z, width, depth = 0.7, height = 1.15, yaw 
   const point = (u, y, v) => [x + u * cos + v * sin, y, z - u * sin + v * cos];
 
   const plinthTop = Math.min(0.16, height * 0.28);
-  const bodyTop = Math.max(plinthTop + 0.15, height - parapetStyle.bevel);
+  const copingBottom = Math.max(plinthTop + 0.15, height - parapetStyle.bevel);
+  const wallTop = copingBottom - 0.08;
+  const pierTop = height + 0.05;
 
+  // The piers are flush with the plinth and the drip ends are flush with the
+  // wall ends. Share each joint height so neither pair draws coplanar faces.
   scenery.box(point(0, (plinthTop - parapetStyle.groundInset) * 0.5, 0),
     [width + 0.08, plinthTop + parapetStyle.groundInset, depth + 0.12], parapetStyle.base, yaw);
-  scenery.box(point(0, (plinthTop + bodyTop) * 0.5, 0),
-    [width, bodyTop - plinthTop, depth], parapetStyle.wall, yaw);
-  scenery.box(point(0, bodyTop - 0.04, 0),
-    [width, 0.08, depth + 0.055], parapetStyle.drip, yaw);
-  scenery.box(point(0, (bodyTop + height) * 0.5, 0),
-    [width + 0.14, height - bodyTop, depth + 0.14], parapetStyle.coping, yaw);
+  scenery.box(point(0, (plinthTop + wallTop) * 0.5, 0),
+    [width, wallTop - plinthTop, depth], parapetStyle.wall, yaw);
+  scenery.box(point(0, (wallTop + copingBottom) * 0.5, 0),
+    [width, copingBottom - wallTop, depth + 0.055], parapetStyle.drip, yaw);
+  scenery.box(point(0, (copingBottom + height) * 0.5, 0),
+    [width + 0.14, height - copingBottom, depth + 0.14], parapetStyle.coping, yaw);
 
   const pilasterCount = Math.max(1, Math.round(width / 4.5));
   const span = Math.max(0.4, width - 0.44);
@@ -134,11 +138,11 @@ export function emitStoneParapet({ x, z, width, depth = 0.7, height = 1.15, yaw 
     const u = -span * 0.5 + (span * i) / pilasterCount;
     if (i < pilasterCount) {
       const pitch = span / pilasterCount;
-      scenery.box(point(u + pitch * 0.5, (plinthTop + bodyTop) * 0.5 - 0.025, 0),
-        [pitch - 0.66, (bodyTop - plinthTop) * 0.60, depth + 0.045], parapetStyle.panel, yaw);
+      scenery.box(point(u + pitch * 0.5, (plinthTop + copingBottom) * 0.5 - 0.025, 0),
+        [pitch - 0.66, (copingBottom - plinthTop) * 0.60, depth + 0.045], parapetStyle.panel, yaw);
     }
-    scenery.box(point(u, (height + 0.05 - parapetStyle.groundInset) * 0.5, 0),
-      [0.42, height + 0.05 + parapetStyle.groundInset, depth + 0.12], parapetStyle.pier, yaw);
+    scenery.box(point(u, (plinthTop + pierTop) * 0.5, 0),
+      [0.42, pierTop - plinthTop, depth + 0.12], parapetStyle.pier, yaw);
     scenery.box(point(u, height + 0.08, 0),
       [0.48, 0.08, depth + 0.18], parapetStyle.coping, yaw);
   }

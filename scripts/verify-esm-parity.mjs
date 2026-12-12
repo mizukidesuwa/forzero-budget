@@ -43,6 +43,8 @@ if (baseline) {
     // Retain the first frontage pass above. Only authored scenery may change.
     assert.ok(landscape.totalStaticTris <= previous.totalStaticTris * 1.05, campus + ' landscape allowance');
     Object.assign(previous.shapes, landscape.shapes);
+    if (landscape.counts) Object.assign(previous, landscape.counts);
+    if (landscape.grid) Object.assign(baseline.deterministic.collisionProbes[campus].grid, landscape.grid);
     previous.totalStaticTris = landscape.totalStaticTris;
   }
 }

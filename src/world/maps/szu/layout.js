@@ -73,7 +73,11 @@ const campusOutlines = [perimeter,canghaiPerimeter];
 
 const canghaiGates = [
   {name:'致远门',part:'粤海南区',xy:[232.6,182.8],facing:[0,0,-1]},
-  {name:'致和门',part:'粤海南区',xy:[181.4,192.0],facing:[0,0,-1]}
+  {name:'致和门',part:'粤海南区',xy:[181.4,192.0],facing:[0,0,-1]},
+  // Short pedestrian approaches join the existing loop. Keep its road IDs stable.
+  {name:'致新门',part:'粤海南区',xy:[313,171.3],facing:[0,0,-1],walk:[16,18]},
+  {name:'致诚门',part:'粤海南区',xy:[293,256.3],facing:[.18,0,.984],walk:[16,8]},
+  {name:'致恒门',part:'粤海南区',xy:[262,261.9],facing:[.18,0,.984],walk:[15,8]}
 ];
 const canghaiStreets = [
   {name:'粤海南区环线',path:street([[184,208],[197,199],[225,193],[255,189],[288,184],[313,187],

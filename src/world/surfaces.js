@@ -11,8 +11,10 @@ export function lawnPatch(mesh, draw) {
   lawnSpans.push({ mesh, from, to: mesh.indices.length });
 }
 
-export function indexGroundSurfaces() {
+export function indexGroundSurfaces(asphaltSpans = []) {
   const index = indexSurfaceTriangles(pavement, 0, pavement.indices.length, { hard: true, upwardOnly: true });
+  for (const { mesh, from, to } of asphaltSpans)
+    indexSurfaceTriangles(mesh, from, to, { index, hard: true, upwardOnly: true });
   for (const { mesh, from, to } of lawnSpans) indexSurfaceTriangles(mesh, from, to, { index, upwardOnly: true });
   lawnSpans.length = 0;
   worldState.groundSurfaces = index;

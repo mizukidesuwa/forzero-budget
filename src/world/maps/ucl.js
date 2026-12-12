@@ -1,3 +1,4 @@
+import { createPavingSurface } from '../ground-paving.js';
 import { signCanvas } from '../../core/canvas.js';
 import {
   ROAD_Y, TAU, UP, add, clamp, cross, mix, normalize, rgb, scale, subtract,
@@ -8,7 +9,7 @@ import { cityVehicles } from '../geometry.js';
 import { brakingCorners, buildCornerCuts } from '../../race/course-benchmarks.js';
 import { referenceCornerScores } from '../../replay/replay-core.js';
 import { emitLondonLantern } from '../assets/lamps.js';
-import { emitShadedCourse } from '../assets/index.js';
+import { emitShadedCourse, emitUclQuadSeating, emitUclJapaneseGarden } from '../assets/index.js';
 import { emitBoundaryRail, emitIronGateRail, emitRailFence, emitSlopedCourtRail } from '../assets/rail-fence.js';
 import { emitUclArrivalCourtDetails, emitUclGardenDetails, emitUclStreetWall, emitUclUrbanInfill } from '../assets/campus-v220.js';
 import { OBSTACLE_MARGIN, treeBlocks, uclFixtureAt } from '../collision-index.js';
@@ -33,7 +34,7 @@ import { buildLondonTraffic } from './ucl/traffic.js';
 import { createLondonCourses, londonSection, makeLondonCourse } from './ucl/courses.js';
 import { extraGardenFences, gordonNorthFence, londonGardenLots, londonGardens, russellGarden } from './ucl/gardens.js';
 import {
-  uclArrivalCourtStyle, uclGardenDetailStyles, uclStreetWallLots, uclStreetWallStyles,
+  uclArrivalCourtStyle, uclCourts, uclGardenDetailStyles, uclStreetWallLots, uclStreetWallStyles,
   uclUrbanInfillLots, uclUrbanInfillStyles,
 } from '../../data/map-assets.js';
 import {
@@ -620,85 +621,8 @@ const londonCrossings=[
 ];
 const londonPaintHeight=ROAD_Y+.024;
 
-function streetArea(points) {
-  let twiceArea=0;
-  for(let i=0;i<points.length;i++) {
-    const a=points[i],b=points[(i+1)%points.length];
-    twiceArea+=a[0]*b[1]-a[1]*b[0];
-  }
-  return twiceArea/2;
-}
-
-function streetHalfPlane(points,a,b,side) {
-  if(!points.length) return points;
-  const distance=p=>side*((b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0]));
-  const result=[];
-  let previous=points.at(-1),before=distance(previous);
-  for(const point of points) {
-    const after=distance(point);
-    if((before>=0)!==(after>=0)) {
-      const t=before/(before-after);
-      result.push([mix(previous[0],point[0],t),mix(previous[1],point[1],t)]);
-    }
-    if(after>=0) result.push(point);
-    previous=point;
-    before=after;
-  }
-  return result;
-}
-
-function streetMinus(points,cover) {
-  let shared=points;
-  for(let i=0;i<cover.length&&shared.length>=3;i++)
-    shared=streetHalfPlane(shared,cover[i],cover[(i+1)%cover.length],1);
-  if(shared.length<3||streetArea(shared)<.000003) return [points];
-
-  const exposed=[];
-  let inside=points;
-  for(let i=0;i<cover.length&&inside.length>=3;i++) {
-    const a=cover[i],b=cover[(i+1)%cover.length];
-    const outside=streetHalfPlane(inside,a,b,-1);
-    if(outside.length>=3&&streetArea(outside)>.000003) exposed.push(outside);
-    inside=streetHalfPlane(inside,a,b,1);
-  }
-  return exposed;
-}
-
 function londonGroundSurfaces() {
-  // Road, courtyard, walkways, then sidewalks. Each area gets a single visible surface.
-  const occupied=new Map(),tile=14;
-  function surface(mesh,vertices,y,color) {
-    const area=streetArea(vertices);
-    if(Math.abs(area)<.000003) return;
-    if(area<0) vertices.reverse();
-    const xs=vertices.map(p=>p[0]),zs=vertices.map(p=>p[1]);
-    const left=Math.min(...xs),right=Math.max(...xs),near=Math.min(...zs),far=Math.max(...zs);
-    const cells=[],overlaps=new Set();
-    for(let x=Math.floor(left/tile);x<=Math.floor(right/tile);x++) {
-      for(let z=Math.floor(near/tile);z<=Math.floor(far/tile);z++) {
-        const key=x*4096+z;
-        if(!occupied.has(key)) occupied.set(key,[]);
-        const cell=occupied.get(key);
-        cells.push(cell);
-        for(const region of cell) {
-          if(right>region.left+1e-6&&left<region.right-1e-6&&far>region.near+1e-6&&near<region.far-1e-6)
-            overlaps.add(region);
-        }
-      }
-    }
-    let pieces=[vertices];
-    for(const cover of overlaps) {
-      pieces=pieces.flatMap(polygon=>streetMinus(polygon,cover.vertices));
-      if(!pieces.length) return;
-    }
-    for(const outline of pieces) {
-      const points=outline.map(([x,z])=>[x,y,z]);
-      for(let i=1;i<points.length-1;i++) mesh.triangle(points[0],points[i+1],points[i],color,UP);
-    }
-    const region={vertices,left,right,near,far};
-    for(const cell of cells) cell.push(region);
-  }
-
+  const surface = createPavingSurface();
   function strip(mesh,path,width,y,color) {
     const count=Math.ceil(path.length/2.1);
     const sides=frame=>[-width,width].map(offset=>{
@@ -708,15 +632,7 @@ function londonGroundSurfaces() {
     let [left,right]=sides(courseFrame(path,0));
     for(let i=1;i<=count;i++) {
       const [nextLeft,nextRight]=sides(courseFrame(path,i*path.length/count));
-      const quad=[left,nextLeft,nextRight,right],area=streetArea(quad);
-      const convex=quad.every((point,k)=>streetArea([point,quad[(k+1)%4],quad[(k+2)%4]])*area>=0);
-      if(convex) surface(mesh,quad,y,color);
-      else {
-        const split=[[left,nextLeft,nextRight],[left,nextRight,right]];
-        const alternate=[[left,nextLeft,right],[nextLeft,nextRight,right]];
-        const sides=split.every(part=>streetArea(part)*area>0)?split:alternate;
-        for(const part of sides) surface(mesh,part,y,color);
-      }
+      surface(mesh,[left,nextLeft,nextRight,right],y,color);
       left=nextLeft;
       right=nextRight;
     }
@@ -728,6 +644,8 @@ function londonGroundSurfaces() {
     strip(pavement,path,path.width+.42,ROAD_Y,id==='quad'?stone:'#bab2a6');
   for(const {id,path} of uclWays) if(!londonPaths.has(id))
     strip(pavement,path,path.width+1.80,ROAD_Y,'#b9afa2');
+  for (const outline of [uclCourts.garden.paving, uclCourts.garden.approach])
+    surface(pavement,outline,ROAD_Y,'#bdb5a8');
   surface(pavement,[[-126,-81],[-47,-81],[-44,-50],[-107,-33],[-135,-36]],ROAD_Y,'#a4a096');
   surface(pavement,[[12,168],[51,168],[53,194],[12,182]],ROAD_Y,'#b4aea2');
   surface(pavement,[[194,253],[211,251],[212,279],[191,289]],ROAD_Y,'#b3a08b');
@@ -862,7 +780,12 @@ function uclGardenMeshes(legacyUclFence) {
   for (const fence of extraGardenFences) emitRailFence(fence, fenceSinks);
 }
 
+const courtSinks = {
+  scenery, foliage, footprint: (...args) => uclFixtures.push(campusFootprint(...args)),
+};
+
 function uclMainQuad() {
+  emitUclQuadSeating(uclCourts.quad, courtSinks);
   // Arrival planting is emitted once by emitUclArrivalCourtDetails from the
   // shared map-assets beds. Keep uclQuadPlanting as a layout exclusion mask
   // for building candidates, but do not render a second flowerbed layer here.
@@ -881,17 +804,22 @@ function uclMainQuad() {
   }
   for(const sign of [-1,1]) {
     const x=29,z=sign*8.7;
-    const disk=(y,h,r1,r2,c,n)=>masonry.tube([x,y,z],[x,y+h,z],r1,r2,c,n);
+    const disk=(y,h,r1,r2,c,n,caps=true)=>masonry.tube([x,y,z],[x,y+h,z],r1,r2,c,n,caps);
     disk(.055,.22,2.21,2.15,'#b4a694',8);
     disk(.275,2.77,2.04,2.04,'#d2c6af',8);
     disk(3.045,.18,2.14,2.14,'#c0b6a1',16);
     for(let i=0;i<6;i++) {
       const a=i*Math.PI/12,b=(i+1)*Math.PI/12;
-      disk(3.225+1.46*Math.sin(a),1.46*(Math.sin(b)-Math.sin(a)),2.10*Math.cos(a),2.10*Math.cos(b),'#6e8580',24);
+      disk(3.225+1.46*Math.sin(a),1.46*(Math.sin(b)-Math.sin(a)),2.10*Math.cos(a),2.10*Math.cos(b),'#6e8580',24,false);
     }
     for(let i=0;i<8;i++) {
       const a=(i+.5)*TAU/8, nx=Math.cos(a),nz=Math.sin(a);
-      wallPanel(masonry,x+nx*1.96,1.64,z+nz*1.96,.76,1.30,'#52605c',nx,nz);
+      const door=i===(sign<0?1:5);
+      const pane=(r,y,w,h,c)=>wallPanel(masonry,x+nx*r,y,z+nz*r,w,h,c,nx,nz);
+      pane(1.91,door?1.49:1.77,1.19,door?2.42:1.78,'#f1e6cf');
+      pane(1.93,door?1.49:1.77,1.04,door?2.27:1.61,'#465959');
+      pane(1.95,door?1.49:1.77,.055,door?2.27:1.61,'#dfd8c8');
+      pane(1.96,2.08,1.04,.06,'#dfd8c8');
     }
     uclFixtures.push(campusFootprint(x,z,4.05,4.05,0,4.69));
   }
@@ -1449,15 +1377,28 @@ function wilkinsBuilding(lot) {
       point(i*.415,10.94+radius,8.36),i%2?cap:pale,f.normal);
   }
   for(let i=-24;i<=24;i++) box(i*.49,10.34,8.09,.20,.19,.33,cap);
-  const banner=signCanvas(124,248,(ctx,w,h)=>{
-    ctx.fillStyle='#503486';ctx.fillRect(0,0,w,h);
-    ctx.textAlign='center';ctx.fillStyle='#fcf1dc';ctx.font='800 49px sans-serif';
-    ctx.fillText('UCL',w/2,h*.45);
-    ctx.font='700 30px sans-serif';ctx.fillText('200',w/2,h*.67);
-  });
-  for(const side of [-1,1]) {
-    plate(banner,point(side*7.03,6.69,7.47),1.25,2.57,f.yaw);
-    masonry.tube(point(side*7.73,8.00,7.47),point(side*6.33,8.00,7.47),.038,.038,shadow,7);
+  // Nine banners hang between the ten columns, below the capitals.
+  const banners=[null,'#197b7d','#5877a2'].map(tone=>signCanvas(128,384,(ctx,w,h)=>{
+    ctx.fillStyle=tone?'#60358f':'#44236c';
+    ctx.fillRect(0,0,w,h);
+    ctx.textAlign='center';
+    if (tone) {
+      for(let i=0;i<6;i++) {
+        ctx.fillStyle=[tone,'#82c3ad','#263c62'][i%3];
+        ctx.beginPath();ctx.arc(i%2?w:0,i*31,80,0,TAU);ctx.fill();
+      }
+      ctx.fillStyle='#faf2d9';ctx.font='bold 33px Arial';
+      ctx.fillText('1826',w/2,294);ctx.fillText('2026',w/2,335);
+    } else {
+      ctx.translate(w*.26,h/2);ctx.rotate(Math.PI/2);
+      ctx.fillStyle='#f8f0e5';ctx.font='900 85px Arial';ctx.fillText('UCL',-82,0,165);
+      ctx.font='73px Arial';ctx.fillStyle='#c695cf';ctx.fillText('200',86,0);
+    }
+  }));
+  for(let i=-4;i<=4;i++) {
+    const u=i*2.34;
+    plate(banners[i%2?0:i%4?1:2],point(u,6.74,7.11),1.48,4.64,f.yaw);
+    masonry.tube(point(u-.87,9.08,7.11),point(u+.87,9.08,7.11),.038,.038,shadow,5,false);
   }
   const drum=[lot.x-4,lot.height+3.65,lot.z];
   masonry.tube([drum[0],lot.height-.05,drum[2]],drum,7.3,6.1,'#d3c7b5',24);
@@ -1479,8 +1420,13 @@ function wilkinsBuilding(lot) {
   const axis=h=>[drum[0],y+h,drum[2]];
   for(let i=0;i<16;i++) {
     const angle=i*TAU/16;
-    for(let k=0;k<8;k++) masonry.tube(dome(angle,k*Math.PI/18,5.92),
-      dome(angle,(k+1)*Math.PI/18,5.92),.055,.055,'#456765',4,false);
+    // A raised strip tracks the dome rings. Its underside is inside the roof.
+    const seam=(k,side)=>dome(angle+side*.011,k*Math.PI/18,5.95);
+    for(let k=0;k<8;k++) {
+      const pitch=(k+.5)*Math.PI/18;
+      masonry.quad(seam(k,-1),seam(k,1),seam(k+1,1),seam(k+1,-1),'#456765',
+        [Math.cos(angle)*Math.cos(pitch),Math.sin(pitch),Math.sin(angle)*Math.cos(pitch)]);
+    }
     if(i%2===0) {
       const foot=add(axis(5.69),[Math.cos(angle)*.83,0,Math.sin(angle)*.83]);
       masonry.tube(foot,add(foot,[0,.99,0]),.089,.089,cap,6,false);
@@ -1699,18 +1645,16 @@ function studentCentre(lot) {
 }
 
 function studentGardenMeshes() {
-  const courtyard=campusFootprint(91.0,37.5,7.0,28.4);
-  lotBox(courtyard,0,.027,0,courtyard.w,.054,courtyard.depth,'#bdb09e',pavement);
-  for(const z of [-9.3,.45,9.6]) {
-    lotBox(courtyard,-2.25,.24,z,1.76,.48,3.74,'#a29480',scenery);
-    lotBox(courtyard,-2.25,.495,z,1.62,.042,3.58,'#728358',scenery);
-    for(const dz of [-.99,.16,1.05]) {
-      const [x,,zz]=lotPoint(courtyard,-2.39,0,z+dz);
-      scenery.tube([x,.51,zz],[x+.11,1.45,zz-.10],.063,.031,'#738252',7);
-      foliage.ellipsoid([x+.03,1.37,zz],[.38,.45,.42],'#648054',8,5);
-    }
-  }
-  for(const z of [-5.6,4.3]) bench(89.5,37.5+z,Math.PI/2);
+  const garden = uclCourts.garden, [x,z] = garden.monument;
+  emitUclJapaneseGarden(garden,courtSinks);
+  const tablet=signCanvas(448,240,(ctx,w,h)=>{
+    ctx.fillStyle='#434443';ctx.fillRect(0,0,w,h);
+    ctx.fillStyle='#d6c8ad';ctx.textAlign='center';
+    ctx.font='26px Georgia,serif';ctx.fillText('UCL   ·   JAPAN',w/2,64);
+    ctx.font='37px serif';ctx.fillText('長州五傑    薩摩留学生',w/2,133);
+    ctx.font='24px Georgia,serif';ctx.fillText('1863    ·    1865',w/2,190);
+  });
+  plate(tablet,[x+.234,1.53,z],2.76,1.53,Math.PI/2);
 }
 
 function portlandBlock(lot,floors,spacing=2.9,base=0,tower=false) {

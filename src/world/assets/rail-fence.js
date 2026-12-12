@@ -125,3 +125,43 @@ export function emitBoundaryRail({from,to,style,endPost=false},{scenery}) {
     scenery.box([x,style.height/2,z],[.13,style.height,.13],style.rail,yaw);
   }
 }
+
+/**
+ * Planted separator with a continuous kerb. Sections run in increasing z.
+ * @param {{sections:number[][],stone:string,coping:string,leaf:string,shade:string}} spec
+ * @param {{scenery:Pick<import('../../core/shape.js').Shape,'quad'>,
+ *   foliage:Pick<import('../../core/shape.js').Shape,'quad'|'ellipsoid'>,
+ *   footprint:FenceFootprintSink}} sinks
+ */
+export function emitPlantedMedian({ sections, stone, coping, leaf, shade }, { scenery, foliage, footprint }) {
+  const last=sections.length-1;
+  // The exposed end faces belong to the first and last section only.
+  for (const i of [0,last]) {
+    const [z,l,r]=sections[i];
+    scenery.quad([l,0,z],[r,0,z],[r,.27,z],[l,.27,z],stone,[0,0,i===0?-1:1]);
+  }
+  for (let i=1;i<=last;i++) {
+    const [z,l,r]=sections[i-1], [end,a,b]=sections[i];
+    const dx=(a+b-l-r)/2, dz=end-z, len=Math.hypot(dx,dz);
+    const nose=i===1||i===last;
+    const low=i===1?.27:.74, high=i===last?.27:.74;
+    for(const side of [-1,1]) {
+      const x=side<0?l:r, u=side<0?a:b;
+      const nx=side*dz/len, nz=-side*dx/len;
+      scenery.quad([x,0,z],[u,0,end],[u,.27,end],[x,.27,z],stone,[nx,0,nz]);
+      scenery.quad([x,.27,z],[u,.27,end],[u-side*.12,.27,end],[x-side*.12,.27,z],coping);
+      foliage.quad([x-side*.12,.27,z],[u-side*.12,.27,end],[u-side*.16,high,end],
+        [x-side*.16,low,z],shade,[nx,.13,nz]);
+    }
+    foliage.quad([l+.16,low,z],[r-.16,low,z],[b-.16,high,end],[a+.16,high,end],leaf);
+    if(!nose) {
+      const count=Math.ceil(len/1.45);
+      for(let j=0;j<count;j++) {
+        const t=(j+.5)/count;
+        foliage.ellipsoid([mix(l+r,a+b,t)/2,.73,mix(z,end,t)],
+          [mix(r-l,b-a,t)*.38,.14+.05*((i+j)%3),.82], j%2?'#819d50':'#779648',6,2);
+      }
+    }
+    footprint((l+r+a+b)/4,(z+end)/2,len,((r-l)+(b-a))/2*dz/len,-Math.atan2(dz,dx),.74);
+  }
+}

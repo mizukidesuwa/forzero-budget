@@ -29,20 +29,40 @@
       }
     },
     "szu": {
-      "geometryHash": "91eef9aee53068ea4ccc29d108a858ebfdd9076b4676d32449495db87b7eb62c",
-      "totalStaticTris": 408445,
+      "geometryHash": "d69fac52aff9962ab71a93e132c2fd63e2003d3279d64209669fd473ba55d15d",
+      "fixtureHash": "d7ccf81d40550cbcc7ade56297211807653e50a9a2065fa6eb1cdcdb39f8a8ce",
+      "totalStaticTris": 416939,
+      "counts": {
+        "signs": 98,
+        "citySolid": 629,
+        "campusFixtures": 73
+      },
+      "grid": {
+        "rideTrue": 672,
+        "surfaceTrue": 285
+      },
       "shapes": {
-        "masonry": { "verts": 174750, "tris": 87356 },
-        "urban": { "verts": 41076, "tris": 21390 },
-        "foliage": { "verts": 139487, "tris": 110799 },
-        "pavement": { "verts": 72836, "tris": 36366 }
+        "masonry": { "verts": 172986, "tris": 86474 },
+        "scenery": { "verts": 240026, "tris": 125722 },
+        "urban": { "verts": 40596, "tris": 21150 },
+        "foliage": { "verts": 143258, "tris": 113109 },
+        "road": { "verts": 70610, "tris": 29544 },
+        "pavement": { "verts": 97726, "tris": 40508 }
       }
     },
     "ucl": {
-      "geometryHash": "1cb63560702085b812a42f94642200654d8d8158d9b4f33ecd4baadf5fbc939a",
-      "totalStaticTris": 316780,
+      "geometryHash": "8470e5c394f7089a7cb5f0e074c96a159ef1e94d03d105c344aec82df6d67df9",
+      "fixtureHash": "8dd16e43410362c2770d14ca2539b37b8c686de96b0dee736c5824ec68b1ffeb",
+      "totalStaticTris": 319054,
+      "counts": {
+        "signs": 90,
+        "uclFixtures": 127
+      },
       "shapes": {
-        "masonry": { "verts": 338836, "tris": 172042 }
+        "masonry": { "verts": 336524, "tris": 170828 },
+        "scenery": { "verts": 156190, "tris": 84494 },
+        "foliage": { "verts": 35356, "tris": 32132 },
+        "pavement": { "verts": 51261, "tris": 17677 }
       }
     },
     "shunde2": {
