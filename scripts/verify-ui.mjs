@@ -135,7 +135,13 @@ try {
   await wait("visible('#riderSkinCanvas') && !q('riderSkinPreview').hidden && q('riderSkinCanvas').width!==300", 'Preview hidden');
   assert.ok(await evaluate("fits() && separate('#riderSkinCanvas','#riderSkinImport')"));
   await capture('skin-preview');
-  await evaluate("click('settingsContinue','rcNav-challenges','onlineButton')");
+  assert.deepEqual(await evaluate(`(() => {
+    f.updateHud();
+    const during = u.travel.disabled;
+    click('settingsContinue');
+    return [during, u.travel.disabled];
+  })()`), [true, false], 'Closing the garage must restore travel before the next animation frame');
+  await evaluate("click('rcNav-challenges','onlineButton')");
   assert.ok(await evaluate("visible('#onlineJoin') && visible('#onlineCreate') && fits()"));
   await capture('online');
   await evaluate("click('onlineClose','rcNav-explore','rcMedals')");
