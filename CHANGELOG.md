@@ -1,5 +1,12 @@
 # 更新日志（CHANGELOG）
 
+## 5.2.1 — 创意工坊地图编辑与管理
+
+- **编辑地图**　在「设置 → 存档与内容 → 创意工坊 · 地图」选择已导入的地图，打开与作者套件共用的可视化摆放器。可以拖动道路节点、调整地形和资产、修改赛线。保存为新修订，原图与已有成绩保留。正在骑行时，离开地图再返回即可使用新修订。
+- **导出与删除**　按地图 ID 和修订号导出可重新导入的 JSON。删除需要在 5 秒内再次确认，切换选择、编辑或导出都会取消确认。内置地图和联机房间临时地图不进入本机管理列表。当前地图删除后，离开前重新导入相同备份可继续使用原场景。
+- **实现与兼容**　`src/world/map-packages.js` 校验修订与存储冲突，`src/ui/map-package-controls.js` 和 `src/ui/map-workshop-editor.js` 管理选择与编辑。桌面、手机离线版和网页由 `scripts/build.mjs` 内嵌同版编辑器。兼容 5.2.0 桌面存档，保留现有地图包格式、联机协议及回归基线。
+- **验证**　通过 `npm run lint`、`npm run typecheck`、`npm run build`、`npm run build:release -- --bundle-node`、`node scripts/verify-ci-scope.mjs`、`node scripts/verify-map-packages.mjs` 及其 `--browser-case=published` 和 `--browser-case=lock` 专项。桌面浏览器和手机离线触屏模拟均完成编辑、冲突拦截、JSON 下载、单修订删除、重新导入与旅行。独立作者套件、发行归档、桌面启动和存档检查通过。
+
 ## 5.2.0 — 骑行模拟与玩法生命周期
 
 - **影子追捕与计时**　每次追捕从发车到抓获、逃脱或退出都使用同一个对局编号。暂停、重开、切图和进房按对局处理。计时与追捕在 `src/race/ride-launch.js` 共享预算、配装和环境校验。`chase-activity.js` 负责追捕，`result-policy.js` 与 `record-settlement.js` 负责计时成绩资格、勋章与个人成绩写入。沿用原有追捕进度和正式成绩键。

@@ -7,6 +7,7 @@ export function knownSoundVolume(value) {
 }
 
 export const desktopSaveTiming = Object.freeze({ debounceMs: 400, retryMs: 5000, timeoutMs: 8000, pendingConflictRetries: 3 });
+export const mapWorkshopTiming = Object.freeze({ deleteConfirmMs: 5000, downloadRevokeMs: 1000 });
 
 export const cameraViews = Object.freeze({
   third: { tag: '3P', label: '第三人称' },

@@ -4,7 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import esbuild from 'esbuild';
 import { buildIdentity, buildManifestName, describeBuildFile, mobileBuildFile, readSourceCommit, releaseMapDirectory, releaseMapPacks, stampBuildIdentity } from './build-manifest.mjs';
-import { makeMapAuthorKit } from './build-map-author-kit.mjs';
+import { makeMapAuthorKit, makeMapEditorPage } from './build-map-author-kit.mjs';
 import { writePagesBuild } from './build-pages.mjs';
 import { createDeterministicZip } from './deterministic-zip.mjs';
 
@@ -52,6 +52,7 @@ if (esbuild.version !== '0.28.2') throw new Error(`Expected esbuild 0.28.2, foun
 // 1. Bundle client ESM entry via esbuild
 const jsResult = await esbuild.build({
   stdin: { contents: "import { startRuntime } from './src/runtime.js'; startRuntime(forzeroRuntime);", resolveDir: root },
+  define: { 'import.meta.mapEditorPage': JSON.stringify(await makeMapEditorPage({ compact:true })) },
   banner: { js: '(function forzeroRuntime() {' },
   footer: { js: '})();' },
   bundle: true,

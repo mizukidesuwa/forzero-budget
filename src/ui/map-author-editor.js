@@ -743,6 +743,30 @@ byId('export-map').addEventListener('click',() => {
   setTimeout(() => URL.revokeObjectURL(url),1000);
 });
 
+// The host supplies data after the standalone page has loaded. Never interpolate a map into HTML.
+document.addEventListener('forzero-edit-map', ({ detail }) => {
+  const initial = parseMapPackage(detail.text);
+  const original = JSON.stringify(initial);
+  for (const id of ['new-map','open-map','open-catalog']) byId(id).hidden = true;
+  document.querySelector('.top h1').textContent = initial.name;
+  replaceDraft(initial);
+  previous = [];
+  editAvailability();
+  check();
+  detail.connect({
+    changed() {
+      document.activeElement?.blur();
+      return JSON.stringify(draft) !== original;
+    },
+    read() {
+      document.activeElement?.blur();
+      check();
+      if (!checked) throw new Error(byId('validation').textContent);
+      return JSON.stringify(checked);
+    },
+  });
+}, { once:true });
+
 new ResizeObserver(() => { dimensions(); paint(); }).observe(viewport);
 renderAssets();
 select('map');

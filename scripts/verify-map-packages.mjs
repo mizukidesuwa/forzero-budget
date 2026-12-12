@@ -36,7 +36,7 @@ import {
   road, setActiveCampus, setStorage, terrain, treeSites, water, worldShapes,
 } from '../src/test-exports.js';
 import {
-  installMapPackage, installedMapPackageContent, installedMapPackagesKey, listInstalledMapPackages,
+  beginMapPackageEdit, exportMapPackage, installMapPackage, installedMapPackageContent, installedMapPackagesKey, listInstalledMapPackages,
   refreshInstalledMapRevisions, registerBundledMapPackage, releaseDeferredMapPackages, releaseRoomMapPackages, selectRoomMapPackage,
   restoreInstalledMapPackages, uninstallMapPackage,
 } from '../src/world/map-packages.js';
@@ -738,21 +738,56 @@ assert.equal(loadStoryPackage(JSON.parse(deliveryStory),{
     installMapPackage(JSON.stringify(deferredPack));
     assert.deepEqual(listInstalledMapPackages().map(m => m.id), ['uninstall-direct', 'uninstall-active']);
     assert.throws(() => uninstallMapPackage('szu', '1'), MapPackageError);
+    assert.throws(() => exportMapPackage('szu', '1'), MapPackageError);
+    const original = exportMapPackage(directPack.id, '1');
+    assert.equal(original.filename, directPack.id + '-1.json');
+    assert.deepEqual(JSON.parse(original.text), parseMapPackage(JSON.stringify(directPack)));
+    const edit = beginMapPackageEdit(directPack.id, '1');
+    assert.throws(() => edit.save(original.text), /choose a new map revision/);
+    assert.throws(() => edit.save('invalid'), MapPackageError);
+    const edited = { ...JSON.parse(edit.text), name: 'Second edition' };
+    assert.equal(edited.mapRevision, '2');
+    const savedLibrary = mem.get(installedMapPackagesKey);
+    const otherTab = JSON.stringify([...JSON.parse(savedLibrary), edited]);
+    mem.set(installedMapPackagesKey, otherTab);
+    assert.throws(() => edit.save(edit.text), /choose a new map revision/);
+    assert.equal(mem.get(installedMapPackagesKey), otherTab);
+    const replacedSource = JSON.stringify([{ ...directPack, name: 'Different source' }, deferredPack]);
+    mem.set(installedMapPackagesKey, replacedSource);
+    assert.throws(() => edit.save(edit.text), /source revision changed/);
+    assert.throws(() => uninstallMapPackage(directPack.id, '1'), /stored revision changed/);
+    assert.equal(mem.get(installedMapPackagesKey), replacedSource);
+    mem.set(installedMapPackagesKey, savedLibrary);
+    assert.equal(edit.save(JSON.stringify(edited)).name, edited.name);
+    assert.throws(() => edit.save(edit.text), /choose a new map revision/);
+    assert.equal(JSON.parse(beginMapPackageEdit(directPack.id, '1').text).mapRevision, '3');
+    assert.deepEqual(exportMapPackage(directPack.id, '1'), original);
+    assert.deepEqual(JSON.parse(exportMapPackage(directPack.id, '2').text), edited);
+    assert.equal(uninstallMapPackage(directPack.id, '2').deferred, false);
+    assert.equal(mapDefinition(directPack.id)?.mapRevision, '1');
 
     const directResult = uninstallMapPackage('uninstall-direct', '1');
     assert.equal(directResult.deferred, false);
     assert.equal(mapDefinition('uninstall-direct'), null);
     assert.equal(coursesByCampus['uninstall-direct'], undefined);
     assert.equal(installedMapPackageContent('uninstall-direct', '1'), null);
+    assert.throws(() => edit.save(edit.text), /source revision changed/);
     restoreInstalledMapPackages();
     assert.equal(mapDefinition('uninstall-direct'), null);
 
     setActiveCampus('uninstall-active');
     buildRidingScene('uninstall-active');
+    const backup = exportMapPackage(deferredPack.id, '1');
+    const liveProvider = getCampusProvider(deferredPack.id);
     const deferredResult = uninstallMapPackage('uninstall-active', '1');
     assert.equal(deferredResult.deferred, true);
     assert.deepEqual(listInstalledMapPackages(), []);
     assert.equal(mapDefinition('uninstall-active')?.mapRevision, '1');
+    assert.throws(() => exportMapPackage(deferredPack.id, '1'), MapPackageError);
+    assert.throws(() => installMapPackage(JSON.stringify({ ...deferredPack, name:'Other' })), /different content/);
+    assert.equal(installMapPackage(backup.text).deferred, false);
+    assert.equal(getCampusProvider(deferredPack.id), liveProvider);
+    assert.equal(uninstallMapPackage(deferredPack.id, '1').deferred, true);
     setActiveCampus('szu');
     buildRidingScene('szu');
     assert.equal(releaseDeferredMapPackages('szu'), true);
@@ -790,8 +825,12 @@ assert.equal(loadStoryPackage(JSON.parse(deliveryStory),{
     assert.equal(installMapPackage(text).mapRevision, mapRevision);
     assert.throws(() => installMapPackage(JSON.stringify({ ...hongKong, station: 'Conflicting station' })), MapPackageError);
     assert.throws(() => uninstallMapPackage(id, mapRevision), MapPackageError);
+    assert.throws(() => exportMapPackage(id, mapRevision), MapPackageError);
+    assert.throws(() => beginMapPackageEdit(id, mapRevision), MapPackageError);
     assert.equal(memory.has(installedMapPackagesKey), false, 'Bundled maps must not consume library storage');
     selectRoomMapPackage(older);
+    assert.throws(() => exportMapPackage(id, older.mapRevision), MapPackageError);
+    assert.throws(() => beginMapPackageEdit(id, older.mapRevision), MapPackageError);
     assert.equal(mapDefinition(id)?.mapRevision, '3');
     releaseRoomMapPackages();
     checkDefault();
@@ -1335,6 +1374,90 @@ try {
     assert.equal(persistedGone, true, 'Deleted map must stay uninstalled after browser reload');
   }
 
+  async function verifyMapWorkshop(platform) {
+    const map = { ...JSON.parse(deckFixture), id:'workshop-demo', mapRevision:'1' };
+    await importPackage(map, true);
+    await travelTo(map.id, map.name);
+    const openFiles = `__FORZERO__.openSettings(); document.querySelector('[aria-controls="settingsFiles"]').click();`;
+    const openEditor = async () => {
+      await evaluate(`${openFiles}
+        document.getElementById('mapPackageEdit').click()`);
+      await wait("document.querySelector('#mapEditorDialog').open && !document.querySelector('#mapEditorSave').disabled",
+        platform + ' map editor initialization');
+    };
+    await openEditor();
+    const fields = `const doc = document.querySelector('#mapEditorHost iframe').contentDocument;
+      const input = label => [...doc.querySelectorAll('#inspector label')].find(el => el.firstChild.textContent === label).querySelector('input');
+      const change = (label, value) => { input(label).value = value; input(label).dispatchEvent(new Event('change')); };`;
+    const ready = await evaluate(`(() => {
+      ${fields}
+      const result = [input('地图名').value, input('修订').value, doc.querySelector('#canvas').clientWidth > 0,
+        doc.documentElement.scrollWidth <= doc.documentElement.clientWidth + 1];
+      document.getElementById('mapEditorClose').click();
+      return result;
+    })()`);
+    assert.deepEqual(ready, [map.name,'2',true,true], platform + ' editor layout and original map');
+    assert.equal(await evaluate("document.querySelector('#mapEditorHost iframe') === null"), true);
+    await openEditor();
+    const edited = await evaluate(`(() => {
+      ${fields}
+      const save = document.querySelector('#mapEditorSave');
+      change('地图名','Workshop test');
+      change('修订','1');
+      save.click();
+      const conflict = document.querySelector('#mapEditorDialog').open && document.querySelector('#mapEditorStatus').hasAttribute('data-error');
+      change('修订','2');
+      save.click();
+      const select = document.querySelector('#mapPackageSelect');
+      const actions = ['Edit','Export','Delete'].map(id => document.getElementById('mapPackage'+id).getBoundingClientRect());
+      return [conflict, document.querySelector('#mapEditorDialog').open, select.value, [...select.options].map(o => o.value),
+        __FORZERO__.race.event.mapRevision, actions.every(r => r.width > 0 && r.left >= 0 && r.right <= innerWidth)];
+    })()`);
+    assert.deepEqual(edited, [true,false,'workshop-demo@2',['workshop-demo@1','workshop-demo@2'],'1',true], platform + ' edit in place');
+    const directory = await mkdtemp(join(tmpdir(), 'forzero-workshop-'));
+    let exported;
+    try {
+      await rpc('Browser.setDownloadBehavior', { behavior:'allow', downloadPath:directory });
+      const cancelled = await evaluate(`(() => {
+        const del = document.getElementById('mapPackageDelete');
+        del.click();
+        document.getElementById('mapPackageExport').click();
+        return !del.hasAttribute('data-confirm') && document.getElementById('mapPackageStatus').textContent.includes('workshop-demo-2.json');
+      })()`);
+      assert.equal(cancelled, true, 'Export cancels pending deletion');
+      const file = 'workshop-demo-2.json';
+      const end = Date.now() + 15000;
+      while (!(await readdir(directory)).includes(file)) {
+        assert.ok(Date.now() < end, platform + ' map download');
+        await delay(100);
+      }
+      exported = await readFile(join(directory,file),'utf8');
+      assert.deepEqual(JSON.parse(exported), { ...parseMapPackage(JSON.stringify(map)), name:'Workshop test', mapRevision:'2' });
+    } finally {
+      await rpc('Browser.setDownloadBehavior', { behavior:'default' });
+      await rm(directory, { recursive:true, force:true });
+    }
+    const remaining = await evaluate(`(() => {
+      const del = document.getElementById('mapPackageDelete');
+      const select = document.getElementById('mapPackageSelect');
+      del.click();
+      select.value = 'workshop-demo@1';
+      select.dispatchEvent(new Event('change'));
+      const cancelled = !del.hasAttribute('data-confirm');
+      select.value = 'workshop-demo@2';
+      select.dispatchEvent(new Event('change'));
+      del.click(); del.click();
+      __FORZERO__.closeSettings();
+      return [cancelled, select.value, select.options.length];
+    })()`);
+    assert.deepEqual(remaining, [true,'workshop-demo@1',1]);
+    await travelTo('szu');
+    await importPackage(exported, true);
+    await travelTo(map.id,'Workshop test');
+    assert.equal(await evaluate('__FORZERO__.race.event.mapRevision'), '2');
+    console.log(platform + ' workshop passed edit, conflict, export, delete, re-import and travel.');
+  }
+
   if (browserCase === 'published') {
     const mobile = readBuildManifest(buildDir, pkg).mobile;
     checkBuildFile(buildDir, mobile);
@@ -1382,6 +1505,7 @@ try {
         await travelTo('szu');
         console.log(platform + ' · ' + file + ' visible before import, ' + expected.length + ' races started and reimport passed.');
       }
+      await verifyMapWorkshop(platform);
     }
   }
 } finally {
