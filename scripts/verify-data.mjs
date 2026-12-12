@@ -204,6 +204,14 @@ for (const [vehicle, slot, offroadPart] of [
   assert.ok(gravelTop > stockGravel, `${vehicle}/${offroadPart} outperforms stock on gravel`);
   assert.equal(offroadTuned.wetMitigate, .55);
   assert.equal(offroadTuned.puddleMitigate, .55);
+  const glueBuilds = vehicle === 'bike'
+    ? [game.buildBike('glue'), game.buildBike('glue', 'long', 'stock', 'aero')]
+    : Object.keys(shared.prices[vehicle].motor ?? shared.prices[vehicle].gears).map(key =>
+      game.buildVehicleTuning(vehicle, { [slot]: 'glue', [vehicle === 'trail' ? 'gears' : 'motor']: key }));
+  for (const build of glueBuilds) {
+    assert.ok(build.illegal && build.magicGrip && build.grassGrip > offroadTuned.grassGrip);
+    assert.ok(Math.abs(build.grassSpeed / build.roadSpeed - .88) < 1e-9, vehicle + ' glue follows the tuned paved limit');
+  }
 }
 const stackedOffroadTrail = game.buildVehicleTuning('trail', { tyres: 'mud', suspension: 'soft' });
 assert.equal(stackedOffroadTrail.landingStability, .30, 'Combined mud + soft landing stability is capped at 0.30');

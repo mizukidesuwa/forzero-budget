@@ -4,7 +4,7 @@ import tuning190 from './tuning-rules.js';
 import { surfacePhysics } from '../data/surfaces.js';
 
 import { corneringPhysics } from '../data/ride-controls.js';
-import { brakeChoices, frameChoices, gearChoices, sprintChoices, tyreChoices, vehicleTuningChoices } from '../data/parts.js';
+import { brakeChoices, frameChoices, gearChoices, glueGrassRatio, sprintChoices, tyreChoices, vehicleTuningChoices } from '../data/parts.js';
 import { bicycleBase, poweredDefaults, poweredGravel, vehicleChoices } from '../data/vehicles.js';
 import { isDeletedLocalSkin, skinForProfile, skinSpecHash } from './rider-skin.js';
 
@@ -164,11 +164,13 @@ export function buildBike(tyres = 'stock', gears = 'stock', brakes = 'stock', fr
   if (!Object.hasOwn(frameChoices, frame)) frame = 'stock';
   if (!Object.hasOwn(sprintChoices, sprint)) sprint = 'stock';
   const t = tyreChoices[tyres], g = gearChoices[gears], b = brakeChoices[brakes], f = frameChoices[frame], s = sprintChoices[sprint];
+  const roadSpeed = bicycleBase.roadSpeed * t.road * g.top * f.top;
+  const traits = tuningTraits({ tyres, frame, sprint });
   return {
     tyres, gears, brakes, frame, sprint,
-    roadSpeed: bicycleBase.roadSpeed * t.road * g.top * f.top,
+    roadSpeed,
     sprintSpeed: bicycleBase.sprintSpeed * t.road * g.top * f.sprintTop * s.top,
-    grassSpeed: bicycleBase.grassSpeed * t.grass,
+    grassSpeed: traits.magicGrip ? roadSpeed * glueGrassRatio : bicycleBase.grassSpeed * t.grass,
     force: g.force * f.force, highForce: g.highForce, roadGrip: bicycleBase.roadGrip * t.grip * f.grip, grassGrip: bicycleBase.grassGrip * t.loose,
     cornerPace: Math.sqrt(t.grip * f.grip), rolling: t.drag * f.drag, grassRolling: t.grassDrag, grassSlowdown: t.grassSlowdown,
     brakePower: b.power, brakeTurnLoss: b.turnLoss,
@@ -178,7 +180,7 @@ export function buildBike(tyres = 'stock', gears = 'stock', brakes = 'stock', fr
     puddleMitigate: t.puddleMitigate ?? 0,
     landingStability: Math.min(corneringPhysics.landingStabilityCap, t.landingStability ?? 0),
     offroadRecoveryScale: t.offroadRecoveryScale ?? 1,
-    ...tuningTraits({ tyres, frame, sprint }),
+    ...traits,
   };
 }
 
@@ -253,6 +255,7 @@ export function buildVehicleTuning(vehicle, parts) {
   }
   const traits = tuningTraits(clean);
   if (vehicle !== 'trail') roadSpeed = Math.min(base.roadSpeed, roadSpeed);
+  if (traits.magicGrip) grassSpeed = roadSpeed * glueGrassRatio;
   const gravel = poweredGravel[vehicle];
   const nominalRoadSpeed = roadSpeed / (tyreRoadScale || 1);
   const baseGravelGrip = mix(base.grassGrip, base.roadGrip, gravel.grip);

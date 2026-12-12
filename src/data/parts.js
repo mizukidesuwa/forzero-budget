@@ -1,5 +1,9 @@
 import tuning190 from './tuning-190.cjs';
 
+// Use the finished build's paved limit, including gearing and motor restrictions.
+export const glueGrassRatio = .88;
+const glueNote = '全地形高抓地，湿地和积水影响小。草地极速为铺装的 88%。';
+
 export const tyreChoices = {
   stock: {
     name: '均衡胎', note: '公路与短草地都容易掌控。',
@@ -20,8 +24,8 @@ export const tyreChoices = {
     road: 1.015, grass: .76, grip: .89, loose: .64, drag: .96, grassDrag: 2.35, grassSlowdown: 5.6, rainGrip: .58,
   },
   glue: {
-    name: '超级胶水胎', note: '全地形极限抓地、草地与积水近乎无损。',
-    road: 1, grass: 2.3, grip: 2.8, loose: 4.9, drag: .97, grassDrag: .92, grassSlowdown: 1.2,
+    name: '超级胶水胎', note: glueNote,
+    road: 1, grip: 2.8, loose: 4.9, drag: .97, grassDrag: 1.22, grassSlowdown: 3.75,
   },
 };
 
@@ -59,7 +63,7 @@ const ebikeCruiseSpeeds = { ...ebikeHandlingSpeeds, roadSpeed: 45 / 48 };
 export const extraPoweredParts = {
   usedSlick: { name: '二手光头胎', note: '铺装极速上限最多提高 1.5%、滚阻降低 6%，碎石、湿地和草地容易滑。', roadSpeed: 1.015, rolling: .94, grassSpeed: .78, grassGrip: .64, gravelGrip: .73, rainGrip: .58 },
   usedFrame: { name: '二手改装轻框', note: '低速推力高 10%，侧风下抓地下降。', force: 1.10, steerScale: 1.05 },
-  glue: { name: '超级胶水胎', note: '全地形极限抓地，湿地和积水几乎无影响。', roadGrip: 2.8, grassGrip: 3.4, grassSpeed: 1.8, gravelGrip: 1.8 },
+  glue: { name: '超级胶水胎', note: glueNote, roadGrip: 2.8, grassGrip: 3.4, gravelGrip: 1.8 },
   rocket: { name: '暴力解限控制器', note: '按下技能键短时提高推力与极速，随后冷却。' },
   gravity: { name: '反重力车架', note: '上坡几乎忽略重力。', force: 1.27 },
   capacitor: { name: '无限电容', note: '技能储备持续回复，高负载时保持输出。' },

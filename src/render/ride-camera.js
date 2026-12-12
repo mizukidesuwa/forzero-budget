@@ -1,6 +1,7 @@
 import { add, clamp, dot, headingVector, lerpPoint, mix, multiply, normalize, perspective, scale, subtract, unitRight, viewAt } from '../core/math.js';
 import { roadsideReplay } from '../data/ride-presentation.js';
 import { alternateCamera } from '../data/interface.js';
+import { currentTerrainContact } from '../ride/terrain-contact.js';
 import { treeBlocks } from '../world/collision-index.js';
 import { along } from '../world/geometry.js';
 import { buildingAt, cityWallAt, rideElevation, terrainMeshHeight } from '../world/query.js';
@@ -82,13 +83,24 @@ export function rideCamera(race, aspect, prior, dt, mode, reducedMotion, cameraM
   const f = headingVector(rider.heading), s = unitRight(f), p = rider.position;
   const portrait = aspect < 1, postcard = mode === 'third' && race.phase === 'free' && !race.moved;
   if (mode === 'first') {
-    const { eye: heights, forward, look, near } = alternateCamera.first;
-    const origin = add(p, [0, heights[rider.vehicle] ?? heights.bike, 0]);
+    const rules = alternateCamera.first;
+    const { eye: heights, forward, look, near } = rules;
+    // Follow the surface under the wheels. A distant height probe can pick up
+    // a hillside beside a bend or the road underneath a bridge.
+    const pitch = currentTerrainContact(rider)?.pitch ?? 0;
+    const slope = clamp(pitch * rules.slopeWeight, -rules.maxSlope, rules.maxSlope);
+    const response = 1 - Math.exp(-rules.response * dt);
+    const gaze = mix(prior?.gaze ?? slope, slope, response);
+    const turning = clamp((rider.yawRate ?? 0) * rules.leadSeconds, -rules.maxLead, rules.maxLead);
+    const lead = reducedMotion ? 0 : mix(prior?.lead ?? 0, turning * clamp(rider.speed / rules.leadSpeed, 0, 1), response);
+    const posture = (rider.stand ?? 0) * rules.standRise - (rider.tuck ?? 0) * rules.tuckDrop;
+    const lift = reducedMotion ? 0 : mix(prior?.lift ?? 0, posture, response);
+    const origin = add(p, [0, (heights[rider.vehicle] ?? heights.bike) + lift, 0]);
     const eye = avoidObstacle(origin, add(origin, scale(f, forward)),
       (x, z, y) => cameraWallHit(x, z, y) || cameraTerrainHit(x, z, y));
-    const target = add(eye, scale(f, look));
-    target[1] += clamp((rideElevation(target[0],target[2]) - rideElevation(p[0],p[2])) * .5, -2, 2);
-    return cameraProjection(eye, target, aspect, portrait ? 1.05 : .99, near, false);
+    const target = add(eye, scale(headingVector(rider.heading + lead), look));
+    target[1] += Math.tan(gaze - rules.gazeDown) * look;
+    return { ...cameraProjection(eye, target, aspect, portrait ? rules.portraitFov : rules.fov, near, false), gaze, lead, lift };
   }
   let eye, target, roll = 0, elastic = 0;
   if (mode === 'second') {

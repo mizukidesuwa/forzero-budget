@@ -353,7 +353,14 @@ try {
   const nextSave = fixture('5.0.0 QA', '2026-12-12T01:00:00.000Z');
   await writeFile(nextFile, JSON.stringify(nextSave));
   assert.deepEqual((await requestSave(createAppShell, saveDir, previous)).data, nextSave);
+  const hkInstall = join(temp, 'forzero-budget-5.0.1', 'save');
+  await mkdir(hkInstall, { recursive: true });
+  const hkFile = join(hkInstall, 'player-data.json');
+  const hkSave = fixture('5.0.1 QA', '2026-12-12T02:00:00.000Z');
+  await writeFile(hkFile, JSON.stringify(hkSave));
+  assert.deepEqual((await requestSave(createAppShell, saveDir, previous)).data, hkSave);
   assert.equal((await requestSave(createAppShell, saveDir, previous, 'POST', v265)).status, 200);
+  assert.equal(await readFile(hkFile, 'utf8'), JSON.stringify(hkSave));
   assert.equal(await readFile(nextFile, 'utf8'), JSON.stringify(nextSave));
   const migrated = (await requestSave(createAppShell, saveDir, [])).data;
   assert.deepEqual(migrated.storage, v265.storage);
@@ -383,6 +390,8 @@ try {
   assert.deepEqual(JSON.parse(await readFile(v232File, 'utf8')), v232);
   assert.deepEqual(JSON.parse(await readFile(priorFile, 'utf8')), prior);
   assert.equal(await readFile(lastFile, 'utf8'), JSON.stringify(lastSave));
+  await rm(hkFile);
+  assert.deepEqual((await requestSave(createAppShell, join(newDir, 'empty-save'), previous)).data, nextSave);
   await rm(nextFile);
   assert.deepEqual((await requestSave(createAppShell, join(newDir, 'empty-save'), previous)).data, lastSave);
   await rm(lastFile);
@@ -421,7 +430,7 @@ try {
   await writeFile(current, '{damaged current');
   assert.equal((await requestSave(createAppShell, saveDir, previous, 'POST', expected)).status, 409);
   assert.equal(await readFile(current, 'utf8'), '{damaged current');
-  console.log('Save migration through 5.0.0, package form preference, earlier fallbacks and damaged save protection passed.');
+  console.log('Save migration through 5.0.1, package form preference, earlier fallbacks and damaged save protection passed.');
 } finally {
   await rm(temp, { recursive: true, force: true });
 }
