@@ -3,7 +3,8 @@ import { worldState } from '../core/state.js';
 import { deferCourseBenchmarks } from '../race/records.js';
 import { indexRidingObstacles, resetStreetIndex } from './collision-index.js';
 import { getCampusProvider } from './registry.js';
-import { clearWorldShapes, sceneLists } from './geometry.js';
+import { buildCommute } from './commute.js';
+import { clearWorldShapes, commuters, sceneLists } from './geometry.js';
 import { mapDefinition, mapDefinitions } from '../data/maps.js';
 import './maps/shunde.js';
 import './maps/shunde2.js';
@@ -60,6 +61,7 @@ export function buildRidingScene(campus, { legacyUclFence = false } = {}) {
   withRandom(definition?.sceneSeed ?? 30986, () => {
     provider.buildScene({ legacyUclFence });
     provider?.buildTraffic?.();
+    commuters.push(...buildCommute(campus,provider));
     worldState.ridingObstacles = indexRidingObstacles(campus, definition?.mapRevision ?? null);
     provider.refineCourses?.();
   });

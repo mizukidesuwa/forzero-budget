@@ -15,7 +15,8 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import * as game from '../src/test-exports.js';
 import { emitBarrier } from '../src/world/assets/barriers.js';
-import { emitLondonTrafficVehicle } from '../src/world/assets/traffic-vehicles.js';
+import { commuteRules } from '../src/data/commute.js';
+import { emitCampusCommuter, emitLondonTrafficVehicle } from '../src/world/assets/traffic-vehicles.js';
 import { emitRailFence } from '../src/world/assets/rail-fence.js';
 import {
   emitCityTrafficVehicle,
@@ -33,6 +34,7 @@ import {
   emitSlopedCourtRail,
   emitStoneRail,
   emitTrailPost,
+  emitRockCascade,
   emitMasonryArch,
   emitStoneParapet,
   emitColonialHouse,
@@ -48,6 +50,28 @@ import {
 } from '../src/world/assets/index.js';
 
 verifyLakeArchitecture();
+{
+  const sections=[{x:2,y:5,z:0,half:4},{x:4,y:5,z:4,half:3},{x:3,y:0,z:10,half:2}];
+  const draw=()=>{
+    const sinks={scenery:new game.Shape(),water:new game.Shape()};
+    emitRockCascade({sections},sinks);
+    return sinks;
+  };
+  const a=draw(),b=draw();
+  assert.deepEqual(a,b);
+  assert.equal(a.water.indices.length,(sections.length-1)*8*3);
+  assert.ok(a.scenery.indices.length>0);
+  for(const mesh of Object.values(a)) {
+    assert.ok(mesh.vertices.every(Number.isFinite));
+    assert.ok(mesh.indices.every(n=>n>=0 && n<mesh.vertices.length/11));
+  }
+  for(const [i,row] of sections.entries()) {
+    const from=(i===0?0:i*10-5)*11;
+    assert.equal(a.water.vertices[from],row.x-row.half);
+    assert.equal(a.water.vertices[from+44],row.x+row.half);
+    assert.equal(a.water.vertices[from+2],row.z);
+  }
+}
 
 // Cross staging growth boundaries, edit a previously emitted vertex and
 // append again. Preserve the same indices and binary64 values as Shape.
@@ -385,6 +409,17 @@ const modern = snapshot(false);
 const rollback = snapshot(true);
 assert.deepEqual(modern, rollback);
 console.log(`UCL fence and rollback match byte-for-byte: ${railShape.indices.length / 3} fence triangles, ${modern.cells} solid cells, ${modern.submissions} visible submissions, both rail hits and open center gap.`);
+
+for (const [kind, spec] of Object.entries(commuteRules.shapes)) {
+  const models = [new game.Shape(), new game.Shape(), new game.Shape()];
+  for (const [i,shape] of models.entries()) {
+    emitCampusCommuter({kind,paint:spec.paint,detail:i!==0,phase:i===2?-1:1},{shape});
+    assert.ok(shape.vertices.every(Number.isFinite) && shape.indices.length>0);
+    assert.ok(shape.indices.length/3 <= (i===0 ? 120 : 1200),kind);
+  }
+  assert.ok(models[0].indices.length<models[1].indices.length,kind);
+  if(spec.halfW<.5) assert.notDeepEqual(models[1].vertices,models[2].vertices);
+}
 
 const sampleBarrier = new game.Shape();
 const sampleCab = new game.Shape(), sampleBus = new game.Shape();

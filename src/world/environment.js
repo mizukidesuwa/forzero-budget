@@ -8,7 +8,7 @@ import { courseFrame } from './geometry.js';
 import { createWorldQuery, rideElevation } from './query.js';
 import { createSpatialGrid } from './spatial-grid.js';
 import { createRideEnvironment, knownWindMode, makeCustomWind } from './ride-environment.js';
-import { raceTrafficTime } from './traffic.js';
+import { raceTrafficTime,liveTraffic } from './traffic.js';
 
 import { WEEKLY_WEATHERS, WIND_LABELS, puddleCourseStations, puddleRadius } from '../data/environment.js';
 import { windPhysics } from '../data/surfaces.js';
@@ -113,7 +113,9 @@ export function weeklyEnvironment(seedCode) {
  * @param {Parameters<typeof createRideEnvironment>[4]} [options]
  */
 export function captureRideEnvironment(event, raceTraffic = null, options = {}) {
-  return createRideEnvironment(event, getPreferences(), worldState.onlineRoom?.state ?? null, raceTraffic, options);
+  const prefs=getPreferences();
+  const input=prefs?.traffic==='auto'?{...prefs,traffic:liveTraffic('auto')}:prefs;
+  return createRideEnvironment(event, input, worldState.onlineRoom?.state ?? null, raceTraffic, options);
 }
 
 export function gustWind(base, clock, seed, mode) {

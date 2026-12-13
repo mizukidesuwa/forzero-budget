@@ -5,7 +5,7 @@ import { knownWeather } from '../data/weather.js';
 import { knownTraffic, trafficSeedFor } from './traffic.js';
 
 /**
- * @typedef {'off' | 'sparse' | 'standard'} TrafficMode
+ * @typedef {'off' | 'sparse' | 'standard' | 'rush'} TrafficMode
  * @typedef {Readonly<{weather: string, speed: number, angle: number, vector: readonly number[], label?: string, custom?: boolean, dir?: number, seed?: string, grade?: string}>} RideWind
  * @typedef {{id?: string, campus?: string, seed?: string, variant?: {direction?: string, laps?: number}, environment?: RideWind | null}} RideEnvironmentCourse
  * @typedef {{weather?: string, traffic?: string, collision?: boolean, windSpeed?: number, windDir?: number, windMode?: string}} RidePreferences

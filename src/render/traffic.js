@@ -1,25 +1,27 @@
 import { clamp, placement } from '../core/math.js';
+import { commuteRules } from '../data/commute.js';
 import { londonTraffic } from '../data/traffic.js';
-import { cachedTrafficPosition } from '../world/traffic.js';
+import { cachedTrafficPosition,trafficCandidates } from '../world/traffic.js';
 import { frustumPlanes, seesBounds } from './bounds.js';
 
 export function prepareTraffic(camera, time, actors, meshes, elevation, grade = null) {
-  const { detailDistance, fadeDistance, drawDistance } = londonTraffic.render;
   const [ex, , ez] = camera.eye;
   const models = [], batches = new Map();
-  const planes = actors[0]?.lodModel ? frustumPlanes(camera.vp) : null;
-  for (const actor of actors) {
+  const planes=camera.vp?frustumPlanes(camera.vp):null;
+  for (const actor of trafficCandidates(actors,time,ex,ez,londonTraffic.render.drawDistance)) {
+    const {detailDistance,fadeDistance,drawDistance}=actor.pedalModel?commuteRules.cycleRender:
+      actor.timetable?commuteRules.motorRender:londonTraffic.render;
     const pose = cachedTrafficPosition(actor, time);
     if (!pose || pose.opacity <= 0) continue;
     const { frame, point } = pose;
-    const renderPoint = [point[0], point[1] + elevation(point[0], point[2]), point[2]];
-    const dx = renderPoint[0] - ex, dz = renderPoint[2] - ez, distanceSq = dx * dx + dz * dz;
+    const dx = point[0] - ex, dz = point[2] - ez, distanceSq = dx * dx + dz * dz;
     if (distanceSq >= drawDistance * drawDistance) continue;
+    const renderPoint = [point[0], point[1] + elevation(point[0], point[2]), point[2]];
     if (planes) {
       const [x, y, z] = renderPoint;
       const radius = Math.hypot(actor.halfL, actor.halfW);
       if (!seesBounds(planes, {
-        low: [x - radius, y - .1, z - radius], high: [x + radius, y + actor.height, z + radius],
+        low: [x - radius, y - .1, z - radius], high: [x + radius, y + (actor.height??3.8), z + radius],
       })) continue;
     }
     const heading = Math.atan2(frame.f[2] * actor.direction, frame.f[0] * actor.direction);
@@ -28,7 +30,8 @@ export function prepareTraffic(camera, time, actors, meshes, elevation, grade = 
       models.push([meshes.get(actor.model), transform]);
       continue;
     }
-    const mesh = meshes.get(distanceSq < detailDistance * detailDistance ? actor.model : actor.lodModel);
+    const close=pose.pedal?actor.pedalModel:actor.model;
+    const mesh = meshes.get(distanceSq < detailDistance * detailDistance ? close : actor.lodModel);
     const rangeOpacity = clamp((drawDistance - Math.sqrt(distanceSq)) / (drawDistance - fadeDistance), 0, 1);
     if (!batches.has(mesh)) batches.set(mesh, []);
     batches.get(mesh).push([transform, Math.min(pose.opacity, rangeOpacity)]);

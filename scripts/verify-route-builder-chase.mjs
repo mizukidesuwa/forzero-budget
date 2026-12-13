@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { driveFixedCourse } from './lib/drive-fixed-course.mjs';
+import * as game from '../src/test-exports.js';
 import { Readable, Writable } from 'node:stream';
 import { routeRules } from '../src/data/routes.js';
 import { districtChaseRules, districtScene } from '../src/data/modes.js';
@@ -139,8 +141,8 @@ setStorage({
 const szuLoop = ['eastTeach', 'eastHosp', 'eastCentre', 'hospital', 'eastSpine'];
 const longWaypoints = Array.from({ length: routeRules.maxEdges + 2 }, (_, i) => szuLoop[i % szuLoop.length]);
 const longDraft = buildCustomNetworkRoute('szu', longWaypoints.slice(0, -1));
-assert.equal(longDraft.maximum, 3000);
-assert.equal(longDraft.edges.length, 64);
+assert.equal(longDraft.maximum, 6000);
+assert.equal(longDraft.edges.length, 96);
 assert.ok(longDraft.valid && longDraft.totalLength > 1080 && longDraft.code.length > 256, longDraft.error);
 assert.deepEqual(parseRouteCode(longDraft.code).edges, longDraft.edges);
 assert.deepEqual(serverRouteRules.parseRouteCode(longDraft.code).edges, longDraft.edges);
@@ -151,13 +153,13 @@ assert.equal(Math.round(longCourse.event.length), longDraft.totalLength);
 const tooManyEdges = buildCustomNetworkRoute('szu', longWaypoints);
 assert.equal(tooManyEdges.valid, false);
 assert.equal(tooManyEdges.code, null);
-assert.match(tooManyEdges.error, /65.*64/);
+assert.match(tooManyEdges.error, /97.*96/);
 
 const uclLoop = ['endsleighGordon', 'endsleighTaviton', 'endsleighStreetN', 'gordonNE', 'tavitonGordon', 'gordonNW'];
-const tooFar = buildCustomNetworkRoute('ucl', [...Array.from({ length: 7 }, () => uclLoop).flat(), uclLoop[0]]);
+const tooFar = buildCustomNetworkRoute('ucl', [...Array.from({ length: 14 }, () => uclLoop).flat(), uclLoop[0]]);
 assert.equal(tooFar.valid, false);
 assert.equal(tooFar.code, null);
-assert.match(tooFar.error, /超出上限（3000 米）/);
+assert.match(tooFar.error, /超出上限（6000 米）/);
 assert.ok(tooFar.edges.length < routeRules.maxEdges, 'Mileage must be checked even within the edge budget');
 
 const oversizedEdges = longDraft.edges.map(edge => ({ ...edge, id: edge.id.padEnd(32, 'x') }));
@@ -360,6 +362,27 @@ assert.equal(serverRouteRules.parseRouteCode(oversizedCode), null);
     Date.now = realNow;
     server.close();
   }
+}
+
+for(const [id,chain] of [['gdut','south outerA east metro westJoin cricket culture cs south'],
+                         ['zzu','southL pine north med southR southL']]) {
+  setActiveCampus(id);
+  buildRidingScene(id);
+  const draft=buildCustomNetworkRoute(id,chain.split(' '),networkForCampus(id));
+  assert.ok(draft.valid && draft.totalLength>4000 && draft.totalLength<=6000);
+  const ref=resolveRouteRef(draft.code,{networkFor:networkForCampus,makeNetworkCourse});
+  const event=getCourseVariant(ref.event,{direction:'forward',laps:3});
+  const trial=new game.TimeTrial(event,game.stockBike,'bike',createWorldQuery(id));
+  trial.start();
+  const run=driveFixedCourse(trial,game,{limitSeconds:Math.ceil(event.length/7)+60});
+  assert.equal(trial.phase,'done');
+  assert.equal(trial.lastRejoin,-Infinity);
+  assert.equal(run.splits.length,event.gates.length);
+  assert.ok(run.time>15*60_000 && run.time<=routeRules.workshopTimeMs);
+  assert.equal(game.loadBest(event,'bike',run.environment)?.time,run.time);
+  const file=readGhostFile(JSON.stringify(makeGhostFile(event,run,{name:'Long ride'})));
+  assert.equal(loadFriendGhost(file,id).event.length,event.length);
+  console.log(id,'3 laps',Math.round(event.length),'m',Math.round(run.time),'ms',run.samples.length,'samples');
 }
 
 console.log('verify-250 passed: liveDeltaMs speed curve, Route Builder, and Online Chase verified.');

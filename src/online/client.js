@@ -135,7 +135,7 @@ function addOnlinePeer(session,id,offer) {
     }
     if(channel.label!==ONLINE_CHANNEL) {
       channel.close();
-      showOnlineMessage('骑手版本不一致，请更新到支持协议 v4 的版本。');
+      showOnlineMessage('骑手版本不一致，请更新到支持协议 v5 的版本。');
       return;
     }
     peer.channel = channel;
@@ -893,7 +893,7 @@ function renderOnline() {
   const {tyres,gears,brakes} = worldState.race.bike;
   const wSpd = state.windSpeed ?? 0;
   const wLabel = wSpd > 0 ? `${translate(WIND_LABELS[state.windDir??0]||'风')} ${Number(wSpd).toFixed(1)}m/s` : translate('无风');
-  const traffic = translate({off:'关闭',sparse:'稀疏',standard:'标准'}[knownTraffic(state.traffic)]);
+  const traffic = translate({off:'关闭',sparse:'稀疏',standard:'标准',rush:'高峰'}[knownTraffic(state.traffic)]);
   const collision = translate(state.collision?'开':'关');
   const vehicleRules = message`改车 ${state.tuningSeconds??0}s · ${roomBudgetLabel(state)} · ${translate(tuning190.roomAllowsIllegal(state)?'允许违禁配件':'禁止违禁配件')}`;
   const ruleTags = message`${vehicleRules} · 车流 ${traffic} · 碰撞箱 ${collision} · ${wLabel} · ${translate(knownWindMode(state.windMode)==='steady'?'恒定':'阵风')}`;
@@ -1130,7 +1130,7 @@ function receiveOnlineRoom(session,state) {
   if (onlineRoom!==session) return;
   if(state.protocol!==tuning190.protocol) {
     leaveOnline(true, session);
-    showOnlineMessage('联机版本不匹配，请更新到支持协议 v4 的版本。');
+    showOnlineMessage('联机版本不匹配，请更新到支持协议 v5 的版本。');
     return;
   }
   const previous = session.state;

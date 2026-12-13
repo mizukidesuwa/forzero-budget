@@ -1,11 +1,26 @@
 import assert from 'node:assert/strict';
 import * as game from '../src/test-exports.js';
 
+import { trafficAtMinute } from '../src/data/commute.js';
+import { archivedTraffic,verifiedHistoricalTraffic,previousTrafficKey,rideEnvironmentFromKey } from '../src/race/environment-key.js';
+
 const event = game.coursesByCampus.szu[0];
 assert.equal(game.trafficSeedFor(event), game.trafficSeedFor(event), 'fixed-course traffic seed is stable');
 const reverse = game.getCourseVariant(event, { direction: 'reverse', laps: 1 });
 assert.notEqual(game.trafficSeedFor(event), game.trafficSeedFor(reverse), 'course variants get distinct traffic seeds');
 assert.notEqual(game.raceEnvironmentKey(event), game.raceEnvironmentKey({ ...event, environment: { weather: 'rain', speed: 1.4, angle: 0 } }), 'environment is part of race identity');
+
+for(const [minute,density] of [[0,'sparse'],[389,'sparse'],[390,'standard'],[450,'rush'],[539,'rush'],
+  [540,'standard'],[690,'rush'],[780,'standard'],[1020,'rush'],[1140,'standard'],[1320,'sparse'],[1439,'sparse']]) {
+  assert.equal(trafficAtMinute(minute),density);
+}
+const active=game.raceEnvironmentKey(event,{trafficMode:'standard'});
+assert.ok(archivedTraffic(previousTrafficKey(active)));
+assert.equal(verifiedHistoricalTraffic(event,previousTrafficKey(active)),true);
+assert.equal(verifiedHistoricalTraffic(reverse,previousTrafficKey(active)),false);
+assert.equal(rideEnvironmentFromKey(event,previousTrafficKey(active)),null);
+assert.equal(rideEnvironmentFromKey(event,active).trafficMode,'standard');
+assert.equal(previousTrafficKey(game.raceEnvironmentKey(event,{trafficMode:'off'})),null);
 
 const { run } = game.vehicleBenchmark(event, 'bike');
 const standard = game.rivalPaceProfile(event, run, 'bike', run.time, 'standard', 0);
@@ -14,6 +29,34 @@ assert.ok(standard.samples.some((sample, index) => Math.abs(sample[0] - strong.s
 
 game.setActiveCampus('szu');
 game.buildRidingScene('szu');
+
+{
+  const original=Date.now,prior=game.getPreferences();
+  let clock=new Date(2026,1,1,7,29);
+  try {
+    Date.now=()=>clock.getTime();
+    game.setPreferences({...prior,traffic:'auto'});
+    const trial=new game.TimeTrial(event,game.stockBike,'bike',game.createWorldQuery('szu'));
+    trial.freeRide();
+    const free=game.trialTraffic(trial);
+    assert.equal(free.mode,'standard');
+    const passing=free.vehicles.find(a=>game.trafficPosition(a,0)?.opacity===1);
+    trial.rider.position=game.trafficPosition(passing,0).point;
+    clock=new Date(2026,1,1,7,30);
+    assert.equal(game.trialTraffic(trial).mode,'rush');
+    assert.ok(game.trialTraffic(trial).vehicles.includes(passing));
+    trial.rider.position=[1e5,0,1e5];trial.freeClock=2;
+    const current=game.trialTraffic(trial);
+    assert.equal(current.vehicles.length,game.makeTrafficFormation(game.trafficSources(),'rush','free:szu').length);
+    assert.ok(!current.vehicles.includes(passing));
+    trial.start();
+    assert.equal(trial.rideEnvironment.trafficMode,'rush');
+    clock=new Date(2026,1,1,22,10);
+    assert.equal(game.trialTraffic(trial).mode,'rush');
+    trial.freeRide();
+    assert.equal(game.trialTraffic(trial).mode,'sparse');
+  } finally { Date.now=original;game.setPreferences(prior); }
+}
 
 {
   const previousPreferences = game.getPreferences(), previousStorage = game.getStorage();

@@ -17,7 +17,7 @@ import { ghostLabel } from './presentation-text.js';
 
 function friendEnvironmentLabel(key) {
   const { weather, wind, trafficMode, collision } = readRaceEnvironmentKey(key);
-  const traffic = { off: '无车流', sparse: '稀疏车流', standard: '标准车流' };
+  const traffic = { off: '无车流', sparse: '稀疏车流', standard: '标准车流', rush:'高峰车流' };
   const windLabel = wind ?
     message`${translate(WIND_LABELS[Math.round(wind.angle / (Math.PI / 4)) % 8])} ${wind.speed} m/s（${translate(wind.mode === 'gust' ? '阵风' : '恒定')}）` :
     translate('无风');

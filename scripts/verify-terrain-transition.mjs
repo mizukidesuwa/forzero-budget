@@ -3,6 +3,9 @@ import {
   CITY_ASPHALT, PHYSICS_STEP, ROAD_Y, buildRidingScene, clearWorldShapes, createWorldQuery, emitTerrain, getPreferences,
   makeCyclist, moveCyclist, registerCampus, scenery, setActiveCampus, setActiveWeather, setPreferences, water,
 } from '../src/test-exports.js';
+import { rideWeather } from '../src/data/weather.js';
+import { travelTable } from '../src/world/geometry.js';
+import { resolveVehicleCollisions } from '../src/ride/physics.js';
 import { rideCamera } from '../src/render/ride-camera.js';
 import { cacheLastElevation } from '../src/world/query.js';
 import { indexStreets, streetCell } from '../src/world/spatial-grid.js';
@@ -47,6 +50,51 @@ function riderAt(query, { x, y = ROAD_Y, z = 0, heading = 0, speed = 6, vehicle 
   const rider = makeCyclist({ campus: query.campus, spawn: [x, y, z], heading }, undefined, vehicle, null, query);
   rider.speed = speed;
   return rider;
+}
+
+// A real moving traffic body hits the rider at the front of its box.
+{
+  const road=terrain('test-traffic',()=>0);
+  const wall=terrain('test-traffic-wall',()=>0,{safeToRide:x=>x<3.3});
+  const hill=terrain('test-traffic-hill',x=>x*.06);
+  const path=travelTable([[-100,0,0],[100,0,0]],5);
+  const actor={path,direction:1,speed:11,start:100,offset:0,halfL:2,halfW:.9,kind:'car'};
+  function driveImpact({steps=190,query=road,enabled=true,heading=0,x=2.42,z=0,speed=0,van=actor,vehicle='bike'}={}) {
+    const bike=riderAt(query,{x,z,speed,heading,vehicle,y:query.rideElevation(x,z)+ROAD_Y});
+    let peak=0,landings=0,launch,after;
+    const frame={weather:rideWeather.day,collision:enabled,onlinePoses:[],now:0};
+    for(let i=0;i<steps;i++) {
+      const time=i*PHYSICS_STEP;
+      frame.now=time*1000;
+      moveCyclist(bike,{...drive,gas:false},PHYSICS_STEP,false,null,time,[van],query,null,frame);
+      const {position,terrainContact}=bike;
+      if(i===0) launch=bike.speed;
+      if(terrainContact.landing>0) {landings++;after=bike.speed;}
+      peak=Math.max(peak,position[1]-terrainContact.floor);
+      assert.ok(position.every(Number.isFinite));
+      assert.ok(query.safeToRide(position[0],position[2],true));
+    }
+    return {peak,landings,launch,after,count:bike.collisionCount??0,x:bike.position[0],z:bike.position[2]};
+  }
+  const rear=driveImpact(),side=driveImpact({heading:Math.PI/2}),head=driveImpact({heading:Math.PI,speed:7});
+  assert.ok(rear.launch>9 && rear.after<rear.launch && rear.peak>.24 && rear.landings===1,JSON.stringify(rear));
+  assert.ok(side.x>4 && Math.abs(side.z)<.01 && side.peak>.24 && side.count===1,JSON.stringify(side));
+  assert.ok(head.peak>rear.peak && head.peak<1.1 && head.x>3 && head.landings===1,JSON.stringify(head));
+  assert.deepEqual(driveImpact(),rear);
+  const sustained=driveImpact({heading:Math.PI/2,steps:480});
+  assert.ok(sustained.count===1 && sustained.x<32 && Math.abs(sustained.z)>1.35,JSON.stringify(sustained));
+  const slow=driveImpact({van:{...actor,speed:3}}),light=driveImpact({van:{...actor,kind:'shared'}});
+  assert.ok(slow.peak<.01 && slow.launch<rear.launch && light.launch<rear.launch);
+  const disabled=driveImpact({enabled:false}),barrier=driveImpact({query:wall});
+  assert.ok(disabled.count===0 && disabled.peak===0 && disabled.x===2.42);
+  assert.ok(barrier.x<3.3 && barrier.peak<=.9 && barrier.count===1,JSON.stringify(barrier));
+  const hillRun=driveImpact({query:hill});
+  assert.ok(hillRun.landings===1 && hillRun.peak>.1,JSON.stringify(hillRun));
+  const scrape=driveImpact({x:0,z:1.34,heading:-Math.PI/2,speed:1.6});
+  assert.ok(scrape.count===1 && scrape.peak<.01,JSON.stringify(scrape));
+  const bridge=riderAt(road,{x:2.42,y:ROAD_Y,speed:0,vehicle:'bike'});
+  assert.deepEqual(resolveVehicleCollisions(bridge,2.42,0,5,0,()=>true,[actor],road,true,[],0),[2.42,0,false]);
+  console.log('Traffic impacts: rear, side, head-on, brush, wall, grade, bridge separation and disabled.',{rear,side,head});
 }
 
 const ledge = x => x >= 0 ? 8 : 0;

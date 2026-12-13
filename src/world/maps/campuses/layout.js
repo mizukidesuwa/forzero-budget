@@ -2,6 +2,7 @@
 import { CITY_ASPHALT, ROAD_Y, clamp } from '../../../core/math.js';
 import { campusGeometry } from '../../../data/campus-survey.js';
 import { along, courseFrame, joinTrack, makeCourse, pointDistance, streetGapSquared, travelTable } from '../../geometry.js';
+import { trailCourse, upland } from './upland.js';
 import { seedRoadNetwork } from '../../road-network.js';
 import { indexStreets, streetCell } from '../../spatial-grid.js';
 
@@ -41,8 +42,11 @@ export function campusLayout(survey) {
   const taper = campusGeometry.hillTaper;
   const slopes = survey.hills.length ? indexStreets(gradePaths,
     Math.max(...gradePaths.map(path=>path.width))+apron+taper) : null;
+  const shores=indexStreets(lakes.map(bank=>travelTable(bank.map(([x,z])=>[x,0,z]),0)),apron);
   const overpass = lines.find(line => line.kind==='deck');
-  const banks = lakes.map(bank => {
+  const terrain=upland(survey,natural,vergeScale);
+  const safePaths=[...gradePaths,...terrain.trails.map(t=>t.path)];
+  const banks = (terrain.stream.length?[...lakes,terrain.stream]:lakes).map(bank => {
     const xs = bank.map(p=>p[0]), zs = bank.map(p=>p[1]);
     return {bank,left:Math.min(...xs),right:Math.max(...xs),top:Math.min(...zs),bottom:Math.max(...zs)};
   });
@@ -70,7 +74,7 @@ export function campusLayout(survey) {
   /** @param {number} x @param {number} z */
   function nearest(x,z) {
     let best = Infinity, d = 0, path = gradePaths[0];
-    for (const lane of gradePaths) {
+    for (const lane of safePaths) {
       for (let i=1;i<lane.rows.length;i++) {
         const a=lane.rows[i-1], b=lane.rows[i], span=b.distance-a.distance;
         const dx=b.p[0]-a.p[0], dz=b.p[2]-a.p[2];
@@ -80,24 +84,32 @@ export function campusLayout(survey) {
       }
     }
     const {f}=courseFrame(path,d);
-    return {p:along(path,d),heading:Math.atan2(f[2],f[0])};
+    const [px,py,pz]=along(path,d);
+    return {p:[px,py+terrain.elevation(px,pz),pz],heading:Math.atan2(f[2],f[0])};
   }
   /** @param {number} x @param {number} z */
-  function elevation(x,z) {
+  function natural(x,z) {
     let height=0;
     for (const h of survey.hills) {
       const f=1-((x-h.x)/h.rx)**2-((z-h.z)/h.rz)**2;
       if (f>0) height+=h.h*Math.min(1,f*1.04)**2;
     }
-    if (!height || !slopes) return height;
+    return height;
+  }
+  /** @param {number} x @param {number} z */
+  function vergeScale(x,z) {
+    if (!slopes) return 1;
+    if(shores.get(streetCell(x,z))?.some(s=>streetGapSquared(s,x,z)<=apron*apron) ||
+      lakes.some(bank=>inLake(x,z,bank)) ||
+      survey.lots.some(p=>Math.abs(x-p.x)<p.w/2+apron && Math.abs(z-p.z)<p.depth/2+apron)) return 0;
     const nearby=slopes.get(streetCell(x,z));
-    if (!nearby) return height;
+    if (!nearby) return 1;
     /** @type {number} */
     let verge=taper;
     for (const s of nearby)
       verge=Math.min(verge,Math.sqrt(streetGapSquared(s,x,z))-s.path.width-apron);
     const t=clamp(verge/taper,0,1);
-    return height*t*t*(3-2*t);
+    return t*t*(3-2*t);
   }
   const endpoints = Object.fromEntries(routes.flatMap(r=>r.stops));
   const graph = seedRoadNetwork(nodes,lines.map(line=>[line.path,line.name,...line.nodes]),endpoints,
@@ -110,7 +122,7 @@ export function campusLayout(survey) {
   const roadNames=Object.fromEntries(lines.flatMap(line=>line.nodes.map(id=>[id,line.name])));
   const network={...graph,roadNames,elevated,deckAligned,deckAt,approach:{gateInset:12,rollIn:5.2},
     gateHalfWidth:(/** @type {{path:typeof paths[number]}} */ edge)=>Math.min(campusGeometry.gateHalf,edge.path.width-.22)};
-  return {survey,lines,paths,paved,plaza,wet,deckAt,nearest,graph:network,elevation};
+  return {survey,lines,paths,paved,plaza,wet,deckAt,nearest,graph:network,...terrain};
 }
 
 /** @param {RoadGraph} graph @param {string[]} ids */
@@ -123,8 +135,8 @@ export function itinerary(graph,ids) {
 }
 
 /** @param {string} campus @param {CampusLayout} layout */
-export function fixedCourses(campus,{graph,survey}) {
-  return survey.routes.map(({id,name,description,nodes,stops})=>{
+export function fixedCourses(campus,{graph,survey,trails,elevation}) {
+  const courses=survey.routes.map(({id,name,description,nodes,stops})=>{
     const parts=itinerary(graph,nodes);
     const loop=nodes[0]===nodes[nodes.length-1];
     if (!loop) {
@@ -146,4 +158,5 @@ export function fixedCourses(campus,{graph,survey}) {
     }
     return makeCourse(id,name,description,path,spec,path.length,{campus,absolute:true,flyover:parts.some(graph.elevated)});
   });
+  return [...courses,...trails.map(line=>trailCourse(campus,line,elevation))];
 }

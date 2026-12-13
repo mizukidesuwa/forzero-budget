@@ -1230,16 +1230,16 @@ export function buildShunde2World() {
 }
 
 // ---- 导览图 ----
-export function shunde2Chart(width, height, dpr, compact, event, focus, exploring, labelText = value => value) {
-  const canvas = document.createElement('canvas');
+export function shunde2Chart(width, height, dpr, compact, event, focus, exploring, labelText = value => value,view={zoom:1,x:0,y:0},canvas=document.createElement('canvas')) {
   canvas.width = width * dpr; canvas.height = height * dpr;
   const ctx = canvas.getContext('2d'); ctx.scale(dpr, dpr);
   const pad = compact ? 8 : 24;
   const { minX, maxX, minZ, maxZ } = park2Bounds;
   const cx = (minX + maxX) / 2, cz = (minZ + maxZ) / 2;
-  const k = Math.min((width - 2 * pad) / (maxX - minX + 18), (height - 2 * pad) / (maxZ - minZ + 18));
-  const project = ([x, , z]) => [width / 2 + (x - cx) * k, height / 2 + (z - cz) * k];
-  const unproject = (x, y) => [(x - width / 2) / k + cx, (y - height / 2) / k + cz];
+  const midX=width*(view.zoom/2+view.x),midY=height*(view.zoom/2+view.y);
+  const k = view.zoom*Math.min((width - 2 * pad) / (maxX - minX + 18), (height - 2 * pad) / (maxZ - minZ + 18));
+  const project = ([x, , z]) => [midX + (x - cx) * k, midY + (z - cz) * k];
+  const unproject = (x, y) => [(x - midX) / k + cx, (y - midY) / k + cz];
   ctx.fillStyle = '#304f40'; ctx.fillRect(0, 0, width, height);
 
   ctx.fillStyle = '#477e77';
@@ -1317,8 +1317,8 @@ registerCampus('shunde2', {
   getReplayPaths: () => park2RidingPaths,
   roadsideHalfWidth: (path, d) => path === park2Path ? park2WidthAt(d) / 2 : path === park2BridgePath ? park2BridgeHalfWidthAt(d) : path.width,
   getSpawnPoints: () => shunde2SpawnPoints,
-  chart: (width, height, dpr, compact, event, focused, exploring, _cityView, translate) =>
-    shunde2Chart(width, height, dpr, compact, event, focused, exploring, translate),
+  chart: (width, height, dpr, compact, event, focused, exploring, _cityView, translate, view,canvas) =>
+    shunde2Chart(width, height, dpr, compact, event, focused, exploring, translate,view,canvas),
   localRoadNameAt: shunde2LocalRoadNameAt,
   roadLabel: names.map,
   parkPath: park2Path,

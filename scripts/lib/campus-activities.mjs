@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import * as game from '../../src/test-exports.js';
+import { courseFrame,offsetVertex } from '../../src/world/geometry.js';
+import { commuteDistance } from '../../src/world/commute.js';
 import { captureSimulationWorld } from '../../src/world/simulation-world.js';
 import { createRideEnvironment } from '../../src/world/ride-environment.js';
 import { createRideSimulation } from '../../src/simulation/ride.js';
@@ -174,6 +176,46 @@ function chaseTrial(id,event) {
   return {event:event.id,probes,firstOutcome:end.facts.outcome,contact:chase.progress.attempts};
 }
 
+export function commuteChecks() {
+  for(const id of ['szu','ucl','shunde','shunde2','gdut','zzu']) {
+    game.setActiveCampus(id);
+    game.buildRidingScene(id);
+    const query=game.createWorldQuery(id);
+    const formation=mode=>game.makeTrafficFormation(game.trafficSources(),mode,'free:'+id);
+    const [none,light,normal,rush]=['off','sparse','standard','rush'].map(formation);
+    assert.equal(none.length,0);
+    assert.ok(light.length>0 && normal.length>light.length && rush.length>normal.length);
+    assert.deepEqual(formation('rush'),rush);
+    let positions=0,stops=0;
+    for(const line of game.commuters) {
+      for(let d=0;d<line.path.length;d++) for(const sign of [-1,1]) {
+        const [x,,z]=offsetVertex(courseFrame(line.path,d),sign*line.lane,0);
+        assert.ok(query.safeToRide(x,z,true) && query.surfaceKindAt(x,z)!=='grass',id+' '+line.kind+' '+d);
+        positions++;
+      }
+      if(line.kind==='shuttle') {
+        const actor={...line,start:0,direction:1},table=line.timetable.times;
+        const stop=table.find((s,i)=>s.distance===table[i-1]?.distance);
+        assert.ok(stop);
+        assert.equal(commuteDistance(actor,stop.time-3),commuteDistance(actor,stop.time-1));
+        stops++;
+      }
+    }
+    assert.ok(positions>0);
+    if(id==='gdut'||id==='zzu') assert.ok(stops>0);
+    for(const clock of [-3,-.005,0,.25,.499,1.999,12.124,72.496,290.333,1440.499]) {
+      for(const actor of rush) {
+        const pose=game.trafficPosition(actor,clock);
+        if(!pose) continue;
+        const [x,,z]=pose.point;
+        assert.ok(game.trafficCandidates(rush,clock,x,z,10).includes(actor),id+' '+clock);
+        if(actor.timetable) assert.equal(actor.offset*actor.direction<0,id==='ucl');
+      }
+    }
+    console.log(id,{light:light.length,standard:normal.length,rush:rush.length,positions,stops});
+  }
+}
+
 function testTraffic(id,trial) {
   const all=game.cityVehicles;
   const formation=mode=>game.makeTrafficFormation(all,mode,id,trial.event.spawn,3,trial.event.heading);
@@ -310,8 +352,9 @@ export function campusActivities(id) {
     data[test.name]=result;
     console.log(id,test.name,JSON.stringify(result));
   }
-  data.chases=[events[0],events[2],events.at(-1)].map(event=>chaseTrial(id,event));
+  data.chases=[events[0],events[2],events[4],events.at(-1)].map(event=>chaseTrial(id,event));
   console.log(id,JSON.stringify(data.chases));
+  data.trailSimulation=independentRides(id,events.at(-1));
   data.scores=records(id,events[0]);
   console.log(id,JSON.stringify(data.scores));
   return data;

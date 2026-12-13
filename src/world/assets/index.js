@@ -10,9 +10,9 @@ export { createCycleFootbridge, emitCycleFootbridge } from './cycle-footbridge.j
 export { emitStreetTreeBed, emitCycleShelter, emitCampusPortal } from './street-furniture.js';
 export { emitStreetLamp, emitLondonLantern } from './lamps.js';
 export { emitMergeHatching, emitParkBench, emitCourtyardBench, emitPlanter, emitTrailPost, emitParkDirectionSign } from './street-furniture.js';
-export { emitLondonTrafficVehicle, emitCityTrafficVehicle, emitParkShuttleVehicle } from './traffic-vehicles.js';
+export { emitCampusCommuter, emitLondonTrafficVehicle, emitCityTrafficVehicle, emitParkShuttleVehicle } from './traffic-vehicles.js';
 export { emitLeapingCarp } from './lake-sculpture.js';
-export { emitWaterBasin } from './water-basin.js';
+export { emitWaterBasin, emitRockCascade } from './water-basin.js';
 export { emitPagoda, emitPagodaBase, pagodaPalettes } from './pagodas.js';
 export { emitParkBackdropBuilding, emitParkBackdropHill, emitParkBackdropHouse } from './park-backdrop.js';
 export { emitParkPavilion } from './park-pavilion.js';

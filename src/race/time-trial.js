@@ -152,7 +152,7 @@ export class TimeTrial {
     this.recordEnvironment = environment;
     this.recordVehicle = vehicle;
     this.recordProfileId = profile.id;
-    this.recordRules = recordingRules(vehicle);
+    this.recordRules = recordingRules(vehicle,Boolean(this.event.networkEdges));
     this.bestRun = this.recordsForProfile(profile.id).get(key) ?? loadBest(this.event, vehicle, environment, profile.storage);
     this.best = this.bestRun?.time ?? null;
     this.historicalBest = personalResultHistory(this.event, vehicle, environment, profile.storage)[0] ?? null;

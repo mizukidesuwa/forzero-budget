@@ -66,13 +66,13 @@ function recentSupportGrade(history, x, z, center, fallbackGrade) {
  * Advance the chassis in world space. Ground can support a loaded axle, but it
  * cannot pull an axle down when the road falls away underneath it.
  * @param {{ previous?: TerrainContact, position: number[], x: number, z: number, heading: number,
- *   speed: number, vehicle: string, center: number, initialOffset: number, overDeck: boolean, centerSurface: string, held: boolean,
+ *   speed: number, vehicle: string, center: number, initialOffset: number, overDeck: boolean, centerSurface: string, held: boolean, lift?: number,
  *   dt: number, supportAt: (x: number, z: number) => { height: number, useDeck: boolean },
  *   materialAt: (x: number, z: number, useDeck: boolean) => string }} step
  * @returns {TerrainContact}
  */
 export function stepTerrainContact({ previous, position, x, z, heading, speed, vehicle, center, initialOffset, overDeck,
-  centerSurface, held, dt, supportAt, materialAt }) {
+  centerSurface, held, lift=0, dt, supportAt, materialAt }) {
   const [rearAxle, frontAxle] = rules.axles[/** @type {keyof typeof rules.axles} */ (vehicle)] ?? rules.axles.bike;
   const dx = Math.cos(heading), dz = Math.sin(heading);
   const rearX = x + dx * rearAxle, rearZ = z + dz * rearAxle;
@@ -116,6 +116,7 @@ export function stepTerrainContact({ previous, position, x, z, heading, speed, v
       : clamp(windowGrade * speed, -rules.maxSupportSpeed, rules.crestMaxUpSpeed);
   }
 
+  if(lift>0 && wasSupported) airSpeed=Math.max(0,airSpeed)+lift;
   const gravitySpeed = airSpeed - rules.gravity * dt;
   const predicted = position[1] + (airSpeed + gravitySpeed) * .5 * dt;
   const ballisticPitch = clamp(Math.atan2(gravitySpeed, Math.max(Math.abs(speed), 4)), -rules.maxPitch, rules.maxPitch);

@@ -136,12 +136,20 @@
           <input id="replaySeek" type="range" min="0" max="1" step="any" value="0" aria-label="回放时间轴">
           <output id="replayDetail"></output>
         </div>
-        <div class="map-tools"><button class="float-button" id="mapZoom" type="button" aria-pressed="false">看赛道</button><button class="float-button" id="mapCompare" type="button" aria-pressed="true" hidden>走线对比</button><button class="float-button" id="mapRouteBuild" type="button" aria-pressed="false" hidden>路线工坊</button><output class="map-place" id="mapPlace" hidden></output></div>
+        <div class="map-nav" role="group" aria-label="地图视角">
+          <button id="mapIn" type="button" aria-label="放大地图">+</button>
+          <output id="mapScale">1×</output>
+          <button id="mapOut" type="button" aria-label="缩小地图">−</button>
+          <button id="mapLocate" type="button" aria-label="定位骑手" title="定位骑手">◎</button>
+          <button id="mapHome" type="button" aria-label="恢复全图" title="恢复全图">⛶</button>
+        </div>
+        <div class="map-tools"><button class="float-button" id="mapZoom" type="button" aria-pressed="false">看赛道</button><button class="float-button" id="mapCompare" type="button" aria-pressed="true" hidden>走线对比</button><button class="float-button" id="mapRouteBuild" type="button" aria-pressed="false" hidden>路线工坊</button><button class="float-button" type="button" id="mapFit" hidden>看选线</button><button class="float-button" type="button" id="mapFold" aria-pressed="false" hidden>收起面板</button><output class="map-place" id="mapPlace" hidden></output></div>
       </div>
       <aside class="map-side">
         <h3 id="mapCourse">计时赛路线</h3>
         <div class="route-builder-panel" id="routeBuilderPanel" hidden>
           <p class="route-builder-status" id="routeBuilderStatus"></p>
+          <progress id="routeMeter" aria-label="路线里程" value="0" max="6000"></progress>
           <div class="route-builder-actions">
             <button class="action" id="routeBuildUndo" type="button">撤销</button>
             <button class="action" id="routeBuildLoop" type="button">闭环</button>
@@ -254,8 +262,8 @@
             <option value="0">偏西风</option><option value="1">西北风</option><option value="2">偏北风</option><option value="3">东北风</option><option value="4">偏东风</option><option value="5">东南风</option><option value="6">偏南风</option><option value="7">西南风</option>
           </select></div>
           <div class="setting-line">
-            <label for="settingsTraffic">车流密度<small>计时赛发车前选择</small></label>
-            <select id="settingsTraffic"><option value="off">关闭</option><option value="sparse">稀疏（默认）</option><option value="standard">标准</option></select>
+            <label for="settingsTraffic">车流密度<small>高峰 07:30–09:00、11:30–13:00、17:00–19:00。发车后锁定</small></label>
+            <select id="settingsTraffic"><option value="auto">跟随本地时间</option><option value="off">关闭</option><option value="sparse">稀疏（默认）</option><option value="standard">标准</option><option value="rush">高峰</option></select>
           </div><div class="setting-line">
             <label for="settingsCollision">车辆碰撞箱<small>本局开启后，与巡游车 / 车流产生实体碰撞</small></label>
             <input id="settingsCollision" type="checkbox">
@@ -627,8 +635,8 @@
                   <option value="day">正午晴天</option><option value="sunset">黄昏日落</option>
                   <option value="night">夜间灯光</option><option value="rain">小雨湿地</option>
                 </select></label>
-                <label>车流密度<select id="onlineTraffic">
-                  <option value="off">关闭</option><option value="sparse" selected>稀疏</option><option value="standard">标准</option>
+                <label>车流密度<select id="onlineTraffic"><option value="auto">按房主当前时间</option>
+                  <option value="off">关闭</option><option value="sparse" selected>稀疏</option><option value="standard">标准</option><option value="rush">高峰</option>
                 </select></label>
                 <label>风场模式<select id="onlineWindMode"><option value="gust">阵风</option><option value="steady">恒定</option></select></label>
                 <label>风速（m/s）<input id="onlineWindSpeed" type="number" min="0" max="15" step="0.5" value="0"></label>

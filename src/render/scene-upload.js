@@ -4,7 +4,7 @@ import { worldState } from '../core/state.js';
 import { groundCover as coverLayout, groundMeshBatching } from '../data/map-assets.js';
 import { brakingPaint } from '../race/records.js';
 import {
-  cityVehicles, clearWorldShapes, courseFrame, foliage, lampSites, masonry, offsetVertex,
+  trafficSources, clearWorldShapes, courseFrame, foliage, lampSites, masonry, offsetVertex,
   pavement, plannedSpeed, ribbon, road, scenery, signs, terrain, trackBanner, treeSites, urban, water,
 } from '../world/geometry.js';
 import { getCampusProvider } from '../world/registry.js';
@@ -150,8 +150,9 @@ function buildSceneResources(gpu, campus) {
   };
   clearWorldShapes();
   const cars = new Map();
-  for (const actor of cityVehicles) {
+  for (const actor of trafficSources()) {
     if (!cars.has(actor.model)) cars.set(actor.model, new gpu.Mesh(actor.model));
+    if (actor.pedalModel && !cars.has(actor.pedalModel)) cars.set(actor.pedalModel,new gpu.Mesh(actor.pedalModel));
     if (actor.lodModel && !cars.has(actor.lodModel)) cars.set(actor.lodModel, new gpu.Mesh(actor.lodModel));
   }
   return { world, cars };

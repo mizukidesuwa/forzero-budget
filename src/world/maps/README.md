@@ -40,6 +40,10 @@ Harbor 测试地图用一条道路和一条固定赛道演示接入。`installHa
 
 [两校校准与街道](campus-plan/SURVEY.md) 使用 [共用坐标定义](../../data/campus-survey.js)，在 [layout.js](campuses/layout.js) 按有序节点构造道路、投影和计时路线。桥上与桥下不共享节点。新道路应追加到表尾，改变已有边的起终点时复核路网修订。
 
+[林坡地形](campuses/upland.js) 将校图控制点拟合到地表。用 `rise(u,v,rx,rz,h)` 设山体，再用 `trail(id,name,description,[[u,v,米制高度],…],[[控制点下标,门名],…])` 指定游戏碎石线，首末点与街道同层，计时留出双向起步空间。比赛路径的 Y 保持 ROAD_Y，由地图查询叠加一次地形。实骑地面、碎石边界和渲染面共用网格对角线。路线单独加入固定赛列表，避免改变工坊边和种子顺序。
+
+[山溪](../assets/water-basin.js) 的内部发射器 `emitRockCascade({sections},{water,scenery})` 接收按 z 递增的世界坐标截面 `{x,z,half,y}`。水位沿下游降低，岸线与落水查询使用相同半宽。此发射器依赖地图整地和危险区数据，未登记为地图包公开 ID。高处亭台使用 `pavilions` 定义中心与平台高度，再以 `emitParkPavilion` 放置。运行 `node scripts/verify-campuses.mjs` 可同时检测亭柱落地和水面遮挡。
+
 [校园建筑](../assets/campus-architecture.js) 的 `emitAcademicWing({x,z,w,depth,floors,wall,trim,yaw,base,storey,bay,glass,shade},{masonry,footprint})` 支持旋转和挑檐。底边 base 默认为 0，抬高的楼体不在地面登记整块障碍，需由组合另外登记实际支柱。`emitCampusArcade({x,z,y,yaw,scale,collides},{scenery,footprint})` 沿局部 X 轴连续拼接 12 米的格栅顶廊。开碰撞后仅六处支脚占地。公开目录 9 使用 [campus-arcade](UGC.md#校园连廊)，运行 `node scripts/assets.mjs example campus-arcade --map` 查看可导入的完整放置示例。目录 9 同时提供 `cycle-shelter`，用 `emitCycleShelter({x,z,yaw,scale,collides},{scenery,footprint})` 放置六车位停车棚。`emitCourtyardDeck({x,z,span,level,phase},{scenery})` 和 `emitReflectingPool({x,z,w,depth,jets},{scenery,footprint})` 用于内部架空平台天井及有边石的浅水景，前者需另配承重柱。运行 `node scripts/verify-campuses.mjs` 和构建后的 `node scripts/verify-campuses.mjs --browser --views` 复查。
 
 ### UCL 沿街建筑
@@ -204,7 +208,7 @@ function buildHarborWorld() {
 | 落崖与地形断面 | 用 `cliffHazardAt(x, z, y)` 结合原位置高度和山路可骑带判定落崖。从高处驶出山路应复位。从崖脚向上进入标记悬崖应被挡住，并能倒车退开。沿边滑动按实际落点判定危险区。地形阻挡和镜头避让自动读取 `emitTerrain()` 绘制的地形。 [顺峰山山路](shunde.js) · [地形过渡回归](../../../scripts/verify-terrain-transition.mjs) |
 | 碎石、草地与坡度 | 用 `surfaceKindAt()` 表达 `paved`、`gravel`、`grass`，由 `rideElevation()` 和 `riderGrade()` 描述地形。草地连续上坡受地形坡度上限约束，小台阶沿用断面判定。物理、发车、复位和基准配速共用路面查询。桥面为铺装，桥下沿用地面材质。 [坡度参数](../../data/surfaces.js) · [物理](../../ride/physics.js) · [复位](../../race/time-trial.js) · [基准配速](../../race/records.js) |
 | 多层立交 | `flyoverAt(x, z)` 返回桥面世界高度，桥面范围外返回 `null`。用 `makeCourse(..., { flyover: true })` 指定桥面赛线，赛线和场景标记跟随连续坡道，计时门与复位使用赛线所在层。分别骑过桥上下两层并验证同坐标跨层过门。 [赛道高度](../geometry.js) · [赛道坐标](../query.js) |
-| 雨天积水与车流 | 积水的位置按地图、赛道 ID 和沿路线距离配置。车流用地图提供的 `buildTraffic()` 接入场景。新增车流时核对道路方向、发车区净空和碰撞设置。 [积水配置](../../data/environment.js) · [UCL 车流](ucl/traffic.js) |
+| 雨天积水与车流 | 积水的位置按地图、赛道 ID 和沿路线距离配置。基础车流用地图提供的 `buildTraffic()` 接入场景。内置图的[通勤线路](../../data/commute.js)另由 [buildCommute](../commute.js) 装配，`via` 填连续路口或本图回放路径索引，`counts` 依次为稀疏、标准、高峰，`stop` 为停车位置占路线总长的比例。`emitCampusCommuter({kind,paint,detail,phase},{shape})` 只供内置动态渲染，远景与踏板姿态共享网格。地图包仍只用公开资产。新增车流时核对道路方向、发车区净空和碰撞设置。 [积水配置](../../data/environment.js) · [UCL 车流](ucl/traffic.js) |
 
 ## 4. 制作固定赛道、检查点和成绩键
 
@@ -244,7 +248,7 @@ export const harborStraight = makeCourse(
 ### 路线工坊和种子赛
 
 1. 为实际道路上的路口定义节点 ID，用共享道路中心线和有方向的道路边连成路网。桥上和桥下的路段按真实连接关系设边。链路要能在重建时首尾相接。
-2. 用目录中的 `workshop.revision` 声明工坊，在地图提供者中用 `buildNetwork()` 提供对应路网。种子赛单独声明，工坊在仅开放路网时也可用。工坊上限为 **3000 米、64 段、1024 字符**，最短距离取本地图的路网参数。 [路网和重建](../seed-courses.js) · [边链校验](../../race/route-validation.js) · [共用限制](../../data/shared-rules.cjs)
+2. 用目录中的 `workshop.revision` 声明工坊，在地图提供者中用 `buildNetwork()` 提供对应路网。种子赛单独声明，工坊在仅开放路网时也可用。工坊上限为 **6000 米、96 段、2048 字符**，最短距离取本地图的路网参数。 [路网和重建](../seed-courses.js) · [边链校验](../../race/route-validation.js) · [共用限制](../../data/shared-rules.cjs)
 3. 保持已发行的边 ID 含义稳定。现有 `seedRoadNetwork()` 按道路声明顺序产生 `e0`、`e0r` 等 ID，插入或重排道路可能让后续旧 ID 指向别处。边的身份、连接或重建几何变化时，同步更新客户端与服务端使用的路网修订号。导入时会比对当前修订号。 [边 ID 生成](../seed-courses.js) · [共享修订号](../../data/shared-rules.cjs)
 
 栖霭湖山道的 `shunde2-network-v1` 直接复用环线、苇汐桥和街巷中心线。道路数组顺序决定已分享的边 ID。开放路线在端点内留出发车距离，闭环在接缝处合拢并沿入弯方向发车。该地图房间仍用固定赛道。 [栖霭湖路网](shunde2/workshop.js) · [道路节点和边顺序](../../data/shunde2-road.js)

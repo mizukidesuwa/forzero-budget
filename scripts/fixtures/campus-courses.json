@@ -640,6 +640,92 @@
     "stages": null
   },
   {
+    "id": "grove-crossing",
+    "name": "南坡林径",
+    "campus": "gdut",
+    "length": 230.6642,
+    "gatesCount": 5,
+    "gates": [
+      {
+        "index": 0,
+        "name": "田径场东路",
+        "distance": 0,
+        "half": 2.95,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -100.6153,
+          0.041,
+          -14.2239
+        ]
+      },
+      {
+        "index": 1,
+        "name": "林下弯",
+        "distance": 50.0886,
+        "half": 2.95,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -61.2216,
+          0.041,
+          -40.5367
+        ]
+      },
+      {
+        "index": 2,
+        "name": "活动中心南坡",
+        "distance": 89.064,
+        "half": 2.95,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -26.1113,
+          0.041,
+          -54.879
+        ]
+      },
+      {
+        "index": 3,
+        "name": "东坡缓弯",
+        "distance": 163.6274,
+        "half": 2.95,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          42.183,
+          0.041,
+          -65.8823
+        ]
+      },
+      {
+        "index": 4,
+        "name": "环教路",
+        "distance": 230.6642,
+        "half": 2.95,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          96.3615,
+          0.041,
+          -33.8078
+        ]
+      }
+    ],
+    "medalTimes": {
+      "gold": 27170,
+      "silver": 30380,
+      "bronze": 35640
+    },
+    "benchmarkTime": 29210.73,
+    "stages": null
+  },
+  {
     "id": "yuanhe",
     "name": "元和书香线",
     "campus": "zzu",
@@ -1277,6 +1363,120 @@
       "bronze": 188020
     },
     "benchmarkTime": 154117.54,
+    "stages": null
+  },
+  {
+    "id": "houshan-trail",
+    "name": "厚山越野",
+    "campus": "zzu",
+    "length": 382.7903,
+    "gatesCount": 7,
+    "gates": [
+      {
+        "index": 0,
+        "name": "亭云路",
+        "distance": 0,
+        "half": 2.95,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -11.2961,
+          0.041,
+          -481.7408
+        ]
+      },
+      {
+        "index": 1,
+        "name": "望瀑亭西坡",
+        "distance": 85.5895,
+        "half": 2.95,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -16.6934,
+          0.041,
+          -561.9829
+        ]
+      },
+      {
+        "index": 2,
+        "name": "松园东坡",
+        "distance": 154.9998,
+        "half": 2.95,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -43.3935,
+          0.041,
+          -613.8921
+        ]
+      },
+      {
+        "index": 3,
+        "name": "厚山山脊",
+        "distance": 214.2521,
+        "half": 2.95,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          7.4348,
+          0.041,
+          -619.8101
+        ]
+      },
+      {
+        "index": 4,
+        "name": "东岭",
+        "distance": 281.9725,
+        "half": 2.95,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          66.8968,
+          0.041,
+          -645.3076
+        ]
+      },
+      {
+        "index": 5,
+        "name": "映月潭北坡",
+        "distance": 344.6128,
+        "half": 2.95,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          94.463,
+          0.041,
+          -596.8265
+        ]
+      },
+      {
+        "index": 6,
+        "name": "天健大道",
+        "distance": 382.7903,
+        "half": 2.95,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          121.2519,
+          0.041,
+          -573.4834
+        ]
+      }
+    ],
+    "medalTimes": {
+      "gold": 44630,
+      "silver": 49900,
+      "bronze": 58540
+    },
+    "benchmarkTime": 47985.53,
     "stages": null
   }
 ]

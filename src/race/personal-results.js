@@ -6,7 +6,7 @@ import tuning from '../ride/tuning-rules.js';
 import { recordingRules, validReplay } from '../replay/replay-core.js';
 import { resolveRouteRef, routeRefForCourse } from '../world/route-resolver.js';
 import { makeNetworkCourse, makeSeedCourse, networkForCampus } from '../world/seed-courses.js';
-import { rideEnvironmentFromKey } from './environment-key.js';
+import { verifiedHistoricalTraffic,rideEnvironmentFromKey } from './environment-key.js';
 import { readPersonalGroupKey, scoreGroupKey } from './score-group.js';
 import { canonicalRouteKey } from './route-key.js';
 
@@ -122,7 +122,7 @@ export function readGroupedPersonalResult(raw, key, currentEvent) {
     const parts = catalog[conditions.vehicle];
     if (!score || score.schemaVersion !== 1 || score.personalEligible !== true || !score.attemptId ||
         run.unranked || run.blind || run.vehicle !== conditions.vehicle || run.environment !== conditions.environmentKey ||
-        !Object.hasOwn(catalog, conditions.vehicle) || run.time > recordingRules(conditions.vehicle).limit ||
+        !Object.hasOwn(catalog, conditions.vehicle) || run.time > recordingRules(conditions.vehicle,score.routeRef?.source==='network').limit ||
         scoreGroupKey('personal', score) !== scoreGroupKey('personal', conditions) ||
         !validResultTiming(run.time, run.splits) || !Array.isArray(run.samples) ||
         run.samples.length && !validReplay(run, run.splits.length)) return null;
@@ -137,7 +137,7 @@ export function readGroupedPersonalResult(raw, key, currentEvent) {
     if (!ref || ref.campus !== conditions.mapId || ref.mapRevision !== conditions.mapRevision || ref.layout !== conditions.layout) return null;
     const allowedMedals = !reason && score.medalEnvironmentKey === conditions.environmentKey && Array.isArray(run.medals)
       ? mergeRaceMedals(run.medals.filter(receipt => receipt?.time >= run.time &&
-          receipt.time <= recordingRules(conditions.vehicle).limit &&
+          receipt.time <= recordingRules(conditions.vehicle,score.routeRef?.source==='network').limit &&
           awardTier(receipt.time, receipt.thresholds) === receipt.tier))
       : [];
     if (!mapDefinition(conditions.mapId, conditions.mapRevision)) reason ||= '地图修订未安装';
@@ -150,7 +150,11 @@ export function readGroupedPersonalResult(raw, key, currentEvent) {
         if (current && scoreGroupKey('personal', current) === scoreGroupKey('personal', conditions)) event = currentEvent;
       }
       if (!event) reason ||= '赛道布局未核实';
-      else if (!rideEnvironmentFromKey(event, conditions.environmentKey) || !validResultTiming(run.time, run.splits, event.gates.length)) return null;
+      else {
+        if (!validResultTiming(run.time,run.splits,event.gates.length)) return null;
+        if (verifiedHistoricalTraffic(event,conditions.environmentKey)) reason||='旧版车流';
+        else if (!rideEnvironmentFromKey(event,conditions.environmentKey)) return null;
+      }
       return { run, conditions, reason, medals: allowedMedals };
     }
     return { run, conditions, reason, medals: allowedMedals };

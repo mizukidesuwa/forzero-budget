@@ -169,3 +169,85 @@ node scripts/verify-performance.mjs --repeat-maps --route --memory --hardware
 ```
 
 同机对照以 `node scripts/compare-ride-rendering.mjs --baseline=dist-v2/campus-evidence/p2/desktop --candidate=dist-v2/desktop --resolution=fast --weather=rain --map=gdut --course=gongyi --start=190 --out=dist-v2/campus-evidence/recheck/gdut-compare` 为例。郑大参数改为 `--map=zzu --course=yuanhe --start=895`，另存至 zzu-compare。P2 是当时保留在本机的构建。更换基准输入时需另记对照关系。
+
+## 5.4.0 大地图、长路线与分时车流
+
+| 实测项目 | 广工大学城校区 | 郑大主校区 |
+| --- | ---: | ---: |
+| 自由骑行稀疏 / 标准 / 高峰全图车辆数 | 36 / 81 / 118 | 38 / 93 / 154 |
+| 通勤线路双向采样点 | 18,468 | 36,592 |
+| 工坊三圈长度与检查点 | 17,715.58 米，136 个 | 13,355.27 米，91 个 |
+| 三圈用时与回放采样数 | 27 分 57.394 秒，7,306 帧 | 20 分 52.011 秒，5,415 帧 |
+| 高峰平均帧时 / P95 | 3.334 / 3.4 ms | 3.334 / 3.4 ms |
+| 原标准档 → 高峰，每帧绘制次数 | 33.81 → 34.54 | 35.73 → 38.10 |
+| 高峰桌面输入响应 P95 | 9.6 ms | 9.8 ms |
+| 高峰触屏模拟输入响应 P95 | 16.7 ms | 13.4 ms |
+
+- `node scripts/verify-route-builder-chase.mjs` 从工坊节点生成闭环，按实际物理步进连骑三圈，全程无救援，读回成绩并重新导入好友影子。额外验证 96 段代码双端往返、97 段和超长拒绝。里程取平滑后的实际赛道。
+- `node scripts/verify-campuses.mjs --browser --platform=mobile` 在 844 × 390 的 Chrome 触屏模拟环境中捏合到三倍再平移，点中目标路口，恢复全图后再次点中同一路口撤销。桌面用滚轮和鼠标重复。工坊、复盘、定位和面板折叠共用坐标投影。
+- `node scripts/verify-campuses.mjs --activities` 沿六图通勤线路每米检查左右两侧，共 74,710 个采样点。检查停靠、两端淡出、车道方向、同种子阵型，以及跨半秒边界的碰撞候选。时段为游戏设定。房主可为全房统一选定密度。
+- 四客户端在本机通过真实 HTTP 和 WebRTC 加入同一房间。广工工坊 5.91 公里、46 个检查点，郑大工坊 4.45 公里、31 个检查点。两房均校验四端车流种子、车型、起点、方向、车道偏移和 60 分钟时限。按加速固定步进驾驶，完赛测试关闭碰撞，碰撞冲量另验。
+- `node scripts/verify-terrain-transition.mjs` 用时速 39.6 公里的游戏车辆测试。静止单车受追尾后初速度为 11.44 米每秒，峰值离地约 0.42 米，着地后速度约 8.26 米每秒。另测侧擦、侧撞、正面撞击、持续接触、爬坡、墙边和桥层分离。数值仅描述游戏手感。
+- 性能对照使用保留的林坡预览，两个版本各三轮交错，原标准档对比新高峰。Chrome 158、RTX 5070 Ti Laptop、ANGLE D3D11，标准画质、雨天、快速分辨率、FXAA、第三人称，工一迎新线 190 米、元和书香线 895 米起。`scripts/compare-ride-rendering.mjs --traffic=standard --after-traffic=rush` 的九项比较均通过。玩家输入测试为 `scripts/verify-player-performance.mjs --hardware --traffic=rush`，桌面 360 个帧间隔、触屏模拟 1,800 个帧间隔，各实测 8 次输入。结果只代表此机浏览器环境。高峰在途车辆有部分位于视野以外或处于线路终点等待期。
+
+## 双校山坡增补
+
+本节记录 2026-12-13 林坡开发预览的实测数据。两条林径随 5.4.0 交付，沿用原存档前缀和路网修订。新增内容见[实景依据](SURVEY.md#双校林坡复核)。游戏中新路线均可双向骑行。自由骑行从一侧校道接到另一侧，计时段在两个路口各内收 16 米。两校各有 6 条固定赛线，原厚山北环保留。林径未加入工坊图和每周种子候选边。联机双方须使用包含新路线的构建。
+
+| 游戏路线 | 南坡林径 | 厚山越野 |
+| --- | --- | --- |
+| 正向路线码 | `R1.gdut.f.grove-crossing.forward.1` | `R1.zzu.f.houshan-trail.forward.1` |
+| 正向接入 | 田径场东路至环教路 | 亭云路至天健大道 |
+| 计时 / 含两端引道 | 230.66 / 262.66 米 | 382.79 / 414.79 米 |
+| 累计爬升 / 下降 | 7.51 / 7.51 米 | 14.95 / 14.95 米 |
+| 正向中心线坡度采样极值 | +13.6% / −8.5% | +15.2% / −14.3% |
+| 原装自行车正向 / 反向 | 24.861 / 24.873 秒 | 40.304 / 40.246 秒 |
+| 计时门 / 山路地面采样 | 5 / 4,380 | 7 / 6,915 |
+| 四人局全部完赛 | 25.866 至 26.203 秒 | 41.318 至 42.191 秒 |
+| 静态三角面 / 网格分块 | 348,959 / 1,809 | 373,134 / 2,088 |
+| 雨天桌面帧时 P95 / 输入响应 P95 | 3.5 / 8.5 ms | 3.4 / 10.3 ms |
+| 雨天触屏模拟帧时 P95 / 输入响应 P95 | 3.4 / 14.5 ms | 3.4 / 16.3 ms |
+
+**P0 到 P3**　按校图、校方文字和航拍确定范围。模型控制点的高程由林径、自然坡面、街道退距、亭台和水岸共同约束，转为 4 米网格。车轮、路面裁切和草坡使用同一三角面，双向限坡消除相邻弯道之间的陡坎。林间树木避让赛线，长直道间隔采用简化树冠。两图在原静态预算内，未上调上限。地形与建筑处理的估算项见调查记录。
+
+**P4 到 P5**　固定路线实跑共 36 场。两条新增赛线另验四种载具双向计时、双向各三名 AI、草地穿越、自由骑行上下坡、回放、爬升显示、个人成绩、好友对战、追捕与独立交错模拟。每 0.3 米比对五处横向位置，校验地形和车轮高度、碎石网格、材质、碰撞与两端铺装。郑大另验 240 个溪水采样、12 处柱脚和接星潭落水回到高处林径。保留工坊 22 场和种子 6 场实跑。以 5.3.0 原五条固定路线逐图重算，原十条课程快照和两校地图摘要均吻合。新增两条独立课程，旧 24 条 ESM、几何和硬件基线未改。
+
+**P6**　证据目录为 `dist-v2/hill-evidence/`。桌面文件、网页 HTTP 与手机单文件均通过三端实跑，正向计时与 Node 一致。两校分别在本机运行四客户端房间，每房 12 条 WebRTC 通道，按固定步进加速驾驶，8 人次均无救援，验证重连、成绩、复赛和街区捉人。浏览器截图合计 82 个机位，代表文件为 `gdut-groveEntry.png`、`gdut-groveCrest.png`、`zzu-ridge.png`、`zzu-upperPool.png` 和 `zzu-cascade.png`。手机用 Chrome 触屏模拟。上述数据不代表手机真机、物理显示延迟或公网质量。
+
+性能采样采用 Chrome 158.0.8127.108、RTX 5070 Ti Laptop、ANGLE D3D11、标准画质。新赛道分别从 55 米和 144 米开始，桌面 1280 × 720 记录 360 个 rAF 间隔，触屏模拟 390 × 844 记录 1,800 个间隔，各按 8 次加速。另以保留的 5.3.0 正式脚本为对照，在工一迎新线 190 米、元和书香线 895 米处，雨天快速分辨率、FXAA、第三人称交替运行各三次。两校各九项比较均在限额内，帧时 P95 同为 3.4 ms。主线程回调中位数分别由 0.717、0.779 ms 变为 0.759、0.800 ms，GPU 时间由 2.070、2.073 ms 变为 2.087、2.103 ms。全图四轮 28 次访问的稳态堆、切图堆和浏览器进程组合计工作集采样峰值分别为 459.7、492.3 和 1,648.4 MiB。两校四轮访问各自的缓冲、纹理和顶点数组数量保持一致。
+
+开发预览在 `dist-v2/next-hills/`，直接打开 `desktop/index.html` 或 `forzero-budget-mobile.html`。桌面和网页脚本 SHA-256 均为 `f14d8adc35d7a542909e759b88834fb35d757a4b2b672d6f57cf6a0ab48cfe56`，单文件为 `1b9808d8e0b98409f4236b62078c7aa5703070660653d1a519239f2d3e234823`。内部叠瀑未作为独立公开资产。地图包测试重复构建作者套件并校验字节一致。验收输出的套件在本地重命名为 `dist-v2/next-hills/forzero-map-author-kit-preview.zip`。交互坡度图位于 `dist-v2/hill-evidence/index.html`。本地试玩压缩包 `dist-v2/forzero-campus-trails-preview.zip` 含桌面版、离线单文件、说明和坡度图所需的截图与实骑数据。逐项核对 22 个文件的 SHA-256，未含存档。压缩包 SHA-256 为 `f0656e000a77892361fad55b9f0c234df4bf94eb319cc3e15cb81baf8ef51648`。
+
+### 增补复验命令
+
+在仓库根目录使用 PowerShell。另验 lint、typecheck、hygiene、CI 选项、运行时架构、资产、上传、可见性、地图注册、地图包、ESM、确定性、栖霭湖山道、存档、预算挑战、服务端和浏览器通用回归。下列命令复验新增山路。
+
+```powershell
+$build = 'dist-v2/next-hills'
+$out = 'dist-v2/hill-evidence'
+npm run build -- --pages --out=$build
+$env:FORZERO_BUILD_DIR = $build
+$env:FORZERO_RELEASE_DIR = (Resolve-Path "$build/desktop").Path
+$env:FORZERO_BROWSER_GPU = 'hardware'
+node scripts/verify-maps.mjs gdut zzu
+node scripts/verify-campuses.mjs --out=$out
+foreach ($mode in '--opponents','--generated','--activities') {
+  node scripts/verify-campuses.mjs --out=$out $mode
+}
+foreach ($platform in 'desktop','pages','mobile') {
+  node scripts/verify-campuses.mjs --browser --build=$build --out=$out --platform=$platform --exchange
+}
+node scripts/verify-campuses.mjs --browser --build=$build --out=$out --views
+node scripts/verify-campuses.mjs --browser --build=$build --out=$out --transfer
+foreach ($map in 'gdut','zzu') {
+  $course = if ($map -eq 'gdut') { 'grove-crossing' } else { 'houshan-trail' }
+  $start = if ($map -eq 'gdut') { 55 } else { 144 }
+  node scripts/verify-four-player.mjs --campus=$map --course=$course --drive --network-only
+  $env:FORZERO_PLAYER_PERF_OUTPUT = "$out/$map-desktop.json"
+  node scripts/verify-player-performance.mjs --map=$map "--section=$course,$start" --hardware --desktop-only --require-target
+  $env:FORZERO_PLAYER_PERF_OUTPUT = "$out/$map-touch.json"
+  node scripts/verify-player-performance.mjs --map=$map "--section=$course,$start" --hardware --touch-auto --soak
+}
+$env:FORZERO_PERF_OUTPUT = "$out/memory.json"
+node scripts/verify-performance.mjs --repeat-maps --route --memory --hardware
+```

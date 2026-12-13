@@ -53,3 +53,56 @@ export function emitWaterBasin({ bank, shallows, deepUv, foamUv }, { water, open
     }
   }
 }
+
+/**
+ * A stepped channel in increasing z order. One cross-section describes
+ * both shores. Keep the water edges on the same lines as the hazard.
+ * @param {{sections:ReadonlyArray<{x:number,y:number,z:number,half:number}>}} spec
+ * @param {{water:Pick<import('../../core/shape.js').Shape,'vertex'|'indices'>,
+ * scenery:Pick<import('../../core/shape.js').Shape,'triangle'|'quad'|'ellipsoid'>}} sinks
+ */
+export function emitRockCascade({sections},{water,scenery}) {
+  const tint=rgb('#74b5ae');
+  for(let i=1;i<sections.length;i++) {
+    const a=sections[i-1], b=sections[i];
+    const drop=a.y-b.y, span=b.z-a.z, length=Math.hypot(drop,span);
+    const n=[0,span/length,drop/length];
+    /** @param {typeof a} row @param {number} t @param {number} [lift] */
+    const at=(row,t,lift=0)=>[row.x+row.half*t,row.y+WATER_Y+lift,row.z];
+    /** @param {typeof a} row */
+    function strip(row) {
+      return [-1,-.65,0,.65,1].map(t=>water.vertex(at(row,t),n,tint,Math.abs(t)===1?.99:drop>.5?.78:.48,0));
+    }
+    const upper=strip(a),lower=strip(b);
+    for(let j=0;j<4;j++) water.indices.push(upper[j],lower[j],lower[j+1],upper[j],lower[j+1],upper[j+1]);
+    if(drop>.35) for(let j=0;j<11;j++) {
+      const u=(j-5)*.164+Math.sin(i*29+j)*.034;
+      const start=at(a,u),end=at(b,u);
+      const ripple=Math.sin(i*73+j*58),width=.025+.014*ripple;
+      /** @param {number} f @param {number} dx */
+      const foam=(f,dx)=>[start[0]+(end[0]-start[0])*f+dx,start[1]-drop*f+.048,start[2]+span*f];
+      const top=.38+.36*Math.cos(j*17+i),w=width*b.half;
+      scenery.quad(foam(top,-w*.29),foam(1,-w),foam(1,w),foam(top,w*.42),
+        j%2?'#b9e5e1':'#9eced3',n);
+      if(j%2) scenery.ellipsoid(end,[.83+.28*ripple,.13,.42],'#d8ede3',6,2,0,i);
+    }
+    for(const side of [-1,1]) {
+      const left=at(a,side),right=at(b,side);
+      // Stagger the boulders on each bank and sink their bases into the
+      // terrain. They stay on the channel margin, away from the riding line.
+      const k=Math.sin(i*19+side*5);
+      for(const f of [0,.5]) {
+        const radius=(a.y>0?1.25:.56)+.43*Math.cos(i*13+f*33+side);
+        const x=left[0]+(right[0]-left[0])*f+side*(.44+.21*k);
+        const y=a.y-drop*f,z=a.z+span*f;
+        scenery.ellipsoid([x,y-.56+.24*k,z],[radius,radius*(.81+.4*f),span*.63],
+          k>.4?'#908779':k<-.3?'#5b6155':'#756e5c',6,3,.32*k,i+f);
+      }
+      const l=[left[0]+side*(.57+.3*Math.sin(i-1)),a.y+.11,left[2]];
+      const r=[right[0]+side*(.57+.3*Math.sin(i)),b.y+.11,right[2]];
+      const base=[l[0]+side*1.6,a.y-3,l[2]],end=[r[0]+side*1.6,b.y-3,r[2]];
+      scenery.quad([left[0],a.y-3,left[2]],[right[0],b.y-3,right[2]],r,l,'#817761',[-side*.91,.41,0]);
+      scenery.quad(l,r,end,base,i%2?'#948c73':'#797c61',[side*.56,.83,0]);
+    }
+  }
+}

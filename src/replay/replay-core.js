@@ -1,4 +1,5 @@
 // @ts-check
+import { routeRules } from '../data/routes.js';
 import { MAX_RUN_MS, SAMPLE_MS } from '../core/clock.js';
 import { dot, lerpPoint, mix, subtract } from '../core/math.js';
 import { maxBikeSpeed, vehicleChoices } from '../ride/vehicles.js';
@@ -6,13 +7,13 @@ import { rideElevation } from '../world/query.js';
 
 export const MAX_REPLAY_SAMPLES = 8200;
 
-/** @param {string} vehicle */
-export function recordingRules(vehicle) {
+/** @param {string} vehicle @param {boolean} [workshop] */
+export function recordingRules(vehicle,workshop=false) {
   const choice = /** @type {{ recordLimit?: number, recordInterval?: number } | undefined} */ (
     /** @type {Record<string, any>} */ (vehicleChoices)[vehicle]
   );
   return {
-    limit: choice?.recordLimit ?? MAX_RUN_MS,
+    limit: workshop ? routeRules.workshopTimeMs : choice?.recordLimit ?? MAX_RUN_MS,
     interval: choice?.recordInterval ?? SAMPLE_MS,
   };
 }

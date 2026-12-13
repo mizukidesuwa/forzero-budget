@@ -1,6 +1,7 @@
 import { replayAt } from '../replay/ghost.js';
 import { advanceMapReplay, mapReplay, replayGapAt } from '../replay/map-replay.js';
 import { open } from '../replay/replay-player.js';
+import { mapView,mapProjection } from './map-viewport.js';
 import { resolveMap } from '../world/registry.js';
 import { message, setLabel, translate } from './language.js';
 
@@ -195,7 +196,7 @@ export function drawArchivedReplay(canvas, width, height, dpr, { player }, frame
   ctx.fillRect(0, 0, width, height);
   const { view } = frame ?? {};
   if (!view?.map) return;
-  const { project } = view.map.projection(width, height, 18);
+  const {project}=mapProjection(view.map.projection(width,height,18),mapView(canvas),width,height);
   const colorFor = id => replayColors[player.record.participants.findIndex(person => person.participantId === id) % replayColors.length];
   function path(points) {
     ctx.beginPath();

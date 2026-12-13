@@ -1,39 +1,103 @@
-import { ROAD_Y, UP, WATER_Y, mix, normalize, range } from '../../../core/math.js';
+import { ROAD_Y, UP, WATER_Y, mix, normalize, range, rgb } from '../../../core/math.js';
 import { Shape } from '../../../core/shape.js';
 import { campusGeometry as style, campusTraffic } from '../../../data/campus-survey.js';
+import { campusEnglish } from '../../../data/campus-english.js';
 import {
+  emitWoodlandFloor, emitFloweringTree, emitParkDirectionSign, emitRockCascade, emitTrailPost,
   emitCityTrafficVehicle, emitMountainTree, emitParkPavilion, emitRailFence, emitReedClump,
 } from '../../assets/index.js';
 import {
-  campusFootprint, cityVehicles, courseFrame, emitTerrain, foliage, offsetVertex, pavement, scenery, treeSites,
+  campusFootprint, cityVehicles, courseFrame, emitTerrain, foliage, masonry, namedSign, plate, road, water, offsetVertex, pavement, scenery, treeSites,
 } from '../../geometry.js';
 
-function hills({survey,elevation},put) {
+// Clip gravel against the terrain triangles themselves. Interpolating X, Y
+// and Z on each cut keeps the full width on the ground even at the crest.
+function trailFace(points,normal) {
+  if(points.every(p=>Math.abs(p.offset)>style.trailHalf)) return;
+  for(const side of [-1,1]) {
+    const clipped=[];
+    let a=points.at(-1);
+    for(const b of points) {
+      const limit=side*style.trailHalf;
+      const inside=b.offset*side<=style.trailHalf;
+      if(inside!==(a.offset*side<=style.trailHalf)) {
+        const t=(limit-a.offset)/(b.offset-a.offset);
+        clipped.push({x:mix(a.x,b.x,t),z:mix(a.z,b.z,t),y:mix(a.y,b.y,t),offset:limit});
+      }
+      if(inside) clipped.push(b);
+      a=b;
+    }
+    points=clipped;
+  }
+  const centre=rgb(style.trailTint),edge=rgb(style.trailEdge);
+  const indices=points.map(({x,y,z,offset})=>{
+    const fade=(offset/style.trailHalf)**4;
+    return road.vertex([x,y+style.trailLift,z],normal,centre.map((c,i)=>mix(c,edge[i],fade)));
+  });
+  for(let i=2;i<indices.length;i++) road.indices.push(indices[0],indices[i-1],indices[i]);
+}
+
+function wayfinding({trails,elevation},put) {
+  for(const {path,name} of trails) {
+    for(const side of [1,-1]) {
+      const d=side===1 ? style.trailSignInset : path.length-style.trailSignInset;
+      const frame=courseFrame(path,d);
+      const [x,,z]=offsetVertex(frame,side*(path.width+3.3),0);
+      const y=elevation(x,z), yaw=Math.atan2(-side*frame.f[0],-side*frame.f[2]);
+      emitParkDirectionSign({x,y,z,yaw,title:name,subtitle:campusEnglish[name]+'  /  GRAVEL'},{scenery,namedSign,plate});
+      for(const u of [-1.53,1.53]) put(x+u*Math.cos(yaw),z-u*Math.sin(yaw),.12,.12,yaw,y+2.52);
+    }
+    for(let d=style.trailPostPitch;d<path.length-style.runIn;d+=style.trailPostPitch) {
+      const side=Math.round(d/style.trailPostPitch)%2?1:-1;
+      const [x,,z]=offsetVertex(courseFrame(path,d),side*(path.width+style.postOffset),0);
+      const y=elevation(x,z);
+      emitTrailPost({x,y,z,firm:false},{masonry});
+      put(x,z,.5,.5,0,y+1.02);
+    }
+    for(let i=1;i*style.fernPitch<path.length-style.runIn;i++) {
+      const side=Math.cos(i*1.24)<0?-1:1;
+      const [x,,z]=offsetVertex(courseFrame(path,i*style.fernPitch),side*(path.width+1.45+.4*Math.sin(i)),0);
+      emitWoodlandFloor({x,y:elevation(x,z),z,size:.75+.29*Math.sin(i*23),yaw:i},{foliage});
+    }
+    for(let i=1;i*style.trailChips<path.length;i++) {
+      const frame=courseFrame(path,i*style.trailChips);
+      const [x,,z]=offsetVertex(frame,Math.sin(i*16.41)*path.width*.88,0);
+      const at=(u,v)=>[x+u,elevation(x+u,z+v)+style.trailLift+.009,z+v];
+      road.triangle(at(-.09,0),at(.05,.077),at(.08,-.064),style.scree[i%style.scree.length],UP);
+    }
+  }
+}
+
+function hills(layout,put) {
+  const {survey,grid,elevation,gravel,wet}=layout;
   if(!survey.hills.length) return;
   const step=style.hillStep;
-  const lowX=Math.min(...survey.hills.map(h=>h.x-h.rx))-step;
-  const lowZ=Math.min(...survey.hills.map(h=>h.z-h.rz))-step;
-  const highX=Math.max(...survey.hills.map(h=>h.x+h.rx))+step;
-  const highZ=Math.max(...survey.hills.map(h=>h.z+h.rz))+step;
-  const at=(x,z)=>[x,elevation(x,z),z];
+  const pos=({x,y,z})=>[x,y,z];
   emitTerrain(mesh=>{
-    for(let x=lowX;x<highX;x+=step) for(let z=lowZ;z<highZ;z+=step) {
-      const a=at(x,z), b=at(x,z+step), c=at(x+step,z+step), d=at(x+step,z);
-      if(!(a[1]||b[1]||c[1]||d[1])) continue;
-      const normal=normalize([a[1]+b[1]-c[1]-d[1],2*step,a[1]+d[1]-b[1]-c[1]]);
-      mesh.quad(a,b,c,d,'#859e58',normal);
+    for(let i=1;i<grid.length;i++) for(let j=1;j<grid[i].length;j++) {
+      const a=grid[i-1][j-1],b=grid[i-1][j],c=grid[i][j],d=grid[i][j-1];
+      const raised=a.y||b.y||c.y||d.y;
+      const normal=raised?normalize([a.y+b.y-c.y-d.y,2*step,a.y+d.y-b.y-c.y]):UP;
+      if(raised) mesh.quad(pos(a),pos(b),pos(c),pos(d),'#859e58',normal);
+      trailFace([a,b,c],normal);
+      trailFace([a,c,d],normal);
     }
   });
-  const summit=survey.hills[0];
-  emitParkPavilion({x:summit.x,z:summit.z,y:summit.h},{scenery,footprint:put});
-  // Anchor the rows to the summit so adjusting the foot of a slope keeps the
-  // gaps through the grove open. Allow half a terrain cell of scatter.
-  const anchor=summit.x+step/2;
-  const first=anchor-Math.ceil((anchor-lowX)/style.hillTrees)*style.hillTrees;
-  for(let i=first;i<highX;i+=style.hillTrees) for(let j=lowZ;j<highZ;j+=style.hillTrees) {
-    const x=i+range(-step/2,step/2),z=j+range(-step/2,step/2),y=elevation(x,z);
-    if(y<.15 || Math.hypot(x-summit.x,z-summit.z)<10) continue;
-    emitMountainTree({x,y,z,height:range(7,11),habitat:'ridge'},{scenery,foliage});
+  wayfinding(layout,put);
+  emitRockCascade({sections:survey.cascade},{water,scenery});
+  for(const {center:[x,z]} of survey.pavilions) {
+    emitParkPavilion({x,z,y:elevation(x,z)},{scenery,footprint:put});
+  }
+  // The grove has its own deterministic scatter, independent of the city
+  // planting stream. Leave the riding line, pavilion and river banks open.
+  const first=grid[0][0],last=grid.at(-1).at(-1);
+  for(let i=first.x;i<last.x;i+=style.hillTrees) for(let j=first.z;j<last.z;j+=style.hillTrees) {
+    const x=i+Math.sin(j*3+i)*step*.5,z=j+Math.cos(i*2-j)*step*.5,y=elevation(x,z);
+    if(y<.15 || gravel(x,z,style.trailMargin) || wet(x,z) ||
+      survey.pavilions.some(({center:[u,v]})=>Math.hypot(x-u,z-v)<8)) continue;
+    const h=Math.sin(2*x+z);
+    if(survey.cascade.length && h>.964) emitFloweringTree({x,y,z,size:1.3,yaw:i,cherry:true},{scenery,foliage});
+    else emitMountainTree({x,y,z,height:9+2*h,roadside:h<-.93 && gravel(x,z,12),habitat:survey.cascade.length?'ridge':'grove'},{scenery,foliage});
     treeSites.push({x,z,r:4,color:0});
   }
 }
@@ -86,6 +150,8 @@ export function landscape(layout,solids) {
     if(bank.length<=5) continue;
     for(let i=1;i<bank.length;i++) {
       const [x,z]=bank[i-1],[u,v]=bank[i];
+      const mouth=layout.survey.cascade.at(-1);
+      if(mouth && z===mouth.z && v===mouth.z && Math.abs((x+u)*.5-mouth.x)<mouth.half) continue;
       const len=Math.hypot(u-x,v-z), nx=(v-z)/len,nz=(x-u)/len;
       const sign=layout.wet((x+u)/2+nx,(z+v)/2+nz)?-1:1;
       const tone=i%3?'#b9b8a0':'#b4b594';
@@ -93,7 +159,7 @@ export function landscape(layout,solids) {
       scenery.quad(edge(0,.023,0),edge(1,.023,0),edge(1,.026,1.45),edge(0,.026,1.45),tone);
       for(let j=style.banks/2;j<len;j+=style.banks) {
         const t=j/len,[px,,pz]=edge(t,0,range(4.3,7));
-        if(layout.paved(px,pz,4)||layout.wet(px,pz)||layout.plaza(px,pz)) continue;
+        if(layout.gravel(px,pz,3)||layout.elevation(px,pz)>.01||layout.paved(px,pz,4)||layout.wet(px,pz)||layout.plaza(px,pz)) continue;
         if(i%3!==1) {
           emitMountainTree({x:px,y:0,z:pz,height:range(5,9),habitat:'bank',roadside:j<6},{scenery,foliage});
           treeSites.push({x:px,z:pz,r:3,color:2});
