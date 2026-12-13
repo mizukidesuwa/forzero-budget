@@ -1,3 +1,4 @@
+import { ROAD_Y } from '../../../core/math.js';
 import { worldState } from '../../../core/state.js';
 import { campusGeometry } from '../../../data/campus-survey.js';
 import { mapDefinition } from '../../../data/maps.js';
@@ -38,6 +39,18 @@ export function installCampus(id,survey) {
     getCampusPlan:()=>plan,
     getRoads:()=>paths,
     rideElevation:layout.elevation,
+    // Course paint, arch supports and both faces of each banner are built at
+    // road datum. Deck rise, where present, is already on the input mesh.
+    raiseMesh({vertices}) {
+      for(let i=0;i<vertices.length;i+=11) {
+        const x=vertices[i],z=vertices[i+2],base=vertices[i+1],height=layout.elevation(x,z);
+        if(!height) continue;
+        // A short arrow spans two terrain triangles at a crest. Keep its
+        // chord above the gravel without raising the foot of an arch.
+        const paint=base>=ROAD_Y && base<=ROAD_Y+campusGeometry.trailLift && layout.gravel(x,z);
+        vertices[i+1]+=height+(paint?campusGeometry.trailPaintLift:0);
+      }
+    },
     buildTraffic:()=>buildCampusTraffic(layout),
     buildingAt,safeToRide,waterHazardAt,
     surfaceAt:firm,

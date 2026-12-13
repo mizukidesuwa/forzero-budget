@@ -61,12 +61,73 @@ const views={
 };
 await mkdir(out,{recursive:true});
 
+// A second, flat campus floor would double-cover the hill footprint.
+// Integrate the XZ projection of every terrain face and independently
+// compare rendered triangles with the original ride-height sampler.
+function checkTerrain(id,query,bounds) {
+  const {indices,vertices}=game.terrain;
+  const {minX,maxX,minZ,maxZ}=bounds;
+  let area=0;
+  for(let i=0;i<indices.length;i+=3) {
+    const a=indices[i]*11,b=indices[i+1]*11,c=indices[i+2]*11;
+    const dx=vertices[b]-vertices[a],dz=vertices[b+2]-vertices[a+2];
+    const ex=vertices[c]-vertices[a],ez=vertices[c+2]-vertices[a+2];
+    const twice=dz*ex-dx*ez;
+    assert.ok(twice>0,id+' inverted ground face');
+    area+=twice*.5;
+    for(const index of [a,b,c]) {
+      assert.ok(vertices[index]>=minX && vertices[index]<=maxX &&
+        vertices[index+2]>=minZ && vertices[index+2]<=maxZ);
+    }
+    const x=vertices[a]+(dx+ex)/3,z=vertices[a+2]+(dz+ez)/3;
+    const y=(vertices[a+1]+vertices[b+1]+vertices[c+1])/3;
+    assert.ok(Math.abs(y-query.rideElevation(x,z))<1e-7,id+' unequal terrain at '+[x,z]);
+  }
+  assert.ok(Math.abs(area-(maxX-minX)*(maxZ-minZ))<.001,id+' ground overlap or gap');
+}
+
+// Check decorations after the same chunking and float conversion as WebGL.
+// Fixed-course riding alone would miss a buried banner or braking ribbon.
+function checkTrailMarkers(event,query) {
+  const buffers=[],decals=[];
+  game.courseDecor({Mesh:class{constructor(geometry,material,canvas) {
+    if(canvas) decals.push(geometry);
+    buffers.push(geometry);
+  }}},event);
+  assert.equal(decals.length,event.gates.length*2);
+  let inspected=0;
+  for(const {vertices:v} of buffers) for(let i=0;i<v.length;i+=11) {
+    const gap=v[i+1]-query.rideElevation(v[i],v[i+2]);
+    assert.ok(gap>=-1e-4 && gap<6.1,event.id+' decor clearance '+gap);
+    inspected++;
+  }
+  for(const {vertices:v} of decals) {
+    assert.equal(v.length,44);
+    // The 53 cm sign is centred 5.31 metres over the surface.
+    for(let i=0;i<v.length;i+=11) {
+      const expected=5.31+(i<22?-.265:.265);
+      assert.ok(Math.abs(v[i+1]-query.rideElevation(v[i],v[i+2])-expected)<1e-4,'Banner edge height');
+    }
+  }
+  for(const {vertices:v,indices} of buffers.slice(-2)) {
+    assert.ok(indices.length>0);
+    for(let k=0;k<indices.length;k+=3) {
+      const [a,b,c]=[indices[k]*11,indices[k+1]*11,indices[k+2]*11];
+      const [x,y,z]=[0,1,2].map(i=>(v[a+i]+v[b+i]+v[c+i])/3);
+      const gap=y-query.rideElevation(x,z);
+      assert.ok(gap>game.ROAD_Y && gap<.1,event.id+' road guidance clearance '+gap);
+    }
+  }
+  return inspected;
+}
+
 function checkGround(id) {
   game.setActiveCampus(id);
   game.buildRidingScene(id);
   const query=game.createWorldQuery(id);
   const provider=game.getCampusProvider(id);
   const {display,mapRevision}=mapDefinition(id);
+  checkTerrain(id,query,display.bounds);
   const {roads,lots,nodes,routes,labels,trails}=provider.getCampusPlan();
   for(const value of [...lots,...roads].map(item=>item.name).concat(labels.map(([key])=>key),
     trails.flatMap(r=>[r.name,r.description,...r.gates.map(([,name])=>name)]),
@@ -113,6 +174,7 @@ function checkTrail(id) {
   const event=game.coursesByCampus[id].find(e=>e.id===courseId);
   const expected=id==='gdut'?{peak:7.6,gates:5}:{peak:15,gates:7};
   assert.equal(event.gates.length,expected.gates);
+  const decorVertices=['forward','reverse'].map(direction=>checkTrailMarkers(getCourseVariant(event,{direction}),query));
   assert.ok(Math.abs(event.elevation.gain-expected.peak)<.25);
   assert.ok(Math.abs(event.elevation.loss-expected.peak)<.25);
   assert.equal(getCourseVariant(event,{direction:'reverse'}).elevation.gain,event.elevation.loss);
@@ -176,7 +238,7 @@ function checkTrail(id) {
       assert.ok(query.buildingAt(u,v) && Math.abs(query.rideElevation(x,z)-query.rideElevation(u,v))<.01);
     }
   }
-  return {courseId,samples,peak,up,down,free,waterSamples,gain:event.elevation.gain,loss:event.elevation.loss};
+  return {courseId,samples,peak,up,down,free,waterSamples,decorVertices,gain:event.elevation.gain,loss:event.elevation.loss};
 }
 
 function checkObstacles(id) {

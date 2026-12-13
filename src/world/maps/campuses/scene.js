@@ -1,7 +1,7 @@
-import { ROAD_Y, UP } from '../../../core/math.js';
+import { ROAD_Y } from '../../../core/math.js';
 import { campusGeometry as style } from '../../../data/campus-survey.js';
 import { emitWaterBasin } from '../../assets/index.js';
-import { campusFootprint, emitTerrain, masonry, road, water } from '../../geometry.js';
+import { campusFootprint, masonry, road, water } from '../../geometry.js';
 import { landscape, markings } from './grounds.js';
 import { squares, plantAvenues } from './avenues.js';
 import { buildLandmark } from './landmarks.js';
@@ -37,16 +37,15 @@ function layStreets(layout) {
         pave(road,[[x+nx,z+nz],[u+nx,v+nz],[u-nx,v-nz],[x-nx,z-nz]],ROAD_Y,color);
       }
       for (const {p:[x,,z]} of rows) {
-        pave(road,Array.from({length:12},(_,i)=>[x+w*Math.cos(i*Math.PI/6),z+w*Math.sin(i*Math.PI/6)]),ROAD_Y,color);
+        pave(road,Array.from({length:style.pavingSides},(_,i)=>[x+w*Math.cos(i*Math.PI*2/style.pavingSides),z+w*Math.sin(i*Math.PI*2/style.pavingSides)]),ROAD_Y,color);
       }
     }
   }
 }
 
 /** @param {import('./layout.js').CampusLayout} layout @param {import('../../../data/maps.cjs').MapBounds} bounds */
-export function buildCampusScene(layout,{minX,maxX,minZ,maxZ}) {
+export function buildCampusScene(layout,bounds) {
   const solids=[];
-  emitTerrain(mesh=>mesh.quad([minX,0,minZ],[minX,0,maxZ],[maxX,0,maxZ],[maxX,0,minZ],style.grass,UP));
   layStreets(layout);
   for (const bank of layout.survey.lakes) {
     emitWaterBasin({bank,...style},{water,opening:(x,z)=>layout.paved(x,z)?1:0});
@@ -54,7 +53,7 @@ export function buildCampusScene(layout,{minX,maxX,minZ,maxZ}) {
   for (const lot of layout.survey.lots) {
     buildLandmark(lot,(x,z,w,d,yaw,top)=>solids.push({...campusFootprint(x,z,w,d,yaw,top),name:lot.name}));
   }
-  landscape(layout,solids);
+  landscape(layout,solids,bounds);
   markings(layout);
   plantAvenues(layout,solids);
   return solids;

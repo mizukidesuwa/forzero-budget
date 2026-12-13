@@ -1,5 +1,11 @@
 # 更新日志（CHANGELOG）
 
+## 5.4.1 — 双校越野赛道修复
+
+- 修复郑大「厚山越野」和广工「南坡林径」的检查门、横幅、方向箭头和刹车线埋入山坡的问题。两校通过 `src/world/maps/campuses/provider.js` 按骑行地形放置赛道标记。保留原路网修订、赛道布局、计时、成绩和录像。
+- `src/world/maps/campuses/{scene,grounds,layout}.js` 将平地与坡面拼接为一层，合并共面网格并裁掉被路口完全遮挡的碎石。全图静态三角面数在郑大由 373,134 降至 372,517，在广工由 348,959 降至 348,934。
+- `node scripts/verify-campuses.mjs` 增加地面覆盖范围、三角面高度和正反向比赛标记检查。两校实跑、`--generated`、`node scripts/verify-map-assets-perf.mjs --uploads`、`node scripts/verify-esm-parity.mjs`、`npm run lint`、`npm run typecheck`、`npm run build` 均通过，未改验收基线。
+
 ## 5.4.0 — 校园车流与越野
 
 - **大地图与手机工坊**　双指缩放、单指拖动、滚轮和按钮可把地图放大到 12 倍。点按路口吸附选线，支持定位、全图、收起面板、显示相邻路段和缩放复盘。坐标换算与手势入口为 `src/ui/{map-viewport,map-navigation,map-controls,minimap}.js`。

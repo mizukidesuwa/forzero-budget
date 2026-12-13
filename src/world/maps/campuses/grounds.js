@@ -12,7 +12,7 @@ import {
 
 // Clip gravel against the terrain triangles themselves. Interpolating X, Y
 // and Z on each cut keeps the full width on the ground even at the crest.
-function trailFace(points,normal) {
+function trailFace(points,normal,coveredByStreet) {
   if(points.every(p=>Math.abs(p.offset)>style.trailHalf)) return;
   for(const side of [-1,1]) {
     const clipped=[];
@@ -29,6 +29,7 @@ function trailFace(points,normal) {
     }
     points=clipped;
   }
+  if(points.length<3 || (points.every(p=>p.y===0) && coveredByStreet(points))) return;
   const centre=rgb(style.trailTint),edge=rgb(style.trailEdge);
   const indices=points.map(({x,y,z,offset})=>{
     const fade=(offset/style.trailHalf)**4;
@@ -37,7 +38,7 @@ function trailFace(points,normal) {
   for(let i=2;i<indices.length;i++) road.indices.push(indices[0],indices[i-1],indices[i]);
 }
 
-function wayfinding({trails,elevation},put) {
+function wayfinding({trails,elevation,coveredByStreet},put) {
   for(const {path,name} of trails) {
     for(const side of [1,-1]) {
       const d=side===1 ? style.trailSignInset : path.length-style.trailSignInset;
@@ -63,26 +64,74 @@ function wayfinding({trails,elevation},put) {
       const frame=courseFrame(path,i*style.trailChips);
       const [x,,z]=offsetVertex(frame,Math.sin(i*16.41)*path.width*.88,0);
       const at=(u,v)=>[x+u,elevation(x+u,z+v)+style.trailLift+.009,z+v];
-      road.triangle(at(-.09,0),at(.05,.077),at(.08,-.064),style.scree[i%style.scree.length],UP);
+      const a=at(-.09,0),b=at(.05,.077),c=at(.08,-.064);
+      if(Math.max(a[1],b[1],c[1])<ROAD_Y && coveredByStreet([a,b,c].map(([x,,z])=>({x,z})))) continue;
+      road.triangle(a,b,c,style.scree[i%style.scree.length],UP);
     }
   }
+}
+
+function groundSurface({survey,grid,coveredByStreet},{minX,maxX,minZ,maxZ}) {
+  if(!survey.hills.length) {
+    emitTerrain(mesh=>mesh.quad([minX,0,minZ],[minX,0,maxZ],[maxX,0,maxZ],[maxX,0,minZ],style.grass,UP));
+    return;
+  }
+  const step=style.hillStep;
+  const pos=({x,y,z})=>[x,y,z];
+  const slope='#859e58';
+  emitTerrain(mesh=>{
+    // Tile the full extent once. The zero-height border extends outward
+    // to the map bounds. Merge equal planes, keeping every bend and the
+    // NW–SE diagonal used by the physics sampler in non-planar cells.
+    const nx=grid.length-1,nz=grid[0].length-1;
+    const panels=[];
+    let active=new Map();
+    for(let j=1;j<=nz;j++) {
+      const row=[];
+      for(let i=1;i<=nx;i++) {
+        const a=grid[i-1][j-1],b=grid[i-1][j],c=grid[i][j],d=grid[i][j-1];
+        const raised=Boolean(a.y||b.y||c.y||d.y);
+        const normal=raised?normalize([a.y+b.y-c.y-d.y,2*step,a.y+d.y-b.y-c.y]):UP;
+        trailFace([a,b,c],normal,coveredByStreet);
+        trailFace([a,c,d],normal,coveredByStreet);
+        if(Math.abs(a.y+c.y-b.y-d.y)>style.planeTolerance) {
+          mesh.quad(pos(a),pos(b),pos(c),pos(d),slope,normal);
+          continue;
+        }
+        const dx=d.y-a.y,dz=b.y-a.y;
+        const last=row.at(-1);
+        if(last && last.right===i-1 && last.raised===raised &&
+            Math.abs(last.dx-dx)<style.planeTolerance && Math.abs(last.dz-dz)<style.planeTolerance) last.right=i;
+        else row.push({left:i-1,right:i,top:j-1,bottom:j,raised,dx,dz,normal});
+      }
+      const next=new Map();
+      for(const span of row) {
+        const prev=active.get(span.left);
+        if(prev && prev.right===span.right && prev.raised===span.raised &&
+            Math.abs(prev.dx-span.dx)<style.planeTolerance && Math.abs(prev.dz-span.dz)<style.planeTolerance) {
+          prev.bottom=j;
+          next.set(span.left,prev);
+        } else {
+          panels.push(span);
+          next.set(span.left,span);
+        }
+      }
+      active=next;
+    }
+    const corner=(i,j)=>{
+      const {x,y,z}=grid[i][j];
+      return [i===0?minX:i===nx?maxX:x,y,j===0?minZ:j===nz?maxZ:z];
+    };
+    for(const {left:l,right:r,top:t,bottom:b,raised,normal} of panels) {
+      mesh.quad(corner(l,t),corner(l,b),corner(r,b),corner(r,t),raised?slope:style.grass,normal);
+    }
+  });
 }
 
 function hills(layout,put) {
   const {survey,grid,elevation,gravel,wet}=layout;
   if(!survey.hills.length) return;
   const step=style.hillStep;
-  const pos=({x,y,z})=>[x,y,z];
-  emitTerrain(mesh=>{
-    for(let i=1;i<grid.length;i++) for(let j=1;j<grid[i].length;j++) {
-      const a=grid[i-1][j-1],b=grid[i-1][j],c=grid[i][j],d=grid[i][j-1];
-      const raised=a.y||b.y||c.y||d.y;
-      const normal=raised?normalize([a.y+b.y-c.y-d.y,2*step,a.y+d.y-b.y-c.y]):UP;
-      if(raised) mesh.quad(pos(a),pos(b),pos(c),pos(d),'#859e58',normal);
-      trailFace([a,b,c],normal);
-      trailFace([a,c,d],normal);
-    }
-  });
   wayfinding(layout,put);
   emitRockCascade({sections:survey.cascade},{water,scenery});
   for(const {center:[x,z]} of survey.pavilions) {
@@ -142,8 +191,9 @@ function crossings(layout,put) {
   }
 }
 
-export function landscape(layout,solids) {
+export function landscape(layout,solids,bounds) {
   const put=(x,z,w,d,yaw,top)=>solids.push(campusFootprint(x,z,w,d,yaw,top));
+  groundSurface(layout,bounds);
   hills(layout,put);
   crossings(layout,put);
   for (const bank of layout.survey.lakes) {
