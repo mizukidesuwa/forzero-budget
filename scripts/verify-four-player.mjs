@@ -16,6 +16,8 @@ const { protocol } = tuning190;
 // Real localhost HTTP, four isolated browser profiles and real WebRTC data
 // channels. --drive uses accelerated fixed-step auto-driving; without it finish
 // times are simulated API submissions.
+const rush = process.argv.includes('--rush');
+const longRoute = process.argv.includes('--long');
 const drive = process.argv.includes('--drive');
 const networkOnly = process.argv.includes('--network-only');
 const hostRenderOnly = process.argv.includes('--host-render-only');
@@ -24,6 +26,7 @@ const campus = process.argv.find(arg=>arg.startsWith('--campus='))?.slice(9);
 const routeKind = process.argv.find(arg=>arg.startsWith('--route-kind='))?.slice(13) ?? 'fixed';
 assert.ok(!campus || ['gdut','zzu'].includes(campus) && !shunde2);
 assert.ok(['fixed','network','seed'].includes(routeKind));
+assert.ok(!longRoute || campus && routeKind==='network');
 const selectedDistrict = campus ? districtSceneForMap(campus) : districtScene();
 const {start:districtStart}=selectedDistrict;
 
@@ -31,10 +34,13 @@ async function campusReference(id) {
   const game=await import('../src/test-exports.js');
   game.setActiveCampus(id);
   game.buildRidingScene(id);
-  let event=game.coursesByCampus[id][0];
+  const fixed=process.argv.find(arg=>arg.startsWith('--course='))?.slice(9);
+  let event=fixed?game.coursesByCampus[id].find(e=>e.id===fixed):game.coursesByCampus[id][0];
+  assert.ok(event && (!fixed || routeKind==='fixed'),'Unknown fixed campus course '+fixed);
   if(routeKind==='seed') event=game.makeSeedCourse(game.readSeedCode('326',id),id);
   if(routeKind==='network') {
-    const names=game.getCampusProvider(id).getCampusPlan().routes[1].nodes;
+    const names=longRoute?(id==='gdut'?'south outerA east metro westJoin cricket culture cs south':'southL pine north med southR southL').split(' '):
+      game.getCampusProvider(id).getCampusPlan().routes[1].nodes;
     const draft=game.buildCustomNetworkRoute(id,names,game.networkForCampus(id));
     event=game.resolveRouteRef(draft.code,{networkFor:game.networkForCampus,makeNetworkCourse:game.makeNetworkCourse}).event;
   }
@@ -150,6 +156,7 @@ try {
       u.onlineBudgetRange.hidden && u.onlineJoinForm.contains(u.onlineHostInput);
   })()`),'One compact settings form and a visible join form on mobile');
   await rpc('Emulation.clearDeviceMetricsOverride',{},setupPage.sessionId);
+  if(rush) await setupPage.evalPage("(()=>{const u=__FORZERO__.ui;u.onlineTraffic.value='rush';u.onlineCollision.checked=false})()");
   await setupPage.evalPage("(()=>{const u=__FORZERO__.ui;u.onlineFormat.value='bo1';u.onlineTuningTime.value='0';u.onlineCreate.click()})()");
   await wait(pages[0], '__FORZERO__.onlineRoom&&__FORZERO__.onlineRoom.course&&__FORZERO__.onlineRoom.clockReady', 'create room');
   const code = await pages[0].evalPage('__FORZERO__.onlineRoom.state.code');
@@ -437,16 +444,28 @@ try {
   assert.match(multiLapRank.ahead,/第 1 \/ 4 名/);
   assert.equal(multiLapRank.hidden,true,'A legacy pose cannot determine a rank on overlapping laps');
   if (drive) {
+    if(rush) {
+      const samples=await Promise.all(pages.map(async page=>{
+        await wait(page,"__FORZERO__.race.phase==='race'",'rush start');
+        return page.evalPage(`(()=>{const f=__FORZERO__,t=f.race.raceTraffic,s=f.onlineRoom.state;
+          return [s.traffic,t.mode,t.seed,s.round.deadline-s.round.goAt,t.vehicles.map(a=>[a.kind,a.start,a.offset,a.direction])]})()`);
+      }));
+      assert.deepEqual(samples[0].slice(0,2),['rush','rush']);
+      if(longRoute) assert.equal(samples[0][3],3600000);
+      assert.ok(samples[0][4].length>0);
+      for(const sample of samples) assert.deepEqual(sample,samples[0]);
+      console.log('PASS: matching rush traffic on all four clients',samples[0][4].length);
+    }
     console.log('[7/7] Auto-driving four laps with accelerated fixed physics steps...');
     for (const page of pages) {
       await wait(page, "__FORZERO__.race.phase==='race'", 'actual race start');
       await page.evalPage(`(()=>{
         const f=__FORZERO__, race=f.race;
-        let nearest=0,steps=0;const advance=race.advance;
+        let nearest=0,steps=0;const advance=race.advance,limit=Math.max(55000,Math.ceil(race.event.length/7+60)*110);
         window.qaLap=null;
         race.advance=function(dt,input){
           if(this.phase!=='race')return advance.call(this,dt,input);
-          for(let j=0;j<60 && this.phase==='race' && steps<55000;j++,steps++){
+          for(let j=0;j<60 && this.phase==='race' && steps<limit;j++,steps++){
             const rider=this.rider,event=this.event,rows=event.path.rows,p=rider.position;
             let error=Infinity;
             for(let k=Math.max(0,nearest-7);k<Math.min(rows.length,nearest+76);k++){
@@ -460,7 +479,7 @@ try {
             if(Math.abs(angle)>.38)goal=Math.min(goal,7.9);if(Math.abs(angle)>.75)goal=Math.min(goal,5.4);
             advance.call(this,1/110,{gas:rider.speed<goal-.06,brake:rider.speed>goal+.32,left:angle<-.025,right:angle>.025,sprint:false});
           }
-          if(this.phase==='done'||steps>=55000){window.qaLap={phase:this.phase,steps,elapsed:this.elapsed,
+          if(this.phase==='done'||steps>=limit){window.qaLap={phase:this.phase,steps,elapsed:this.elapsed,
             gates:this.event.gates.length,splits:Array.from(this.splits),rejoined:Number.isFinite(this.lastRejoin)};delete this.advance;}
         };
       })()`);

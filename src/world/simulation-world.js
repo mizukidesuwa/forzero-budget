@@ -1,6 +1,6 @@
 // @ts-check
 import { worldState } from '../core/state.js';
-import { campusFixtures, cityVehicles } from './geometry.js';
+import { campusFixtures, trafficSources } from './geometry.js';
 import { createWorldQuery } from './query.js';
 
 /** Retain collision indices and actor definitions, never scene meshes or GPU resources.
@@ -15,5 +15,5 @@ export function captureSimulationWorld(campus, revision = null) {
   const scene = { activeCampus: campus, ridingObstacles, indexedRoads, groundSurfaces, fixtures: campusFixtures.slice() };
   const query = createWorldQuery(campus, index.mapRevision, scene);
   if (!query.available) throw new Error('Unavailable simulation map revision');
-  return Object.freeze({ query, actors: cityVehicles.slice() });
+  return Object.freeze({ query, actors: trafficSources() });
 }

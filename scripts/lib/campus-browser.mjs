@@ -44,6 +44,54 @@ export function campusControls({call,evaluate,wait,out,platform}) {
     const {data}=await call('Page.captureScreenshot',{format:'png'});
     await writeFile(resolve(out,platform+'-'+id+'-'+label+'.png'),Buffer.from(data,'base64'));
   }
+  async function mapGestures(id,map,network) {
+    const press=async name=>{
+      await evaluate("document.getElementById('"+name+"').click()");
+      await delay(100);
+    };
+    const scale=()=>evaluate("parseFloat(document.getElementById('mapScale').textContent)");
+    await press('mapFold');
+    assert.equal(await evaluate("ui.mapScreen.classList.contains('fold-map')"),true);
+    const [left,top,w,h]=await evaluate(`(()=>{const r=ui.bigMap.getBoundingClientRect();
+      return [r.left,r.top,r.width,r.height]})()`);
+    const {project}=game.resolveMap(id,map.mapRevision).projection(w,h,16);
+    const [node,u,v]=Object.entries(network.points).filter(([key])=>network.edges.get(key)?.length)
+      .map(([key,[x,z]])=>[key,...project([x,0,z])])
+      .sort((a,b)=>Math.hypot(a[1]-w/2,a[2]-h/2)-Math.hypot(b[1]-w/2,b[2]-h/2))[0];
+    const x=Math.round(left+u),y=Math.round(top+v);
+    if(touch) {
+      const fingers=d=>[{id:1,x:x-d,y},{id:2,x:x+d,y}];
+      await finger('touchStart',fingers(35));
+      for(const span of [50,80,105]) await finger('touchMove',fingers(span));
+      await finger('touchEnd');
+      await finger('touchStart',[{id:1,x,y}]);
+      await finger('touchMove',[{id:1,x:x+58,y:y+20}]);
+      await finger('touchEnd');
+    } else {
+      await call('Input.dispatchMouseEvent',{type:'mouseWheel',x,y,deltaX:0,deltaY:-550});
+      await delay(130);
+      for(const type of ['mousePressed','mouseMoved','mouseReleased']) {
+        const move=type!=='mousePressed';
+        await call('Input.dispatchMouseEvent',{type,x:x+(move?58:0),y:y+(move?20:0),button:'left',clickCount:1});
+      }
+    }
+    await delay(150);
+    assert.ok(Math.abs(await scale()-3)<.12);
+    assert.ok(await evaluate('ui.routeBuildUndo.disabled'),'Dragging and zooming must not pick a node');
+    await click({x:x+58,y:y+20});
+    assert.equal(await evaluate('ui.routeBuildUndo.disabled'),false,'Pick transformed '+node);
+    await press('mapFit');
+    assert.ok(await scale()>=4);
+    await snapshot(id,'zoom');
+    await press('mapHome');
+    assert.equal(await scale(),1);
+    await click({x:left+u,y:top+v});
+    assert.ok(await evaluate('ui.routeBuildUndo.disabled'),'Tapped the same node in both coordinate systems');
+    await press('mapLocate');
+    assert.equal(await scale(),4);
+    await press('mapHome');
+    await press('mapFold');
+  }
   async function language(lang) {
     await evaluate(`f.openSettings();ui.settingsLanguage.value='${lang}';
       ui.settingsLanguage.dispatchEvent(new Event('change'));f.closeSettings();f.updateHud();void 0`);
@@ -72,6 +120,7 @@ export function campusControls({call,evaluate,wait,out,platform}) {
     const network=game.networkForCampus(id);
     const draft=game.buildCustomNetworkRoute(id,names,network);
     assert.ok(draft.valid);
+    await mapGestures(id,map,network);
     for(const name of names) {
       const box=await evaluate(`(()=>{const c=ui.bigMap,r=c.getBoundingClientRect();
         return [r.left,r.top,c.clientWidth,c.clientHeight]})()`);
@@ -81,6 +130,9 @@ export function campusControls({call,evaluate,wait,out,platform}) {
       await click({x:left+dx,y:top+dy});
     }
     const [actual,notice]=await evaluate('[ui.routeBuilderCode.value,ui.routeBuilderStatus.textContent]');
+    await evaluate("document.getElementById('mapFit').click()");
+    await delay(120);
+    assert.equal(await evaluate("document.getElementById('routeMeter').value"),draft.totalLength);
     await snapshot(id,'workshop');
     assert.equal(actual,draft.code,notice+' '+actual+' vs '+draft.code);
     await evaluate('ui.routeBuildApply.click()');
@@ -109,12 +161,17 @@ export function campusControls({call,evaluate,wait,out,platform}) {
     }
     return {english:en.slice(0,2),workshop:actual,week,seed,touch};
   }
-  async function review(id) {
+  async function review(id,prefix='') {
     await evaluate('f.updateHud();ui.reviewMapButton.click()');
     await wait('!ui.mapReplay.hidden');
     await evaluate(`(()=>{const pick=document.getElementById('replaySplit');pick.selectedIndex=2;pick.dispatchEvent(new Event('change'));})()`);
     await wait('Number(ui.replayDetail.dataset.timeMs)===f.race.lastRun.splits[1]');
-    await snapshot(id,'replay');
+    await evaluate("document.getElementById('mapIn').click()");
+    await wait("parseFloat(document.getElementById('mapScale').textContent)>1");
+    await snapshot(id,prefix+'replay');
+    await evaluate("document.getElementById('mapOut').click()");
+    await wait("document.getElementById('mapScale').textContent==='1×'");
+    assert.equal(await evaluate('Number(ui.replayDetail.dataset.timeMs)===f.race.lastRun.splits[1]'),true);
     await evaluate('ui.mapReturn.click()');
     const score=await evaluate(`(async()=>{const s=await f.buildSaveSnapshot();
       const key=Object.keys(s.storage).find(k=>k.startsWith('checkpoints:${id}:'+f.race.event.id+':group:'));
@@ -160,8 +217,7 @@ export function campusControls({call,evaluate,wait,out,platform}) {
     assert.equal(start.remaining,0);
     assert.equal(start.started,'race');
   }
-  async function exchange(id,score) {
-    const event=game.coursesByCampus[id][0];
+  async function exchange(id,score,event=game.coursesByCampus[id][0]) {
     const source=await evaluate('f.race.lastRun');
     const ghost=game.makeGhostFile(event,source,{name:'Campus Rider',paint:'classic'});
     assert.equal(ghost.course.mapRevision,event.mapRevision);
@@ -176,7 +232,7 @@ export function campusControls({call,evaluate,wait,out,platform}) {
     await startTrial();
     await wait("f.race.phase==='race'");
     const comparison=await evaluate(`(()=>{
-      const run=(${driveFixedCourse.toString()})(f.race,f,{limitSeconds:300,maxSpeed:8.5});
+      const run=(${driveFixedCourse.toString()})(f.race,f,{limitSeconds:300,maxSpeed:${event.elevation?5.8:8.5}});
       f.updateHud();
       return [f.race.phase,run?.time,f.race.reference.name,f.race.reference.time,f.race.nextGate];
     })()`);
@@ -187,7 +243,7 @@ export function campusControls({call,evaluate,wait,out,platform}) {
     await wait('!ui.mapReplay.hidden');
     await evaluate("ui.replaySeek.value='.45';ui.replaySeek.dispatchEvent(new Event('input'))");
     await wait("ui.replayDetail.textContent.includes('速度差')");
-    await snapshot(id,'comparison');
+    await snapshot(id,event.elevation?'trail-comparison':'comparison');
     await evaluate('ui.mapReturn.click()');
     const after=await evaluate(`f.buildSaveSnapshot().then(s=>JSON.parse(s.storage[${JSON.stringify(score.key)}]).time)`);
     assert.equal(after,score.expected);

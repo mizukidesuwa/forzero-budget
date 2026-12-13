@@ -1,3 +1,4 @@
+export { trafficSources,commuters } from './world/geometry.js';
 export * from './core/clock.js';
 export * from './core/math.js';
 export * from './core/shape.js';

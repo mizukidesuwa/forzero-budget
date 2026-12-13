@@ -4,6 +4,8 @@ import { getActiveCampus, getPreferences, worldState } from '../core/state.js';
 import { CampusCourier } from '../race/courier.js';
 import { replayAt } from '../replay/ghost.js';
 import { mapReplay } from '../replay/map-replay.js';
+import { fullView,mapView,mapProjection } from './map-viewport.js';
+import { mapNavigation } from '../data/map-navigation.js';
 import { drawArchivedReplay } from './map-review.js';
 import { along, citySolid, courseFrame, footprintCorners, lotPart, offsetVertex, treeSites } from '../world/geometry.js';
 import {
@@ -131,8 +133,7 @@ export function travelPin(ctx,project,campus,compact) {
   }
 }
 
-export function uclChart(width,height,dpr,compact,event,focus,exploring,cityView) {
-  const canvas=document.createElement('canvas');
+export function uclChart(width,height,dpr,compact,event,focus,exploring,cityView,_text,camera=fullView,canvas=document.createElement('canvas')) {
   canvas.width=Math.max(1,Math.round(width*dpr));
   canvas.height=Math.max(1,Math.round(height*dpr));
   const ctx=canvas.getContext('2d');
@@ -147,8 +148,8 @@ export function uclChart(width,height,dpr,compact,event,focus,exploring,cityView
   const minX=Math.min(...corners.map(p=>p[0])),maxX=Math.max(...corners.map(p=>p[0]));
   const minY=Math.min(...corners.map(p=>p[1])),maxY=Math.max(...corners.map(p=>p[1]));
   const pad=compact?6:focus?30:16;
-  const fit=Math.max(.01,Math.min((width-2*pad)/(maxX-minX),(height-2*pad)/(maxY-minY)));
-  const left=(width-(maxX-minX)*fit)/2,top=(height-(maxY-minY)*fit)/2;
+  const fit=camera.zoom*Math.max(.01,Math.min((width-2*pad)/(maxX-minX),(height-2*pad)/(maxY-minY)));
+  const left=width*(camera.zoom/2+camera.x)-(maxX-minX)*fit/2,top=height*(camera.zoom/2+camera.y)-(maxY-minY)*fit/2;
   const project=([x,,z])=>{
     const [u,v]=turn(x,z);
     return [left+(u-minX)*fit,top+(v-minY)*fit];
@@ -270,15 +271,16 @@ export function uclChart(width,height,dpr,compact,event,focus,exploring,cityView
   return {canvas,project,unproject,width,height,dpr,event,focus,exploring,cityView};
 }
 
-export function parkChart(width,height,dpr,compact,event,focus,exploring,cityView) {
-  const canvas=document.createElement('canvas');canvas.width=width*dpr;canvas.height=height*dpr;
+export function parkChart(width,height,dpr,compact,event,focus,exploring,cityView,_text,camera=fullView,canvas=document.createElement('canvas')) {
+  canvas.width=width*dpr;canvas.height=height*dpr;
   const ctx=canvas.getContext('2d');ctx.scale(dpr,dpr);
   const pad=compact?8:24;
   const {minX,maxX,minZ,maxZ}=focus?event.extent:parkBounds;
   const centerX=(minX+maxX)/2,centerZ=(minZ+maxZ)/2;
-  const k=Math.min((width-2*pad)/(maxX-minX+18),(height-2*pad)/(maxZ-minZ+18));
-  const project=([x,,z])=>[width/2+(x-centerX)*k,height/2+(z-centerZ)*k];
-  const unproject=(x,y)=>[(x-width/2)/k+centerX,(y-height/2)/k+centerZ];
+  const k=camera.zoom*Math.min((width-2*pad)/(maxX-minX+18),(height-2*pad)/(maxZ-minZ+18));
+  const midX=width*(camera.zoom/2+camera.x),midY=height*(camera.zoom/2+camera.y);
+  const project=([x,,z])=>[midX+(x-centerX)*k,midY+(z-centerZ)*k];
+  const unproject=(x,y)=>[(x-midX)/k+centerX,(y-midY)/k+centerZ];
   const path=(points,closed=true)=>{ctx.beginPath();points.forEach((p,i)=>ctx[i?'lineTo':'moveTo'](...project(p)));if(closed) ctx.closePath();};
   ctx.fillStyle='#304f40';ctx.fillRect(0,0,width,height);
   path(parkEdgesList.map(e=>e.bank));ctx.fillStyle='#477e77';ctx.fill();
@@ -371,8 +373,7 @@ export function drawComparisonTraces(ctx, project, race, compact) {
   }
 }
 
-export function campusChart(width,height,dpr,compact,event,focus,exploring,cityView) {
-  const canvas = document.createElement('canvas');
+export function campusChart(width,height,dpr,compact,event,focus,exploring,cityView,_text,camera=fullView,canvas=document.createElement('canvas')) {
   canvas.width = Math.max(1, Math.round(width * dpr));
   canvas.height = Math.max(1, Math.round(height * dpr));
   const ctx = canvas.getContext('2d');
@@ -386,8 +387,8 @@ export function campusChart(width,height,dpr,compact,event,focus,exploring,cityV
     minZ:Math.min(mapExtent.minZ,event.extent.minZ-22),maxZ:Math.max(mapExtent.maxZ,event.extent.maxZ+22)
   } : mapExtent;
   const w=bounds.maxX-bounds.minX,h=bounds.maxZ-bounds.minZ;
-  const fit = Math.max(.02, Math.min((width - pad * 2) / w, (height - pad * 2) / h));
-  const left = (width - w * fit) * .5, top = (height - h * fit) * .5;
+  const fit = camera.zoom*Math.max(.02, Math.min((width - pad * 2) / w, (height - pad * 2) / h));
+  const left=width*(camera.zoom/2+camera.x)-w*fit/2,top=height*(camera.zoom/2+camera.y)-h*fit/2;
   const project=p=>[left+(p[0]-bounds.minX)*fit,top+(p[2]-bounds.minZ)*fit];
   const unproject=(x,y)=>[bounds.minX+(x-left)/fit,bounds.minZ+(y-top)/fit];
   const campusColor = compact ? '#344442' : '#c0c6b7';
@@ -619,7 +620,7 @@ function drawDistrictZones(ctx,project,district,compact) {
 
 const builtInCharts = { szu: campusChart, ucl: uclChart, shunde: parkChart };
 
-function surveyMap(ctx,plan,project,width,height,compact,event,showCourse) {
+function surveyMap(ctx,plan,project,width,height,compact,event,showCourse,zoom) {
   const px=Math.hypot(...project([1,0,0]).map((n,i)=>n-project([0,0,0])[i]));
   ctx.save();
   for(const {x,z,rx,rz} of plan.hills) {
@@ -629,7 +630,7 @@ function surveyMap(ctx,plan,project,width,height,compact,event,showCourse) {
     ctx.fillStyle=compact?'#3e5749':'#a5be8d';
     ctx.fill();
   }
-  for(const bank of plan.lakes) {
+  for(const bank of plan.stream.length?[...plan.lakes,plan.stream]:plan.lakes) {
     mapPath(ctx,project,bank.map(([x,z])=>[x,0,z]),true);
     ctx.fillStyle=compact?'#357282':'#73b8c9';
     ctx.fill();
@@ -647,6 +648,12 @@ function surveyMap(ctx,plan,project,width,height,compact,event,showCourse) {
   }
   ctx.lineCap='round';
   ctx.lineJoin='round';
+  for(const {path} of plan.trails) {
+    mapPath(ctx,project,path.rows.map(r=>r.p));
+    ctx.strokeStyle=compact?'#ebc694':'#956039';
+    ctx.lineWidth=Math.max(compact?1.6:2.4,px*path.width*2);
+    ctx.stroke();
+  }
   for(const r of plan.roads) {
     mapPath(ctx,project,r.nodes.map(id=>{const [x,z]=plan.nodes[id];return [x,0,z];}));
     ctx.lineWidth=Math.max(compact ? .8 : 1.4,px*r.half*2);
@@ -671,13 +678,22 @@ function surveyMap(ctx,plan,project,width,height,compact,event,showCourse) {
     ctx.strokeStyle='#f9f5e6';
     ctx.fillStyle='#2e4740';
     const taken=[];
-    for(const [label,u,v] of plan.labels) {
-      const [x,z]=plan.point(u,v), text=translate(label);
-      const half=ctx.measureText(text).width/2+4;
+    const labelGap=height<320?22:17;
+    const labels=plan.labels.map(([name,u,v])=>[name,...plan.point(u,v)]);
+    if(zoom>=mapNavigation.detailZoom) {
+      for(const line of plan.roads) {
+        const mid=Math.floor(line.nodes.length/2),a=plan.nodes[line.nodes[mid-1]],b=plan.nodes[line.nodes[mid]];
+        labels.push([line.name,(a[0]+b[0])/2,(a[1]+b[1])/2]);
+      }
+      for(const lot of plan.lots) labels.push([lot.name,lot.x,lot.z]);
+    }
+    for(const [label,x,z] of labels) {
+      const text=translate(label);
+      const half=ctx.measureText(text).width/2+7;
       const [a,b]=project([x,0,z]), cx=Math.max(half,Math.min(width-half,a));
       if(a<0 || a>width) continue;
       for(const dy of [3,-11,17]) {
-        if (b+dy<12||b+dy>height-3||taken.some(p=>Math.abs(p.y-b-dy)<14&&Math.abs(p.x-cx)<half+p.half)) continue;
+        if (b+dy<12||b+dy>height-3||taken.some(p=>Math.abs(p.y-b-dy)<labelGap&&Math.abs(p.x-cx)<half+p.half)) continue;
         taken.push({x:cx,y:b+dy,half});
         ctx.strokeText(text,cx,b+dy);
         ctx.fillText(text,cx,b+dy);
@@ -688,10 +704,9 @@ function surveyMap(ctx,plan,project,width,height,compact,event,showCourse) {
   ctx.restore();
 }
 
-function registeredMapChart(width, height, dpr, compact, event, focus, exploring, cityView) {
-  const revision = mapDefinition(event.campus)?.mapRevision;
-  const view = resolveMap(event.campus, revision);
-  const canvas = document.createElement('canvas');
+function registeredMapChart(width,height,dpr,compact,event,focus,exploring,cityView,_text,camera=fullView,canvas=document.createElement('canvas')) {
+  const revision=mapDefinition(event.campus)?.mapRevision;
+  const view=resolveMap(event.campus,revision);
   canvas.width = Math.max(1, Math.round(width * dpr));
   canvas.height = Math.max(1, Math.round(height * dpr));
   const ctx = canvas.getContext('2d');
@@ -699,13 +714,13 @@ function registeredMapChart(width, height, dpr, compact, event, focus, exploring
   ctx.fillStyle = compact ? '#293137' : '#dadfcd';
   ctx.fillRect(0, 0, width, height);
   const plan=getCampusProvider(event.campus,revision)?.getCampusPlan?.();
-  const { project, unproject } = plan && focus && !compact
+  const { project, unproject } = mapProjection(plan && focus && !compact
     ? createMapProjection(event.extent,0,width,height,Math.min(32,width/6,height/6))
-    : view.projection(width, height, compact ? 6 : 16);
+    : view.projection(width, height, compact ? 6 : 16),camera,width,height);
   ctx.strokeStyle = compact ? '#b7c0a9' : '#556450';
   ctx.lineWidth = compact ? 2 : 4;
   ctx.lineJoin = 'round';
-  if(plan) surveyMap(ctx,plan,project,width,height,compact,event,focus||!exploring);
+  if(plan) surveyMap(ctx,plan,project,width,height,compact,event,focus||!exploring,camera.zoom);
   else for (const points of view.polylines) {
     mapPath(ctx, project, points);
     ctx.stroke();
@@ -723,6 +738,7 @@ export function renderCampusMap(element,race,compact,focused=false,overlay=null)
     drawArchivedReplay(element, width, height, dpr, mapReplay.external, mapReplay.frame);
     return;
   }
+  const camera=compact?fullView:mapView(element);
   const district = overlay?.district;
   const exploring = Boolean(district) || race.phase === 'free';
   if (district) focused = false;
@@ -730,15 +746,16 @@ export function renderCampusMap(element,race,compact,focused=false,overlay=null)
   const cityView=getActiveCampus()==='szu'&&(exploring&&!compact&&!focused || outside&&(exploring||!event.cityAccess));
   let layout = mapCache.get(element);
   if (!layout || layout.width !== width || layout.height !== height || layout.dpr !== dpr || layout.event!==event ||
-      layout.language!==getLanguage() || layout.focus!==focused || layout.exploring!==exploring || layout.cityView!==cityView || layout.campus!==getActiveCampus()) {
+      layout.camera!==camera || layout.language!==getLanguage() || layout.focus!==focused || layout.exploring!==exploring || layout.cityView!==cityView || layout.campus!==getActiveCampus()) {
     const campus = getActiveCampus();
     const chart = getCampusProvider(campus)?.chart ?? builtInCharts[campus] ?? registeredMapChart;
-    layout = chart(width, height, dpr, compact, event, focused, exploring, cityView, translate);
+    layout = chart(width,height,dpr,compact,event,focused,exploring,cityView,translate,camera,layout?.canvas);
+    layout.camera=camera;
     layout.campus=getActiveCampus();
     layout.cityView=cityView;
     layout.language=getLanguage();
-    element.width = layout.canvas.width;
-    element.height = layout.canvas.height;
+    if(element.width!==layout.canvas.width) element.width=layout.canvas.width;
+    if(element.height!==layout.canvas.height) element.height=layout.canvas.height;
     mapCache.set(element,layout);
   }
   const ctx = element.getContext('2d');
@@ -805,14 +822,31 @@ export function renderCampusMap(element,race,compact,focused=false,overlay=null)
     mapPin(ctx, layout.project, ping, compact, true);
   }
   const rb = !compact ? overlay?.routeBuilder : null;
+  if(!replay && rb?.active) mapPin(ctx,layout.project,race.rider,compact);
   if (rb?.active && rb.network?.points) {
+    const next=rb.network.edges.get(rb.waypoints.at(-1))??[];
+    const connected=new Set(next.map(e=>e.to));
+    for(const edge of next) {
+      ctx.beginPath();
+      const steps=Math.ceil(edge.span/7);
+      for(let i=0;i<=steps;i++) {
+        const p=along(edge.path,edge.start+(edge.end-edge.start)*i/steps);
+        ctx[i?'lineTo':'moveTo'](...layout.project(p));
+      }
+      ctx.lineWidth=3.2;ctx.strokeStyle='#13797fbb';ctx.stroke();
+    }
     for (const [id, pt] of Object.entries(rb.network.points)) {
       if (!rb.network.edges?.get(id)?.length) continue;
       const [nx, ny] = layout.project([pt[0], 0, pt[1]]);
+      if(nx< -20||ny< -20||nx>width+20||ny>height+20) continue;
       const named = Boolean(rb.network.endpoints?.[id]);
+      const near=connected.has(id),hover=id===rb.hover;
+      if(hover) {
+        ctx.beginPath();ctx.arc(nx,ny,14,0,TAU);ctx.strokeStyle='#103f4d';ctx.lineWidth=2.5;ctx.stroke();
+      }
       ctx.beginPath();
-      ctx.arc(nx, ny, named ? 4.4 : 2.8, 0, TAU);
-      ctx.fillStyle = named ? '#ffe088b8' : '#90dfbab0';
+      ctx.arc(nx,ny,near||hover?6.4:named?4.4:camera.zoom>2?4:2.8,0,TAU);
+      ctx.fillStyle = near||hover?'#6affdf':named ? '#ffe088b8' : '#90dfbab0';
       ctx.strokeStyle = '#14261ec8';
       ctx.lineWidth = 1.2;
       ctx.fill();
@@ -851,6 +885,6 @@ export function renderCampusMap(element,race,compact,focused=false,overlay=null)
       ctx.fillText(String(idx + 1), wx, wy + .3);
     });
   }
-  if(!replay) mapPin(ctx,layout.project,race.rider,compact);
+  if(!replay && !rb?.active) mapPin(ctx,layout.project,race.rider,compact);
 }
 

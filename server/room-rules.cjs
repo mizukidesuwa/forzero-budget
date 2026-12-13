@@ -1,6 +1,6 @@
 const {randomBytes,randomInt}=require('node:crypto');
 const tuning190=require('./tuning-190.cjs');
-const {ONLINE_CHASE_RULES,DISTRICT_CHASE_RULES,isChaseFormat}=require('./shared-rules.cjs');
+const {ONLINE_CHASE_RULES,DISTRICT_CHASE_RULES,isChaseFormat,ROUTE_RULES}=require('./shared-rules.cjs');
 const {districtChaseResults,tallyDistrictChase}=require('./district-chase.cjs');
 const ALL_ROUND_VEHICLES = Object.freeze(['bike','ebike','chair','trail']);
 const ROOM_ROUNDS = {bo1:1,bo3:3,league:5,random:3,triathlon:ALL_ROUND_VEHICLES.length,chase:ONLINE_CHASE_RULES.rounds,
@@ -282,7 +282,7 @@ function beginRoomRound(room,now) {
   const number = room.history.length+1;
   room.roundSerial = (room.roundSerial ?? 0) + 1;
   const poseNumber = players.every(player=>player.roundIdentity) ? room.roundSerial & 0xffff : number;
-  room.round = {number,id:`${room.matchId}:${number}`,poseNumber,goAt,deadline:goAt+(isChase?chaseRules.durationMs:20*60_000),
+  room.round = {number,id:`${room.matchId}:${number}`,poseNumber,goAt,deadline:goAt+(isChase?chaseRules.durationMs:room.route?.networkRevision?ROUTE_RULES.workshopTimeMs:20*60_000),
     trafficSeed:randomBytes(4).readUInt32LE(),
     windSeed:randomBytes(4).readUInt32LE(),windMode:room.windMode,budget,blindSeed,
     ...(isChase ? {

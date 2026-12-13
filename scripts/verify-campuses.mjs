@@ -4,6 +4,8 @@ import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { campusControls, compareCampusCodes, openCampusBuild } from './lib/campus-browser.mjs';
 import * as game from '../src/test-exports.js';
+import { road,water } from '../src/world/geometry.js';
+import { indexSurfaceTriangles,sampleMeshSurface } from '../src/world/mesh-surface.js';
 import { englishText } from '../src/data/english-text.js';
 import { mapDefinition } from '../src/data/maps.js';
 import { getCourseVariant, courseIsLoop } from '../src/race/course-variants.js';
@@ -26,6 +28,8 @@ const szuCost=reference.campuses.szu.shapeTriangles.reduce((sum,n)=>sum+n,0);
 const results={};
 const views={
   gdut:[
+    ['groveEntry',445,393,465,390],['groveClimb',465,389,478,375,'first'],['groveCrest',488,374,511,365,'third','sunset'],
+    ['groveReverse',520,369,496,367,'third','rain'],
     ['arcade',713,561,698,574,'first'],['courtDusk',698,580,713,569,'third','night'],
     ['arena',355,310,318,313,'first'],['westHall',282,203,244,202],['administration',679,590,654,569],['rear',753,554,753,573,'first'],
     ['lab',788,553,836,536],['dining',498,200,461,202],['parking',614,241,615,229],
@@ -39,6 +43,8 @@ const views={
     ['wet',753,617,753,573,'third','rain'],['lowSun',753,617,753,573,'third','sunset'],['dark',753,617,753,573,'third','night'],
   ],
   zzu:[
+    ['trailEntry',472,554,472,530],['falls',485,496,489,456,'first'],['cascade',498,501,488,462,'first'],['upperPool',481,446,488,457,'first'],
+    ['ridge',486,441,515,431],['eastDescent',520,425,545,430,'third','sunset'],['pineClimb',447,445,469,434,'third','rain'],
     ['westStand',126,894,245,894,'first'],['eastStand',339,891,245,894,'third'],['liu',249,1318,249,1262],['ju',190,667,222,620],['lakeWide',350,820,458,880,'first','sunset'],
     ['bank',394,903,355,910],['north',510,74,509,99],['hillWest',432,535,487,450],
     ['southRoad',454,1701,397,1663],['towerApproach',609,1075,576,907,'third'],['medical',598,374,655,311],
@@ -61,8 +67,9 @@ function checkGround(id) {
   const query=game.createWorldQuery(id);
   const provider=game.getCampusProvider(id);
   const {display,mapRevision}=mapDefinition(id);
-  const {roads,lots,nodes,routes,labels}=provider.getCampusPlan();
+  const {roads,lots,nodes,routes,labels,trails}=provider.getCampusPlan();
   for(const value of [...lots,...roads].map(item=>item.name).concat(labels.map(([key])=>key),
+    trails.flatMap(r=>[r.name,r.description,...r.gates.map(([,name])=>name)]),
     routes.flatMap(r=>[r.name,r.description,...r.stops.map(([,name])=>name)]),
     game.courierLandmarks(id).flatMap(site=>[site.name,site.district]))) {
     assert.ok(englishText[value] && !/[\u4e00-\u9fff]/.test(englishText[value]),value+' needs English text');
@@ -96,6 +103,80 @@ function checkGround(id) {
     x,z,roads:roads.filter(r=>r.nodes.includes(key)).map(r=>r.name),
   }]));
   return {...graph,links,segments:roads,parcels:lots,runs:[]};
+}
+
+function checkTrail(id) {
+  const query=game.createWorldQuery(id);
+  const survey=game.getCampusProvider(id).getCampusPlan();
+  assert.equal(survey.trails.length,1);
+  const {path,id:courseId}=survey.trails[0];
+  const event=game.coursesByCampus[id].find(e=>e.id===courseId);
+  const expected=id==='gdut'?{peak:7.6,gates:5}:{peak:15,gates:7};
+  assert.equal(event.gates.length,expected.gates);
+  assert.ok(Math.abs(event.elevation.gain-expected.peak)<.25);
+  assert.ok(Math.abs(event.elevation.loss-expected.peak)<.25);
+  assert.equal(getCourseVariant(event,{direction:'reverse'}).elevation.gain,event.elevation.loss);
+  const mesh=indexSurfaceTriangles(road,0,road.indices.length);
+  let peak=0,up=0,down=0,samples=0;
+  for(let d=0;d<=path.length;d+=.3) {
+    const frame=game.courseFrame(path,d);
+    const grade=query.riderGrade(frame.p,Math.atan2(frame.f[2],frame.f[0]));
+    peak=Math.max(peak,query.rideElevation(frame.p[0],frame.p[2]));
+    up=Math.max(up,grade); down=Math.min(down,grade);
+    for(const offset of [-2.95,-1.5,0,1.5,2.95]) {
+      const [x,,z]=game.offsetVertex(frame,offset,0);
+      const y=query.rideElevation(x,z);
+      const surface=sampleMeshSurface(mesh,x,z);
+      assert.ok(query.safeToRide(x,z,true),courseId+' blocked '+[d,offset]);
+      assert.ok(Math.abs(y-query.terrainMeshHeight(x,z))<1e-7);
+      assert.ok(surface && surface.height>y && surface.height<=y+.05,courseId+' missing trail '+[d,offset]);
+      if(d>=10 && d<=path.length-10) assert.equal(query.surfaceKindAt(x,z),'gravel');
+      if(d===0 || path.length-d<.3) assert.equal(query.surfaceKindAt(x,z),'paved');
+      samples++;
+    }
+  }
+  assert.ok(peak>expected.peak-.2 && peak<expected.peak+.2);
+  assert.ok(up>.07 && up<.17 && down<-.07 && down>-.17);
+  const points=path.rows.filter((_,i)=>i%3===0).map(r=>r.p);
+  if(points.at(-1)!==path.rows.at(-1).p) points.push(path.rows.at(-1).p);
+  const free=[points,points.slice().reverse()].map(waypoints=>{
+    const ride=rideStreetWaypoints(waypoints,query,event,courseId,150);
+    assert.ok(ride.highest>peak-.1 && ride.finish<.08 && ride.meters>path.length-2);
+    return ride;
+  });
+  const falls=survey.cascade;
+  let waterSamples=0;
+  if(id==='zzu') {
+    const stream=indexSurfaceTriangles(water,0,water.indices.length);
+    assert.ok(falls.length>=4 && falls[0].y>=14 && falls.at(-1).y===0);
+    for(let i=1;i<falls.length;i++) {
+      const a=falls[i-1],b=falls[i];
+      assert.ok(b.z>a.z && b.y<=a.y);
+      for(const u of [.1,.3,.5,.7,.9]) for(const side of [-.8,0,.8]) {
+        const x=(a.x+side*a.half)*(1-u)+(b.x+side*b.half)*u,z=a.z*(1-u)+b.z*u;
+        const surface=sampleMeshSurface(stream,x,z);
+        assert.ok(query.waterHazardAt(x,z) && !query.safeToRide(x,z,true));
+        assert.ok(surface && surface.height>query.terrainMeshHeight(x,z),'Buried stream '+[i,u,side]);
+        waterSamples++;
+      }
+    }
+    const trial=new game.TimeTrial(event,game.stockBike,'bike',null,query);
+    const {x,half,z}=falls[1],start=x-half-.28;
+    assert.ok(query.safeToRide(start,z,true));
+    Object.assign(trial.rider,{position:[start,query.rideElevation(start,z)+game.ROAD_Y,z],heading:0,speed:6});
+    for(let i=0;i<20 && !trial.freeHazardNotice;i++) trial.step({gas:true});
+    assert.match(trial.freeHazardNotice?.text??'',/落水/);
+    const [px,py,pz]=trial.rider.position;
+    assert.ok(query.safeToRide(px,pz,true));
+    assert.equal(query.surfaceKindAt(px,pz),'gravel');
+    assert.ok(py>10 && Math.abs(py-query.rideElevation(px,pz)-game.ROAD_Y)<1e-6);
+    assert.equal(survey.pavilions.length,2);
+    for(const {center:[x,z]} of survey.pavilions) for(let i=0;i<6;i++) {
+      const u=x+3.18*Math.cos(i*Math.PI/3),v=z+3.18*Math.sin(i*Math.PI/3);
+      assert.ok(query.buildingAt(u,v) && Math.abs(query.rideElevation(x,z)-query.rideElevation(u,v))<.01);
+    }
+  }
+  return {courseId,samples,peak,up,down,free,waterSamples,gain:event.elevation.gain,loss:event.elevation.loss};
 }
 
 function checkObstacles(id) {
@@ -360,7 +441,8 @@ function checkGenerated(id) {
 }
 
 if (process.argv.includes('--activities')) {
-  const { campusActivities }=await import('./lib/campus-activities.mjs');
+  const { campusActivities,commuteChecks }=await import('./lib/campus-activities.mjs');
+  commuteChecks();
   for(const id of targets) results[id]=campusActivities(id);
   await writeFile(resolve(out,'activities.json'),JSON.stringify(results,null,2));
 } else if (process.argv.includes('--generated')) {
@@ -377,12 +459,15 @@ if (process.argv.includes('--activities')) {
       results[id].push(timed(id,event,'bike',3));
     }
     for (const vehicle of ['bike','ebike','chair','trail']) results[id].push(timed(id,courses[0],vehicle));
+    for(const direction of ['forward','reverse']) for(const vehicle of ['bike','ebike','chair','trail'])
+      results[id].push(timed(id,getCourseVariant(courses.at(-1),{direction}),vehicle));
     results[id].push(timed(id,courses[1],'bike',1,'strong'),timed(id,courses[0],'bike',2,'elite'));
   }
   await writeFile(resolve(out,'opponents.json'),JSON.stringify(results,null,2));
 } else if(!process.argv.includes('--browser')) {
   for(const id of targets) {
     results[id]=checkGround(id);
+    results[id].trail=checkTrail(id);
     results[id].contacts=checkObstacles(id);
     results[id].edges=checkRoadEdges(id);
     results[id].tours=checkTours(id);
@@ -442,7 +527,33 @@ if (process.argv.includes('--activities')) {
         f.race.event.id,f.createWorldQuery().safeToRide(f.race.rider.position[0],f.race.rider.position[2],true)]`);
       console.log('Travel',arrival);
       assert.deepEqual(arrival,[map.display.name,id,map.mapRevision,map.fixedCourses[0],true]);
-      if (id==='szu'||results[id]) continue;
+      if(id==='szu') continue;
+      if(results[id]) {
+        if(process.argv.includes('--views') || process.argv.includes('--transfer')) continue;
+        const trail=game.coursesByCampus[id].at(-1);
+        const trailCode=game.routeRefForCourse(trail).code;
+        await evaluate(`ui.exitActivity.click(); f.race.freeRide();
+          document.getElementById('rcNav-challenges').click();ui.routeCodeButton.click();
+          ui.seedInput.value='${trailCode}';ui.seedForm.requestSubmit();f.updateHud();void 0`);
+        await wait(`f.race.event.id==='${trail.id}' && ui.coursePicker.value==='${trail.id}'`);
+        assert.ok((await evaluate("document.getElementById('rcConditions').textContent")).includes(trail.elevation.gain.toFixed(1)));
+        await controls.startTrial();
+        const run=await evaluate(`(()=>{
+          const trial=f.race,run=(${driveFixedCourse.toString()})(trial,f,{limitSeconds:140});
+          return {phase:trial.phase,gates:trial.nextGate,time:run?.time,rejoined:Number.isFinite(trial.lastRejoin)};
+        })()`);
+        assert.equal(run.phase,'done');
+        assert.equal(run.gates,trail.gates.length);
+        assert.equal(run.rejoined,false);
+        await delay(350);
+        const trailScore=await controls.review(id,'trail-');
+        assert.notEqual(trailScore.key,results[id].score.key);
+        assert.equal(trailScore.score,run.time);
+        const duel=process.argv.includes('--exchange')?await controls.exchange(id,trailScore,trail):undefined;
+        results[id].trail={trailCode,run,trailScore,duel};
+        console.log(trailCode,run);
+        continue;
+      }
       if(process.argv.includes('--transfer')) {
         assert.equal(platform,'desktop');
         game.setActiveCampus(id);
@@ -461,6 +572,32 @@ if (process.argv.includes('--activities')) {
         const s=game.getCampusProvider(id).getCampusPlan();
         const pictures=[];
         await evaluate('f.race.freeRide(); f.stage.focus(); void 0');
+        game.setActiveCampus(id);
+        game.buildRidingScene(id);
+        const traffic=game.makeTrafficFormation(game.trafficSources(),'rush','free:'+id);
+        for(const kind of ['shared','shuttle','ebike']) {
+          const subject=traffic.find(actor=>actor.kind===kind && game.trafficPosition(actor,0)?.opacity===1);
+          const {frame,point}=game.trafficPosition(subject,0);
+          const heading=Math.atan2(frame.f[2]*subject.direction,frame.f[0]*subject.direction);
+          const [x,,z]=point;
+          const shot=await evaluate(`(async()=>{
+            const {race,canvas}=f,q=f.createWorldQuery(),heading=${heading};
+            Object.assign(f.preferences,{cameraView:'first',cameraMotion:false,collision:false,traffic:'rush',weather:'day'});
+            const x=${x}-Math.cos(heading)*7,z=${z}-Math.sin(heading)*7;
+            Object.assign(race.rider,{position:[x,q.rideElevation(x,z)+.043,z],heading,speed:0});
+            race.moved=true;race.previousRiderPose=null;f.cameraRevision++;race.freeClock=0;
+            for(let i=0;i<8;i++)await new Promise(requestAnimationFrame);
+            return {mode:race.freeTraffic.mode,count:race.freeTraffic.vehicles.length,
+              glError:canvas.getContext('webgl2').getError(),png:canvas.toDataURL().split(',')[1]};
+          })()`);
+          assert.equal(shot.glError,0);
+          assert.equal(shot.mode,'rush');
+          assert.equal(shot.count,traffic.length);
+          const file=id+'-'+kind+'.png';
+          await writeFile(resolve(out,file),Buffer.from(shot.png,'base64'));
+          pictures.push({file,kind,heading,x,z});
+        }
+        await evaluate("f.preferences.traffic='sparse'");
         for(const [label,u,v,a,b,camera='third',weather='day'] of views[id]) {
           const [x,z]=s.point(u,v),heading=Math.atan2(b-v,a-u);
           const shot=await evaluate(`(async()=>{
@@ -517,9 +654,9 @@ if (process.argv.includes('--activities')) {
         const data=await f.buildSaveSnapshot();
         await f.applySaveSnapshot(data);
         const next=await f.buildSaveSnapshot();
-        return ${JSON.stringify(targets.map(id=>results[id].score.key))}.map(key=>JSON.parse(next.storage[key]).time);
+        return ${JSON.stringify(targets.flatMap(id=>[results[id].score.key,results[id].trail.trailScore.key]))}.map(key=>JSON.parse(next.storage[key]).time);
       })()`);
-      assert.deepEqual(restored,targets.map(id=>results[id].finish.time));
+      assert.deepEqual(restored,targets.flatMap(id=>[results[id].finish.time,results[id].trail.run.time]));
     }
     assert.deepEqual(await evaluate('issues'),[]);
     await writeFile(resolve(out,process.argv.includes('--transfer')?'transfer.json':process.argv.includes('--views')?'views.json':'browser-'+platform+'.json'),JSON.stringify(results,null,2));

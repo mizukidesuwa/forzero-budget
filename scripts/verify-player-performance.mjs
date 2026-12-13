@@ -19,6 +19,8 @@ if(point) {
     'Use --section=course,metres with a survey campus');
   section[campus]=[course,Number(metres)];
 }
+const traffic=args.find(arg=>arg.startsWith('--traffic='))?.slice(10);
+assert.ok(!traffic || ['off','sparse','standard','rush'].includes(traffic));
 const requireHardware = args.includes('--hardware');
 const enforceTarget = args.includes('--require-target');
 const desktopOnly = args.includes('--desktop-only');
@@ -160,7 +162,7 @@ async function measure({ version, profile, file }) {
     `);
     await evaluate(`(() => {
       const f = globalThis.__FORZERO__;
-      Object.assign(f.preferences, { resolution: '${touchAuto ? 'auto' : 'fast'}', aa: '${touchAuto ? 'auto' : 'fxaa'}', collision: false });
+      Object.assign(f.preferences, { resolution: '${touchAuto ? 'auto' : 'fast'}', aa: '${touchAuto ? 'auto' : 'fxaa'}', collision: false, traffic: ${JSON.stringify(traffic)} ?? f.preferences.traffic });
       const control = f.ui.settingsGraphicsQuality;
       if (control) {
         control.value = ${JSON.stringify(quality)};
@@ -238,7 +240,7 @@ async function measure({ version, profile, file }) {
       run = ms >= frameTiming.slowMs ? run + 1 : 0;
       longestRun = Math.max(longestRun, run);
     }
-    const result = { version, profile: name, viewport, browser: browser.product, renderer: target.renderer,
+    const result = { version, traffic:await evaluate("__FORZERO__.preferences.traffic"), profile: name, viewport, browser: browser.product, renderer: target.renderer,
       campus: target.campus, mapRevision:target.mapRevision, section:target.section,
       canvas: target.canvas, course: target.course, weather: 'rain', resolution: touchAuto ? 'auto' : 'fast', aa: touchAuto ? 'auto' : 'fxaa',
       slowFrames: intervals.filter(ms => ms >= frameTiming.slowMs).length,

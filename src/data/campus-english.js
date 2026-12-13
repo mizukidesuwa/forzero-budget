@@ -22,6 +22,12 @@ for(const [name,en] of [['北核','North Core'],['南核','South Core']]) {
 /** @type {Readonly<Record<string,string>>} */
 export const campusEnglish=Object.freeze({
   ...numbered,
+  '活动中心南坡':'Activity Centre South Slope', '南坡林径':'South Grove Trail',
+  '林下弯':'Woodland Bend', '东坡缓弯':'East Sweep',
+  '从田径场东路上碎石坡，穿过文化活动中心南侧树林，滑降至环教路。':'Take the gravel climb beside the track, cross the grove south of the Activity Centre and coast down to Teaching Ring Road.',
+  '厚山越野':'Houshan Trail', '望瀑亭西坡':'Waterfall Pavilion West Slope', '松园东坡':'Songyuan East Slope',
+  '厚山山脊':'Houshan Ridge', '东岭':'East Ridge', '映月潭北坡':'Yingyue North Slope',
+  '由亭云路沿瀑布西侧上山，翻过望瀑亭北侧的山脊，从东坡下到天健大道。':'Climb west of the falls from Tingyun Road, crest the ridge above the pavilion and descend east to Tianjian Avenue.',
   "行政楼": "Administration",
   "医院": "Campus Hospital",
   "综合服务中心": "Service Centre",

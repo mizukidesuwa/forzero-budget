@@ -37,9 +37,10 @@ function isChaseFormat(format) {
 const ROUTE_RULES = Object.freeze({
   schemaVersion: 1,
   codePrefix: 'R',
-  maxCodeLength: 1024,
-  maxEdges: 64,
-  maxWorkshopLength: 3000,
+  maxCodeLength: 2048,
+  maxEdges: 96,
+  maxWorkshopLength: 6000,
+  workshopTimeMs: 60 * 60_000,
   maxEdgeIdLength: 48,
   maxLaps: 9,
   maxRouteIdLength: 64,

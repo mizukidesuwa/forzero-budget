@@ -55,7 +55,7 @@ export function plantAvenues(layout,solids) {
     solids.push(entry);
     indexSolid(entry);
   }
-  const clear=(x,z,d)=>!wet(x,z) && !paved(x,z,d) && deckAt(x,z)===null &&
+  const clear=(x,z,d)=>!wet(x,z) && !layout.gravel(x,z,d) && !paved(x,z,d) && deckAt(x,z)===null &&
     !index.get(streetCell(x,z))?.some(f=>closeToBlock(x,z,f,d));
   if (!south) {
     for(const s of [-1,1]) for(const i of [-1,0,1]) {
@@ -96,7 +96,8 @@ export function plantAvenues(layout,solids) {
         else if(featured && i%9===0) deciduous(x,z,size,i%3);
         else {
           const habitat=line.name.includes('湖')?'bank':'grove';
-          const roadside=featured || i%8===0;
+          // Interleave low-detail crowns along long boulevards, keeping every trunk.
+          const roadside=featured ? i%style.groveDetailInterval!==2 : i%8===0;
           emitMountainTree({x,y:0,z,height:size*4.18,roadside,habitat},{scenery,foliage});
           treeSites.push({x,z,r:size*1.93,color:i%3});
         }

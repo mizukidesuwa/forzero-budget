@@ -8,7 +8,9 @@ import { capturePhysicsStep, sampleOnlineRiders, selectedVehicleParts, vehicleCo
 import { rainPuddleAt, shelteredWind } from '../world/environment.js';
 import { cityVehicles } from '../world/geometry.js';
 import { createWorldQuery } from '../world/query.js';
-import { cachedTrafficPosition } from '../world/traffic.js';
+import { commuteDistance } from '../world/commute.js';
+import { trafficImpact,advanceTrafficImpact } from './traffic-impact.js';
+import { cachedTrafficPosition,trafficCandidates } from '../world/traffic.js';
 import { TYRE_RADIUS, WHEEL_TEETH_RATIO } from './models.js';
 import { applyBraking, steeringAxis, updateBrakePressure } from './control-state.js';
 import { corneringPhysics, rideFeedback, vehicleHandling, wallSlidePhysics } from '../data/ride-controls.js';
@@ -155,7 +157,8 @@ export function riderCollisionRadius(vehicle) {
 function collisionState(rider) {
   if (rider.collisionState) return rider.collisionState;
   const state = {
-    vehicleUntil: new Map(),
+    vehicleUntil: new WeakMap(),
+    bumper: null,
     blockedSince: null,
     globalUntil: -Infinity,
     wallUntil: -Infinity,
@@ -189,16 +192,6 @@ export function resolveVehicleCollisions(rider, x, z, y, trafficClock, mayRide, 
     return [x, z, true];
   };
 
-  const applyPenalty = (key, map, frontLoad, frontalScale, sideScale = rules.sideSpeedScale) => {
-    const until = map.get(key) ?? -Infinity;
-    if (timeline < state.globalUntil || timeline < until) return;
-    const scale = frontLoad < rules.sideImpactThreshold ? sideScale : frontalScale;
-    rider.speed = Math.sign(rider.speed) * Math.abs(rider.speed) * scale;
-    state.globalUntil = timeline + rules.globalRecoveryMs;
-    map.set(key, timeline + rules.sameVehicleImmunityMs);
-    penalized = true;
-  };
-
   const trafficOverlap = (van, pose, px, pz) => {
     const { frame, point: vp } = pose;
     const fx = frame.f[0] * van.direction, fz = frame.f[2] * van.direction;
@@ -209,7 +202,7 @@ export function resolveVehicleCollisions(rider, x, z, y, trafficClock, mayRide, 
   };
 
   if (trafficClock !== null) {
-    for (const van of actors) {
+    for (const van of trafficCandidates(actors,trafficClock,x,z,10)) {
       const pose = cachedTrafficPosition(van, trafficClock);
       if (!pose || pose.opacity < (van.collisionOpacity ?? 0)) continue;
       const { frame, point: vp } = pose;
@@ -231,9 +224,50 @@ export function resolveVehicleCollisions(rider, x, z, y, trafficClock, mayRide, 
           normalX = fx * s; normalZ = fz * s;
           nx += normalX * (penF + rules.pushOut); nz += normalZ * (penF + rules.pushOut);
         }
+        const impact=trafficRules.impact;
+        const bumper=state.bumper;
+        if(lf>0 && penF<penR && van.speed>0) {
+          if(bumper?.van!==van || timeline-bumper.last>impact.slideIntervalMs || timeline<bumper.last) {
+            state.bumper={van,since:timeline,last:timeline,side:lr<0?-1:1};
+          } else {
+            // Slide off a sustained front contact. Do not let a shuttle
+            // carry a stationary player all the way to its terminal.
+            const slide=(side)=>[nx+rx*side*impact.slidePerStep,nz+rz*side*impact.slidePerStep];
+            if(timeline-bumper.since>=impact.slideDelayMs) {
+              let [sx,sz]=slide(bumper.side);
+              if(!mayRide(sx,sz)) {
+                bumper.side*=-1;
+                [sx,sz]=slide(bumper.side);
+              }
+              if(mayRide(sx,sz)) {nx=sx;nz=sz;}
+            }
+            bumper.last=timeline;
+          }
+        }
         [x, z, blocked] = resolvePoint(nx, nz, (px, pz) => trafficOverlap(van, pose, px, pz));
-        const frontLoad = Math.abs(Math.cos(rider.heading) * normalX + Math.sin(rider.heading) * normalZ);
-        applyPenalty(van, state.vehicleUntil, frontLoad, rules.frontalSpeedScale);
+        const until=state.vehicleUntil.get(van)??-Infinity;
+        if(timeline<until) {
+          // One sustained push stays one impact, even when a slow rider
+          // remains in front of a bus for longer than its immunity window.
+          state.vehicleUntil.set(van,timeline+rules.sameVehicleImmunityMs);
+        } else if(timeline>=state.globalUntil) {
+          const t=impact.probeSeconds;
+          let speed=van.speed;
+          if(van.timetable) {
+            const a=commuteDistance(van,trafficClock-t),b=commuteDistance(van,trafficClock+t);
+            if(a!==null && b!==null) speed=Math.abs(b-a)/(2*t);
+          }
+          const support=currentTerrainContact(rider);
+          const deck=query.flyoverAt?.(x,z);
+          const room=deck==null || support?.overDeck || deck-y>impact.clearance+impact.maxLift**2/(2*terrainContactRules.gravity);
+          const launch=!blocked && room && (!support || support.groundedSupport);
+          if(trafficImpact(rider,van,fx*speed,fz*speed,normalX,normalZ,launch)) {
+            const airborne=rider.trafficKick.lift>0;
+            state.globalUntil=timeline+(airborne?impact.recoveryMs:rules.globalRecoveryMs);
+            state.vehicleUntil.set(van,timeline+rules.sameVehicleImmunityMs);
+            penalized=true;
+          }
+        }
         hit = true;
         break;
       }
@@ -258,6 +292,7 @@ export function resolveVehicleCollisions(rider, x, z, y, trafficClock, mayRide, 
         x = point[0]; z = point[2];
         if (Number.isFinite(spot.heading)) rider.heading = spot.heading;
         rider.speed = 0; rider.yawRate = 0; rider.slip = 0;
+        rider.trafficKick=null;
         rider.collisionRecoveryCount = (rider.collisionRecoveryCount ?? 0) + 1;
         state.blockedSince = null;
         state.globalUntil = timeline + rules.globalRecoveryMs;
@@ -487,6 +522,7 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
 
   const step = scale(headingVector(rider.heading - rider.yawRate * dt * .5), rider.speed * dt);
   advanceRiderContactDrift(rider,step,dt);
+  advanceTrafficImpact(rider,step,dt,grounded);
   const targetX = p[0] + step[0], targetZ = p[2] + step[2];
   let x = targetX, z = targetZ;
   const needsDeck = followsDeck && onDeck - groundBefore > flyoverClearance.accessHeight;
@@ -573,6 +609,10 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
         }
       }
     }
+    if(rider.trafficKick) {
+      rider.trafficKick.x=0;
+      rider.trafficKick.z=0;
+    }
     const wallState = collisionState(rider);
     const timeline = collisionTime(trafficClock, stepContext.now);
     if (slid) {
@@ -603,9 +643,10 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
   rider.paved = rider.surfaceKind === 'paved';
   const held = input.brake && rider.speed === 0 && x === p[0] && z === p[2];
   const heightAfter = nextSupport.height;
+  const kick=rider.trafficKick;
   const nextContact = stepTerrainContact({ previous: contact, position: p, x, z, heading: rider.heading, speed: rider.speed,
     vehicle, center: heightAfter, initialOffset: p[1] - heightBefore, overDeck: nextSupport.useDeck,
-    centerSurface: rider.surfaceKind, held, dt,
+    centerSurface: rider.surfaceKind, held, dt, lift:kick?.lift,
     supportAt: (px, pz) => {
       const support = supportAt(px, pz);
       return needsDeck && !support.useDeck ? nextSupport : support;
@@ -614,6 +655,16 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
   });
   rider.terrainContact = nextContact;
   rider.position = nextContact.position;
+  if(kick) {
+    if(kick.lift) rider.impactLanding=true;
+    kick.position=rider.position;
+    kick.lift=0;
+  }
+  if(!contact && !kick) rider.impactLanding=false;
+  if(rider.impactLanding && nextContact.groundedSupport) {
+    rider.speed*=1-trafficRules.impact.landingLoss*nextContact.landing;
+    rider.impactLanding=false;
+  }
   if (!rider.hazard && nextContact.landing > .15) {
     const landingMitigation = 1 - stability;
     if (!input.brake && rider.speed > 0) {

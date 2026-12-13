@@ -6,6 +6,8 @@ import { Readable, Writable } from 'node:stream';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 
+import tuning190 from '../src/data/tuning-190.cjs';
+
 const releaseRevision = '031cf5e67e7337861dc9cef132e5f97cec796c70';
 const captureFrom = process.argv.find(argument => argument.startsWith('--capture-from='))?.slice(15);
 if (captureFrom) {
@@ -50,7 +52,7 @@ async function runTimeline({ scene, shift = 0, leaveOnRound = 0, maps } = {}) {
     return result;
   }
   async function enter(name, details) {
-    const member = await request('/online/rooms', { name, protocol: 4, districtChase: true, roundIdentity: true, ...details });
+    const member = await request('/online/rooms', { name, protocol: captureFrom?4:tuning190.protocol, districtChase: true, roundIdentity: true, ...details });
     const base = '/online/rooms/' + member.room.code;
     member.command = (action, payload, status) => request(base + '/command?id=' + member.id, { action, ...payload }, member.token, status);
     member.stream = emit('GET', base + '/events?id=' + member.id + '&token=' + member.token);

@@ -15,6 +15,8 @@ export function installCampus(id,survey) {
   const {paved,wet,deckAt,paths,nearest}=layout;
   let solids=[];
   const waterHazardAt=(x,z)=>wet(x,z) && !paved(x,z);
+  const firm=(x,z)=>(paved(x,z,campusGeometry.walk) || layout.plaza(x,z)) && !waterHazardAt(x,z);
+  const plan={...survey,trails:layout.trails,stream:layout.stream};
   function buildingAt(x,z,margin=.38,y=0,scene=worldState) {
     const test=part=>y<(part.height??Infinity) && closeToBlock(x,z,part,margin);
     const obs=scene.ridingObstacles;
@@ -33,12 +35,13 @@ export function installCampus(id,survey) {
     getBuildings:()=>solids,
     getReplayPaths:()=>paths,
     getCourses:()=>courses,
-    getCampusPlan:()=>survey,
+    getCampusPlan:()=>plan,
     getRoads:()=>paths,
     rideElevation:layout.elevation,
     buildTraffic:()=>buildCampusTraffic(layout),
     buildingAt,safeToRide,waterHazardAt,
-    surfaceAt:(x,z)=>(paved(x,z,campusGeometry.walk) || layout.plaza(x,z)) && !waterHazardAt(x,z),
+    surfaceAt:firm,
+    surfaceKindAt:(x,z)=>firm(x,z)?'paved':layout.gravel(x,z)?'gravel':'grass',
     flyoverAt:deckAt,deckAligned:layout.graph.deckAligned,nearestSafeRoad:nearest,
     riderGrade([x,y,z],heading) {
       const deck=deckAt(x,z);

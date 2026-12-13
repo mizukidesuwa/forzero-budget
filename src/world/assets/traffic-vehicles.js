@@ -91,3 +91,69 @@ export function emitParkShuttleVehicle({ paint }, { shape }) {
   for (const x of [-1.18, 1.18]) for (const side of [-1, 1]) shape.tube([x, .26, side * .60], [x, .26, side * .74], .24, .24, '#303837', 8);
   for (const x of [-l * .505, l * .505]) for (const side of [-1, 1]) shape.box([x, .44, side * w * .32], [.06, .10, .20], x < 0 ? '#cf6552' : '#ede8bd');
 }
+
+/**
+ * Geometry in metres, +X is forward. Pedal phases share the same axle,
+ * wheelbase and saddle. Distant silhouettes omit spokes and small fittings.
+ * @param {{kind:string,paint:string,detail?:boolean,phase?:number}} spec
+ * @param {{shape:Pick<import('../../core/shape.js').Shape,'tube'|'box'|'ellipsoid'>}} sinks
+ */
+export function emitCampusCommuter({kind,paint,detail=true,phase=1},{shape}) {
+  if(kind==='shuttle'||kind==='service'||kind==='car') {
+    if(detail && kind==='shuttle') return emitParkShuttleVehicle({paint},{shape});
+    if(detail && kind==='car') return emitCityTrafficVehicle({paint},{shape});
+    const service=kind==='service',l=service?2.62:3.76,w=service?1.28:1.48;
+    shape.box([0,.48,0],[l,.68,w],paint);
+    shape.box([service?.59:0,1.13,0],[service?.9:l*.73,.82,w*.88],'#4b6a73');
+    shape.box([service?.59:0,1.59,0],[service?1.12:l*.82,.11,w*.96],'#f3ecd6');
+    if(detail) {
+      shape.box([-.53,.83,0],[1.4,.48,1.14],'#738579');
+      for(const x of [-.86,.87]) for(const s of [-1,1]) {
+        shape.tube([x,.28,s*.48],[x,.28,s*.69],.28,.28,'#333236',8);
+        shape.box([Math.sign(x)*1.32,.61,s*.42],[.05,.13,.22],x>0?'#ffe8a2':'#ba4339');
+      }
+    }
+    return;
+  }
+  const electric=kind==='ebike',shared=kind==='shared';
+  const frame=shared?'#efb323':electric?'#4b999f':'#33495f';
+  const wheel=electric?.275:.331,tyre=electric?.054:.032,skin='#cf9370',pants='#28384d';
+  /** @param {number[]} a @param {number[]} b @param {number} r @param {string} color */
+  const bar=(a,b,r,color)=>shape.tube(a,b,r,r,color,detail?5:3,false);
+  for(const x of [-.56,.56]) {
+    if(!detail) { shape.tube([x,wheel,-.045],[x,wheel,.045],wheel,wheel,'#273843',5);continue; }
+    /** @param {number} i */
+    const rim=i=>[x+(wheel-tyre)*Math.cos(i*Math.PI/6),wheel+(wheel-tyre)*Math.sin(i*Math.PI/6),0];
+    for(let i=0;i<12;i++) {
+      bar(rim(i),rim(i+1),tyre,'#272e38');
+      if(i%3===0) bar([x,wheel,0],rim(phase<0?i+1:i),.012,'#abb6af');
+    }
+  }
+  const rear=[-.56,wheel,0],drive=[-.03,.34,0],saddle=[-.22,.91,0],stem=[.42,1,0];
+  if(!detail) {
+    bar(rear,stem,.092,frame);
+    bar([.56,wheel,0],stem,.052,frame);
+    bar([-.15,.98,0],[-.06,.32,0],.12,pants);
+    bar([-.18,.94,0],[.05,1.49,0],.19,paint);
+    shape.box([.07,1.64,0],[.25,.29,.24],'#c69170');
+    return;
+  }
+  for(const [a,b] of [[rear,drive],[drive,saddle],[rear,saddle],[drive,stem],[stem,[.56,wheel,0]]]) bar(a,b,.036,frame);
+  if(electric) shape.box([-.08,.47,0],[.63,.27,.26],frame);
+  if(shared) shape.box([.59,.86,0],[.27,.17,.36],'#596062');
+  bar([.41,1.02,-.28],[.41,1.02,.28],.025,pants);
+  shape.box(saddle,[.32,.08,.2],pants);
+  bar([-.19,.98,0],[.03,1.41,0],.178,paint);
+  shape.ellipsoid([.083,1.607,0],[.123,.154,.122],skin,7,4);
+  shape.ellipsoid([.064,1.69,0],[.154,.113,.145],shared?'#fff1cd':paint,7,3);
+  for(const s of [-1,1]) {
+    const elbow=[.18,1.17,.226*s],ankle=[electric?.136:-.03,.38+(electric?0:phase*s*.144),s*.102];
+    const knee=[.13-(electric?0:phase*s*.05),.67+(electric?0:phase*s*.111),s*.118];
+    bar([.018,1.375,.123*s],elbow,.065,paint);
+    bar(elbow,[.406,1.02,.218*s],.046,skin);
+    bar([-.18,.99,s*.105],knee,.086,pants);
+    bar(knee,ankle,.06,pants);
+    shape.box(ankle,[.228,.083,.113],'#e6e1cb');
+    bar(drive,ankle,.023,'#68645c');
+  }
+}

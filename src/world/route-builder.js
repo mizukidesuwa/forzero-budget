@@ -35,7 +35,7 @@ export function nearestNetworkNode(network, x, z, maxDist = 28) {
  * Shortest-path Dijkstra between two nodes on a road network, preventing abrupt
  * U-turns against prevEdge while penalizing already-used edges so loops stay clean.
  */
-export function shortestNetworkLeg(network, fromId, toId, { prevEdge = null, usedEdgeIds = null } = {}) {
+export function shortestNetworkLeg(network, fromId, toId, { prevEdge = null, usedEdgeIds = null, closing = null } = {}) {
   if (!network?.edges || !fromId || !toId || fromId === toId) return null;
   if (!network.edges.has(fromId) || !network.edges.has(toId)) return null;
 
@@ -58,6 +58,7 @@ export function shortestNetworkLeg(network, fromId, toId, { prevEdge = null, use
     }
     const outgoing = network.edges.get(current.node) ?? [];
     for (const edge of outgoing) {
+      if(closing && edge.to===toId && dot(edge.exit,closing.entry)<=-.92) continue;
       const immediateBacktrack = current.prev && edge.to === current.prev.from && edge.from === current.prev.to;
       if (immediateBacktrack && outgoing.length > 1) continue;
       const dotTurn = current.prev ? dot(current.prev.exit, edge.entry) : 1;
@@ -144,6 +145,7 @@ export function buildCustomNetworkRoute(campus, waypointIds, network = networkFo
     if (waypoints[i] === waypoints[i - 1]) continue;
     const leg = shortestNetworkLeg(network, waypoints[i - 1], waypoints[i], {
       prevEdge: stitched.at(-1) ?? null,
+      closing: i===waypoints.length-1 && waypoints[i]===waypoints[0] ? stitched[0] : null,
       usedEdgeIds,
     });
     if (!leg?.length) {

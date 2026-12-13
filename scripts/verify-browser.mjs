@@ -1452,7 +1452,7 @@ try {
       assert.equal(await evaluate("document.getElementById('hospitalRoute') === null"), true);
       assert.equal(await evaluate('__FORZERO__.ui.mapRouteBuild.hidden'), false);
       await evaluate('__FORZERO__.ui.mapRouteBuild.click()');
-      assert.match(await evaluate('__FORZERO__.ui.routeBuilderStatus.textContent'), /max 3000 m and 64 road segments/);
+      assert.match(await evaluate('__FORZERO__.ui.routeBuilderStatus.textContent'), /max 6000 m and 96 road segments/);
       assert.equal(await evaluate('__FORZERO__.ui.routeBuildApply.disabled'), true);
       await evaluate('__FORZERO__.ui.mapReturn.click();__FORZERO__.ui.seedButton.click();__FORZERO__.ui.seedInput.select()');
       assert.equal(await evaluate('__FORZERO__.ui.seedInput.maxLength'), saveRules.ROUTE_RULES.maxCodeLength);

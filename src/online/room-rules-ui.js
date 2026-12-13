@@ -1,3 +1,4 @@
+import { liveTraffic } from '../world/traffic.js';
 import { clamp } from '../core/math.js';
 import tuning190 from '../ride/tuning-rules.js';
 import { message, translate } from '../ui/language.js';
@@ -20,7 +21,7 @@ export function createOnlineRoomRulesForm(ui, change) {
   const settings=[
     [vehicle,'vehicleRule',()=>vehicle.value],
     [weather,'weather',()=>weather.value],
-    [traffic,'traffic',()=>traffic.value],
+    [traffic,'traffic',()=>liveTraffic(traffic.value)],
     [windMode,'windMode',()=>windMode.value],
     [windSpeed,'windSpeed',()=>Math.round(clamp(Number(windSpeed.value)||0,0,15)*10)/10],
     [windDir,'windDir',()=>Number(windDir.value)],

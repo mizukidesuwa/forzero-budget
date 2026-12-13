@@ -103,8 +103,9 @@ function assertUnstartedChase(state) {
 }
 
 try {
-  const legacyBuild = await request('POST','/online/rooms',{name:'Old',protocol:3,format:'bo1',route},undefined,400);
-  assert.match(JSON.stringify(legacyBuild), /协议 v4/);
+  await request('POST','/online/rooms',{name:'Old',protocol:3,format:'bo1',route},undefined,400);
+  const legacyBuild = await request('POST','/online/rooms',{name:'Old',protocol:4,format:'bo1',route},undefined,400);
+  assert.match(JSON.stringify(legacyBuild), /协议 v5/);
   await request('POST','/online/rooms',{name:'A',protocol,format:'bo1',route:{...route,seed:'S2-326'}},undefined,400);
   const a = await enter('甲','bo1');
   const b = await enter('乙',null,a.room.code);

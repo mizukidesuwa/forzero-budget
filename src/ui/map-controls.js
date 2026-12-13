@@ -1,3 +1,6 @@
+import { bindMapNavigation } from './map-navigation.js';
+import { mapNavigation } from '../data/map-navigation.js';
+import { routeRules } from '../data/routes.js';
 import { getActiveCampus, worldState } from '../core/state.js';
 import { districtChaseRules } from '../data/modes.js';
 import { ShadowChase } from '../race/chase.js';
@@ -27,6 +30,8 @@ export function createMapControls({
   setZoomMap,
   getReady,
 }) {
+  let navigation;
+  const get=id=>ui.mapScreen.querySelector('#'+id);
   const builder = {
     active: false,
     campus: null,
@@ -47,7 +52,7 @@ export function createMapControls({
       hideCourse: true,
       routeBuilder: {
         active: true,
-        network: builder.network,
+        network: builder.network,hover:builder.hover,
         waypoints: builder.waypoints,
         draft: builder.draft,
       },
@@ -73,6 +78,9 @@ export function createMapControls({
   function resetBuilder(active = false) {
     const campus = getActiveCampus();
     const net = active ? networkForCampus(campus) : null;
+    navigation?.reset();
+    builder.hover=null;
+    ui.mapScreen.classList.remove('fold-map');
     builder.active = Boolean(active && net);
     builder.campus = campus;
     builder.network = net;
@@ -92,12 +100,24 @@ export function createMapControls({
     if (ui.routeBuilderPanel) {
       ui.routeBuilderPanel.hidden = !builder.active || Boolean(mapReplay.external);
     }
-    if (!builder.active || !ui.routeBuilderPanel) return;
+    const editing=builder.active&&!mapReplay.external;
+    get('mapFit').hidden=!editing;
+    get('mapFold').hidden=!editing;
+    get('mapLocate').hidden=Boolean(mapReplay.external);
+    if (!editing || !ui.routeBuilderPanel) return;
+    const folded=ui.mapScreen.classList.contains('fold-map');
+    get('mapFold').setAttribute('aria-pressed',String(folded));
+    setText(get('mapFold'),folded?'展开面板':'收起面板');
+    get('mapFit').disabled=!builder.waypoints.length;
+    const meter=get('routeMeter');
+    meter.max=builder.network.maximum;
+    meter.value=builder.draft?.totalLength??0;
+    meter.classList.toggle('over',builder.draft?.totalLength>meter.max);
 
     const draft = builder.draft;
     if (ui.routeBuilderStatus) {
       if (draft?.valid) {
-        setRawText(ui.routeBuilderStatus, message`已串联 ${builder.waypoints.length} 点 · ${draft.totalLength} 米 · 可立即生成并开跑`);
+        setRawText(ui.routeBuilderStatus, message`${builder.waypoints.length} 点 · ${draft.totalLength}/${draft.maximum} 米 · ${draft.edges.length}/${routeRules.maxEdges} 段`);
       } else {
         const status = draft?.formatError?.(message) ?? translate(draft?.error ?? '点击地图路口串联自定义赛道');
         setRawText(ui.routeBuilderStatus, status);
@@ -126,7 +146,7 @@ export function createMapControls({
     const { labels } = mapDefinition(campus);
     ui.mapCompare.hidden = archived || district || !race.lastRun || builder.active;
     ui.mapCompare.setAttribute('aria-pressed', String(getShowMapComparison()));
-    ui.mapZoom.hidden = archived || district;
+    ui.mapZoom.hidden = archived || district || builder.active;
     ui.mapZoom.setAttribute('aria-pressed', String(zoomMap));
     setText(ui.mapZoom, zoomMap ? (free ? labels.freeZoom ?? labels.zoom : labels.zoom) : '看赛道');
     if (archived) {
@@ -145,6 +165,7 @@ export function createMapControls({
   }
 
   function openMap(show) {
+    if(!show || !getMapOpen()) navigation?.reset();
     if (!show) {
       mapReplay.external = null;
       if (builder.active) resetBuilder(false);
@@ -170,6 +191,13 @@ export function createMapControls({
     if (!show && !getReady()) ui.notice.hidden = false;
   }
 
+  function pickJunction(layout,event,x,z) {
+    const [a,b]=layout.project([x,0,z]),[c,d]=layout.project([x+1,0,z]);
+    const radius=event.pointerType==='touch'||event.sourceCapabilities?.firesTouchEvents?
+      mapNavigation.touchRadius:mapNavigation.mouseRadius;
+    return nearestNetworkNode(builder.network,x,z,radius/Math.hypot(c-a,d-b));
+  }
+
   function updateMapPlace(event) {
     if (mapReplay.external) return;
     const layout = mapCache.get(ui.bigMap);
@@ -177,7 +205,8 @@ export function createMapControls({
     const box = ui.bigMap.getBoundingClientRect();
     const [x, z] = layout.unproject(event.clientX - box.left, event.clientY - box.top);
     if (builder.active && builder.network) {
-      const hit = nearestNetworkNode(builder.network, x, z, 28);
+      const hit = pickJunction(layout,event,x,z);
+      builder.hover=hit?.id;
       ui.mapPlace.hidden = !hit;
       if (hit) setRawText(ui.mapPlace, message`路口 · ${translate(hit.label)}`);
       return;
@@ -211,11 +240,12 @@ export function createMapControls({
     if (!layout || !getMapOpen()) return;
     const box = ui.bigMap.getBoundingClientRect();
     const [x, z] = layout.unproject(event.clientX - box.left, event.clientY - box.top);
-    const hit = nearestNetworkNode(builder.network, x, z, 28);
+    const hit = pickJunction(layout,event,x,z);
     if (!hit) {
       updateMapPlace(event);
       return;
     }
+    builder.hover=hit.id;
     if (builder.waypoints.at(-1) === hit.id) {
       builder.waypoints.pop();
     } else {
@@ -223,9 +253,29 @@ export function createMapControls({
     }
     recomputeDraft();
     redrawBigMap();
+    return true;
   }
 
   function initMapControls() {
+    const clearHover=()=>{builder.hover=null;ui.mapPlace.hidden=true;};
+    navigation=bindMapNavigation(ui.bigMap,{
+      redraw:redrawBigMap,select:handleMapClick,clearHover,
+      overview:()=>{setZoomMap(false);updateMapZoom();clearHover();},
+      locate:()=>{
+        if(getZoomMap()) {setZoomMap(false);updateMapZoom();redrawBigMap();}
+        const layout=mapCache.get(ui.bigMap);
+        return layout?[layout.project(race.rider.position)]:[];
+      },
+      fit:()=>{
+        const layout=mapCache.get(ui.bigMap);
+        if(!layout||!builder.network) return [];
+        const points=builder.draft?.polyline?.length?builder.draft.polyline:builder.waypoints.map(id=>builder.network.points[id]);
+        return points.map(([x,z])=>layout.project([x,0,z]));
+      },
+    });
+    get('mapFold').onclick=()=>{
+      ui.mapScreen.classList.toggle('fold-map');refreshBuilderUi();redrawBigMap();
+    };
     ui.mapCompare.addEventListener('click', () => {
       const showComparison = !getShowMapComparison();
       setShowMapComparison(showComparison);
@@ -233,16 +283,16 @@ export function createMapControls({
       redrawBigMap();
     });
     ui.mapZoom.addEventListener('click', () => {
+      navigation.reset();
       setZoomMap(!getZoomMap());
       updateMapZoom();
       ui.mapPlace.hidden = true;
       redrawBigMap();
     });
     ui.bigMap.addEventListener('pointermove', event => {
-      if (event.pointerType === 'mouse') updateMapPlace(event);
+      if (!navigation.dragging() && (event.pointerType === 'mouse'||builder.active)) updateMapPlace(event);
     });
-    ui.bigMap.addEventListener('pointerleave', () => { ui.mapPlace.hidden = true; });
-    ui.bigMap.addEventListener('click', handleMapClick);
+    ui.bigMap.addEventListener('pointerleave', clearHover);
 
     ui.mapRouteBuild?.addEventListener('click', () => {
       if (builder.active) resetBuilder(false);

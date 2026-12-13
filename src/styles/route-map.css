@@ -6,7 +6,25 @@
 .map-head h2 { font-size:1.15rem; margin:0; }
 .map-head span { color:var(--muted); font-size:.82rem; }
 .map-plate { position:relative; min-height:0; background:var(--control); border:1px solid var(--edge); overflow:hidden; }
-#bigMap { display:block; width:100%; height:100%; }
+#bigMap { display:block; width:100%; height:100%; touch-action:none; cursor:grab; }
+#bigMap:active { cursor:grabbing; }
+.map-nav { position:absolute; z-index:1; right:9px; top:9px; display:grid; justify-items:center;
+  overflow:hidden; border-radius:12px; background:#101d28ec; color:#eaf4ee; border:1px solid #ffffff40; box-shadow:0 2px 10px #08172240; }
+.map-nav button { background:transparent; display:grid; place-items:center; color:inherit; border:0; min-width:42px; min-height:40px; padding:0; font:600 22px/1 system-ui; }
+.map-nav button:not(:first-child) { border-top:1px solid #ffffff25; }
+.map-nav button:hover:not(:disabled) { background:#326455; }
+.map-nav button:disabled { opacity:.4; }
+#mapScale { padding:0 2px 2px; font:600 12px/16px var(--mono); color:var(--signal); }
+.map-screen.fold-map { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); }
+.map-screen.fold-map .map-side { display:none; }
+#routeMeter { display:block; width:100%; height:5px; accent-color:var(--signal); margin:0 0 10px; }
+#routeMeter.over { accent-color:#ffa55e; }
+.map-plate .map-tools { right:58px; }
+.map-plate .map-replay { right:58px; }
+@media(max-height:330px) {
+  .map-nav { right:5px; top:5px; }
+  .map-nav button { min-height:33px; }
+}
 .map-tools { position:absolute; top:10px; left:10px; right:10px; display:flex; align-items:center; gap:6px; pointer-events:none; flex-wrap:wrap; }
 .map-tools button { pointer-events:auto; font-size:.81rem; padding-inline:10px; min-height:36px; }
 .map-place { background:#101922e8; padding:8px 10px; font-size:.8rem; }
@@ -29,7 +47,7 @@
 .route-builder-status { margin:0 0 8px; font-size:.82rem; line-height:1.4; }
 .route-builder-actions { display:flex; flex-wrap:wrap; gap:6px; }
 .route-builder-actions .action { min-height:34px; padding:4px 9px; font-size:.78rem; }
-.route-builder-code { display:block; margin-top:7px; padding:6px 8px; background:var(--bg); color:var(--signal); font:500 .75rem var(--mono); word-break:break-all; user-select:all; }
+.route-builder-code { display:block; max-height:7em; overflow:auto; margin-top:7px; padding:6px 8px; background:var(--bg); color:var(--signal); font:500 .75rem var(--mono); word-break:break-all; user-select:all; }
 .map-replay {
   --target:34px;
   position:absolute; z-index:2; inset:auto 8px 8px; display:flex; align-items:center; flex-wrap:wrap; gap:7px;

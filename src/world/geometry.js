@@ -32,6 +32,8 @@ export const treeSites = [];
 export const lampSites = [];
 export const cityJunctions = [];
 export const cityVehicles = [];
+export const commuters = [];
+export const trafficSources = () => cityVehicles.concat(commuters);
 export const citySolid = [];
 export const campusFixtures = [];
 export const uclFixtures = [];
@@ -53,7 +55,7 @@ export function emitTerrain(draw, mesh = terrain) {
 }
 
 export const worldShapes = [masonry, scenery, urban, foliage, road, pavement, water, terrain];
-export const sceneLists = [cityJunctions, cityVehicles, citySolid, campusFixtures, treeSites, lawnSpans, uclFixtures, lampSites];
+export const sceneLists = [cityJunctions, cityVehicles, commuters, citySolid, campusFixtures, treeSites, lawnSpans, uclFixtures, lampSites];
 
 export function clearWorldShapes() {
   for (const shape of worldShapes) shape.clearGeometry();

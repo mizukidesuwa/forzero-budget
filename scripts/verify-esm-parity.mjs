@@ -119,8 +119,8 @@ if (captureRelease) compareSnapshot('coursesSummary',coursesSummary);
 else {
   const campusCourses = JSON.parse(readFileSync(new URL('./fixtures/campus-courses.json',import.meta.url),'utf8'));
   assert.equal(baseline.deterministic.coursesSummary.length,24);
-  assert.equal(campusCourses.length,10);
-  for(const id of ['gdut','zzu']) assert.equal(campusCourses.filter(course=>course.campus===id).length,5);
+  assert.equal(campusCourses.length,12);
+  for(const id of ['gdut','zzu']) assert.equal(campusCourses.filter(course=>course.campus===id).length,6);
   compareSnapshot('coursesSummary',coursesSummary.slice(0,24));
   assert.deepEqual(coursesSummary.slice(24),campusCourses,'Native campus course or checkpoint change');
 }

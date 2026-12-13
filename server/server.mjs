@@ -20,7 +20,6 @@ const {districtZoneEvent,districtMatchResult} = district;
 
 const LIMIT = 4;
 const ROOM_LIMIT = 500;
-const MATCH_LIMIT = 20 * 60_000;
 const RECONNECT = 15_000;
 const VEHICLE_RULES = new Set(['bike','trail','ebike','chair','any']);
 const VEHICLES = new Set(['bike','trail','ebike','chair']);
@@ -56,7 +55,7 @@ const SOUND_KEYS = new Set(['countdown','go','checkpoint','finish','bell','rejoi
 const SOUND_TYPES = {'.mp3':'audio/mpeg','.wav':'audio/wav','.ogg':'audio/ogg','.m4a':'audio/mp4','.webm':'audio/webm'};
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const identifier = () => randomBytes(8).toString('hex');
-const normalizeTraffic = value => value==='off'||value==='standard'?value:'sparse';
+const normalizeTraffic = value => value==='off'||value==='standard'||value==='rush'?value:'sparse';
 
 const normalizeWindMode=value=>value==='steady'?'steady':'gust';
 
@@ -582,7 +581,7 @@ function applyCommand(room,player,body) {
       if (isChaseFormat(room.format)) throw new RoomError('捉人模式无需冲线。',409);
       if (!isCurrentRound(room,player,body) || !room.roster.some(item=>item.id===player.id)) throw new RoomError('这一轮已结算。');
       const now = Date.now();
-      if (!Number.isInteger(body.ms) || body.ms < 1 || body.ms > MATCH_LIMIT + 120_000 ||
+      if (!Number.isInteger(body.ms) || body.ms < 1 || body.ms > room.round.deadline - room.round.goAt + 120_000 ||
           now < room.round.goAt || now >= room.round.deadline) {
         throw new RoomError('完赛时间与本轮时间不符。');
       }
@@ -783,7 +782,7 @@ export function createRideServer({page,assets,soundDir,iceServers=[{urls:'stun:s
       }
       if (req.method==='POST' && pathname==='/online/rooms') {
         const body = await readRequest(req,hostedMapRequestBytes);
-        if (body?.protocol!==tuning190.protocol) throw new RoomError('联机版本不匹配，请更新到支持协议 v4 的版本。',400);
+        if (body?.protocol!==tuning190.protocol) throw new RoomError('联机版本不匹配，请更新到支持协议 v5 的版本。',400);
         const joining = typeof body.code==='string';
         let room = joining?rooms.get(body.code):null;
         if (joining && !room) throw new RoomError('找不到房间。',404);
@@ -904,7 +903,7 @@ async function listenWithFallback(server,host,requestedPort,allowFallback) {
 const gameVersion = (page, assets) => /(?:FORZERO:\s*BUDGET[^<]*?|荔园环骑)\s+([0-9.]+)<\/title>/
   .exec(String(assets?.['/index.html']?.body ?? page))?.[1] ?? null;
 
-const desktopSaveVersions = ['5.2.2','5.2.1','5.2.0','5.1.1','5.1.0','5.0.3','5.0.2','5.0.1','5.0.0','4.1.0','4.0.5','4.0.4','4.0.3','4.0.2','4.0.1','4.0.0','3.1.19','3.1.18','3.1.17','3.1.16','3.1.15','3.1.14','3.1.13','3.1.12','3.1.11','3.1.10','3.1.9','3.1.8','3.1.7','3.1.6','3.1.5','3.1.4','3.1.3','3.1.2','3.1.1','3.1.0','3.0.2','3.0.1','3.0.0','2.6.6fork-b7','2.6.6fork-b6','2.6.6fork-b5','2.6.6','2.6.5','2.6.4','2.6.3','2.6.2','2.6.1','2.6.0','2.5.7','2.5.6','2.5.5','2.5.4','2.5.3','2.5.2','2.5.1.1','2.5.1','2.5.0','2.4.0','2.3.4','2.3.3.1','2.3.3','2.3.2','2.3.1',
+const desktopSaveVersions = ['5.3.0','5.2.2','5.2.1','5.2.0','5.1.1','5.1.0','5.0.3','5.0.2','5.0.1','5.0.0','4.1.0','4.0.5','4.0.4','4.0.3','4.0.2','4.0.1','4.0.0','3.1.19','3.1.18','3.1.17','3.1.16','3.1.15','3.1.14','3.1.13','3.1.12','3.1.11','3.1.10','3.1.9','3.1.8','3.1.7','3.1.6','3.1.5','3.1.4','3.1.3','3.1.2','3.1.1','3.1.0','3.0.2','3.0.1','3.0.0','2.6.6fork-b7','2.6.6fork-b6','2.6.6fork-b5','2.6.6','2.6.5','2.6.4','2.6.3','2.6.2','2.6.1','2.6.0','2.5.7','2.5.6','2.5.5','2.5.4','2.5.3','2.5.2','2.5.1.1','2.5.1','2.5.0','2.4.0','2.3.4','2.3.3.1','2.3.3','2.3.2','2.3.1',
   '2.1.0','2.0.0','1.9.1.1','1.9.1','1.9.0','1.8.8','1.8.7','1.8.6','1.8.5','1.8.1'];
 const legacySaveVersions = ['1.8.0','1.7.0','1.6.6','1.6.5','1.6.4','1.6.3','1.6.2','1.6.1','1.6.0','1.5.0'];
 

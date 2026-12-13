@@ -1,5 +1,18 @@
 # 更新日志（CHANGELOG）
 
+## 5.4.0 — 校园车流与越野
+
+- **大地图与手机工坊**　双指缩放、单指拖动、滚轮和按钮可把地图放大到 12 倍。点按路口吸附选线，支持定位、全图、收起面板、显示相邻路段和缩放复盘。坐标换算与手势入口为 `src/ui/{map-viewport,map-navigation,map-controls,minimap}.js`。
+- **更长的自选路线**　工坊每圈最多 6000 米、96 段，继续使用 R1 码。自动闭环避开起终点急掉头。工坊成绩、回放与联机房间时限统一为 60 分钟，固定赛、种子赛和每周挑战保留原规则。上限集中在 `src/data/shared-rules.cjs`。
+- **分时车流**　在车流密度中选择「跟随本地时间」，早、午、晚各有一段高峰。深大、UCL、顺峰山公园、栖霭湖山道、广工和郑大接入通勤自行车。两所新校园还有共享单车、电动车、接驳车、轿车和勤务车。按路段转弯、成组骑行和短暂停靠。默认稀疏，可手动改档或关闭。发车锁定密度和种子，建房由房主统一选择。联机协议升级到 v5。旧车流成绩保留为历史档案，关闭车流的成绩继续沿用。
+- **车辆碰撞**　开启车辆碰撞后，擦碰、追尾与正面撞击按相对速度和车型推移骑手。重撞可短暂离地，落地后减速。同车持续接触只触发一次冲量。车流时刻、两档模型和区域查询见 `src/data/commute.js`、`src/world/{commute,traffic}.js`、`src/render/traffic.js`。冲量、腾空与地形接触由 `src/ride/{traffic-impact,physics,terrain-contact}.js` 处理。
+
+- **南坡林径与厚山越野**　到广工大学城校区，从田径场东路转入文化活动中心南坡。到郑大主校区，从亭云路上厚山，经亭阁和叠瀑向天健大道下坡。两条碎石路可自由骑行或选择正反向计时。发车栏显示累计爬升。路线、材质和坡高为游戏估算，见[实景依据](src/world/maps/campus-plan/SURVEY.md#双校林坡复核)。
+- **实现与兼容**　`src/data/{gdut,zzu,campus-survey}.js` 定义节点与坡高，`src/world/maps/campuses/{upland,layout,grounds,provider}.js` 让渲染、抓地力、坡度和救援共用地形。叠瀑由 `src/world/assets/water-basin.js` 生成。按原五条赛线逐校复算，旧十条课程、道路探针、种子和旧影子全部吻合。`campus-courses.json` 仅追加两条新赛线，`map-registered-regression.json` 仅更新两校固定赛数量与摘要。保留最初 24 条快照、路网修订和性能预算。
+- **5.4.0 实跑**　`node scripts/verify-route-builder-chase.mjs` 验证 96 段边界及三圈长路线。广工 17.72 公里、郑大 13.36 公里均一次跑完并读回成绩与影子。`node scripts/verify-campuses.mjs --activities` 检查通勤线路两侧 74,710 个采样点。`node scripts/verify-terrain-transition.mjs` 检查追尾、侧撞、擦碰、离地落地、墙壁和桥层。`node scripts/verify-deterministic-race.mjs` 检查跨时段切换与比赛锁定。两校高峰相对原标准档的九项渲染对照均通过，未调高预算。
+- **发行验证**　通过 `npm run lint`、`npm run typecheck`、`npm run build:release -- --pages --bundle-node`、`npm run verify:map-assets-perf`、`node scripts/verify-runtime-architecture.mjs`、`node scripts/verify-asset-authoring.mjs`，以及桌面、手机单文件、网页三端的 `node scripts/verify-campuses.mjs --browser --exchange`。广工与郑大均以 `node scripts/verify-four-player.mjs --campus=<校区> --route-kind=network --long --rush --drive --network-only` 复核四人高峰车流、房间时限和长路线完赛。手机测试使用 Chrome 触屏模拟。[实测数据](src/world/maps/campus-plan/DELIVERY.md#540-大地图长路线与分时车流)
+- **林坡专项验证**　通过 `npm run lint`、`npm run typecheck`、`npm run build -- --pages --out=dist-v2/next-hills`、`npm run verify:hygiene`、`npm run verify:map-assets-perf`，以及地图、资产、ESM、四车、AI、三端浏览器、存档、服务端和两校四人房实跑。[增补验收](src/world/maps/campus-plan/DELIVERY.md#双校山坡增补)列出范围、命令和测量条件。
+
 ## 5.3.0 — 广工与郑大双校园
 
 - **从南门出发**　打开「地图与旅行」，到站后选择广东工业大学大学城校区或郑州大学主校区。两校各有 5 条固定赛道，支持四种载具、AI、反向赛和闭环多圈赛。沿知行大道去工一馆，也可以骑过眉湖四桥，找一条去钟楼与图书馆的路。

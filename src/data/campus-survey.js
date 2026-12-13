@@ -3,10 +3,14 @@
 export const campusGeometry = Object.freeze({
   brick:'#b45943', brickTrim:'#f5d7ae', concrete:'#c5bdab', limestone:'#e9e0cb',
   glazing:'#57787f', granite:'#ad9281', clockHeight:56, towerFace:'#da7252',
-  bridgeAllowance:.28, hillStep:4, hillTaper:12, hillTrees:11, banks:9, roadPaint:'#efe5c7',
+  bridgeAllowance:.28, hillStep:4, hillTaper:12, hillTrees:11.5, banks:9, roadPaint:'#efe5c7',
   walk:1.75, curb:'#c5c4b6', pathTrim:'#e1d6b6', lampPitch:52, treePitch:16,
   ramp:87, clearance:5.6, tolerance:.35, runIn:16, gateHalf:3.4,
   minimum:480, maximum:2350, grass:'#8eaa72', path:'#bcb8a8', asphalt:'#576268',
+  terraceRadius:12, terraceFlat:7, channelDepth:.65, channelBlend:8, trailSpacing:1.7,
+  trailHalf:3.2, trailBlend:35, hillsideGrade:.305, trailMargin:1.8, trailGate:2.95, trailLift:.023,
+  fernPitch:10, groveDetailInterval:4, trailSignInset:12, postOffset:1.15, trailPostPitch:32.5, trailChips:1.35,
+  trailTint:'#c69d69', trailEdge:'#977858', scree:['#e0c89e','#967352','#ad875c'],
   shallows:4.8, deepUv:.42, foamUv:.98, floorHeight:3.7,
 });
 
@@ -20,6 +24,7 @@ export const campusTraffic=Object.freeze({
 /** @typedef {{name:string,half:number,nodes:string[],kind:'street'|'path'|'bridge'|'city'|'deck'}} CampusRoad */
 /** @typedef {{zone:string,name:string,form:string,x:number,z:number,w:number,depth:number,floors:number,yaw:number}} CampusLot */
 /** @typedef {{id:string,name:string,description:string,nodes:string[],stops:[string,string][]}} CampusRoute */
+/** @typedef {{id:string,name:string,description:string,points:Pair[],heights:number[],gates:[number,string][]}} CampusTrail */
 /** @typedef {ReturnType<typeof createSurvey>} Survey */
 
 /**
@@ -39,6 +44,19 @@ export function createSurvey(u0, v0, scale, northing=v=>v) {
   function rise(u,v,rx,rz,h) {
     const [x,z]=point(u,v);
     hills.push({x,z,rx:rx*scale,rz:rz*scale,h});
+  }
+  /** @type {CampusTrail[]} */
+  const trails=[];
+  /** @type {{x:number,z:number,half:number,y:number}[]} */
+  const cascade=[];
+  /** @type {{center:Pair,y:number}[]} */
+  const pavilions=[];
+  /** Trail controls are plan coordinates with game elevations in metres.
+   * The route is independent of the surveyed street graph and its seed order.
+   * @param {string} id @param {string} name @param {string} description
+   * @param {[number,number,number][]} controls @param {[number,string][]} gates */
+  function trail(id,name,description,controls,gates) {
+    trails.push({id,name,description,points:controls.map(([u,v])=>point(u,v)),heights:controls.map(p=>p[2]),gates});
   }
   /** @type {CampusLot[]} */
   const lots = [];
@@ -85,5 +103,5 @@ export function createSurvey(u0, v0, scale, northing=v=>v) {
   function route(id,name,description,chain,stops) {
     routes.push({id,name,description,nodes:chain.split(' '),stops});
   }
-  return {cycleParking:new Set(/** @type {string[]} */ ([])),u0,v0,scale,point,nodes,roads,lots,lakes,hills,rise,routes,labels,courts,court,link,lot,lake,route};
+  return {cycleParking:new Set(/** @type {string[]} */ ([])),u0,v0,scale,point,nodes,roads,lots,lakes,hills,rise,trails,trail,cascade,pavilions,routes,labels,courts,court,link,lot,lake,route};
 }

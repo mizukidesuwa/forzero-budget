@@ -18,6 +18,8 @@ const riders = Number(option('riders') ?? 1);
 assert.ok(riders===1 || riders===4, 'Use --riders=1 or --riders=4');
 const resolution = option('resolution') ?? 'sharp';
 assert.ok(['fast','sharp'].includes(resolution), 'Use --resolution=fast or sharp');
+const traffic={before:option('traffic'),after:option('after-traffic')??option('traffic')};
+for(const value of Object.values(traffic)) assert.ok(!value||['off','sparse','standard','rush'].includes(value));
 const weather = option('weather') ?? 'rain';
 // Use the real file input in an isolated profile. Record the pack independently
 // of the game bundle, even when comparing two maps on the same client.
@@ -303,7 +305,8 @@ try {
     await call('Page.navigate',{url:pathToFileURL(join(directories[version],'index.html')).href+'?comparison='+index});
     await wait('globalThis.renderComparison?.readyAt>0');
     await evaluate(`(()=>{const f=__FORZERO__;Object.assign(f.preferences,{graphicsQuality:${JSON.stringify(qualityPreset)},resolution:${JSON.stringify(resolution)},aa:'fxaa',weather:${JSON.stringify(weather)},
-      cameraView:'third',cameraMotion:false,collision:false,sound:false});f.race.freeRide();})()`);
+      cameraView:'third',cameraMotion:false,collision:false,traffic:${JSON.stringify(traffic[version])}??f.preferences.traffic,sound:false});f.race.freeRide();})()`);
+    if(traffic[version]) assert.equal(await evaluate('__FORZERO__.preferences.traffic'),traffic[version]);
     if (packTexts[version]) {
       await evaluate(`(() => {
         __FORZERO__.openSettings();
@@ -405,7 +408,7 @@ try {
     }
   }
   const comparison = results.length ? compareRides(results) : [];
-  await writeFile(join(output,'comparison.json'),JSON.stringify({host,browser,reuseTab,disableMultiDraw,profile,captureOriginMs,vehicle:'bike',qualityPreset,comparison,bundleSha256,mapPackages,riders,campus,scenario,capture,imageRuns,viewport:[1280,720],settings:weather + ', ' + resolution + ', FXAA, third person',results,quality},null,2)+'\n');
+  await writeFile(join(output,'comparison.json'),JSON.stringify({host,browser,traffic,reuseTab,disableMultiDraw,profile,captureOriginMs,vehicle:'bike',qualityPreset,comparison,bundleSha256,mapPackages,riders,campus,scenario,capture,imageRuns,viewport:[1280,720],settings:weather + ', ' + resolution + ', FXAA, third person',results,quality},null,2)+'\n');
   if (gate) {
     console.table(comparison);
     if (!comparison.some(row=>row.metric==='gpuMs')) console.warn('GPU timer unavailable. GPU acceptance pending.');

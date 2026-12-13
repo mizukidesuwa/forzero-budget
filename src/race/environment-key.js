@@ -8,13 +8,14 @@ import { knownWindMode } from '../world/ride-environment.js';
 import { knownTraffic, trafficSeedFor } from '../world/traffic.js';
 
 // The preceding identity omitted weather on calm runs, collision and gust inputs.
-const prefix = 'env2|';
+const previousPrefix='env2|';
+const trafficPrefix='env3|';
 
 /** @typedef {{ speed: number, angle: number }} BaseWind */
 /** @typedef {BaseWind & { weather?: string, seed?: string | number }} CourseEnvironment */
 /** @typedef {{ campus?: string, id?: string, seed?: string | null, variant?: {direction?: string, laps?: number}, environment?: CourseEnvironment | null }} RaceCourse */
 /** @typedef {{ weather?: string, trafficSeed?: string | number | null, trafficMode?: string, collision?: boolean, wind?: BaseWind | null, windMode?: string, windSeed?: string | number | null }} RaceEnvironmentOptions */
-/** @typedef {{ campus: string, course: string, direction: 'forward' | 'reverse', laps: number, weather: string, trafficMode: 'off' | 'sparse' | 'standard', trafficSeed: string | null, collision: boolean, wind: (BaseWind & { mode: 'gust' | 'steady', seed: string | null }) | null }} RaceEnvironmentIdentity */
+/** @typedef {{ campus: string, course: string, direction: 'forward' | 'reverse', laps: number, weather: string, trafficMode: 'off' | 'sparse' | 'standard' | 'rush', trafficSeed: string | null, collision: boolean, wind: (BaseWind & { mode: 'gust' | 'steady', seed: string | null }) | null }} RaceEnvironmentIdentity */
 
 /** @param {RaceCourse} event @param {RaceEnvironmentOptions} [options] @returns {string} */
 export function raceEnvironmentKey(event, options = {}) {
@@ -28,7 +29,7 @@ export function raceEnvironmentKey(event, options = {}) {
   const windFields = wind && wind.speed > 0
     ? [wind.speed, angle < 0 ? angle + TAU : angle, windMode, windMode === 'gust' ? String(phaseSeed) : null]
     : null;
-  return prefix + JSON.stringify([
+  return (trafficMode==='off'?previousPrefix:trafficPrefix) + JSON.stringify([
     event?.campus ?? 'unknown', event?.seed ?? event?.id ?? 'course',
     event?.variant?.direction === 'reverse' ? 'reverse' : 'forward', event?.variant?.laps ?? 1,
     knownWeather(options.weather ?? courseEnvironment?.weather), trafficMode,
@@ -43,7 +44,9 @@ function nonemptyString(value) {
 
 /** @param {unknown} value @returns {RaceEnvironmentIdentity | null} */
 export function readRaceEnvironmentKey(value) {
-  if (typeof value !== 'string' || !value.startsWith(prefix)) return null;
+  if(typeof value!=='string') return null;
+  const prefix=value.startsWith(trafficPrefix)?trafficPrefix:previousPrefix;
+  if(!value.startsWith(prefix)) return null;
   try {
     const fields = JSON.parse(value.slice(prefix.length));
     if (!Array.isArray(fields) || fields.length !== 9 || prefix + JSON.stringify(fields) !== value) return null;
@@ -51,6 +54,7 @@ export function readRaceEnvironmentKey(value) {
     if (!nonemptyString(campus) || !nonemptyString(course) || (direction !== 'forward' && direction !== 'reverse') ||
         !courseVariantRules.laps.includes(laps) || knownWeather(weather) !== weather || knownTraffic(mode) !== mode ||
         (mode === 'off' ? trafficSeed !== null : !nonemptyString(trafficSeed)) || typeof collision !== 'boolean') return null;
+    if(prefix===trafficPrefix?mode==='off':mode==='rush') return null;
     const base = { campus, course, direction, laps, weather, trafficMode: mode, trafficSeed, collision };
     if (wind === null) return { ...base, wind: null };
     if (!Array.isArray(wind) || wind.length !== 4) return null;
@@ -60,6 +64,24 @@ export function readRaceEnvironmentKey(value) {
         (windMode === 'gust' ? !nonemptyString(seed) : seed !== null)) return null;
     return { ...base, wind: { speed, angle, mode: windMode, seed } };
   } catch { return null; }
+}
+
+/** @param {unknown} value */
+export function previousTrafficKey(value) {
+  return typeof value==='string' && value.startsWith(trafficPrefix)
+    ? previousPrefix+value.slice(trafficPrefix.length) : null;
+}
+
+/** @param {unknown} value @returns {boolean} */
+export function archivedTraffic(value) {
+  const recorded=readRaceEnvironmentKey(value);
+  return Boolean(recorded && recorded.trafficMode!=='off' && String(value).startsWith(previousPrefix));
+}
+
+/** Verify the recorded course before retaining a historical traffic time.
+ * @param {RaceCourse} event @param {string} key */
+export function verifiedHistoricalTraffic(event,key) {
+  return archivedTraffic(key) && Boolean(rideEnvironmentFromKey(event,trafficPrefix+key.slice(previousPrefix.length)));
 }
 
 /** @param {unknown} value @returns {string | null} */

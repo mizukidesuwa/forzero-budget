@@ -1,6 +1,6 @@
 import { ROAD_Y, clamp, lerpPoint, mix } from '../core/math.js';
 import { courseVariantSuffix } from './course-variants.js';
-import { knownRaceEnvironmentKey, raceEnvironmentKey } from './environment-key.js';
+import { previousTrafficKey,knownRaceEnvironmentKey, raceEnvironmentKey } from './environment-key.js';
 import { worldState } from '../core/state.js';
 import { bindGameplayProfile } from '../core/gameplay-profiles.js';
 import {
@@ -77,7 +77,7 @@ export function readRecord(event, key, vehicle = 'bike', environment = null, sto
     const score = group && readGroupedPersonalResult(raw, key, event);
     const r = group ? score?.run : JSON.parse(raw);
     if (!r || r.unranked || r.blind || score?.reason || !validResultTiming(r.time, r.splits, event.gates.length, group ? 0 : null) ||
-        r.time > recordingRules(vehicle).limit) return null;
+        r.time > recordingRules(vehicle,Boolean(event.networkEdges)).limit) return null;
     if (environment !== null && (r.environment !== environment || r.vehicle !== vehicle)) return null;
     if (!group && !validReplay(r, event.gates.length)) return null;
     const result = { ...r, ...(score && { medals: score.medals }) };
@@ -114,7 +114,7 @@ export function personalResultHistory(event, vehicle, environment, storage = bin
     if (!key || key === activeKey) continue;
     const group = personalGroupConditions(key);
     if (!group || group.mapId !== current?.mapId || group.routeKey !== current?.routeKey ||
-        group.environmentKey !== environment || group.vehicle !== vehicle) continue;
+        (group.environmentKey !== environment && group.environmentKey!==previousTrafficKey(environment)) || group.vehicle !== vehicle) continue;
     const result = readGroupedPersonalResult(storage.getItem(key), key, event);
     if (result) rows.push({
       ...result, reason: result.reason || (current && scoreDifference(group, current)) || '规则未核实',
@@ -125,7 +125,7 @@ export function personalResultHistory(event, vehicle, environment, storage = bin
     try {
       const run = JSON.parse(storage.getItem(key));
       if (run && !run.unranked && !run.blind && (!run.vehicle || run.vehicle === vehicle) &&
-          validResultTiming(run.time, run.splits, undefined, null) && run.time <= recordingRules(vehicle).limit) {
+          validResultTiming(run.time, run.splits, undefined, null) && run.time <= recordingRules(vehicle,Boolean(event.networkEdges)).limit) {
         rows.push({ run, conditions: null, medals: [], reason: '规则未核实' });
       }
     } catch {}

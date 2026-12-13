@@ -13,7 +13,7 @@ import { installSettingsIndex } from './control-groups.js';
 import { extractSkinJsonText, knownSkinId, riderSkinRegistry, skinForProfile, skinSpecHash } from '../ride/rider-skin.js';
 import { bicyclePaints, knownPaint, riderName, storeDriverProfile, vehicleChoices } from '../ride/vehicles.js';
 import { knownWindMode } from '../world/environment.js';
-import { knownTraffic } from '../world/traffic.js';
+import { knownTrafficPreference } from '../world/traffic.js';
 import { applySoundVolume } from './audio.js';
 import { applyHudLayout, applyTouchLayout, installHudControls, showCameraMode } from './hud-controls.js';
 import { localActivityExitLabel } from './mode-hud.js';
@@ -558,7 +558,7 @@ export function createSettingsController({
     ui.soundVolume.addEventListener('change', saveVolume);
     installHudControls(ui, preferences, applyHudScale, applyTouchSize, savePreferences);
     ui.settingsTraffic.addEventListener('change', () => {
-      preferences.traffic = knownTraffic(ui.settingsTraffic.value);
+      preferences.traffic = knownTrafficPreference(ui.settingsTraffic.value);
       ui.settingsCollision.disabled = preferences.traffic === 'off';
       saveEnvironmentPreferences();
     });

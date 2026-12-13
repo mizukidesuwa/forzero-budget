@@ -1,6 +1,13 @@
 export const trafficRules = {
   seedVersion: 1,
   seedPrefix: 'traffic',
+  impact: {
+    mass: { bike:1,shared:1.05,ebike:1.35,service:4,shuttle:7,car:13,cab:14,bus:38 },
+    busLength:3.5,minimumApproach:.25,restitution:.12,friction:.17,
+    maxRolling:15,maxThrow:9,drag:4.8,airDrag:.85,stop:.04,
+    launchThreshold:6.1,baseLift:1.55,liftScale:.27,maxLift:4.2,
+    landingLoss:.24,recoveryMs:1100,slideDelayMs:1700,slideIntervalMs:220,slidePerStep:.046,probeSeconds:.015,clearance:1.9,
+  },
   collision: {
     sameVehicleImmunityMs: 780,
     globalRecoveryMs: 160,

@@ -50,7 +50,7 @@ import { courseGround, riderGrade } from '../world/query.js';
 import { getRideLocation } from './ride-location.js';
 import { buildRidingScene, courseByCampus, courses, coursesByCampus } from '../world/scene-builder.js';
 import { availableCourses, networkForCampus } from '../world/seed-courses.js';
-import { knownTraffic, raceTrafficTime, trialTraffic } from '../world/traffic.js';
+import { knownTrafficPreference, raceTrafficTime, trialTraffic } from '../world/traffic.js';
 import { prepareTraffic } from '../render/traffic.js';
 import {
   bindOnlineApp, findOnlineCourse, getOnlineAppMode, getOnlineChaseSnapshot, getOnlineChaseView, getOnlineRoom, initOnline,
@@ -118,7 +118,7 @@ function readPreferences() {
       sound:typeof saved.sound==='boolean'?saved.sound:true,
       soundVolume:knownSoundVolume(saved.soundVolume),
       collision:saved.collision===true,
-      traffic:knownTraffic(saved.traffic),
+      traffic:knownTrafficPreference(saved.traffic),
       soloBudget:tuning190.normalizeBudget(saved.soloBudget),
       windMode:knownWindMode(saved.windMode),
       touchSize:knownTouchSize(saved.touchSize),

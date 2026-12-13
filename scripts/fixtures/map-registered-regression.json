@@ -132,8 +132,8 @@
     }
   },
   "gdut": {
-    "digest": "51653f5e4bec70342164f0fc7870decedc362e6065f2fcb29b770f031d66d58e",
-    "routes": 5,
+    "digest": "0520bdbe073a01a1859bf4d1abed2fe80a6c15b330f3d67551145ec96387ade4",
+    "routes": 6,
     "roads": 49,
     "probes": 31050,
     "ghost": {
@@ -197,8 +197,8 @@
     }
   },
   "zzu": {
-    "digest": "b0027f3b8e9a093ecd5f49cebac1a3788a7a9accda7495f9a8111256c6dc9362",
-    "routes": 5,
+    "digest": "9544320963ade38038f0721522c5a43773c196b515bef02d4d6f594cf3b4b747",
+    "routes": 6,
     "roads": 52,
     "probes": 41025,
     "ghost": {

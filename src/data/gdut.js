@@ -150,6 +150,16 @@ link('东区东西步道',3,'path','dormW',['eastCourt',518,163],['eastGreen',56
 link('正门广场东路',3.6,'path','gateSide',['gateFront',720,648]);
 link('体育中心支路',3.6,'path','gym',['gymEast',375,343],['gymCourt',376,370],['courtEast',408,382],'tennis');
 
+// GS2 and GS8. The wooded slope south of the activity centre is much
+// lower than Houshan. The game line links the sports path to Ring Road.
+gdut.rise(483,375,37,25,7.6);
+gdut.rise(516,376,25,21,3.2);
+gdut.labels.push(['活动中心南坡',491,377]);
+gdut.trail('grove-crossing','南坡林径','从田径场东路上碎石坡，穿过文化活动中心南侧树林，滑降至环教路。',
+  [[445,393,0],[456,393,0],[465,389,1.2],[471,381,3.4],[478,376,5.8],[488,374,7.6],
+    [499,368,6.5],[510,365,4.6],[520,369,3.3],[527,378,2.3],[535,383,.6],[544,384,0],[553,384,0]],
+  [[0,'田径场东路'],[3,'林下弯'],[5,'活动中心南坡'],[8,'东坡缓弯'],[12,'环教路']]);
+
 route('gongyi','工一迎新线','从南门沿知行大道骑到工一馆，过实验楼抵达东门。',
   'south plaza admin cs csEast lab1 lab2 lab3 lab4 eastJunction eastWalk east',
   [['south','大学城南门'],['admin','综合楼'],['cs','工学一号馆'],['lab2','工学三号馆'],['lab4','勤奋广场'],['east','大学城东门']]);
