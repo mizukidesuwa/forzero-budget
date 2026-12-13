@@ -75,7 +75,10 @@ for (const file of ['src/future-module/new-contract.js', 'scripts/build.mjs']) {
 }
 const full = filePlan([], {}, { full: true, release: true });
 assert.equal(full.full, true);
-assert.equal(full.browser.length, 9);
+assert.equal(full.browser.length, 10);
+assert.ok(full.browser.includes('campus-browser'));
+planned(['src/data/gdut.js','src/world/maps/zzu.js'], ['campuses','campus-activities','campus-routes','campus-rivals','maps','runtime-parity','map-assets-perf']);
+planned(['src/world/maps/campuses/layout.js'], ['campus-browser'], {release:true});
 assert.ok(full.browser.includes('ui'));
 planned(['src/ui/course-trace.js','src/styles/launch.css'], ['browser-startup','ui']);
 assert.ok(full.browser.includes('ride-audio') && full.browser.includes('map-package-browser'));

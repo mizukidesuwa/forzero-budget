@@ -70,7 +70,7 @@ try {
     config.dispatchEvent(new Event('change'));
   })()`);
   const assetCount = Object.keys(JSON.parse(files.get('ASSETS.json')).assets).length;
-  await editor.wait("document.querySelectorAll('#assets button').length==="+assetCount,'v1–v8 asset catalog');
+  await editor.wait("document.querySelectorAll('#assets button').length==="+assetCount,'v1–v9 asset catalog');
   const dimensions = await editor.evaluate(`(() => {
     document.getElementById('fit').click();
     const canvas = document.getElementById('canvas'), {x,y,width,height} = canvas.getBoundingClientRect();
@@ -153,10 +153,26 @@ try {
     }
   })()`);
   await editor.wait("!document.getElementById('export-map').disabled && document.getElementById('validation').textContent.includes('校验通过')",'Industrial scene validation');
-  const exported = await exportScene();
+  const industrial = await exportScene();
+  assert.equal(industrial.id,'editor-roundtrip');
+  assert.equal(industrial.assetVersion,8);
+  assert.deepEqual(industrial.assets.slice(1).map(a=>a.id),['portal-crane','sawtooth-hall','transfer-plant','lock-gate','rock-bench']);
+  await editor.evaluate(`(() => {
+    for(const [i,id] of ['cycle-shelter','campus-arcade'].entries()){
+      const dataTransfer=new DataTransfer();
+      dataTransfer.setData('application/x-forzero-asset',id);
+      document.getElementById('canvas').dispatchEvent(new DragEvent('drop',{
+        clientX:${x+37*scale}-i*${scale*45},clientY:${y+34*scale},dataTransfer
+      }));
+    }
+  })()`);
+  await editor.wait("!document.getElementById('export-map').disabled && document.getElementById('validation').textContent.includes('校验通过')",'Campus gallery validation');
+  const exported=await exportScene();
   assert.equal(exported.id,'editor-roundtrip');
-  assert.equal(exported.assetVersion,8);
-  assert.deepEqual(exported.assets.slice(1).map(a=>a.id),['portal-crane','sawtooth-hall','transfer-plant','lock-gate','rock-bench']);
+  assert.equal(exported.assetVersion,9);
+  assert.deepEqual(exported.assets.slice(0,-2),industrial.assets);
+  assert.equal(exported.assets.at(-2).id,'cycle-shelter');
+  assert.equal(exported.assets.at(-1).id,'campus-arcade');
   assert.ok(exported.assets.slice(1).every(a=>a.collides===false && a.scale===1));
   assert.equal(exported.assets[0].id,'park-pavilion');
   assert.ok(Math.abs(exported.roads[0].points[1][0]-85)<.5,JSON.stringify(exported.roads[0].points));

@@ -1,0 +1,1282 @@
+[
+  {
+    "id": "gongyi",
+    "name": "工一迎新线",
+    "campus": "gdut",
+    "length": 974.4667,
+    "gatesCount": 6,
+    "gates": [
+      {
+        "index": 0,
+        "name": "大学城南门",
+        "distance": 0,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          381.6,
+          0.041,
+          577.6
+        ]
+      },
+      {
+        "index": 1,
+        "name": "综合楼",
+        "distance": 175.7945,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          382.4296,
+          0.041,
+          401.9763
+        ]
+      },
+      {
+        "index": 2,
+        "name": "工学一号馆",
+        "distance": 329.6222,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          535.8933,
+          0.041,
+          400.68
+        ]
+      },
+      {
+        "index": 3,
+        "name": "工学三号馆",
+        "distance": 552.7511,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          610.56,
+          0.041,
+          250.6267
+        ]
+      },
+      {
+        "index": 4,
+        "name": "勤奋广场",
+        "distance": 713.8711,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          610.56,
+          0.041,
+          89.5067
+        ]
+      },
+      {
+        "index": 5,
+        "name": "大学城东门",
+        "distance": 974.4667,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          789.6,
+          0.041,
+          6.36
+        ]
+      }
+    ],
+    "medalTimes": {
+      "gold": 82140,
+      "silver": 91860,
+      "bronze": 107760
+    },
+    "benchmarkTime": 88323.78,
+    "stages": null
+  },
+  {
+    "id": "tuanknot",
+    "name": "团结湖东环",
+    "campus": "gdut",
+    "length": 1240.1956,
+    "gatesCount": 7,
+    "gates": [
+      {
+        "index": 0,
+        "name": "团结湖东岸",
+        "distance": 0,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          381.6,
+          0.041,
+          252.28
+        ]
+      },
+      {
+        "index": 1,
+        "name": "广工图书馆",
+        "distance": 244.7945,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          382.4296,
+          0.041,
+          7.6563
+        ]
+      },
+      {
+        "index": 2,
+        "name": "勤奋广场",
+        "distance": 330.7822,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          468.0533,
+          0.041,
+          6.36
+        ]
+      },
+      {
+        "index": 3,
+        "name": "工学四号馆",
+        "distance": 553.9111,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          610.56,
+          0.041,
+          88.5733
+        ]
+      },
+      {
+        "index": 4,
+        "name": "工学二号馆",
+        "distance": 789.2311,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          610.56,
+          0.041,
+          323.8933
+        ]
+      },
+      {
+        "index": 5,
+        "name": "工学一号馆",
+        "distance": 938.16,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          536.8267,
+          0.041,
+          400.68
+        ]
+      },
+      {
+        "index": 6,
+        "name": "团结湖东岸",
+        "distance": 1240.1956,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          381.6,
+          0.041,
+          252.28
+        ]
+      }
+    ],
+    "medalTimes": {
+      "gold": 104370,
+      "silver": 116710,
+      "bronze": 136910
+    },
+    "benchmarkTime": 112222.47,
+    "stages": null
+  },
+  {
+    "id": "dorm-express",
+    "name": "东区早八",
+    "campus": "gdut",
+    "length": 1652.16,
+    "gatesCount": 9,
+    "gates": [
+      {
+        "index": 0,
+        "name": "东区东北门",
+        "distance": 0,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          303.584,
+          0.041,
+          -664.6624
+        ]
+      },
+      {
+        "index": 1,
+        "name": "生活东区",
+        "distance": 150.1952,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          281.1304,
+          0.041,
+          -534.6883
+        ]
+      },
+      {
+        "index": 2,
+        "name": "广工通道北口",
+        "distance": 528.0927,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          112.36,
+          0.041,
+          -320.1606
+        ]
+      },
+      {
+        "index": 3,
+        "name": "教学北路",
+        "distance": 614.6397,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          112.36,
+          0.041,
+          -233.6136
+        ]
+      },
+      {
+        "index": 4,
+        "name": "教学六号楼",
+        "distance": 733.3066,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          112.36,
+          0.041,
+          -114.9467
+        ]
+      },
+      {
+        "index": 5,
+        "name": "文化活动中心",
+        "distance": 853.4877,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          113.1896,
+          0.041,
+          5.0637
+        ]
+      },
+      {
+        "index": 6,
+        "name": "图书馆北广场",
+        "distance": 975.5155,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          234.8533,
+          0.041,
+          6.36
+        ]
+      },
+      {
+        "index": 7,
+        "name": "团结湖",
+        "distance": 1283.4444,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          381.6,
+          0.041,
+          169.1333
+        ]
+      },
+      {
+        "index": 8,
+        "name": "计算机学院",
+        "distance": 1652.16,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          520.36,
+          0.041,
+          400.68
+        ]
+      }
+    ],
+    "medalTimes": {
+      "gold": 140440,
+      "silver": 157050,
+      "bronze": 184230
+    },
+    "benchmarkTime": 151009.78,
+    "stages": null
+  },
+  {
+    "id": "cricket",
+    "name": "板球场折线",
+    "campus": "gdut",
+    "length": 1708.6851,
+    "gatesCount": 8,
+    "gates": [
+      {
+        "index": 0,
+        "name": "第二饭堂",
+        "distance": 0,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -552.16,
+          0.041,
+          -521.1808
+        ]
+      },
+      {
+        "index": 1,
+        "name": "生活西区",
+        "distance": 318.8215,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -467.6704,
+          0.041,
+          -293.3031
+        ]
+      },
+      {
+        "index": 2,
+        "name": "板球场西北门",
+        "distance": 579.3592,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -710.684,
+          0.041,
+          -205.0306
+        ]
+      },
+      {
+        "index": 3,
+        "name": "体育馆",
+        "distance": 828.2441,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -499.0296,
+          0.041,
+          -119.5437
+        ]
+      },
+      {
+        "index": 4,
+        "name": "网球场",
+        "distance": 1278.365,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -192.432,
+          0.041,
+          91.038
+        ]
+      },
+      {
+        "index": 5,
+        "name": "田径场",
+        "distance": 1429.3119,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -49.1777,
+          0.041,
+          61.6882
+        ]
+      },
+      {
+        "index": 6,
+        "name": "文化活动中心",
+        "distance": 1601.2682,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          111.9089,
+          0.041,
+          6.5601
+        ]
+      },
+      {
+        "index": 7,
+        "name": "图书馆北广场",
+        "distance": 1708.6851,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          219.32,
+          0.041,
+          6.36
+        ]
+      }
+    ],
+    "medalTimes": {
+      "gold": 142940,
+      "silver": 159850,
+      "bronze": 187520
+    },
+    "benchmarkTime": 153703.75,
+    "stages": null
+  },
+  {
+    "id": "outer-ring",
+    "name": "大学城双环",
+    "campus": "gdut",
+    "length": 2564.9478,
+    "gatesCount": 10,
+    "gates": [
+      {
+        "index": 0,
+        "name": "中环西路",
+        "distance": 0,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -450.4261,
+          0.041,
+          -293.4728
+        ]
+      },
+      {
+        "index": 1,
+        "name": "主题公园",
+        "distance": 132.1722,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -318.4655,
+          0.041,
+          -300.926
+        ]
+      },
+      {
+        "index": 2,
+        "name": "上跨西坡",
+        "distance": 451.8407,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0.0005,
+        "p": [
+          0.4693,
+          0.041,
+          -279.9058
+        ]
+      },
+      {
+        "index": 3,
+        "name": "广工通道上方",
+        "distance": 563.7322,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 5.6,
+        "p": [
+          112.36,
+          0.041,
+          -279.84
+        ]
+      },
+      {
+        "index": 4,
+        "name": "上跨东坡",
+        "distance": 675.6089,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0.0005,
+        "p": [
+          224.2298,
+          0.041,
+          -280.0361
+        ]
+      },
+      {
+        "index": 5,
+        "name": "大学城南站",
+        "distance": 975.3007,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          504.6723,
+          0.041,
+          -379.3973
+        ]
+      },
+      {
+        "index": 6,
+        "name": "东门路口",
+        "distance": 1487.1846,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          841.3698,
+          0.041,
+          5.9745
+        ]
+      },
+      {
+        "index": 7,
+        "name": "外环东弯",
+        "distance": 1804.2031,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          1062.6464,
+          0.041,
+          232.7419
+        ]
+      },
+      {
+        "index": 8,
+        "name": "工学馆南侧",
+        "distance": 2289.7847,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          656.6789,
+          0.041,
+          498.185
+        ]
+      },
+      {
+        "index": 9,
+        "name": "大学城南门",
+        "distance": 2564.9478,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          396.7198,
+          0.041,
+          588.3662
+        ]
+      }
+    ],
+    "medalTimes": {
+      "gold": 210160,
+      "silver": 235010,
+      "bronze": 275690
+    },
+    "benchmarkTime": 225975.57,
+    "stages": null
+  },
+  {
+    "id": "yuanhe",
+    "name": "元和书香线",
+    "campus": "zzu",
+    "length": 1466.1928,
+    "gatesCount": 6,
+    "gates": [
+      {
+        "index": 0,
+        "name": "五星广场",
+        "distance": 0,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          46.3676,
+          0.041,
+          987.0568
+        ]
+      },
+      {
+        "index": 1,
+        "name": "工科园",
+        "distance": 516.0988,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          118.6896,
+          0.041,
+          478.3535
+        ]
+      },
+      {
+        "index": 2,
+        "name": "理科园",
+        "distance": 651.3992,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          146.971,
+          0.041,
+          346.0431
+        ]
+      },
+      {
+        "index": 3,
+        "name": "元和广场",
+        "distance": 987.3753,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          178.2228,
+          0.041,
+          11.6839
+        ]
+      },
+      {
+        "index": 4,
+        "name": "文科园",
+        "distance": 1238.414,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          346.0656,
+          0.041,
+          -72.8617
+        ]
+      },
+      {
+        "index": 5,
+        "name": "东门",
+        "distance": 1466.1928,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          490.4882,
+          0.041,
+          15.056
+        ]
+      }
+    ],
+    "medalTimes": {
+      "gold": 121050,
+      "silver": 135370,
+      "bronze": 158800
+    },
+    "benchmarkTime": 130166.6,
+    "stages": null
+  },
+  {
+    "id": "meihu",
+    "name": "眉湖双桥",
+    "campus": "zzu",
+    "length": 536.739,
+    "gatesCount": 6,
+    "gates": [
+      {
+        "index": 0,
+        "name": "中核西岸",
+        "distance": 0,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -116.1,
+          0.041,
+          4.05
+        ]
+      },
+      {
+        "index": 1,
+        "name": "凌波桥东",
+        "distance": 96.1314,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -110.259,
+          0.041,
+          99.8257
+        ]
+      },
+      {
+        "index": 2,
+        "name": "本源体育场南",
+        "distance": 163.4616,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -176.022,
+          0.041,
+          89.2848
+        ]
+      },
+      {
+        "index": 3,
+        "name": "本源体育场北",
+        "distance": 360.2696,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -174.2252,
+          0.041,
+          -106.9682
+        ]
+      },
+      {
+        "index": 4,
+        "name": "东篱桥东",
+        "distance": 436.4478,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -99.5938,
+          0.041,
+          -94.7026
+        ]
+      },
+      {
+        "index": 5,
+        "name": "中核西岸",
+        "distance": 536.739,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -116.1,
+          0.041,
+          4.05
+        ]
+      }
+    ],
+    "medalTimes": {
+      "gold": 47810,
+      "silver": 53460,
+      "bronze": 62720
+    },
+    "benchmarkTime": 51406.76,
+    "stages": null
+  },
+  {
+    "id": "four-gardens",
+    "name": "四园南行",
+    "campus": "zzu",
+    "length": 2148.4363,
+    "gatesCount": 10,
+    "gates": [
+      {
+        "index": 0,
+        "name": "西北门",
+        "distance": 0,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -425.4675,
+          0.041,
+          -735.0008
+        ]
+      },
+      {
+        "index": 1,
+        "name": "北体育馆",
+        "distance": 158.7527,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -266.8348,
+          0.041,
+          -728.9555
+        ]
+      },
+      {
+        "index": 2,
+        "name": "松园",
+        "distance": 357.1104,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -68.9894,
+          0.041,
+          -717.4636
+        ]
+      },
+      {
+        "index": 3,
+        "name": "菊园",
+        "distance": 609.6824,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -126.9083,
+          0.041,
+          -472.0261
+        ]
+      },
+      {
+        "index": 4,
+        "name": "本源体育场",
+        "distance": 928.8477,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -171.5182,
+          0.041,
+          -156.1369
+        ]
+      },
+      {
+        "index": 5,
+        "name": "凌波桥西",
+        "distance": 1175.1329,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -176.8412,
+          0.041,
+          89.9834
+        ]
+      },
+      {
+        "index": 6,
+        "name": "荷园",
+        "distance": 1261.5317,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -176.7966,
+          0.041,
+          176.3816
+        ]
+      },
+      {
+        "index": 7,
+        "name": "柳园",
+        "distance": 1552.4245,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -152.4675,
+          0.041,
+          466.2102
+        ]
+      },
+      {
+        "index": 8,
+        "name": "综合管理中心",
+        "distance": 1849.5433,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -114.9097,
+          0.041,
+          760.9438
+        ]
+      },
+      {
+        "index": 9,
+        "name": "郑大南门",
+        "distance": 2148.4363,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -51.0905,
+          0.041,
+          1001.1486
+        ]
+      }
+    ],
+    "medalTimes": {
+      "gold": 176030,
+      "silver": 196850,
+      "bronze": 230920
+    },
+    "benchmarkTime": 189278.74,
+    "stages": null
+  },
+  {
+    "id": "heyuan",
+    "name": "河园通学线",
+    "campus": "zzu",
+    "length": 1345.1876,
+    "gatesCount": 9,
+    "gates": [
+      {
+        "index": 0,
+        "name": "荷园一餐厅",
+        "distance": 0,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -438.9506,
+          0.041,
+          297.1441
+        ]
+      },
+      {
+        "index": 1,
+        "name": "荷园商业街",
+        "distance": 236.958,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -202.0341,
+          0.041,
+          301.08
+        ]
+      },
+      {
+        "index": 2,
+        "name": "碧玉桥西",
+        "distance": 393.0242,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -175.943,
+          0.041,
+          178.2438
+        ]
+      },
+      {
+        "index": 3,
+        "name": "南核心教学区",
+        "distance": 491.4856,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -78.5242,
+          0.041,
+          188.0652
+        ]
+      },
+      {
+        "index": 4,
+        "name": "培英路",
+        "distance": 745.345,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          54.1104,
+          0.041,
+          101.7617
+        ]
+      },
+      {
+        "index": 5,
+        "name": "钟楼西侧",
+        "distance": 843.2579,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          62.048,
+          0.041,
+          4.5144
+        ]
+      },
+      {
+        "index": 6,
+        "name": "图书馆北侧",
+        "distance": 1050.9984,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          182.7198,
+          0.041,
+          -76.9947
+        ]
+      },
+      {
+        "index": 7,
+        "name": "文科园",
+        "distance": 1214.3971,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          346.0656,
+          0.041,
+          -72.8617
+        ]
+      },
+      {
+        "index": 8,
+        "name": "启明广场",
+        "distance": 1345.1876,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          476.7543,
+          0.041,
+          -67.872
+        ]
+      }
+    ],
+    "medalTimes": {
+      "gold": 114770,
+      "silver": 128340,
+      "bronze": 150560
+    },
+    "benchmarkTime": 123407.48,
+    "stages": null
+  },
+  {
+    "id": "houshan",
+    "name": "厚山北环",
+    "campus": "zzu",
+    "length": 1724.8704,
+    "gatesCount": 9,
+    "gates": [
+      {
+        "index": 0,
+        "name": "医科园",
+        "distance": 0,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          116.1,
+          0.041,
+          -710.1
+        ]
+      },
+      {
+        "index": 1,
+        "name": "药学院",
+        "distance": 244.2559,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          359.9845,
+          0.041,
+          -696.6352
+        ]
+      },
+      {
+        "index": 2,
+        "name": "东北门",
+        "distance": 660.1106,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          502.2961,
+          0.041,
+          -427.5761
+        ]
+      },
+      {
+        "index": 3,
+        "name": "亭云路",
+        "distance": 1008.2174,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          155.7143,
+          0.041,
+          -457.5961
+        ]
+      },
+      {
+        "index": 4,
+        "name": "厚山",
+        "distance": 1152.4096,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          11.6846,
+          0.041,
+          -464.4363
+        ]
+      },
+      {
+        "index": 5,
+        "name": "菊园",
+        "distance": 1289.9648,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -125.4109,
+          0.041,
+          -473.231
+        ]
+      },
+      {
+        "index": 6,
+        "name": "松园",
+        "distance": 1541.1224,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -66.975,
+          0.041,
+          -716.94
+        ]
+      },
+      {
+        "index": 7,
+        "name": "仁和大道",
+        "distance": 1660.1878,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          51.7602,
+          0.041,
+          -716.7443
+        ]
+      },
+      {
+        "index": 8,
+        "name": "医科园",
+        "distance": 1724.8704,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          116.1,
+          0.041,
+          -710.1
+        ]
+      }
+    ],
+    "medalTimes": {
+      "gold": 143330,
+      "silver": 160280,
+      "bronze": 188020
+    },
+    "benchmarkTime": 154117.54,
+    "stages": null
+  }
+]

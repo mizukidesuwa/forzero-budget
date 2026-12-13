@@ -118,6 +118,25 @@ registerMapDefinition({
   online: ['fixed'], recordPrefix: 'shunde2-loop-3:',
 });
 
+registerMapDefinition({
+  id: 'gdut', mapRevision: 'gdut-1',
+  display: { name: '广东工业大学 · 大学城校区', station: '广工南门站', arrival: [381.6, .041, 570.28], heading: -Math.PI / 2,
+    bounds: { minX: -1080, maxX: 1110, minZ: -1080, maxZ: 684 } },
+  labels: { title: '广工大学城校区', button: '广工小地图', free: '大学城校道', zoom: '看全校', stationHint: '沿知行大道向北，东侧是工学一号馆' },
+  fixedCourses: ['gongyi','tuanknot','dorm-express','cricket','outer-ring'],
+  workshop: { revision:'gdut-network-v1' }, seed:{prefix:'G',version:1,generator:'campus'},
+  online: ['fixed','seed','network'], sceneSeed: 23517,
+});
+registerMapDefinition({
+  id: 'zzu', mapRevision: 'zzu-1',
+  display: { name: '郑州大学 · 主校区', station: '郑大南门站', arrival: [-35.1, .041, 1026], heading: -Math.PI / 2,
+    bounds: { minX: -598, maxX: 664, minZ: -1170, maxZ: 1140 } },
+  labels: { title: '郑大主校区', button: '郑大小地图', free: '河园校道', zoom: '看全校', stationHint: '由五星广场东侧沿天健大道前往钟楼' },
+  fixedCourses: ['yuanhe','meihu','four-gardens','heyuan','houshan'],
+  workshop: { revision:'zzu-network-v1' }, seed:{prefix:'Z',version:1,generator:'campus'},
+  online: ['fixed','seed','network'], sceneSeed: 45001,
+});
+
 const CAMPUS_NETWORKS = Object.freeze(Object.fromEntries(mapDefinitions().map(map => [
   map.id, map.workshop?.revision ?? map.legacyNetworkRevision ?? null,
 ])));

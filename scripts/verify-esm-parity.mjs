@@ -93,7 +93,7 @@ game.setPreferences({
   collision: false,
 });
 
-// 1. Verify all 24 courses & checkpoints
+// 1. Compare the legacy release separately from the first two native campus revisions.
 const allCourses = Object.entries(game.coursesByCampus).flatMap(([camp, list]) => list.map(c => [camp, c]));
 const coursesSummary = allCourses.map(([camp, c]) => ({
   id: c.id,
@@ -115,7 +115,15 @@ const coursesSummary = allCourses.map(([camp, c]) => ({
   benchmarkTime: round(c.benchmark?.time ?? 0, 2),
   stages: c.stages ? c.stages.map(s => ({ name: s.name, from: round(s.from, 4), to: round(s.to, 4) })) : null,
 }));
-compareSnapshot('coursesSummary', coursesSummary);
+if (captureRelease) compareSnapshot('coursesSummary',coursesSummary);
+else {
+  const campusCourses = JSON.parse(readFileSync(new URL('./fixtures/campus-courses.json',import.meta.url),'utf8'));
+  assert.equal(baseline.deterministic.coursesSummary.length,24);
+  assert.equal(campusCourses.length,10);
+  for(const id of ['gdut','zzu']) assert.equal(campusCourses.filter(course=>course.campus===id).length,5);
+  compareSnapshot('coursesSummary',coursesSummary.slice(0,24));
+  assert.deepEqual(coursesSummary.slice(24),campusCourses,'Native campus course or checkpoint change');
+}
 
 // 2. Verify all 3 campuses static batches, trees, Qingyun LoS, collision probes
 const batchStats = {};

@@ -7,6 +7,10 @@ import { BUDGET_CHALLENGE_KEY } from '../src/race/budget-challenge-archive.js';
 import { openTestBrowser } from './browser-runner.mjs';
 import { driveFixedCourse } from './lib/drive-fixed-course.mjs';
 
+const campus=process.argv.find(arg=>arg.startsWith('--campus='))?.slice(9)??'szu';
+const settings={szu:['dujuan-climb','10f1945d',110],gdut:['gongyi','c4962dc9',150],zzu:['yuanhe','fbb0ab28',240]};
+assert.ok(Object.hasOwn(settings,campus));
+const [course,layout,limitSeconds]=settings[campus];
 const desktop = resolve(process.env.FORZERO_RELEASE_DIR ?? 'dist-v2/desktop');
 const url = pathToFileURL(resolve(desktop, 'index.html')).href;
 const { rpc, close } = await openTestBrowser();
@@ -32,7 +36,24 @@ async function newProfile() {
   await rpc('Page.enable', {}, sessionId);
   await rpc('Page.navigate', { url }, sessionId);
   await wait('globalThis.__FORZERO__?.ready', 'Budget challenge profile did not load');
-  return { evaluate, wait, reload: () => rpc('Page.reload', {}, sessionId) };
+  if(campus!=='szu'){
+    await evaluate(`(()=>{const f=__FORZERO__;f.arriveAtStation();f.ui.travel.click();
+      f.ui.travelChoices.querySelector('[data-destination="${campus}"]').click();})()`);
+    await wait(`__FORZERO__.activeCampus==='${campus}' && !__FORZERO__.pendingCampus`,'Arrival for challenge');
+  }
+  const lifecycle = state => rpc('Page.setWebLifecycleState', { state }, sessionId);
+  return { evaluate, wait, lifecycle, reload: () => rpc('Page.reload', {}, sessionId) };
+}
+
+// Software WebGL can stall a new scene upload when other profiles continuously draw.
+// Only suspend idle profiles. The profile being verified stays fully rendered.
+async function whileLoading(idle, open) {
+  await Promise.all(idle.map(profile => profile.lifecycle('frozen')));
+  try {
+    return await open();
+  } finally {
+    await Promise.all(idle.map(profile => profile.lifecycle('active')));
+  }
 }
 
 const archiveExpression = `JSON.parse(localStorage.getItem(${JSON.stringify(BUDGET_CHALLENGE_KEY)}))`;
@@ -57,8 +78,8 @@ async function finishProfile(profile, sprint) {
     document.getElementById('budgetChallengeRecordReplay').checked = false;
     document.getElementById('budgetChallengeStart').click();
     if (!r.gameplay.active || r.rideEnvironment.weather !== 'rain') throw Error(document.getElementById('budgetChallengeStatus').textContent);
-    const run = (${driveFixedCourse.toString()})(r, f);
-    if (!run || r.phase !== 'done') throw Error('Dujuan course did not finish at gate ' + r.nextGate);
+    const run = (${driveFixedCourse.toString()})(r, f, {limitSeconds:${limitSeconds}});
+    if (!run || r.phase !== 'done') throw Error('${course} did not finish at gate ' + r.nextGate);
     const result = (${archiveExpression}).entries[0].results.at(-1);
     return { result, time: run.time, splits: run.splits, noTrack: run.samples.length === 0 };
   })()`);
@@ -71,19 +92,20 @@ async function finishProfile(profile, sprint) {
 
 try {
   const alpha = await newProfile();
-  const beta = await newProfile();
+  const beta = await whileLoading([alpha], newProfile);
   assert.equal(await alpha.evaluate(archiveExpression), null);
   assert.equal(await beta.evaluate(archiveExpression), null);
   await alpha.evaluate(`(() => {
     const f = __FORZERO__;
-    f.ui.coursePicker.value = 'dujuan-climb';
+    f.ui.coursePicker.value = '${course}';
     f.ui.coursePicker.dispatchEvent(new Event('change'));
     ${openWorkshop};
     document.getElementById('budgetChallengeWeather').value = 'rain';
     document.getElementById('budgetChallengeIssue').click();
   })()`);
   const challenge = await alpha.evaluate(`(${archiveExpression}).entries[0].challenge`);
-  assert.equal(challenge.layout, '10f1945d');
+  assert.equal(challenge.layout,layout);
+  assert.equal(challenge.routeRef.campus,campus);
   assert.equal(await beta.evaluate('__FORZERO__.preferences.weather'), 'day');
   await beta.evaluate(openWorkshop);
   await importFile(beta, { format: 'ChallengeResult', schemaVersion: 99 },
@@ -140,8 +162,10 @@ try {
     await importFile(profile, incoming, `(${archiveExpression}).entries[0].results.length === 2`);
     const backup = await profile.evaluate('__FORZERO__.buildSaveSnapshot()');
     const origin = await profile.evaluate('performance.timeOrigin');
-    await profile.reload();
-    await profile.wait(`performance.timeOrigin !== ${origin} && globalThis.__FORZERO__?.ready`, 'Reload did not finish');
+    await whileLoading([profile === alpha ? beta : alpha], async () => {
+      await profile.reload();
+      await profile.wait(`performance.timeOrigin !== ${origin} && globalThis.__FORZERO__?.ready`, 'Reload did not finish');
+    });
     await profile.evaluate(`(async () => {
       localStorage.removeItem(${JSON.stringify(BUDGET_CHALLENGE_KEY)});
       await __FORZERO__.applySaveSnapshot(${JSON.stringify(backup)}, {preferIncoming:true});
@@ -205,10 +229,10 @@ try {
       rows: document.getElementById('budgetChallengeBoard').children.length,
       entry: (${archiveExpression}).entries.find(({challenge}) => challenge.challengeId === select.value) };
   })()`);
-  assert.deepEqual(missingMap, { message: `routeRef · 无法重建 szu 的路线，所需地图修订为 ${missingRevision}`,
+  assert.deepEqual(missingMap, { message: `routeRef · 无法重建 ${campus} 的路线，所需地图修订为 ${missingRevision}`,
     disabled: true, rows: 2, entry: historical });
 
-  const fresh = await newProfile();
+  const fresh = await whileLoading([alpha, beta], newProfile);
   await fresh.evaluate(openWorkshop);
   const stockLaunch = await fresh.evaluate(`(() => {
     const { race } = __FORZERO__;
@@ -220,6 +244,7 @@ try {
   })()`);
   assert.deepEqual(stockLaunch, { priorVehicle: 'bike', phase: 'count', vehicle: 'ebike',
     parts: { tyres: 'stock', motor: 'stock', brakes: 'stock', geometry: 'stock', thermal: 'stock' } });
+  console.log(campus,course,layout,alphaResult.timeMs,betaResult.timeMs);
   console.log('Two independent browser profiles completed the rainy ¥400 route, exchanged and restored results without replay tracks.');
   console.log('Workshop launch and result import agreed on rejected builds, and an inactive stock e-bike could start.');
 } finally {

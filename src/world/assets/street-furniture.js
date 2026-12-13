@@ -151,3 +151,41 @@ export function emitParkDirectionSign({ x, y, z, yaw, title, subtitle }, { scene
   plate(namedSign(title, subtitle, '#173d39', '#fff3d5'),
     [x + Math.sin(yaw) * lift, centerY, z + Math.cos(yaw) * lift], width, height, yaw);
 }
+
+/**
+ * Freestanding bicycle parking. The occupied rack, including the two posts,
+ * is the only ground footprint. The projecting roof is overhead.
+ * @param {import('./local-model.js').Site} spec
+ * @param {{scenery:Pick<import('../../core/shape.js').Shape,'box'|'quad'|'tube'>,footprint?:import('./local-model.js').Footprint}} sinks
+ */
+export function emitCycleShelter(spec,sinks) {
+  const {scenery}=sinks;
+  const {p,box,solid,k,direction}=localModel(spec,sinks);
+  const metal='#575f5b',rubber='#333934';
+  box([0,.07,0],[6.4,.14,2.12],'#968f81');
+  solid(0,0,6.4,2.12,2.52);
+  for(const x of [-3,3]){
+    box([x,1.32,-.78],[.16,2.64,.15],metal);
+    scenery.tube(p(x,1.83,-.78),p(x,2.47,.83),.058*k,.058*k,metal,4,false);
+  }
+  box([0,.48,-.75],[6.14,.12,.12],metal);
+  box([0,2.56,0],[6.74,.22,2.83],'#688e87');
+  for(const side of [-1,1])box([0,2.55,side*1.41],[6.87,.25,.084],'#c0c4b5');
+  for(const [i,paint] of ['#cf7745','#dbab43','#498887','#9db0b8','#4e878b','#d09844'].entries()) {
+    const u=(i-2.5)*.95;
+    for(const z of [-.55,.55]) {
+      /** @param {number} n @param {number} r */
+      const rim=(n,r)=>p(u,.465+r*Math.cos(n*Math.PI/6),z+r*Math.sin(n*Math.PI/6));
+      for(let j=0;j<12;j++) {
+        const a=rim(j,.32),b=rim(j+1,.32),c=rim(j+1,.27),d=rim(j,.27);
+        scenery.quad(a,b,c,d,rubber,direction(1,0,0));
+        scenery.quad(d,c,b,a,rubber,direction(-1,0,0));
+      }
+    }
+    const hub=p(u,.465,-.55),stem=p(u,1.09,-.4),pedal=p(u,.48,.05),seat=p(u,1,.17);
+    for(const [a,b] of [[hub,stem],[stem,pedal],[pedal,seat],[stem,seat],[seat,p(u,.465,.55)]])
+      scenery.tube(a,b,.033*k,.033*k,paint,4,false);
+    box([u,1.13,-.41],[.52,.061,.09],metal);
+    box([u,1.04,.18],[.17,.083,.26],rubber);
+  }
+}

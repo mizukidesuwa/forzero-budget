@@ -721,6 +721,57 @@ try {
   assert.equal(districtState.history[0].results.find(result=>result.won).id,districtHost.id);
   console.log('District Chase API passed fixed room rules, location and role checks, both exits, role rotation, tie, rematch and timeout.');
 
+  const campusGame=await import('../src/test-exports.js');
+  for(const campus of ['gdut','zzu']){
+    const scene=sharedRules.districtSceneForMap(campus);
+    const districtScene=sharedRules.districtSceneReference(scene);
+    const event=campusGame.coursesByCampus[campus].find(item=>item.id===scene.courseId);
+    const ref=campusGame.routeRefForCourse(event);
+    const route={...ref.route,code:ref.code};
+    assert.equal(route.mapRevision,scene.mapRevision);
+    for(const size of [2,3,4]){
+      const host=await enter('Campus H','chase',null,{route});
+      const roster=[host];
+      for(let i=1;i<size;i++)roster.push(await enter('Runner '+i,null,host.room.code));
+      const hunters=[];
+      for(let lap=0;lap<3;lap++){
+        for(const patch of [{mapRevision:campus+'-0'},{routeLayout:'ffffffff'}])
+          await command(host,'ready',{ready:true,...patch},409);
+        for(const player of roster)await command(player,'ready',{ready:true,routeCode:ref.code,
+          routeLayout:route.layout,mapRevision:route.mapRevision});
+        await command(host,'start');
+        const round=host.stream.state().round,hunter=roster[lap%size];
+        assert.equal(round.chase.hunterId,hunter.id);
+        hunters.push(lap%size);
+        time=round.goAt+round.chase.headStartMs+2000;
+        for(const target of roster)if(target!==hunter) {
+          time+=1250;
+          await command(hunter,'tag',{round:round.number,roundId:round.id,targetId:target.id,ms:time-round.goAt});
+        }
+        const result=host.stream.state().history[lap];
+        assert.equal(result.chase.settledReason,'sweep');
+        assert.equal(Object.keys(result.chase.caught).length,size-1);
+        for(const player of roster){
+          assert.deepEqual(player.stream.state().history[lap],result);
+          assert.equal(player.stream.state().phase,lap===2?'done':'between');
+        }
+      }
+      console.log(campus,'chase',size,'hunter slots',hunters.join(','),route.layout);
+      for(const player of roster.reverse()) await command(player,'leave');
+    }
+    const host=await enter('Campus District',district.format,null,{...districtClient,districtScene,route});
+    const guest=await enter('Guest',null,host.room.code,{...districtClient,districtScene});
+    for(const player of [host,guest])await command(player,'ready',{ready:true});
+    await command(host,'start');
+    const {round}=host.stream.state();
+    time=round.deadline+1;
+    await sleep(550);
+    assert.equal(host.stream.state().history[0].chase.settledReason,'timeout');
+    assert.deepEqual(guest.stream.state().history[0],host.stream.state().history[0]);
+    assert.equal(host.stream.state().nextHunterId,guest.id);
+    console.log(campus,scene.sceneId,'district timeout and rotation passed');
+  }
+
   // B10: 3-way exact chase tie returns all tied winners and uses deterministic tie-break ordering.
   const ugcPack = JSON.parse(readFileSync(resolve('scripts/fixtures/harbor-ugc.json'), 'utf8'));
   for (const k of ['minX', 'maxX']) ugcPack.bounds[k] += 3000;

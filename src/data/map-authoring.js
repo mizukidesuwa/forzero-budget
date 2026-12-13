@@ -4,7 +4,7 @@ export const mapPackageFormat = 'forzero-map';
 export const legacyMapPackageVersion = 1;
 export const mapPackageVersion = 2;
 export const legacyMapAssetCatalogVersion = 1;
-export const mapAssetCatalogVersion = 8;
+export const mapAssetCatalogVersion = 9;
 export const cycleBridgeStyle = Object.freeze({
   halfWidth: 1.85, rampLength: 49, height: 5.58,
   steel: '#365c59', concrete: '#b9bcaf', deck: '#ba9e82', accent: '#dca776',
@@ -170,19 +170,32 @@ const facadeDefinition = Object.freeze({
 export const facadeMaterials = Object.freeze({
   frame: '#d5c3a7', glass: '#52616a', sill: '#c0ab8f', apron: '#a96850', trim: '#cb9671', wall: '#a4634b',
 });
+const scaledPlacement = Object.freeze({
+  ...propPlacement,
+  scale:{type:'number',default:1,min:.5,max:2},
+  collides:{type:'boolean',default:false},
+});
 /** @param {string} name @param {string} emitter @param {string} description @param {string} collision */
 function industrialAsset(name,emitter,description,collision) {
   return Object.freeze({
     name,emitter,description,since:8,source:'src/world/assets/industry.js',
     collision:'Decorative by default. With collides enabled: '+collision,
-    parameters:Object.freeze({
-      ...propPlacement,
-      scale:{type:'number',default:1,min:.5,max:2},
-      collides:{type:'boolean',default:false},
-    }),
+    parameters:scaledPlacement,
   });
 }
 export const mapAssetDefinitions = Object.freeze({
+  'cycle-shelter': Object.freeze({
+    since:9, name:'Bicycle parking shelter', emitter:'emitCycleShelter', source:'src/world/assets/street-furniture.js',
+    description:'A 6.87 × 2.83 m metal roof and six bicycles. Approach from local +Z.',
+    collision:'Decorative by default. The occupied 6.4 × 2.12 m rack blocks riders when enabled.',
+    parameters:scaledPlacement,
+  }),
+  'campus-arcade': Object.freeze({
+    since:9, name:'Campus sun gallery', emitter:'emitCampusArcade', source:'src/world/assets/campus-architecture.js',
+    description:'A 12 × 5.35 m slatted canopy. Join flat sections along local X.',
+    collision:'Decorative by default. Six separate column feet when enabled. Keep the centre lane open.',
+    parameters:scaledPlacement,
+  }),
   'rock-bench': industrialAsset('Stepped rock cut','emitRockBench',
     'A stratified 24 × 9 m face with ledges and a turf cap, front facing +Z.','Full rectangular base.'),
   'transfer-plant': industrialAsset('Conveyor and silos','emitTransferPlant',

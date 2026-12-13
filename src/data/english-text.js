@@ -1,7 +1,9 @@
+import { campusEnglish } from './campus-english.js';
 import { shunde2English } from './shunde2-places.js';
 
 // English translations keyed by the original built-in UI text.
 export const englishText = {
+  ...campusEnglish,
   "FORZERO: BUDGET · 有限竞速：地贫线": "FORZERO: BUDGET ·",
   "FORZERO: BUDGET 有限竞速：地贫线": "FORZERO: BUDGET",
   "FORZERO: BUDGET 三维骑行赛道": "FORZERO: BUDGET 3D cycling course",
@@ -200,7 +202,7 @@ export const englishText = {
   "在车库可比较不同载具的碎石极速和抓地。顺峰山湖心亭从青云塔山脚一侧上栈道，低速居中通过。": "Compare gravel speed and grip in the Garage. To reach the Lake Pavilion at Shunfengshan, enter the boardwalk near Qingyun Pagoda. Keep to the centre and ride slowly.",
   "在顺峰山落水或冲出山路悬崖时会被送回路面，计时赛另加 2 秒罚时。": "Falling into water or off a mountain road at Shunfengshan returns you to the road. Time trials add a 2 s penalty.",
   "模式、工坊与联机": "Modes, Garage & Multiplayer",
-  "打开「地图与旅行」，到站后点「选择目的地」，即可前往深圳大学、伦敦 UCL、顺峰山、栖霭湖山道或香港大潭笃水塘与柏架山道。": "Open Maps & travel. At the station, select Choose Destination to visit Shenzhen University, UCL in London, Shunfengshan, Mistperch Lake & Ridge Road, or Tai Tam Tuk Reservoir & Mount Parker Road in Hong Kong.",
+  "打开「地图与旅行」，到站后点「选择目的地」，即可前往深圳大学、广东工业大学大学城校区、郑州大学主校区、伦敦 UCL、顺峰山、栖霭湖山道或香港大潭笃水塘与柏架山道。": "Open Maps & travel. At the station, select Choose Destination to visit Shenzhen University, Guangdong University of Technology (University Town), Zhengzhou University (Main Campus), UCL in London, Shunfengshan, Mistperch Lake & Ridge Road, or Tai Tam Tuk Reservoir & Mount Parker Road in Hong Kong.",
   "香港有四条固定赛线和八个闪送点。各站可玩项目包括闪送打卡、计时赛（含区间单练与 0.90× 紫牌大师）、周赛种子和友人多影子对战。": "Hong Kong has four fixed courses and eight delivery stops. Depending on the map, try deliveries, time trials with sector practice and a 0.90× Author Medal target, weekly challenges or friend ghost races.",
   "「车库」支持流派预设、5 槽配件取舍调校与外观定制；「联机」支持 BO1 / BO3 / 积分联赛 / 盲盒随机 / 四项全能及赛前改车、车流、风场与碰撞箱规则。": "The Garage offers presets, five tuning slots and cosmetic options. Multiplayer offers BO1, BO3, Points League, Random Draw and All-Rounder, with pre-race tuning, traffic, wind and collision rules.",
   "「车库」支持自定义配装槽、5 槽配件取舍调校与外观定制；「联机」支持 BO1 / BO3 / 积分联赛 / 盲盒随机 / 四项全能及赛前改车、车流、风场与碰撞箱规则。": "The Garage offers custom loadout slots, five tuning slots and cosmetic options. Multiplayer offers BO1, BO3, Points League, Random Draw and All-Rounder, with pre-race tuning, traffic, wind and collision rules.",
@@ -1592,6 +1594,8 @@ export const englishText = {
   "街区场景": "District Scene",
   "UCL 街区 · Bloomsbury": "UCL Campus · Bloomsbury",
   "深圳大学 · 荔园街区": "SZU · Litchi District",
+  "广东工业大学 · 工学馆街区": "GDUT · Engineering District",
+  "郑州大学 · 元和广场街区": "ZZU · Yuanhe Square",
   "栖霭湖山道 · 环湖街区": "Qiai Lake · Lakeside District",
   "在 UCL 骑过一个触发区，再选一个出口撤离。": "Pass through a trigger zone at UCL, then choose an exit.",
   "在所选街区骑过一个触发区，再选一个出口撤离。": "Pass through a trigger zone in the selected district, then choose an exit.",

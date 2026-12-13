@@ -77,7 +77,8 @@ for (const { source } of Object.values(mapAssetDefinitions)) {
 }
 assert.equal(files.get('src/core/math.js'), await readFile(resolve(root, 'src/core/math.js'), 'utf8'));
 const uniqueEmitterSources = [...new Set(Object.values(mapAssetDefinitions).map(asset => asset.source))];
-assert.equal(uniqueEmitterSources.length, 13, 'Expected 13 distinct asset emitter modules');
+assert.equal(uniqueEmitterSources.length, 14, 'Expected 14 distinct asset emitter modules');
+assert.ok(uniqueEmitterSources.includes('src/world/assets/campus-architecture.js'));
 const kitSmokeDir = await mkdtemp(join(tmpdir(), 'forzero-kit-smoke-'));
 try {
   for (const [entryPath, content] of files) {
@@ -484,6 +485,25 @@ console.log('Catalogue 2 passed loop, gravel, footprints and geometry budgets.')
   buildRidingScene(site.id);
   assert.deepEqual(Array.from(scenery.vertices),before);
   console.log('Catalogue 8 passed 5 emitters, shared footprint transforms and '+faces+' deterministic scenery faces.');
+}
+{
+  const gallery={id:'campus-arcade',x:150,z:60,collides:true};
+  const testSite=(change={},assetVersion=9)=>JSON.stringify({...industrial,id:'gallery-contract',assetVersion,assets:[{...gallery,...change}]});
+  assert.throws(()=>parseMapPackage(testSite({},8)),/version 9/);
+  assert.throws(()=>parseMapPackage(testSite({id:'cycle-shelter'},8)),/version 9/);
+  const {provider:shelter}=createMapPackageScene(parseMapPackage(testSite({id:'cycle-shelter',yaw:Math.PI/2})));
+  assert.ok(shelter.buildingAt(150,63,0));
+  assert.equal(shelter.buildingAt(151.3,60,0),null);
+  assert.throws(()=>parseMapPackage(testSite({id:'emitAcademicWing'})),/unknown public asset/);
+  assert.throws(()=>parseMapPackage(testSite({scale:.49})),/\.scale/);
+  for (const scale of [.5,1,2]) for(const yaw of [0,.61,Math.PI/2]) for(const collides of [false,true]) {
+    const {provider}=createMapPackageScene(parseMapPackage(testSite({scale,yaw,collides})));
+    const hit=(u,v)=>provider.buildingAt(150+scale*(u*Math.cos(yaw)+v*Math.sin(yaw)),60+scale*(v*Math.cos(yaw)-u*Math.sin(yaw)),0);
+    for(const u of [-5.6,0,5.6]) {
+      for(const side of [-1,1]) assert.equal(Boolean(hit(u,side*2.1)),collides);
+      assert.equal(hit(u,0),null);
+    }
+  }
 }
 const crossing=JSON.parse(crossingText);
 assert.throws(()=>installMapPackage(JSON.stringify({...crossing,assetVersion:2})),/requires public asset catalogue version 3/);

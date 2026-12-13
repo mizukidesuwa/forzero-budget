@@ -130,5 +130,135 @@
         ]
       }
     }
+  },
+  "gdut": {
+    "digest": "51653f5e4bec70342164f0fc7870decedc362e6065f2fcb29b770f031d66d58e",
+    "routes": 5,
+    "roads": 49,
+    "probes": 31050,
+    "ghost": {
+      "format": "litchi-ghost",
+      "version": 1,
+      "course": {
+        "campus": "gdut",
+        "id": "gongyi",
+        "seed": null,
+        "layout": "c4962dc9",
+        "environment": "env1|gdut|gongyi|forward:1|traffic=traffic:1:gdut:gongyi:forward:1:day:none|wind=none"
+      },
+      "rider": {
+        "name": "map-regressi",
+        "vehicle": "bike",
+        "paint": "classic"
+      },
+      "run": {
+        "time": 88323.77737707237,
+        "splits": [
+          1445.8459970838753,
+          17310.303115989387,
+          30940.075064338856,
+          51041.13778369227,
+          64990.9213334762,
+          88323.77737707237
+        ],
+        "samples": [
+          [
+            0,
+            382.52,
+            0.041,
+            582.8,
+            -1.5708,
+            0,
+            0,
+            0
+          ],
+          [
+            44200,
+            611.48,
+            0.041,
+            329.642,
+            -1.5708,
+            11.55,
+            478.936,
+            0
+          ],
+          [
+            88323.777,
+            789.6,
+            0.041,
+            7.28,
+            0,
+            0,
+            979.667,
+            0
+          ]
+        ]
+      }
+    }
+  },
+  "zzu": {
+    "digest": "b0027f3b8e9a093ecd5f49cebac1a3788a7a9accda7495f9a8111256c6dc9362",
+    "routes": 5,
+    "roads": 52,
+    "probes": 41025,
+    "ghost": {
+      "format": "litchi-ghost",
+      "version": 1,
+      "course": {
+        "campus": "zzu",
+        "id": "yuanhe",
+        "seed": null,
+        "layout": "fbb0ab28",
+        "environment": "env1|zzu|yuanhe|forward:1|traffic=traffic:1:zzu:yuanhe:forward:1:day:none|wind=none"
+      },
+      "rider": {
+        "name": "map-regressi",
+        "vehicle": "bike",
+        "paint": "classic"
+      },
+      "run": {
+        "time": 130166.60105096883,
+        "splits": [
+          1445.8459970838753,
+          46305.385747062704,
+          58019.712792879116,
+          87108.55202469254,
+          109652.10696213096,
+          130166.60105096883
+        ],
+        "samples": [
+          [
+            0,
+            47.135,
+            0.041,
+            992.282,
+            -1.5416,
+            0,
+            0,
+            0
+          ],
+          [
+            65144,
+            157.2,
+            0.041,
+            264.391,
+            -1.4589,
+            11.55,
+            738.885,
+            0
+          ],
+          [
+            130166.601,
+            489.569,
+            0.041,
+            15.031,
+            1.5982,
+            0,
+            1471.393,
+            0
+          ]
+        ]
+      }
+    }
   }
 }

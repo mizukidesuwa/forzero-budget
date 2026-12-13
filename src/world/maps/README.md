@@ -36,6 +36,12 @@ Harbor 测试地图用一条道路和一条固定赛道演示接入。`installHa
 - [createPavingSurface()](../ground-paving.js) 每次构建场景时创建。按优先顺序提交分隔带、车道、门前广场与步道，已占用的区域从后续多边形中裁掉。`indexGroundSurfaces(asphaltSpans)` 同时登记裸露沥青，防止交叉处被误判为草地。
 - UCL 主庭院与日式庭园的布局见 [uclCourts](../../data/map-assets.js)。`emitUclQuadSeating` 与 `emitUclJapaneseGarden` 接收对应布局和 `{scenery,foliage,footprint}`。主庭参考[改造竣工照片](https://neilcott.co.uk/project-completion-ucl-main-quad-wilkins/)，日式庭园参考[校方介绍](https://magazine.ucl.ac.uk/the-choshu-five/)与[庭园航拍和纪念碑](https://www.ucl-japan-youth-challenge.com/about-2/history/)。`emitFloweringTree` 的可选参数 `cherry: true` 生成春季花冠。保留主庭中轴与学生中心的步行通道。
 
+### 大学城与河园
+
+[两校校准与街道](campus-plan/SURVEY.md) 使用 [共用坐标定义](../../data/campus-survey.js)，在 [layout.js](campuses/layout.js) 按有序节点构造道路、投影和计时路线。桥上与桥下不共享节点。新道路应追加到表尾，改变已有边的起终点时复核路网修订。
+
+[校园建筑](../assets/campus-architecture.js) 的 `emitAcademicWing({x,z,w,depth,floors,wall,trim,yaw,base,storey,bay,glass,shade},{masonry,footprint})` 支持旋转和挑檐。底边 base 默认为 0，抬高的楼体不在地面登记整块障碍，需由组合另外登记实际支柱。`emitCampusArcade({x,z,y,yaw,scale,collides},{scenery,footprint})` 沿局部 X 轴连续拼接 12 米的格栅顶廊。开碰撞后仅六处支脚占地。公开目录 9 使用 [campus-arcade](UGC.md#校园连廊)，运行 `node scripts/assets.mjs example campus-arcade --map` 查看可导入的完整放置示例。目录 9 同时提供 `cycle-shelter`，用 `emitCycleShelter({x,z,yaw,scale,collides},{scenery,footprint})` 放置六车位停车棚。`emitCourtyardDeck({x,z,span,level,phase},{scenery})` 和 `emitReflectingPool({x,z,w,depth,jets},{scenery,footprint})` 用于内部架空平台天井及有边石的浅水景，前者需另配承重柱。运行 `node scripts/verify-campuses.mjs` 和构建后的 `node scripts/verify-campuses.mjs --browser --views` 复查。
+
 ### UCL 沿街建筑
 
 [街段装配](ucl/streetscape.js) 负责 IOE、Grafton Way、Gower Street 和 Russell Square 的地标组合。[建筑构件](../assets/architectural-frontage.js) 的 `emitSashWindow`、`emitCantedBay`、`emitSteppedGable` 从资产索引导入，接收底边中点 `x/y/z`、弧度 `yaw`、米制 `width/height` 和 `{ masonry }` 网格。颜色、凸窗挑出深度见各函数的 JSDoc。游戏坐标的 y 为绝对高度，地图内容包会先加上放置点的地面高程。[内容包用例](UGC.md#建筑立面构件)

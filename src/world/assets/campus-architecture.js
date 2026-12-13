@@ -1,9 +1,66 @@
 // @ts-check
 import { TAU, UP, tint } from '../../core/math.js';
 import { frontageMaterial, teachingWing, lakesidePlanting } from '../../data/map-assets.js';
+import { localModel } from './local-model.js';
 import { emitFrontageCourse } from './frontage-course.js';
 
 /** @typedef {Pick<import('../../core/shape.js').Shape, 'vertex'|'indices'|'box'|'quad'|'triangle'>} CampusMesh */
+/**
+ * @typedef {{x:number,z:number,w:number,depth:number,floors:number,yaw?:number,base?:number,
+ *   storey?:number,bay?:number,wall:string,trim:string,glass?:boolean,shade?:number}} Wing
+ * @typedef {import('./local-model.js').Footprint} Footprint
+ */
+
+/**
+ * A rotated wing, optionally raised on a separate colonnade. Upper floors
+ * carry no footprint. The caller supplies individual load-bearing piers.
+ * @param {Wing} spec
+ * @param {{masonry:CampusMesh,footprint:Footprint}} sinks
+ */
+export function emitAcademicWing(spec,{masonry,footprint}) {
+  const {w,depth,storey=3.7,bay=3.2,floors,wall,trim,base=0,glass=false,shade=0}=spec;
+  const {p,direction,box,solid}=localModel({...spec,collides:true},{scenery:masonry,footprint});
+  const h=storey*floors, top=base+h;
+  box([0,base+h/2,0],[w,h,depth],wall);
+  if (!base) solid(0,0,w,depth,top);
+  for (let side=0;side<4;side++) {
+    const c=[1,0,-1,0][side], s=[0,1,0,-1][side];
+    const width=side%2?depth:w, reach=(side%2?w:depth)/2;
+    /** @param {number} u @param {number} y @param {number} v */
+    const point=(u,y,v)=>p(u*c+(reach+v)*s,y,(reach+v)*c-u*s);
+    const face={point,width,normal:direction(s,0,c)};
+    const bays=Math.max(1,Math.round(width/bay));
+    const family=glass?frontageMaterial.curtainWall:frontageMaterial.classroom;
+    const course={face,base:base+.24,top:top-.3,bays,floors,family,color:wall};
+    if (shade && side%2===0) emitShadedCourse({...course,trim,projection:shade},{masonry});
+    else emitFrontageCourse({...course,left:-width/2+.18,right:width/2-.18},{masonry});
+  }
+  box([0,top-.06,0],[w+.54,.32,depth+.54],trim);
+  box([0,top+.12,0],[w-.68,.16,depth-.68],tint(wall,.73));
+  return top;
+}
+
+/**
+ * Twelve metres of freestanding sun gallery. The eaves meet on the
+ * local X axis, seats and paths fit between the two rows of feet.
+ * @param {import('./local-model.js').Site} spec
+ * @param {{scenery:Pick<CampusMesh,'box'>,footprint?:Footprint}} sinks
+ */
+export function emitCampusArcade(spec,sinks) {
+  const {box,solid}=localModel(spec,sinks);
+  for(const side of [-1,1]) {
+    const z=side*2.1;
+    for (const x of [-5.6,0,5.6]) {
+      box([x,2.32,z],[.35,4.64,.38],'#e0d7bb');
+      box([x,.18,z],[.55,.36,.58],'#999882');
+      solid(x,z,.55,.58,4.64);
+    }
+    box([0,4.5,z],[12,.38,.31],'#cabb9e');
+    box([0,4.24,z],[12,.14,.22],'#5b7068');
+  }
+  for(let i=0;i<10;i++) box([i*1.2-5.4,4.8,0],[.22,.29,5.35],'#f4e7cd');
+}
+
 /** @typedef {{width:number, point:(u:number,y:number,v:number)=>number[], normal:number[]}} Face */
 
 /**
@@ -105,5 +162,60 @@ export function emitBridgePlanters({point,half,w,yaw,top},{scenery}) {
       scenery.box(point(a,h+.03,v+side*.16),[.34,.21,.20],bridge[(i+j+count)%3],yaw+.18);
       if(j%2) scenery.box(point(a,h-.17,v+side*.21),[.18,.25,.13],bridge[j%3],yaw);
     }
+  }
+}
+
+/**
+ * An elevated square of the engineering concourse, cut around a palm court.
+ * Use adjoining panels for the terrace. Supports and the palms are separate
+ * so a building can bridge a lane without filling it with a collider.
+ * @param {import('./local-model.js').Site & {span:number,level:number,phase:number}} spec
+ * @param {{scenery:Pick<import('../../core/shape.js').Shape,'box'|'quad'|'tube'>}} sinks
+ */
+export function emitCourtyardDeck(spec,{scenery}) {
+  const {span,level,phase}=spec;
+  const {p}=localModel(spec,{scenery});
+  const count=40;
+  /** @param {number} i */
+  function edge(i) {
+    const a=i*TAU/count, x=Math.cos(a), z=Math.sin(a);
+    const rim=span*(.265+.059*Math.sin(a*3+phase)+.037*Math.sin(a*2-phase));
+    const reach=span*.5/Math.max(Math.abs(x),Math.abs(z));
+    return {inside:(/** @type {number} */ h)=>p(x*rim,level+h,z*rim),
+      outside:(/** @type {number} */ h)=>p(x*reach,level+h,z*reach)};
+  }
+  for(let i=0;i<count;i++) {
+    const a=edge(i),b=edge(i+1);
+    scenery.quad(a.inside(0),b.inside(0),b.outside(0),a.outside(0),'#b3aca2',UP);
+    scenery.quad(a.inside(-.44),a.outside(-.44),b.outside(-.44),b.inside(-.44),'#837f75',[0,-1,0]);
+    scenery.quad(a.inside(0),a.inside(-.44),b.inside(-.44),b.inside(0),'#e1d5c2');
+    scenery.quad(a.outside(0),b.outside(0),b.outside(-.44),a.outside(-.44),'#c9c6b9');
+    if(i%2===0)scenery.tube(a.inside(0),a.inside(1.05),.052,.052,'#8c8277',4,false);
+    for(const h of [.29,.64,1.05])scenery.tube(a.inside(h),b.inside(h),.064,.064,'#f5e8d9',5,false);
+  }
+}
+
+/**
+ * Shallow raised ornamental basin, on a level forecourt. The granite kerb
+ * protects the shallow water. Never register this as a fall into a lake.
+ * @param {import('./local-model.js').Site & {w:number,depth:number,jets?:number}} spec
+ * @param {{scenery:Pick<import('../../core/shape.js').Shape,'box'|'tube'>,footprint:Footprint}} sinks
+ */
+export function emitReflectingPool(spec,sinks) {
+  const {w,depth,jets=0}=spec;
+  const {p,box,solid}=localModel({...spec,collides:true},sinks);
+  box([0,.16,0],[w,.32,depth],'#847971');
+  box([0,.333,0],[w-.45,.045,depth-.45],'#568588');
+  solid(0,0,w,depth,.48);
+  for(const s of [-1,1]) {
+    box([0,.405,s*(depth/2-.14)],[w,.15,.28],'#e3d8c5');
+    box([s*(w/2-.14),.405,0],[.28,.15,depth-.56],'#e3d8c5');
+  }
+  for(let i=0;i<jets;i++) {
+    const a=i*TAU/jets,r=Math.min(w,depth)*.22;
+    const x=r*Math.cos(a),z=r*Math.sin(a);
+    const height=i%2?2.8:4.8;
+    sinks.scenery.tube(p(x,.34,z),p(x*.55,height,z*.55),.095,.33,'#cee5de',5);
+    sinks.scenery.tube(p(x*.55,height,z*.55),p(x*.41,height+.55,z*.41),.32,.016,'#e5e8e0',5);
   }
 }

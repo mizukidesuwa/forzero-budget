@@ -130,6 +130,8 @@ function copyFilteredTree(srcDir, dstDir, stats = { files: 0, bytes: 0 }) {
     if (name === 'player-data.json' || /\.(tmp|log|pyc)$/i.test(name)) continue;
     assert(entry.isFile(), `Cannot export a non-regular source file: ${path.join(srcDir, name)}`);
     const srcPath = path.join(srcDir, name);
+    // Keep the maintainer's personal task prompt local alongside the survey notes.
+    if (srcPath === path.join(ROOT, 'src/world/maps/campus-plan/GOAL.md')) continue;
     const dstPath = path.join(dstDir, name);
     fs.mkdirSync(path.dirname(dstPath), { recursive: true });
     fs.copyFileSync(srcPath, dstPath);

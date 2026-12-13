@@ -61,15 +61,18 @@ try {
       const title=()=>q('rcCourseTitle').textContent;
     `);
   }
-  async function checkTaiTam(label) {
-    const entry = '#travelChoices [data-destination="tai-tam-tuk"]';
+  async function checkDestinations(label) {
+    for(const id of ['tai-tam-tuk','gdut','zzu'])await checkButton(label,id);
+  }
+  async function checkButton(label,id) {
+    const entry = '#travelChoices [data-destination="'+id+'"]';
     assert.ok(await evaluate(`(() => {
       const button = document.querySelector('${entry}');
       if (!button || button.disabled || !visible('${entry}')) return false;
       const { left, top, width, height } = box('${entry}');
       return button.contains(document.elementFromPoint(left + width / 2, top + height / 2)) &&
         top + height <= box('#travelDialog').bottom;
-    })()`), label + ' must show a clickable Hong Kong destination without scrolling');
+    })()`), label + ' must show a clickable '+id+' destination without scrolling');
   }
   async function key(key) {
     await send('Input.dispatchKeyEvent', { type:'keyDown', key, code:key });
@@ -149,7 +152,7 @@ try {
   await capture('medals');
   await evaluate("click('medalClose','rcNav-explore','travel');if(!u.travelDialog.open)click('travel')");
   assert.ok(await evaluate("visible('#travelChoices') && [...u.travelChoices.children].every(b=>b.querySelector('svg path')?.getAttribute('d')?.startsWith('M'))"));
-  await checkTaiTam('Desktop');
+  await checkDestinations('Desktop');
   await capture('travel');
   assert.deepEqual(await evaluate('uiErrors'), []);
 
@@ -178,8 +181,8 @@ try {
   await evaluate("change('raceMode','solo');click('rcNav-explore','travel');if(!u.travelDialog.open)click('travel')");
   for (const [width, height] of screens) {
     await size(width, height, true);
-    await checkTaiTam(width + '×' + height);
     await capture('travel-' + width);
+    await checkDestinations(width + '×' + height);
   }
   await evaluate("click('travelClose')");
   await size(390, 844, true);

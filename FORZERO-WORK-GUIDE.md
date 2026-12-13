@@ -4,6 +4,13 @@
 
 新地图的场景、危险区、固定赛道、路线码和验收步骤见 [地图制作指南](src/world/maps/README.md)。每周挑战的路网输入、通用引擎边界和复验步骤见 [每周挑战接入规范](src/world/maps/README.md#每周挑战接入规范)。WebGL2 渲染管线、风格化色彩光照与核显预算见 [美术与渲染指南](src/render/README.md)。
 
+郑州大学主校区与广东工业大学大学城校区的[分阶段制作计划](src/world/maps/campus-plan/README.md)、[任务交接](src/world/maps/campus-plan/TASKS.md)和[验收清单](src/world/maps/campus-plan/VERIFY.md)供新地图开发使用。详见[本地交付记录与复验命令](src/world/maps/campus-plan/DELIVERY.md)。
+
+- [实景依据与校准](src/world/maps/campus-plan/SURVEY.md)关联底图和代码节点。`src/data/{gdut,zzu,campus-survey}.js` 维护校区数据，`src/data/campus-english.js` 维护译名，`src/world/maps/{gdut,zzu}.js` 从 `campuses/` 装配路面、查询和赛道。
+- 执行 `node scripts/verify-campuses.mjs` 及构建后的 `node scripts/verify-campuses.mjs --browser`，报告默认写入 `dist-v2/campus-evidence/`。同脚本 `--generated` 检查工坊与种子，`--opponents` 跑四车与 AI，`--activities` 经 `scripts/lib/campus-activities.mjs` 测活动、场景恢复和成绩。
+- `scripts/lib/campus-browser.mjs` 辅助三端验收，`--browser --exchange` 另验两校上传失败恢复、好友对战、双车复盘和闪送标记，`--browser --transfer` 用独立浏览器档将三类反向路线从桌面版导入手机离线版，`--browser --views` 按分区截图。`--browser --platform=mobile` 验离线版，`--platform=pages` 使用 `npm run build -- --pages` 生成的页面。
+- 四人实跑用 `node scripts/verify-four-player.mjs --campus=gdut --route-kind=network --drive --network-only`，学校可换 `zzu`，来源另有 `fixed`、`seed`。`node scripts/verify-budget-browser.mjs --campus=gdut` 实测独立存档预算挑战，`node scripts/verify-player-performance.mjs --map=zzu --section=meihu,59 --hardware --desktop-only --require-target` 复验指定路段。两者都能切换为另一校。
+
 ## 查找、建模与验收
 
 | 任务 | 入口 | 命令 |

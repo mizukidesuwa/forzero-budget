@@ -110,7 +110,7 @@ try {
     seedSave(second,{...independent,friends:archive}),
   ]);
   const changelog = await readFile(new URL('../CHANGELOG.md', import.meta.url), 'utf8');
-  const previousVersion = Array.from(changelog.matchAll(/^## (\d+\.\d+\.\d+)\s*$/gm), match => match[1])
+  const previousVersion = Array.from(changelog.matchAll(/^## (\d+\.\d+\.\d+)(?:[ \t]+—[^\r\n]*)?[ \t]*$/gm), match => match[1])
     .find(release => release !== version);
   assert.ok(previousVersion, 'Expected a previous formal release');
   const expectedSave = snapshot('Previous ' + previousVersion + ' Windows');
