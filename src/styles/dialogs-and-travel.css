@@ -33,6 +33,7 @@
 .setting-line > input[type="checkbox"] { justify-self:end; margin-right:9px; }
 .setting-line:has(> input[type="checkbox"]) > label { cursor:pointer; padding-block:5px; }
 .resolution-status { font:500 .78rem var(--mono); margin-bottom:5px; }
+#frameReport { margin:0 0 8px; white-space:pre-line; font-size:.86rem; font-variant-numeric:tabular-nums; line-height:1.65; }
 .settings-actions,.save-actions,.skin-actions { display:flex; flex-wrap:wrap; align-items:center; gap:var(--gap); margin-top:12px; }
 .save-actions { margin:0; }
 .save-actions .action { flex:1; padding-inline:5px; }

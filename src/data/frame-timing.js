@@ -7,4 +7,6 @@ export const frameTiming = Object.freeze({
   hudMs: 30,
   mapMs: 30,
   minimapMs: 48,
+  slowMs: 100,
+  severeMs: 250,
 });

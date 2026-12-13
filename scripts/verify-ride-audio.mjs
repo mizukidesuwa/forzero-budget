@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { createRideServer, loadStaticAssets } from '../server/server.mjs';
+import { preferredAudioSampleRate } from '../src/data/interface.js';
 import { shunde2Road } from '../src/data/shunde2-road.js';
 import { rideCamera } from '../src/render/ride-camera.js';
 import {
@@ -34,9 +35,17 @@ function tapAudio() {
   const { AudioContext, AudioNode, OscillatorNode, GainNode, BiquadFilterNode } = globalThis;
   if ('setSinkId' in AudioContext.prototype) {
     // Keep rendering PCM on hosted browsers without a physical audio device.
+    const startup = { contexts: [], switches: 0 };
+    globalThis.audioStartup = startup;
     globalThis.AudioContext = class extends AudioContext {
       constructor(options) {
         super({ ...options, sinkId: { type: 'none' } });
+        startup.contexts.push(options);
+        startup.context = this;
+      }
+      setSinkId() {
+        startup.switches++;
+        return Promise.resolve();
       }
     };
   }
@@ -280,11 +289,19 @@ try {
     await wait(`__FORZERO__.activeCampus === ${JSON.stringify(campus)} && !__FORZERO__.pendingCampus`, 'Cannot reach ' + campus);
   }
   await wait('globalThis.__FORZERO__?.ready', 'Game did not start');
+  const startup = await evaluate(`globalThis.audioStartup && ({
+    contexts: audioStartup.contexts, switches: audioStartup.switches, state: audioStartup.context?.state
+  })`);
+  if (startup) assert.deepEqual(startup, {
+    contexts: [{ sampleRate: preferredAudioSampleRate }], switches: 0, state: 'suspended',
+  }, 'Prepare one suspended context on the default output without switching devices');
   await travel('shunde2');
   await evaluate(`(${installDriver.toString()})(${JSON.stringify(roadProbe)})`);
   await rpc('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 }, sessionId);
   await rpc('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 }, sessionId);
   await wait('rideAudioProbe.attach()', 'Web Audio did not connect the rider mixer to its running output');
+  if (startup) assert.ok(await evaluate('audioStartup.contexts.length === 1 && audioStartup.switches === 0'),
+    'The first input must reuse the prepared audio output');
   const measure = (options = {}) => evaluate(`rideAudioProbe.measure(${JSON.stringify(options)})`);
   const measureBell = () => evaluate(`(() => {
     dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyB' }));

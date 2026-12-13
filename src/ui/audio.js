@@ -1,6 +1,6 @@
 import { getPreferences, worldState } from '../core/state.js';
 import { randomSource } from '../core/math.js';
-import { knownSoundVolume, soundVolumeRange } from '../data/interface.js';
+import { knownSoundVolume, preferredAudioSampleRate, soundVolumeRange } from '../data/interface.js';
 import { rideFeedback } from '../data/ride-controls.js';
 import { rideAudioTargets } from '../ride/ride-feedback.js';
 
@@ -11,7 +11,7 @@ let toneContext = null;
 let soundOutput = null;
 let rideAudioEngine = null;
 let audioUnlockInstalled = false;
-let selectingAudioOutput = false;
+let suspendingOutput = false;
 let audioRequested = false;
 
 const BUILTIN_TONES = {
@@ -47,25 +47,22 @@ function connectToneOutput(ctx) {
   soundOutput = output;
 }
 
-// Opening the default device in AudioContext's constructor can block the first driving input.
-// Select it asynchronously where supported. Keep the audio clock stopped until the first sound or gesture.
+// Chromium can synchronously wait for the device rate in the constructor and again
+// on a sink change. Keep the default output and let it start on the first gesture.
 function prepareToneOutput() {
   const Ctor = globalThis.AudioContext;
   if (toneContext || !isSoundEnabled() || typeof Ctor?.prototype.setSinkId !== 'function') return;
   try {
-    const ctx = new Ctor({ sinkId: { type: 'none' } });
+    const ctx = new Ctor({ sampleRate: preferredAudioSampleRate });
     connectToneOutput(ctx);
-    selectingAudioOutput = true;
-    const paused = ctx.state === 'running' ? ctx.suspend() : Promise.resolve();
-    void paused.then(() => ctx.setSinkId('')).then(() => {
-      selectingAudioOutput = false;
-      if (audioRequested) void ctx.resume().catch(() => {});
-    }).catch(() => {
-      selectingAudioOutput = false;
-      toneContext = soundOutput = null;
-      void ctx.close().catch(() => {});
-      if (audioRequested) getToneContext();
-    });
+    if (ctx.state === 'running') {
+      const paused = ctx.suspend();
+      suspendingOutput = true;
+      void paused.catch(() => {}).then(() => {
+        suspendingOutput = false;
+        if (audioRequested) getToneContext();
+      });
+    }
   } catch { /* The first gesture can still open the device through the default constructor. */ }
 }
 
@@ -77,10 +74,10 @@ function getToneContext(allowCreate = true) {
       if (!Ctor) return null;
       connectToneOutput(new Ctor());
     }
-    if (!selectingAudioOutput && audioRequested && toneContext?.state === 'suspended') {
+    if (!suspendingOutput && allowCreate && toneContext?.state === 'suspended') {
       void toneContext.resume().catch(() => {});
     }
-    return selectingAudioOutput && !allowCreate ? null : toneContext;
+    return suspendingOutput && !allowCreate ? null : toneContext;
   } catch { return null; }
 }
 
@@ -93,6 +90,8 @@ export function installAudioUnlock() {
     getToneContext(true);
   };
   window.addEventListener('pointerdown', unlock, { passive: true });
+  // Touch activation may only be granted on release, with the first resume still pending.
+  window.addEventListener('pointerup', unlock, { passive: true });
   window.addEventListener('keydown', unlock, { passive: true });
 }
 

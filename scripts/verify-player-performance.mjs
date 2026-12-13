@@ -6,15 +6,20 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { openTestBrowser, isSoftwareRenderer } from './browser-runner.mjs';
 import { readBuildManifest } from './build-manifest.mjs';
 import { graphicsPresets } from '../src/data/display-resolution.js';
+import { frameTiming } from '../src/data/frame-timing.js';
 
 const args = process.argv.slice(2);
 const requireHardware = args.includes('--hardware');
 const enforceTarget = args.includes('--require-target');
 const desktopOnly = args.includes('--desktop-only');
+const touchAuto = args.includes('--touch-auto');
+const soak = args.includes('--soak');
+assert.ok(!soak || touchAuto, '--soak requires --touch-auto');
 const baseline = args.find(arg => arg.startsWith('--baseline='))?.slice('--baseline='.length);
 const quality = args.find(arg => arg.startsWith('--quality='))?.slice('--quality='.length) ?? 'standard';
 assert.ok(Object.hasOwn(graphicsPresets, quality), '--quality must be economy, standard or clear');
 assert.ok(!enforceTarget || requireHardware && desktopOnly, '--require-target needs --hardware --desktop-only');
+assert.ok(!touchAuto || (!desktopOnly && !baseline), '--touch-auto measures the mobile build alone');
 
 const output = resolve(process.env.FORZERO_PLAYER_PERF_OUTPUT ?? 'dist-v2/player-performance.verify.json');
 const buildDir = process.env.FORZERO_BUILD_DIR ?? 'dist-v2';
@@ -22,7 +27,10 @@ const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url),
 const { mobile } = readBuildManifest(buildDir, pkg);
 const desktop = { name: 'desktop', width: 1280, height: 720, deviceScaleFactor: 1, mobile: false };
 const phone = { name: 'phone-emulation', width: 412, height: 820, deviceScaleFactor: 2, mobile: true };
-const scenarios = [
+const scenarios = touchAuto ? [{
+  version:pkg.version, file:join(buildDir, mobile.file),
+  profile:{ name:'touch-auto', width:390, height:844, deviceScaleFactor:3, mobile:true },
+}] : [
   ...(baseline ? [{ version: 'baseline', profile: desktop, file: join(baseline, 'index.html') }] : []),
   { version: pkg.version, profile: desktop, file: join(buildDir, 'desktop', 'index.html') },
   ...desktopOnly ? [] : [{ version: pkg.version, profile: phone, file: join(buildDir, mobile.file) }],
@@ -33,7 +41,7 @@ const desktopBudget = {
   p95Ms: refreshMs + 2, p99Ms: refreshMs * 2 + 2, lateFrameShare: .05, multiRefreshFrameShare: .01,
   inputResponseP95Ms: refreshMs * 3, firstFrameP95Ms: refreshMs * 4,
 };
-const samplesPerRun = 360;
+const samplesPerRun = soak ? 1800 : 360;
 const inputBursts = 8;
 
 function percentile(samples, fraction) {
@@ -44,7 +52,9 @@ function percentile(samples, fraction) {
 function instrumentRide(frames, touch, bursts) {
   const { race, canvas } = globalThis.__FORZERO__;
   const gl = canvas.getContext('webgl2');
-  const audit = { intervals: [], inputs: [], travel: 0, glError: null, finished: false };
+  const audit = { intervals: [], inputs: [], resizes: [], sceneChanges: [], travel: 0, glError: null, finished: false };
+  let width = canvas.width, height = canvas.height;
+  let previousStatus;
   globalThis.playerAudit = audit;
   const advance = race.advance;
   const draw = gl.drawElements;
@@ -74,6 +84,16 @@ function instrumentRide(frames, touch, bursts) {
   const startTravel = race.rider.travel;
   const onFrame = now => {
     if (previous !== null && audit.intervals.length < frames) audit.intervals.push(now - previous);
+    const status = globalThis.__FORZERO__.ui.settingsStatus.textContent;
+    if (status !== previousStatus) {
+      audit.sceneChanges.push({ afterIntervals: audit.intervals.length, status });
+      previousStatus = status;
+    }
+    if (width !== canvas.width || height !== canvas.height) {
+      width = canvas.width;
+      height = canvas.height;
+      audit.resizes.push({ afterIntervals: audit.intervals.length, width, height });
+    }
     previous = now;
     audit.travel = Math.max(audit.travel, race.rider.travel - startTravel);
     if (audit.intervals.length >= frames && audit.inputs.length === bursts && !pending) {
@@ -90,7 +110,8 @@ function instrumentRide(frames, touch, bursts) {
 }
 
 async function measure({ version, profile, file }) {
-  const { rpc, close } = await openTestBrowser({ hardwarePreferred: requireHardware, timeoutMs: 120_000 });
+  const timeoutMs = soak ? 360_000 : 120_000;
+  const { rpc, close } = await openTestBrowser({ hardwarePreferred: requireHardware, timeoutMs });
   try {
     const { targetId } = await rpc('Target.createTarget', { url: 'about:blank' });
     const { sessionId } = await rpc('Target.attachToTarget', { targetId, flatten: true });
@@ -129,7 +150,7 @@ async function measure({ version, profile, file }) {
     `);
     await evaluate(`(() => {
       const f = globalThis.__FORZERO__;
-      Object.assign(f.preferences, { resolution: 'fast', aa: 'fxaa', collision: false });
+      Object.assign(f.preferences, { resolution: '${touchAuto ? 'auto' : 'fast'}', aa: '${touchAuto ? 'auto' : 'fxaa'}', collision: false });
       const control = f.ui.settingsGraphicsQuality;
       if (control) {
         control.value = ${JSON.stringify(quality)};
@@ -148,7 +169,7 @@ async function measure({ version, profile, file }) {
       f.setActiveWeather('rain');
       f.race.freeRide();
       f.stage.focus();
-      for (let i = 0; i < 20; i++) await new Promise(requestAnimationFrame);
+      for (let i = 0; i < ${touchAuto ? 1 : 20}; i++) await new Promise(requestAnimationFrame);
       if (f.ui.weatherOverlay.hidden) throw Error('Rain must remain active during the input benchmark');
       const gl = f.canvas.getContext('webgl2'), info = gl.getExtension('WEBGL_debug_renderer_info');
       const pedal = f.stage.querySelector('[data-drive="gas"]').getBoundingClientRect();
@@ -175,8 +196,8 @@ async function measure({ version, profile, file }) {
       await gas(false);
       await delay(160);
     }
-    await waitFor('globalThis.playerAudit.finished', 'all frame samples', 105_000);
-    const { intervals, inputs, travel, glError } = await evaluate('globalThis.playerAudit');
+    await waitFor('globalThis.playerAudit.finished', 'all frame samples', timeoutMs - 15_000);
+    const { intervals, inputs, travel, glError, resizes, sceneChanges } = await evaluate('globalThis.playerAudit');
     assert.equal(glError, 0, 'WebGL error during ride');
     assert.ok(travel > 2, 'Driving must move the rider');
     assert.equal(inputs.length, inputBursts);
@@ -188,8 +209,16 @@ async function measure({ version, profile, file }) {
     const slowest = intervals.slice().sort((a, b) => b - a).slice(0, Math.ceil(intervals.length * .01));
     const browserTaskMs = ((await taskDuration()) - taskBefore) * 1000;
     const inputWindowMs = performance.now() - inputWindowStart;
+    let run = 0, longestRun = 0;
+    for (const ms of intervals) {
+      run = ms >= frameTiming.slowMs ? run + 1 : 0;
+      longestRun = Math.max(longestRun, run);
+    }
     const result = { version, profile: name, viewport, browser: browser.product, renderer: target.renderer,
-      canvas: target.canvas, course: target.course, weather: 'rain', resolution: 'fast', aa: 'fxaa',
+      canvas: target.canvas, course: target.course, weather: 'rain', resolution: touchAuto ? 'auto' : 'fast', aa: touchAuto ? 'auto' : 'fxaa',
+      slowFrames: intervals.filter(ms => ms >= frameTiming.slowMs).length,
+      severeFrames: intervals.filter(ms => ms >= frameTiming.severeMs).length,
+      longestSlowRun: longestRun, resizes, sceneChanges,
       graphicsQuality: target.graphicsQuality,
       samples: intervals.length, inputs: inputs.length, travel, browserTaskMs, inputWindowMs,
       meanMs: mean(intervals), fps: 1000 / mean(intervals), low1Fps: 1000 / mean(slowest),
@@ -201,7 +230,6 @@ async function measure({ version, profile, file }) {
       firstFrameP95Ms: percentile(inputs.map(input => input.firstFrameMs), .95),
     };
     assert.deepEqual(await evaluate('globalThis.playerErrors'), [], 'Browser runtime errors during ride');
-    assert.ok(p95Ms <= 250, profile.name + ': player frame smoke budget exceeded');
     console.log(JSON.stringify(result));
     return { ...result, intervals, inputEvents: inputs };
   } finally {
@@ -220,6 +248,10 @@ if (baseline) {
 }
 mkdirSync(dirname(output), { recursive: true });
 writeFileSync(output, JSON.stringify({ refreshMs, desktopBudget, results }, null, 2) + '\n');
+// Preserve the frame sequence and touch timestamps when a run exceeds its budget.
+for (const result of results) {
+  assert.ok(result.p95Ms <= 250, result.profile + ': player frame smoke budget exceeded');
+}
 if (enforceTarget) {
   const candidate = results.find(result => result.version === pkg.version);
   for (const [metric, limit] of Object.entries(desktopBudget)) {

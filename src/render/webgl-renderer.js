@@ -68,7 +68,7 @@ export function renderer(canvas, lakeBounds = []) {
     return { p, u };
   }
 
-  const surfaceUniforms = ['uVp', 'uModel', 'uLight', 'uNearLight', 'uEye', 'uSun', 'uDepth', 'uNearDepth',
+  const surfaceUniforms = ['uVp', 'uModel', 'uLight', 'uNearLight', 'uFarOnly', 'uEye', 'uSun', 'uDepth', 'uNearDepth',
     'uReflection', 'uDecal', 'uGroundNoise', 'uTerrainField', 'uTerrainDomain', 'uCover', 'uCoverDomain', 'uPropFade', 'uSize', 'uTime', 'uMaterial', 'uMirror', 'uGhost', 'uReflect',
     'uFogColor', 'uFillLow', 'uFillHigh', 'uSunColor', 'uHeadPos', 'uHeadDir', 'uRiderPos', 'uAtmosphere', 'uFogParams'];
   const localLights = createLocalLights(gl, program);
@@ -446,7 +446,11 @@ export function renderer(canvas, lakeBounds = []) {
         gl.uniformMatrix4fv(u.uLight, false, farLight);
         pipeline.farLight = farLight;
       }
-      gl.uniformMatrix4fv(u.uNearLight, false, nearLight);
+      if (nearLight) gl.uniformMatrix4fv(u.uNearLight, false, nearLight);
+      if (pipeline.farOnly !== !nearLight) {
+        pipeline.farOnly = !nearLight;
+        gl.uniform1i(u.uFarOnly, pipeline.farOnly ? 1 : 0);
+      }
       gl.uniform3fv(u.uEye, eye);
       if (u.uHeadPos) gl.uniform3fv(u.uHeadPos, headPos);
       if (u.uHeadDir) gl.uniform3fv(u.uHeadDir, headDir);
@@ -539,7 +543,8 @@ export function renderer(canvas, lakeBounds = []) {
     const fwdX = -camera.back[0] / fwdLen, fwdZ = -camera.back[2] / fwdLen;
     const nearCenter = [riderPosition[0] + fwdX * 7, riderPosition[1] + 0.5, riderPosition[2] + fwdZ * 7];
     const farCenter = [riderPosition[0] + fwdX * 42, riderPosition[1], riderPosition[2] + fwdZ * 42];
-    const nearLight = lightMatrix(nearCenter, 22, 52, 145, weather.sun, nearDepth.size);
+    const sceneScale = post.sceneScale(width, height, aa, rideFrame?.sceneScale);
+    const nearLight = sceneScale < 1 ? null : lightMatrix(nearCenter, 22, 52, 145, weather.sun, nearDepth.size);
 
     const movedFar = !csm.lastAnchor
       || Math.hypot(farCenter[0] - csm.lastAnchor[0], farCenter[2] - csm.lastAnchor[2]) > 10.0;
@@ -553,17 +558,19 @@ export function renderer(canvas, lakeBounds = []) {
       csm.dirty = false;
     }
 
-    const nearLightPlanes = frustumPlanes(nearLight);
-    const nearShadowProps = visiblePropBatches(world.roadsideProps?.batches, nearLightPlanes, camera.eye, graphics.propShadowDistance);
-    const nearWorldCasters = visibleStatic(world.shadowCasters ?? world.solid, nearLightPlanes);
-    const nearCasters = riderObjects.concat(traffic, nearWorldCasters);
-    shadowPass(nearDepth, nearLight, nearCasters, nearShadowProps, graphics.propDensity);
+    if (nearLight) {
+      const nearLightPlanes = frustumPlanes(nearLight);
+      const nearShadowProps = visiblePropBatches(world.roadsideProps?.batches, nearLightPlanes, camera.eye, graphics.propShadowDistance);
+      const nearWorldCasters = visibleStatic(world.shadowCasters ?? world.solid, nearLightPlanes);
+      const nearCasters = riderObjects.concat(traffic, nearWorldCasters);
+      shadowPass(nearDepth, nearLight, nearCasters, nearShadowProps, graphics.propDensity);
+    }
 
     if (reflection.lastWorld && reflection.lastWorld !== world) {
       reflection.lastWorld = null;
       reflection.valid = false;
     }
-    const area = reflectionAreaForView(world, camera, frustum, graphics, lakeBounds);
+    const area = sceneScale < 1 ? null : reflectionAreaForView(world, camera, frustum, graphics, lakeBounds);
     const reflect = area !== null;
     if (reflect) {
       const resized = resizeMirror(width, height, graphics);
@@ -604,13 +611,14 @@ export function renderer(canvas, lakeBounds = []) {
     }
 
     const compactEffects = graphics.effects === 'auto' && nearDepth.size <= nearShadowResolution.compact;
-    const target = post.beginScene(width, height, aa, compactEffects, graphics.effects !== 'off');
+    const target = post.beginScene(width, height, aa, compactEffects, graphics.effects !== 'off', sceneScale);
     if (!target) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, width, height);
     }
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    const size = [width, height], lighting = { reflect, cover: world.groundCover, propFade: graphics.propFade };
+    const size = [target?.viewWidth ?? width, target?.viewHeight ?? height];
+    const lighting = { reflect, cover: world.groundCover, propFade: graphics.propFade };
     bindSurfaceInputs(reflect ? reflection.texture : flatTexture);
     const actors = riderObjects.concat(traffic);
     surfacePass(opaqueSurface, camera.vp, camera.eye, csm.farLight, nearLight, size, time, actors, lighting);
@@ -701,7 +709,8 @@ export function renderer(canvas, lakeBounds = []) {
       post.present(width, height, aa, camera, weather.exposure ?? 0.95,
         weather.headlight > 0.5 ? 0.14 : 0.09, weather.aoStrength ?? 0.60);
     }
-    return { width, height, fxaa: Boolean(target && aa !== 'off'), samples: post.samples };
+    return { width, height, viewWidth: size[0], viewHeight: size[1], reduced: Boolean(target?.reduced),
+      fxaa: Boolean(target && !target.reduced && aa !== 'off'), samples: post.samples };
   }
 
   return {

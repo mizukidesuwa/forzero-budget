@@ -237,6 +237,12 @@
           <div class="setting-line"><label for="settingsAA">抗锯齿</label><select id="settingsAA">
             <option value="auto">自动</option><option value="fxaa">FXAA</option><option value="msaa">MSAA + FXAA</option><option value="off">关闭</option>
           </select></div>
+          <details class="workshop-group" id="frameDiagnostics">
+            <summary>慢帧诊断</summary>
+            <p id="frameReport" role="status"></p>
+            <p class="bike-note">仅统计本地图前台骑行，切图或重新加载后清零。回调耗时包含绘制提交，不代表 GPU 耗时。</p>
+            <button class="action" type="button" id="resetFrameReport">重新统计</button>
+          </details>
         </section>
         <section id="settingsRide" hidden>
           <div class="setting-line"><label for="settingsWeather">时段与天气</label><select id="settingsWeather">

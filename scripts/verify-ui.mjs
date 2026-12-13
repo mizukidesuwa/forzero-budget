@@ -155,7 +155,15 @@ try {
 
   await size(390, 844, true);
   await open(mobile);
-  await evaluate("click('settingsButton');change('settingsLanguage','en');click('settingsContinue')");
+  await evaluate("click('settingsButton');change('settingsLanguage','zh-CN');q('frameDiagnostics').open=true;click('resetFrameReport')");
+  assert.equal(await evaluate("q('frameReport').textContent"), '返回骑行后开始统计。');
+  await evaluate("click('settingsContinue')");
+  await evaluate("new Promise(resolve => { let frames=5; function tick() { if (--frames) requestAnimationFrame(tick); else resolve(true); } requestAnimationFrame(tick); })");
+  await evaluate("click('settingsButton')");
+  assert.ok(await evaluate("q('frameReport').textContent.includes('最长间隔') && fits()"));
+  await evaluate("change('settingsLanguage','en')");
+  assert.ok(await evaluate("q('frameReport').textContent.includes('Worst gap') && fits()"));
+  await evaluate("click('resetFrameReport');q('frameDiagnostics').open=false;click('settingsContinue')");
   const screens = [[390,844],[320,568],[844,390],[568,320]];
   for (const [width, height] of screens) {
     await size(width, height, true);

@@ -88,6 +88,7 @@ in vec4 vShadow, vNearShadow;
 uniform vec3 uEye, uSun, uFogColor, uFillLow, uFillHigh, uSunColor, uHeadPos, uHeadDir, uRiderPos;
 uniform vec4 uAtmosphere, uFogParams;
 uniform highp sampler2DShadow uDepth, uNearDepth;
+uniform bool uFarOnly;
 uniform sampler2D uReflection, uDecal, uGroundNoise;
 uniform vec2 uSize;
 uniform float uTime;
@@ -156,7 +157,7 @@ float shadowsVogel(highp sampler2DShadow depth, vec4 light, float bias, float sp
 float sampleCascadeShadow(float sunDot) {
   float rainBlur = mix(1.0, 2.8, uAtmosphere.z);
   float biasFar = 0.00038 + 0.00032 * (1.0 - sunDot);
-  if (uMirror == 1) return mix(shadow1(uDepth, vShadow, biasFar), 0.78, 0.78 * uAtmosphere.z);
+  if (uMirror == 1 || uFarOnly) return mix(shadow1(uDepth, vShadow, biasFar), 0.78, 0.78 * uAtmosphere.z);
   vec2 nearAbs = abs(vNearShadow.xy);
   float nearEdge = max(nearAbs.x, nearAbs.y);
   float farShadow = 1.0;

@@ -1,6 +1,7 @@
 import { createAdaptiveQuality, displayPreferences, graphicsPresets, requestedRenderScale } from '../data/display-resolution.js';
 import { createWorldLifecycle } from '../runtime/world-lifecycle.js';
 import { advanceRideFrame, frameTime } from '../runtime/ride-frame.js';
+import { createFrameDiagnostics } from '../runtime/frame-diagnostics.js';
 import { presentationUpdates } from './presentation-updates.js';
 import { desktopInstallId } from '../core/browser-storage.js';
 import { add, clamp, length, normalize, placement, subtract, transform } from '../core/math.js';
@@ -618,7 +619,9 @@ const workshop = createWorkshopController({
   savePreferences: () => settings.savePreferences(),
 });
 
+const frameDiagnostics = createFrameDiagnostics();
 const settings = createSettingsController({
+  frameDiagnostics,
   ui,
   race,
   stage,
@@ -807,6 +810,7 @@ function initInput() {
   window.addEventListener('keyup', driveInput.release);
   window.addEventListener('blur',clearInput);
   document.addEventListener('visibilitychange',() => {
+    frameDiagnostics.suspend();
     if (getOnlineRoom()) { clearInput(); return; }
     priorTimestamp = undefined;
     if (document.hidden) {
@@ -983,7 +987,7 @@ async function run() {
       turn: -.253 * ghost.steering, travel: ghost.travel, skin: customSkin ? skinEntry.skin : null, body: customSkin,
     }).items;
   }
-  const adaptiveQuality = createAdaptiveQuality();
+  const adaptiveQuality = createAdaptiveQuality({ touch: touchDriving.matches, pixelRatio: devicePixelRatio });
   let renderedSettings=-1,lastStageWidth=0,lastStageHeight=0;
   const rideFeedback = createRideFeedback();
   const roadsideCamera = createRoadsideCamera();
@@ -1097,12 +1101,12 @@ async function run() {
     }
     const rideFrame = {
       rider, pose: poseVisual, root, query: race.worldQuery, event: race.event,
-      firstPerson, reducedMotion: motion.matches, dt: race.paused ? 0 : dt,
+      firstPerson, reducedMotion: motion.matches, dt: race.paused ? 0 : dt, sceneScale: adaptiveQuality.sceneScale,
     };
     const renderedFrame=gpu.draw(previousCamera,world,route,riderMeshes,p,waterTime,ghosts,trafficModels,
       preferences.aa === 'auto' ? adaptiveQuality.aa : preferences.aa,head,getOnlineRoom()?2:1,
       motion.matches?null:draftRenderSpan(rider),trafficBatches,rideFrame,graphics);
-    if (currentWeather().rain) drawRainOverlay(ui.weatherOverlay, rider.speed, performance.now());
+    if (currentWeather().rain) drawRainOverlay(ui.weatherOverlay, rider.speed, performance.now(), renderedFrame.reduced);
     settings.updateGraphicsStatus(renderedFrame, renderedFrame.width < Math.round(width * requestedScale) ||
       renderedFrame.height < Math.round(height * requestedScale));
     labels.begin(previousCamera.vp, width, height);
@@ -1143,6 +1147,7 @@ async function run() {
       labels.place(ui.gateTag, race.worldQuery.courseGround(race.event, [gate.p[0], markerHeight, gate.p[2]], gate.rise));
     }
     labels.end();
+    return renderedFrame;
   }
 
   function completeTravel() {
@@ -1175,6 +1180,7 @@ async function run() {
       else setText(ui.notice, '目的地暂时无法加载，请重试。');
       return;
     }
+    frameDiagnostics.reset();
     if (!getOnlineRoom()) releaseRoomMapPackages();
     updateCampusLabels();
     if (challenge) activateFriendChallenge(challenge,archive ? ghost : null,challengeExtra);
@@ -1196,6 +1202,13 @@ async function run() {
   }
 
   function update(now) {
+    // The first queued rAF can predate the synchronous initial draw. Rewinding
+    // the clock would charge the next riding frame for the entire loading time.
+    if (priorTimestamp !== undefined && now < priorTimestamp) {
+      animationId = requestAnimationFrame(update);
+      return;
+    }
+    const started = performance.now();
     updateFps(now);
     if (recordedRider !== race.rider || recordedSkin !== ownSkin || recordedRig !== ownBicycle ||
         recordedWeather !== getActiveWeatherId() || (rideClips.clip.available && (pendingCampus || getOnlineRoom()))) {
@@ -1212,21 +1225,26 @@ async function run() {
     if(mapOpen) updateMapReplay(dt);
     priorTimestamp = now;
     if(!race.paused&&!settingsOpen&&!rideClips.playing) waterTime+=dt;
-    adaptiveQuality.sample(dt, travelling || mapOpen || settingsOpen || race.paused, preferences.aa, preferences.resolution);
-    const width = stage.clientWidth, height = stage.clientHeight;
-    const requestedScale = requestedRenderScale(preferences.resolution, preferences.fixedShortEdge, width, height, devicePixelRatio || 1, adaptiveQuality.scale);
-    const dpr = Math.min(requestedScale, gpu.maxWidth / (width || 1), gpu.maxHeight / (height || 1));
     const chaseSnap = getOnlineRoom() ? getOnlineChaseSnapshot(now) : null;
     const roomRacing = getOnlineRoom()?.state.phase==='race' && !getOnlineRoom().retired && (race.phase!=='free' || Boolean(chaseSnap?.active));
     const freeRunning = !rideClips.playing&&!getOnlineRoom()&&!settingsOpen&&!pendingCampus&&!ui.seedDialog.open&&!ui.friendDialog.open&&!ui.onlineDialog.open&&!ui.medalDialog?.open&&!ui.travelDialog.open;
     const chaseLocked = (!getOnlineRoom() && ShadowChase.phase === 'headstart') ||
       Boolean(chaseSnap && (chaseSnap.phase === 'count' || chaseSnap.hunterLocked || chaseSnap.isCaught));
+    const riding = (roomRacing || freeRunning) && !travelling && !mapOpen && !settingsOpen &&
+      !race.paused && !rideClips.playing && !document.hidden && race.phase !== 'done';
+    if (!riding || !wallTime) frameDiagnostics.suspend();
+    adaptiveQuality.sample(wallTime, !riding, preferences.aa, preferences.resolution);
+    const width = stage.clientWidth, height = stage.clientHeight;
+    const requestedScale = requestedRenderScale(preferences.resolution, preferences.fixedShortEdge, width, height, devicePixelRatio || 1, adaptiveQuality.scale);
+    const dpr = Math.min(requestedScale, gpu.maxWidth / (width || 1), gpu.maxHeight / (height || 1));
     driveInput.pollGamepad(now, race.rider, (roomRacing || freeRunning) && !race.paused && !chaseLocked && !mapOpen);
+    const simulationStart = performance.now();
     advanceRideFrame({
       race, chase: ShadowChase, courier: CampusCourier, driveInput, setTrialPaused, clearInput,
       playSound: playCustomSound, landmarkAt: nearestCourierLandmark, campus: getActiveCampus(),
       now, dt, wallTime, roomRacing, freeRunning, chaseLocked,
     });
+    const simulationMs = performance.now() - simulationStart;
     if (typeof updateRideAudio === 'function') updateRideAudio(race.rider, dt, !rideClips.playing && !settingsOpen && !race.paused && !mapOpen && !pendingCampus);
     const progressChanged = previousPhase !== race.phase || previousPaused !== race.paused || previousGate !== race.nextGate || previousChasePhase !== ShadowChase.phase;
     const graphicsChanged = renderedSettings !== graphicsRevision || width !== lastStageWidth ||
@@ -1240,14 +1258,19 @@ async function run() {
       updateHud();
       lastHud = now;
     }
+    const sceneStart = performance.now();
+    let frame;
     if (updates.scene) {
-      drawScene(settingsOpen ? 0 : dt, width, height, dpr, requestedScale, chaseLocked || (!roomRacing && !freeRunning));
+      frame = drawScene(settingsOpen ? 0 : dt, width, height, dpr, requestedScale, chaseLocked || (!roomRacing && !freeRunning));
     }
+    const sceneMs = performance.now() - sceneStart;
     if (updates.map) {
       renderCampusMap(map, race, !mapOpen, mapOpen && zoomMap, mapControls.currentOverlay());
       lastMap = map;
       lastMapAt = now;
     }
+    if (riding) frameDiagnostics.record(now, performance.now() - started, simulationMs, sceneMs,
+      frame?.viewWidth ?? canvas.width, frame?.viewHeight ?? canvas.height, frame?.reduced);
     animationId = requestAnimationFrame(update);
   }
 

@@ -1,6 +1,7 @@
 import { clamp } from '../core/math.js';
 import { getStorage } from '../core/state.js';
 import { cameraViews, knownSoundVolume, soundVolumeRange } from '../data/interface.js';
+import { frameTiming } from '../data/frame-timing.js';
 import { fixedShortEdges, knownGraphicsQuality, knownShortEdge } from '../data/display-resolution.js';
 import { riderSkinPrompt, riderSkinRefinePrompt } from '../data/rider-skin-prompt.js';
 import { riderSkinRules, skinDeleteConfirmMs } from '../data/rider-skins.js';
@@ -24,6 +25,7 @@ import { refreshMapPackageControls, resetMapPackageDelete } from './map-package-
 import { installWorkshopSkinPreview } from './workshop-skin-preview.js';
 
 export function createSettingsController({
+  frameDiagnostics,
   ui,
   race,
   stage,
@@ -153,16 +155,16 @@ export function createSettingsController({
   let shownWidth, shownHeight, shownSamples, shownFxaa, shownLanguage, shownLimit;
   function updateGraphicsStatus(frame, limited) {
     const language = getLanguage();
-    if (shownWidth === frame.width && shownHeight === frame.height && shownSamples === frame.samples &&
+    if (shownWidth === frame.viewWidth && shownHeight === frame.viewHeight && shownSamples === frame.samples &&
         shownFxaa === frame.fxaa && shownLanguage === language && shownLimit === limited) return;
-    shownWidth = frame.width;
-    shownHeight = frame.height;
+    shownWidth = frame.viewWidth;
+    shownHeight = frame.viewHeight;
     shownSamples = frame.samples;
     shownFxaa = frame.fxaa;
     shownLanguage = language;
     shownLimit = limited;
     const aa = frame.samples ? frame.samples + '× MSAA + FXAA' : frame.fxaa ? 'FXAA' : translate('抗锯齿已关闭');
-    setText(ui.settingsStatus, frame.width + ' × ' + frame.height + ' · ' + aa);
+    setText(ui.settingsStatus, shownWidth + ' × ' + shownHeight + ' · ' + aa);
     if (ui.resolutionLimit.hidden === limited) ui.resolutionLimit.hidden = !limited;
   }
 
@@ -248,7 +250,29 @@ export function createSettingsController({
     refreshSkinManagement();
   }
 
+  function showFrameReport() {
+    const report = frameDiagnostics.snapshot();
+    const output = document.getElementById('frameReport');
+    if (!report.frames) {
+      setText(output, '返回骑行后开始统计。');
+      return;
+    }
+    const { slowMs, severeMs } = frameTiming;
+    const ms = value => value.toFixed(1);
+    const dimensions = report.width + ' × ' + report.height;
+    setText(output, [
+      message`骑行 ${(report.durationMs / 1000).toFixed(1)} 秒 · 平均 ${(report.frames * 1000 / report.durationMs).toFixed(1)} FPS`,
+      message`≥ ${slowMs} ms 共 ${report.slow} 帧，其中 ≥ ${severeMs} ms 共 ${report.severe} 帧`,
+      message`最长连续慢帧 ${report.longestRun} 帧 · 最长间隔 ${ms(report.worstMs)} ms`,
+      message`最长间隔前的回调 ${ms(report.callbackMs)} ms`,
+      message`模拟 ${ms(report.simulationMs)} ms · 场景绘制 ${ms(report.sceneMs)} ms`,
+      report.resized ? message`当帧渲染尺寸变为 ${dimensions}` : message`当帧渲染尺寸 ${dimensions}（未变）`,
+      message`自动降低场景分辨率共 ${report.reducedFrames} 帧`,
+    ].join('\n'));
+  }
+
   function updateSettingsLabels() {
+    showFrameReport();
     const garage = !ui.bikeSettings.hidden, guide = ui.guideSettings && !ui.guideSettings.hidden;
     setText(ui.settingsTitle, garage ? '车库' : guide ? '玩法说明' : '设置');
     if (ui.settingsGuideBtn) {
@@ -339,6 +363,10 @@ export function createSettingsController({
 
   function initSettings(initMapReplay) {
     installSettingsIndex();
+    document.getElementById('resetFrameReport').addEventListener('click', () => {
+      frameDiagnostics.reset();
+      showFrameReport();
+    });
     workshop.initWorkshop(refreshSkinManagement);
     initMapReplay();
     for (const edge of fixedShortEdges) ui.fixedResolution.add(new Option(String(edge), String(edge)));

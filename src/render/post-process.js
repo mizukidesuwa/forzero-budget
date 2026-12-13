@@ -373,6 +373,7 @@ export function createPostProcess(gl, program) {
 
   const scene = {
     compact: false,
+    reduced: false, viewWidth: 0, viewHeight: 0,
     effects: false,
     width: 0, height: 0, mode: '', samples: 0, valid: false,
     resolve: gl.createFramebuffer(), color: gl.createTexture(), depthTex: gl.createTexture(),
@@ -440,8 +441,14 @@ export function createPostProcess(gl, program) {
     gl.bindTexture(gl.TEXTURE_2D, tex);
   }
 
+  /** Reuse a complete, matching tone target only. Resize and manual AA use the regular path.
+   * @param {number} width @param {number} height @param {string} aa */
+  function sceneScale(width, height, aa, requested = 1) {
+    return aa === 'fxaa' && toneCache.valid && toneCache.w === width && toneCache.h === height ? requested : 1;
+  }
+
   /** @param {number} width @param {number} height @param {string} aa @param {boolean} compact @param {boolean} effects */
-  function beginScene(width, height, aa, compact, effects) {
+  function beginScene(width, height, aa, compact, effects, scale = 1) {
     const mode = aa || 'off';
     const sizeChanged = scene.width !== width || scene.height !== height || !scene.valid;
     const effectsChanged = scene.compact !== compact || scene.effects !== effects;
@@ -474,8 +481,11 @@ export function createPostProcess(gl, program) {
       }
     }
     if (!scene.valid) return null;
+    scene.reduced = scale < 1;
+    scene.viewWidth = Math.max(1, Math.round(width * scale));
+    scene.viewHeight = Math.max(1, Math.round(height * scale));
     gl.bindFramebuffer(gl.FRAMEBUFFER, scene.samples ? scene.msaa : scene.resolve);
-    gl.viewport(0, 0, width, height);
+    gl.viewport(0, 0, scene.viewWidth, scene.viewHeight);
     return scene;
   }
 
@@ -511,6 +521,26 @@ export function createPostProcess(gl, program) {
 
     gl.disable(gl.DEPTH_TEST);
     gl.bindVertexArray(null);
+
+    if (scene.reduced) {
+      // Keep UVs aligned with the original HDR texture. Tone-map just the
+      // rendered rectangle, then scale it without sampling its unused border.
+      const { viewWidth, viewHeight } = scene;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, toneCache.fbo);
+      gl.viewport(0, 0, width, height);
+      gl.enable(gl.SCISSOR_TEST);
+      gl.scissor(0, 0, viewWidth, viewHeight);
+      bindTex(0, scene.color);
+      bindTex(1, whiteTex);
+      bindTex(2, whiteTex);
+      drawPresent(presentProg, width, height, exposure, 0, 0, false);
+      gl.disable(gl.SCISSOR_TEST);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+      gl.blitFramebuffer(0, 0, viewWidth, viewHeight, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.LINEAR);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+      gl.enable(gl.DEPTH_TEST);
+      return true;
+    }
 
     const runSsao = ssao.ready && aoStrength > 0.01 && Array.isArray(camera?.tangent);
     if (runSsao) {
@@ -609,6 +639,7 @@ export function createPostProcess(gl, program) {
 
   return {
     hdrSpec,
+    sceneScale,
     beginScene,
     present,
     get samples() { return scene.samples; },
