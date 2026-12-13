@@ -10,7 +10,7 @@
 - **骑行与联机**　新增工学馆与元和广场两个街区捉人场景。修正部分路口的追逃方向、上下层路面提示和窄屏旅行菜单。
 - **地图作者套件**　目录 9 新增校园连廊 `campus-arcade` 和单车棚 `cycle-shelter`，支持在离线编辑器里拖放和旋转。
 - **兼容性与验收**　`src/data/{gdut,zzu}.js` 和 `src/world/maps/campuses/` 接入两校。注册基线仅新增两校，含天健大道 27 处路缘高程或坡度校正。`campus-courses.json` 单列 10 条新课程，原 24 条快照、旧图、存档与分享码保留。双校本地实测包括 32 场固定计时、22 场工坊和 6 场种子赛，六个四人房间共 24 人次完赛。手机使用 Chrome 触屏模拟。详见[双校制作及验收记录](https://github.com/mizukidesuwa/forzero-budget/blob/v5.3.0/src/world/maps/campus-plan/DELIVERY.md)。
-- **发行检查**　`npm run lint`、`npm run typecheck`、`npm run build:release -- --pages --bundle-node`、`node scripts/verify-release-staging.mjs`、`node scripts/verify-desktop-start.mjs` 与 `node scripts/verify-campuses.mjs --browser --exchange`。桌面测试按带标题的版本条目选择上版存档，三端均验两校到站、计时、回放及失败恢复。
+- **发行检查**　`npm run lint`、`npm run typecheck`、`npm run build:release -- --pages --bundle-node`、`node scripts/verify-release-staging.mjs`、`node scripts/verify-desktop-start.mjs` 与 `node scripts/verify-campuses.mjs --browser --exchange`。桌面测试按带标题的版本条目选择上版存档，三端均验两校到站、计时、回放及失败恢复。预算挑战加载测试档时挂起其他空闲页面，双校测试按固定物理步核对发车倒计时。
 
 ## 5.2.2 — 触屏慢帧与冷启动优化
 

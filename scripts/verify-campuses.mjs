@@ -496,7 +496,7 @@ if (process.argv.includes('--activities')) {
       assert.equal(await evaluate('ui.currentRouteCode.value'),code);
       await evaluate(`ui.seedInput.value='${code}';ui.seedForm.requestSubmit()`);
       assert.equal(await evaluate('!ui.seedDialog.open && ui.coursePicker.value'),map.fixedCourses[0]);
-      await evaluate('ui.startTrial.click()');
+      await controls.startTrial();
       await wait("f.race.phase==='race'");
       const finish=await evaluate(`(()=>{
         const trial=f.race;

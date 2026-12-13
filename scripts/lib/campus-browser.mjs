@@ -146,6 +146,20 @@ export function campusControls({call,evaluate,wait,out,platform}) {
     assert.deepEqual(status,[id,from,'map-load-failed',true,'free',0]);
     return {from,target:id,oldSceneUsable:true};
   }
+  // Use the game's own countdown steps. Slow software rendering can otherwise
+  // trigger the rider's auto-pause between the click and the first racing frame.
+  async function startTrial() {
+    const start=await evaluate(`(()=>{
+      ui.startTrial.click();
+      const r=f.race,phase=r.phase,ticks=r.countdownTicks;
+      if(phase==='count') for(let i=0;i<ticks;i++) r.step();
+      return {phase,ticks,remaining:r.countdownTicks,started:r.phase};
+    })()`);
+    assert.equal(start.phase,'count');
+    assert.ok(Number.isSafeInteger(start.ticks) && start.ticks>0);
+    assert.equal(start.remaining,0);
+    assert.equal(start.started,'race');
+  }
   async function exchange(id,score) {
     const event=game.coursesByCampus[id][0];
     const source=await evaluate('f.race.lastRun');
@@ -159,7 +173,7 @@ export function campusControls({call,evaluate,wait,out,platform}) {
     })()`);
     await wait("f.race.opponent?.name==='Campus Rider' && !ui.friendDialog.open");
     assert.equal(await evaluate('f.race.opponent.time'),score.expected);
-    await evaluate("ui.startTrial.click()");
+    await startTrial();
     await wait("f.race.phase==='race'");
     const comparison=await evaluate(`(()=>{
       const run=(${driveFixedCourse.toString()})(f.race,f,{limitSeconds:300,maxSpeed:8.5});
@@ -198,7 +212,7 @@ export function campusControls({call,evaluate,wait,out,platform}) {
     await evaluate('ui.mapReturn.click()');
     return {comparison,mapRevision:ghost.course.mapRevision,layout:ghost.course.layout,courierReplay:target.id};
   }
-  return {explore,review,exchange,failArrival};
+  return {explore,review,exchange,failArrival,startTrial};
 }
 
 // Send the exact code displayed by one client to a second, isolated browser profile.

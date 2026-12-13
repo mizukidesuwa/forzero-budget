@@ -41,7 +41,19 @@ async function newProfile() {
       f.ui.travelChoices.querySelector('[data-destination="${campus}"]').click();})()`);
     await wait(`__FORZERO__.activeCampus==='${campus}' && !__FORZERO__.pendingCampus`,'Arrival for challenge');
   }
-  return { evaluate, wait, reload: () => rpc('Page.reload', {}, sessionId) };
+  const lifecycle = state => rpc('Page.setWebLifecycleState', { state }, sessionId);
+  return { evaluate, wait, lifecycle, reload: () => rpc('Page.reload', {}, sessionId) };
+}
+
+// Software WebGL can stall a new scene upload when other profiles continuously draw.
+// Only suspend idle profiles. The profile being verified stays fully rendered.
+async function whileLoading(idle, open) {
+  await Promise.all(idle.map(profile => profile.lifecycle('frozen')));
+  try {
+    return await open();
+  } finally {
+    await Promise.all(idle.map(profile => profile.lifecycle('active')));
+  }
 }
 
 const archiveExpression = `JSON.parse(localStorage.getItem(${JSON.stringify(BUDGET_CHALLENGE_KEY)}))`;
@@ -80,7 +92,7 @@ async function finishProfile(profile, sprint) {
 
 try {
   const alpha = await newProfile();
-  const beta = await newProfile();
+  const beta = await whileLoading([alpha], newProfile);
   assert.equal(await alpha.evaluate(archiveExpression), null);
   assert.equal(await beta.evaluate(archiveExpression), null);
   await alpha.evaluate(`(() => {
@@ -150,8 +162,10 @@ try {
     await importFile(profile, incoming, `(${archiveExpression}).entries[0].results.length === 2`);
     const backup = await profile.evaluate('__FORZERO__.buildSaveSnapshot()');
     const origin = await profile.evaluate('performance.timeOrigin');
-    await profile.reload();
-    await profile.wait(`performance.timeOrigin !== ${origin} && globalThis.__FORZERO__?.ready`, 'Reload did not finish');
+    await whileLoading([profile === alpha ? beta : alpha], async () => {
+      await profile.reload();
+      await profile.wait(`performance.timeOrigin !== ${origin} && globalThis.__FORZERO__?.ready`, 'Reload did not finish');
+    });
     await profile.evaluate(`(async () => {
       localStorage.removeItem(${JSON.stringify(BUDGET_CHALLENGE_KEY)});
       await __FORZERO__.applySaveSnapshot(${JSON.stringify(backup)}, {preferIncoming:true});
@@ -218,7 +232,7 @@ try {
   assert.deepEqual(missingMap, { message: `routeRef · 无法重建 ${campus} 的路线，所需地图修订为 ${missingRevision}`,
     disabled: true, rows: 2, entry: historical });
 
-  const fresh = await newProfile();
+  const fresh = await whileLoading([alpha, beta], newProfile);
   await fresh.evaluate(openWorkshop);
   const stockLaunch = await fresh.evaluate(`(() => {
     const { race } = __FORZERO__;
