@@ -101,6 +101,14 @@ try {
   await rpc('Page.addScriptToEvaluateOnNewDocument', { source: `
     globalThis.qaErrors = [];
     globalThis.qaTrafficDraws = 0;
+    // A queued rAF can predate the new race or viewport and be ignored by
+    // the game. Wait for the first fresh frame and the interval after it.
+    globalThis.qaSceneReady = async () => {
+      const changed = performance.now();
+      let timestamp;
+      do { timestamp = await new Promise(requestAnimationFrame); } while (timestamp < changed);
+      await new Promise(requestAnimationFrame);
+    };
     const drawInstances = WebGL2RenderingContext.prototype.drawElementsInstanced;
     WebGL2RenderingContext.prototype.drawElementsInstanced = function (...args) {
       drawInstances.apply(this, args);
@@ -349,7 +357,7 @@ try {
         const route = !ui.next.hidden;
         race.rider.speed = 0;
         race.paused = true;
-        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        await globalThis.qaSceneReady();
         return { weather: race.rideEnvironment.weather, advice, route, tag: !ui.gateTag.hidden };
       } finally { ui.exitActivity.click(); }
     }
@@ -2300,11 +2308,13 @@ try {
       // Resizing a software-rendered canvas can stall a frame for over one
       // second. The game then pauses and intentionally hides both touch groups.
       // Exercise that state on every host, then resume through the player UI.
-      const pausedControls = await evaluate(`(() => {
+      const pausedControls = await evaluate(`(async () => {
         const {race,ui}=__FORZERO__;
         if (!race.paused) ui.pause.click();
         const hidden = selector => document.querySelector(selector).getClientRects().length === 0;
         const state=[race.paused,ui.callout.dataset.mode,hidden('.touch-steer'),hidden('.touch-pedals')];
+        // Keep the resize gap inside the pause, before steering and accelerating together.
+        await globalThis.qaSceneReady();
         ui.pause.click();
         return [...state,race.paused];
       })()`);
