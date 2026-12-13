@@ -114,6 +114,17 @@ export function campusLayout(survey) {
   const endpoints = Object.fromEntries(routes.flatMap(r=>r.stops));
   const graph = seedRoadNetwork(nodes,lines.map(line=>[line.path,line.name,...line.nodes]),endpoints,
     campusGeometry.minimum,campusGeometry.maximum);
+  // Each paved segment is capped with a regular polygon. Its inscribed
+  // radius gives a conservative convex region for discarding hidden gravel.
+  /** @param {{x:number,z:number}[]} points */
+  function coveredByStreet(points) {
+    if(!points.length) return false;
+    const {x,z}=points[0];
+    return streets.get(streetCell(x,z))?.some(s=>{
+      const radius=s.path.width*Math.cos(Math.PI/campusGeometry.pavingSides);
+      return points.every(p=>streetGapSquared(s,p.x,p.z)<radius*radius);
+    })??false;
+  }
   /** @param {{path:typeof paths[number]}} edge */
   const elevated=edge=>edge.path===overpass?.path;
   // The deck runs east–west. The same XZ point can occur twice on a
@@ -122,7 +133,7 @@ export function campusLayout(survey) {
   const roadNames=Object.fromEntries(lines.flatMap(line=>line.nodes.map(id=>[id,line.name])));
   const network={...graph,roadNames,elevated,deckAligned,deckAt,approach:{gateInset:12,rollIn:5.2},
     gateHalfWidth:(/** @type {{path:typeof paths[number]}} */ edge)=>Math.min(campusGeometry.gateHalf,edge.path.width-.22)};
-  return {survey,lines,paths,paved,plaza,wet,deckAt,nearest,graph:network,...terrain};
+  return {survey,lines,paths,paved,plaza,wet,deckAt,nearest,coveredByStreet,graph:network,...terrain};
 }
 
 /** @param {RoadGraph} graph @param {string[]} ids */
