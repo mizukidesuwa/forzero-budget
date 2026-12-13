@@ -18,7 +18,7 @@ export const verificationModules = [
     ['runtime-architecture', 'deterministic-race', 'chase-blind', 'runtime-parity', 'personal-results'], ['browser', 'career-browser']),
   module('content-catalog', /^src\/(?:runtime\/(?:content-catalog|travel-activity)|core\/content-identity|ui\/courier-activity)\.js$/,
     ['runtime-architecture', 'career', 'map-packages', 'budget-challenge', 'online'], ['career-browser', 'budget-browser', 'map-contract-browser']),
-  module('display-resolution', /^src\/data\/display-resolution\.js$/, ['browser'], ['browser', 'player-performance']),
+  module('display-resolution', /^src\/data\/display-resolution\.js$/, ['runtime-architecture', 'browser'], ['browser', 'player-performance']),
   module('map-packs', /^src\/world\/maps\/packs\/[^/]+\.json$/, ['map-packages']),
   module('published-maps', /^src\/world\/maps\/packs\/[^/]+\.json$/, [], ['map-published-browser']),
   module('bundled-maps', /^src\/(?:(?:entry|world\/map-packages)\.js|world\/maps\/packs\/tai-tam-tuk\.json)$/,

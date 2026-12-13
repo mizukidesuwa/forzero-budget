@@ -46,6 +46,53 @@ function traceQualityEffects() {
   };
 }
 
+// Exercise the actual GPU path without turning machine performance into a CI gate.
+async function simulateTouchOverload() {
+  const f = globalThis.__FORZERO__;
+  const gl = f.canvas.getContext('webgl2');
+  const raf = globalThis.requestAnimationFrame;
+  const blit = gl.blitFramebuffer;
+  const draws = [];
+  let offset = 0;
+  const size = () => [gl.drawingBufferWidth, gl.drawingBufferHeight];
+  const pixel = new Uint8Array(4);
+  try {
+    f.closeSettings();
+    f.race.freeRide();
+    f.preferences.weather = 'rain';
+    f.setActiveWeather('rain');
+    for (let i = 0; i < 4; i++) await new Promise(raf);
+    const initial = size();
+    gl.blitFramebuffer = function (...args) {
+      const result = blit.apply(this, args);
+      if (args[9] === gl.LINEAR && args[2] < args[6]) {
+        draws.push([args[2], args[3], args[6], args[7]]);
+        if (draws.length === 1) {
+          gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+          gl.readPixels(args[6] >> 1, args[7] >> 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+        }
+      }
+      return result;
+    };
+    globalThis.requestAnimationFrame = callback => raf(now => callback(now + offset));
+    for (let i = 0; i < 9; i++) {
+      offset += 125;
+      await new Promise(raf);
+    }
+    const status = f.ui.settingsStatus.textContent;
+    const reduced = f.ui.weatherOverlay.style.visibility === 'hidden';
+    const count = draws.length;
+    f.preferences.aa = 'off';
+    for (let i = 0; i < 3; i++) await new Promise(raf);
+    const restored = draws.length === count && f.ui.weatherOverlay.style.visibility !== 'hidden' &&
+      f.ui.settingsStatus.textContent.startsWith(initial.join(' × '));
+    return { initial, final: size(), draws, pixel: [...pixel], status, reduced, restored, error: gl.getError() };
+  } finally {
+    globalThis.requestAnimationFrame = raf;
+    delete gl.blitFramebuffer;
+  }
+}
+
 export async function verifyDisplaySettings(rpc, desktopFile, mobileFile) {
   const results = [];
   for (const mobile of [false, true]) {
@@ -175,6 +222,15 @@ export async function verifyDisplaySettings(rpc, desktopFile, mobileFile) {
       await reload();
       await sample('auto');
       if (mobile) {
+        await change('settingsAA', 'auto');
+        const relief = await evaluate(`(${simulateTouchOverload.toString()})()`);
+        assert.equal(relief.error, 0);
+        assert.ok(relief.reduced && relief.restored, JSON.stringify(relief));
+        assert.deepEqual(relief.final, relief.initial, 'Relief must keep the entire canvas allocation');
+        assert.ok(relief.draws.length >= 3 && relief.pixel.slice(0, 3).some(Boolean), JSON.stringify(relief));
+        const inner = relief.initial.map(side => Math.round(side / 2));
+        for (const draw of relief.draws) assert.deepEqual(draw, [...inner, ...relief.initial]);
+        assert.ok(relief.status.startsWith(inner.join(' × ')), relief.status);
         // Exercise the device-limit notice with a smaller reported GPU viewport.
         await send('Page.addScriptToEvaluateOnNewDocument', { source: `{
           const query = WebGL2RenderingContext.prototype.getParameter;

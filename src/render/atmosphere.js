@@ -94,8 +94,12 @@ export function currentWeather() {
   return weatherChoices[getActiveWeatherId()];
 }
 
-export function drawRainOverlay(canvas, speed, now) {
+export function drawRainOverlay(canvas, speed, now, reduced = false) {
   if (!canvas || canvas.hidden) return;
+  // The 3D rain pass stays active. Avoid compositing a second full-screen layer under sustained load.
+  const visibility = reduced ? 'hidden' : '';
+  if (canvas.style.visibility !== visibility) canvas.style.visibility = visibility;
+  if (reduced) return;
   const w = canvas.clientWidth, h = canvas.clientHeight;
   if (!w || !h) return;
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }

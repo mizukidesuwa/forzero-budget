@@ -1,4 +1,5 @@
 // @ts-check
+import { frameTiming } from './frame-timing.js';
 
 export const nearShadowResolution = Object.freeze({
   economy: 384, compact: 640, full: 1024, clear: 1792, enterCompact: 480, leaveCompact: 540,
@@ -56,38 +57,82 @@ export function requestedRenderScale(mode, shortEdge, width, height, pixelRatio,
   return Math.min(Math.min(pixelRatio, 1.60) * factor, Math.sqrt(budget / (width * height)));
 }
 
-/** Track riding frames only. The frame after travel or a modal closes can include its blocking work. */
-export function createAdaptiveQuality() {
+const adaptiveLimits = Object.freeze({
+  minScale: .64, windowSeconds: .55, downshiftSeconds: .021, upshiftSeconds: .0178,
+  recoverSeconds: 6, touchStep: .18, touchTrialSeconds: 2, retrySeconds: 24,
+  slowFrameSeconds: frameTiming.slowMs / 1000, sustainedSeconds: .04,
+  overloadSeconds: .075, reliefScale: .5, reliefExitSeconds: .028, reliefStableSeconds: 4,
+});
+
+/** A canvas resize can wait on outstanding GPU work. Start touch devices near one
+ * render pixel per CSS pixel and establish headroom before increasing the load.
+ * @param {{touch?:boolean, pixelRatio?:number}} [device]
+ */
+export function createAdaptiveQuality({ touch = false, pixelRatio = 1 } = {}) {
   const levels = ['fxaa', 'msaa2', 'msaa'];
-  let level = levels.length - 1, scale = 1;
+  const limits = adaptiveLimits;
+  let level = touch ? 0 : levels.length - 1;
+  let scale = touch ? Math.max(limits.minScale, 1 / Math.max(1, pixelRatio)) : 1;
   let elapsed = 0, frames = 0, stable = 0, skipNext = false;
+  let trial = touch, retry = 0, slowRun = 0;
+  let relief = false;
   return {
     get scale() { return scale; },
     get aa() { return levels[level]; },
+    get sceneScale() { return relief ? limits.reliefScale : 1; },
     /** @param {number} dt @param {boolean} suspended @param {string} aa @param {string} resolution */
     sample(dt, suspended, aa, resolution) {
-      if (suspended || skipNext || dt === 0) {
-        elapsed = frames = stable = 0;
+      const automatic = touch && aa === 'auto' && resolution === 'auto';
+      if (!automatic) relief = false;
+      if (suspended || skipNext || !(dt > 0)) {
+        elapsed = frames = stable = slowRun = 0;
         skipNext = suspended;
         return;
       }
-      if (dt < .004) return;
-      frames++;
-      elapsed += dt;
-      if (elapsed < .55) return;
-      const interval = elapsed / frames;
-      if (interval > .021) {
+      if (!touch && dt < .004) return;
+      retry = Math.max(0, retry - dt);
+      // A lone hitch is a poor throughput estimate. Avoid paying for a resize
+      // directly after it. Consecutive long frames still trigger a fast drop.
+      slowRun = dt >= limits.slowFrameSeconds ? slowRun + 1 : 0;
+      if (touch && slowRun === 1) {
         stable = 0;
-        if (aa === 'auto' && level > 0) level--;
-        else if (resolution === 'auto') scale = Math.max(.64, scale - .09);
-      } else if (interval < .0178) {
+        return;
+      }
+      frames++;
+      elapsed += touch ? dt : Math.min(dt, frameTiming.maxFreeStep);
+      const urgent = touch && slowRun >= 2;
+      if (!urgent && elapsed < limits.windowSeconds) return;
+      const interval = elapsed / frames;
+      const oldScale = scale, oldLevel = level;
+      if (relief) {
+        // Keep the canvas and attachments intact while changing the scene viewport.
+        stable = interval < limits.reliefExitSeconds ? stable + elapsed : 0;
+        if (stable >= limits.reliefStableSeconds) {
+          relief = false;
+          stable = 0;
+          retry = limits.retrySeconds;
+        }
+      } else if (urgent || interval > limits.downshiftSeconds) {
+        stable = 0;
+        if (touch && (urgent || interval >= limits.sustainedSeconds)) {
+          if (aa === 'auto') level = 0;
+          if (resolution === 'auto') scale = limits.minScale;
+          relief = automatic && oldScale === scale && oldLevel === level &&
+            (urgent || interval >= limits.overloadSeconds);
+        } else if (aa === 'auto' && level > 0) level--;
+        else if (resolution === 'auto') scale = Math.max(limits.minScale, scale - (touch ? limits.touchStep : .09));
+        if (touch && (scale !== oldScale || level !== oldLevel)) retry = limits.retrySeconds;
+        trial = false;
+      } else if (interval < limits.upshiftSeconds && !retry) {
         stable += elapsed;
-        if (stable >= 6) {
-          if (resolution === 'auto' && scale < 1) scale = Math.min(1, scale + .06);
+        if (stable >= (trial ? limits.touchTrialSeconds : limits.recoverSeconds)) {
+          if (resolution === 'auto' && scale < 1) scale = Math.min(1, scale + (touch ? limits.touchStep : .06));
           else if (aa === 'auto' && level < levels.length - 1) level++;
+          trial = false;
           stable = 0;
         }
       } else stable = 0;
+      if (touch && (scale !== oldScale || level !== oldLevel)) skipNext = true;
       elapsed = frames = 0;
     },
   };

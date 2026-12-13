@@ -4,6 +4,8 @@ import { activityRoute, mapContent, storyContent } from '../src/runtime/content-
 import { routeRefForCourse } from '../src/world/route-resolver.js';
 import { createWorldLifecycle } from '../src/runtime/world-lifecycle.js';
 import { frameTime, advanceRideFrame } from '../src/runtime/ride-frame.js';
+import { createFrameDiagnostics } from '../src/runtime/frame-diagnostics.js';
+import { createAdaptiveQuality, requestedRenderScale } from '../src/data/display-resolution.js';
 import { presentationUpdates } from '../src/ui/presentation-updates.js';
 import { captureSimulationWorld } from '../src/world/simulation-world.js';
 import { createRideSimulation } from '../src/simulation/ride.js';
@@ -147,6 +149,88 @@ console.log('Two independent 360-tick rides, world rollback, room fallback and o
 
 assert.deepEqual(frameTime(123, undefined), {wallTime:0, dt:0});
 assert.deepEqual(frameTime(2000, 0), {wallTime:2, dt:.16});
+{
+  const monitor = createFrameDiagnostics();
+  const tick = (now, cost = 1, width = 390) => monitor.record(now, cost, .5, cost - .5, width, 600);
+  tick(0);
+  tick(16, 220, 360);
+  tick(346);
+  tick(446);
+  tick(696);
+  tick(712);
+  monitor.suspend();
+  tick(12345);
+  tick(12645);
+  assert.deepEqual(monitor.snapshot(), {
+    frames:6, durationMs:1012, slow:4, severe:3, longestRun:3, worstMs:330,
+    callbackMs:220, simulationMs:.5, sceneMs:219.5, resized:true, width:360, height:600, reducedFrames:0,
+  });
+  monitor.reset();
+  tick(35000);
+  assert.equal(monitor.snapshot().frames, 0, 'Reset starts a new continuous measurement');
+  monitor.record(35100, 3, 1, 2, 195, 300, true);
+  assert.equal(monitor.snapshot().reducedFrames, 0);
+  tick(35200);
+  assert.equal(monitor.snapshot().reducedFrames, 1, 'Count completed reduced views, including slow frames');
+  const touch = createAdaptiveQuality({ touch:true, pixelRatio:3 });
+  const sample = (dt, n = 1) => {
+    for (let i = 0; i < n; i++) touch.sample(dt, false, 'auto', 'auto');
+  };
+  const initial = touch.scale;
+  assert.equal(touch.aa, 'fxaa');
+  assert.equal(initial, .64);
+  sample(.055, 50);
+  assert.equal(touch.scale, initial, 'Avoid repeated canvas reallocations under sustained load');
+  sample(1/60, 1500);
+  assert.equal(touch.scale, 1);
+  assert.equal(touch.aa, 'msaa');
+  touch.sample(2, true, 'auto', 'auto');
+  sample(.4);
+  sample(.32);
+  sample(1/60);
+  assert.equal(touch.scale, 1, 'Pausing and a single hitch cannot trigger a resize');
+  sample(.25, 2);
+  assert.equal(touch.scale, initial, 'A burst drops directly to the safe scale');
+  assert.equal(touch.aa, 'fxaa');
+  sample(1/60, 720);
+  assert.equal(touch.scale, initial, 'Do not bounce back immediately after a costly drop');
+  sample(1/60, 1500);
+  assert.equal(touch.scale, 1, 'Recover when sustained headroom returns');
+  assert.equal(requestedRenderScale('fixed', 540, 390, 844, 3, initial), 540/390);
+  assert.equal(requestedRenderScale('native', 540, 390, 844, 3, initial), 3);
+  const stressed = createAdaptiveQuality({ touch:true, pixelRatio:3 });
+  const load = (dt, n = 1) => {
+    for (let i = 0; i < n; i++) stressed.sample(dt, false, 'auto', 'auto');
+  };
+  load(.055, 50);
+  assert.equal(stressed.sceneScale, 1, 'Moderate load keeps the normal rendering path');
+  load(.3);
+  load(.016);
+  assert.equal(stressed.sceneScale, 1, 'An isolated hitch does not lower detail');
+  load(.12, 2);
+  assert.equal(stressed.sceneScale, .5, 'A slow streak at the floor reduces scene pixels');
+  load(.12, 88);
+  assert.equal(stressed.scale, initial, 'Even a long streak keeps the canvas allocation');
+  assert.equal(stressed.sceneScale, .5);
+  load(1/60, 150);
+  stressed.sample(1, true, 'auto', 'auto');
+  load(1/60, 150);
+  assert.equal(stressed.sceneScale, .5, 'Pausing interrupts the recovery window');
+  load(1/60, 150);
+  assert.equal(stressed.sceneScale, 1, 'Sustained recovery restores the full viewport');
+  load(.085, 16);
+  assert.equal(stressed.sceneScale, .5, 'Sustained overload also triggers relief below the slow-frame threshold');
+  for (const [aa, resolution] of [['fxaa','auto'],['auto','native'],['auto','fixed']]) {
+    for (let i = 0; i < 5; i++) stressed.sample(.15, false, aa, resolution);
+    assert.equal(stressed.sceneScale, 1, 'Respect manual rendering choices');
+  }
+  const desktop = createAdaptiveQuality();
+  assert.equal(desktop.aa, 'msaa');
+  assert.equal(desktop.scale, 1);
+  for (let i = 0; i < 30; i++) desktop.sample(.2, false, 'auto', 'auto');
+  assert.equal(desktop.sceneScale, 1, 'Touch overload handling does not apply to desktop');
+  console.log('Uncapped slow frames, pause boundaries, previous callback attribution and touch recovery passed.');
+}
 const deadlines = { now:35, lastHud:0, lastMapAt:0, targetChanged:false, progressChanged:false,
   graphicsChanged:false, settingsOpen:false, mapOpen:false };
 assert.deepEqual(presentationUpdates(deadlines), {hud:true, scene:true, map:false});

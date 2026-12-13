@@ -1,5 +1,6 @@
 export const interfaceScale = Object.freeze({ min: 50, max: 150, step: 5, normal: 100 });
 export const soundVolumeRange = Object.freeze({ min: 0, max: 100, step: 1, defaultValue: 100 });
+export const preferredAudioSampleRate = 48000;
 
 export function knownSoundVolume(value) {
   const { min, max, defaultValue } = soundVolumeRange;
