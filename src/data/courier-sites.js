@@ -5,6 +5,36 @@ import { legacyShunde2CourierNames, shunde2Names as names } from './shunde2-plac
 
 /** @type {Readonly<Record<string, readonly CourierSite[]>>} */
 export const COURIER_SITE_SPECS = {
+  gdut: [
+    { id:'gate', name:'大学城南门', courseId:'gongyi', gateIndex:0, district:'工大广场' },
+    { id:'cs', name:'工学一号馆', courseId:'gongyi', gateIndex:2, district:'计算机学院' },
+    { id:'lab', name:'工学三号馆', courseId:'gongyi', gateIndex:3, district:'工学馆东路' },
+    { id:'east', name:'大学城东门', courseId:'gongyi', gateIndex:5, district:'建艺东路' },
+    { id:'lake', name:'团结湖东岸', courseId:'tuanknot', gateIndex:0, district:'团结湖' },
+    { id:'library', name:'广工图书馆', courseId:'tuanknot', gateIndex:1, district:'知行大道' },
+    { id:'square', name:'勤奋广场', courseId:'tuanknot', gateIndex:2, district:'创新大道' },
+    { id:'dorm', name:'生活东区', courseId:'dorm-express', gateIndex:1, district:'生活东区' },
+    { id:'class', name:'教学六号楼', courseId:'dorm-express', gateIndex:4, district:'环教路' },
+    { id:'culture', name:'文化活动中心', courseId:'dorm-express', gateIndex:5, district:'挑战路' },
+    { id:'west', name:'第二饭堂', courseId:'cricket', gateIndex:0, district:'生活西区' },
+    { id:'gym', name:'体育馆', courseId:'cricket', gateIndex:3, district:'体育北路' },
+  ],
+  zzu: [
+    { id:'admin', name:'综合管理中心', courseId:'four-gardens', gateIndex:8, district:'五星广场' },
+    { id:'engineering', name:'工科园', courseId:'yuanhe', gateIndex:1, district:'天健大道' },
+    { id:'science', name:'理科园', courseId:'yuanhe', gateIndex:2, district:'天健大道' },
+    { id:'clock', name:'元和广场', courseId:'yuanhe', gateIndex:3, district:'钟楼' },
+    { id:'arts', name:'文科园', courseId:'yuanhe', gateIndex:4, district:'毓秀路' },
+    { id:'east', name:'东门', courseId:'yuanhe', gateIndex:5, district:'启明广场' },
+    { id:'lake', name:'凌波桥东', courseId:'meihu', gateIndex:1, district:'眉湖' },
+    { id:'pine', name:'松园', courseId:'four-gardens', gateIndex:2, district:'秋实路' },
+    { id:'mum', name:'菊园', courseId:'four-gardens', gateIndex:3, district:'亭云路' },
+    { id:'sports', name:'本源体育场', courseId:'four-gardens', gateIndex:4, district:'厚德大道' },
+    { id:'lotus', name:'荷园', courseId:'four-gardens', gateIndex:6, district:'荷园商业街' },
+    { id:'willow', name:'柳园', courseId:'four-gardens', gateIndex:7, district:'泊月路' },
+    { id:'library', name:'图书馆北侧', courseId:'heyuan', gateIndex:6, district:'毓秀路' },
+    { id:'hill', name:'厚山', courseId:'houshan', gateIndex:4, district:'亭云路' },
+  ],
   szu: [
     { id: 'huiwen-square', name: '汇文楼广场', courseId: 'endurance', gateIndex: 0, district: '北区书院' },
     { id: 'huidian-north', name: '汇典楼 · 北馆', courseId: 'libraries', gateIndex: 1, district: '图书馆群' },

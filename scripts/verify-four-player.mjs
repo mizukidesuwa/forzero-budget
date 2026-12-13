@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { openTestBrowser } from './browser-runner.mjs';
-import { districtChaseRules, districtScene } from '../src/data/modes.js';
+import { districtChaseRules, districtScene, districtSceneForMap } from '../src/data/modes.js';
 import { districtReplayRules } from '../src/data/district-replay.js';
 import { skinSpecHash } from '../src/ride/rider-skin.js';
 import tuning190 from '../server/tuning-190.cjs';
@@ -20,6 +20,28 @@ const drive = process.argv.includes('--drive');
 const networkOnly = process.argv.includes('--network-only');
 const hostRenderOnly = process.argv.includes('--host-render-only');
 const shunde2 = process.argv.includes('--shunde2');
+const campus = process.argv.find(arg=>arg.startsWith('--campus='))?.slice(9);
+const routeKind = process.argv.find(arg=>arg.startsWith('--route-kind='))?.slice(13) ?? 'fixed';
+assert.ok(!campus || ['gdut','zzu'].includes(campus) && !shunde2);
+assert.ok(['fixed','network','seed'].includes(routeKind));
+const selectedDistrict = campus ? districtSceneForMap(campus) : districtScene();
+const {start:districtStart}=selectedDistrict;
+
+async function campusReference(id) {
+  const game=await import('../src/test-exports.js');
+  game.setActiveCampus(id);
+  game.buildRidingScene(id);
+  let event=game.coursesByCampus[id][0];
+  if(routeKind==='seed') event=game.makeSeedCourse(game.readSeedCode('326',id),id);
+  if(routeKind==='network') {
+    const names=game.getCampusProvider(id).getCampusPlan().routes[1].nodes;
+    const draft=game.buildCustomNetworkRoute(id,names,game.networkForCampus(id));
+    event=game.resolveRouteRef(draft.code,{networkFor:game.networkForCampus,makeNetworkCourse:game.makeNetworkCourse}).event;
+  }
+  const ref=game.routeRefForCourse(event);
+  return {code:ref.code,layout:ref.route.layout,mapRevision:event.mapRevision,eventId:event.id};
+}
+const expected=campus ? await campusReference(campus) : null;
 const districtClock = process.argv.includes('--district-clock');
 const districtReplayEdges = process.argv.includes('--district-replay-edges');
 const desktop = resolve(process.env.FORZERO_RELEASE_DIR ??
@@ -107,6 +129,19 @@ try {
   console.log('[3/7] Creating the test room...');
   const setupPage=pages[0];
   await rpc('Emulation.setDeviceMetricsOverride',{width:375,height:812,deviceScaleFactor:1,mobile:true},setupPage.sessionId);
+  if(campus) {
+    await setupPage.evalPage(`(()=>{
+      const f=__FORZERO__,u=f.ui;
+      f.arriveAtStation();u.travel.click();u.travelChoices.querySelector('[data-destination="${campus}"]').click();
+    })()`);
+    await wait(setupPage,`__FORZERO__.activeCampus==='${campus}'&&!__FORZERO__.pendingCampus`,'host arrival');
+    await setupPage.evalPage(`(()=>{
+      const u=__FORZERO__.ui;
+      document.getElementById('rcNav-challenges').click();
+      u.routeCodeButton.click();u.seedInput.value=${JSON.stringify(expected.code)};u.seedForm.requestSubmit();
+    })()`);
+    await wait(setupPage,`!__FORZERO__.ui.seedDialog.open && __FORZERO__.race.event.id===${JSON.stringify(expected.eventId)}`,'host route import');
+  }
   await setupPage.evalPage('__FORZERO__.ui.onlineButton.click()');
   assert.ok(await setupPage.evalPage(`(()=>{
     const u=__FORZERO__.ui;
@@ -212,11 +247,30 @@ try {
     console.log('PASS: Shunde2 lobby map and fixed course loaded on all four clients');
   }
   const originalRoute = await host.evalPage('__FORZERO__.onlineRoom.state.route');
+  if (campus) {
+    for(const page of pages) {
+      await wait(page,`__FORZERO__.onlineRoom.course?.id===${JSON.stringify(expected.eventId)} && __FORZERO__.activeCampus==='${campus}'`,'all clients rebuilt route');
+      const loaded=await page.evalPage(`(()=>{
+        const {state,course}=__FORZERO__.onlineRoom;
+        return {code:state.route.code,layout:state.route.layout,mapRevision:course.mapRevision,eventId:course.id};
+      })()`);
+      assert.deepEqual(loaded,expected);
+    }
+    console.log('Four clients rebuilt',JSON.stringify(expected));
+  }
   const roomCommand = (page, body) => page.evalPage(`(()=>{
     const s=__FORZERO__.onlineRoom;
     return fetch(s.url+'/command?id='+s.id,{method:'POST',headers:{'content-type':'application/json',
       authorization:'Bearer '+s.token},body:${JSON.stringify(JSON.stringify(body))}}).then(r=>r.status);
   })()`);
+  if(campus){
+    for(const change of [{mapRevision:campus+'-0'},{routeLayout:'ffffffff'}]) {
+      assert.equal(await roomCommand(guest,{action:'ready',ready:true,routeCode:originalRoute.code,
+        mapRevision:originalRoute.mapRevision,routeLayout:originalRoute.layout,...change}),409);
+    }
+    assert.equal(await guest.evalPage('__FORZERO__.onlineRoom.state.players.find(p=>p.id===__FORZERO__.onlineRoom.id).ready'),false);
+    console.log('PASS: incompatible campus revision and course fingerprint cannot ready the guest');
+  }
   await guest.evalPage(`(()=>{
     const requestFrame=window.requestAnimationFrame;
     let latestFrame;
@@ -533,6 +587,7 @@ try {
     u.onlineCreate.click();
   })()`);
   await wait(host, "__FORZERO__.onlineRoom?.state.format==='chase' && __FORZERO__.onlineRoom.clockReady", 'create chase room');
+  if(campus) assert.equal(await host.evalPage('__FORZERO__.onlineRoom.state.route.campus'),campus);
   const chaseCode = await host.evalPage('__FORZERO__.onlineRoom.state.code');
   await guest.evalPage(`(()=>{
     const u=__FORZERO__.ui;
@@ -608,7 +663,9 @@ try {
       const u=__FORZERO__.ui;
       if (!u.onlineDialog.open) u.onlineButton.click();
       u.onlineFormat.value=${JSON.stringify(districtChaseRules.format)};
-      u.onlineFormat.dispatchEvent(new Event('change'));u.onlineCreate.click();
+      u.onlineFormat.dispatchEvent(new Event('change'));
+      u.onlineDistrictScene.value=${JSON.stringify(selectedDistrict.sceneId)};
+      u.onlineDistrictScene.dispatchEvent(new Event('change'));u.onlineCreate.click();
     })()`);
     await wait(host, `__FORZERO__.onlineRoom?.state.format===${JSON.stringify(districtChaseRules.format)} && __FORZERO__.onlineRoom.clockReady`, 'create district room');
     const roomCode = await host.evalPage('__FORZERO__.onlineRoom.state.code');
@@ -656,7 +713,7 @@ try {
 
   async function startDistrictRound(number) {
     for (const page of [host,guest]) {
-      await wait(page, "__FORZERO__.activeCampus==='ucl' && !__FORZERO__.ui.onlineReady.disabled", 'district ready in UCL');
+      await wait(page, `__FORZERO__.activeCampus==='${selectedDistrict.mapId}' && __FORZERO__.onlineRoom.state.districtScene?.sceneId==='${selectedDistrict.sceneId}' && !__FORZERO__.ui.onlineReady.disabled`, 'district ready on '+selectedDistrict.mapId);
       await page.evalPage('__FORZERO__.ui.onlineReady.click()');
       await wait(page, '__FORZERO__.onlineRoom.state.players.find(p=>p.id===__FORZERO__.onlineRoom.id)?.ready', 'district ready confirmed');
     }
@@ -696,12 +753,12 @@ try {
   const recordedMatchId = await host.evalPage('__FORZERO__.onlineRoom.state.matchId');
   assert.equal(await host.evalPage('__FORZERO__.onlineRoom.state.round.chase.hunterId===__FORZERO__.onlineRoom.id'),true);
   assert.match(await guest.evalPage('__FORZERO__.ui.activityTitle.textContent'),/^District Chase/);
-  await putRider(guest,120,136);
+  await putRider(guest,districtStart.x,districtStart.z-44);
   await wait(host,`${serverNow}>=${districtGoAt}+${districtChaseRules.headStartMs}`, 'first hunter unlocks');
-  const [trigger,,,eastExit] = districtScene().zones;
+  const [trigger,,,eastExit] = selectedDistrict.zones;
   await putRider(guest,trigger.x,trigger.z);
   await wait(host,`__FORZERO__.onlineRoom.state.round.chase.trigger?.id===${JSON.stringify(trigger.id)}`, 'district trigger reached');
-  await wait(host,"__FORZERO__.ui.activityDetail.textContent.includes('Gordon Square 西北角')",'one-time trigger clue',4000);
+  await wait(host,`__FORZERO__.ui.activityDetail.textContent.includes(${JSON.stringify(trigger.name)})`,'one-time trigger clue',4000);
   if (!networkOnly) {
     await host.evalPage(`(()=>{
       const ctx=__FORZERO__.ui.miniMap.getContext('2d');
@@ -715,7 +772,7 @@ try {
   await host.evalPage('__FORZERO__.ui.miniButton.click()');
   assert.equal(await host.evalPage('!__FORZERO__.ui.mapScreen.hidden && __FORZERO__.ui.mapZoom.hidden && __FORZERO__.ui.stationList.hidden'),true);
   await host.evalPage('__FORZERO__.ui.mapReturn.click()');
-  await wait(host,"!__FORZERO__.ui.activityDetail.textContent.includes('Gordon Square 西北角')",'clue expires',6000);
+  await wait(host,`!__FORZERO__.ui.activityDetail.textContent.includes(${JSON.stringify(trigger.name)})`,'clue expires',6000);
   await putRider(guest,eastExit.x,eastExit.z);
   await wait(host,"__FORZERO__.onlineRoom.state.phase==='between' && __FORZERO__.onlineRoom.state.history[0].chase.exit.id==='B'", 'runner escapes from east exit');
   for (const page of [host,guest]) {
@@ -724,7 +781,7 @@ try {
 
   await startDistrictRound(2);
   assert.equal(await guest.evalPage('__FORZERO__.onlineRoom.state.round.chase.hunterId===__FORZERO__.onlineRoom.id'),true);
-  await putRider(host,120,166);
+  await putRider(host,districtStart.x,districtStart.z-14);
   if (districtClock) {
     await wait(guest,`${serverNow}>=${districtGoAt}+800`,'collect initial samples before freezing one browser');
     await guest.evalPage(`(() => {
@@ -734,7 +791,7 @@ try {
   }
   await wait(guest,`${serverNow}>=${districtGoAt}+${districtChaseRules.headStartMs}`, 'roles swap and hunter unlocks');
   assert.equal(await guest.evalPage('__FORZERO__.ui.onlineTag0.hidden'),true);
-  await putRider(guest,120,169);
+  await putRider(guest,districtStart.x,districtStart.z-11);
   await wait(host,"__FORZERO__.onlineRoom.state.phase==='done' && __FORZERO__.onlineRoom.state.history[1].chase.settledReason==='caught'", 'continuous district lock at three meters');
   assert.equal(await guest.evalPage('__FORZERO__.onlineRoom.state.winners.includes(__FORZERO__.onlineRoom.id)'),true);
   const recorded = `__FORZERO__.getDistrictReplayRecord(${JSON.stringify(recordedMatchId)})`;
@@ -815,18 +872,18 @@ try {
   await setDistrictRecording(false);
   await startDistrictRound(1);
   const unrecorded = await host.evalPage('__FORZERO__.onlineRoom.state.matchId');
-  await putRider(guest,120,136);
+  await putRider(guest,districtStart.x,districtStart.z-44);
   await wait(host,`${serverNow}>=${districtGoAt}+${districtChaseRules.headStartMs}`,'first hunter unlocks without recording');
   await putRider(guest,trigger.x,trigger.z);
   await wait(host,`__FORZERO__.onlineRoom.state.round.chase.trigger?.id===${JSON.stringify(trigger.id)}`,'district trigger without recording');
-  await wait(host,"__FORZERO__.ui.activityDetail.textContent.includes('Gordon Square 西北角')",'clue appears without recording',4000);
-  await wait(host,"!__FORZERO__.ui.activityDetail.textContent.includes('Gordon Square 西北角')",'clue expires without recording',6000);
+  await wait(host,`__FORZERO__.ui.activityDetail.textContent.includes(${JSON.stringify(trigger.name)})`,'clue appears without recording',4000);
+  await wait(host,`!__FORZERO__.ui.activityDetail.textContent.includes(${JSON.stringify(trigger.name)})`,'clue expires without recording',6000);
   await putRider(guest,eastExit.x,eastExit.z);
   await wait(host,"__FORZERO__.onlineRoom.state.phase==='between' && __FORZERO__.onlineRoom.state.history[0].chase.exit.id==='B'",'escape without recording');
   await startDistrictRound(2);
-  await putRider(host,120,166);
+  await putRider(host,districtStart.x,districtStart.z-14);
   await wait(guest,`${serverNow}>=${districtGoAt}+${districtChaseRules.headStartMs}`,'swapped roles unlock without recording');
-  await putRider(guest,120,169);
+  await putRider(guest,districtStart.x,districtStart.z-11);
   await Promise.all([host,guest].map(page=>wait(page,"__FORZERO__.onlineRoom.state.phase==='done'",'both rounds finish without recording')));
   assert.deepEqual(await host.evalPage(outcome),recordedOutcome,'Recording changes neither authoritative events nor standings');
   assert.deepEqual(await guest.evalPage(outcome),recordedOutcome);
@@ -839,7 +896,7 @@ try {
   await reopenDistrict();
   await setDistrictRecording(true);
   async function settleFirstDistrictRound() {
-    await putRider(guest,120,136);
+    await putRider(guest,districtStart.x,districtStart.z-44);
     await wait(host,`${serverNow}>=${districtGoAt}+${districtChaseRules.headStartMs}`,'district first-round head start');
     await putRider(guest,trigger.x,trigger.z);
     await wait(host,`__FORZERO__.onlineRoom.state.round.chase.trigger?.id===${JSON.stringify(trigger.id)}`, 'district first-round trigger');
@@ -937,10 +994,10 @@ try {
           kind:faultKind,matchId,firstGoAt,roundId:round.id,goAt:round.goAt,heldRounds:[],
         })}`);
       }
-      await putRider(host,120,166);
+      await putRider(host,districtStart.x,districtStart.z-14);
       await wait(guest,`${serverNow}>=${districtGoAt}+${faultKind==='held'?districtChaseRules.headStartMs:9200}`,
         'finished recording the second round test interval');
-      await putRider(guest,120,169);
+      await putRider(guest,districtStart.x,districtStart.z-11);
       await Promise.all([host,guest].map(page=>wait(page,`${archived}?.result.endReason==='completed'`,
         'normal confirmed finish in both browsers')));
       assert.deepEqual(await host.evalPage(outcome),await guest.evalPage(outcome));

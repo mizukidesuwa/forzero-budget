@@ -5,7 +5,7 @@ import { flyoverClearance } from '../data/traffic.js';
 import { terrainStepRules } from '../data/surfaces.js';
 import { facadeMaterials, mapAuthoringLimits as limits, mapColliderMargin, mapTerrainAppearance } from '../data/map-authoring.js';
 import {
-  emitRockBench, emitTransferPlant, emitPortalCrane, emitSawtoothHall, emitLockGate,
+  emitRockBench, emitTransferPlant, emitPortalCrane, emitSawtoothHall, emitLockGate, emitCampusArcade, emitCycleShelter,
   emitFloweringTree, emitMountainTree, emitMasonryArch, emitStoneParapet,
   emitColonialHouse, emitTreeGrove, emitCliffOutcrop, emitCoastalPalm, emitTrailArch, emitRoadChevron,
   emitValveTower, emitBrickChimney, emitTimberJetty, emitMountainPine, emitParkBackdropHill,
@@ -32,6 +32,8 @@ function emitMapAsset(spec, sinks) {
     case 'transfer-plant': return emitTransferPlant(spec,sinks);
     case 'portal-crane': return emitPortalCrane(spec,sinks);
     case 'sawtooth-hall': return emitSawtoothHall(spec,sinks);
+    case 'cycle-shelter': return emitCycleShelter(spec,sinks);
+    case 'campus-arcade': return emitCampusArcade(spec,sinks);
     case 'lock-gate': return emitLockGate(spec,sinks);
     case 'sash-window': return emitSashWindow({...spec,...facadeMaterials},{masonry:sinks.scenery});
     case 'canted-bay': return emitCantedBay({...spec,...facadeMaterials,projection:Math.min(1.5,spec.width*.2)},{masonry:sinks.scenery});

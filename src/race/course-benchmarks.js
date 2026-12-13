@@ -112,7 +112,7 @@ export function makeBenchmark(event, vehicle = 'bike', drive = null, useBuildPac
     const next = courseFrame(path, Math.max(0, at) + 5).f;
     const turn = Math.atan2(cross(f.f, next)[1], dot(f.f, next));
     return packPose(t, {
-      position: query.courseGround(event, add(p, scale(f.side, .92))), heading: Math.atan2(f.f[2], f.f[0]), speed: velocity,
+      position: query.courseGround(event, add(p, scale(f.side, .92)), null, f.f), heading: Math.atan2(f.f[2], f.f[0]), speed: velocity,
       travel: at + benchmarkRules.startOffset, steering: clamp(-turn * 2.2, -.86, .86),
     }, query.rideElevation);
   };
@@ -122,7 +122,7 @@ export function makeBenchmark(event, vehicle = 'bike', drive = null, useBuildPac
     const grade = variedSurface && !event.flyover
       ? (query.rideElevation(sample.p[0] + sample.f[0] * .5, sample.p[2] + sample.f[2] * .5) -
         query.rideElevation(sample.p[0] - sample.f[0] * .5, sample.p[2] - sample.f[2] * .5))
-      : event.elevation || event.flyover ? query.riderGrade(query.courseGround(event, sample.p), Math.atan2(sample.f[2], sample.f[0])) : 0;
+      : event.elevation || event.flyover ? query.riderGrade(query.courseGround(event, sample.p, null, sample.f), Math.atan2(sample.f[2], sample.f[0])) : 0;
     const material = query.courseSurfaceKind(event, sample.p);
     const surfaceTop = material === 'paved' ? top : material === 'gravel' ? gravelTop : tuning.grassSpeed;
     const rawCorner = plannedCap

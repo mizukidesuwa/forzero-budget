@@ -125,11 +125,13 @@ export function cliffHazardAt(x, z, y = 0, campus = getActiveCampus()) {
 /**
  * The deck query returns a world-space height. Course vertices already carry
  * their road offset, so store only the lift above the local road.
- * @param {{flyoverAt?: (x: number, z: number, courseId?: string) => number | null, rideElevation?: (x: number, z: number) => number} | null} surfaces
+ * @param {{deckAligned?: (f:readonly number[])=>boolean, flyoverAt?: (x: number, z: number, courseId?: string) => number | null, rideElevation?: (x: number, z: number) => number} | null} surfaces
  * @param {readonly number[]} point
  * @param {CourseGroundReference | null} [event]
+ * @param {readonly number[]} [forward]
  */
-export function courseDeckRiseAt(surfaces, [x, , z], event) {
+export function courseDeckRiseAt(surfaces, [x, , z], event, forward) {
+  if (forward && surfaces?.deckAligned?.(forward)===false) return 0;
   const height = event?.flyover ? surfaces?.flyoverAt?.(x, z, event.id) : null;
   return height == null ? 0 : Math.max(0, height - ((surfaces?.rideElevation?.(x, z) ?? 0) + CITY_ASPHALT));
 }
@@ -157,7 +159,7 @@ export function createWorldQuery(campus = getActiveCampus(), mapRevision = null,
   const elevation = (x, z) => provider?.rideElevation?.(x, z) ?? meshHeight(x, z) ?? 0;
   /** @param {number} x @param {number} z @param {string} [courseId] */
   const deckAt = (x, z, courseId) => provider?.flyoverAt?.(x, z, courseId) ?? null;
-  const courseSurfaces = { flyoverAt: deckAt, rideElevation: elevation };
+  const courseSurfaces = { deckAligned:provider?.deckAligned, flyoverAt: deckAt, rideElevation: elevation };
   /** @param {number} x @param {number} z */
   const materialAt = (x, z, exploring = false, onDeck = false) =>
     onDeck ? 'paved' : providerSurfaceKind(provider, x, z, exploring, scene);
@@ -195,10 +197,10 @@ export function createWorldQuery(campus = getActiveCampus(), mapRevision = null,
     flyoverAt: deckAt,
     /** @param {number} x @param {number} z */
     cliffHazardAt: (x, z, y = 0, /** @type {number | null} */ deck = null) => provider?.cliffHazardAt?.(x, z, y, deck) ?? null,
-    /** @param {CourseGroundReference | null | undefined} event @param {readonly number[]} p @param {number | null} [rise] */
-    courseGround(event, p, rise) {
+    /** @param {CourseGroundReference | null | undefined} event @param {readonly number[]} p @param {number | null} [rise] @param {readonly number[]} [forward] */
+    courseGround(event, p, rise, forward) {
       const [x, y, z] = p;
-      const deck = rise ?? courseDeckRiseAt(courseSurfaces, p, event);
+      const deck = rise ?? courseDeckRiseAt(courseSurfaces, p, event, forward);
       return [x, y + elevation(x, z) + deck, z];
     },
   };

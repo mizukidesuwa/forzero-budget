@@ -103,6 +103,32 @@ registerDistrictScene({
   ],
 });
 
+registerDistrictScene({
+  sceneId:'gdut-district-chase', sceneRevision:'1',
+  mapId:'gdut', mapRevision:'gdut-1', courseId:'tuanknot',
+  rulesId:'district-chase', rulesRevision:'1',
+  start:{x:381.6,z:6.36,heading:0},
+  zones:[
+    {id:'1',kind:'trigger',name:'教学中路',x:468.52,z:-114.48,radius:9},
+    {id:'2',kind:'trigger',name:'勤奋广场南路',x:468.52,z:89.04,radius:9},
+    {id:'A',kind:'exit',name:'教学西廊',x:235.32,z:-114.48,radius:9},
+    {id:'B',kind:'exit',name:'工学三号馆',x:610.56,z:169.6,radius:9},
+  ],
+});
+
+registerDistrictScene({
+  sceneId:'zzu-district-chase', sceneRevision:'1',
+  mapId:'zzu', mapRevision:'zzu-1', courseId:'heyuan',
+  rulesId:'district-chase', rulesRevision:'1',
+  start:{x:62.1,z:4.05,heading:-Math.PI/2},
+  zones:[
+    {id:'1',kind:'trigger',name:'毓秀路',x:66.15,z:-87.75,radius:9},
+    {id:'2',kind:'trigger',name:'元和广场',x:178.2,z:12.15,radius:9},
+    {id:'A',kind:'exit',name:'岁寒桥',x:-85.05,z:-183.6,radius:9},
+    {id:'B',kind:'exit',name:'凌波桥东',x:-109.35,z:101.25,radius:9},
+  ],
+});
+
 module.exports = {
   UCL_DISTRICT_SCENE, SZU_DISTRICT_SCENE, SHUNDE2_DISTRICT_SCENE,
   districtScene, districtScenes, districtSceneForMap, districtSceneReference, districtChaseZoneAt, registerDistrictScene,

@@ -107,7 +107,12 @@ try {
         const { race } = __FORZERO__;
         const attempt = qaStory.start(qaStory.readView().viewId);
         const original = WebGL2RenderingContext.prototype.createBuffer;
+        // The source scene can still request a mesh while the trip is pending.
+        // Inject the failure into the destination upload, never an unrelated draw.
+        globalThis.qaFailedDestination=null;
         WebGL2RenderingContext.prototype.createBuffer = function() {
+          if(__FORZERO__.activeCampus!=='ucl') return original.call(this);
+          globalThis.qaFailedDestination=__FORZERO__.activeCampus;
           WebGL2RenderingContext.prototype.createBuffer = original;
           throw Error('Career regression: simulated map upload failure');
         };
@@ -115,6 +120,8 @@ try {
       })()`);
       await wait(`__FORZERO__.race.gameplay.getResult(${JSON.stringify(failed.attemptId)})?.status==='failed'`,
         'Failed map upload did not settle story travel');
+      assert.equal(await evaluate('qaFailedDestination'),'ucl');
+      assert.equal(await evaluate(`__FORZERO__.race.gameplay.getResult(${JSON.stringify(failed.attemptId)}).facts.reason`),'map-load-failed');
       assert.deepEqual(await evaluate(`({node:qaStory.readView().nodeId, campus:__FORZERO__.activeCampus,
         phase:__FORZERO__.race.phase, vehicle:__FORZERO__.race.rider.vehicle})`),
         { node: 'visit-ucl', campus: 'szu', phase: 'free', vehicle: failed.vehicle });

@@ -1371,8 +1371,9 @@ try {
   })()`),{archived:true,opponent:null,phase:'free'},'Different wind file entered live comparison');
   await evaluate('__FORZERO__.ui.friendClose.click()');
 
-  for (const campus of ['szu', 'ucl', 'shunde']) {
-    const ghost = fixtures[campus].ghost;
+  const added=JSON.parse(await readFile(new URL('./fixtures/map-registered-regression.json',import.meta.url),'utf8'));
+  for (const campus of ['szu', 'ucl','gdut','zzu','shunde']) {
+    const ghost = (fixtures[campus]??added[campus]).ghost;
     await uploadGhost(ghost);
     await wait(`__FORZERO__.ui.friendStatus.textContent==='Ghost conditions are unverified. The ghost was archived.'`,
       `${campus} unverified ghost did not report archive status`);
@@ -1422,7 +1423,8 @@ try {
       continue;
     }
     const weeklyCode = await evaluate('__FORZERO__.ui.seedButton.click();__FORZERO__.ui.weeklyCode.value');
-    assert.match(weeklyCode, new RegExp(`^${campus[0].toUpperCase()}2-W\\d{8}$`));
+    const seedPrefix={szu:'S2',ucl:'U2',gdut:'G1',zzu:'Z1'}[campus];
+    assert.match(weeklyCode,new RegExp(`^${seedPrefix}-W\\d{8}$`));
     await evaluate('__FORZERO__.ui.weeklyPlay.click()');
     await wait(`__FORZERO__.race.event.seed===${JSON.stringify(weeklyCode)} && !__FORZERO__.ui.seedDialog.open`, `${campus} weekly route was not selected`);
     assert.equal(await evaluate('__FORZERO__.race.opponent===null && Boolean(__FORZERO__.race.event.environment?.weather)'), true);
@@ -1435,7 +1437,8 @@ try {
     setActiveCampus(campus);
     buildRidingScene(campus);
     const network = networkForCampus(campus);
-    let waypoints = Object.keys(network.endpoints).slice(0, 3);
+    let waypoints = {gdut:['south','cs','east'],zzu:['southR','towerE','east']}[campus] ??
+      Object.keys(network.endpoints).slice(0, 3);
     if (campus === 'ucl') {
       const loop = ['endsleighGordon', 'endsleighTaviton', 'endsleighStreetN', 'gordonNE', 'tavitonGordon', 'gordonNW'];
       waypoints = [...Array.from({ length: 6 }, () => loop).flat(), loop[0]];

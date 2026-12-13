@@ -35,6 +35,10 @@ try {
   write('package-lock.json', JSON.stringify({...metadata,lockfileVersion:3,packages:{'':metadata}}));
   write('scripts/test-export.mjs',`import { mkdirSync, writeFileSync } from 'node:fs';\nmkdirSync('dist-v2'); writeFileSync('dist-v2/test-marker','tested');\n`);
   write('src/sentinel.js');
+  const campusPlan = 'src/world/maps/campus-plan';
+  mkdirSync(join(root,campusPlan),{recursive:true});
+  write(campusPlan+'/GOAL.md','local task');
+  write(campusPlan+'/SURVEY.md','public survey');
   write('scripts/verify-hygiene.mjs', '');
   for (const file of ['index.html', 'style.css', 'game.js', 'server.mjs', 'shared-rules.cjs', 'maps.cjs', 'room-rules.cjs', 'district-chase.cjs', 'district-rules.cjs', 'district-scenes.cjs',
     'route-rules.cjs', 'map-packages.mjs', 'tuning-190.cjs', 'README.md', '启动游戏.bat', 'LICENSE']) write(`dist-v2/desktop/${file}`);
@@ -88,6 +92,8 @@ try {
 
   const first = run(output);
   assert.equal(first.status, 0, first.stderr);
+  assert.equal(existsSync(join(output,'repo',campusPlan,'GOAL.md')),false);
+  assert.equal(readFileSync(join(output,'repo',campusPlan,'SURVEY.md'),'utf8'),'public survey');
   const before = readFileSync(manifest, 'utf8');
   assert.deepEqual(readdirSync(output).sort(), ['release-assets', 'repo']);
   writeFileSync(hygieneScript, 'process.exit(2)');

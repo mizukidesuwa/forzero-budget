@@ -36,5 +36,43 @@
       2
     ],
     "meshCells": 14
+  },
+  "gdut": {
+    "source": "gdut-1 first native survey",
+    "terrain": [
+      381.6,
+      570.28,
+      0
+    ],
+    "shapeTriangles": [
+      44596,
+      101418,
+      0,
+      161172,
+      3476,
+      9090,
+      627,
+      2
+    ],
+    "meshCells": 1786
+  },
+  "zzu": {
+    "source": "zzu-1 first native survey",
+    "terrain": [
+      -35.1,
+      1026,
+      0
+    ],
+    "shapeTriangles": [
+      55892,
+      110022,
+      0,
+      155235,
+      3926,
+      16373,
+      165,
+      3428
+    ],
+    "meshCells": 2088
   }
 }

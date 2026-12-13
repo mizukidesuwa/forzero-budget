@@ -215,8 +215,8 @@ export function makeNetworkCourse(route, network = networkForCampus(route?.campu
     ...stitched.rows.filter(row => row.distance > inset && row.distance < end).map(row => row.p),
     along(stitched, end),
   ], stitched.width) : stitched;
-  const startName = network.endpoints[first.from] ?? first.from;
-  const finishName = network.endpoints[last.to] ?? last.to;
+  const startName = network.endpoints[first.from] ?? network.roadNames?.[first.from] ?? first.from;
+  const finishName = network.endpoints[last.to] ?? network.roadNames?.[last.to] ?? last.to;
   const gateHalfWidth = network.gateHalfWidth;
   const spec = [[0, startName, gateHalfWidth?.(first)]];
   for (let i = 1; i < starts.length; i++) {
@@ -231,7 +231,7 @@ export function makeNetworkCourse(route, network = networkForCampus(route?.campu
   const id = `network-${routeHash(canonicalRouteKey(route))}`;
   const event = makeCourse(id, `道路路线 · ${startName} → ${finishName}`,
     `${startName} → ${finishName} · ${Math.round(path.length)} 米`, path, spec, path.length,
-    { absolute: true, campus: route.campus, mapRevision: route.mapRevision, cityAccess, thresholds: [.965, 1.11, 1.29] });
+    { absolute: true, campus: route.campus, mapRevision: route.mapRevision, cityAccess, flyover:sections.some(e=>network.elevated?.(e)), thresholds: [.965, 1.11, 1.29] });
   event.networkRevision = route.networkRevision;
   event.networkEdges = route.edges.map(edge => ({ ...edge }));
   if (approach) {
@@ -284,7 +284,8 @@ export function viableSeedTrack(path, network, campus = getActiveCampus()) {
     const frame = courseFrame(path, distance);
     for (const offset of [-.48, .48]) {
       const [x, , z] = offsetVertex(frame, offset, 0);
-      if (!clear(x, z)) return false;
+      const deck = network.deckAligned?.(frame.f) && network.deckAt(x,z)!=null;
+      if (!deck && !clear(x, z)) return false;
     }
   }
   return clear(finish.p[0], finish.p[2]);
@@ -297,6 +298,7 @@ export function searchSeedTrack(network, random, campus = getActiveCampus()) {
   for (let attempt = 0; attempt < 24; attempt++) {
     const start = targets[Math.floor(random() * targets.length)];
     const goals = targets.filter(node => separation(node, start) > minimum * .45);
+    if (!goals.length) continue;
     const goal = goals[Math.floor(random() * goals.length)];
     const visited = new Set([start]), route = [];
     const preferredLength = mix(minimum, maximum, .21 + random() * .53);
@@ -373,7 +375,7 @@ export function makeSeedCourse(code, campus, mapRevision) {
     return Object.assign(generated,{ id:'seed-' + code, seed:code, environment, name:(environment ? '每周挑战 ' : '种子赛 ') + code });
   }
   const current = mapDefinition(campus);
-  const buildNetwork = seedNetworks[map.seed.generator];
+  const buildNetwork = provider?.buildNetwork ?? seedNetworks[map.seed.generator];
   if (map !== current || !buildNetwork || getActiveCampus() !== campus) return null;
   const key = campus + '@' + map.mapRevision;
   if (!loadedSeedNetworks.has(key)) loadedSeedNetworks.set(key, buildNetwork());
@@ -400,7 +402,7 @@ export function makeSeedCourse(code, campus, mapRevision) {
   const cityAccess = campus === 'szu' && path.rows.some(({ p: [x, , z] }) => !inCampus(x, z));
   const event = makeCourse('seed-' + code, (weekly ? '每周挑战 ' : '种子赛 ') + code,
     startName + ' → ' + goalName + ' · ' + Math.round(path.length) + ' 米', path, spec, path.length,
-    { absolute: true, campus, cityAccess, thresholds: [.965, 1.11, 1.29] });
+    { absolute: true, campus, cityAccess, flyover:route.some(e=>network.elevated?.(e)), thresholds: [.965, 1.11, 1.29] });
   event.seed = code;
   event.environment = weekly ? weeklyEnvironment(code) : null;
   event.corners = brakingCorners(event);

@@ -18,6 +18,9 @@ save/
 player-data.json
 player-data.json.tmp
 
+# Local campus task prompt
+/src/world/maps/campus-plan/GOAL.md
+
 # Temporary QA / browser / transfer / benchmark artifacts
 dist-v2/
 github-upload-*/

@@ -43,7 +43,7 @@ if (option('pack-before') || option('pack-after')) {
 }
 const campus = option('map') ?? mapPackages.before?.id ?? 'shunde2';
 if (mapPackages.before) assert.equal(campus, mapPackages.before.id);
-else assert.ok(['szu', 'ucl', 'shunde', 'shunde2'].includes(campus), 'Choose an installed map');
+else assert.ok(['szu', 'ucl', 'shunde', 'shunde2', 'gdut', 'zzu'].includes(campus), 'Choose an installed map');
 assert.ok(['rain', 'day', 'sunset', 'night'].includes(weather), 'Use --weather=rain, day, sunset or night');
 const targetCourse = option('course');
 const scenario = weather === 'sunset' || weather === 'night'

@@ -7,7 +7,7 @@ export { emitBoundaryRail, emitRailFence, emitStoneRail, emitIronGateRail, emitL
 export { emitBarrier } from './barriers.js';
 export { emitQuarryBlock } from './quarry-block.js';
 export { createCycleFootbridge, emitCycleFootbridge } from './cycle-footbridge.js';
-export { emitStreetTreeBed, emitCampusPortal } from './street-furniture.js';
+export { emitStreetTreeBed, emitCycleShelter, emitCampusPortal } from './street-furniture.js';
 export { emitStreetLamp, emitLondonLantern } from './lamps.js';
 export { emitMergeHatching, emitParkBench, emitCourtyardBench, emitPlanter, emitTrailPost, emitParkDirectionSign } from './street-furniture.js';
 export { emitLondonTrafficVehicle, emitCityTrafficVehicle, emitParkShuttleVehicle } from './traffic-vehicles.js';
@@ -26,7 +26,7 @@ export {
   emitSzuFrontageDetails,
   emitShundeGateDetails,
 } from './campus-v220.js';
-export { emitTeachingWing, emitShadedCourse, emitLakeGarden, emitBridgePlanters } from './campus-architecture.js';
+export { emitAcademicWing, emitCampusArcade, emitCourtyardDeck, emitReflectingPool, emitTeachingWing, emitShadedCourse, emitLakeGarden, emitBridgePlanters } from './campus-architecture.js';
 export { emitFrontageCourse } from './frontage-course.js';
 export { emitCantedBay, emitFanlight, emitSashWindow, emitSteppedGable } from './architectural-frontage.js';
 export { emitRockBench, emitTransferPlant, emitPortalCrane, emitSawtoothHall, emitLockGate } from './industry.js';

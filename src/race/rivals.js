@@ -74,7 +74,7 @@ function startGrid(trial, vehicle, count) {
     if (progress + front >= event.length) return false;
     const frame = rivalFrame(event, progress);
     const footprint = add(frame.p, scale(frame.side, lane));
-    const onDeck = event.flyover && query.flyoverAt(footprint[0], footprint[2], event.id) !== null;
+    const onDeck = event.flyover && getCampusProvider(event.campus,event.mapRevision)?.deckAligned?.(frame.f)!==false && query.flyoverAt(footprint[0], footprint[2], event.id) !== null;
     // Check the center and both ends of the vehicle, including its outer edge on each side.
     return [0, front, -rear].every(along => [-edge, 0, edge].every(across => {
       const point = add(add(footprint, scale(frame.f, along)), scale(frame.side, across));
@@ -142,7 +142,7 @@ export function rivalPose(event, actor, query = createWorldQuery(event.campus, e
     (actor.apexOffset ?? 0);
   const lane = mix(actor.grid.lane, actor.lanePosition + line, merge);
   const provider = getCampusProvider(event.campus, event.mapRevision);
-  const followsDeck = Boolean(event.flyover && query.flyoverAt(base[0], base[2], event.id) !== null);
+  const followsDeck = Boolean(event.flyover && provider?.deckAligned?.(frame.f)!==false && query.flyoverAt(base[0], base[2], event.id) !== null);
   const safe = (/** @type {number[]} */ [x, , z]) => provider?.rivalLineAt?.(x, z, followsDeck) ??
     (followsDeck ? query.flyoverAt(x, z, event.id) !== null : query.safeToRide(x, z, event.campus === 'szu'));
   const linePoint = add(base, scale(frame.side, lane));
@@ -165,7 +165,7 @@ export function rivalPose(event, actor, query = createWorldQuery(event.campus, e
   /** @type {RivalPose} */
   return {
     id: actor.id, name: actor.name, vehicle: actor.vehicle,
-    position: query.courseGround(event, position),
+    position: query.courseGround(event, position, null, frame.f),
     progress, heading: progress < 0 ? Math.atan2(frame.f[2], frame.f[0]) : step.heading,
     travel: step.travel - actor.grid.lead * merge,
     steering: step.steering, nominalSpeed: step.speed, side: frame.side, speed: 0,

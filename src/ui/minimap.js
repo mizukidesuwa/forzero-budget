@@ -12,7 +12,7 @@ import {
 } from '../world/maps/shunde.js';
 import { guihaiWalk, orchidIsland, orchidIslandRim } from '../world/maps/shunde/layout.js';
 import { summitCenter } from '../world/maps/shunde/overlook.js';
-import { getCampusProvider, resolveMap } from '../world/registry.js';
+import { createMapProjection, getCampusProvider, resolveMap } from '../world/registry.js';
 import { mapDefinition } from '../data/maps.js';
 import {
   athleticsField, bank, basins, campus, campusBoundary, campusGates, campusLanes,
@@ -619,6 +619,75 @@ function drawDistrictZones(ctx,project,district,compact) {
 
 const builtInCharts = { szu: campusChart, ucl: uclChart, shunde: parkChart };
 
+function surveyMap(ctx,plan,project,width,height,compact,event,showCourse) {
+  const px=Math.hypot(...project([1,0,0]).map((n,i)=>n-project([0,0,0])[i]));
+  ctx.save();
+  for(const {x,z,rx,rz} of plan.hills) {
+    const [u,v]=project([x,0,z]);
+    ctx.beginPath();
+    ctx.ellipse(u,v,rx*px,rz*px,0,0,TAU);
+    ctx.fillStyle=compact?'#3e5749':'#a5be8d';
+    ctx.fill();
+  }
+  for(const bank of plan.lakes) {
+    mapPath(ctx,project,bank.map(([x,z])=>[x,0,z]),true);
+    ctx.fillStyle=compact?'#357282':'#73b8c9';
+    ctx.fill();
+  }
+  for(const lot of plan.lots) {
+    if(lot.form==='pool') continue;
+    const sports=['track','courts','cricket','ball','stadium'].includes(lot.form);
+    const [x,y]=project([lot.x,0,lot.z]);
+    ctx.save();
+    ctx.translate(x,y);
+    ctx.rotate(-lot.yaw);
+    ctx.fillStyle=compact?'#48584f':sports?'#94b784':lot.form==='clock'?'#aa4e2d':'#c5aa8d';
+    ctx.fillRect(-lot.w*px/2,-lot.depth*px/2,lot.w*px,lot.depth*px);
+    ctx.restore();
+  }
+  ctx.lineCap='round';
+  ctx.lineJoin='round';
+  for(const r of plan.roads) {
+    mapPath(ctx,project,r.nodes.map(id=>{const [x,z]=plan.nodes[id];return [x,0,z];}));
+    ctx.lineWidth=Math.max(compact ? .8 : 1.4,px*r.half*2);
+    ctx.strokeStyle=compact?'#8fa49b':r.kind==='city'?'#818887':r.kind==='path'?'#f8f0d2':'#fcf9ec';
+    ctx.stroke();
+    if(r.kind==='deck') {
+      ctx.strokeStyle='#687875';
+      ctx.lineWidth=Math.max(1,ctx.lineWidth*.5);
+      ctx.stroke();
+    }
+  }
+  if(showCourse) {
+    mapPath(ctx,project,event.path.rows.map(row=>row.p));
+    ctx.lineWidth=compact?2.2:3.4;
+    ctx.strokeStyle=compact?'#ffd97a':'#d07931';
+    ctx.stroke();
+  }
+  if(!compact) {
+    ctx.textAlign='center';
+    ctx.font='600 11px "Microsoft YaHei",sans-serif';
+    ctx.lineWidth=3;
+    ctx.strokeStyle='#f9f5e6';
+    ctx.fillStyle='#2e4740';
+    const taken=[];
+    for(const [label,u,v] of plan.labels) {
+      const [x,z]=plan.point(u,v), text=translate(label);
+      const half=ctx.measureText(text).width/2+4;
+      const [a,b]=project([x,0,z]), cx=Math.max(half,Math.min(width-half,a));
+      if(a<0 || a>width) continue;
+      for(const dy of [3,-11,17]) {
+        if (b+dy<12||b+dy>height-3||taken.some(p=>Math.abs(p.y-b-dy)<14&&Math.abs(p.x-cx)<half+p.half)) continue;
+        taken.push({x:cx,y:b+dy,half});
+        ctx.strokeText(text,cx,b+dy);
+        ctx.fillText(text,cx,b+dy);
+        break;
+      }
+    }
+  }
+  ctx.restore();
+}
+
 function registeredMapChart(width, height, dpr, compact, event, focus, exploring, cityView) {
   const revision = mapDefinition(event.campus)?.mapRevision;
   const view = resolveMap(event.campus, revision);
@@ -629,11 +698,15 @@ function registeredMapChart(width, height, dpr, compact, event, focus, exploring
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.fillStyle = compact ? '#293137' : '#dadfcd';
   ctx.fillRect(0, 0, width, height);
-  const { project, unproject } = view.projection(width, height, compact ? 6 : 16);
+  const plan=getCampusProvider(event.campus,revision)?.getCampusPlan?.();
+  const { project, unproject } = plan && focus && !compact
+    ? createMapProjection(event.extent,0,width,height,Math.min(32,width/6,height/6))
+    : view.projection(width, height, compact ? 6 : 16);
   ctx.strokeStyle = compact ? '#b7c0a9' : '#556450';
   ctx.lineWidth = compact ? 2 : 4;
   ctx.lineJoin = 'round';
-  for (const points of view.polylines) {
+  if(plan) surveyMap(ctx,plan,project,width,height,compact,event,focus||!exploring);
+  else for (const points of view.polylines) {
     mapPath(ctx, project, points);
     ctx.stroke();
   }

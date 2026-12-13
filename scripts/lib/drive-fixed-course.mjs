@@ -1,6 +1,10 @@
 export function driveFixedCourse(trial, { along, clamp, plannedSpeed }, { maxSpeed = 10.8, limitSeconds = 110 } = {}) {
   while (trial.phase === 'count') trial.step();
   let nearest = 0;
+  if(trial.practice?.fromGate) {
+    const from=trial.event.gates[trial.practice.fromGate].distance;
+    nearest=trial.event.path.rows.findIndex(row=>row.distance>=from);
+  }
   const { event } = trial;
   const path = event.path;
   for (let tick = 0; tick < 120 * limitSeconds && trial.phase === 'race'; tick++) {

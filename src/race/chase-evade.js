@@ -6,7 +6,7 @@ import { createWorldQuery } from '../world/query.js';
 
 /**
  * @typedef {{ id: string, from: string, to: string, path: unknown, start: number, end: number, span: number, entry: number[], exit: number[] }} EvadeEdge
- * @typedef {{ points: Record<string, readonly number[]>, edges: Map<string, EvadeEdge[]> }} EvadeNetwork
+ * @typedef {{ points: Record<string, readonly number[]>, edges: Map<string, EvadeEdge[]>, elevated?: (edge:EvadeEdge)=>boolean }} EvadeNetwork
  * @typedef {{ position: number[], heading: number, speed: number, travel: number, steering: number, progressRatio: number, escaped: boolean }} EvaderPose
  */
 
@@ -67,7 +67,7 @@ export function createNetworkEvader({ network, campus, startPos, targetSpeed, ma
     const origin = network.points[nodeId];
     let hx = 0, hz = 0, hunterDist = Infinity;
     if (origin && hunterPos) {
-      const dx = hunterPos[0] - origin[0], dz = hunterPos[2] - origin[2];
+      const dx = hunterPos[0] - origin[0], dz = hunterPos[2] - origin[1];
       hunterDist = Math.hypot(dx, dz);
       if (hunterDist > 1) { hx = dx / hunterDist; hz = dz / hunterDist; }
     }
@@ -80,7 +80,7 @@ export function createNetworkEvader({ network, campus, startPos, targetSpeed, ma
       const nextPt = network.points[edge.to];
       let awayScore = 0;
       if (origin && nextPt && hunterDist > 1) {
-        const ex = nextPt[0] - origin[0], ez = nextPt[1] - origin[2];
+        const ex = nextPt[0] - origin[0], ez = nextPt[1] - origin[1];
         const elen = Math.hypot(ex, ez) || 1;
         awayScore = -((ex / elen) * hx + (ez / elen) * hz);
       }
@@ -111,7 +111,7 @@ export function createNetworkEvader({ network, campus, startPos, targetSpeed, ma
     const pAhead = along(edge.path, mix(edge.start, edge.end, Math.min(1, u + .06)));
     const hAhead = Math.atan2(pAhead[2] - p[2], pAhead[0] - p[0]);
     const delta = Math.atan2(Math.sin(hAhead - heading), Math.cos(hAhead - heading));
-    const y = query.rideElevation(p[0], p[2]) + ROAD_Y;
+    const y = query.courseGround({flyover:network.elevated?.(edge)},[p[0],ROAD_Y,p[2]])[1];
     return {
       position: [p[0], y, p[2]],
       heading,

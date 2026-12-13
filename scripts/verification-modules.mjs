@@ -32,6 +32,8 @@ export const verificationModules = [
   module('asset-authoring', /^(?:scripts\/(?:assets|lib\/asset-[^/]+|verify-asset-authoring)\.mjs|src\/(?:ui\/asset-[^/]+|data\/asset-examples|world\/map-package-(?:scene|format))\.js)$/, ['asset-authoring'], ['map-author-editor']),
   module('map-assets', /^(?:src\/world\/assets\/|src\/data\/(?:industry|map-(?:assets|authoring))\.js$)/,
     ['assets', 'asset-authoring', 'maps', 'maps-shunde2', 'map-assets-perf', 'map-packages'], ['map-handoff-browser', 'map-lock-browser']),
+  module('campuses', /^(?:src\/world\/maps\/(?:campuses\/|(?:gdut|zzu)\.js$)|src\/data\/(?:gdut|zzu|campus-survey|campus-english)\.js$|scripts\/(?:verify-campuses\.mjs|lib\/campus-(?:activities|browser)\.mjs|fixtures\/campus-courses\.json)$)/,
+    ['campuses','campus-activities','campus-routes','campus-rivals','maps','map-assets-perf','runtime-parity'], ['campus-browser']),
   module('szu', /^src\/world\/maps\/szu(?:\/|\.js$)/, ['maps-szu', 'route-builder-chase']),
   module('ucl', /^src\/world\/maps\/ucl(?:\/|\.js$)/, ['maps-ucl']),
   module('shunde', /^src\/world\/maps\/shunde(?:\/|\.js$)/, ['maps-shunde']),

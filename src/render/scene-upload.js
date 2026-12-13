@@ -50,8 +50,15 @@ export function courseDecor(gpu, event, stage) {
   if (event.flyover) {
     for (const shape of [paint, braking]) {
       const { vertices } = shape;
-      for (let i = 0; i < vertices.length; i += 11) {
-        vertices[i + 1] += courseDeckRiseAt(provider, [vertices[i], 0, vertices[i + 2]], event);
+      // The first edge of each arrow half and braking ribbon follows travel.
+      // A single workshop course can use both levels at the same XZ crossing.
+      const stride=11;
+      for (let v=0;v<vertices.length;v+=4*stride) {
+        if (provider?.deckAligned && !provider.deckAligned([
+          vertices[v+stride]-vertices[v],0,vertices[v+stride+2]-vertices[v+2],
+        ])) continue;
+        for(let i=v;i<v+4*stride;i+=stride)
+          vertices[i+1]+=courseDeckRiseAt(provider,[vertices[i],0,vertices[i+2]],event);
       }
     }
   }

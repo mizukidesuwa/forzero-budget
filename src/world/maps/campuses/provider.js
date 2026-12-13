@@ -1,0 +1,52 @@
+import { worldState } from '../../../core/state.js';
+import { campusGeometry } from '../../../data/campus-survey.js';
+import { mapDefinition } from '../../../data/maps.js';
+import { OBSTACLE_MARGIN, treeBlocks } from '../../collision-index.js';
+import { closeToBlock, streetCell } from '../../geometry.js';
+import { registerCampus } from '../../registry.js';
+import { campusLayout, fixedCourses } from './layout.js';
+import { buildCampusTraffic } from './grounds.js';
+import { buildCampusScene } from './scene.js';
+
+/** @param {string} id @param {import('../../../data/campus-survey.js').Survey} survey */
+export function installCampus(id,survey) {
+  const {display:{bounds},mapRevision}=mapDefinition(id);
+  const layout=campusLayout(survey);
+  const {paved,wet,deckAt,paths,nearest}=layout;
+  let solids=[];
+  const waterHazardAt=(x,z)=>wet(x,z) && !paved(x,z);
+  function buildingAt(x,z,margin=.38,y=0,scene=worldState) {
+    const test=part=>y<(part.height??Infinity) && closeToBlock(x,z,part,margin);
+    const obs=scene.ridingObstacles;
+    if (obs?.region===id && obs.mapRevision===mapRevision && margin<=OBSTACLE_MARGIN)
+      return obs.buildings.get(streetCell(x,z))?.find(entry=>test(entry.part))?.lot;
+    return solids.find(test);
+  }
+  function safeToRide(x,z,exploring=false,skipHazard=false,scene=worldState) {
+    return x>=bounds.minX && x<=bounds.maxX && z>=bounds.minZ && z<=bounds.maxZ &&
+      (skipHazard || !waterHazardAt(x,z)) && !buildingAt(x,z,.38,0,scene) && !treeBlocks(x,z,.28,scene);
+  }
+  registerCampus(id,{
+    buildScene() { solids=buildCampusScene(layout,bounds); },
+    buildNetwork:()=>({...layout.graph}),
+    timingSpan:(_frame,_cityAccess,fallback,minimum)=>({half:Math.max(minimum,Math.min(campusGeometry.gateHalf,fallback))}),
+    getBuildings:()=>solids,
+    getReplayPaths:()=>paths,
+    getCourses:()=>courses,
+    getCampusPlan:()=>survey,
+    getRoads:()=>paths,
+    rideElevation:layout.elevation,
+    buildTraffic:()=>buildCampusTraffic(layout),
+    buildingAt,safeToRide,waterHazardAt,
+    surfaceAt:(x,z)=>(paved(x,z,campusGeometry.walk) || layout.plaza(x,z)) && !waterHazardAt(x,z),
+    flyoverAt:deckAt,deckAligned:layout.graph.deckAligned,nearestSafeRoad:nearest,
+    riderGrade([x,y,z],heading) {
+      const deck=deckAt(x,z);
+      const dx=Math.cos(heading), dz=Math.sin(heading);
+      if (deck===null || y<deck-campusGeometry.tolerance)
+        return (layout.elevation(x+dx,z+dz)-layout.elevation(x-dx,z-dz))*.5;
+      return ((deckAt(x+dx,z+dz)??deck)-(deckAt(x-dx,z-dz)??deck))*.5;
+    },
+  },mapRevision);
+  const courses=fixedCourses(id,layout);
+}

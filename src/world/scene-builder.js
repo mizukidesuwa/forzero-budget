@@ -9,6 +9,8 @@ import './maps/shunde.js';
 import './maps/shunde2.js';
 import './maps/szu.js';
 import './maps/ucl.js';
+import './maps/gdut.js';
+import './maps/zzu.js';
 
 export const campuses = Object.create(null);
 export const coursesByCampus = Object.create(null);

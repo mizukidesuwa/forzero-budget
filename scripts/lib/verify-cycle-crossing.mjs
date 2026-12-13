@@ -4,13 +4,13 @@ import { stockBike } from '../../src/ride/vehicles.js';
 import { ROAD_Y } from '../../src/core/math.js';
 
 // Place the stock bicycle at the test entrance once. All subsequent movement uses rider input.
-export function rideStreetWaypoints(points, query, event, label) {
+export function rideStreetWaypoints(points, query, event, label, maxSeconds=100,onStep=null,cruise=4.6) {
   const rider=makeCyclist(event,stockBike,'bike',null,query);
   const [x,,z]=points[0], next=points[1];
   rider.position=[x,query.rideElevation(x,z)+ROAD_Y,z];
   rider.heading=Math.atan2(next[2]-z,next[0]-x);
   let index=1, highest=rider.position[1], lowest=highest;
-  for(let tick=0;tick<120*100;tick++){
+  for(let tick=0;tick<120*maxSeconds;tick++){
     const [x,y,z]=rider.position, target=points[index];
     const distance=Math.hypot(x-target[0],z-target[2]);
     highest=Math.max(highest,y); lowest=Math.min(lowest,y);
@@ -20,11 +20,12 @@ export function rideStreetWaypoints(points, query, event, label) {
     }
     const angle=Math.atan2(target[2]-z,target[0]-x)-rider.heading;
     const delta=Math.atan2(Math.sin(angle),Math.cos(angle));
-    const speed=Math.min(4.6,1.9+distance*.30)/(1+Math.abs(delta)*.46);
+    const speed=Math.min(cruise,1.9+distance*.30)/(1+Math.abs(delta)*.46);
     moveCyclist(rider,{
       gas:rider.speed<speed, brake:rider.speed>speed+.45,
       steering:Math.max(-1,Math.min(1,delta*2.3-rider.yawRate*.13)),
     },1/120,true,null,null,[],query);
+    onStep?.(rider,1/120);
   }
   assert.fail(label+' stopped before waypoint '+index+' at '+rider.position.join(','));
 }

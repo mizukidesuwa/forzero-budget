@@ -9,6 +9,16 @@ import { graphicsPresets } from '../src/data/display-resolution.js';
 import { frameTiming } from '../src/data/frame-timing.js';
 
 const args = process.argv.slice(2);
+const campus=args.find(arg=>arg.startsWith('--map='))?.slice(6)??'shunde2';
+const section={gdut:['gongyi',190],zzu:['yuanhe',895],shunde2:null};
+assert.ok(Object.hasOwn(section,campus),'Choose --map=gdut, zzu or shunde2');
+const point=args.find(arg=>arg.startsWith('--section='))?.slice(10);
+if(point) {
+  const [course,metres,...extra]=point.split(',');
+  assert.ok(campus!=='shunde2' && /^[a-z-]+$/.test(course) && /^\d+$/.test(metres) && !extra.length,
+    'Use --section=course,metres with a survey campus');
+  section[campus]=[course,Number(metres)];
+}
 const requireHardware = args.includes('--hardware');
 const enforceTarget = args.includes('--require-target');
 const desktopOnly = args.includes('--desktop-only');
@@ -159,21 +169,35 @@ async function measure({ version, profile, file }) {
       f.race.freeRide();
       f.arriveAtStation();
       f.ui.travel.click();
-      f.ui.travelChoices.querySelector('[data-destination="shunde2"]').click();
+      f.ui.travelChoices.querySelector('[data-destination="${campus}"]').click();
     })()`);
-    await waitFor("globalThis.__FORZERO__.activeCampus === 'shunde2' && !globalThis.__FORZERO__.pendingCampus", 'arrival');
+    await waitFor("globalThis.__FORZERO__.activeCampus === '"+campus+"' && !globalThis.__FORZERO__.pendingCampus", 'arrival');
     const browser = await rpc('Browser.getVersion');
     const target = await evaluate(`(async () => {
       const f = globalThis.__FORZERO__;
       f.preferences.weather = 'rain';
       f.setActiveWeather('rain');
       f.race.freeRide();
+      const section=${JSON.stringify(section[campus])};
+      if (section) {
+        if(f.race.event.id!==section[0]) {
+          f.ui.coursePicker.value=section[0];
+          f.ui.coursePicker.dispatchEvent(new Event('change'));
+          f.race.freeRide();
+        }
+        if(f.race.event.id!==section[0]||section[1]>=f.race.event.length) throw Error('Unexpected input benchmark course or start');
+        const {p,f:heading}=f.courseFrame(f.race.event.path,section[1]);
+        Object.assign(f.race.rider,{position:f.courseGround(f.race.event,p),heading:Math.atan2(heading[2],heading[0])});
+        f.race.moved=true;
+        f.race.previousRiderPose=null;
+        f.cameraRevision++;
+      }
       f.stage.focus();
       for (let i = 0; i < ${touchAuto ? 1 : 20}; i++) await new Promise(requestAnimationFrame);
       if (f.ui.weatherOverlay.hidden) throw Error('Rain must remain active during the input benchmark');
       const gl = f.canvas.getContext('webgl2'), info = gl.getExtension('WEBGL_debug_renderer_info');
       const pedal = f.stage.querySelector('[data-drive="gas"]').getBoundingClientRect();
-      return { renderer: info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),
+      return { campus:f.activeCampus, mapRevision:f.race.event.mapRevision, section, renderer: info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),
         canvas: [f.canvas.width, f.canvas.height], course: f.race.event.id, graphicsQuality: f.preferences.graphicsQuality ?? 'standard',
         x: pedal.left + pedal.width / 2, y: pedal.top + pedal.height / 2, pedalWidth: pedal.width };
     })()`);
@@ -215,6 +239,7 @@ async function measure({ version, profile, file }) {
       longestRun = Math.max(longestRun, run);
     }
     const result = { version, profile: name, viewport, browser: browser.product, renderer: target.renderer,
+      campus: target.campus, mapRevision:target.mapRevision, section:target.section,
       canvas: target.canvas, course: target.course, weather: 'rain', resolution: touchAuto ? 'auto' : 'fast', aa: touchAuto ? 'auto' : 'fxaa',
       slowFrames: intervals.filter(ms => ms >= frameTiming.slowMs).length,
       severeFrames: intervals.filter(ms => ms >= frameTiming.severeMs).length,

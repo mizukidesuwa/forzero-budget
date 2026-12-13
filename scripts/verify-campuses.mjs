@@ -1,0 +1,527 @@
+import assert from 'node:assert/strict';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { campusControls, compareCampusCodes, openCampusBuild } from './lib/campus-browser.mjs';
+import * as game from '../src/test-exports.js';
+import { englishText } from '../src/data/english-text.js';
+import { mapDefinition } from '../src/data/maps.js';
+import { getCourseVariant, courseIsLoop } from '../src/race/course-variants.js';
+import { stepRivals } from '../src/race/rivals.js';
+import { driveFixedCourse } from './lib/drive-fixed-course.mjs';
+import { rideStreetWaypoints } from './lib/verify-cycle-crossing.mjs';
+import { campusLayout, itinerary } from '../src/world/maps/campuses/layout.js';
+import { openTestBrowser } from './browser-runner.mjs';
+
+import { searchSeedTrack } from '../src/world/seed-courses.js';
+import { weeklySeed } from '../src/race/seed-code.js';
+import { crossesRaceLine } from '../src/race/records.js';
+import { routeRules } from '../src/data/routes.js';
+
+const resolvers={makeSeedCourse:game.makeSeedCourse,networkFor:game.networkForCampus,makeNetworkCourse:game.makeNetworkCourse};
+const targets=['gdut','zzu'];
+const out=resolve(process.argv.find(arg=>arg.startsWith('--out='))?.slice(6)??'dist-v2/campus-evidence');
+const reference=JSON.parse(await readFile(new URL('./fixtures/map-assets-2.1.2.json',import.meta.url),'utf8'));
+const szuCost=reference.campuses.szu.shapeTriangles.reduce((sum,n)=>sum+n,0);
+const results={};
+const views={
+  gdut:[
+    ['arcade',713,561,698,574,'first'],['courtDusk',698,580,713,569,'third','night'],
+    ['arena',355,310,318,313,'first'],['westHall',282,203,244,202],['administration',679,590,654,569],['rear',753,554,753,573,'first'],
+    ['lab',788,553,836,536],['dining',498,200,461,202],['parking',614,241,615,229],
+    ['lakeWide',680,485,585,486,'third','sunset'],['deck',542,268,590,268,'second'],['garden',611,383,611,436],
+    ['court',699,580,710,562,'first'],['under',753,588,753,558,'first'],['canopy',698,589,722,570,'third','sunset'],
+    ['gate',680,684,694,644],['tunnel',553,242,553,294,'first'],['east',580,221,599,177],['west',171,181,275,181],
+    ['sports',265,343,331,316],['teaching',680,346,581,366],['dusk',788,553,788,444,'second','sunset'],
+    ['lake',680,526,618,497,'first','rain'],['outer',810,635,680,680],
+    ['approach',697,599,746,573],['gongyi',753,617,753,573],['portico',733,589,753,572,'first'],
+    ['return',788,589,753,573],['cube',668,438,611,436],['evening',753,612,753,573,'third','night'],
+    ['wet',753,617,753,573,'third','rain'],['lowSun',753,617,753,573,'third','sunset'],['dark',753,617,753,573,'third','night'],
+  ],
+  zzu:[
+    ['westStand',126,894,245,894,'first'],['eastStand',339,891,245,894,'third'],['liu',249,1318,249,1262],['ju',190,667,222,620],['lakeWide',350,820,458,880,'first','sunset'],
+    ['bank',394,903,355,910],['north',510,74,509,99],['hillWest',432,535,487,450],
+    ['southRoad',454,1701,397,1663],['towerApproach',609,1075,576,907,'third'],['medical',598,374,655,311],
+    ['onHill',467,462,433,539,'first'],['dormitory',347,1455,344,1436],['eastFacade',773,911,676,911,'first','sunset'],
+    ['clockEast',618,926,576,907,'third'],['pond',614,897,675,918,'first'],['fountain',464,1467,465,1391],
+    ['gate',454,1690,454,1650],['admin',454,1642,465,1391],['bridge',349,967,424,975,'first'],
+    ['hill',489,556,486,450],['arts',736,846,699,771],['science',730,983,733,1139],
+    ['tech',568,1254,673,1311],['he',330,1123,330,1032],['song',282,360,281,444,'first','rain'],
+    ['stadium',350,820,242,894,'third','sunset'],['east',886,926,842,923],['reverse',521,976,611,975,'second'],
+    ['clock',601,1031,576,905,'first'],['yuanhe',611,930,540,899,'first'],['library',788,917,675,911],
+    ['libraryWest',610,914,675,911],['core',609,878,477,895],['evening',601,1031,576,905,'third','night'],
+    ['wet',601,1031,576,905,'first','rain'],['lowSun',601,1031,576,905,'first','sunset'],['dark',601,1031,576,905,'first','night'],
+  ],
+};
+await mkdir(out,{recursive:true});
+
+function checkGround(id) {
+  game.setActiveCampus(id);
+  game.buildRidingScene(id);
+  const query=game.createWorldQuery(id);
+  const provider=game.getCampusProvider(id);
+  const {display,mapRevision}=mapDefinition(id);
+  const {roads,lots,nodes,routes,labels}=provider.getCampusPlan();
+  for(const value of [...lots,...roads].map(item=>item.name).concat(labels.map(([key])=>key),
+    routes.flatMap(r=>[r.name,r.description,...r.stops.map(([,name])=>name)]),
+    game.courierLandmarks(id).flatMap(site=>[site.name,site.district]))) {
+    assert.ok(englishText[value] && !/[\u4e00-\u9fff]/.test(englishText[value]),value+' needs English text');
+  }
+  const [x,,z]=display.arrival;
+  assert.ok(query.safeToRide(x,z,true) && query.surfaceAt(x,z,true));
+  let samples=0;
+  for(const [i,path] of provider.getReplayPaths().entries()) {
+    for(let d=0;d<=path.length;d+=.8) {
+      const frame=game.courseFrame(path,d);
+      for (const offset of [-.92*path.width,-1.1,0,1.1,.92*path.width]) {
+        const [x,,z]=game.offsetVertex(frame,offset,0);
+        const deck=query.flyoverAt(x,z);
+        assert.equal(query.rideElevation(x,z),0,id+' raised pavement '+[x,z]);
+        assert.ok(query.terrainMeshHeight(x,z)<game.ROAD_Y,id+' exposed terrain '+[x,z]);
+        const info=()=>id+' '+roads[i].name+' '+[x,z]+' '+JSON.stringify(query.buildingAt(x,z));
+        if(roads[i].kind==='deck') {
+          assert.ok(deck!==null && !query.buildingAt(x,z,.38,deck),info());
+          assert.equal(query.surfaceKindAt(x,z,true,true),'paved');
+          if (deck<.3) assert.ok(query.safeToRide(x,z,true),info());
+        } else if(!query.safeToRide(x,z,true) || !query.surfaceAt(x,z,true)) assert.fail(info());
+        samples++;
+      }
+    }
+  }
+  const triangles=game.worldShapes.reduce((sum,mesh)=>sum+mesh.indices.length/3,0);
+  assert.ok(triangles<=szuCost,id+' exceeds the historic SZU scene total');
+  const graph={mapRevision,triangles,szuCost,roads:roads.length,junctions:Object.keys(nodes).length,lots:lots.length,samples};
+  console.log(id,JSON.stringify(graph));
+  const links=Object.fromEntries(Object.entries(nodes).map(([key,[x,z]])=>[key,{
+    x,z,roads:roads.filter(r=>r.nodes.includes(key)).map(r=>r.name),
+  }]));
+  return {...graph,links,segments:roads,parcels:lots,runs:[]};
+}
+
+function checkObstacles(id) {
+  const query=game.createWorldQuery(id);
+  const lots=game.getCampusProvider(id).getBuildings();
+  const event=game.coursesByCampus[id][0];
+  const gdut=id==='gdut';
+  const probes=[
+    ['gate',lots.find(b=>gdut ? b.name==='广东工业大学' && b.x>367 : b.name==='郑州大学'),1,0],
+    ['lamp',lots.find(b=>b.w===.21 && b.height===3.55),0,1],
+    ['shelter',lots.find(b=>b.w===6.4 && b.height===2.52),0,1],
+    ['stairs',lots.find(b=>b.name==='图书馆' && b.height===(gdut?7.51:5.3)),0,1],
+    ...gdut ? [
+      ['pier',lots.find(b=>b.height===5.16),1,0],
+      ['planter',lots.find(b=>b.height===.24),0,-1],
+    ] : [
+      ['rail',lots.find(b=>!b.name && b.height===1.13),0,1],
+      ['arcade',lots.find(b=>!b.name && b.height===4.64),0,-1],
+    ],
+  ];
+  return probes.map(([label,b,u,v])=>{
+    assert.ok(b,id+' missing '+label);
+    const dx=b.c*u+b.s*v,dz=-b.s*u+b.c*v;
+    const radius=Math.abs(u)*b.w/2+Math.abs(v)*b.depth/2;
+    const x=b.x+dx*(radius+3),z=b.z+dz*(radius+3);
+    assert.ok(query.safeToRide(x,z,true),id+' approach '+label+' '+[x,z]);
+    const rider=game.makeCyclist(event,game.stockBike,'bike',null,query);
+    rider.position=[x,game.ROAD_Y+query.rideElevation(x,z),z];
+    rider.heading=Math.atan2(-dz,-dx);
+    const drive=controls=>{
+      for(let i=0;i<360;i++) {
+        game.moveCyclist(rider,controls,game.PHYSICS_STEP,true,null,null,[],query);
+        assert.ok(query.safeToRide(rider.position[0],rider.position[2],true),id+' blocked '+label);
+      }
+      return (rider.position[0]-b.x)*dx+(rider.position[2]-b.z)*dz-radius;
+    };
+    const stopped=drive({gas:true}),reversed=drive({brake:true});
+    assert.ok(stopped>=.38-1e-6 && stopped<.45 && reversed>stopped+1,id+' '+label+' '+[stopped,reversed]);
+    return {label,start:[x,z],stopped,reversed};
+  });
+}
+
+// Ride both road edges and cross the crown diagonally. Keep bridge entry and exit on land.
+function checkRoadEdges(id) {
+  const provider=game.getCampusProvider(id);
+  const query=game.createWorldQuery(id);
+  const rides=[];
+  for (const [i,path] of provider.getReplayPaths().entries()) {
+    const {name,kind}=provider.getCampusPlan().roads[i];
+    if (kind!=='bridge' && !['知行大道','天健大道','广工通道'].includes(name)) continue;
+    const count=Math.max(7,Math.ceil((path.length-4)/16));
+    for(const side of [-1,1]) {
+      const points=Array.from({length:count+1},(_,k)=>{
+        const frame=game.courseFrame(path,2+k*(path.length-4)/count);
+        return game.offsetVertex(frame,(Math.floor(4*k/(count+1))%2===0?side:-side)*path.width*.88,0);
+      });
+      if (side===-1) points.reverse();
+      const result=rideStreetWaypoints(points,query,game.coursesByCampus[id][0],name,Math.ceil(path.length/3)+30);
+      assert.ok(result.meters>path.length-6 && result.highest<.08);
+      rides.push({name,side,...result});
+    }
+  }
+  assert.equal(rides.length,id==='gdut'?4:10);
+  return rides;
+}
+
+const tours={
+  gdut:[
+    'eastTwo eastDining dormSE dormSouth bridgeN bridgeS tunnelS westClass culture central bookN library arts southArts complex admin cs',
+    'south plaza admin complex southArts arts library teach quad square library arts southArts complex admin plaza gateSide approach cs',
+    'westCentre westOut westJoin sportsGate pondRd cricket oval stadium sportsN sportsGate westJoin westOut westCentre',
+    'park eastJoin rampW rampE midGate metro',
+    'eastEntry eastNorth east8 dormNW dormW eastCourt eastGreen eastDining dormSE dormSouth',
+    'westClub westDining diningPath westPath westPond',
+    'westL westM w10 w9 westCentre w4 w17 westDining',
+    'gym gymEast gymCourt courtEast tennis trackE sportsE tunnelS',
+    'approach cs csEast lab1 arch1 studio1 studio2 studio3 studio4 arch4 lab4 artsFront square quad northQuad',
+  ],
+  zzu:[
+    'south southR fiveE tech sci pei towerE yu coreN core',
+    'heFood heMid shops peach he jadeE lingE coreS core',
+    'east eastGate seGate se science sci pei peiEast qimingS qiming east',
+    'suiW suiE eastHedgeE eastHedgeW fields suiW',
+    'lingW lingE jadeE he lingW',
+    'north hospitalW northSports renW renE med hou hill ju songSouth songMid lodge',
+    'northBath pineTwo northWest nw songFood activity juN juLane juFood',
+    'pool canteen liuFood liuMid newBo heMid heN shopsN he',
+    'garden mech mechCourt lab chem boEast science peiEast artsS artsN wen',
+    'southWest qingji sport fiveW centre fiveE mech studios spring southEast',
+    'coreS core yuanSW yuanS towerE yuanN yuanNW core coreN',
+  ],
+};
+
+function checkTours(id) {
+  const query=game.createWorldQuery(id);
+  const survey=game.getCampusProvider(id).getCampusPlan();
+  const {graph}=campusLayout(survey);
+  const accessible=new Set(['south']);
+  for(const node of accessible) for(const edge of graph.edges.get(node)) accessible.add(edge.to);
+  assert.equal(accessible.size,Object.keys(survey.nodes).length);
+  if(id==='gdut') {
+    const [x]=survey.nodes.bridgeN, z=survey.nodes.rampE[1];
+    assert.ok(query.flyoverAt(x,z)>5 && query.safeToRide(x,z,true));
+    assert.ok(query.buildingAt(x+8.4,z,.3,0) && !query.buildingAt(x+8.4,z,.3,5.6));
+    const upper=game.coursesByCampus[id].find(e=>e.id==='outer-ring');
+    const gate=upper.gates.find(g=>g.rise>5);
+    assert.ok(gate && Math.hypot(gate.p[0]-x,gate.p[2]-z)<.2);
+    const side=(d,y)=>[gate.p[0]+gate.f[0]*d,y,gate.p[2]+gate.f[2]*d];
+    const pass=(a,b,y)=>crossesRaceLine(gate,side(a,y),side(b,y),upper,query);
+    assert.equal(pass(-1,1,gate.rise),.5);
+    assert.equal(pass(-1,1,0),null);
+    assert.equal(pass(1,-1,gate.rise),null);
+    assert.throws(()=>itinerary(graph,['rampW','bridgeN']),/Missing campus link/);
+  }
+  const journeys=[];
+  for (const [i,chain] of tours[id].entries()) for(const reverse of [false,true]) {
+    const names=chain.split(' ');
+    if (reverse) names.reverse();
+    const length=itinerary(graph,names).reduce((sum,e)=>sum+e.span,0);
+    const points=names.map(n=>[survey.nodes[n][0],0,survey.nodes[n][1]]);
+    const ride=rideStreetWaypoints(points,query,game.coursesByCampus[id][0],names.join(' → '),length/3+35);
+    assert.ok(ride.meters>length*.965);
+    if (id==='gdut' && i===3) assert.ok(ride.highest>5.6 && ride.finish<.08);
+    else assert.ok(ride.highest<.08);
+    journeys.push({names,...ride});
+    console.log(id,'tour',i+1,reverse?'return':'outbound',ride.meters.toFixed(1));
+  }
+  // Unmarked passages and open ground, outside the route builder graph.
+  const passages=id==='gdut' ? [[753,589,553],[645,385,355],[698,580,549]] :
+    [[467,535,407],[449,513,396],[501,508,404]];
+  for(const [u,from,to] of passages) for(const reverse of [false,true]){
+    const ends=reverse?[to,from]:[from,to];
+    const points=ends.map(v=>{
+      const [x,z]=survey.point(u,v);
+      return [x,query.rideElevation(x,z)+game.ROAD_Y,z];
+    });
+    const ride=rideStreetWaypoints(points,query,game.coursesByCampus[id][0],'ground '+id+' '+u,150);
+    assert.ok(ride.meters>=Math.abs(from-to)*survey.scale-1);
+    if(id==='zzu')assert.ok(ride.highest>8);
+    else assert.ok(ride.highest<.08);
+    journeys.push({offNetwork:true,u,ends,...ride});
+  }
+  return journeys;
+}
+
+function timed(id,event,vehicle='bike',opponents=0,difficulty='standard') {
+  const ref=game.routeRefForCourse(event,event.variant);
+  const roundTrip=game.resolveRouteRef(ref.code,resolvers);
+  assert.deepEqual(roundTrip?.route.variant,ref.route.variant);
+  assert.equal(roundTrip?.mapRevision,mapDefinition(id).mapRevision);
+  assert.equal(roundTrip?.layout,ref.route.layout);
+  const trial=new game.TimeTrial(event,game.stockBike,vehicle,game.createWorldQuery(id));
+  if (opponents) Object.assign(trial,{raceMode:'team',aiCount:opponents,aiDifficulty:difficulty});
+  assert.notEqual(trial.start(),false);
+  const run=driveFixedCourse(trial,game,{limitSeconds:Math.ceil(event.length/5)+40});
+  assert.equal(trial.rivals.length,opponents);
+  if(opponents) {
+    trial.rider.position=mapDefinition(id).display.arrival.slice();
+    for(let i=0;i<75/game.PHYSICS_STEP && trial.rivals.some(actor=>actor.finished===null);i++) {
+      trial.trafficElapsed+=game.PHYSICS_STEP;
+      stepRivals(trial,game.PHYSICS_STEP);
+      trial.elapsed+=game.PHYSICS_STEP*1000;
+    }
+  }
+  const rivals=trial.rivals.map(actor=>({name:actor.name,timeMs:actor.finished,gates:actor.splits.length}));
+  const result={vehicle,opponents,difficulty,rivals,code:ref.code,layout:roundTrip.layout,length:event.length,phase:trial.phase,
+    passed:trial.nextGate,gates:event.gates.length,timeMs:run?.time};
+  console.log(JSON.stringify(result));
+  assert.equal(trial.phase,'done',JSON.stringify(trial.rider.position));
+  assert.equal(trial.nextGate,event.gates.length);
+  assert.equal(run.splits.length,event.gates.length);
+  assert.equal(run.splits.at(-1),run.time);
+  assert.equal(trial.lastRejoin,-Infinity,'No recovery on '+ref.code);
+  for (const rival of rivals) {
+    assert.ok(Number.isFinite(rival.timeMs),rival.name+' did not finish '+ref.code);
+    assert.equal(rival.gates,result.gates);
+  }
+  return result;
+}
+
+function checkGenerated(id) {
+  game.setActiveCampus(id);
+  game.buildRidingScene(id);
+  const network=game.networkForCampus(id);
+  const survey=game.getCampusProvider(id).getCampusPlan();
+  const other=targets.find(key=>key!==id);
+  const runs=[],seeds=[];
+  const open=game.coursesByCampus[id][0];
+  assert.equal(game.routeRefForCourse(open,{laps:2}),null);
+  assert.equal(game.resolveRouteRef(game.routeRefForCourse(open).code.replace(/1$/,'2')),null);
+  function rejects(reference) {
+    const {code,route}=reference;
+    assert.equal(game.resolveRouteRef({...route,layout:'ffffffff'},resolvers),null);
+    assert.equal(game.resolveRouteRef({...route,mapRevision:id+'-0'},resolvers),null);
+    assert.equal(game.resolveRouteRef({...route,campus:other},resolvers),null);
+    assert.equal(game.resolveRouteRef(code.replace('R1.','R9.'),resolvers),null);
+    assert.equal(game.resolveRouteRef(code.padEnd(routeRules.maxCodeLength+1,'0'),resolvers),null);
+  }
+  rejects(game.routeRefForCourse(open));
+  for(const {nodes} of survey.routes) {
+    const draft=game.buildCustomNetworkRoute(id,nodes,network);
+    assert.ok(draft.valid,draft.error);
+    const resolved=game.resolveRouteRef(draft.code,resolvers);
+    rejects(resolved);
+    const {route,event}=resolved;
+    assert.equal(route.edges.length,nodes.length-1);
+    const broken=[route.edges[0],...route.edges.slice(2)];
+    for(const patch of [{networkRevision:id+'-network-v0'},{edges:broken},
+      {edges:Array(routeRules.maxEdges+1).fill(route.edges[0])},{edges:[{id:'missing',direction:1},...route.edges]}]) {
+      assert.equal(game.resolveRouteRef({...route,layout:null,...patch},resolvers),null);
+    }
+    if(courseIsLoop(event)){
+      const repeats=Math.ceil(network.maximum/event.length)+1;
+      const long=game.buildCustomNetworkRoute(id,[nodes[0],...Array(repeats).fill(nodes.slice(1)).flat()],network);
+      assert.equal(long.valid,false);
+    }
+    for(const direction of ['forward','reverse'])runs.push(timed(id,getCourseVariant(event,{direction})));
+  }
+  if(id==='gdut'){
+    const nodes=['midGate','rampE','rampW','bridgeN','bridgeS','tunnelS','westClass'];
+    const {code}=game.buildCustomNetworkRoute(id,nodes,network);
+    const {event}=game.resolveRouteRef(code,resolvers);
+    const [x]=survey.nodes.bridgeN,z=survey.nodes.rampW[1];
+    for(const direction of ['forward','reverse']) {
+      const mixed=getCourseVariant(event,{direction});
+      const crossing=mixed.markers.filter(m=>Math.hypot(m.p[0]-x,m.p[2]-z)<5);
+      assert.ok(crossing.some(m=>m.rise===0) && crossing.some(m=>m.rise>5));
+      const buffers=[];
+      game.courseDecor({Mesh:class{constructor(geometry){buffers.push(geometry);}}},mixed);
+      for(const {vertices} of buffers.slice(-2)){
+        const heights=[];
+        for(let i=0;i<vertices.length;i+=11) {
+          if(Math.hypot(vertices[i]-x,vertices[i+2]-z)<5)heights.push(vertices[i+1]);
+        }
+        assert.ok(heights.some(y=>y>5.6) && heights.some(y=>y<.1),'Paint must remain visible on both levels');
+      }
+      runs.push(timed(id,mixed,'bike',3));
+    }
+  }
+  const monday=weeklySeed(id,new Date(2026,10,29));
+  assert.equal(monday,game.readSeedCode('W20261123',id));
+  assert.equal(game.readSeedCode(monday,other),null);
+  assert.equal(game.makeSeedCourse(monday,other),null);
+  assert.equal(searchSeedTrack({...network,minimum:network.maximum+1,edges:new Map([...network.edges.keys()].map(k=>[k,[]]))},game.randomSource(3),id),null);
+  for(const token of ['326','72',monday]) {
+    const event=game.makeSeedCourse(game.readSeedCode(token,id),id);
+    const ref=game.routeRefForCourse(event);
+    rejects(ref);
+    game.setActiveCampus(other);
+    game.buildRidingScene(other);
+    assert.equal(game.makeSeedCourse(event.seed,id),null);
+    game.setActiveCampus(id);
+    game.buildRidingScene(id);
+    const rebuilt=game.resolveRouteRef(ref.code,resolvers);
+    assert.deepEqual(rebuilt.event.environment,event.environment);
+    assert.equal(rebuilt.layout,ref.route.layout);
+    if(token===monday) assert.equal(event.environment.seed,monday);
+    seeds.push({...timed(id,rebuilt.event),environment:event.environment});
+  }
+  assert.equal(new Set(seeds.map(s=>s.layout)).size,3);
+  return {runs,seeds};
+}
+
+if (process.argv.includes('--activities')) {
+  const { campusActivities }=await import('./lib/campus-activities.mjs');
+  for(const id of targets) results[id]=campusActivities(id);
+  await writeFile(resolve(out,'activities.json'),JSON.stringify(results,null,2));
+} else if (process.argv.includes('--generated')) {
+  for(const id of targets) results[id]=checkGenerated(id);
+  await writeFile(resolve(out,'generated.json'),JSON.stringify(results,null,2));
+} else if (process.argv.includes('--opponents')) {
+  for(const id of targets) {
+    game.setActiveCampus(id);
+    game.buildRidingScene(id);
+    const courses=game.coursesByCampus[id];
+    results[id]=[];
+    for(const base of courses) for(const direction of ['forward','reverse']) {
+      const event=getCourseVariant(base,{direction});
+      results[id].push(timed(id,event,'bike',3));
+    }
+    for (const vehicle of ['bike','ebike','chair','trail']) results[id].push(timed(id,courses[0],vehicle));
+    results[id].push(timed(id,courses[1],'bike',1,'strong'),timed(id,courses[0],'bike',2,'elite'));
+  }
+  await writeFile(resolve(out,'opponents.json'),JSON.stringify(results,null,2));
+} else if(!process.argv.includes('--browser')) {
+  for(const id of targets) {
+    results[id]=checkGround(id);
+    results[id].contacts=checkObstacles(id);
+    results[id].edges=checkRoadEdges(id);
+    results[id].tours=checkTours(id);
+    for (const base of game.coursesByCampus[id]) {
+      for(const direction of ['forward','reverse']) {
+        for(const laps of courseIsLoop(base)?[1,2,3]:[1]) {
+          results[id].runs.push(timed(id,getCourseVariant(base,{direction,laps})));
+        }
+      }
+    }
+  }
+  await writeFile(resolve(out,'rides.json'),JSON.stringify(results,null,2));
+} else {
+  const platform=process.argv.find(arg=>arg.startsWith('--platform='))?.slice(11)??'desktop';
+  const root=resolve(process.argv.find(arg=>arg.startsWith('--build='))?.slice(8)??'dist-v2');
+  const {rpc,close}=await openTestBrowser({timeoutMs:60000});
+  const build=await openCampusBuild(platform,root);
+  try {
+    const {targetId}=await rpc('Target.createTarget',{url:'about:blank'});
+    const {sessionId}=await rpc('Target.attachToTarget',{targetId,flatten:true});
+    const call=(method,params={})=>rpc(method,params,sessionId);
+    async function evaluate(expression) {
+      const {result,exceptionDetails}=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
+      if(exceptionDetails) throw Error(exceptionDetails.exception?.description??exceptionDetails.text);
+      return result.value;
+    }
+    async function wait(test) {
+      const deadline=Date.now()+45000;
+      while(!await evaluate(test)) {
+        if(Date.now()>deadline) assert.fail(test+' '+JSON.stringify(await evaluate('window.issues')));
+        await delay(80);
+      }
+    }
+    await call('Page.enable');
+    const mobile=platform==='mobile';
+    const wide=process.argv.includes('--views')&&!mobile;
+    await call('Emulation.setDeviceMetricsOverride',{width:mobile?844:wide?1600:1280,height:mobile?390:wide?1020:720,deviceScaleFactor:1,mobile});
+    if(mobile)await call('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:5});
+    const controls=campusControls({call,evaluate,wait,out,platform});
+    await call('Page.addScriptToEvaluateOnNewDocument',{source:`
+      window.issues=[];
+      addEventListener('error',e=>issues.push(e.message));
+      addEventListener('unhandledrejection',e=>issues.push(String(e.reason)));
+    `});
+    await call('Page.navigate',{url:build.url});
+    await wait('globalThis.__FORZERO__?.ready');
+    await evaluate('window.f=__FORZERO__; window.ui=f.ui; void 0');
+    assert.equal(await evaluate('f.activeCampus'),'szu');
+    for(const id of [...targets,'szu',...targets]) {
+      const rollback=process.argv.includes('--exchange')&&id!=='szu'&&!results[id]?await controls.failArrival(id):null;
+      await evaluate(`ui.exitActivity.click(); f.arriveAtStation(); ui.travel.click();
+        if(!ui.travelDialog.open) ui.travel.click();
+        ui.travelChoices.querySelector('[data-destination="${id}"]').click()`);
+      await wait(`f.activeCampus==='${id}'&&!f.pendingCampus`);
+      const map=mapDefinition(id);
+      const arrival=await evaluate(`[ui.campusName.textContent,f.race.event.campus,f.race.event.mapRevision,
+        f.race.event.id,f.createWorldQuery().safeToRide(f.race.rider.position[0],f.race.rider.position[2],true)]`);
+      console.log('Travel',arrival);
+      assert.deepEqual(arrival,[map.display.name,id,map.mapRevision,map.fixedCourses[0],true]);
+      if (id==='szu'||results[id]) continue;
+      if(process.argv.includes('--transfer')) {
+        assert.equal(platform,'desktop');
+        game.setActiveCampus(id);
+        game.buildRidingScene(id);
+        const loop=game.coursesByCampus[id].find(courseIsLoop);
+        const seeded=game.makeSeedCourse(game.readSeedCode('326',id),id);
+        const stops=game.getCampusProvider(id).getCampusPlan().routes[0].nodes;
+        const draft=game.buildCustomNetworkRoute(id,stops,game.networkForCampus(id));
+        const custom=game.resolveRouteRef(draft.code,resolvers).event;
+        const refs=[loop,seeded,custom].map((event,i)=>game.routeRefForCourse(event,{direction:'reverse',laps:i?1:2}));
+        results[id]=await compareCampusCodes(rpc,root,id,refs,evaluate);
+        console.log(id,results[id].transferred);
+        continue;
+      }
+      if(process.argv.includes('--views')) {
+        const s=game.getCampusProvider(id).getCampusPlan();
+        const pictures=[];
+        await evaluate('f.race.freeRide(); f.stage.focus(); void 0');
+        for(const [label,u,v,a,b,camera='third',weather='day'] of views[id]) {
+          const [x,z]=s.point(u,v),heading=Math.atan2(b-v,a-u);
+          const shot=await evaluate(`(async()=>{
+            const {race,canvas}=f;
+            Object.assign(f.preferences,{cameraView:'${camera}',sound:false,weather:'${weather}',cameraMotion:false});
+            f.setActiveWeather('${weather}');
+            const q=f.createWorldQuery(),x=${x},z=${z},deck=q.flyoverAt(x,z);
+            if('${label}'==='deck' && !(deck>5))throw Error('Upper viewpoint off deck');
+            if(!q.safeToRide(x,z,true))throw Error('Obstructed viewpoint ${id}/${label}');
+            Object.assign(race.rider,{position:[x,'${label}'==='deck'?deck+.01:q.rideElevation(x,z)+.043,z],heading:${heading},speed:0});
+            race.moved=true;race.previousRiderPose=null;f.cameraRevision++;
+            for(let i=0;i<9;i++)await new Promise(requestAnimationFrame);
+            const gl=canvas.getContext('webgl2');
+            return {position:race.rider.position,heading:race.rider.heading,camera:f.preferences.cameraView,
+              weather:f.preferences.weather,glError:gl.getError(),size:[canvas.width,canvas.height],png:canvas.toDataURL().split(',')[1]};
+          })()`);
+          assert.equal(shot.glError,0);
+          const {png,...details}=shot;
+          const file=id+'-'+label+'.png';
+          await writeFile(resolve(out,file),Buffer.from(png,'base64'));
+          console.log(file,details.size,png.length);
+          pictures.push({file,...details});
+        }
+        await evaluate("f.preferences.weather='day';f.setActiveWeather('day'); f.arriveAtStation()");
+        results[id]={arrival,pictures};
+        continue;
+      }
+      const code=game.routeRefForCourse(game.coursesByCampus[id][0]).code;
+      const controlsReport=await controls.explore(id,map,code);
+      await evaluate("document.getElementById('rcNav-explore').click();document.getElementById('rcMap').click()");
+      assert.equal(await evaluate('ui.mapTitle.textContent'),map.labels.title);
+      await evaluate("ui.mapReturn.click();document.getElementById('rcNav-challenges').click();ui.routeCodeButton.click()");
+      assert.equal(await evaluate('ui.currentRouteCode.value'),code);
+      await evaluate(`ui.seedInput.value='${code}';ui.seedForm.requestSubmit()`);
+      assert.equal(await evaluate('!ui.seedDialog.open && ui.coursePicker.value'),map.fixedCourses[0]);
+      await evaluate('ui.startTrial.click()');
+      await wait("f.race.phase==='race'");
+      const finish=await evaluate(`(()=>{
+        const trial=f.race;
+        const run=(${driveFixedCourse.toString()})(trial,f,{limitSeconds:450});
+        return {phase:trial.phase,gates:trial.nextGate,total:trial.event.gates.length,time:run?.time,splits:run?.splits};
+      })()`);
+      console.log(id,code,finish);
+      assert.equal(finish.phase,'done');
+      assert.equal(finish.gates,finish.total);
+      assert.equal(finish.time,finish.splits.at(-1));
+      await delay(350);
+      const score=await controls.review(id);
+      const exchange=process.argv.includes('--exchange')?await controls.exchange(id,score):undefined;
+      results[id]={arrival,code,finish,controlsReport,score,exchange,rollback};
+    }
+    if(!process.argv.includes('--views') && !process.argv.includes('--transfer')){
+      const restored=await evaluate(`(async()=>{
+        const data=await f.buildSaveSnapshot();
+        await f.applySaveSnapshot(data);
+        const next=await f.buildSaveSnapshot();
+        return ${JSON.stringify(targets.map(id=>results[id].score.key))}.map(key=>JSON.parse(next.storage[key]).time);
+      })()`);
+      assert.deepEqual(restored,targets.map(id=>results[id].finish.time));
+    }
+    assert.deepEqual(await evaluate('issues'),[]);
+    await writeFile(resolve(out,process.argv.includes('--transfer')?'transfer.json':process.argv.includes('--views')?'views.json':'browser-'+platform+'.json'),JSON.stringify(results,null,2));
+  } finally { build.close();await close(); }
+}

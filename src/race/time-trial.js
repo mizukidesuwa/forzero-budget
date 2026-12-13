@@ -387,7 +387,7 @@ export class TimeTrial {
     const query = this.worldQuery;
     if (last && this.nextGate > 0) {
       const frame = courseFrame(this.event.path, at);
-      ride.position = query.courseGround(this.event, frame.p);
+      ride.position = query.courseGround(this.event, frame.p, null, frame.f);
       ride.heading = Math.atan2(frame.f[2], frame.f[0]);
       ride.surfaceKind = query.courseSurfaceKind(this.event, ride.position);
       ride.paved = ride.surfaceKind === 'paved';
