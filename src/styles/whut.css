@@ -1,3 +1,9 @@
+.stage > #schoolBoard:not([hidden]) {
+  position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:13;
+  border:2px solid #153539;border-radius:12px;background:#fdd584;color:#153539;
+  padding:9px 15px;min-height:42px;font:700 14px/1.35 system-ui,sans-serif;cursor:pointer;
+}
+@media(max-width:560px){.stage > #schoolBoard:not([hidden]){top:62px}}
 #schoolDialog,#schoolTrip {
   border:1px solid #9ae1d84d;
   background:#102e33f5;
@@ -53,7 +59,7 @@
 }
 .stage:has(#schoolTrip:not([hidden]) #schoolSkip:not([hidden])) :is(.speedometer,.touch) {visibility:hidden}
 @media(max-height:500px) and (orientation:landscape) {
-  .stage:has(#schoolTrip:not([hidden])) #miniButton {right:auto;left:9px;top:8px;transform-origin:top left}
+  .stage:has(> :is(#schoolTrip,#schoolBoard):not([hidden])) #miniButton {right:auto;left:9px;top:8px;transform-origin:top left}
 }
 @media(max-width:560px) {
   #schoolTrip {top:62px}
