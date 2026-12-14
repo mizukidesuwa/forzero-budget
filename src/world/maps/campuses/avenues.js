@@ -1,9 +1,9 @@
 import { TAU, ROAD_Y, range } from '../../../core/math.js';
-import { campusGeometry as style } from '../../../data/campus-survey.js';
-import { emitCampusArcade, emitCycleShelter, emitMountainTree, emitStreetTreeBed, emitParkBench, emitStreetLamp } from '../../assets/index.js';
+import { campusEdges, campusGeometry as style } from '../../../data/campus-survey.js';
+import { transitFootprints, emitCampusArcade, emitCycleShelter, emitMountainTree, emitStreetTreeBed, emitParkBench, emitStreetLamp } from '../../assets/index.js';
 import {
   addLampSite, campusFootprint, closeToBlock, courseFrame, deciduous, foliage, indexFootprint, offsetVertex,
-  palm, pavement, scenery, streetCell, treeSites,
+  palm, pavement, scenery, transitSites, streetCell, treeSites,
 } from '../../geometry.js';
 
 function court(pave,{x,z,rx,rz,form}) {
@@ -44,7 +44,7 @@ function seats({survey},put) {
   }
 }
 
-export function plantAvenues(layout,solids) {
+export function plantAvenues(layout,solids,layoutBounds) {
   const {survey,wet,paved,deckAt}=layout;
   const south=Boolean(survey.nodes.cs);
   const index=new Map();
@@ -74,6 +74,44 @@ export function plantAvenues(layout,solids) {
     if(south) return (u>698 && u<716 && v>537 && v<583) || (Math.abs(u-753)<11 && v>569 && v<623) || (u>632 && u<679 && v>424 && v<449);
     return (v>1442 && v<1480 && Math.abs(u-464)<9) || layout.plaza(x,z) || (v>949 && v<1040 && Math.abs(u-(576+(v-907)*.235))<15) ||
       (Math.abs(v-914)<14 && u>614 && u<812);
+  }
+  // GS2/GS4 and ZS1/ZS6 identify the street edges. Individual bays and
+  // skyline masses are illustrative, kept outside paved and protected areas.
+  const site=south?campusEdges.gdut:campusEdges.zzu;
+  for(const line of layout.lines) {
+    const city=line.kind==='city';
+    if(!city && !site.streets.includes(line.name)) continue;
+    const {path}=line;
+    for(const side of [-1,1]) {
+      for(const [setback,pitch] of [[campusEdges.setback,campusEdges.bayPitch],
+        [campusEdges.frontage,campusEdges.blockPitch],[campusEdges.skyline,campusEdges.skylinePitch]]) {
+        if(setback>campusEdges.setback && !city) continue;
+        for(let i=0;i<Math.floor(path.length/pitch);i++) {
+          const frame=courseFrame(path,(i+(side>0?.35:.68))*pitch);
+          const [x,,z]=offsetVertex(frame,side*(path.width+setback),0);
+          const yaw=-Math.atan2(frame.f[2],frame.f[0])+(side<0?Math.PI:0);
+          const skyline=setback===campusEdges.skyline;
+          if(setback>campusEdges.setback) {
+            // City faces sit on the outward side of the campus perimeter.
+            const outward=south?(Math.abs(x)>860||z< -700||z>520):(x>540||z< -1090||z>1050);
+            if(!outward || (x*frame.side[0]+z*frame.side[2])*side<0) continue;
+          }
+          const index=i+(side>0?0:2);
+          const mode=skyline?'skyline':setback===campusEdges.frontage?'shops':
+            ['stop','fence','parking','fence','parking'][index%5];
+          const radius=skyline?18:mode==='shops'?13:mode==='stop'?4.4:6.25;
+          if(!clear(x,z,radius)||openView(x,z)||layout.plaza(x,z)||layout.elevation(x,z)>.02) continue;
+          if(skyline && x>=layoutBounds.minX-16 && x<=layoutBounds.maxX+16 &&
+            z>=layoutBounds.minZ-16 && z<=layoutBounds.maxZ+16) continue;
+          transitSites.push({x,z,yaw,accent:site.accent,mode,index});
+          if(!skyline) {
+            const [w,d,h]=transitFootprints[mode];
+            put(x,z,w,d,yaw,h);
+          }
+          if(skyline) indexSolid(campusFootprint(x,z,28,19,yaw));
+        }
+      }
+    }
   }
   for(const line of layout.lines) {
     if(line.kind==='deck'||line.kind==='bridge') continue;

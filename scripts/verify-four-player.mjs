@@ -448,11 +448,14 @@ try {
       const samples=await Promise.all(pages.map(async page=>{
         await wait(page,"__FORZERO__.race.phase==='race'",'rush start');
         return page.evalPage(`(()=>{const f=__FORZERO__,t=f.race.raceTraffic,s=f.onlineRoom.state;
-          return [s.traffic,t.mode,t.seed,s.round.deadline-s.round.goAt,t.vehicles.map(a=>[a.kind,a.start,a.offset,a.direction])]})()`);
+          return [s.traffic,t.mode,t.seed,s.round.deadline-s.round.goAt,t.vehicles.map(a=>[a.kind,a.start,a.offset,a.direction,a.via,a.action?.role,
+              ...[0,13.75,76.5,183].map(clock=>f.trafficPosition(a,clock)?.point)])]})()`);
       }));
       assert.deepEqual(samples[0].slice(0,2),['rush','rush']);
       if(longRoute) assert.equal(samples[0][3],3600000);
       assert.ok(samples[0][4].length>0);
+      assert.match(samples[0][2],/^dc1-/);
+      if(['gdut','zzu'].includes(campus)) assert.ok(samples[0][4].some(row=>row[5]==='pilot'));
       for(const sample of samples) assert.deepEqual(sample,samples[0]);
       console.log('PASS: matching rush traffic on all four clients',samples[0][4].length);
     }

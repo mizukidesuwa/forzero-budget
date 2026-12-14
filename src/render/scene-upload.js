@@ -12,6 +12,7 @@ import { courseDeckRiseAt } from '../world/query.js';
 import { shunde2Road } from '../data/shunde2-road.js';
 import { meshCells } from './bounds.js';
 import { sculptFoliageShape } from './foliage-sculpt.js';
+import { emitTrafficChevron } from '../world/assets/index.js';
 import { buildRoadsideProps } from './roadside-props.js';
 
 export function courseDecor(gpu, event, stage) {
@@ -150,7 +151,13 @@ function buildSceneResources(gpu, campus) {
   };
   clearWorldShapes();
   const cars = new Map();
+  for(const lateral of [true,false]) {
+    const shape=new Shape();
+    emitTrafficChevron({lateral},{shape});
+    cars.set(lateral?'crossing':'closing',new gpu.Mesh(shape));
+  }
   for (const actor of trafficSources()) {
+    for(const mesh of actor.district?.meshes??[]) if(!cars.has(mesh)) cars.set(mesh,new gpu.Mesh(mesh));
     if (!cars.has(actor.model)) cars.set(actor.model, new gpu.Mesh(actor.model));
     if (actor.pedalModel && !cars.has(actor.pedalModel)) cars.set(actor.pedalModel,new gpu.Mesh(actor.pedalModel));
     if (actor.lodModel && !cars.has(actor.lodModel)) cars.set(actor.lodModel, new gpu.Mesh(actor.lodModel));

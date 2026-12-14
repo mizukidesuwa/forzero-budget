@@ -86,7 +86,9 @@ export function updateVehicleSkill(rider, input, dt, grounded = true) {
     updateRocketBoost(rider, input, held, dt);
   } else if (rider.vehicle === 'trail') {
     const skill = skillPhysics.trail;
-    const active = held && input.gas && !input.brake && grounded && speed >= skill.minSpeed && rider.energy > skill.minEnergy;
+    if (rider.energy <= skill.minEnergy) rider.boostLocked = true;
+    if (!held && rider.energy >= skill.rearmEnergy) rider.boostLocked = false;
+    const active = !rider.boostLocked && held && input.gas && !input.brake && grounded && speed >= skill.minSpeed && rider.energy > skill.minEnergy;
     if (active) {
       rider.skill = '降档增压';
       const midFactor = 1 - clamp((speed - skill.midBandStart) / (skill.midBandEnd - skill.midBandStart), 0, 1);
@@ -97,6 +99,7 @@ export function updateVehicleSkill(rider, input, dt, grounded = true) {
       rider.powerSlip = (1 - tractionAvail) * skill.powerSlipMax * (skillTuning?.slipScale ?? 1);
       rider.boostBonus = skill.boostLimitBonus;
       rider.energy -= skill.drain * (skillTuning?.drain ?? 1) * dt;
+      if (rider.energy <= skill.minEnergy) rider.boostLocked = true;
     } else {
       rider.boostBonus = Math.max(0, (rider.boostBonus ?? 0) - skill.boostDecayRate * dt);
       rider.energy += skill.recovery * (skillTuning?.recovery ?? 1) * dt;
@@ -146,7 +149,7 @@ export function makeCyclist(event, bike = stockBike, vehicle = 'bike', tuning = 
     energy: 1, sprinting: false, sprintLocked: false, throttle: 0, brake: 0, yawRate: 0, lean: 0, slip: 0,
     stationaryBrake: 0, surfaceKind, hazard: null, drafting: false,
     lastRoadSurface: surfaceKind, offroadTime: 0, offroadDist: 0, pavedStableTime: 0,
-    puddleDepth: 0, landingRecovery: 0, powerSlip: 0, boostBonus: 0,
+    puddleDepth: 0, landingRecovery: 0, powerSlip: 0, boostBonus: 0, boostLocked: false,
   };
 }
 
@@ -204,7 +207,7 @@ export function resolveVehicleCollisions(rider, x, z, y, trafficClock, mayRide, 
   if (trafficClock !== null) {
     for (const van of trafficCandidates(actors,trafficClock,x,z,10)) {
       const pose = cachedTrafficPosition(van, trafficClock);
-      if (!pose || pose.opacity < (van.collisionOpacity ?? 0)) continue;
+      if (!pose || pose.entering || pose.opacity < (van.collisionOpacity ?? 0)) continue;
       const { frame, point: vp } = pose;
       if (Math.abs(vp[0] - x) > 10 || Math.abs(vp[2] - z) > 10) continue;
       if (Math.abs(query.rideElevation(vp[0], vp[2]) - y) > 2.2) continue;

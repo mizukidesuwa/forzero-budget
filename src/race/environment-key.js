@@ -1,4 +1,5 @@
 // @ts-check
+import { dynamicSeed } from '../data/traffic-session.js';
 import { TAU } from '../core/math.js';
 import { customWindLimits } from '../data/environment.js';
 import { courseVariantRules } from '../data/race.js';
@@ -129,7 +130,7 @@ export function matchRecordedEnvironment(event, environment, referenceKey) {
   if (raceEnvironmentKey(event, environment) === referenceKey) return environment;
   const recorded = readRaceEnvironmentKey(referenceKey);
   if (!recorded) return null;
-  const trafficSeed = isRoomSeed(recorded.trafficSeed) ? recorded.trafficSeed : environment.trafficSeed;
+  const trafficSeed = isRoomSeed(recorded.trafficSeed) || dynamicSeed(recorded.trafficSeed) || recorded.trafficSeed===String(trafficSeedFor(event,null)) ? recorded.trafficSeed : environment.trafficSeed;
   const windSeed = isRoomSeed(recorded.wind?.seed) ? recorded.wind.seed : environment.windSeed;
   if (trafficSeed === environment.trafficSeed && windSeed === environment.windSeed) return null;
   const replay = { ...environment, trafficSeed, windSeed };

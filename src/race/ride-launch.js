@@ -1,5 +1,7 @@
 // @ts-check
 import { bindGameplayProfile, getGameplayProfileId } from '../core/gameplay-profiles.js';
+import { sessionSeed } from '../data/traffic-session.js';
+import { liveTide } from '../world/traffic.js';
 import { RIDE_RULES_REVISION } from '../data/ride-controls.js';
 import { soloBudget } from '../ride/budget.js';
 import { makeCyclist } from '../ride/physics.js';
@@ -36,8 +38,8 @@ export function prepareRideLaunch(race, {
   if (race.worldQuery.available === false) return { reason: /** @type {const} */ ('map-revision-unavailable') };
   const challenge = mode === 'challenge' ? launch : undefined;
   if (mode === 'challenge' && (!challenge?.environment || !challenge.parts || !Object.hasOwn(vehicleChoices, challenge.vehicle) || practice || race.online)) return { reason: /** @type {const} */ ('invalid-challenge') };
-  const environment = challenge ? freezeLaunchEnvironment(challenge.environment) : race.captureStartEnvironment(options);
-  const environmentKey = raceEnvironmentKey(event, environment);
+  let environment = challenge ? freezeLaunchEnvironment(challenge.environment) : race.captureStartEnvironment(options);
+  let environmentKey = raceEnvironmentKey(event, environment);
   if (!race.hasCompatibleOpponents(environmentKey)) {
     race.startFailure = 'environment';
     return { reason: /** @type {const} */ ('environment-mismatch') };
@@ -57,6 +59,11 @@ export function prepareRideLaunch(race, {
   const budget = challenge ? null : build ?? soloBudget(race, storyBudget, parts);
   if (budget?.over) return { reason: /** @type {const} */ ('budget-exceeded') };
   if (storyBudget !== undefined && budget?.illegal) return { reason: /** @type {const} */ ('story-illegal-parts') };
+  if (!challenge && race.randomTraffic && environment.trafficMode !== 'off') {
+    const nonce = crypto.getRandomValues(new Uint32Array(1))[0];
+    environment = Object.freeze({...environment,trafficSeed:sessionSeed(liveTide(),nonce)});
+    environmentKey = raceEnvironmentKey(event,environment);
+  }
   const route = routeRefForCourse(event);
   const layout = route?.route.layout ?? courseLayoutFingerprint(event);
   const profile = bindGameplayProfile(profileId);

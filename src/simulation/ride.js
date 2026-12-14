@@ -9,7 +9,7 @@ import { advanceSimulation, stepRider } from './step.js';
 
 /** @typedef {import('./step.js').DriveInput} DriveInput */
 /** @typedef {ReturnType<typeof import('../world/simulation-world.js').captureSimulationWorld>} SimulationWorld */
-/** @typedef {{campus:string, mapRevision?:string, spawn:number[], heading:number}} SimulationCourse */
+/** @typedef {{campus:string, mapRevision?:string, spawn:number[], heading:number, gates?:{p:number[]}[]}} SimulationCourse */
 /** @typedef {{world:SimulationWorld, event:SimulationCourse, vehicle:string, parts:Record<string,string>,
  * environment:import('./step.js').RideEnvironment}} SimulationSpec */
 
@@ -30,7 +30,7 @@ export function createRideSimulation({ world, event, vehicle, parts, environment
   const frozenWind = wind && Object.freeze({ ...wind, vector: Object.freeze([...wind.vector]) });
   const frozen = Object.freeze({ ...environment, wind: frozenWind });
   const actors = makeTrafficFormation(world.actors, trafficMode, trafficSeed, rider.position,
-    COUNTDOWN_TICKS * PHYSICS_STEP, rider.heading);
+    COUNTDOWN_TICKS * PHYSICS_STEP, rider.heading,event.gates);
   const context = {
     now: 0, weather: rideWeather[knownWeather(environment.weather)], collision,
     onlinePoses: null, sendOnlineRiderContact: undefined, playSound: null,

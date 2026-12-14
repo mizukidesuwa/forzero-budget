@@ -200,6 +200,10 @@ vec3 fog(vec3 color) {
   float haze = clamp(distHaze + heightHaze * (1.0 - distHaze), 0.0, 0.95);
   float sunAlign = pow(max(dot(normalize(delta), uSun), 0.0), 5.0);
   vec3 fogColor = mix(uFogColor, uFogParams.rgb, sunAlign * 0.48);
+#ifdef TRAFFIC_INSTANCES
+  // Preserve silhouette contrast through rain without changing the scenery.
+  haze = min(haze, 0.58);
+#endif
   return mix(color, fogColor, haze);
 }
 void main() {
@@ -495,6 +499,9 @@ void main() {
   float specAmt = allowSpec ? ggxSpec(n, viewDir, uSun, rough, f0) * shadow : 0.0;
   float rim = (!isFoliageMat && uMaterial == 0) ? pow(1.0 - max(dot(n, viewDir), 0.0), 3.8) * 0.11 : 0.0;
   vec3 shaded = color * light + uSunColor * specAmt + specLight + uFillHigh * rim;
+#ifdef TRAFFIC_INSTANCES
+  if (vColor.r > 0.97 && vColor.b < 0.32) shaded += toLinear(vColor) * 1.45;
+#endif
   pixel = vec4(fog(shaded), 1.0);
 }`;
 

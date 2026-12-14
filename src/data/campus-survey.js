@@ -14,6 +14,13 @@ export const campusGeometry = Object.freeze({
   shallows:4.8, deepUv:.42, foamUv:.98, floorHeight:3.7,
 });
 
+export const campusEdges={
+  fade:[236,324], cell:192,
+  bayPitch:72, blockPitch:94, skylinePitch:78, setback:8.6, frontage:26, skyline:68,
+  gdut:{accent:'#147a78',streets:['东区校道','东区南路','生活东区西门','环教路','知行大道','生活西区中路']},
+  zzu:{accent:'#ad4939',streets:['厚德大道','天健大道','东门广场','南门广场','秋实路','桃李路','仁和大道西侧']},
+};
+
 export const campusTraffic=Object.freeze({
   roadSpeed:10.5, roadLength:580, lane:.48, formation:{sparse:3,standard:6,gap:34,sightDistance:110,sightDot:.66},
   terminalFade:21, reentryDistance:55, collisionOpacity:.7,

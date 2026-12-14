@@ -102,7 +102,7 @@ const tuning190=(()=>{
   function violation(vehicle,parts,policy,limit=budgetLimit(policy)) {
     return roomBuildViolation(vehicle,parts,limit,normalizeBudget(policy)==='party');
   }
-  return {protocol:5,prices,illegalParts,blindBudgetTiers,maxRoomBudget,defaultRandomTuningSeconds,
+  return {protocol:6,prices,illegalParts,blindBudgetTiers,maxRoomBudget,defaultRandomTuningSeconds,
     normalizeBudget,budgetLimit,roomBudgetRule,roomBudgetSelection,roomAllowsIllegal,currentRoomBudget,
     sanitize,summarize,violation,roomBuildViolation};
 })();

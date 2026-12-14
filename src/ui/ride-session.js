@@ -41,6 +41,15 @@ export function createRideSession({ race, clearInput }) {
     exitLocalActivity,
     prepareTravel,
     syncWeather,
+    /** @param {number} now @param {number} dt */
+    syncChaseClock(now,dt) {
+      const session=/** @type {{state:{round?:{chase?:unknown,goAt:number}},clockReady:boolean,serverOffset:number}|null} */ (worldState.onlineRoom);
+      const round=session?.state?.round;
+      // The free-movement integrator advances dt below. Align its start to
+      // the room, including a late snapshot or a recovered background tab.
+      if(round?.chase && session?.clockReady && race.rideEnvironment)
+        race.freeClock=(now+session.serverOffset-round.goAt)/1000-dt;
+    },
     enterRoom() {
       room = { id: ++nextRoomId, vehicle: race.vehicle, bike: race.bike, tunings: structuredClone(worldState.vehicleTunings) };
       exitLocalActivity('room-entered');

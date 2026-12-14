@@ -60,14 +60,19 @@ export function emitLondonTrafficVehicle({ kind, detail = true }, { scenery }) {
 
 /**
  * Emit a Shenzhen city sedan or transit bus mesh into `shape`.
- * @param {{ paint: string, bus?: boolean }} spec
+ * @param {{ paint: string, bus?: boolean, detail?: boolean }} spec
  * @param {{ shape: VehicleShapeSink }} sinks
  */
-export function emitCityTrafficVehicle({ paint, bus = false }, { shape }) {
+export function emitCityTrafficVehicle({ paint, bus = false, detail = true }, { shape }) {
   const w = bus ? 2.19 : 1.58, l = bus ? 7.9 : 3.78, top = bus ? 2.49 : 1.24;
   shape.box([0, top * .50, 0], [l, top * .73, w], paint);
   shape.box([-.09, top * .82, 0], [l * (bus ? .92 : .53), top * .34, w * .94], '#4e7680');
   shape.box([-.05, top * .989, 0], [l * (bus ? .98 : .53), .085, w * .96], tint(paint, 1.10));
+  if (!detail) {
+    shape.box([l*.505, .61, 0],[.08,.21,w*.86],'#fff1b6');
+    shape.box([-l*.505, .61, 0],[.08,.21,w*.86],'#e64a32');
+    return;
+  }
   for (const x of [-l * .29, l * .30]) for (const side of [-1, 1]) {
     shape.tube([x, .30, side * w * .42], [x, .30, side * w * .528], .285, .285, '#363e3d', 9);
   }
@@ -155,5 +160,32 @@ export function emitCampusCommuter({kind,paint,detail=true,phase=1},{shape}) {
     bar(knee,ankle,.06,pants);
     shape.box(ankle,[.228,.083,.113],'#e6e1cb');
     bar(drive,ankle,.023,'#68645c');
+  }
+}
+
+/** Small high-contrast fittings. No flash overlays or audio cues.
+ * @param {{kind:string}} spec @param {{shape:VehicleShapeSink}} sinks */
+export function emitCampusSignal({kind},{shape}) {
+  if(kind==='cone') {
+    shape.box([0,.05,0],[.54,.10,.54],'#393f43');
+    shape.tube([0,.1,0],[0,.86,0],.23,.045,'#ff6a15',6);
+    shape.tube([0,.41,0],[0,.57,0],.161,.122,'#fff4d6',6);
+    return;
+  }
+  const shuttle=kind==='shuttle', service=kind==='service';
+  const y=shuttle?1.91:service?1.73:1.17;
+  const rear=shuttle?-1.93:service?-1.35:-.7;
+  shape.box([rear*.47,y,0],[.21,.17,shuttle||service?1.27:.54],'#ffb22a');
+  for(const side of [-1,1]) shape.box([rear,.66,side*(shuttle?.52:service?.43:.14)],[.11,.21,.24],'#ff4021');
+}
+
+/** @param {{lateral:boolean}} spec @param {{shape:import('../../core/shape.js').Shape}} sinks */
+export function emitTrafficChevron({lateral},{shape}) {
+  for(const sign of [-1,1]) {
+    const a=sign*.55;
+    const pos=lateral?[0,sign*.53,0]:[sign*.53,0,0];
+    const roll=lateral?a+Math.PI/2:a;
+    shape.box(pos,[1.45,.7,.12],'#27353e',0,roll);
+    shape.box(pos,[1.24,.41,.14],'#ffb421',0,roll);
   }
 }

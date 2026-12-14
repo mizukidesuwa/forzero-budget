@@ -8,7 +8,8 @@ import { courseFrame } from './geometry.js';
 import { createWorldQuery, rideElevation } from './query.js';
 import { createSpatialGrid } from './spatial-grid.js';
 import { createRideEnvironment, knownWindMode, makeCustomWind } from './ride-environment.js';
-import { raceTrafficTime,liveTraffic } from './traffic.js';
+import { sessionSeed } from '../data/traffic-session.js';
+import { raceTrafficTime,liveTraffic,liveTide } from './traffic.js';
 
 import { WEEKLY_WEATHERS, WIND_LABELS, puddleCourseStations, puddleRadius } from '../data/environment.js';
 import { windPhysics } from '../data/surfaces.js';
@@ -114,8 +115,10 @@ export function weeklyEnvironment(seedCode) {
  */
 export function captureRideEnvironment(event, raceTraffic = null, options = {}) {
   const prefs=getPreferences();
-  const input=prefs?.traffic==='auto'?{...prefs,traffic:liveTraffic('auto')}:prefs;
-  return createRideEnvironment(event, input, worldState.onlineRoom?.state ?? null, raceTraffic, options);
+  const input=prefs?.traffic==='auto'?{...prefs,traffic:isWeeklySeed(event.seed)?'standard':liveTraffic('auto')}:prefs;
+  const environment=createRideEnvironment(event, input, worldState.onlineRoom?.state ?? null, raceTraffic, options);
+  if (raceTraffic || worldState.onlineRoom || isWeeklySeed(event.seed) || environment.trafficMode==='off') return environment;
+  return Object.freeze({...environment,trafficSeed:sessionSeed(liveTide(),0)});
 }
 
 export function gustWind(base, clock, seed, mode) {
@@ -166,7 +169,7 @@ export function activeWind(raceObj = worldState.race, clock = raceObj ? raceTraf
   if (prefs?.windSpeed > 0) {
     const w = getActiveWeatherId() ?? prefs.weather;
     return gustWind(makeCustomWind(prefs.windSpeed, prefs.windDir ?? 0, w ?? 'day'), clock,
-      raceObj?.raceTraffic?.seed ?? getActiveCampus(), prefs.windMode);
+      getActiveCampus(), prefs.windMode);
   }
   return null;
 }

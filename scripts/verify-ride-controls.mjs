@@ -44,6 +44,30 @@ function makeRig(vehicle, weather, grade = 0, parts = {}) {
   };
 }
 
+
+function checkHeldTrail() {
+  for (const traction of ['stock','quickEngage','longDrive']) {
+    const rig = makeRig('trail','day',0,{traction}), plain = makeRig('trail','day',0,{traction});
+    const gas = {...neutral, gas:true}, held = {...gas,sprint:true};
+    let starts = 0, exit = 0;
+    for (let i = 0; i < Math.round(30/step); ++i) {
+      const prior = rig.rider.skill;
+      rig.tick(held);
+      plain.tick(gas);
+      if (!prior && rig.rider.skill) starts++;
+      if (!exit && prior && !rig.rider.skill) exit = (i+1)*step;
+    }
+    console.log(traction, {starts,exit,held:rig.rider.speed*3.6,plain:plain.rider.speed*3.6});
+    assert.equal(starts,1);
+    assert.equal(rig.rider.boostBonus,0);
+    assert.ok(Math.abs(rig.rider.speed-plain.rider.speed)<.001);
+    rig.tick(gas);
+    rig.tick(held);
+    assert.equal(rig.rider.skill,'降档增压');
+  }
+}
+if (!captureFrom) checkHeldTrail();
+
 function verifyClimbingParts() {
   // Compare real launches, corner exits and sustained speed on the same terrain.
   const pull = (vehicle, parts, grade, start = 0, seconds = 6, boost = false) => {

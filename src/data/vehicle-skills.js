@@ -12,7 +12,7 @@ export const rocketSkill = {
 export const skillPhysics = {
   rocket: { boostTime: 2, cooldownTime: 8, force: 1.45, limit: 1.25 },
   trail: {
-    minSpeed: 2.0, minEnergy: .03,
+    minSpeed: 2.0, minEnergy: .03, rearmEnergy: .25,
     drain: 1 / 2.2, recovery: 1 / 5.2,
     midForce: 1.25, highForce: 1.12, midBandStart: 30 / 3.6, midBandEnd: 68 / 3.6,
     boostLimitBonus: 6 / 3.6, boostDecayRate: 6.5,

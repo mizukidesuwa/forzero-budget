@@ -36,6 +36,12 @@ Harbor 测试地图用一条道路和一条固定赛道演示接入。`installHa
 - [createPavingSurface()](../ground-paving.js) 每次构建场景时创建。按优先顺序提交分隔带、车道、门前广场与步道，已占用的区域从后续多边形中裁掉。`indexGroundSurfaces(asphaltSpans)` 同时登记裸露沥青，防止交叉处被误判为草地。
 - UCL 主庭院与日式庭园的布局见 [uclCourts](../../data/map-assets.js)。`emitUclQuadSeating` 与 `emitUclJapaneseGarden` 接收对应布局和 `{scenery,foliage,footprint}`。主庭参考[改造竣工照片](https://neilcott.co.uk/project-completion-ucl-main-quad-wilkins/)，日式庭园参考[校方介绍](https://magazine.ucl.ac.uk/the-choshu-five/)与[庭园航拍和纪念碑](https://www.ucl-japan-youth-challenge.com/about-2/history/)。`emitFloweringTree` 的可选参数 `cherry: true` 生成春季花冠。保留主庭中轴与学生中心的步行通道。
 
+### 动态交通与沿街设施
+
+同层通勤线在 [commute.js](../../data/commute.js) 登记。扩展 [traffic-sites.js](campuses/traffic-sites.js) 时，sites 使用真实同层长边与站点比例，allow 指定临停或养护。trips 按夜间、早课、课间、午间、下午、傍晚、晚归登记连续节点。gates 填写共享进口的可选路径，路径先在 buildNetwork 检查连接与高架。狭路只允许单列跟行。新增种类先写 [事件数据](../../data/campus-events.js)，再验证路面、净宽、站点离路口和检查门的距离、预告与冷却。验证用 node scripts/verify-dynamic-campus.mjs。
+
+内部资产 emitTransitBay({x,z,yaw,mode,index,accent,collides},{scenery,footprint}) 生成 stop、parking、shops、fence、skyline。地图记录 transitSites 与 transitFootprints，按模式共享网格，实际占地用一个组合碰撞体，远景无碰撞。emitCampusSignal({kind},{shape}) 给接驳车和勤务车装灯或生成单个 cone。emitTrafficChevron({lateral},{shape}) 只作可关闭的方向提示。三个发射器均从资产索引导出，不是地图包公开 ID。原公开目录和包哈希不变。
+
 ### 大学城与河园
 
 [两校校准与街道](campus-plan/SURVEY.md) 使用 [共用坐标定义](../../data/campus-survey.js)，在 [layout.js](campuses/layout.js) 按有序节点构造道路、投影和计时路线。桥上与桥下不共享节点。新道路应追加到表尾，改变已有边的起终点时复核路网修订。

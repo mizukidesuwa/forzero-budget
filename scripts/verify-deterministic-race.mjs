@@ -47,7 +47,7 @@ game.buildRidingScene('szu');
     assert.ok(game.trialTraffic(trial).vehicles.includes(passing));
     trial.rider.position=[1e5,0,1e5];trial.freeClock=2;
     const current=game.trialTraffic(trial);
-    assert.equal(current.vehicles.length,game.makeTrafficFormation(game.trafficSources(),'rush','free:szu').length);
+    assert.equal(current.vehicles.length,game.makeTrafficFormation(game.trafficSources(),'rush',current.seed).length);
     assert.ok(!current.vehicles.includes(passing));
     trial.start();
     assert.equal(trial.rideEnvironment.trafficMode,'rush');
