@@ -1,6 +1,6 @@
 // @ts-check
 import { CITY_ASPHALT, ROAD_Y, clamp } from '../../../core/math.js';
-import { campusGeometry } from '../../../data/campus-survey.js';
+import { campusGeometry, speedBumpStyle as bump } from '../../../data/campus-survey.js';
 import { along, courseFrame, joinTrack, makeCourse, pointDistance, streetGapSquared, travelTable } from '../../geometry.js';
 import { underpass } from './underpass.js';
 import { trailCourse, upland } from './upland.js';
@@ -35,6 +35,22 @@ export function campusLayout(survey) {
     });
     return { ...spec, path:travelTable(points,spec.half) };
   });
+  const speedBumps=survey.speedBumps?lines.filter(({kind,path})=>
+    kind==='street'&&path.width>=bump.minWidth&&path.rows[1].distance>bump.minRun
+  ).map(({path})=>{
+    const {p,f}=courseFrame(path,bump.start+bump.length/2);
+    const tiles=Math.floor(path.width*bump.blocksPerMetre);
+    return {x:p[0],y:p[1],z:p[2],dx:f[0],dz:f[2],tiles,
+      halfWidth:tiles*bump.block,length:bump.length,profile:bump.profile};
+  }):[];
+  /** Return only bands within reach of either axle. @param {number} x @param {number} z */
+  function speedBumpAt(x,z) {
+    for(const b of speedBumps) {
+      const u=x-b.x,v=z-b.z;
+      if(Math.abs(u*b.dx+v*b.dz)<=b.length/2+bump.probeMargin&&
+        Math.abs(v*b.dx-u*b.dz)<=b.halfWidth+bump.probeMargin)return b;
+    }
+  }
   const paths = lines.map(line => line.path);
   const gradePaths = lines.filter(line => line.kind!=='deck').map(line => line.path);
   const streets = indexStreets(gradePaths);
@@ -159,7 +175,7 @@ export function campusLayout(survey) {
   const roadNames=Object.fromEntries(lines.flatMap(line=>line.nodes.map(id=>[id,line.name])));
   const network={...graph,roadNames,elevated,deckAligned,deckAt,approach:{gateInset:12,rollIn:5.2},
     gateHalfWidth:(/** @type {{path:typeof paths[number]}} */ edge)=>Math.min(campusGeometry.gateHalf,edge.path.width-.22)};
-  return {survey,lines,paths,paved,plaza,wet,deckAt,nearest,coveredByStreet,graph:network,...terrain,tunnels,elevation};
+  return {survey,lines,paths,speedBumps,speedBumpAt:speedBumps.length?speedBumpAt:undefined,paved,plaza,wet,deckAt,nearest,coveredByStreet,graph:network,...terrain,tunnels,elevation};
 }
 
 /** @param {RoadGraph} graph @param {string[]} ids */

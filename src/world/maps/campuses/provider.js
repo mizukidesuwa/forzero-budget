@@ -40,6 +40,7 @@ export function installCampus(id,survey) {
     getCampusPlan:()=>plan,
     getRoads:()=>paths,
     rideElevation:layout.elevation,
+    speedBumpAt:layout.speedBumpAt,
     pitchRemoteRiders:layout.tunnels.length>0,
     trafficElevation(x,z,f) {
       if(layout.tunnels.some(bore=>bore.deck(x,z)!==null&&bore.across(f)))return 0;

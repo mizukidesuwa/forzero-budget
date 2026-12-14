@@ -2,7 +2,33 @@
 import { clamp, mix } from '../core/math.js';
 import { terrainContactRules as rules, terrainStepRules } from '../data/surfaces.js';
 
+/** @typedef {{x:number,z:number,dx:number,dz:number,halfWidth:number,length:number,profile:readonly number[]}} SpeedBump */
 /** @typedef {{ x: number, z: number, height: number, dist: number }} SupportSample */
+
+/** Interpolate the same sections as the mesh, once per axle.
+ * @param {SpeedBump} bump @param {number} x @param {number} z @returns {number} */
+function bumpHeight({x:cx,z:cz,dx,dz,length,halfWidth,profile},x,z) {
+  const u=x-cx,v=z-cz;
+  if(Math.abs(v*dx-u*dz)>halfWidth)return 0;
+  const s=((u*dx+v*dz)/length+.5)*(profile.length-1);
+  if(s<=0||s>=profile.length-1)return 0;
+  const i=Math.floor(s);
+  return mix(profile[i],profile[i+1],s-i);
+}
+
+/** A single swept chassis crossing gives one impulse in either direction.
+ * @param {SpeedBump} bump @param {number[]} previous @param {number} x @param {number} z
+ * @param {number} speed @param {number} dt @returns {number} */
+function bumpLift({x:cx,z:cz,dx,dz,halfWidth},previous,x,z,speed,dt) {
+  const a=(previous[0]-cx)*dx+(previous[2]-cz)*dz,b=(x-cx)*dx+(z-cz)*dz;
+  if(!(a<0&&b>=0||a>0&&b<=0)||dt<=0)return 0;
+  const t=a/(a-b);
+  const lateral=(mix(previous[2],z,t)-cz)*dx-(mix(previous[0],x,t)-cx)*dz;
+  if(Math.abs(lateral)>halfWidth)return 0;
+  const normalSpeed=Math.min(Math.abs(speed),Math.abs(b-a)/dt);
+  const {threshold,liftScale,maxLift}=rules.speedBump;
+  return clamp((normalSpeed-threshold)*liftScale,0,maxLift);
+}
 /** @typedef {{ position: number[], pitch: number, verticalSpeed: number, floor: number,
  *   front: boolean, rear: boolean, overDeck: boolean, offset: number,
  *   centerSurface: string, frontSurface: string | null, rearSurface: string | null,
@@ -67,12 +93,12 @@ function recentSupportGrade(history, x, z, center, fallbackGrade) {
  * cannot pull an axle down when the road falls away underneath it.
  * @param {{ previous?: TerrainContact, position: number[], x: number, z: number, heading: number,
  *   speed: number, vehicle: string, center: number, initialOffset: number, overDeck: boolean, centerSurface: string, held: boolean, lift?: number,
- *   dt: number, supportAt: (x: number, z: number) => { height: number, useDeck: boolean },
+ *   dt: number, bump?: SpeedBump, supportAt: (x: number, z: number) => { height: number, useDeck: boolean },
  *   materialAt: (x: number, z: number, useDeck: boolean) => string }} step
  * @returns {TerrainContact}
  */
 export function stepTerrainContact({ previous, position, x, z, heading, speed, vehicle, center, initialOffset, overDeck,
-  centerSurface, held, lift=0, dt, supportAt, materialAt }) {
+  centerSurface, held, lift=0, bump, dt, supportAt, materialAt }) {
   const [rearAxle, frontAxle] = rules.axles[/** @type {keyof typeof rules.axles} */ (vehicle)] ?? rules.axles.bike;
   const dx = Math.cos(heading), dz = Math.sin(heading);
   const rearX = x + dx * rearAxle, rearZ = z + dz * rearAxle;
@@ -80,8 +106,8 @@ export function stepTerrainContact({ previous, position, x, z, heading, speed, v
   const rear = supportAt(rearX, rearZ), front = supportAt(frontX, frontZ);
   // A wheel probe beyond an uphill face must leave the horizontal step test in charge.
   const maxRise = center + terrainStepRules.maxStepUp;
-  const rearHeight = rear.height <= maxRise ? rear.height : center;
-  const frontHeight = front.height <= maxRise ? front.height : center;
+  const rearHeight = rear.height <= maxRise ? rear.height + (bump ? bumpHeight(bump,rearX,rearZ) : 0) : center;
+  const frontHeight = front.height <= maxRise ? front.height + (bump ? bumpHeight(bump,frontX,frontZ) : 0) : center;
   const axleGrade = (frontHeight - rearHeight) / (frontAxle - rearAxle);
   const targetPitch = clamp(Math.atan(axleGrade), -rules.maxPitch, rules.maxPitch);
   const wasSupported = !previous || previous.front || previous.rear;
@@ -116,6 +142,10 @@ export function stepTerrainContact({ previous, position, x, z, heading, speed, v
       : clamp(windowGrade * speed, -rules.maxSupportSpeed, rules.crestMaxUpSpeed);
   }
 
+  if(bump&&wasSupported&&!previous?.awaitingLanding&&!held&&!lift) {
+    const impulse=bumpLift(bump,position,x,z,speed,dt);
+    if(impulse>0)airSpeed=Math.max(airSpeed,impulse);
+  }
   if(lift>0 && wasSupported) airSpeed=Math.max(0,airSpeed)+lift;
   const gravitySpeed = airSpeed - rules.gravity * dt;
   const predicted = position[1] + (airSpeed + gravitySpeed) * .5 * dt;

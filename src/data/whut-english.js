@@ -32,14 +32,13 @@ export const schoolEnglish=Object.freeze({
   '临时点名改成了按座位点。别坐到隔壁班！':'Roll call by seat. Make sure it’s our class!',
   '同桌发来定位，教室在台阶上面，车停楼下。':'Class upstairs. Park at the steps.',
   '已到达，稍候…':'Arrived, hold still…','按 S 或刹车键停稳':'Brake to a stop','宿舍已断电':'Dorm lights out',
-  '午饭差事结束':'Lunch errand over','新消息 · 停稳后查看':'Stop to read the new message',
 });
 
 /** @param {string} id @param {import('./whut-day.js').SchoolSchedule} day
  * @param {Record<string,string>} choices @param {Record<string,unknown>} facts @param {string} limit */
 export function englishSchoolMessage(id,day,choices,facts,limit) {
   const {regular,meeting,weekday}=day;
-  if(id==='roll')return ['07:56 · Roll call','Jianhu Main Hall · '+limit+' left.\nI saved you a seat. Start by unlocking your bike. Flying can wait.\nBrake at Zhiyuan, 61 m ahead, to board.'];
+  if(id==='roll')return ['07:56 · Roll call','Jianhu Main Hall · '+limit+' left.\nI saved you a seat. Start by unlocking your bike. Flying can wait.\nTap Board near Zhiyuan, 61 m ahead.'];
   if(id==='lunch')return ['11:48 · Roommate','Waiting at Jianhu stop. Could you bring hot dry noodles from downstairs? Sauce on the side, please!'];
   if(id==='notice')return ['14:35 · '+(regular?'Weekly meeting':'Extra meeting'),
     meeting==='online'?'Room full. We’re meeting online. Look for the link in last week’s chat.':

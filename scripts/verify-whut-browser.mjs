@@ -8,14 +8,15 @@ import { setTimeout as delay } from 'node:timers/promises';
 import everyday from '../src/data/everyday-rider.cjs';
 import { DRIVER_KEY } from '../src/ride/vehicles.js';
 import { whut } from '../src/data/whut.js';
+import { campusLayout } from '../src/world/maps/campuses/layout.js';
 import { careerSaveKey } from '../src/race/career-store.js';
 import { COURIER_KEY } from '../src/race/courier.js';
 import { openTestBrowser } from './browser-runner.mjs';
 import { openCampusBuild } from './lib/campus-browser.mjs';
 
 const option=(name,fallback)=>process.argv.find(arg=>arg.startsWith('--'+name+'='))?.split('=')[1]??fallback;
-const out=resolve(option('out','dist-v2/whut2-evidence'));
-const root=resolve(option('build','dist-v2/whut2-preview'));
+const out=resolve(option('out','dist-v2/whut-5.6.1-checks'));
+const root=resolve(option('build','dist-v2/whut-5.6.1'));
 const platform=option('platform','desktop');
 const mobile=platform==='mobile';
 const skip=process.argv.includes('--skip');
@@ -355,9 +356,12 @@ async function chat() {
   await wait('!schoolMessage.hidden',20000);
   assert.ok(await evaluate('f.race.rider.speed>1.15&&!schoolDialog.open'));
   assert.equal((await run()).variables.diary.inbox.id,'breakfast');
-  await pedal('gas',false);await click('#schoolMessage');
-  assert.ok(await evaluate('!schoolDialog.open'));
-  await pedal('brake',true);await wait('schoolDialog.open',6000);await pedal('brake',false);
+  await pedal('gas',false);
+  await click('#schoolMessage');
+  assert.ok(await evaluate('schoolDialog.open&&f.race.rider.speed>1.15'));
+  const pose=await evaluate('f.race.rider.position');
+  await delay(320);
+  assert.deepEqual(await evaluate('f.race.rider.position'),pose);
   assert.ok(await evaluate('schoolMessage.hidden&&!schoolClose.getClientRects().length'));
   await shot('chat');
   await pick('帮我按一下');
@@ -369,7 +373,110 @@ async function chat() {
   assert.ok(await evaluate('!schoolDialog.open&&schoolArrow.hidden&&!schoolTrip.hidden'));
   await click('#schoolExit');
   assert.deepEqual(await evaluate('issues'),[]);
-  console.log('Live riding, opt-in stop, casual reply and return to free riding passed on',platform);
+  console.log('Live riding, immediate chat, casual reply and return to free riding passed on',platform);
+}
+async function moving() {
+  const movingDialog=async selector=>{
+    await pedal('gas',false);
+    const clock=await evaluate('f.race.storyMinute');
+    await click(selector);
+    assert.ok(await evaluate('schoolDialog.open&&f.race.rider.speed>1.15'));
+    const frozen=await evaluate('[f.race.rider.position,f.race.storyMinute]');
+    assert.ok(frozen[1]>=clock);
+    await delay(300);
+    assert.deepEqual(await evaluate('[f.race.rider.position,f.race.storyMinute]'),frozen);
+  };
+  await choose();
+  assert.ok(await evaluate('schoolBoard.hidden'));
+  await pedal('gas',true);await wait('f.race.rider.speed>4');
+  await movingDialog('#schoolToday');
+  await shot('today-moving');
+  await pick('继续骑行');
+  await pedal('gas',true);
+  await wait('!schoolBoard.hidden');
+  assert.ok(await evaluate('!schoolDialog.open&&f.race.rider.speed>1.15'));
+  await shot('nearby-shuttle');
+  await movingDialog('#schoolBoard');
+  assert.match(await evaluate('schoolTitle.innerText'),/智园站/);
+  await shot('shuttle-moving');
+  await pick('继续骑行');
+  assert.ok(await evaluate('schoolSkip.hidden&&!schoolDialog.open'));
+  await click('#schoolBoard');await pick('鉴湖站');
+  await wait('!schoolSkip.hidden');
+  await click('#schoolToday');await pick('继续乘车');
+  assert.ok(await evaluate('!schoolSkip.hidden'));
+  await click('#schoolSkip');
+  await wait('schoolTarget.textContent.includes("鉴湖主楼")');
+  await cycle('main');await wait('schoolDialog.open');
+  await choose();await choose();
+  assert.equal((await run()).nodeId,'food');
+  await click('#schoolToday');await pick('继续骑行');
+  assert.equal((await run()).nodeId,'food');
+  await click('#schoolToday');await pick('去图书馆');
+  const next=await run();
+  assert.equal(next.nodeId,'study');
+  assert.equal(next.variables.diary.done.favour,undefined);
+  await cycle('jh');
+  for(const name of ['西院站','东院站','南湖智园站']){
+    await wait('!schoolBoard.hidden');
+    await click('#schoolBoard');await pick(name);await wait('!schoolSkip.hidden');
+    await click('#schoolSkip');
+  }
+  await wait('!schoolBoard.hidden');
+  await click('#schoolBoard');await pick('鉴湖站');await wait('!schoolSkip.hidden');
+  await click('#schoolToday');await pick('去佰港城');
+  assert.equal((await run()).nodeId,'mall');
+  assert.ok(await evaluate('schoolSkip.hidden&&!schoolDialog.open'));
+  await click('#schoolExit');
+  // Starting a delivery from Nanhu leaves enough time for one real timetable.
+  await click('#settingsButton');await click('#schoolRestart');await choose(3);
+  await click('#schoolToday');await pick('日程与休息');await pick('午饭邀约');await choose();
+  await cycle('nh');await wait('!schoolBoard.hidden');await click('#schoolBoard');await pick('鉴湖站');
+  await wait('!schoolSkip.hidden');
+  const lunch=(await run()).variables;
+  assert.ok(lunch.foodLeft>90&&lunch.aboard.end==='jh');
+  await click('#schoolExit');await click('#settingsButton');await click('#schoolStart');
+  await wait('!schoolSkip.hidden');await click('#schoolSkip');await wait('schoolDialog.open',4500);
+  assert.equal((await run()).nodeId,'thanks');
+  assert.equal((await run()).variables.diary.done.favour,0);
+  await click('#schoolClose');assert.deepEqual(await evaluate('issues'),[]);
+  console.log('Moving Today and boarding, resume, all four stations, lunch and onboard changes passed on',platform);
+}
+async function bumpRide(){
+  await choose(3);
+  const site=campusLayout(whut).speedBumps[1];
+  const samples=await evaluate(`(async()=>{
+    const {race,preferences}=f,b=${JSON.stringify(site)};
+    const rider=race.rider;
+    Object.assign(preferences,{traffic:'off',cameraView:'first',cameraMotion:false});
+    const place=(d,speed=0)=>{
+      Object.assign(rider,{position:[b.x+b.dx*d,b.y+.002,b.z+b.dz*d],heading:Math.atan2(b.dz,b.dx),
+        speed,steering:0,yawRate:0,terrainContact:undefined,terrainPitch:undefined});
+      race.moved=true;race.previousRiderPose=null;f.cameraRevision++;
+    };
+    const trace=[];
+    for(const start of [6,15]){
+      place(-3,start);
+      let height=0,air=0,landings=0;
+      for(let i=0;i<360;i++){
+        race.step({gas:false,brake:false,steering:0});
+        height=Math.max(height,rider.position[1]-b.y-.002);
+        const c=rider.terrainContact;
+        if(!c.front&&!c.rear)air++;
+        if(c.landing>0)landings++;
+        if((rider.position[0]-b.x)*b.dx+(rider.position[2]-b.z)*b.dz>7)break;
+      }
+      trace.push({start,height,air,landings,ground:rider.terrainContact.groundedSupport});
+    }
+    place(-4.6);
+    return trace;
+  })()`);
+  assert.ok(samples[0].height>.025&&samples[0].height<.06&&samples[0].air===0&&samples[0].ground);
+  assert.ok(samples[1].height>.10&&samples[1].height<.22&&samples[1].air>5&&samples[1].landings===1&&samples[1].ground);
+  await delay(600);await shot('bump');
+  assert.deepEqual(await evaluate('issues'),[]);
+  await writeFile(resolve(out,platform+'-bump.json'),JSON.stringify(samples,null,2));
+  console.log('Bump ride passed',platform,samples);
 }
 async function parcel() {
   const quiet=async()=>{
@@ -738,6 +845,8 @@ try {
     } else if(process.argv.includes('--branches'))await branches();
     else if(process.argv.includes('--public'))await publicLights();
     else if(process.argv.includes('--film'))await shuttleFilm();
+    else if(process.argv.includes('--moving'))await moving();
+    else if(process.argv.includes('--bump'))await bumpRide();
     else if(process.argv.includes('--chat'))await chat();
     else if(process.argv.includes('--parcel'))await parcel();
     else if(process.argv.includes('--open'))await openDay();

@@ -650,6 +650,7 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
   const nextContact = stepTerrainContact({ previous: contact, position: p, x, z, heading: rider.heading, speed: rider.speed,
     vehicle, center: heightAfter, initialOffset: p[1] - heightBefore, overDeck: nextSupport.useDeck,
     centerSurface: rider.surfaceKind, held, dt, lift:kick?.lift,
+    bump:!nextSupport.useDeck&&!rider.hazard&&rider.paved?query.speedBumpAt?.(x,z):undefined,
     supportAt: (px, pz) => {
       const support = supportAt(px, pz);
       return needsDeck && !support.useDeck ? nextSupport : support;

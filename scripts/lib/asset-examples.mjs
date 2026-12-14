@@ -32,6 +32,7 @@ export const recipes={
   emitBaigangMall:()=>whutSite('维佳佰港城'),
   emitCampusStation:()=>whutSite('智园站'),
   emitMafangshanGate:()=>whutSite('卓越门'),
+  emitSpeedBump:()=>[{...origin,y:0,dx:1,dz:0,tiles:8}],
   emitCampusStreetLife:()=>[{mode:'rack',index:0}],
   emitUnderpass:()=>[underpass(whut.nodes.mouth,whut.nodes.exit,4.3),{lamp:()=>{}}],
   emitDilaCorner:()=>[{sign:[[2.015,0,.8]]}],

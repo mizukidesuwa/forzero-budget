@@ -4,7 +4,7 @@ import { randomSource } from '../core/math.js';
 
 /** Times are game minutes. Motion, waiting and arrival use simulated seconds. */
 export const schoolDay=Object.freeze({
-  lightsOut:23*60, morning:7*60+56, limit:210, arrive:10, stop:1.15, stationRadius:11, cruise:16, accel:2.5, layover:1.6, saveEvery:4,
+  lightsOut:23*60, morning:7*60+56, limit:210, arrive:10, stop:1.15, stationRadius:22, cruise:16, accel:2.5, layover:1.6, saveEvery:4,
   nightStart:19*60,dayLength:7,reroute:28,nearTurn:17,advance:10,hold:.65,reminderAt:27,noticeCooldown:18,
   homePace:.25,dormTime:22*60+57,regular:0,extraChance:.42,closedChance:.18,
   times:{lunch:11*60+48,meeting:14*60+35,evening:19*60+10,one:20*60+28,again:22*60+46,library:21*60+15},
@@ -68,7 +68,8 @@ export function whutStory({meeting,cancelled}) {
       ride('roam','roam'),say('report','校园消息','收到新回复。','roam'),
       choose('lunch',[['yes','帮带一份热干面','food'],['no','先顾好自己的午饭','pass'],['open','先去别处逛逛','roam']]),
       {type:'activity',id:'food',action:'courier',parameters:{mapId:'whut',mapRevision:'whut-1',landmarkId:'jianhu'},
-        branches:[{status:'completed',next:'thanks'},{status:'failed',next:'cold'}],fallback:'food'},
+        branches:[{status:'completed',next:'thanks'},{status:'failed',next:'cold'},
+          {status:'cancelled',fact:'landmarkId',equals:'jianhu',next:'roam'}],fallback:'food'},
       say('thanks','室友','拿到了！你连筷子都带了，今天我帮你收衣服。',afternoon),
       say('cold','室友','面已经坨成饼了。没事，我本来也在纠结吃面还是吃饼。',afternoon),
       say('pass','室友','行，我自己下楼。顺便帮你给洗衣机里的衣服排个号。',afternoon),

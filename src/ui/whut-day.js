@@ -29,12 +29,12 @@ const daySeed=()=>crypto.getRandomValues(new Uint32Array(1))[0];
 function message(id,day,choices,variables) {
   if(en())return englishSchoolMessage(id,day,choices,variables,clock(rules.limit));
   const {regular,meeting,label}=day;
-  if(id==='roll')return ['07:56　班级群 · 早八点名','鉴湖主楼，剩余 '+clock(rules.limit)+'。\n室友：我帮你占了座。你先把车锁打开，再考虑能不能飞。\n智园站在前方 61 米，靠近站台刹停可上车。'];
+  if(id==='roll')return ['07:56　班级群 · 早八点名','鉴湖主楼，剩余 '+clock(rules.limit)+'。\n室友：我帮你占了座。你先把车锁打开，再考虑能不能飞。\n智园站在前方 61 米，靠近站台就能点「上车」。'];
   if(id==='lunch')return ['11:48　室友的语音','我在鉴湖站等校车，帮我从楼下带一份热干面？酱另放，别等我到站了，你的面也到站了。'];
   if(id==='notice')return ['14:35　项目群 · '+(regular?'本周例会':'临时补会'),
     meeting==='online'?'会议室已经满了，临时改线上。发起人把会议链接发到了上周的会议群里。':
     meeting==='move'?'临时换楼！下午在东院教四楼见。鉴湖站有去东院的校车。':
-    '下午在飞马广场集合。议题是“怎样少开一点会”。\n在鉴湖站刹停，选西院站下车后向西骑。'];
+    '下午在飞马广场集合。议题是“怎样少开一点会”。\n靠近鉴湖站点「上车」，在西院站下车后向西骑。'];
   if(id==='library')return ['19:10　晚自习搭子',
     (choices.lunch==='yes'?'室友给你留了个靠窗的位子。':'室友已经去图书馆了。')+
     '校车可以坐到南湖，图书馆正门朝博学广场。\n另一条消息：佰港城集合？从卓越门或体育场出校，沿文治街向西。'];
@@ -158,7 +158,7 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
     if(node.type==='choice') {
       let [title,text]=message(node.id,day,choices,variables);
       if(node.id==='roll'){
-        text+=(en()?'\nRide freely or tap Today to make plans. Stop to reply to a message.':'\n也能直接去别处。「今日」可以改行程，路上收到消息，停稳再回。');
+        text+=(en()?'\nTap Today or reply to a message at any speed.':'\n也能直接去别处。骑行中随时点「今日」改行程，有消息就点开看。');
         if(diary.done.favour===day.day-1)text+=en()?'\nBreakfast is on me.':'\n室友：昨天那碗面我记着呢，食堂见，早餐我请。';
       }
       if(node.id==='again')title=title.replace('20:28',clock(minute));
@@ -181,9 +181,8 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
       if('reason' in result)return panel('暂时无法出发','请先结束当前活动。',[['返回骑行',exit]]);
       if(node.action==='courier') {
         job={id:result.attemptId,task:'food',hold:0,directions:route('food')};
-        if(variables.foodLeft>0)CampusCourier.remaining=variables.foodLeft;
+        if(variables.foodLeft!=null)CampusCourier.remaining=variables.foodLeft;
       }
-      ui.Today.hidden=job.task==='food';
       ui.Today.textContent=t('今日');
       job.travel=race.rider.travel;
       ui.Message.hidden=true;
@@ -228,12 +227,7 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
         run.viewRevision++;
         return true;
       });
-      if(Math.abs(race.rider.speed)<=rules.stop)present();
-      else {
-        ui.Target.textContent=t('午饭差事结束');
-        ui.Hint.textContent=t('新消息 · 停稳后查看');
-        ui.Pause.hidden=ui.Board.hidden=true;
-      }
+      present();
     } else {
       const old=runner;
       runner=null;
@@ -252,19 +246,21 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
       if(arrived==='lesson')diary.done.class=day.day;
       if(arrived==='study')diary.studied=true;
       const late=arrived==='lesson'?{late:status==='failed'}:{};
-      race.gameplay.finish(job.id,status,{...snapshot(),...late,timeMs:Math.round(elapsed*1000),arrived});
+      // Only an explicit change of plan abandons a delivery. Save/exit still resumes it.
+      const delivery=job.task==='food'?{landmarkId:'jianhu'}:{};
+      race.gameplay.finish(job.id,status,{...snapshot(),...late,...delivery,timeMs:Math.round(elapsed*1000),arrived});
     } finally {owned=false;}
     present();
   }
   function board(start,end,time=0) {
-    if(bus||!canStep()||job.task==='food'||race.paused||!stops.includes(start)||!stops.includes(end)||start===end)return;
+    if(bus||!canStep()||race.paused||!stops.includes(start)||!stops.includes(end)||start===end)return;
     const event=mission();
     if(event?.mode==='shuttle')diary.boarded=end===event.target;
     if(event?.mode==='sprint'||event?.mode==='slow')diary.over=true;
     const trip=boardShuttle(graph(),start,end);
     diary.inbox.id='';
     ui.Message.hidden=true;
-    job.read=false;
+    ui.Board.hidden=true;
     bus={...trip,time:Math.max(0,Math.min(time,trip.duration))};
     clearInput();
     checkpoint();
@@ -272,6 +268,12 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
   }
   function advance(dt) {
     elapsed+=dt;
+    // Aboard the shuttle the ordinary riding frame is suspended. Charge the
+    // delivery clock once here, including any skipped part of the trip.
+    if(bus&&job.task==='food'){
+      CampusCourier.remaining=Math.max(0,CampusCourier.remaining-dt);
+      CampusCourier.elapsedMs+=dt*1000;
+    }
     if(morning())minute=Math.max(minute,rules.morning+elapsed/60);
     else if(job.task==='roam'||job.task==='mall'||job.task==='study'||job.task==='move'||job.task==='meet'){
       const pace=minute<rules.nightStart?outing.clockRate:outing.lateRate;
@@ -280,7 +282,7 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
     else if(job.task==='home')minute=Math.min(rules.lightsOut+30,minute+dt*rules.homePace);
     race.storyMinute=minute;
   }
-  function alight(skip) {
+  function alight(skip,changingPlans=false) {
     if(!bus||!canStep()||race.paused)return;
     if(skip)advance(bus.duration-bus.time);
     locate(point(bus.end),toward(bus.end,rules.faces[bus.end]));
@@ -290,6 +292,11 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
     job.directions=route(job.task);
     ui.Skip.hidden=true;
     resetView();
+    if(job.task==='food'&&CampusCourier.remaining<=0){
+      race.gameplay.finish(job.id,'failed',{reason:'courier-timeout'});
+      return;
+    }
+    if(changingPlans)return;
     if(job.task==='walk')settle('completed');
     else checkpoint();
   }
@@ -349,9 +356,7 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
     if(!canStep()||bus||race.paused||ui.Dialog.open||ui.Message.hidden)return;
     const message=incoming(diary);
     if(!message)return;
-    if(Math.abs(race.rider.speed)>rules.stop){job.read='message';return;}
     const owner=job.id;
-    job.read=false;
     ui.Message.hidden=true;
     ui.Hint.textContent='';
     openLetter({message,minute:diary.inbox.minute,time:clock,panel,en:en(),task:job.task,
@@ -375,7 +380,6 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
     const message=incoming(diary);
     if(!message){
       ui.Message.hidden=true;
-      if(job.read==='message')job.read=false;
       return;
     }
     const box=diary.inbox;
@@ -393,13 +397,18 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
   }
   ui.Message.onclick=showMessage;
   function showBoard() {
-    if(!canStep()||bus||race.paused||job.task==='food'||ui.Dialog.open)return;
-    if(Math.abs(race.rider.speed)>rules.stop){job.read='today';return;}
-    job.read=false;
-    openBoard({day,diary,event:mission(),minute,panel,focus:focusStage,
+    if(!canStep()||race.paused||ui.Dialog.open)return;
+    const owner=job.id;
+    openBoard({day,diary,event:mission(),minute,panel,focus:focusStage,aboard:Boolean(bus),
       choices:runner.readView().choices,en:en(),task:job.task,time:clock,
       depart:(id,at)=>{
-        if(!canStep())return;
+        if(!canStep()||job.id!==owner)return;
+        if(bus)alight(true,true);
+        if(!canStep()||job.id!==owner)return;
+        if(job.task==='food'){
+          settle('cancelled','free');
+          if(!canStep()||job.task!=='roam'||id==='free'&&at===minute)return;
+        }
         minute=Math.max(minute,at);
         if(id==='roll')elapsed=(minute-rules.morning)*60;
         settle('completed',id);
@@ -407,8 +416,9 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
   }
   ui.Today.onclick=showBoard;
   ui.Board.onclick=()=>{
-    if(!canStep()||!job.station||bus||race.paused||job.task==='food')return;
+    if(!canStep()||bus||race.paused||ui.Dialog.open)return;
     const station=job.station;
+    if(!station||distance(station)>rules.stationRadius)return;
     const options=stops.filter(s=>s!==station).map(s=>[rules.stops[s],()=>board(station,s)]);
     panel(rules.stops[station],'选择目的地。下车后继续骑自己的车。',[...options,['继续骑行',focusStage]]);
   };
@@ -429,7 +439,6 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
     }
     const goal=destination(task),range=goal?distance(goal):Infinity;
     updateMessage(task,range);
-    if(job.read&&slow)return job.read==='message'?showMessage():showBoard();
     const atMall=!food&&!job.visitedMall&&minute<rules.lightsOut&&distance('mall')<=rules.arrive&&slow;
     const waiting=event?.mode==='shuttle'&&!diary.boarded||event?.via&&!diary.via;
     const reached=!waiting&&slow&&range<=rules.arrive;
@@ -449,7 +458,7 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
       if(task==='mall'&&!atMall)return settle('completed','free');
       return settle(task==='lesson'&&elapsed>rules.limit?'failed':'completed',task);
     }
-    job.station=slow&&!food&&stops.find(s=>gap(s,position)<rules.stationRadius);
+    job.station=stops.find(s=>gap(s,position)<=rules.stationRadius);
     ui.Board.hidden=!job.station;
     ui.Skip.hidden=true;
     const nav=job.directions?.update?.(position);
@@ -469,8 +478,7 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
       checkpoint();
     }
     if(elapsed<job.until)hint=day.notice;
-    if(job.read)hint=job.read==='message'?(en()?'Stop to reply':'停稳后回复'):(en()?'Stop to view plans':'停稳后查看行程');
-    else if(event?.mode==='stay'&&reached)hint=ruleText(event,en())+'　'+Math.ceil(outing.wait-job.hold);
+    if(event?.mode==='stay'&&reached)hint=ruleText(event,en())+'　'+Math.ceil(outing.wait-job.hold);
     else if(job.station)hint=t(rules.stops[job.station])+(en()?' · Board here':' · 可上车');
     else if(range<rules.nearTurn||atMall)hint=slow?'已到达，稍候…':'按 S 或刹车键停稳';
     else if(task==='home'&&minute>=rules.lightsOut)hint='宿舍已断电';
@@ -483,12 +491,8 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
     if(!runner)return;
     if(!enabled())return exit();
     if(race.paused||!dt||ui.Dialog.open||performanceScene)return;
-    if(!job) {
-      if(Math.abs(race.rider.speed)<=rules.stop)present();
-      return;
-    }
+    if(!job)return;
     ui.Pause.hidden=false;
-    ui.Today.hidden=Boolean(bus)||job.task==='food';
     advance(bus?Math.min(dt,bus.duration-bus.time):dt);
     if(bus) {
       bus.time+=dt;

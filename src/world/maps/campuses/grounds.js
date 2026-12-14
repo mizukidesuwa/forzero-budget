@@ -6,7 +6,7 @@ import { motorTrafficSpeed } from '../../../data/commute.js';
 import { campusEnglish } from '../../../data/campus-english.js';
 import {
   emitWoodlandFloor, emitFloweringTree, emitParkDirectionSign, emitRockCascade, emitTrailPost,
-  emitCityTrafficVehicle, emitMountainTree, emitParkPavilion, emitRailFence, emitReedClump,
+  emitCityTrafficVehicle, emitMountainTree, emitSpeedBump, emitParkPavilion, emitRailFence, emitReedClump,
 } from '../../assets/index.js';
 import {
   campusFootprint, cityVehicles, courseFrame, emitTerrain, foliage, masonry, namedSign, plate, road, water, offsetVertex, pavement, scenery, treeSites, transitSites,
@@ -248,7 +248,8 @@ export function landscape(layout,solids,bounds) {
   }
 }
 
-export function markings({lines,survey}) {
+export function markings({lines,speedBumps}) {
+  for(const bump of speedBumps)emitSpeedBump(bump,{pavement});
   for(const {path,kind} of lines) {
     if(kind!=='city' && !(kind==='street' && path.width>=5)) continue;
     for(let i=1;i<path.rows.length;i++) {
@@ -263,10 +264,6 @@ export function markings({lines,survey}) {
       for(const side of [-1,1]) {
         const v=(path.width-.45)*side;
         strip(a.distance+10,b.distance-10,v-.07,v+.07,style.roadPaint);
-      }
-      if(survey.nodes.boW && kind==='street'&&length>68&&i===1){
-        const d=a.distance+15.35,n=Math.floor(path.width*1.62);
-        for(let k=-n;k<n;k++)strip(d,d+.45,k*.51,(k+1)*.51-.016,k%2?'#403f39':'#ebae42');
       }
       if(length>100) for(let v=-path.width+1;v<path.width-1;v+=1.3)
         strip(a.distance+7,a.distance+10,v,v+.56,style.roadPaint);

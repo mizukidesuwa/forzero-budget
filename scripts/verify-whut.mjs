@@ -14,11 +14,12 @@ import { arcade,arcadePose } from '../src/data/whut-arcade.js';
 import { standingRider } from '../src/ride/models.js';
 import everyday from '../src/data/everyday-rider.cjs';
 import { campusLayout } from '../src/world/maps/campuses/layout.js';
-import { emitUnderpass } from '../src/world/assets/index.js';
+import { rideWeather } from '../src/data/weather.js';
+import { emitSpeedBump,emitUnderpass } from '../src/world/assets/index.js';
 import { boardShuttle } from '../src/world/school-shuttle.js';
 import { loadStoryPackage } from '../src/race/story-package.js';
 
-const out=resolve(process.argv.find(s=>s.startsWith('--out='))?.slice(6)??'dist-v2/whut2-evidence');
+const out=resolve(process.argv.find(s=>s.startsWith('--out='))?.slice(6)??'dist-v2/whut-5.6.1-checks');
 const id='whut',provider=game.getCampusProvider(id);
 game.setActiveCampus(id);
 game.buildRidingScene(id);
@@ -74,6 +75,62 @@ const instances=Object.fromEntries([...new Set(transitSites.map(s=>s.mode))].map
 const parking=(instances.rack+instances.shelter)*6;
 assert.ok(parking>=1000&&instances.tower>=80&&instances.plane>3000&&instances.locker>0&&instances.notice>0);
 const layout=campusLayout(whut);
+// Every rendered band has the same local frame as the 120 Hz wheel probes.
+const bumps=layout.speedBumps;
+assert.equal(bumps.length,25);
+assert.ok(!game.createWorldQuery('gdut').speedBumpAt&&!game.createWorldQuery('zzu').speedBumpAt);
+const bumpResults=[];
+const coasting={gas:false,brake:false,left:false,right:false,sprint:false};
+const context={weather:rideWeather.day,collision:false,onlinePoses:[],now:0};
+function coastOver(b,vehicle,speed,angle=0,side=0) {
+  const heading=Math.atan2(b.dz,b.dx)+angle;
+  const ux=Math.cos(heading),uz=Math.sin(heading);
+  const x=b.x-2.5*ux-side*b.dz,z=b.z-2.5*uz+side*b.dx;
+  const rider=game.makeCyclist({campus:id,spawn:[x,b.y+.002,z],heading},undefined,vehicle,null,q);
+  rider.speed=speed;
+  let peak=0,air=0,landings=0,passed=false;
+  for(let i=0;i<480;i++){
+    game.moveCyclist(rider,coasting,game.PHYSICS_STEP,true,null,null,[],q,null,context);
+    const c=rider.terrainContact,[px,py,pz]=rider.position;
+    peak=Math.max(peak,py-b.y-.002);
+    if(!c.front&&!c.rear)air++;
+    if(c.landing>0)landings++;
+    if((px-b.x)*ux+(pz-b.z)*uz>7){passed=true;break;}
+  }
+  return {peak,air,landings,passed,grounded:rider.terrainContact.groundedSupport};
+}
+for(const b of bumps){
+  const pavement=new game.Shape();
+  emitSpeedBump(b,{pavement});
+  const section=q.speedBumpAt(b.x,b.z);
+  assert.deepEqual(section,b);
+  const levels=new Set();
+  for(let i=0;i<pavement.vertices.length;i+=11){
+    const [x,y,z]=pavement.vertices.slice(i,i+3);
+    const d=(x-b.x)*b.dx+(z-b.z)*b.dz;
+    const side=(z-b.z)*b.dx-(x-b.x)*b.dz;
+    assert.ok(Math.abs(d)<=b.length/2+1e-6&&Math.abs(side)<=b.halfWidth+1e-6);
+    const j=Math.round((d/b.length+.5)*(b.profile.length-1));
+    if(Math.abs(side)<b.halfWidth-1e-6)assert.ok(Math.abs(y-b.y-b.profile[j])<1e-6);
+    levels.add(Math.round((y-b.y)*1000));
+  }
+  assert.deepEqual([...levels].sort((a,b)=>a-b),[0,27,44,50]);
+  for(const vehicle of ['bike','ebike','chair','trail'])for(const angle of [0,Math.PI]){
+    const normal=coastOver(b,vehicle,6,angle),fast=coastOver(b,vehicle,15,angle);
+    assert.ok(normal.passed&&normal.grounded&&normal.air===0&&normal.landings===0&&normal.peak>.02&&normal.peak<=.055);
+    assert.ok(fast.passed&&fast.grounded&&fast.air>0&&fast.landings===1&&fast.peak>.1&&fast.peak<.21);
+    bumpResults.push({normal,fast});
+  }
+}
+const sampleBump=bumps[1];
+assert.ok(coastOver(sampleBump,'bike',15,0,sampleBump.halfWidth+.35).peak<.001);
+assert.equal(coastOver(sampleBump,'bike',15,Math.PI/3).air,0);
+assert.equal(coastOver(sampleBump,'bike',15,Math.PI/2).air,0);
+assert.equal(coastOver(sampleBump,'bike',15,.35).landings,1);
+assert.ok(coastOver(sampleBump,'trail',24).peak<.21);
+const bumpSummary={sites:bumps.length,passes:bumpResults.length*2,
+  normalMax:Math.max(...bumpResults.map(r=>r.normal.peak)),fastMax:Math.max(...bumpResults.map(r=>r.fast.peak))};
+console.log('Bidirectional bump tests, 4 vehicles, edges and glancing passes',bumpSummary);
 for(const site of transitSites){
   assert.ok([site.x,site.z,site.yaw].every(Number.isFinite));
   if(['rack','shelter','notice','locker'].includes(site.mode)){
@@ -287,7 +344,7 @@ for(const start of Object.keys(schoolDay.stops))for(const end of Object.keys(sch
   trips.push({start,end,distance,seconds:trip.duration,bores,maxSpeed});
 }
 await mkdir(out,{recursive:true});
-await writeFile(resolve(out,'events.json'),JSON.stringify({sequences,stories,messages,poses,flows,instances,parking,lots:whut.lots.length},null,2));
+await writeFile(resolve(out,'events.json'),JSON.stringify({sequences,stories,messages,bumpSummary,poses,flows,instances,parking,lots:whut.lots.length},null,2));
 console.log(stories.length,'event gates and idempotent outcomes,',poses.length,'standing pose runs,',parking,'rack spaces.');
 await writeFile(resolve(out,'timetable.json'),JSON.stringify({days,trips},null,2));
 console.log(days.length,'days, 4 regular meetings, all variants,',trips.length,'directed shuttle trips, continuous road checks passed.');
