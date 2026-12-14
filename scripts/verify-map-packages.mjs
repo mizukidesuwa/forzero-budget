@@ -96,10 +96,16 @@ try {
 }
 
 const content = name => readFile(resolve(root, 'scripts/fixtures', name), 'utf8');
+assert.equal(files.get('phone-story.json'),await content('phone-story.json'));
+assert.equal(JSON.parse(files.get('phone-story.json')).format,'forzero-story');
+assert.match(files.get('README.md'),/\]\(phone-story\.json\)/);
+for(const path of ['src/ui/phone/shell.js','src/ui/phone/ride-apps.js']){
+  assert.equal(files.get(path),await readFile(resolve(root,path),'utf8'));
+}
 const harborText = await content('harbor-ugc.json');
 const crossingText = await content('cycle-crossing-ugc.json');
 for (const name of files.keys()) {
-  if (name.endsWith('.json') && !['MAP-KIT.json','ASSETS.json','package.json'].includes(name)) {
+  if (name.endsWith('.json') && !['MAP-KIT.json','ASSETS.json','package.json','phone-story.json'].includes(name)) {
     assert.ok(releaseMapPacks.includes(name), 'Undeclared test content in author kit: ' + name);
   }
 }

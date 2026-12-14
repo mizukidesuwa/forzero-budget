@@ -4,10 +4,12 @@ import { getActiveCampus,worldState } from '../core/state.js';
 import { bindGameplayProfile,personalProfileId,getGameplayProfileId } from '../core/gameplay-profiles.js';
 import { ROAD_Y } from '../core/math.js';
 import { whut } from '../data/whut.js';
-import { daySummary,scheduleDay,schoolMigration,schoolDay as rules,schoolTask,whutStory } from '../data/whut-day.js';
+import { daySummary,schoolActions,scheduleDay,schoolMigration,schoolDay as rules,schoolTask,whutStory } from '../data/whut-day.js';
 import { campusEvents,newDiary,outing,recordEvent,sprintLimit } from '../data/whut-events.js';
-import { answerMessage,checkMessages,incoming,letter,messageRules } from '../data/whut-messages.js';
-import { openBoard,openLetter,reply,ruleText } from './whut-board.js';
+import { schoolPhone } from './whut-phone.js';
+import { schoolTime,rollSeconds,schoolClock as clock,meetingPlace } from '../data/whut-agenda.js';
+import { checkMessages } from '../data/whut-messages.js';
+import { reply,ruleText } from './whut-board.js';
 import { openArcade } from './whut-arcade.js';
 import { createCareerStore } from '../race/career-store.js';
 import { CampusCourier } from '../race/courier.js';
@@ -21,14 +23,12 @@ const runId='whut-day';
 const {nodes}=whut;
 const point=id=>[nodes[id][0],ROAD_Y,nodes[id][1]];
 const toward=(a,b)=>Math.atan2(nodes[b][1]-nodes[a][1],nodes[b][0]-nodes[a][0]);
-const clock=s=>String(Math.floor(s/60)).padStart(2,'0')+':'+String(Math.floor(s%60)).padStart(2,'0');
 const gap=(id,[x,,z])=>Math.hypot(nodes[id][0]-x,nodes[id][1]-z);
 const daySeed=()=>crypto.getRandomValues(new Uint32Array(1))[0];
 
 function message(id,day,choices,variables) {
-  if(en())return englishSchoolMessage(id,day,choices,variables,clock(rules.limit));
+  if(en())return englishSchoolMessage(id,day,choices,variables);
   const {regular,meeting,label}=day;
-  if(id==='roll')return ['07:56　班级群 · 早八点名','鉴湖主楼，剩余 '+clock(rules.limit)+'。\n室友：我帮你占了座。你先把车锁打开，再考虑能不能飞。\n智园站在前方 61 米，靠近站台就能点「上车」。'];
   if(id==='lunch')return ['11:48　室友的语音','我在鉴湖站等校车，帮我从楼下带一份热干面？酱另放，别等我到站了，你的面也到站了。'];
   if(id==='notice')return ['14:35　项目群 · '+(regular?'本周例会':'临时补会'),
     meeting==='online'?'会议室已经满了，临时改线上。发起人把会议链接发到了上周的会议群里。':
@@ -43,11 +43,13 @@ function message(id,day,choices,variables) {
 }
 
 export function installSchoolDay({career,race,clearInput,focusStage,closeSettings,resetView,pauseTrial,available,getSkin}) {
-  const ui=Object.fromEntries(['Entry','Start','Restart','Dialog','Close','Title','Text','Actions','Trip','Target',
-    'Hint','Today','Message','Sender','Preview','Board','Skip','Pause','Exit','Arrow'].map(key=>[key,document.getElementById('school'+key)]));
-  const store=createCareerStore(bindGameplayProfile(personalProfileId),()=>worldState.hooks.scheduleSave?.());
+  const ui=Object.fromEntries(['Entry','Start','Restart','Dialog','Close','Title','Text','Actions','Trip','Board','Skip','Pause','Exit'].map(key=>[key,document.getElementById('school'+key)]));
+  const progress=profile=>createCareerStore(bindGameplayProfile(profile),()=>worldState.hooks.scheduleSave?.());
+  const personal=progress(personalProfileId);
+  let profileId=personalProfileId,store=personal;
   let runner,job,bus,day,opening=false,owned=false,previousCampus,previousSave=0,elapsed=0,minute,unlisten,notice=false;
-  let diary,performanceScene;
+  let diary,performanceScene,phone,view,replyOption,status;
+  const refreshMail=()=>{if(phone?.update())checkpoint();};
   const lookup=id=>campusEvents.find(e=>e.id===id);
   const mission=()=>lookup(diary?.active);
   const distance=id=>gap(id,race.rider.position);
@@ -55,15 +57,15 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
     if(task==='food')return 'jh';
     if(task!=='roam')return rules.tasks[task];
     const event=mission();
-    if(!event)return '';
+    if(!event)return morning()?'main':'';
     return event.mode==='shuttle'&&!diary.boarded?event.origin:event.via&&!diary.via?event.via:event.target;
   };
   const enabled=()=>getActiveCampus()==='whut' && !worldState.onlineRoom && race.phase==='free' &&
-    getGameplayProfileId()===personalProfileId && available();
+    getGameplayProfileId()===profileId && available();
   const graph=()=>getCampusProvider('whut','whut-1').buildNetwork();
   const canStep=()=>job&&runner&&enabled()&&race.gameplay.active?.attemptId===job.id;
   const freeRide=()=>!runner&&!bus&&!race.paused&&!race.gameplay.active&&enabled();
-  const morning=()=>job?.task==='walk'||job?.task==='lesson';
+  const morning=()=>minute<rules.classEnd&&diary.done.class!==day.day;
   function locate(position,heading) {
     Object.assign(race.rider,{position,heading,speed:0,steering:0,throttle:0,brake:0,yawRate:0,lean:0,slip:0,
       sprinting:false,stationaryBrake:0,trafficKick:null,terrainContact:undefined,terrainPitch:undefined});
@@ -96,9 +98,11 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
     performanceScene=null;
     const active=runner;
     runner=null;
+    phone=null;
     unlisten?.();
     unlisten=null;
     active?.close();
+    profileId=personalProfileId;store=personal;
     job=bus=null;
     delete race.storyMinute;
     ui.Dialog.close();
@@ -107,11 +111,11 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
     entry();
     resetView();
   }
-  function panel(title,text,buttons,chat=false) {
+  function panel(title,text,buttons,scene=false) {
     clearInput();
     ui.Close.hidden=!runner;
     ui.Dialog.querySelector('small').hidden=!runner;
-    ui.Dialog.classList.toggle('school-chat',chat);
+    ui.Dialog.classList.toggle('scene',scene);
     ui.Title.textContent=t(title);
     ui.Text.textContent=t(text);
     ui.Actions.replaceChildren(...buttons.map(([label,click])=>{
@@ -121,7 +125,7 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
       return b;
     }));
     ui.Dialog.showModal();
-    if(chat)ui.Title.focus();
+    if(scene)ui.Title.focus();
   }
   function route(task) {
     const target=destination(task);
@@ -151,31 +155,39 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
   }
   function present() {
     if(!runner||performanceScene)return;
-    const {node,viewId,finished,choices,variables}=runner.readView();
+    view=runner.readView();
+    const {node,viewId,finished,choices,variables}=view;
     ui.Trip.hidden=true;
+    status=undefined;
     if(finished)return exit();
-    minute=Math.max(minute,({lunch:rules.times.lunch,notice:rules.times.meeting,library:rules.times.evening,
-      quiet:rules.times.library,home:rules.dormTime,summary:rules.lightsOut})[node.id]??0);
+    phone.update();
     race.storyMinute=minute;
     if(node.type==='choice') {
-      let [title,text]=message(node.id,day,choices,variables);
-      if(node.id==='roll'){
-        text+=(en()?'\nTap Today or reply to a message at any speed.':'\n也能直接去别处。骑行中随时点「今日」改行程，有消息就点开看。');
-        if(diary.done.favour===day.day-1)text+=en()?'\nBreakfast is on me.':'\n室友：昨天那碗面我记着呢，食堂见，早餐我请。';
+      if(node.presentation==='phone'){
+        const option=replyOption??'open';
+        replyOption=null;
+        if(runner.choose(viewId,option))present();
+        return;
       }
+      let [title,text]=message(node.id,day,choices,variables);
       if(node.id==='again')title=title.replace('20:28',clock(minute));
       if(node.id==='game'&&diary.done.game===day.day-1)text=en()?'It’s you again! One more game?':'朋友一眼就认出那顶头盔。“昨天说的最后一把，今天还算数吗？”';
-      panel(title,text,node.options.map(o=>[o.text,()=>{
+      panel(title,text,node.options.map(o=>{
+        const cost=o.optionId==='one'?outing.gameMinutes[0]:o.optionId==='last'?outing.gameMinutes[1]:0;
+        return [t(o.text)+(cost?' · '+cost+(en()?' min':' 分钟'):''),()=>{
         if(!runner?.choose(viewId,o.optionId))return;
-        if(node.id==='roll'&&o.optionId==='skip')minute=rules.times.lunch;
-        if(node.id==='summary'&&o.optionId==='next')open(false);
+        if(node.id==='summary'&&o.optionId==='next')open(false,profileId);
         else present();
-      }]));
+      }];}),true);
     } else if(node.type==='dialogue') {
       if(node.id==='show'||node.id==='encore')return showScene(node,viewId);
+      if(node.id==='unread'||node.id==='last'){
+        if(runner.advance(viewId))present();
+        return;
+      }
       const event=node.id==='report'&&lookup(diary.last);
       const title=event?(en()?event.en:event.title):t(node.speaker).replace(/^(20:28|22:46|21:15)/,clock(minute));
-      panel(title,event?reply(event,diary.miss,en()):node.text,[['知道了',()=>{if(runner.advance(viewId))present();}]]);
+      panel(title,event?reply(event,diary.miss,en()):node.text,[['知道了',()=>{if(runner.advance(viewId))present();}]],true);
     } else if(node.type==='activity') {
       opening=true;
       let result;
@@ -185,10 +197,8 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
         job={id:result.attemptId,task:'food',hold:0,directions:route('food')};
         if(variables.foodLeft!=null)CampusCourier.remaining=variables.foodLeft;
       }
-      ui.Today.hidden=ui.Exit.hidden=false;
-      ui.Today.textContent=t('今日');
+      ui.Exit.hidden=false;
       job.travel=race.rider.travel;
-      ui.Message.hidden=true;
       ui.Pause.textContent=t('暂停');
       ui.Skip.hidden=ui.Board.hidden=true;
       ui.Trip.hidden=false;
@@ -198,7 +208,7 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
   }
   race.gameplay.register('campus-ride',request=>{
     if(!opening||!runner||!enabled()||race.gameplay.active||!schoolTask(request?.task)||
-      request.mapRevision!=='whut-1'||request.profileId!==personalProfileId)return null;
+      request.mapRevision!=='whut-1'||request.profileId!==profileId)return null;
     return {
       profileId:request.profileId,snapshot:{task:request.task,mapId:'whut',mapRevision:request.mapRevision},
       start({attemptId}) {
@@ -222,6 +232,7 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
     if(owned)return;
     if(food&&result.status!=='cancelled') {
       if(result.status==='completed')diary.done.favour=day.day;
+      phone.conclude('lunch',result.status);
       store.transact(draft=>{
         const run=draft.runs[runId];
         if(run.lastAttemptId!==result.attemptId)return false;
@@ -232,7 +243,7 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
       present();
     } else {
       const old=runner;
-      runner=null;
+      runner=phone=null;
       unlisten?.();
       delete race.storyMinute;
       ui.Trip.hidden=true;
@@ -244,8 +255,10 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
     if(!canStep())return;
     owned=true;
     try {
-      diary.inbox.id='';
-      if(arrived==='lesson')diary.done.class=day.day;
+      if(arrived==='lesson'){diary.done.class=day.day;phone.conclude('seat',status);}
+      if(arrived==='meet'||arrived==='move')phone.conclude('notice',status);
+      if(arrived==='study')phone.conclude('library',status);
+      if(arrived==='outing')phone.conclude(diary.last,diary.miss?'failed':'completed');
       if(arrived==='study')diary.studied=true;
       const late=arrived==='lesson'?{late:status==='failed'}:{};
       // Only an explicit change of plan abandons a delivery. Save/exit still resumes it.
@@ -263,13 +276,13 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
     if(ui.Board.hidden!==hidden)ui.Board.hidden=hidden;
     if(!station)return;
     // A single button docks in the story HUD, or stands alone during free riding.
-    if(!runner&&ui.Board.parentElement===ui.Trip)ui.Trip.before(ui.Board);
+    if(!runner&&ui.Board.parentElement===ui.Trip)ui.Trip.parentElement.before(ui.Board);
     setText(ui.Board,runner?t('上车'):t(rules.stops[station])+'　'+t('上车'));
   }
   function leaveBus(stop) {
     bus=null;
     ui.Skip.hidden=true;
-    ui.Today.hidden=ui.Exit.hidden=false;
+    ui.Exit.hidden=false;
     clearInput();
     if(getActiveCampus()==='whut'){
       locate(point(stop),toward(stop,rules.faces[stop]));
@@ -300,11 +313,10 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
       const event=mission();
       if(event?.mode==='shuttle')diary.boarded=end===event.target;
       if(event?.mode==='sprint'||event?.mode==='slow')diary.over=true;
-      diary.inbox.id='';
     }
     bus={...trip,time:Math.max(0,Math.min(time,trip.duration)),attemptId};
-    ui.Today.hidden=ui.Exit.hidden=!runner;
-    ui.Message.hidden=ui.Arrow.hidden=ui.Board.hidden=true;
+    ui.Exit.hidden=!runner;
+    ui.Board.hidden=true;
     ui.Trip.hidden=ui.Skip.hidden=ui.Pause.hidden=false;
     setText(ui.Pause,t('暂停'));
     clearInput();
@@ -319,12 +331,8 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
       CampusCourier.remaining=Math.max(0,CampusCourier.remaining-dt);
       CampusCourier.elapsedMs+=dt*1000;
     }
-    if(morning())minute=Math.max(minute,rules.morning+elapsed/60);
-    else if(job.task==='roam'||job.task==='mall'||job.task==='study'||job.task==='move'||job.task==='meet'){
-      const pace=minute<rules.nightStart?outing.clockRate:outing.lateRate;
-      minute=Math.min(rules.lightsOut+30,minute+dt*pace);
-    }
-    else if(job.task==='home')minute=Math.min(rules.lightsOut+30,minute+dt*rules.homePace);
+    minute=schoolTime(minute,dt,diary.done.class===day.day);
+    refreshMail();
     race.storyMinute=minute;
   }
   function alight(skip,changingPlans=false) {
@@ -346,9 +354,11 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
     if(job.task==='walk')settle('completed');
     else checkpoint();
   }
-  function open(restart) {
+  function open(restart,profile=personalProfileId) {
     if(runner)exit();
     if(!enabled()||race.gameplay.active)return;
+    profileId=profile;
+    store=profile===personalProfileId?personal:progress(profile);
     ui.Board.hidden=true;
     if(ui.Board.parentElement!==ui.Trip)ui.Skip.before(ui.Board);
     closeSettings();
@@ -364,13 +374,14 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
       const run=draft.runs[runId];
       if(run.packageId!==runId)return false;
       run.nextTask=null;
-      Object.assign(run,{chapterId:'morning',nodeId:'roll',choices:{},completedChapters:[],lastAttemptId:null,
+      delete run.mail;
+      Object.assign(run,{chapterId:'morning',nodeId:'roam',choices:{},completedChapters:[],lastAttemptId:null,
         finished:false,variables:{day:day.day,seed:day.seed},viewRevision:run.viewRevision+1});
       return true;
     });
     const story=whutStory(day);
-    const migration=schoolMigration(story);
-    runner=career.open(story,{runId,migration});
+    const migration=schoolMigration(story,saved?.packageVersion==='2'?'2':'1');
+    runner=career.open(story,{runId,migration,profileId,localActions:schoolActions});
     unlisten=race.gameplay.subscribe(onResult);
     store.transact(draft=>{
       const run=draft.runs[runId];
@@ -382,6 +393,15 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
     previousSave=elapsed=Number(v.elapsed)||0;
     minute=Number(v.minute)||rules.morning;
     notice=v.notice===true;
+    if(saved&&['1','2'].includes(saved.packageVersion)&&!next&&!restart){
+      if(['walk','lesson'].includes(saved.nodeId))minute=rules.morning+elapsed*(rules.deadline-rules.morning)/rules.limit;
+      const legacy={noon:rules.times.lunch,lunch:rules.times.lunch,notice:rules.times.meeting,evening:rules.times.evening,library:rules.times.evening};
+      minute=Math.max(minute,legacy[saved.nodeId]??0);
+    }
+    const owner=runner;
+    phone=schoolPhone({day,diary,story,en,t,copy:message,checkpoint,depart,
+      state:()=>({valid:runner===owner&&canStep(),owner:job?.id,task:job?.task,minute,elapsed,
+        choices:view.choices,variables:view.variables,aboard:!!bus})});
     if(Array.isArray(v.position)&&v.position.length===3&&v.position.every(Number.isFinite)&&Number.isFinite(v.heading)&&
       race.worldQuery.safeToRide(v.position[0],v.position[2],true))locate([...v.position],v.heading);
     else locate(point('dorm'),toward('dorm','nh'));
@@ -395,75 +415,39 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
   ui.Exit.onclick=ui.Close.onclick=exit;
   ui.Dialog.oncancel=e=>{
     e.preventDefault();
-    if(!runner){ui.Dialog.close();focusStage();return;}
-    if(ui.Dialog.classList.contains('school-chat'))ui.Actions.lastElementChild?.click();
-    else exit();
+    if(!runner||job){ui.Dialog.close();focusStage();return;}
+    // A scene has an explicit continue/exit button. Escape never picks an answer.
   };
   ui.Skip.onclick=()=>alight(true);
   ui.Pause.onclick=()=>{pauseTrial();ui.Pause.textContent=t(race.paused?'继续':'暂停');};
-  function showMessage() {
-    if(!canStep()||bus||race.paused||ui.Dialog.open||ui.Message.hidden)return;
-    const message=incoming(diary);
-    if(!message)return;
-    const owner=job.id;
-    ui.Message.hidden=true;
-    ui.Hint.textContent='';
-    openLetter({message,minute:diary.inbox.minute,time:clock,panel,en:en(),task:job.task,
-      answer:action=>{
-        if(!canStep()||job.id!==owner)return;
-        const result=answerMessage(diary,message.id,action,day.day,elapsed);
-        if(result==='stale')return;
-        if(result==='ride')return settle('completed','free');
-        checkpoint();
-        focusStage();
-      }});
-  }
-  function updateMessage(task,range) {
-    const moved=Math.max(0,race.rider.travel-job.travel);
-    job.travel=race.rider.travel;
-    if(!['roam','mall','study'].includes(task)||diary.active){
-      ui.Message.hidden=true;
-      return;
-    }
-    if(checkMessages(day,diary,minute,elapsed,range>rules.nearTurn?moved:0,distance))checkpoint();
-    const message=incoming(diary);
-    if(!message){
-      ui.Message.hidden=true;
-      return;
-    }
-    const box=diary.inbox;
-    const compact=!box.answered&&elapsed-box.at>=messageRules.previewSeconds;
-    const state=[message.id,box.answered,compact,getLanguage()].join();
-    if(job.messageState!==state){
-      const note=letter(message,en());
-      ui.Sender.textContent=note.sender;
-      ui.Preview.textContent=box.answered?note.follow:note.preview;
-      ui.Message.classList.toggle('compact',compact);
-      ui.Message.disabled=box.answered;
-      job.messageState=state;
-    }
-    ui.Message.hidden=false;
-  }
-  ui.Message.onclick=showMessage;
-  function showBoard() {
+  function depart(id,at,option,keepEvent=false){
     if(!canStep()||race.paused||ui.Dialog.open)return;
     const owner=job.id;
-    openBoard({day,diary,event:mission(),minute,panel,focus:focusStage,aboard:Boolean(bus),
-      choices:runner.readView().choices,en:en(),task:job.task,time:clock,
-      depart:(id,at)=>{
-        if(!canStep()||job.id!==owner)return;
-        if(bus)alight(true,true);
-        if(!canStep()||job.id!==owner)return;
-        if(job.task==='food'){
-          settle('cancelled','free');
-          if(!canStep()||job.task!=='roam'||id==='free'&&at===minute)return;
-        }
-        minute=Math.max(minute,at);
-        if(id==='roll')elapsed=(minute-rules.morning)*60;
-        settle('completed',id);
-      }});
+    if(bus)alight(true,true);
+    if(!canStep()||job.id!==owner)return;
+    if(!keepEvent&&diary.active){
+      diary.skipped[diary.active]=day.day;
+      phone.conclude(diary.active,'cancelled');
+      diary.active='';
+    }
+    if(job.task==='food'){
+      phone.conclude('lunch','cancelled');
+      settle('cancelled','free');
+      if(!canStep()||job.task!=='roam')return;
+    }
+    minute=Math.max(minute,at);
+    replyOption=option;
+    settle('completed',id);
   }
-  ui.Today.onclick=showBoard;
+  function updateMessage(task,range){
+    const moved=Math.max(0,race.rider.travel-job.travel);
+    job.travel=race.rider.travel;
+    if(!['roam','mall','study'].includes(task)||diary.active)return;
+    if(checkMessages(day,diary,minute,elapsed,range>rules.nearTurn?moved:0,distance)){
+      phone.update();
+      checkpoint();
+    }
+  }
   ui.Board.onclick=()=>{
     if(bus||race.paused||ui.Dialog.open||!(runner?canStep():freeRide()))return;
     const station=nearbyStop(race.rider.position);
@@ -495,6 +479,8 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
     }
     const goal=destination(task),range=goal?distance(goal):Infinity;
     updateMessage(task,range);
+    if(task==='lesson'&&!morning())return settle('completed','free');
+    if(task==='roam'&&!event&&job.goal!==goal){job.goal=goal;job.directions=route(task);job.hold=0;}
     const atMall=!food&&!job.visitedMall&&minute<rules.lightsOut&&distance('mall')<=rules.arrive&&slow;
     const waiting=event?.mode==='shuttle'&&!diary.boarded||event?.via&&!diary.via;
     const reached=!waiting&&slow&&range<=rules.arrive;
@@ -510,21 +496,39 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
       if(recordEvent(diary,event,day.day,ok))return settle('completed','outing');
     }
     if(!food&&!event&&task!=='walk'&&reached&&job.hold>=rules.hold) {
-      if(task==='home'&&minute<rules.lightsOut)minute=rules.lightsOut;
+      if(goal==='main'&&morning()){
+        return settle(minute>rules.deadline+Number.EPSILON*rules.deadline?'failed':'completed','lesson');
+      }
+      if(task==='meet'&&meetingPlace(day,minute)==='east'){
+        settle('completed','free');
+        return panel(en()?'Venue change':'地点变更',en()?'Meet at East Teaching 4.':'周会改到东院教四楼，请看项目群。',[['知道了',focusStage]],true);
+      }
+      if((task==='meet'||task==='move')&&minute<rules.times.meeting){
+        if(status)status.hint=en()?'Meeting at 14:35':'14:35 开会，可以先逛逛';
+        return;
+      }
+      if(task==='home'&&minute<rules.lightsOut){
+        const owner=job.id;
+        return panel(t('智园宿舍'),en()?'Rest until 23:00?':'要休息到 23:00 吗？',[
+          [en()?'Rest until 23:00':'休息到 23:00',()=>{if(job?.id===owner)depart('sleep',rules.lightsOut);}],
+          ['继续骑行',()=>{if(job?.id===owner)depart('free',minute);}],
+        ],true);
+      }
       if(task==='mall'&&!atMall)return settle('completed','free');
-      return settle(task==='lesson'&&elapsed>rules.limit?'failed':'completed',task);
+      return settle('completed',task);
     }
     job.station=nearbyStop(position);
     updateBoardButton(job.station);
     ui.Skip.hidden=true;
     const nav=job.directions?.update?.(position);
     job.line=nav?.line;
-    ui.Arrow.hidden=!nav;
-    if(nav)ui.Arrow.style.transform='rotate('+(nav.heading-heading)+'rad)';
-    const remain=rules.limit-elapsed;
-    const time=morning()?(remain>0?clock(Math.ceil(remain)):t('已迟到')):clock(minute);
-    const name=food?'帮带午饭 · 鉴湖站':event?(en()?event.en:event.title):rules.names[task];
-    setText(ui.Target,t(name)+(goal?(event?'　':' · ')+Math.ceil(range)+(en()?' m　':' 米　'):'　')+time);
+    const remain=rollSeconds(minute);
+    const time=morning()&&!event&&goal==='main'?(remain>0?clock(Math.ceil(remain)):t('已迟到')):clock(minute);
+    const name=task==='roam'&&goal==='main'?rules.names.lesson:food?'帮带午饭 · 鉴湖站':event?(en()?event.en:event.title):rules.names[task];
+    const lesson=goal==='main'&&morning();
+    const label=lesson?'08:00　':'';
+    const title=label+t(name)+(goal?(event?'　':' · ')+Math.ceil(range)+(en()?' m　':' 米　'):'　')+
+      (lesson?(en()?'Roll call 08:05 · ':'08:05 点名 · '):'')+time;
     const turn=nav&&nav.distance<rules.nearTurn&&Math.abs(nav.turn)>.38?(nav.turn>0?'右转':'左转'):'前行';
     let hint=nav?t(turn)+' · '+t(nav.street):'';
     if(event)hint=(diary.over?(en()?'Oops　':'翻车了　'):'')+ruleText(event,en())+(limit?' '+clock(Math.max(0,seconds)):'');
@@ -538,7 +542,8 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
     else if(job.station)hint=t(rules.stops[job.station])+(en()?' · Board here':' · 可上车');
     else if(range<rules.nearTurn||atMall)hint=slow?'已到达，稍候…':'按 S 或刹车键停稳';
     else if(task==='home'&&minute>=rules.lightsOut)hint='宿舍已断电';
-    setText(ui.Hint,t(hint));
+    const place=({main:'hall',horse:'pegasus',teach4:'east',mall:'mall',dorm:'dorm',library:'library',jh:'jianhu'})[goal];
+    status=goal&&view.node.status?{id:job.id+':'+goal,title,hint:t(hint),angle:nav?nav.heading-heading:undefined,place}:undefined;
   }
   function tick(dt) {
     if(!runner&&!bus&&getActiveCampus()!=='whut'&&ui.Entry.hidden&&ui.Board.hidden){previousCampus=null;return;}
@@ -558,15 +563,20 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
       if(bus.time>=bus.duration)return alight(false);
       const {p,heading,remaining}=bus.sample(bus.time);
       locate([p[0],ROAD_Y+race.worldQuery.rideElevation(p[0],p[2]),p[2]],heading);
-      setText(ui.Target,(en()?'Shuttle → ':'校车　→　')+t(rules.stops[bus.end]));
+      const title=(en()?'Shuttle → ':'校车　→　')+t(rules.stops[bus.end]);
       const speed=(bus.sample(Math.max(0,bus.time-.1)).remaining-remaining)*36;
-      setText(ui.Hint,Math.round(speed)+' km/h · '+Math.ceil(remaining)+(en()?' m · ETA ':' 米 · ')+clock(Math.ceil(bus.duration-bus.time))+(en()?'':' 后到站'));
-      ui.Board.hidden=ui.Arrow.hidden=true;
+      status={id:bus.attemptId??job.id+':bus',title,hint:Math.round(speed)+' km/h · '+Math.ceil(remaining)+(en()?' m · ETA ':' 米 · ')+clock(Math.ceil(bus.duration-bus.time))+(en()?'':' 后到站')};
+      ui.Board.hidden=true;
       ui.Skip.hidden=false;
     } else navigate(dt);
     if(runner&&elapsed-previousSave>=rules.saveEvery)checkpoint();
   }
   return {tick,
+    work:{id:runId,title:()=>t('武理的一天'),active:()=>!!runner,
+      available:()=>getActiveCampus()==='whut'&&!worldState.onlineRoom&&available()&&race.phase==='free'&&(!race.gameplay.active||canStep()),
+      activate(profile){if(runner&&profile===profileId){closeSettings();return;}open(false,profile);}},
+    get controls(){return !ui.Trip.hidden;},get status(){return status;},
+    get phone(){return runner&&job?phone:null;},
     get weather(){return runner?(minute>=rules.nightStart?'night':day.rain?'rain':minute>=outing.sunset?'sunset':'day'):undefined;},
     get rainAfterDark(){return Boolean(runner&&day.rain&&minute>=rules.nightStart);},
     get ambience(){return runner&&!ui.Dialog.open&&!performanceScene?{rain:day.rain,

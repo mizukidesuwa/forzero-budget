@@ -821,6 +821,13 @@ export function renderCampusMap(element,race,compact,focused=false,overlay=null,
       }
     }
   }
+  if(!compact&&overlay?.destination){
+    const [x,y]=layout.project(overlay.destination);
+    ctx.save();
+    ctx.lineWidth=4;ctx.strokeStyle='#103438';ctx.fillStyle='#ffc751';
+    ctx.beginPath();ctx.arc(x,y,10,0,TAU);ctx.fill();ctx.stroke();
+    ctx.restore();
+  }
   const pings = overlay?.chasePings ?? (overlay?.chasePing ? [overlay.chasePing] : []);
   for (const ping of pings) {
     const [px, py] = layout.project(ping.position);

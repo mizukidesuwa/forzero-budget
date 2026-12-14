@@ -1,3 +1,5 @@
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { cp, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -144,6 +146,33 @@ try {
   const serverUrl = pathToFileURL(serverPath).href;
   const { createAppShell, previousDesktopSaveFiles } = await import(serverUrl);
   const revisionDir = join(temp, 'revision-tests');
+  if (process.platform === 'win32') {
+    const lockedDir=join(temp,'short-reader');
+    const first=await requestSave(createAppShell,lockedDir,[],'POST',expected);
+    assert.equal(first.status,200);
+    const reader=spawn('powershell.exe',['-NoProfile','-NonInteractive','-Command',`
+      $ErrorActionPreference='Stop'
+      $stream=[IO.File]::OpenRead($env:FORZERO_TEST_SAVE)
+      try {
+        [Console]::WriteLine('ready')
+        $watch=[Diagnostics.Stopwatch]::StartNew()
+        while(![IO.File]::Exists($env:FORZERO_TEST_SAVE+'.tmp')){
+          if($watch.ElapsedMilliseconds -gt 5000){throw 'Did not observe pending replacement'}
+          Start-Sleep -Milliseconds 5
+        }
+        Start-Sleep -Milliseconds 90
+      }finally{$stream.Dispose()}
+    `],{windowsHide:true,env:{...process.env,FORZERO_TEST_SAVE:join(lockedDir,'player-data.json')}});
+    const ended=once(reader,'exit');
+    const started=await Promise.race([once(reader.stdout,'data'),ended]);
+    assert.equal(String(started[0]).trim(),'ready');
+    const write=await requestSave(createAppShell,lockedDir,[],'POST',v200,{'if-match':first.tag});
+    assert.equal((await ended)[0],0);
+    assert.equal(write.status,200);
+    assert.deepEqual((await requestSave(createAppShell,lockedDir,[])).data.storage,v200.storage);
+    assert.equal((await requestSave(createAppShell,lockedDir,[],'POST',expected,{'if-match':first.tag})).status,412);
+    console.log('Windows brief reader lock retained the queued save and rejected a stale write.');
+  }
   const emptyRevision = await requestSave(createAppShell, revisionDir, []);
   assert.ok(emptyRevision.tag, 'A directory without a save has a revision');
   const firstWrite = await requestSave(createAppShell, revisionDir, [], 'POST', expected, { 'if-match': emptyRevision.tag });

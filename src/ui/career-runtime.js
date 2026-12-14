@@ -16,6 +16,8 @@ import { loadStoryPackage } from '../race/story-package.js';
  * launchTrial: (profileId: string, bind: (attempt: GameplayAttempt) => void, budget?: number) => GameplayLaunchResult }} options
  */
 export function createCareerRuntime({ race, ready, resetProfile, scheduleSave, selectRoute, launchTrial }) {
+  /** @type {Set<string>} */
+  const apps=new Set();
   /** @type {string | null} */
   let profileRunId = null;
   /** @param {string} profileId */
@@ -27,11 +29,11 @@ export function createCareerRuntime({ race, ready, resetProfile, scheduleSave, s
 
   /** @param {unknown} input */
   function validate(input) {
-    return loadStoryPackage(input, storyContent);
+    return loadStoryPackage(input, {...storyContent,apps:[...apps]});
   }
 
-  /** @type {import('../race/career-runner.js').StartActivity} */
-  function startActivity(node, context, bind) {
+  /** @param {import('../race/story-package.js').ActivityNode} node @param {import('../race/career-runner.js').StoryTaskContext} context @param {(attempt: GameplayAttempt)=>void} bind @param {boolean} storyOnly @returns {GameplayLaunchResult} */
+  function startActivity(node, context, bind, storyOnly=false) {
     if (!ready()) return { reason: 'game-not-ready' };
     if (worldState.onlineRoom) return { reason: 'online-room-active' };
     if (race.phase !== 'free' && race.phase !== 'done') return { reason: 'activity-active' };
@@ -49,7 +51,8 @@ export function createCareerRuntime({ race, ready, resetProfile, scheduleSave, s
     } else {
       if (node.action === 'courier' && race.phase !== 'free') race.freeRide('career-courier');
       result = race.gameplay.requestWithReason(node.action, {
-        ...node.parameters, destination: mapId, profileId: context.profileId, storyOnly:context.runId==='whut-day',
+        mapId,mapRevision,landmarkId:node.parameters.landmarkId,task:node.parameters.task,
+        destination:mapId,profileId:context.profileId,storyOnly,
       }, { beforeStart: bind });
     }
     if ('reason' in result) chooseProfile(previousProfileId);
@@ -59,15 +62,18 @@ export function createCareerRuntime({ race, ready, resetProfile, scheduleSave, s
 
   return {
     validate,
+    /** @param {string} id */
+    registerApp(id){apps.add(id);},
     /**
      * @param {unknown} input
-     * @param {{ profileId?: string, runId?: string, external?: boolean, migration?: Readonly<{fromVersion: string, nodes: Readonly<Record<string,string>>}> }} [options]
+     * @param {{ profileId?: string, runId?: string, external?: boolean, localActions?:import('../race/story-package.js').StoryContent['localActions'], migration?: Readonly<{fromVersion: string, nodes: Readonly<Record<string,string>>}> }} [options]
      */
-    open(input, { profileId = personalProfileId, runId, external = false, migration } = {}) {
-      const story = validate(input);
+    open(input, { profileId = personalProfileId, runId, external = false, migration, localActions } = {}) {
+      const story = external ? validate(input) : loadStoryPackage(input,{...storyContent,apps:[...apps],localActions});
       if (external) story.id = 'ugc:' + story.id;
       const store = createCareerStore(bindGameplayProfile(profileId), scheduleSave);
-      const runner = createCareerRunner({ story, store, runId, migration, startActivity,
+      const runner = createCareerRunner({ story, store, runId, migration,
+        startActivity:(node,context,bind)=>startActivity(node,context,bind,Boolean(localActions)),
         activeAttempt: attemptId => race.gameplay.active?.attemptId === attemptId });
       const unsubscribe = race.gameplay.subscribe(result => runner.report(result));
       return {

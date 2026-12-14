@@ -1,5 +1,13 @@
 # 更新日志（CHANGELOG）
 
+## 5.7.0 — 游戏手机、剧情工坊与《武理的一天》
+
+- **随骑随查**　自由骑行按 T 或点触屏手机图标，查看仪表和原大地图。剧情按需提供消息、日程和路面提示，× 只收起当前提示。游戏手机在 `src/ui/phone/` 注册，阅读和地图切换保留本局暂停归属。现场对话使用画面下方的对话框。
+- **剧情包**　`forzero-story` schema 2 支持联系人、会话、延后回复、到达任务与分支结算。沿用 `src/race/career-runner.js`、原个人与试演档案和地图修订查询。保留 schema 1。作者套件新增可导入的 [摄影社邀约](scripts/fixtures/phone-story.json) 和接口示例，地图包验证同步核对新增文件内容。浏览器发行检查增加手机离线导入，专项总数由 11 增至 12。
+- **武理的一天**　工坊与原彩蛋共用正式进度，作品修订 3 迁移修订 1、2。07:56 直接出发，08:00 鉴湖主楼上课，08:05 点名截止。无需打开手机。上课结束仍是早上，来信、换楼、帮带午饭、次日早餐与休息按日程和实际选择推进。保留四站校车、滴蜡 DX 和 23:00 宿舍断电。见 `src/data/whut-agenda.js` 和 `src/ui/whut-phone.js`。
+- **桌面存档**　Windows 短时占用文件时，启动器在原写入队列内有限重试原子替换，保持上次存档与修订校验。
+- **验证**　npm run lint、typecheck、build、build:release 通过。运行 scripts 下的 verify-phone、verify-phone-browser、verify-whut、verify-whut-browser、verify-career、verify-career-browser、verify-save、verify-runtime-architecture、verify-data、verify-shunde2、verify-four-player --shunde2、verify-ui、verify-map-packages、verify-release-staging、verify-ci-scope 和 verify-esm-parity。Chrome 桌面与手机离线触屏模拟完成深大及 UCL 两种结局，武理覆盖不开手机到课、错过、改道、乘车、跨日与旧档。未重采地图、渲染或物理基线。
+
 ## 5.6.2 — 自由骑行也能坐校车
 
 - **靠站即用**　修复武理校车只在彩蛋开启后才可乘坐的问题。单人自由骑行靠近智园、鉴湖、西院或东院站，点画面上方的黄色「上车」即可选站。无需刹停或开启彩蛋，途中可以跳过行程，下车继续骑行。

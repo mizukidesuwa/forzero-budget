@@ -1,5 +1,6 @@
 // @ts-check
 import { personalProfileId } from '../core/gameplay-profiles.js';
+import {answer,enterMail,expire,readThread} from './story-mail.js';
 import { createGameplayId } from './gameplay-session.js';
 
 /** @typedef {import('./story-package.js').StoryPackage} StoryPackage */
@@ -28,6 +29,7 @@ export function createCareerRunner({ story, store, startActivity, runId, newId =
   const chapters = new Map(story.chapters.map(chapter => [chapter.id, chapter]));
   const nodes = new Map(story.chapters.flatMap(chapter => chapter.nodes.map(node => [node.id, { chapter, node }])));
   const first = story.chapters[0];
+  const offers=new Map(story.chapters.flatMap(c=>c.nodes.flatMap(n=>(n.notifications??[]).map(note=>[note.id,note]))));
 
   /** @param {Pick<CareerProgress, 'receipts'>} draft @param {CareerRun} run @param {string} nodeId */
   function enter(draft, run, nodeId) {
@@ -37,6 +39,7 @@ export function createCareerRunner({ story, store, startActivity, runId, newId =
     run.nodeId = nodeId;
     run.viewRevision++;
     const node = entry.node;
+    enterMail(run,node);
     if (node.type !== 'end') return;
     if (!run.completedChapters.includes(run.chapterId)) run.completedChapters.push(run.chapterId);
     for (const reward of node.rewards ?? []) {
@@ -49,7 +52,7 @@ export function createCareerRunner({ story, store, startActivity, runId, newId =
     }
     const next = node.nextChapter ? chapters.get(node.nextChapter) : null;
     if (next) enter(draft, run, next.entry);
-    else run.finished = true;
+    else {run.finished = true;expire(run);}
   }
 
   /** @param {CareerRun} run @param {CareerActivityResult} result */
@@ -62,6 +65,9 @@ export function createCareerRunner({ story, store, startActivity, runId, newId =
   function consumeResult(run, result) {
     run.nextTask = null;
     run.lastAttemptId = result.attemptId;
+    const source=run.mail?.letters.find(row=>row.status==='accepted'&&!row.result&&
+      offers.get(row.id)?.options?.some(opt=>opt.optionId===row.reply&&opt.next===run.nodeId));
+    if(source)source.result=result.status;
     run.variables = { ...run.variables, ...result.facts };
   }
 
@@ -73,6 +79,8 @@ export function createCareerRunner({ story, store, startActivity, runId, newId =
     run.nodeId = outcome.nodeId;
     run.completedChapters = [...new Set([...run.completedChapters, ...outcome.completedChapters])];
     run.finished = outcome.finished;
+    const next=nodes.get(run.nodeId);
+    if(next)enterMail(run,next.node);
     for (const [id, receipt] of Object.entries(outcome.receipts)) {
       if (!Object.hasOwn(draft.receipts, id)) draft.receipts[id] = receipt;
     }
@@ -114,6 +122,7 @@ export function createCareerRunner({ story, store, startActivity, runId, newId =
     existing.chapterId = destination.chapter.id;
     existing.nodeId = destination.node.id;
     existing.nextTask = null;
+    enterMail(existing,destination.node);
     existing.viewRevision++;
     return true;
   });
@@ -214,7 +223,41 @@ export function createCareerRunner({ story, store, startActivity, runId, newId =
       const run = store.read().runs[id];
       const node = nodes.get(run.nodeId)?.node;
       return structuredClone({ viewId: viewId(run), chapterId: run.chapterId, nodeId: run.nodeId, type: node?.type, node, finished: run.finished,
-        task: run.nextTask, completedChapters: run.completedChapters, choices:run.choices, variables:run.variables });
+        task: run.nextTask, mail:run.mail, completedChapters: run.completedChapters, choices:run.choices, variables:run.variables });
+    },
+    /** @param {string} token @param {string} thread */
+    readThread(token,thread){
+      return store.transact(draft=>{
+        const run=draft.runs[id];
+        if(!run.mail||viewId(run)!==token||!readThread(run.mail,thread))return false;
+        run.viewRevision++;
+        return true;
+      });
+    },
+    /** Only charge simulated ride time while invitations have a deadline.
+     * @param {number} seconds */
+    elapse(seconds){
+      if(!Number.isFinite(seconds)||seconds<=0)return false;
+      return store.transact(draft=>{
+        const run=draft.runs[id];
+        if(!run.mail?.letters.some(m=>m.status==='pending'&&m.expires!==undefined))return false;
+        run.mail.elapsed+=seconds;
+        expire(run);
+        run.viewRevision++;
+        return true;
+      });
+    },
+    /** @param {string} token @param {string} mailId @param {string} optionId */
+    reply(token,mailId,optionId){
+      return store.transact(draft=>{
+        const run=draft.runs[id];
+        const option=offers.get(mailId)?.options?.find(opt=>opt.optionId===optionId);
+        if(viewId(run)!==token||run.nextTask||run.finished||!option||nodes.get(option.next)?.chapter.id!==run.chapterId||
+          !answer(run,mailId,optionId,option.decline))return false;
+        run.choices['mail:'+mailId]=optionId;
+        enter(draft,run,option.next);
+        return true;
+      });
     },
     /** Persist resumable activity facts only while the matching task owns the session.
      * @param {string} attemptId @param {GameplayFields} facts */
@@ -233,6 +276,7 @@ export function createCareerRunner({ story, store, startActivity, runId, newId =
         const run = draft.runs[id];
         const node = nodes.get(run.nodeId)?.node;
         if (token !== viewId(run) || node?.type !== 'dialogue') return false;
+        if(node.presentation==='phone')answer(run,'node:'+node.id,'next');
         enter(draft, run, node.next);
         return true;
       });
@@ -245,6 +289,7 @@ export function createCareerRunner({ story, store, startActivity, runId, newId =
         if (token !== viewId(run) || node?.type !== 'choice') return false;
         const option = node.options.find(item => item.optionId === optionId);
         if (!option) return false;
+        if(node.presentation==='phone')answer(run,'node:'+node.id,option.optionId);
         run.choices[node.id] = option.optionId;
         enter(draft, run, option.next);
         return true;

@@ -2,6 +2,12 @@
 
 本文档是源码、构建和验证的按需索引，不是第二份开发规则。规则只看仓库根目录的 AGENTS.md。
 
+### 游戏手机与剧情工坊 · 5.7.0
+
+- [剧情包作者指南](src/world/maps/UGC.md#制作配套剧情) 与 [深大示例](scripts/fixtures/phone-story.json)。src/ui/phone/shell.js 管页面和清理，install.js 装配受限接口，ride-apps.js、story-apps.js 实现仪表、地图、消息及日程。src/ui/ride-status.js 显示节点声明的提示。样式见 src/styles/phone.css。
+- src/race/story-package.js、story-mail.js、career-runner.js、career-store.js 校验内容、投递消息和结算。src/ui/story-workshop.js、story-presentation.js、story-visit.js 接入内置作品、外部文件、双界面与到达任务。武理时间与来信见 src/data/whut-agenda.js，手机投影和回复见 src/ui/whut-phone.js。
+- 执行 node scripts/verify-phone.mjs 和 node scripts/verify-phone-browser.mjs --build=dist-v2，后者追加 --story 验实际导入或 --ucl 验更换地图。--platform=mobile 使用触屏模拟。node scripts/verify-whut-browser.mjs --build=dist-v2 --paths 验不看手机骑到、错过、改道、跨日和工坊隔离，--changed 验原地点、群消息和课表同时变更。
+
 ### 武汉理工大学 · 武理的一天
 
 - [勘图、取景和上下层](src/world/maps/campus-plan/WHUT.md) 对应 `src/data/whut.js`、`src/world/maps/whut.js`、`src/world/maps/campuses/underpass.js` 及 `src/world/assets/{whut-landmarks,underpass}.js`。常规多人、挑战和工坊共用 `src/data/maps.cjs`。车群与临时事件沿用 `commute.js` 和 `traffic-sites.js`。
@@ -10,8 +16,8 @@
 - `node scripts/verify-whut-browser.mjs` 默认读取隔离预览。可选 `--platform=mobile` 测触屏，`--day` 跑至次日，`--skip` 跳过首程校车，`--branches` 验取消、读档、迟到、自习、换图与替换活动，`--english` 验英文，`--memory` 验连续换图。用 `--build` 与 `--out` 指定构建和证据目录。
 - `FORZERO_RELEASE_DIR` 指向预览内 desktop，运行 `node scripts/verify-four-player.mjs --campus=whut --course=morning --drive --rush --network-only`。性能入口 `node scripts/verify-player-performance.mjs --map=whut --traffic=rush --hardware --section=morning,924`，用 `FORZERO_BUILD_DIR` 指向预览。
 
-- 第二轮用 `npm run build -- --pages --out=dist-v2/whut2-preview` 隔离出包。`whut-grounds.js` 布置停车、街具、林荫和城市远景，发射器在 `src/world/assets/whut-street.js`。彩蛋的定向车流用 `src/data/commute.js` 的 schoolRush 和 schoolFlow。事件前置条件与日记在 `src/data/whut-events.js`。`src/data/whut-messages.js` 负责按里程、时段和地点投递，保存本日已见消息，处理闲聊和邀约。`src/ui/whut-board.js` 分开显示「今日」行程和单条对话。街机对应 `src/{data,render,ui,world/assets}/whut-arcade.js`，站姿在 `src/ride/models.js` 的 standingRider。
-- `verify-whut-browser.mjs` 追加 `--moving` 实测行驶中打开「今日」、近站上车和变更行程，`--bump` 实测博学楼前路低速起伏与高速落地，`--chat` 实测骑行中收到闲聊、直接回复及消退，`--parcel` 核对邀请、未读续玩、拒绝、直接骑远及到站揭晓，`--open` 实测跨日及跨周，`--arcade` 测过场和恢复，`--public` 验公共照明。指定测试用 `WHUT_ENCODER` 为本地 FFmpeg 路径后，`--arcade` 同步输出画面，`--film` 录南湖到西院两段校车。运行游戏不依赖编码器。`node scripts/verify-whut-motion.mjs` 采集双洞运动，`--before` 指向旧试玩，`--matrix` 加双向、晴雨夜和镜头，另加 `--mobile` 验触屏视口。
+- 第二轮用 `npm run build -- --pages --out=dist-v2/whut2-preview` 隔离出包。`whut-grounds.js` 布置停车、街具、林荫和城市远景，发射器在 `src/world/assets/whut-street.js`。彩蛋的定向车流用 `src/data/commute.js` 的 schoolRush 和 schoolFlow。事件前置条件与日记在 `src/data/whut-events.js`。`src/data/whut-messages.js` 负责按里程、时段和地点投递，保存本日已见消息，处理闲聊和邀约。`src/ui/whut-board.js` 提供路上事件的规则提示和现场回复。街机对应 `src/{data,render,ui,world/assets}/whut-arcade.js`，站姿在 `src/ride/models.js` 的 standingRider。
+- `verify-whut-browser.mjs` 追加 `--moving` 实测行驶中打开课表、近站上车和变更行程，`--bump` 实测博学楼前路低速起伏与高速落地，`--chat` 实测骑行中收到闲聊、直接回复及消退，`--parcel` 核对邀请、未读续玩、拒绝、直接骑远及到站揭晓，`--open` 实测跨日及跨周，`--arcade` 测过场和恢复，`--public` 验公共照明。指定测试用 `WHUT_ENCODER` 为本地 FFmpeg 路径后，`--arcade` 同步输出画面，`--film` 录南湖到西院两段校车。运行游戏不依赖编码器。`node scripts/verify-whut-motion.mjs` 采集双洞运动，`--before` 指向旧试玩，`--matrix` 加双向、晴雨夜和镜头，另加 `--mobile` 验触屏视口。
 - 5.6.2 的自由骑行和彩蛋共用 `src/world/school-shuttle.js` 的站亭、停靠点判定与线路采样，以及 `src/ui/whut-day.js` 的上车按钮和乘车流程。自由乘车由 `campus-shuttle` 管理暂停、退出和切换活动。剧情乘车沿用原任务。
 - 运行 `node scripts/verify-whut-browser.mjs --free-shuttle --build=dist-v2/whut-5.6.2 --out=dist-v2/whut-5.6.2-checks` 验证默认关彩蛋时的四站换乘、站亭侧上车、暂停、退出及存档隔离。加 `--platform=mobile` 验触屏。
 - 第二轮验收记录在 `dist-v2/whut2-evidence`。完成对应测试并归档各平台的原始 JSON、截图、灯光采样及本机运行日志后，`node scripts/build-whut-preview.mjs` 用 `scripts/fixtures/whut-play.html` 整理本地交付。`node scripts/verify-whut-browser.mjs --play` 核对页面、链接、地图入口及彩蛋，追加 `--platform=mobile` 核对手机。

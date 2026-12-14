@@ -79,6 +79,7 @@ import { createRideSession } from './ride-session.js';
 import { installSchoolDay } from './whut-day.js';
 import { shuttleShape } from '../world/school-shuttle.js';
 import { createCareerRuntime } from './career-runtime.js';
+import { installPhone } from './phone/install.js';
 import { installStoryWorkshop } from './story-workshop.js';
 import { createCourierControls, registerCourierActivity } from './courier-activity.js';
 import { initCustomSounds, playCustomSound, updateRideAudio } from './audio.js';
@@ -879,11 +880,15 @@ async function run() {
     focusStage();
   });
   settings.initSettings(initMapReplay);
-  installStoryWorkshop({ career, race, openSettings, closeSettings });
   const school=installSchoolDay({career,race,clearInput,focusStage,closeSettings,pauseTrial,
     getSkin:()=>vehicleSkin(ownSkin,race.rider.vehicle).skin,
     available:()=>ready&&!pendingCampus&&!rideClips.playing,
     resetView:()=>{cameraRevision++;priorTimestamp=undefined;openMap(false);focusStage();}});
+  const stories=installStoryWorkshop({career,race,openSettings,closeSettings,clearInput,focusStage,builtins:[school.work]});
+  const phone=installPhone({race,career,source:()=>school.phone??stories.phone,
+    status:()=>school.controls?school.status:stories.phone?.status(),controls:()=>school.controls,mapControls,mapOpen:()=>mapOpen,focusStage,setPaused:setTrialPaused,
+    available:()=>ready&&!pendingCampus&&!settingsOpen&&!rideClips.playing&&!school.dialogue&&!stories.dialogue&&!ShadowChase.active,
+    resetInput:()=>{driveInput.releaseControls();priorTimestamp=undefined;}});
   installMenus(race, getActiveCampus);
   document.body.classList.add('rcReady');
   setActiveWeather(preferences.weather);
@@ -1110,7 +1115,7 @@ async function run() {
         trafficModels.push([courierBeacon,placement([tp[0],tp[1],tp[2]],0,waterTime*1.5,0)]);
       }
     }
-    const destination=school.target;
+    const destination=school.target??stories.target;
     if(destination) trafficModels.push([courierBeacon,placement(destination,0,waterTime*1.5,0)]);
     if(currentWeather().rain&&!world.rainPuddles) {
       world.rainPuddles=[[new gpu.Mesh(rainPuddleShape(getActiveCampus())),placement([0,0,0],0,0,0)]];
@@ -1238,6 +1243,7 @@ async function run() {
     const travelling = Boolean(pendingCampus);
     if (pendingCampus && !getCampusProvider(pendingCampus.destination)?.prepareScene?.() && now >= pendingCampus.at) completeTravel();
     tickOnline(now);
+    phone.sync();
     rideSession.syncWeather(school.weather);
     const { wallTime, dt } = frameTime(now, priorTimestamp);
     if(mapOpen) updateMapReplay(dt);
@@ -1246,7 +1252,7 @@ async function run() {
     const chaseSnap = getOnlineRoom() ? getOnlineChaseSnapshot(now) : null;
     if(chaseSnap?.active) rideSession.syncChaseClock(now,dt);
     const roomRacing = getOnlineRoom()?.state.phase==='race' && !getOnlineRoom().retired && (race.phase!=='free' || Boolean(chaseSnap?.active));
-    const freeRunning = !rideClips.playing&&!getOnlineRoom()&&!settingsOpen&&!pendingCampus&&!ui.seedDialog.open&&!ui.friendDialog.open&&!ui.onlineDialog.open&&!ui.medalDialog?.open&&!ui.travelDialog.open;
+    const freeRunning = !stories.dialogue&&!rideClips.playing&&!getOnlineRoom()&&!settingsOpen&&!pendingCampus&&!ui.seedDialog.open&&!ui.friendDialog.open&&!ui.onlineDialog.open&&!ui.medalDialog?.open&&!ui.travelDialog.open;
     const chaseLocked = (!getOnlineRoom() && ShadowChase.phase === 'headstart') ||
       Boolean(chaseSnap && (chaseSnap.phase === 'count' || chaseSnap.hunterLocked || chaseSnap.isCaught));
     const riding = (roomRacing || freeRunning) && !travelling && !mapOpen && !settingsOpen &&
@@ -1266,6 +1272,7 @@ async function run() {
       now, dt, wallTime, roomRacing, freeRunning, chaseLocked,
     });
     school.tick(schoolStep);
+    stories.tick(schoolStep);
     const simulationMs = performance.now() - simulationStart;
     if (typeof updateRideAudio === 'function') updateRideAudio(race.rider, dt, !rideClips.playing && !settingsOpen && !race.paused && !mapOpen && !pendingCampus && !school.dialogue,school.ambience);
     const progressChanged = previousPhase !== race.phase || previousPaused !== race.paused || previousGate !== race.nextGate || previousChasePhase !== ShadowChase.phase;
@@ -1287,7 +1294,7 @@ async function run() {
     }
     const sceneMs = performance.now() - sceneStart;
     if (updates.map) {
-      renderCampusMap(map, race, !mapOpen, mapOpen && zoomMap, mapControls.currentOverlay(),school.line);
+      renderCampusMap(map, race, !mapOpen, mapOpen && zoomMap, mapControls.currentOverlay(),school.line??stories.line);
       lastMap = map;
       lastMapAt = now;
     }

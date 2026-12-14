@@ -47,6 +47,8 @@ export const checks = Object.freeze({
   'ride-controls': check('scripts/verify-ride-controls.mjs'),
   'runtime-architecture': check('scripts/verify-runtime-architecture.mjs'),
   'chase-blind': check('scripts/verify-chase-blind.mjs'),
+  phone: check('scripts/verify-phone.mjs'),
+  'phone-browser': check('scripts/verify-phone-browser.mjs','activities',{args:['--build=dist-v2','--platform=mobile','--story']}),
   career: check('scripts/verify-career.mjs'),
   'route-builder-chase': check('scripts/verify-route-builder-chase.mjs'),
   'district-chase': check('scripts/verify-district-chase.mjs'),

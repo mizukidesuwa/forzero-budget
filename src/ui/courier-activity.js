@@ -27,7 +27,7 @@ export function registerCourierActivity(race,getName=()=>riderName()) {
     const target=landmarkId?content.landmark(landmarkId):null;
     if (landmarkId?!target:!courierLandmarks(mapId).length) return {reason:'landmark-unavailable'};
     const profile=bindGameplayProfile(profileId);
-    const storyOnly=mapId==='whut'&&Boolean(/** @type {{storyOnly?:boolean}} */(request)?.storyOnly);
+    const storyOnly=Boolean(/** @type {{storyOnly?:boolean}} */(request)?.storyOnly);
     const replay=target?createCourierRecording():null;
     const name=riderName(getName());
     return {
