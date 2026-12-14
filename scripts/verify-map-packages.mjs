@@ -1,4 +1,5 @@
 import { createMapPackageScene } from '../src/world/map-package-scene.js';
+import { readRaceEnvironmentKey } from '../src/race/environment-key.js';
 import { deckFixture, deliveryStory } from './fixtures/deck-contract.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -962,12 +963,27 @@ try {
   async function key(type) {
     return rpc('Input.dispatchKeyEvent', { type, key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38, nativeVirtualKeyCode: 38 }, sessionId);
   }
-  async function finishHarbor() {
+  async function finishHarbor(trafficNonce=null) {
     await evaluate(`(() => {
       const { race, ui } = __FORZERO__;
       const gas = { gas: true, brake: false, left: false, right: false, sprint: false };
       ui.exitActivity.click();
-      ui.startTrial.click();
+      // Isolate the collision revision. Reuse only the previous run's
+      // traffic draw, leaving the complete environment comparison intact.
+      const nonce = ${JSON.stringify(trafficNonce)};
+      const random = crypto.getRandomValues;
+      try {
+        if (nonce !== null) crypto.getRandomValues = function(values) {
+          if (values instanceof Uint32Array && values.length === 1) {
+            values[0] = nonce;
+            return values;
+          }
+          return random.call(this, values);
+        };
+        ui.startTrial.click();
+      } finally {
+        if (nonce !== null) delete crypto.getRandomValues;
+      }
       for (let tick = 0; tick < 120 * 60 && ['count', 'race'].includes(race.phase); tick++) race.step(gas);
     })()`);
     assert.equal(await evaluate('__FORZERO__.race.phase'), 'done', 'Harbor must complete the whole course through gameplay');
@@ -1169,7 +1185,9 @@ try {
     await importPackage(incompatible, false, /requires forzero-map version 1/);
     await importPackage(conflicted, false, /revision is already installed/);
     assert.equal(await evaluate(currentMapState), beforeErrors, 'Invalid imports must leave the active map, library and score intact');
-    await finishHarbor();
+    const oldSeed = readRaceEnvironmentKey(oldGhost.course.environment)?.trafficSeed;
+    assert.match(oldSeed, /^dc1-[0-6]-[0-9]+$/, 'The first launch must use the versioned traffic schedule');
+    await finishHarbor(Number(oldSeed.split('-')[2]));
     const currentGhost = await exportGhost('Harbor v2');
     assert.equal(currentGhost.course.mapRevision, '2');
     assert.equal(currentGhost.course.rulesRevision, RIDE_RULES_REVISION);
