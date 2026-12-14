@@ -31,7 +31,9 @@ async function evaluate(expression) {
   return result.value;
 }
 async function wait(test,ms=25000) {
-  const deadline=Date.now()+ms;
+  // Hosted software rendering can advance the ride clock much slower than wall time.
+  // Keep the same controls, in-game deadlines, gates and arrival assertions.
+  const deadline=Date.now()+ms*(process.env.FORZERO_BROWSER_FUNCTIONAL_ONLY==='1'?8:1);
   while(!await evaluate(test)) {
     if(Date.now()>deadline) throw Error(test+' '+JSON.stringify(await evaluate('[issues,globalThis.__FORZERO__?.race?.rider.position,schoolTarget.textContent]')));
     await delay(45);
