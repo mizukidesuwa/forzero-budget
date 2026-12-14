@@ -90,5 +90,5 @@ export function bindMapNavigation(canvas,{redraw,select,locate,fit,overview,clea
   get('mapLocate').onclick=()=>{const points=locate();if(points.length){frameMap(canvas,points);invalidate();}};
   get('mapFit').onclick=()=>{frameMap(canvas,fit());invalidate();};
   update();
-  return {reset,dragging:()=>dragged&&pointers.size>0};
+  return {reset,focus(point){frameMap(canvas,[point]);draw();},dragging:()=>dragged&&pointers.size>0};
 }

@@ -15,6 +15,8 @@ export function createDriveInput(touchPad, { enabled, touchSize }) {
   const buttons = Array.from(touchPad?.querySelectorAll('[data-drive]') ?? []);
   const steerPad = touchPad?.querySelector('.touch-steer');
   const keys = new Set(), touches = new Map(), steeringTouches = new Map(), changes = [];
+  const blockedKeys=new Set();
+  let waitForNeutral=false;
   let applied = neutralDrive, brakePress = 0, braking = false;
   let keyboardAxis = 0, steerSince = 0, pad = neutralPad, nextVibration = 0, priorImpact = 0, priorRider = null;
 
@@ -70,6 +72,10 @@ export function createDriveInput(touchPad, { enabled, touchSize }) {
       gas: gas > threshold ? gas : 0,
       sprint: Boolean(device?.buttons[0]?.pressed),
     };
+    if(waitForNeutral&&device){
+      if(next.steering||next.gas||next.brake||next.sprint)return;
+      waitForNeutral=false;
+    }
     if (next.steering !== pad.steering || next.gas !== pad.gas || next.brake !== pad.brake || next.sprint !== pad.sprint) {
       pad = next;
       queue({ timeStamp: now });
@@ -208,11 +214,13 @@ export function createDriveInput(touchPad, { enabled, touchSize }) {
     pollGamepad,
     hasKey: code => driveCodes.has(code),
     press(event) {
-      if (keys.has(event.code) || (event.repeat && driveCodes.get(event.code) === 'sprint')) return;
+      if (keys.has(event.code) || event.repeat&&(blockedKeys.has(event.code)||driveCodes.get(event.code)==='sprint')) return;
+      blockedKeys.delete(event.code);
       keys.add(event.code);
       queue(event);
     },
     release(event) {
+      blockedKeys.delete(event.code);
       if (keys.delete(event.code)) queue(event);
     },
     at(time) {
@@ -222,6 +230,11 @@ export function createDriveInput(touchPad, { enabled, touchSize }) {
     keepHeld() {
       changes.length = 0;
       applied = snapshot(performance.now());
+    },
+    releaseControls() {
+      for(const code of keys)blockedKeys.add(code);
+      this.clear();
+      waitForNeutral=true;
     },
     clear() {
       keys.clear();

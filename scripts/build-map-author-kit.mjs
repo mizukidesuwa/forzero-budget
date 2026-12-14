@@ -62,7 +62,11 @@ export async function makeMapAuthorKit(version) {
     catalogMarkdown.push('', 'Emitter source in `' + asset.source + '`.', '');
   }
   const html = await makeMapEditorPage();
+  const guide=(await readFile(join(root,'src/world/maps/UGC.md'),'utf8'))
+    .replaceAll('../../../scripts/fixtures/phone-story.json','phone-story.json')
+    .replaceAll('../../ui/phone/','src/ui/phone/');
   const data = [
+    ['README.md',guide],
     ['map-editor.html', html],
     ['MAP-KIT.json', encode(kit)],
     ['ASSETS.md', catalogMarkdown.join('\n')],
@@ -70,7 +74,9 @@ export async function makeMapAuthorKit(version) {
     ['package.json', encode({ private: true, type: 'module' })],
   ];
   const sources = [
-    ['README.md', 'src/world/maps/UGC.md'],
+    ['phone-story.json','scripts/fixtures/phone-story.json'],
+    ['src/ui/phone/shell.js','src/ui/phone/shell.js'],
+    ['src/ui/phone/ride-apps.js','src/ui/phone/ride-apps.js'],
     ...releaseMapPacks.map(file => [file, join(releaseMapDirectory, file)]),
     ['LICENSE', 'LICENSE'],
     ...collectRelativeModules(Object.values(mapAssetDefinitions).map(asset => asset.source)).map(file => [file, file]),

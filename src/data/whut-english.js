@@ -35,10 +35,9 @@ export const schoolEnglish=Object.freeze({
 });
 
 /** @param {string} id @param {import('./whut-day.js').SchoolSchedule} day
- * @param {Record<string,string>} choices @param {Record<string,unknown>} facts @param {string} limit */
-export function englishSchoolMessage(id,day,choices,facts,limit) {
+ * @param {Record<string,string>} choices @param {Record<string,unknown>} facts */
+export function englishSchoolMessage(id,day,choices,facts) {
   const {regular,meeting,weekday}=day;
-  if(id==='roll')return ['07:56 · Roll call','Jianhu Main Hall · '+limit+' left.\nI saved you a seat. Start by unlocking your bike. Flying can wait.\nTap Board near Zhiyuan, 61 m ahead.'];
   if(id==='lunch')return ['11:48 · Roommate','Waiting at Jianhu stop. Could you bring hot dry noodles from downstairs? Sauce on the side, please!'];
   if(id==='notice')return ['14:35 · '+(regular?'Weekly meeting':'Extra meeting'),
     meeting==='online'?'Room full. We’re meeting online. Look for the link in last week’s chat.':

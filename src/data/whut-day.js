@@ -4,7 +4,8 @@ import { randomSource } from '../core/math.js';
 
 /** Times are game minutes. Motion, waiting and arrival use simulated seconds. */
 export const schoolDay=Object.freeze({
-  lightsOut:23*60, morning:7*60+56, limit:210, arrive:10, stop:1.15, stationRadius:22, cruise:16, accel:2.5, layover:1.6, saveEvery:4,
+  lightsOut:23*60, morning:7*60+56, classStart:8*60, deadline:8*60+5, classEnd:9*60, limit:210,
+  lunchEnd:810,meetingEnd:1020,changeAt:12*60, arrive:10, stop:1.15, stationRadius:22, cruise:16, accel:2.5, layover:1.6, saveEvery:4,
   nightStart:19*60,dayLength:7,reroute:28,nearTurn:17,advance:10,hold:.65,reminderAt:27,noticeCooldown:18,
   homePace:.25,dormTime:22*60+57,regular:0,extraChance:.42,closedChance:.18,
   times:{lunch:11*60+48,meeting:14*60+35,evening:19*60+10,one:20*60+28,again:22*60+46,library:21*60+15},
@@ -21,6 +22,8 @@ export const schoolDay=Object.freeze({
 export function schoolTask(id) {
   return typeof id==='string'&&Object.hasOwn(schoolDay.tasks,id);
 }
+/** @type {Record<string,import('../race/story-package.js').LocalAction>} */
+export const schoolActions={'campus-ride':p=>p.mapId==='whut'&&p.mapRevision==='whut-1'&&schoolTask(p.task)};
 /** The first day teaches the route. Each following week draws its own extra meetings.
  * @param {number} day @param {number} seed */
 export function scheduleDay(day,seed) {
@@ -39,49 +42,61 @@ export function scheduleDay(day,seed) {
     label:'第 '+(Math.floor(day/7)+1)+' 周　周'+'一二三四五六日'[weekday]};
 }
 
-/** @param {TaskId} id @param {string} next @returns {import('../race/story-package.js').ActivityNode} */
-function ride(id,next) {
+/** @param {TaskId} id @param {string} next @param {boolean} [cancelled] @returns {import('../race/story-package.js').StoryNode} */
+function ride(id,next,cancelled=false) {
   const branches=/** @type {import('../race/story-package.js').StoryBranch[]} */([]);
-  for(const [equals,to] of Object.entries({mall:'game',free:'roam',outing:'report',roll:'roll',lunch:'lunch',
+  for(const [equals,to] of Object.entries({mall:'game',free:'roam',outing:'report',goLesson:'lesson',goMeet:'meet',goMove:'move',lunch:'lunch',
     notice:'notice',library:'library',goMall:'mall',goHome:'home',goStudy:'study',sleep:'summary'}))
     branches.push({status:'completed',fact:'arrived',equals,next:to});
+  if(id==='roam')branches.push({status:'completed',fact:'arrived',equals:'lesson',next:cancelled?'closed':'here'});
   branches.push({status:'completed',next});
-  if(id==='lesson')branches.push({status:'failed',next:'late'});
-  return {type:'activity',id,action:'campus-ride',parameters:{mapId:'whut',mapRevision:'whut-1',task:id},
+  if(id==='lesson'||id==='roam')branches.push({status:'failed',next:'late'});
+  const status=({roam:'lesson',lesson:'lesson',walk:'lesson',meet:'project',move:'project',study:'study',home:'home',mall:'mall'})[id];
+  return {type:'activity',id,status,action:'campus-ride',parameters:{mapId:'whut',mapRevision:'whut-1',task:id},
     branches,fallback:id};
 }
 /** @param {string} id @param {string} speaker @param {string} text @param {string} next @returns {Node} */
-const say=(id,speaker,text,next)=>({type:'dialogue',id,speaker,text,next});
-/** @param {string} id @param {[string,string,string][]} choices @returns {Node} */
+const say=(id,speaker,text,next)=>({type:'dialogue',presentation:'dialogue',id,speaker,text,next});
+/** @param {string} id @param {[string,string,string][]} choices @returns {import('../race/story-package.js').ChoiceNode} */
 const choose=(id,choices)=>({type:'choice',id,options:choices.map(([optionId,text,next])=>({optionId,text,next}))});
 /** @param {SchoolSchedule} schedule @returns {import('../race/story-package.js').StoryPackage} */
 export function whutStory({meeting,cancelled}) {
-  const afternoon=meeting==='none'?'library':'notice';
   const join=meeting==='online'?'online':meeting==='move'?'move':'meet';
-  return {schemaVersion:1,id:'whut-day',version:'2',chapters:[{
-    id:'morning',entry:'roll',nodes:[
-      choose('roll',[['bus','去智园站坐校车','walk'],['ride','我自己骑','lesson'],['open','今天自由安排','roam'],['skip','翘掉早八，睡到午饭','roam']]),
+  const people=[{id:'room',name:'室友阿哲'},{id:'class',name:'班群'},{id:'project',name:'项目群'}];
+  const place=(/** @type {string} */landmarkId)=>({mapId:'whut',mapRevision:'whut-1',landmarkId});
+  /** @param {string} id @param {string} conversation @param {string} text @param {[string,string,string][]} options @returns {Node} */
+  const chat=(id,conversation,text,options)=>({...choose(id,options),conversation,text,presentation:'phone'});
+  return {format:'forzero-story',schemaVersion:2,id:'whut-day',version:'3',
+    requires:['messages','map','schedule'],contacts:people,conversations:people.map(p=>({id:p.id,title:p.name,contact:p.id})),
+    schedule:[{id:'lesson',time:'08:00',title:'早八',place:place('hall')},
+      {id:'project',time:'14:35',title:'周会',place:place(meeting==='move'?'east':'pegasus')},
+      {id:'home',time:'23:00',title:'智园宿舍',place:place('dorm')},
+      {id:'mall',time:'19:10',title:'佰港城',place:place('mall')},
+      {id:'food',time:'11:48',title:'帮带午饭',place:place('jianhu')},
+      {id:'study',time:'19:10',title:'晚自习',place:place('library')}],
+    chapters:[{
+    id:'morning',entry:'roam',nodes:[
       ride('walk','lesson'),ride('lesson',cancelled?'closed':'here'),
-      say('here','同桌','你到得正好！老师刚念到你前面那个名字。','lunch'),
-      say('closed','课代表 · 1 条未读','今天停课。消息发早了怕你没醒，特地等你到教室再发。','lunch'),
-      say('late','同桌','点名结束了，靠窗那把椅子还给你留着。下次咱俩都把闹钟放在床下吧。','lunch'),
-      ride('roam','roam'),say('report','校园消息','收到新回复。','roam'),
-      choose('lunch',[['yes','帮带一份热干面','food'],['no','先顾好自己的午饭','pass'],['open','先去别处逛逛','roam']]),
-      {type:'activity',id:'food',action:'courier',parameters:{mapId:'whut',mapRevision:'whut-1',landmarkId:'jianhu'},
+      say('here','同桌','你到得正好！老师刚念到你前面那个名字。','roam'),
+      say('closed','课代表 · 1 条未读','今天停课。消息发早了怕你没醒，特地等你到教室再发。','roam'),
+      say('late','同桌','点名结束了，靠窗那把椅子还给你留着。下次咱俩都把闹钟放在床下吧。','roam'),
+      ride('roam','roam',cancelled),say('report','校园消息','收到新回复。','roam'),
+      chat('lunch','room','帮我带份午饭？',[['yes','帮带一份热干面','food'],['no','先顾好自己的午饭','pass'],['open','先去别处逛逛','roam']]),
+      {type:'activity',id:'food',status:'food',action:'courier',parameters:{mapId:'whut',mapRevision:'whut-1',landmarkId:'jianhu'},
         branches:[{status:'completed',next:'thanks'},{status:'failed',next:'cold'},
           {status:'cancelled',fact:'landmarkId',equals:'jianhu',next:'roam'}],fallback:'food'},
-      say('thanks','室友','拿到了！你连筷子都带了，今天我帮你收衣服。',afternoon),
-      say('cold','室友','面已经坨成饼了。没事，我本来也在纠结吃面还是吃饼。',afternoon),
-      say('pass','室友','行，我自己下楼。顺便帮你给洗衣机里的衣服排个号。',afternoon),
-      choose('notice',[['join',meeting==='online'?'点开会议链接':meeting==='move'?'改去东院教四楼':'赶去飞马广场',join],['decline','发请假消息','leave'],['open','先不回群消息','roam']]),
+      say('thanks','室友','拿到了！你连筷子都带了，今天我帮你收衣服。','roam'),
+      say('cold','室友','面已经坨成饼了。没事，我本来也在纠结吃面还是吃饼。','roam'),
+      say('pass','室友','行，我自己下楼。顺便帮你给洗衣机里的衣服排个号。','roam'),
+      chat('notice','project','周会的时间定了。',[['join',meeting==='online'?'点开会议链接':meeting==='move'?'改去东院教四楼':'赶去飞马广场',join],['decline','发请假消息','leave'],['open','先不回群消息','roam']]),
       ride('meet',meeting==='cancel'?'cancel':'minutes'),ride('move','minutes'),
-      say('minutes','会议纪要','第一项，减少周会。第二项，下次开会聊聊怎么减少周会。','library'),
-      say('cancel','项目群 · 刚刚','周会取消！可以在飞马广场原地拍一张合照，证明我们本来打算开会。','library'),
+      say('minutes','会议纪要','第一项，减少周会。第二项，下次开会聊聊怎么减少周会。','roam'),
+      say('cancel','项目群 · 刚刚','周会取消！可以在飞马广场原地拍一张合照，证明我们本来打算开会。','roam'),
       say('online','项目群 · 语音转文字','“听得到吗？”\n“听得到。”\n“好，那今天就到这里。”','library'),
-      say('leave','项目群','收到。纪要只有一行，发给你比念给你慢。','library'),
-      choose('library',[['study','去图书馆自习','study'],['mall','绕去维佳佰港城','mall'],['open','今天没有安排','roam'],['back','现在就回去','home']]),
+      say('leave','项目群','收到。纪要只有一行，发给你比念给你慢。','roam'),
+      chat('library','room','晚上一起去自习？',[['study','去图书馆自习','study'],['mall','绕去维佳佰港城','mall'],['open','今天没有安排','roam'],['back','现在就回去','home']]),
       ride('study','quiet'),ride('mall','quiet'),
-      say('quiet','21:15　自习室','本来只想去图书馆给手机充电，结果顺手写完了作业。窗外的校车已经往回开了。','home'),
+      say('quiet','21:15　自习室','本来只想去图书馆给手机充电，结果顺手写完了作业。窗外的校车已经往回开了。','roam'),
       choose('game',[['one','就打一把','show'],['learn','今天要学习','study'],['open','先去别处逛逛','roam']]),
       say('show','滴蜡DX','就打一把','unread'),
       say('encore','滴蜡DX','真是最后一把','last'),
@@ -97,10 +112,10 @@ export function whutStory({meeting,cancelled}) {
 
 /** Old saves referred to three chapters. Stable node IDs now live together so
  * that branch jumps can happen in either direction without a second engine.
- * @param {ReturnType<typeof whutStory>} story */
-export function schoolMigration(story) {
+ * @param {ReturnType<typeof whutStory>} story @param {string} [fromVersion] */
+export function schoolMigration(story,fromVersion='1') {
   const nodes=Object.fromEntries(story.chapters[0].nodes.map(n=>[n.id,n.id]));
-  return {fromVersion:'1',nodes:{...nodes,noon:'lunch',evening:'library'}};
+  return {fromVersion,nodes:{...nodes,roll:'roam',noon:'roam',evening:'roam',lunch:'roam',notice:'roam',library:'roam'}};
 }
 
 /** @param {SchoolSchedule} schedule @param {Record<string,string>} choices @param {Record<string,unknown>} facts */

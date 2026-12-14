@@ -2,12 +2,14 @@ import assert from 'node:assert/strict';
 import { mkdir,writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import * as game from '../src/test-exports.js';
-import { daySummary,scheduleDay,schoolDay,whutStory } from '../src/data/whut-day.js';
+import { daySummary,schoolActions,scheduleDay,schoolDay,whutStory } from '../src/data/whut-day.js';
 import { campusEvents,nearbyEvents,newDiary,recordEvent,outing } from '../src/data/whut-events.js';
 import { trafficAtMinute,schoolRush } from '../src/data/commute.js';
 import { sessionSeed,tideAt } from '../src/data/traffic-session.js';
 import { answerMessage,chats,checkMessages,incoming,letter } from '../src/data/whut-messages.js';
-import { openBoard,openLetter,reply } from '../src/ui/whut-board.js';
+import {schoolPhone} from '../src/ui/whut-phone.js';
+import {schoolClock,schoolTime,rollSeconds} from '../src/data/whut-agenda.js';
+import { reply } from '../src/ui/whut-board.js';
 import { whut } from '../src/data/whut.js';
 import { transitSites } from '../src/world/geometry.js';
 import { arcade,arcadePose } from '../src/data/whut-arcade.js';
@@ -24,16 +26,27 @@ const id='whut',provider=game.getCampusProvider(id);
 game.setActiveCampus(id);
 game.buildRidingScene(id);
 const q=game.createWorldQuery(id),graph=provider.buildNetwork();
-const content={map:(map,revision)=>map===id&&revision==='whut-1',
+const content={localActions:schoolActions,apps:['schedule','map','messages'],map:(map,revision)=>map===id&&revision==='whut-1',
   landmark:spec=>game.courierLandmarks(id).find(l=>l.id===spec.landmarkId)};
 const days=[];
+assert.equal(rollSeconds(schoolDay.morning),210);
+assert.equal(schoolTime(schoolDay.morning,210,false),schoolDay.deadline);
+for(const n of [0,48,209,210,290,391]){
+  const skipped=schoolTime(schoolDay.morning,n,false);
+  let riding=schoolDay.morning;
+  for(let i=0;i<n*60;i++)riding=schoolTime(riding,1/60,false);
+  assert.ok(Math.abs(skipped-riding)<1e-6);
+}
 for(let day=0;day<28;day++) {
   const schedule=scheduleDay(day,42070);
   assert.deepEqual(schedule,scheduleDay(day,42070));
   assert.ok(!(schedule.regular&&schedule.extra));
   assert.equal(schedule.meeting!=='none',schedule.regular||schedule.extra);
   const story=loadStoryPackage(whutStory(schedule),content);
-  assert.equal(story.chapters[0].entry,'roll');
+  assert.equal(story.chapters[0].entry,'roam');
+  assert.equal(story.schemaVersion,2);
+  assert.equal(story.version,'3');
+  assert.throws(()=>loadStoryPackage(story,{...content,localActions:undefined}),/校内任务/);
   assert.notEqual(daySummary(schedule,{again:'last'},{late:true}),daySummary(schedule,{},{late:false}));
   days.push(schedule);
 }
@@ -196,19 +209,23 @@ for(const e of campusEvents){
   }
   assert.ok(delivered,'No message at '+origin+' for '+e.id);
   for(const en of [false,true]){
-    let screen;
     const label=en?e.en:e.title,request=en?e.enText:e.text;
-    const panel=(title,text,buttons)=>{screen={title,text,buttons};};
-    openBoard({day:date,diary,minute,panel,choices:{},en,time:String,task:'roam'});
-    assert.ok(!screen.buttons.some(([title])=>campusEvents.some(item=>title===item.title||title===item.en)));
-    assert.doesNotMatch(screen.buttons.map(([title])=>title).join(' '),/附近|Nearby|[·•]/i);
-    const note=letter(e,en),actions=[];
-    openLetter({message:e,minute,time:String,panel,en,task:'roam',answer:a=>actions.push(a)});
-    assert.ok(note.sender&&screen.title.includes(note.sender)&&screen.title.includes(minute));
+    const book=newDiary(diary,true);
+    Object.assign(book.inbox,{id:e.id,minute,at:12});
+    const phone=schoolPhone({day:date,diary:book,story:whutStory(date),en:()=>en,t:s=>s,
+      state:()=>({valid:true,minute,elapsed:12,choices:{},variables:{},task:'roam'}),copy:()=>['',''],
+      checkpoint(){},depart(){throw Error('Reading a message started an activity');}});
+    phone.update();
+    const titles=phone.schedule().items.map(item=>item.label??item.action.text);
+    assert.ok(!titles.some(title=>campusEvents.some(item=>title===item.title||title===item.en)));
+    assert.doesNotMatch(titles.join(' '),/附近|Nearby|[•]/i);
+    const note=letter(e,en),screen=phone.chat.messages().find(m=>m.id===e.id);
+    assert.ok(note.sender&&screen.title&&screen.time===schoolClock(minute),e.id);
     assert.ok(screen.text.includes(label)&&screen.text.includes(request));
-    assert.equal(screen.buttons[0][0],note.answer);
-    for(const [,click] of screen.buttons)click();
-    assert.deepEqual(actions,['yes','no','ignore']);
+    assert.equal(screen.actions[0].text,note.answer);
+    assert.deepEqual(screen.actions.map(b=>b.id),['yes','no']);
+    phone.chat.read(screen.thread);
+    assert.equal(book.mail.letters.find(m=>m.id===e.id).status,'pending');
     assert.ok(!screen.text.includes(reply(e,false,en)));
   }
   const available=(d,diary,time,r=0)=>nearbyEvents(d,diary,time,()=>r).some(row=>row.id===e.id);

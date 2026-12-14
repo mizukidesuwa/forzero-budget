@@ -63,6 +63,8 @@ const responses={
   bus2:['要冰的对吧','Iced, right?'],paper0:['啊？我去看看','Let me check'],
   night0:['顺路，我去拿','I’m on my way'],east1:['书给我吧','Pass me the book'],
 };
+/** @param {string} id */
+export function roadMessage(id){return all.get(id);}
 /** @param {Diary} diary */
 export function incoming(diary) {
   return all.get(diary.inbox.id);

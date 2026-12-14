@@ -75,7 +75,10 @@ for (const file of ['src/future-module/new-contract.js', 'scripts/build.mjs']) {
 }
 const full = filePlan([], {}, { full: true, release: true });
 assert.equal(full.full, true);
-assert.equal(full.browser.length, 11);
+assert.equal(full.browser.length, 12);
+assert.ok(full.browser.includes('phone-browser'));
+planned(['src/ui/phone/shell.js'],['phone','career']);
+planned(['src/ui/phone/shell.js'],['phone-browser','career-browser'],{release:true});
 assert.ok(full.browser.includes('whut-browser'));
 planned(['src/data/whut.js'], ['whut','whut-day','career','runtime-parity']);
 planned(['src/data/whut.js'], ['whut-browser'], {release:true});

@@ -1,3 +1,4 @@
+import { resolvePlace } from './story-visit.js';
 import { bindMapNavigation } from './map-navigation.js';
 import { mapNavigation } from '../data/map-navigation.js';
 import { routeRules } from '../data/routes.js';
@@ -30,7 +31,7 @@ export function createMapControls({
   setZoomMap,
   getReady,
 }) {
-  let navigation;
+  let navigation,preview;
   const get=id=>ui.mapScreen.querySelector('#'+id);
   const builder = {
     active: false,
@@ -45,6 +46,7 @@ export function createMapControls({
       const view = getOnlineChaseView();
       return view?.snap?.active ? { hideCourse:true, chasePings:view.radarPings, district:view.district } : null;
     }
+    if(preview)return {destination:preview.p};
     const chase = ShadowChase.mapOverlay();
     if (!builder.active) return chase;
     return {
@@ -167,6 +169,7 @@ export function createMapControls({
   function openMap(show) {
     if(!show || !getMapOpen()) navigation?.reset();
     if (!show) {
+      preview=null;
       mapReplay.external = null;
       if (builder.active) resetBuilder(false);
       setText(ui.mapTitle,mapDefinition(getActiveCampus()).labels.title);
@@ -355,6 +358,19 @@ export function createMapControls({
     updateMapZoom,
     openMap,
     initMapControls,
+    preview(place){
+      const target=resolvePlace(place);
+      if(!target||!getMapOpen())return false;
+      preview=target;
+      setZoomMap(false);
+      navigation.reset();
+      updateMapZoom();
+      redrawBigMap();
+      const layout=mapCache.get(ui.bigMap);
+      if(!layout)return false;
+      navigation.focus(layout.project(target.p));
+      return true;
+    },
     currentOverlay,
     resetBuilder,
     refreshBuilderUi,

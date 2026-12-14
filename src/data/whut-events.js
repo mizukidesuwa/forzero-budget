@@ -1,11 +1,12 @@
 // @ts-check
+import {journal} from '../race/story-mail.js';
 /** @typedef {'ride'|'sprint'|'slow'|'shuttle'|'stay'|'via'|'rain'|'night'|'rare'|'friend'|'missed'} Mode */
 /** @typedef {[string,string,string,string,string,string,string,string,Mode?,string?]} Scene */
 /** @typedef {{id:string,prev:string,origin:string,target:string,title:string,text:string,end:string,en:string,enText:string,finish:string,mode:Mode,via:string}} CampusEvent */
 /** @typedef {{id:string,at:number,minute:number,draw:number,meters:number,next:number,ready:number,seen:string[],answered:boolean}} Inbox */
-/** @typedef {{inbox:Inbox,done:Record<string,number>,skipped:Record<string,number>,active:string,started:number,via:boolean,over:boolean,boarded:boolean,last:string,miss:boolean,studied:boolean}} Diary */
+/** @typedef {{mail:import('../race/story-mail.js').Journal,inbox:Inbox,done:Record<string,number>,skipped:Record<string,number>,active:string,started:number,via:boolean,over:boolean,boarded:boolean,last:string,miss:boolean,studied:boolean}} Diary */
 export const outing={radius:190,period:2,chainDays:5,rare:.075,clockRate:.47,lateRate:.12,speed:6.5,wait:4,
-  pace:6.2,grace:14,advance:[540,708,875,1030,1150,1260,1377,1380],sunset:1020,
+  pace:6.2,grace:14,advance:[540,708,720,875,1030,1150,1260,1377,1380],sunset:1020,
   rainChance:.32,gameMinutes:[39,74]};
 /** Episodes are played on existing network nodes. Entries supply
  * a short invitation, a request and a separate reply only shown on arrival. A chain can span several days.
@@ -110,7 +111,7 @@ export const campusEvents=Object.entries(threads).flatMap(([key,rows])=>rows.map
 /** @param {Partial<Diary>} [old] @param {boolean} [resume] @returns {Diary} */
 export function newDiary(old={},resume=false) {
   const inbox={id:'',at:0,minute:0,draw:0,meters:0,next:0,ready:0,seen:[],answered:false};
-  return {done:{...old.done},skipped:{...old.skipped},active:'',started:0,via:false,over:false,boarded:false,last:'',miss:false,studied:false,
+  return {mail:journal(),done:{...old.done},skipped:{...old.skipped},active:'',started:0,via:false,over:false,boarded:false,last:'',miss:false,studied:false,
     ...(resume?structuredClone(old):{}),inbox:resume&&old.inbox?structuredClone(old.inbox):inbox};
 }
 /** @param {CampusEvent} e @param {import('./whut-day.js').SchoolSchedule} date

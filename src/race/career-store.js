@@ -6,7 +6,7 @@ export const storyFileKey = 'szu-litchi-story-package-v1';
 /** @typedef {import('./gameplay-session.js').GameplayResult} GameplayResult */
 /** @typedef {{ id: string, nodeId: string, attemptId: string | null, simulated: boolean }} CareerTask */
 /** @typedef {{ id: string, packageId: string, packageVersion: string, chapterId: string, nodeId: string,
- *  viewRevision: number, choices: Record<string, string>, variables: Record<string, import('./gameplay-session.js').GameplayValue>,
+ *  viewRevision: number, mail?:import('./story-mail.js').Journal, choices: Record<string, string>, variables: Record<string, import('./gameplay-session.js').GameplayValue>,
  *  completedChapters: string[], nextTask: CareerTask | null, lastAttemptId: string | null, finished: boolean }} CareerRun */
 /** @typedef {{ packageId: string, chapterId: string, rewardId: string, attemptId: string | null }} RewardReceipt */
 /** @typedef {{ packageId: string, packageVersion: string, fromNodeId: string, chapterId: string, nodeId: string,
