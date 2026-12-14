@@ -1,6 +1,7 @@
+import { whutGrounds,whutSkyline,openAxis } from './whut-grounds.js';
 import { TAU, ROAD_Y, range } from '../../../core/math.js';
 import { campusEdges, campusGeometry as style } from '../../../data/campus-survey.js';
-import { transitFootprints, emitCampusArcade, emitCycleShelter, emitMountainTree, emitStreetTreeBed, emitParkBench, emitStreetLamp } from '../../assets/index.js';
+import { emitPlanter,emitAzaleaBed,emitFloweringTree,emitLowHedgeBorder,transitFootprints, emitCampusArcade, emitCycleShelter, emitMountainTree, emitStreetTreeBed, emitParkBench, emitStreetLamp } from '../../assets/index.js';
 import {
   addLampSite, campusFootprint, closeToBlock, courseFrame, deciduous, foliage, indexFootprint, offsetVertex,
   palm, pavement, scenery, transitSites, streetCell, treeSites,
@@ -30,6 +31,16 @@ function court(pave,{x,z,rx,rz,form}) {
 
 export function squares(layout,pave) {
   for (const item of layout.survey.courts) court(pave,item);
+  const {survey}=layout;
+  if(!survey.nodes.boW)return;
+  for(const [u,v,w,d,angle] of campusEdges.whut.walks){
+    const [x,z]=survey.point(u,v),c=Math.cos(angle)*survey.scale,s=Math.sin(angle)*survey.scale;
+    const point=(a,b)=>[x+c*a+s*b,z-s*a+c*b];
+    const draw=(a,b,color)=>pave(pavement,[point(-w/2,a),point(w/2,a),point(w/2,b),point(-w/2,b)],ROAD_Y-.006,color);
+    draw(-d/2,-d/2+.21,style.pathTrim);
+    draw(-d/2+.21,d/2-.21,'#b4b0a0');
+    draw(d/2-.21,d/2,style.pathTrim);
+  }
 }
 
 function seats({survey},put) {
@@ -57,7 +68,8 @@ export function plantAvenues(layout,solids,layoutBounds) {
   }
   const clear=(x,z,d)=>!wet(x,z) && !layout.gravel(x,z,d) && !paved(x,z,d) && deckAt(x,z)===null &&
     !index.get(streetCell(x,z))?.some(f=>closeToBlock(x,z,f,d));
-  if (!south) {
+  const wuhan=Boolean(survey.nodes.boW);
+  if (!south && !wuhan) {
     for(const s of [-1,1]) for(const i of [-1,0,1]) {
       const [x,z]=survey.point(768+i*12/survey.scale,916+s*28);
       emitCampusArcade({x,z,collides:true},{scenery,footprint:put});
@@ -68,8 +80,32 @@ export function plantAvenues(layout,solids,layoutBounds) {
     emitCycleShelter({x,z,yaw:lot.yaw,collides:true},{scenery,footprint:put});
   }
   seats(layout,{clear});
+  if(wuhan) {
+    whutSkyline(layout,layoutBounds,put);
+    for(const [u,v] of campusEdges.whut.lights) {
+      const [x,z]=survey.point(u,v);
+      if(!clear(x,z,1))continue;
+      emitStreetLamp({x,z,direction:[0,0,v>378?-1:1]},{scenery,lamp:addLampSite});
+      put(x,z,.21,.21,0,3.55);
+    }
+    // Leave a clear sightline between Boxue and the library. Recessed
+    // planters flank each court, outside its crossing streets.
+    for(const {x,z,rx,rz,form} of survey.courts) {
+      if(form==='ring')continue;
+      for(const s of [-1,1])for(let i=-1;i<=1;i++) {
+        const u=x+s*(rx-6),v=z+i*rz*.66;
+        if(!clear(u,v,4.4))continue;
+        emitPlanter({x:u,z:v,width:6.8,depth:3.7,paving:'#70634b',planter:'#e3d7c1'},{pavement,scenery});
+        emitAzaleaBed({x:u,y:.26,z:v,size:1.4,yaw:0,flowering:true},{foliage});
+        if(i!==0)emitFloweringTree({x:u,y:.12,z:v,size:1.4,yaw:s*i,cherry:true},{scenery,foliage});
+        else emitParkBench({x:u-s*3.95,z:v,yaw:-s*Math.PI/2},{scenery});
+        indexSolid(campusFootprint(u,v,7,4));
+      }
+    }
+  }
   // Preserve the long southern view of the belfry and the staircase axes.
   function openView(x,z) {
+    if(wuhan) return layout.plaza(x,z)||openAxis(survey,x,z);
     const u=x/survey.scale+survey.u0, v=z/survey.scale+survey.v0;
     if(south) return (u>698 && u<716 && v>537 && v<583) || (Math.abs(u-753)<11 && v>569 && v<623) || (u>632 && u<679 && v>424 && v<449);
     return (v>1442 && v<1480 && Math.abs(u-464)<9) || layout.plaza(x,z) || (v>949 && v<1040 && Math.abs(u-(576+(v-907)*.235))<15) ||
@@ -77,7 +113,7 @@ export function plantAvenues(layout,solids,layoutBounds) {
   }
   // GS2/GS4 and ZS1/ZS6 identify the street edges. Individual bays and
   // skyline masses are illustrative, kept outside paved and protected areas.
-  const site=south?campusEdges.gdut:campusEdges.zzu;
+  const site=wuhan?campusEdges.whut:south?campusEdges.gdut:campusEdges.zzu;
   for(const line of layout.lines) {
     const city=line.kind==='city';
     if(!city && !site.streets.includes(line.name)) continue;
@@ -114,11 +150,11 @@ export function plantAvenues(layout,solids,layoutBounds) {
     }
   }
   for(const line of layout.lines) {
-    if(line.kind==='deck'||line.kind==='bridge') continue;
+    if(line.kind==='deck'||line.kind==='bridge'||line.kind==='tunnel') continue;
     const {path}=line;
-    const featured=south ? ['知行大道','工学一号馆前场','工学馆东路','环校南路','挑战路'].includes(line.name)
+    const featured=wuhan ? campusEdges.whut.boulevards.includes(line.name) : south ? ['知行大道','工学一号馆前场','工学馆东路','环校南路','挑战路'].includes(line.name)
       : ['天健大道','厚德大道','湖滨路','培英路','毓秀路','核心教学区'].includes(line.name);
-    const pitch=style.treePitch*(featured ? .73:line.kind==='path'?1.5:1.13);
+    const pitch=wuhan?(featured||path.rows[0].p[2]<-360?site.planePitch:style.treePitch):style.treePitch*(featured ? .73:line.kind==='path'?1.5:1.13);
     const count=Math.floor(path.length/pitch);
     for(let i=0;i<count;i++) {
       const frame=courseFrame(path,(i+.5)*path.length/count);
@@ -130,7 +166,16 @@ export function plantAvenues(layout,solids,layoutBounds) {
           emitStreetTreeBed({x,z,yaw:-Math.atan2(frame.f[2],frame.f[0]),includeTree:false},{scenery,footprint:put});
         }
         const size=range(1.55,2.25);
-        if(featured && south && i%5===0) palm(x,z,size);
+        if(wuhan&&featured&&i%3===1) {
+          const yaw=-Math.atan2(frame.f[2],frame.f[0]);
+          emitLowHedgeBorder({x,z,length:4.5,yaw},{scenery});
+          emitAzaleaBed({x,y:.18,z,size:1.08,yaw:-yaw,flowering:i%2===1},{foliage});
+        }
+        if(wuhan) {
+          const scale=(z< -360?1.21:.96)*size/1.93;
+          transitSites.push({x,z,mode:'plane',index:i,accent:site.accent,yaw:x+z,scale});
+          treeSites.push({x,z,r:size*2.14,color:i%3});
+        } else if(featured && south && i%5===0) palm(x,z,size);
         else if(featured && i%9===0) deciduous(x,z,size,i%3);
         else {
           const habitat=line.name.includes('湖')?'bank':'grove';
@@ -152,4 +197,5 @@ export function plantAvenues(layout,solids,layoutBounds) {
       put(x,z,.21,.21,0,3.55);
     }
   }
+  if(wuhan)whutGrounds(layout,{clear,put,indexSolid});
 }

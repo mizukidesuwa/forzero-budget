@@ -93,7 +93,7 @@ game.setPreferences({
   collision: false,
 });
 
-// 1. Compare the legacy release separately from the first two native campus revisions.
+// 1. Compare legacy releases separately from each native campus survey.
 const allCourses = Object.entries(game.coursesByCampus).flatMap(([camp, list]) => list.map(c => [camp, c]));
 const coursesSummary = allCourses.map(([camp, c]) => ({
   id: c.id,
@@ -122,7 +122,10 @@ else {
   assert.equal(campusCourses.length,12);
   for(const id of ['gdut','zzu']) assert.equal(campusCourses.filter(course=>course.campus===id).length,6);
   compareSnapshot('coursesSummary',coursesSummary.slice(0,24));
-  assert.deepEqual(coursesSummary.slice(24),campusCourses,'Native campus course or checkpoint change');
+  const wuhan=JSON.parse(readFileSync(new URL('./fixtures/whut-courses.json',import.meta.url),'utf8'));
+  assert.equal(wuhan.length,6);
+  assert.ok(wuhan.every(course=>course.campus==='whut'));
+  assert.deepEqual(coursesSummary.slice(24),[...campusCourses,...wuhan],'Native campus course or checkpoint change');
 }
 
 // 2. Verify all 3 campuses static batches, trees, Qingyun LoS, collision probes

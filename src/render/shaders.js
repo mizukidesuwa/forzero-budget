@@ -87,6 +87,7 @@ flat in float vWallSeed;
 in vec4 vShadow, vNearShadow;
 uniform vec3 uEye, uSun, uFogColor, uFillLow, uFillHigh, uSunColor, uHeadPos, uHeadDir, uRiderPos;
 uniform vec4 uAtmosphere, uFogParams;
+uniform float uDormBlackout;
 uniform highp sampler2DShadow uDepth, uNearDepth;
 uniform bool uFarOnly;
 uniform sampler2D uReflection, uDecal, uGroundNoise;

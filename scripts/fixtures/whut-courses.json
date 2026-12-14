@@ -1,0 +1,826 @@
+[
+  {
+    "id": "morning",
+    "name": "南湖赶早八",
+    "campus": "whut",
+    "length": 1591.9966,
+    "gatesCount": 8,
+    "gates": [
+      {
+        "index": 0,
+        "name": "智园",
+        "distance": 0,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -852.0046,
+          0.041,
+          79.3663
+        ]
+      },
+      {
+        "index": 1,
+        "name": "智苑食堂",
+        "distance": 163.2745,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -691.2953,
+          0.041,
+          106.0748
+        ]
+      },
+      {
+        "index": 2,
+        "name": "博学楼",
+        "distance": 390.7905,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -521.7759,
+          0.041,
+          61.2604
+        ]
+      },
+      {
+        "index": 3,
+        "name": "博学广场东",
+        "distance": 661.5328,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -256.1949,
+          0.041,
+          113.6324
+        ]
+      },
+      {
+        "index": 4,
+        "name": "南湖坡口",
+        "distance": 827.1292,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -135.5254,
+          0.041,
+          6.5854
+        ]
+      },
+      {
+        "index": 5,
+        "name": "鉴湖坡口",
+        "distance": 1072.3549,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          37.8583,
+          0.041,
+          -166.8166
+        ]
+      },
+      {
+        "index": 6,
+        "name": "鉴湖站",
+        "distance": 1348.855,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          242.1268,
+          0.041,
+          -36.2734
+        ]
+      },
+      {
+        "index": 7,
+        "name": "鉴湖主楼东",
+        "distance": 1591.9966,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          481.9777,
+          0.041,
+          2.8096
+        ]
+      }
+    ],
+    "medalTimes": {
+      "gold": 132110,
+      "silver": 147740,
+      "bronze": 173310
+    },
+    "benchmarkTime": 142057.06,
+    "stages": null
+  },
+  {
+    "id": "lake-ring",
+    "name": "鉴湖穿行",
+    "campus": "whut",
+    "length": 893.3766,
+    "gatesCount": 7,
+    "gates": [
+      {
+        "index": 0,
+        "name": "鉴湖主楼",
+        "distance": 0,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          399.84,
+          0.041,
+          -10.88
+        ]
+      },
+      {
+        "index": 1,
+        "name": "鉴湖东门",
+        "distance": 98.6739,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          497.0019,
+          0.041,
+          4.0087
+        ]
+      },
+      {
+        "index": 2,
+        "name": "北教三",
+        "distance": 313.112,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          481.6972,
+          0.041,
+          -207.5062
+        ]
+      },
+      {
+        "index": 3,
+        "name": "北院球场",
+        "distance": 415.5534,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          381.258,
+          0.041,
+          -227.0305
+        ]
+      },
+      {
+        "index": 4,
+        "name": "学海路",
+        "distance": 521.3664,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          277.1688,
+          0.041,
+          -245.1197
+        ]
+      },
+      {
+        "index": 5,
+        "name": "鉴湖站",
+        "distance": 734.7863,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          243.4127,
+          0.041,
+          -35.9892
+        ]
+      },
+      {
+        "index": 6,
+        "name": "鉴湖主楼",
+        "distance": 893.3766,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          399.84,
+          0.041,
+          -10.88
+        ]
+      }
+    ],
+    "medalTimes": {
+      "gold": 76140,
+      "silver": 85150,
+      "bronze": 99890
+    },
+    "benchmarkTime": 81873.03,
+    "stages": null
+  },
+  {
+    "id": "campus-link",
+    "name": "东西院通勤",
+    "campus": "whut",
+    "length": 1957.9826,
+    "gatesCount": 12,
+    "gates": [
+      {
+        "index": 0,
+        "name": "北教二",
+        "distance": 0,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          251.1178,
+          0.041,
+          -137.9903
+        ]
+      },
+      {
+        "index": 1,
+        "name": "北院球场",
+        "distance": 228.3898,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          308.2377,
+          0.041,
+          -358.9275
+        ]
+      },
+      {
+        "index": 2,
+        "name": "孵化楼",
+        "distance": 387.1226,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          450.9004,
+          0.041,
+          -405.9611
+        ]
+      },
+      {
+        "index": 3,
+        "name": "南门停车场",
+        "distance": 658.5962,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          668.863,
+          0.041,
+          -567.4198
+        ]
+      },
+      {
+        "index": 4,
+        "name": "西院运动场",
+        "distance": 858.6979,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          734.5782,
+          0.041,
+          -657.7813
+        ]
+      },
+      {
+        "index": 5,
+        "name": "恬苑食堂",
+        "distance": 1029.0991,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          749.3575,
+          0.041,
+          -827.3494
+        ]
+      },
+      {
+        "index": 6,
+        "name": "飞马广场",
+        "distance": 1173.9304,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          803.2933,
+          0.041,
+          -927.52
+        ]
+      },
+      {
+        "index": 7,
+        "name": "西院站",
+        "distance": 1287.7436,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          917.1063,
+          0.041,
+          -927.5491
+        ]
+      },
+      {
+        "index": 8,
+        "name": "东院大门",
+        "distance": 1483.6119,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          1112.9439,
+          0.041,
+          -930.3248
+        ]
+      },
+      {
+        "index": 9,
+        "name": "东院教四楼",
+        "distance": 1721.4897,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          1194.0481,
+          0.041,
+          -778.8127
+        ]
+      },
+      {
+        "index": 10,
+        "name": "东院站",
+        "distance": 1792.636,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          1194.08,
+          0.041,
+          -707.6667
+        ]
+      },
+      {
+        "index": 11,
+        "name": "东院体育馆",
+        "distance": 1957.9826,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          1194.08,
+          0.041,
+          -542.32
+        ]
+      }
+    ],
+    "medalTimes": {
+      "gold": 162990,
+      "silver": 182260,
+      "bronze": 213810
+    },
+    "benchmarkTime": 175253.06,
+    "stages": null
+  },
+  {
+    "id": "night-return",
+    "name": "佰港城夜归",
+    "campus": "whut",
+    "length": 2366.431,
+    "gatesCount": 10,
+    "gates": [
+      {
+        "index": 0,
+        "name": "佰港城外街",
+        "distance": 0,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -1186.2205,
+          0.041,
+          1153.9119
+        ]
+      },
+      {
+        "index": 1,
+        "name": "丁字桥南路",
+        "distance": 189.56,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -1366.9271,
+          0.041,
+          1097.8917
+        ]
+      },
+      {
+        "index": 2,
+        "name": "文治街口",
+        "distance": 596.4917,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -1201.42,
+          0.041,
+          728.7008
+        ]
+      },
+      {
+        "index": 3,
+        "name": "文化大厦",
+        "distance": 960.0509,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -853.7336,
+          0.041,
+          833.8637
+        ]
+      },
+      {
+        "index": 4,
+        "name": "南湖体育场",
+        "distance": 1222.9197,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -793.1253,
+          0.041,
+          579.0489
+        ]
+      },
+      {
+        "index": 5,
+        "name": "体育馆北路",
+        "distance": 1379.9185,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -638.7436,
+          0.041,
+          606.658
+        ]
+      },
+      {
+        "index": 6,
+        "name": "越园",
+        "distance": 1697.933,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -324.8321,
+          0.041,
+          654.5598
+        ]
+      },
+      {
+        "index": 7,
+        "name": "理工大道",
+        "distance": 1978.3669,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -278.8466,
+          0.041,
+          378.6394
+        ]
+      },
+      {
+        "index": 8,
+        "name": "南湖图书馆",
+        "distance": 2119.84,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -416.5385,
+          0.041,
+          348.4004
+        ]
+      },
+      {
+        "index": 9,
+        "name": "博学东楼",
+        "distance": 2366.431,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -377.6142,
+          0.041,
+          105.3464
+        ]
+      }
+    ],
+    "medalTimes": {
+      "gold": 197120,
+      "silver": 220440,
+      "bronze": 258590
+    },
+    "benchmarkTime": 211958.97,
+    "stages": null
+  },
+  {
+    "id": "avenue",
+    "name": "雄楚跨线",
+    "campus": "whut",
+    "length": 2069.5842,
+    "gatesCount": 9,
+    "gates": [
+      {
+        "index": 0,
+        "name": "西院生活区",
+        "distance": 0,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          596.1663,
+          0.041,
+          -888.4239
+        ]
+      },
+      {
+        "index": 1,
+        "name": "西院南门",
+        "distance": 316.1923,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          560.4634,
+          0.041,
+          -574.8009
+        ]
+      },
+      {
+        "index": 2,
+        "name": "洪达巷口",
+        "distance": 403.6501,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 5.2,
+        "p": [
+          560.32,
+          0.041,
+          -487.3467
+        ]
+      },
+      {
+        "index": 3,
+        "name": "工大路三号门",
+        "distance": 544.6449,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          560.0461,
+          0.041,
+          -346.3626
+        ]
+      },
+      {
+        "index": 4,
+        "name": "鉴湖东门",
+        "distance": 902.5684,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          497.671,
+          0.041,
+          5.8984
+        ]
+      },
+      {
+        "index": 5,
+        "name": "雄楚大道",
+        "distance": 1035.3564,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          474.8527,
+          0.041,
+          136.3515
+        ]
+      },
+      {
+        "index": 6,
+        "name": "鉴湖大门",
+        "distance": 1146.0718,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          365.3845,
+          0.041,
+          120.934
+        ]
+      },
+      {
+        "index": 7,
+        "name": "雄楚门",
+        "distance": 1547.5184,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          5.121,
+          0.041,
+          -26.1812
+        ]
+      },
+      {
+        "index": 8,
+        "name": "雄楚大道西",
+        "distance": 2069.5842,
+        "half": 3.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -364.0463,
+          0.041,
+          -395.3263
+        ]
+      }
+    ],
+    "medalTimes": {
+      "gold": 168910,
+      "silver": 188890,
+      "bronze": 221580
+    },
+    "benchmarkTime": 181620.53,
+    "stages": null
+  },
+  {
+    "id": "bole",
+    "name": "伯乐山起伏",
+    "campus": "whut",
+    "length": 237.7477,
+    "gatesCount": 6,
+    "gates": [
+      {
+        "index": 0,
+        "name": "博学东楼",
+        "distance": 0,
+        "half": 2.95,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -338.802,
+          0.041,
+          113.3365
+        ]
+      },
+      {
+        "index": 1,
+        "name": "林荫弯",
+        "distance": 55.2465,
+        "half": 2.95,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -296.2758,
+          0.041,
+          140.4164
+        ]
+      },
+      {
+        "index": 2,
+        "name": "北坡",
+        "distance": 101.0416,
+        "half": 2.95,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -323.0303,
+          0.041,
+          161.9383
+        ]
+      },
+      {
+        "index": 3,
+        "name": "伯乐山",
+        "distance": 138.3499,
+        "half": 2.95,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -352.3175,
+          0.041,
+          164.9089
+        ]
+      },
+      {
+        "index": 4,
+        "name": "南坡",
+        "distance": 182.4678,
+        "half": 2.95,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -334.4772,
+          0.041,
+          199.95
+        ]
+      },
+      {
+        "index": 5,
+        "name": "理学院",
+        "distance": 237.7477,
+        "half": 2.95,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -279.8046,
+          0.041,
+          207.0157
+        ]
+      }
+    ],
+    "medalTimes": {
+      "gold": 28030,
+      "silver": 31340,
+      "bronze": 36770
+    },
+    "benchmarkTime": 30136.21,
+    "stages": null
+  }
+]

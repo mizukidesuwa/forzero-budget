@@ -5,7 +5,7 @@
 // individual wall section must span fewer bays than one family stride.
 export const frontageMaterial = Object.freeze({ origin: 32, familyStride: 128,
   sash: 0, stone: 1, steel: 2, shop: 3, rusticated: 4, louvre: 5, brickwork: 6, gallery: 7,
-  roundHead: 8, arcade: 9, classroom: 10, curtainWall: 11 });
+  roundHead: 8, arcade: 9, classroom: 10, curtainWall: 11, residence:12 });
 
 export const teachingWing = Object.freeze({ ground: 2.48, storey: 1.93, bay: 2.1, overhang: .36 });
 export const lakesidePlanting = Object.freeze({

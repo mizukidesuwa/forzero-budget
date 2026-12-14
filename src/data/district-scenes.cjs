@@ -129,6 +129,18 @@ registerDistrictScene({
   ],
 });
 
+registerDistrictScene({
+  sceneId:'whut-district-chase',sceneRevision:'1',mapId:'whut',mapRevision:'whut-1',courseId:'lake-ring',
+  rulesId:'district-chase',rulesRevision:'1',
+  start:{x:399.84,z:-10.88,heading:.16},
+  zones:[
+    {id:'1',kind:'trigger',name:'鉴湖东门',x:497.76,z:5.44,radius:9},
+    {id:'2',kind:'trigger',name:'鉴湖站',x:242.08,z:-35.36,radius:9},
+    {id:'A',kind:'exit',name:'北院球场',x:380.8,z:-227.12,radius:10},
+    {id:'B',kind:'exit',name:'鉴湖大门',x:365.84,z:121.04,radius:9},
+  ],
+});
+
 module.exports = {
   UCL_DISTRICT_SCENE, SZU_DISTRICT_SCENE, SHUNDE2_DISTRICT_SCENE,
   districtScene, districtScenes, districtSceneForMap, districtSceneReference, districtChaseZoneAt, registerDistrictScene,

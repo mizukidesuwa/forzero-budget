@@ -726,7 +726,7 @@ try {
   console.log('District Chase API passed fixed room rules, location and role checks, both exits, role rotation, tie, rematch and timeout.');
 
   const campusGame=await import('../src/test-exports.js');
-  for(const campus of ['gdut','zzu']){
+  for(const campus of ['gdut','zzu','whut']){
     const scene=sharedRules.districtSceneForMap(campus);
     const districtScene=sharedRules.districtSceneReference(scene);
     const event=campusGame.coursesByCampus[campus].find(item=>item.id===scene.courseId);

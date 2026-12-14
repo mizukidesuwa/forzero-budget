@@ -35,6 +35,8 @@ export const verificationModules = [
   module('traffic-sight', /^scripts\/verify-traffic-sight\.mjs$/, ['traffic-sight']),
   module('dynamic-campus', /^(?:src\/(?:data\/(?:campus-events|traffic-session|traffic|commute)|world\/(?:traffic-priority|traffic-timetable|campus-events|traffic|commute|maps\/campuses\/traffic-sites)|render\/traffic)\.js|scripts\/verify-dynamic-campus\.mjs)$/,
     ['dynamic-campus','deterministic-race','campus-activities'],['campus-browser']),
+  module('whut', /^(?:src\/(?:data\/whut(?:-day|-english)?|world\/(?:school-(?:shuttle|directions)|maps\/(?:whut|campuses\/underpass)|assets\/(?:whut-landmarks|underpass))|ui\/whut-day)\.js|src\/styles\/whut\.css|scripts\/(?:verify-whut(?:-browser)?\.mjs|fixtures\/whut-courses\.json))$/,
+    ['whut','whut-day','career','runtime-parity'],['whut-browser']),
   module('campuses', /^(?:src\/world\/maps\/(?:campuses\/|(?:gdut|zzu)\.js$)|src\/data\/(?:gdut|zzu|campus-survey|campus-english)\.js$|scripts\/(?:verify-campuses\.mjs|lib\/campus-(?:activities|browser)\.mjs|fixtures\/campus-courses\.json)$)/,
     ['campuses','campus-activities','campus-routes','campus-rivals','maps','map-assets-perf','runtime-parity'], ['campus-browser']),
   module('szu', /^src\/world\/maps\/szu(?:\/|\.js$)/, ['maps-szu', 'route-builder-chase']),

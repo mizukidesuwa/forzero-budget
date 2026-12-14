@@ -57,7 +57,7 @@ export function courseDecor(gpu, event, stage) {
       for (let v=0;v<vertices.length;v+=4*stride) {
         if (provider?.deckAligned && !provider.deckAligned([
           vertices[v+stride]-vertices[v],0,vertices[v+stride+2]-vertices[v+2],
-        ])) continue;
+        ],vertices[v],vertices[v+2])) continue;
         for(let i=v;i<v+4*stride;i+=stride)
           vertices[i+1]+=courseDeckRiseAt(provider,[vertices[i],0,vertices[i+2]],event);
       }

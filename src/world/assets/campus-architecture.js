@@ -7,7 +7,7 @@ import { emitFrontageCourse } from './frontage-course.js';
 /** @typedef {Pick<import('../../core/shape.js').Shape, 'vertex'|'indices'|'box'|'quad'|'triangle'>} CampusMesh */
 /**
  * @typedef {{x:number,z:number,w:number,depth:number,floors:number,yaw?:number,base?:number,
- *   storey?:number,bay?:number,wall:string,trim:string,glass?:boolean,shade?:number}} Wing
+ *   storey?:number,bay?:number,wall:string,trim:string,glass?:boolean,shade?:number,residence?:boolean}} Wing
  * @typedef {import('./local-model.js').Footprint} Footprint
  */
 
@@ -30,7 +30,7 @@ export function emitAcademicWing(spec,{masonry,footprint}) {
     const point=(u,y,v)=>p(u*c+(reach+v)*s,y,(reach+v)*c-u*s);
     const face={point,width,normal:direction(s,0,c)};
     const bays=Math.max(1,Math.round(width/bay));
-    const family=glass?frontageMaterial.curtainWall:frontageMaterial.classroom;
+    const family=spec.residence?frontageMaterial.residence:glass?frontageMaterial.curtainWall:frontageMaterial.classroom;
     const course={face,base:base+.24,top:top-.3,bays,floors,family,color:wall};
     if (shade && side%2===0) emitShadedCourse({...course,trim,projection:shade},{masonry});
     else emitFrontageCourse({...course,left:-width/2+.18,right:width/2-.18},{masonry});

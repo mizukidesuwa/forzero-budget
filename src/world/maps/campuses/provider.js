@@ -27,6 +27,7 @@ export function installCampus(id,survey) {
   }
   function safeToRide(x,z,exploring=false,skipHazard=false,scene=worldState) {
     return x>=bounds.minX && x<=bounds.maxX && z>=bounds.minZ && z<=bounds.maxZ &&
+      !layout.tunnels.some(t=>t.deck(x,z)===null&&t.contains(x,z,.5)&&Math.abs(t.offset(x,z))>t.width-.36) &&
       (skipHazard || !waterHazardAt(x,z)) && !buildingAt(x,z,.38,0,scene) && !treeBlocks(x,z,.28,scene);
   }
   registerCampus(id,{
@@ -39,6 +40,11 @@ export function installCampus(id,survey) {
     getCampusPlan:()=>plan,
     getRoads:()=>paths,
     rideElevation:layout.elevation,
+    pitchRemoteRiders:layout.tunnels.length>0,
+    trafficElevation(x,z,f) {
+      if(layout.tunnels.some(bore=>bore.deck(x,z)!==null&&bore.across(f)))return 0;
+      return layout.elevation(x,z);
+    },
     // Course paint, arch supports and both faces of each banner are built at
     // road datum. Deck rise, where present, is already on the input mesh.
     raiseMesh({vertices}) {
@@ -48,10 +54,10 @@ export function installCampus(id,survey) {
         // A short arrow spans two terrain triangles at a crest. Keep its
         // chord above the gravel without raising the foot of an arch.
         const paint=base>=ROAD_Y && base<=ROAD_Y+campusGeometry.trailLift && layout.gravel(x,z);
-        vertices[i+1]+=height+(paint?campusGeometry.trailPaintLift:0);
+        vertices[i+1]+=height+(paint?survey.paintLift:0);
       }
     },
-    buildTraffic:()=>buildCampusTraffic(layout),
+    buildTraffic:()=>buildCampusTraffic(layout,id),
     buildingAt,safeToRide,waterHazardAt,
     surfaceAt:firm,
     surfaceKindAt:(x,z)=>firm(x,z)?'paved':layout.gravel(x,z)?'gravel':'grass',

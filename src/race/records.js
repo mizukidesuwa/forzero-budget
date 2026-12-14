@@ -405,7 +405,9 @@ export function crossesRaceLine(gate, previous, position, event, query) {
   const margin = gate.rise > .4 ? .6 : 1.6;
   const dx = position[0] - gate.p[0], dz = position[2] - gate.p[2];
   if (dx * dx + dz * dz > (gate.half + margin + .35) ** 2) return null;
-  const crossed = crossesGate(gate, previous, position, margin);
+  // A gate can already carry terrain height. Live poses always use the world road surface.
+  const baseY = gate.rise > .4 ? query.rideElevation(gate.p[0], gate.p[2]) + ROAD_Y : gate.p[1];
+  const crossed = crossesGate(gate, previous, position, margin, baseY);
   if (crossed === null) return null;
   const [x, y, z] = lerpPoint(previous, position, crossed);
   if (gate.rise > .4 && query.flyoverAt(x, z) === null) return null;

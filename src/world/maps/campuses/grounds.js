@@ -1,13 +1,15 @@
 import { ROAD_Y, UP, WATER_Y, mix, normalize, range, rgb } from '../../../core/math.js';
+import { streetMinus } from '../../ground-paving.js';
 import { Shape } from '../../../core/shape.js';
-import { campusGeometry as style, campusTraffic } from '../../../data/campus-survey.js';
+import { campusGeometry as style, campusTraffic, campusEdges } from '../../../data/campus-survey.js';
+import { motorTrafficSpeed } from '../../../data/commute.js';
 import { campusEnglish } from '../../../data/campus-english.js';
 import {
   emitWoodlandFloor, emitFloweringTree, emitParkDirectionSign, emitRockCascade, emitTrailPost,
   emitCityTrafficVehicle, emitMountainTree, emitParkPavilion, emitRailFence, emitReedClump,
 } from '../../assets/index.js';
 import {
-  campusFootprint, cityVehicles, courseFrame, emitTerrain, foliage, masonry, namedSign, plate, road, water, offsetVertex, pavement, scenery, treeSites,
+  campusFootprint, cityVehicles, courseFrame, emitTerrain, foliage, masonry, namedSign, plate, road, water, offsetVertex, pavement, scenery, treeSites, transitSites,
 } from '../../geometry.js';
 
 // Clip gravel against the terrain triangles themselves. Interpolating X, Y
@@ -38,12 +40,13 @@ function trailFace(points,normal,coveredByStreet) {
   for(let i=2;i<indices.length;i++) road.indices.push(indices[0],indices[i-1],indices[i]);
 }
 
-function wayfinding({trails,elevation,coveredByStreet},put) {
+function wayfinding({trails,elevation,coveredByStreet,tunnels,paved},put) {
   for(const {path,name} of trails) {
     for(const side of [1,-1]) {
       const d=side===1 ? style.trailSignInset : path.length-style.trailSignInset;
       const frame=courseFrame(path,d);
       const [x,,z]=offsetVertex(frame,side*(path.width+3.3),0);
+      if(tunnels.length&&paved(x,z,2))continue;
       const y=elevation(x,z), yaw=Math.atan2(-side*frame.f[0],-side*frame.f[2]);
       emitParkDirectionSign({x,y,z,yaw,title:name,subtitle:campusEnglish[name]+'  /  GRAVEL'},{scenery,namedSign,plate});
       for(const u of [-1.53,1.53]) put(x+u*Math.cos(yaw),z-u*Math.sin(yaw),.12,.12,yaw,y+2.52);
@@ -58,6 +61,7 @@ function wayfinding({trails,elevation,coveredByStreet},put) {
     for(let i=1;i*style.fernPitch<path.length-style.runIn;i++) {
       const side=Math.cos(i*1.24)<0?-1:1;
       const [x,,z]=offsetVertex(courseFrame(path,i*style.fernPitch),side*(path.width+1.45+.4*Math.sin(i)),0);
+      if(tunnels.length&&paved(x,z,1))continue;
       emitWoodlandFloor({x,y:elevation(x,z),z,size:.75+.29*Math.sin(i*23),yaw:i},{foliage});
     }
     for(let i=1;i*style.trailChips<path.length;i++) {
@@ -71,12 +75,21 @@ function wayfinding({trails,elevation,coveredByStreet},put) {
   }
 }
 
-function groundSurface({survey,grid,coveredByStreet},{minX,maxX,minZ,maxZ}) {
+function groundSurface({survey,grid,coveredByStreet,tunnels},{minX,maxX,minZ,maxZ}) {
+  function field(mesh,x,z,u,v) {
+    let parts=[[[x,z],[u,z],[u,v],[x,v]]];
+    for(const bore of tunnels) parts=parts.flatMap(part=>streetMinus(part,bore.cut));
+    for(const piece of parts) {
+      const p=piece.map(([a,b])=>[a,0,b]);
+      for(let i=2;i<p.length;i++) mesh.triangle(p[0],p[i],p[i-1],style.grass,UP);
+    }
+  }
   if(!survey.hills.length) {
+    if(tunnels.length) return emitTerrain(mesh=>field(mesh,minX,minZ,maxX,maxZ));
     emitTerrain(mesh=>mesh.quad([minX,0,minZ],[minX,0,maxZ],[maxX,0,maxZ],[maxX,0,minZ],style.grass,UP));
     return;
   }
-  const step=style.hillStep;
+  const step=survey.hillStep;
   const pos=({x,y,z})=>[x,y,z];
   const slope='#859e58';
   emitTerrain(mesh=>{
@@ -123,6 +136,11 @@ function groundSurface({survey,grid,coveredByStreet},{minX,maxX,minZ,maxZ}) {
       return [i===0?minX:i===nx?maxX:x,y,j===0?minZ:j===nz?maxZ:z];
     };
     for(const {left:l,right:r,top:t,bottom:b,raised,normal} of panels) {
+      if(!raised && tunnels.length) {
+        const [x,,z]=corner(l,t),[u,,v]=corner(r,b);
+        field(mesh,x,z,u,v);
+        continue;
+      }
       mesh.quad(corner(l,t),corner(l,b),corner(r,b),corner(r,t),raised?slope:style.grass,normal);
     }
   });
@@ -131,7 +149,7 @@ function groundSurface({survey,grid,coveredByStreet},{minX,maxX,minZ,maxZ}) {
 function hills(layout,put) {
   const {survey,grid,elevation,gravel,wet}=layout;
   if(!survey.hills.length) return;
-  const step=style.hillStep;
+  const step=survey.hillStep;
   wayfinding(layout,put);
   emitRockCascade({sections:survey.cascade},{water,scenery});
   for(const {center:[x,z]} of survey.pavilions) {
@@ -140,12 +158,20 @@ function hills(layout,put) {
   // The grove has its own deterministic scatter, independent of the city
   // planting stream. Leave the riding line, pavilion and river banks open.
   const first=grid[0][0],last=grid.at(-1).at(-1);
-  for(let i=first.x;i<last.x;i+=style.hillTrees) for(let j=first.z;j<last.z;j+=style.hillTrees) {
+  const bole=Boolean(survey.nodes.boW);
+  const pitch=bole?campusEdges.whut.grovePitch:style.hillTrees;
+  for(let i=first.x;i<last.x;i+=pitch) for(let j=first.z;j<last.z;j+=pitch) {
     const x=i+Math.sin(j*3+i)*step*.5,z=j+Math.cos(i*2-j)*step*.5,y=elevation(x,z);
     if(y<.15 || gravel(x,z,style.trailMargin) || wet(x,z) ||
       survey.pavilions.some(({center:[u,v]})=>Math.hypot(x-u,z-v)<8)) continue;
     const h=Math.sin(2*x+z);
-    if(survey.cascade.length && h>.964) emitFloweringTree({x,y,z,size:1.3,yaw:i,cherry:true},{scenery,foliage});
+    if(bole&&h<.58) {
+      const index=Math.floor(Math.abs(x+z))%3;
+      transitSites.push({mode:'plane',x,y:y-.11,z,yaw:i,index,scale:.9+h*.17,accent:style.grass});
+      if(h<0)transitSites.push({mode:'parterre',x,y,z,yaw:Math.atan2(elevation(x+1,z)-y,elevation(x,z+1)-y),
+        index,scale:.53,accent:style.grass});
+    }
+    else if(survey.cascade.length && h>.964) emitFloweringTree({x,y,z,size:1.3,yaw:i,cherry:true},{scenery,foliage});
     else emitMountainTree({x,y,z,height:9+2*h,roadside:h<-.93 && gravel(x,z,12),habitat:survey.cascade.length?'ridge':'grove'},{scenery,foliage});
     treeSites.push({x,z,r:4,color:0});
   }
@@ -222,7 +248,7 @@ export function landscape(layout,solids,bounds) {
   }
 }
 
-export function markings({lines}) {
+export function markings({lines,survey}) {
   for(const {path,kind} of lines) {
     if(kind!=='city' && !(kind==='street' && path.width>=5)) continue;
     for(let i=1;i<path.rows.length;i++) {
@@ -238,14 +264,19 @@ export function markings({lines}) {
         const v=(path.width-.45)*side;
         strip(a.distance+10,b.distance-10,v-.07,v+.07,style.roadPaint);
       }
+      if(survey.nodes.boW && kind==='street'&&length>68&&i===1){
+        const d=a.distance+15.35,n=Math.floor(path.width*1.62);
+        for(let k=-n;k<n;k++)strip(d,d+.45,k*.51,(k+1)*.51-.016,k%2?'#403f39':'#ebae42');
+      }
       if(length>100) for(let v=-path.width+1;v<path.width-1;v+=1.3)
         strip(a.distance+7,a.distance+10,v,v+.56,style.roadPaint);
     }
   }
 }
 
-export function buildCampusTraffic({lines}) {
+export function buildCampusTraffic({lines},campus) {
   const {cars,roadSpeed,roadLength,lane,formation,terminalFade,reentryDistance,collisionOpacity}=campusTraffic;
+  const speed=motorTrafficSpeed(campus,roadSpeed);
   const models=cars.map((paint,i)=>{
     const shape=new Shape();
     emitCityTrafficVehicle({paint,bus:i===cars.length-1},{shape});
@@ -258,7 +289,7 @@ export function buildCampusTraffic({lines}) {
     for(let i=0;i<models.length;i++) {
       const bus=i===models.length-1,direction=i%2?-1:1;
       cityVehicles.push({path,direction,offset:direction*path.width*lane,...models[i],kind:bus?'bus':'car',
-        halfL:bus?4.4:2.25,halfW:bus?1.22:.96,speed:roadSpeed,start:(i+.5)*path.length/models.length,
+        halfL:bus?4.4:2.25,halfW:bus?1.22:.96,speed,start:(i+.5)*path.length/models.length,
         formation,terminalFade,reentryDistance,collisionOpacity});
     }
   }

@@ -103,9 +103,9 @@ export function waterHazardAt(x, z, campus = getActiveCampus()) {
 }
 
 /** @param {number} x @param {number} z */
-export function nearestSafeRoad(x, z, campus = getActiveCampus()) {
+export function nearestSafeRoad(x, z, campus = getActiveCampus(), /** @type {number|undefined} */ y=undefined) {
   const p = getCampusProvider(campus);
-  return p?.nearestSafeRoad ? p.nearestSafeRoad(x, z) : null;
+  return p?.nearestSafeRoad ? p.nearestSafeRoad(x, z, y) : null;
 }
 
 /** @param {number} x @param {number} z */
@@ -125,13 +125,13 @@ export function cliffHazardAt(x, z, y = 0, campus = getActiveCampus()) {
 /**
  * The deck query returns a world-space height. Course vertices already carry
  * their road offset, so store only the lift above the local road.
- * @param {{deckAligned?: (f:readonly number[])=>boolean, flyoverAt?: (x: number, z: number, courseId?: string) => number | null, rideElevation?: (x: number, z: number) => number} | null} surfaces
+ * @param {{deckAligned?: (f:readonly number[],x:number,z:number)=>boolean, flyoverAt?: (x: number, z: number, courseId?: string) => number | null, rideElevation?: (x: number, z: number) => number} | null} surfaces
  * @param {readonly number[]} point
  * @param {CourseGroundReference | null} [event]
  * @param {readonly number[]} [forward]
  */
 export function courseDeckRiseAt(surfaces, [x, , z], event, forward) {
-  if (forward && surfaces?.deckAligned?.(forward)===false) return 0;
+  if (forward && surfaces?.deckAligned?.(forward,x,z)===false) return 0;
   const height = event?.flyover ? surfaces?.flyoverAt?.(x, z, event.id) : null;
   return height == null ? 0 : Math.max(0, height - ((surfaces?.rideElevation?.(x, z) ?? 0) + CITY_ASPHALT));
 }
@@ -184,6 +184,8 @@ export function createWorldQuery(campus = getActiveCampus(), mapRevision = null,
     /** @param {number} x @param {number} z */
     cityWallAt: (x, z, y = 0) => provider?.cityWallAt?.(x, z, y, scene) ?? false,
     rideElevation: elevation,
+    /** @param {number} x @param {number} z @param {readonly number[]} forward */
+    trafficElevation: (x,z,forward)=>provider?.trafficElevation?.(x,z,forward)??elevation(x,z),
     terrainMeshHeight: meshHeight,
     /** @param {readonly number[]} position */
     onCampusGround: ([x, y, z]) => [x, y + elevation(x, z), z],
@@ -192,7 +194,7 @@ export function createWorldQuery(campus = getActiveCampus(), mapRevision = null,
     /** @param {number} x @param {number} z */
     waterHazardAt: (x, z, /** @type {number | null} */ deck = null) => provider?.waterHazardAt?.(x, z, deck) ?? false,
     /** @param {number} x @param {number} z */
-    nearestSafeRoad: (x, z) => provider?.nearestSafeRoad?.(x, z) ?? null,
+    nearestSafeRoad: (x, z, /** @type {number|undefined} */ y=undefined) => provider?.nearestSafeRoad?.(x, z, y) ?? null,
     /** @param {number} x @param {number} z */
     flyoverAt: deckAt,
     /** @param {number} x @param {number} z */

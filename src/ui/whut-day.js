@@ -1,0 +1,515 @@
+import { getLanguage,translate,setText } from './language.js';
+import { schoolEnglish,englishSchoolMessage } from '../data/whut-english.js';
+import { getActiveCampus,worldState } from '../core/state.js';
+import { bindGameplayProfile,personalProfileId,getGameplayProfileId } from '../core/gameplay-profiles.js';
+import { ROAD_Y } from '../core/math.js';
+import { whut } from '../data/whut.js';
+import { daySummary,scheduleDay,schoolMigration,schoolDay as rules,schoolTask,whutStory } from '../data/whut-day.js';
+import { campusEvents,newDiary,outing,recordEvent,sprintLimit } from '../data/whut-events.js';
+import { answerMessage,checkMessages,incoming,letter,messageRules } from '../data/whut-messages.js';
+import { openBoard,openLetter,reply,ruleText } from './whut-board.js';
+import { openArcade } from './whut-arcade.js';
+import { createCareerStore } from '../race/career-store.js';
+import { CampusCourier } from '../race/courier.js';
+import { boardShuttle } from '../world/school-shuttle.js';
+import { schoolDirections } from '../world/school-directions.js';
+import { getCampusProvider } from '../world/registry.js';
+
+const en=()=>getLanguage()==='en';
+const t=text=>en()?schoolEnglish[text]??translate(text):text;
+const runId='whut-day';
+const {nodes}=whut;
+const point=id=>[nodes[id][0],ROAD_Y,nodes[id][1]];
+const toward=(a,b)=>Math.atan2(nodes[b][1]-nodes[a][1],nodes[b][0]-nodes[a][0]);
+const clock=s=>String(Math.floor(s/60)).padStart(2,'0')+':'+String(Math.floor(s%60)).padStart(2,'0');
+const stops=Object.keys(rules.stops);
+const gap=(id,[x,,z])=>Math.hypot(nodes[id][0]-x,nodes[id][1]-z);
+const daySeed=()=>crypto.getRandomValues(new Uint32Array(1))[0];
+
+function message(id,day,choices,variables) {
+  if(en())return englishSchoolMessage(id,day,choices,variables,clock(rules.limit));
+  const {regular,meeting,label}=day;
+  if(id==='roll')return ['07:56　班级群 · 早八点名','鉴湖主楼，剩余 '+clock(rules.limit)+'。\n室友：我帮你占了座。你先把车锁打开，再考虑能不能飞。\n智园站在前方 61 米，靠近站台刹停可上车。'];
+  if(id==='lunch')return ['11:48　室友的语音','我在鉴湖站等校车，帮我从楼下带一份热干面？酱另放，别等我到站了，你的面也到站了。'];
+  if(id==='notice')return ['14:35　项目群 · '+(regular?'本周例会':'临时补会'),
+    meeting==='online'?'会议室已经满了，临时改线上。发起人把会议链接发到了上周的会议群里。':
+    meeting==='move'?'临时换楼！下午在东院教四楼见。鉴湖站有去东院的校车。':
+    '下午在飞马广场集合。议题是“怎样少开一点会”。\n在鉴湖站刹停，选西院站下车后向西骑。'];
+  if(id==='library')return ['19:10　晚自习搭子',
+    (choices.lunch==='yes'?'室友给你留了个靠窗的位子。':'室友已经去图书馆了。')+
+    '校车可以坐到南湖，图书馆正门朝博学广场。\n另一条消息：佰港城集合？从卓越门或体育场出校，沿文治街向西。'];
+  if(id==='game')return ['佰港城 · 滴蜡DX','朋友拿着两杯柠檬茶从商场里跑出来。“就一把。上次也这么说？上次不算。”'];
+  if(id==='again')return ['20:28　群消息又响了','室友：上次你说的最后一把，食堂都从晚饭开到夜宵了。'];
+  return [label+'　今日小结',daySummary(day,choices,variables)+'\n23:00，宿舍的窗子一起暗了。'];
+}
+
+export function installSchoolDay({career,race,clearInput,focusStage,closeSettings,resetView,pauseTrial,available,getSkin}) {
+  const ui=Object.fromEntries(['Entry','Start','Restart','Dialog','Close','Title','Text','Actions','Trip','Target',
+    'Hint','Today','Message','Sender','Preview','Board','Skip','Pause','Exit','Arrow'].map(key=>[key,document.getElementById('school'+key)]));
+  const store=createCareerStore(bindGameplayProfile(personalProfileId),()=>worldState.hooks.scheduleSave?.());
+  let runner,job,bus,day,opening=false,owned=false,previousCampus,previousSave=0,elapsed=0,minute,unlisten,notice=false;
+  let diary,performanceScene;
+  const lookup=id=>campusEvents.find(e=>e.id===id);
+  const mission=()=>lookup(diary?.active);
+  const distance=id=>gap(id,race.rider.position);
+  const destination=task=>{
+    if(task==='food')return 'jh';
+    if(task!=='roam')return rules.tasks[task];
+    const event=mission();
+    if(!event)return '';
+    return event.mode==='shuttle'&&!diary.boarded?event.origin:event.via&&!diary.via?event.via:event.target;
+  };
+  const enabled=()=>getActiveCampus()==='whut' && !worldState.onlineRoom && race.phase==='free' &&
+    getGameplayProfileId()===personalProfileId && available();
+  const graph=()=>getCampusProvider('whut','whut-1').buildNetwork();
+  const canStep=()=>job&&runner&&enabled()&&race.gameplay.active?.attemptId===job.id;
+  const morning=()=>job?.task==='walk'||job?.task==='lesson';
+  function locate(position,heading) {
+    Object.assign(race.rider,{position,heading,speed:0,steering:0,throttle:0,brake:0,yawRate:0,lean:0,slip:0,
+      sprinting:false,stationaryBrake:0,trafficKick:null,terrainContact:undefined,terrainPitch:undefined});
+    race.previousRiderPose=null;
+    race.accumulator=0;
+    race.moved=true;
+  }
+  function entry() {
+    ui.Entry.hidden=getActiveCampus()!=='whut'||Boolean(worldState.onlineRoom);
+    if(ui.Entry.hidden)return;
+    const saved=store.read().runs[runId];
+    const busy=!runner&&(!enabled()||Boolean(race.gameplay.active));
+    setText(ui.Start,t(runner?'关闭彩蛋':busy?'请先结束活动':saved&&!saved.finished?'继续彩蛋':'开启彩蛋'));
+    ui.Start.disabled=busy;
+    ui.Restart.hidden=!saved||busy;
+  }
+  function snapshot() {
+    const {position,heading}=race.rider;
+    return {elapsed,minute,position,heading,notice,diary:structuredClone(diary),foodLeft:job?.task==='food'?CampusCourier.remaining:null,
+      aboard:bus?{start:bus.start,end:bus.end,time:bus.time}:null};
+  }
+  function checkpoint() {
+    if(!runner||!job)return;
+    runner.checkpoint(job.id,snapshot());
+    previousSave=elapsed;
+  }
+  function exit() {
+    checkpoint();
+    performanceScene?.dispose();
+    performanceScene=null;
+    const active=runner;
+    runner=null;
+    unlisten?.();
+    unlisten=null;
+    active?.close();
+    job=bus=null;
+    delete race.storyMinute;
+    ui.Dialog.close();
+    ui.Trip.hidden=true;
+    clearInput();
+    entry();
+    resetView();
+  }
+  function panel(title,text,buttons,chat=false) {
+    clearInput();
+    ui.Dialog.classList.toggle('school-chat',chat);
+    ui.Title.textContent=t(title);
+    ui.Text.textContent=t(text);
+    ui.Actions.replaceChildren(...buttons.map(([label,click])=>{
+      const b=document.createElement('button');
+      b.type='button'; b.textContent=t(label);
+      b.onclick=()=>{if(ui.Dialog.open&&b.isConnected){ui.Dialog.close();click();}};
+      return b;
+    }));
+    ui.Dialog.showModal();
+    if(chat)ui.Title.focus();
+  }
+  function route(task) {
+    const target=destination(task);
+    return target&&schoolDirections(graph(),target,race.worldQuery.trafficElevation);
+  }
+  function showScene(node,viewId) {
+    const owner=runner;
+    const replay=node.id==='encore';
+    const finish=()=>{
+      if(runner!==owner||!owner.advance(viewId))return;
+      performanceScene?.dispose();
+      performanceScene=null;
+      const cost=outing.gameMinutes[replay?1:0];
+      minute=Math.min(rules.lightsOut,minute+cost);
+      diary.done.game=day.day;
+      store.transact(draft=>{
+        const run=draft.runs[runId];
+        Object.assign(run.variables,snapshot());
+        run.viewRevision++;
+        return true;
+      });
+      resetView();
+      present();
+    };
+    clearInput();
+    performanceScene=openArcade({skin:getSkin(),replay,en:en(),finish,exit});
+  }
+  function present() {
+    if(!runner||performanceScene)return;
+    const {node,viewId,finished,choices,variables}=runner.readView();
+    ui.Trip.hidden=true;
+    if(finished)return exit();
+    minute=Math.max(minute,({lunch:rules.times.lunch,notice:rules.times.meeting,library:rules.times.evening,
+      quiet:rules.times.library,home:rules.dormTime,summary:rules.lightsOut})[node.id]??0);
+    race.storyMinute=minute;
+    if(node.type==='choice') {
+      let [title,text]=message(node.id,day,choices,variables);
+      if(node.id==='roll'){
+        text+=(en()?'\nRide freely or tap Today to make plans. Stop to reply to a message.':'\n也能直接去别处。「今日」可以改行程，路上收到消息，停稳再回。');
+        if(diary.done.favour===day.day-1)text+=en()?'\nBreakfast is on me.':'\n室友：昨天那碗面我记着呢，食堂见，早餐我请。';
+      }
+      if(node.id==='again')title=title.replace('20:28',clock(minute));
+      if(node.id==='game'&&diary.done.game===day.day-1)text=en()?'It’s you again! One more game?':'朋友一眼就认出那顶头盔。“昨天说的最后一把，今天还算数吗？”';
+      panel(title,text,node.options.map(o=>[o.text,()=>{
+        if(!runner?.choose(viewId,o.optionId))return;
+        if(node.id==='roll'&&o.optionId==='skip')minute=rules.times.lunch;
+        if(node.id==='summary'&&o.optionId==='next')open(false);
+        else present();
+      }]));
+    } else if(node.type==='dialogue') {
+      if(node.id==='show'||node.id==='encore')return showScene(node,viewId);
+      const event=node.id==='report'&&lookup(diary.last);
+      const title=event?(en()?event.en:event.title):t(node.speaker).replace(/^(20:28|22:46|21:15)/,clock(minute));
+      panel(title,event?reply(event,diary.miss,en()):node.text,[['知道了',()=>{if(runner.advance(viewId))present();}]]);
+    } else if(node.type==='activity') {
+      opening=true;
+      let result;
+      try {result=runner.start(viewId);} finally {opening=false;}
+      if('reason' in result)return panel('暂时无法出发','请先结束当前活动。',[['返回骑行',exit]]);
+      if(node.action==='courier') {
+        job={id:result.attemptId,task:'food',hold:0,directions:route('food')};
+        if(variables.foodLeft>0)CampusCourier.remaining=variables.foodLeft;
+      }
+      ui.Today.hidden=job.task==='food';
+      ui.Today.textContent=t('今日');
+      job.travel=race.rider.travel;
+      ui.Message.hidden=true;
+      ui.Pause.textContent=t('暂停');
+      ui.Skip.hidden=ui.Board.hidden=true;
+      ui.Trip.hidden=false;
+      checkpoint();
+      focusStage();
+    }
+  }
+  race.gameplay.register('campus-ride',request=>{
+    if(!opening||!runner||!enabled()||race.gameplay.active||!schoolTask(request?.task)||
+      request.mapRevision!=='whut-1'||request.profileId!==personalProfileId)return null;
+    return {
+      profileId:request.profileId,snapshot:{task:request.task,mapId:'whut',mapRevision:request.mapRevision},
+      start({attemptId}) {
+        job={id:attemptId,task:request.task,directions:route(request.task),hold:0,
+          visitedMall:Boolean(runner.readView().choices.game)};
+      },
+      setPaused(paused) {race.paused=paused;ui.Pause.textContent=t(paused?'继续':'暂停');},
+      release(result) {
+        if(job?.id!==result.attemptId)return;
+        race.paused=false;
+        clearInput();
+        if(bus)locate(point(bus.start),toward(bus.start,rules.faces[bus.start]));
+        bus=null;
+        ui.Trip.hidden=true;
+      },
+    };
+  });
+  function onResult(result) {
+    if(job?.id!==result.attemptId)return;
+    const food=job.task==='food';
+    job=null;
+    if(owned)return;
+    if(food&&result.status!=='cancelled') {
+      if(result.status==='completed')diary.done.favour=day.day;
+      store.transact(draft=>{
+        const run=draft.runs[runId];
+        if(run.lastAttemptId!==result.attemptId)return false;
+        Object.assign(run.variables,snapshot());
+        run.viewRevision++;
+        return true;
+      });
+      if(Math.abs(race.rider.speed)<=rules.stop)present();
+      else {
+        ui.Target.textContent=t('午饭差事结束');
+        ui.Hint.textContent=t('新消息 · 停稳后查看');
+        ui.Pause.hidden=ui.Board.hidden=true;
+      }
+    } else {
+      const old=runner;
+      runner=null;
+      unlisten?.();
+      delete race.storyMinute;
+      ui.Trip.hidden=true;
+      ui.Dialog.close();
+      queueMicrotask(()=>{old?.close();entry();});
+    }
+  }
+  function settle(status,arrived=job.task) {
+    if(!canStep())return;
+    owned=true;
+    try {
+      diary.inbox.id='';
+      if(arrived==='lesson')diary.done.class=day.day;
+      if(arrived==='study')diary.studied=true;
+      const late=arrived==='lesson'?{late:status==='failed'}:{};
+      race.gameplay.finish(job.id,status,{...snapshot(),...late,timeMs:Math.round(elapsed*1000),arrived});
+    } finally {owned=false;}
+    present();
+  }
+  function board(start,end,time=0) {
+    if(bus||!canStep()||job.task==='food'||race.paused||!stops.includes(start)||!stops.includes(end)||start===end)return;
+    const event=mission();
+    if(event?.mode==='shuttle')diary.boarded=end===event.target;
+    if(event?.mode==='sprint'||event?.mode==='slow')diary.over=true;
+    const trip=boardShuttle(graph(),start,end);
+    diary.inbox.id='';
+    ui.Message.hidden=true;
+    job.read=false;
+    bus={...trip,time:Math.max(0,Math.min(time,trip.duration))};
+    clearInput();
+    checkpoint();
+    resetView();
+  }
+  function advance(dt) {
+    elapsed+=dt;
+    if(morning())minute=Math.max(minute,rules.morning+elapsed/60);
+    else if(job.task==='roam'||job.task==='mall'||job.task==='study'||job.task==='move'||job.task==='meet'){
+      const pace=minute<rules.nightStart?outing.clockRate:outing.lateRate;
+      minute=Math.min(rules.lightsOut+30,minute+dt*pace);
+    }
+    else if(job.task==='home')minute=Math.min(rules.lightsOut+30,minute+dt*rules.homePace);
+    race.storyMinute=minute;
+  }
+  function alight(skip) {
+    if(!bus||!canStep()||race.paused)return;
+    if(skip)advance(bus.duration-bus.time);
+    locate(point(bus.end),toward(bus.end,rules.faces[bus.end]));
+    bus=null;
+    job.station=null;
+    job.travel=race.rider.travel;
+    job.directions=route(job.task);
+    ui.Skip.hidden=true;
+    resetView();
+    if(job.task==='walk')settle('completed');
+    else checkpoint();
+  }
+  function open(restart) {
+    if(runner)exit();
+    if(!enabled()||race.gameplay.active)return;
+    closeSettings();
+    const saved=store.read().runs[runId];
+    const old=saved?.variables??{};
+    const next=saved?.finished&&!restart;
+    const index=Number.isSafeInteger(old.day)&&old.day>=0?old.day:0;
+    day=scheduleDay(index+(next?1:0),Number.isInteger(old.seed)?old.seed:daySeed());
+    diary=newDiary(old.diary,!(restart||next));
+    if(restart)for(const ledger of [diary.done,diary.skipped])for(const key of Object.keys(ledger))
+      if(ledger[key]===day.day)delete ledger[key];
+    if(saved&&(restart||next))store.transact(draft=>{
+      const run=draft.runs[runId];
+      if(run.packageId!==runId)return false;
+      run.nextTask=null;
+      Object.assign(run,{chapterId:'morning',nodeId:'roll',choices:{},completedChapters:[],lastAttemptId:null,
+        finished:false,variables:{day:day.day,seed:day.seed},viewRevision:run.viewRevision+1});
+      return true;
+    });
+    const story=whutStory(day);
+    const migration=schoolMigration(story);
+    runner=career.open(story,{runId,migration});
+    unlisten=race.gameplay.subscribe(onResult);
+    store.transact(draft=>{
+      const run=draft.runs[runId];
+      Object.assign(run.variables,{seed:day.seed,day:day.day,meeting:day.meeting,cancelled:day.cancelled,diary:structuredClone(diary)});
+      run.viewRevision++;
+      return true;
+    });
+    const {variables:v}=runner.readView();
+    previousSave=elapsed=Number(v.elapsed)||0;
+    minute=Number(v.minute)||rules.morning;
+    notice=v.notice===true;
+    if(Array.isArray(v.position)&&v.position.length===3&&v.position.every(Number.isFinite)&&Number.isFinite(v.heading)&&
+      race.worldQuery.safeToRide(v.position[0],v.position[2],true))locate([...v.position],v.heading);
+    else locate(point('dorm'),toward('dorm','nh'));
+    resetView();
+    entry();
+    present();
+    if(v.aboard&&Number.isFinite(v.aboard.time))board(v.aboard.start,v.aboard.end,v.aboard.time);
+  }
+  ui.Start.onclick=()=>runner?exit():open(false);
+  ui.Restart.onclick=()=>open(true);
+  ui.Exit.onclick=ui.Close.onclick=exit;
+  ui.Dialog.oncancel=e=>{
+    e.preventDefault();
+    if(ui.Dialog.classList.contains('school-chat'))ui.Actions.lastElementChild?.click();
+    else exit();
+  };
+  ui.Skip.onclick=()=>alight(true);
+  ui.Pause.onclick=()=>{pauseTrial();ui.Pause.textContent=t(race.paused?'继续':'暂停');};
+  function showMessage() {
+    if(!canStep()||bus||race.paused||ui.Dialog.open||ui.Message.hidden)return;
+    const message=incoming(diary);
+    if(!message)return;
+    if(Math.abs(race.rider.speed)>rules.stop){job.read='message';return;}
+    const owner=job.id;
+    job.read=false;
+    ui.Message.hidden=true;
+    ui.Hint.textContent='';
+    openLetter({message,minute:diary.inbox.minute,time:clock,panel,en:en(),task:job.task,
+      answer:action=>{
+        if(!canStep()||job.id!==owner)return;
+        const result=answerMessage(diary,message.id,action,day.day,elapsed);
+        if(result==='stale')return;
+        if(result==='ride')return settle('completed','free');
+        checkpoint();
+        focusStage();
+      }});
+  }
+  function updateMessage(task,range) {
+    const moved=Math.max(0,race.rider.travel-job.travel);
+    job.travel=race.rider.travel;
+    if(!['roam','mall','study'].includes(task)||diary.active){
+      ui.Message.hidden=true;
+      return;
+    }
+    if(checkMessages(day,diary,minute,elapsed,range>rules.nearTurn?moved:0,distance))checkpoint();
+    const message=incoming(diary);
+    if(!message){
+      ui.Message.hidden=true;
+      if(job.read==='message')job.read=false;
+      return;
+    }
+    const box=diary.inbox;
+    const compact=!box.answered&&elapsed-box.at>=messageRules.previewSeconds;
+    const state=[message.id,box.answered,compact,getLanguage()].join();
+    if(job.messageState!==state){
+      const note=letter(message,en());
+      ui.Sender.textContent=note.sender;
+      ui.Preview.textContent=box.answered?note.follow:note.preview;
+      ui.Message.classList.toggle('compact',compact);
+      ui.Message.disabled=box.answered;
+      job.messageState=state;
+    }
+    ui.Message.hidden=false;
+  }
+  ui.Message.onclick=showMessage;
+  function showBoard() {
+    if(!canStep()||bus||race.paused||job.task==='food'||ui.Dialog.open)return;
+    if(Math.abs(race.rider.speed)>rules.stop){job.read='today';return;}
+    job.read=false;
+    openBoard({day,diary,event:mission(),minute,panel,focus:focusStage,
+      choices:runner.readView().choices,en:en(),task:job.task,time:clock,
+      depart:(id,at)=>{
+        if(!canStep())return;
+        minute=Math.max(minute,at);
+        if(id==='roll')elapsed=(minute-rules.morning)*60;
+        settle('completed',id);
+      }});
+  }
+  ui.Today.onclick=showBoard;
+  ui.Board.onclick=()=>{
+    if(!canStep()||!job.station||bus||race.paused||job.task==='food')return;
+    const station=job.station;
+    const options=stops.filter(s=>s!==station).map(s=>[rules.stops[s],()=>board(station,s)]);
+    panel(rules.stops[station],'选择目的地。下车后继续骑自己的车。',[...options,['继续骑行',focusStage]]);
+  };
+  // A station shortcut belongs to ordinary travel. Release the story before
+  // travel moves the rider, so the next shuttle frame cannot undo the move.
+  document.getElementById('travel').addEventListener('click',()=>{if(runner)exit();},true);
+  addEventListener('pagehide',checkpoint);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)checkpoint();});
+  function navigate(dt) {
+    const {position,heading,speed}=race.rider;
+    const {task}=job;
+    const food=task==='food';
+    const slow=Math.abs(speed)<=rules.stop;
+    const event=mission();
+    if(event?.mode==='slow'&&Math.abs(speed)>outing.speed)diary.over=true;
+    if(event?.via&&!diary.via&&distance(event.via)<rules.arrive) {
+      diary.via=true;job.directions=route(task);checkpoint();
+    }
+    const goal=destination(task),range=goal?distance(goal):Infinity;
+    updateMessage(task,range);
+    if(job.read&&slow)return job.read==='message'?showMessage():showBoard();
+    const atMall=!food&&!job.visitedMall&&minute<rules.lightsOut&&distance('mall')<=rules.arrive&&slow;
+    const waiting=event?.mode==='shuttle'&&!diary.boarded||event?.via&&!diary.via;
+    const reached=!waiting&&slow&&range<=rules.arrive;
+    const limit=event?sprintLimit(event,gap(event.target,point(event.origin))):0;
+    const seconds=(limit||0)-elapsed+diary.started;
+    job.hold=atMall||reached?job.hold+dt:0;
+    if(atMall&&job.hold>=rules.hold) {
+      if(event){diary.skipped[event.id]=day.day;diary.active='';}
+      return settle('completed','mall');
+    }
+    if(event&&((limit&&seconds<0&&slow)||reached&&job.hold>=(event.mode==='stay'?outing.wait:rules.hold))){
+      const ok=!diary.over&&(!limit||seconds>=0);
+      if(recordEvent(diary,event,day.day,ok))return settle('completed','outing');
+    }
+    if(!food&&!event&&task!=='walk'&&reached&&job.hold>=rules.hold) {
+      if(task==='home'&&minute<rules.lightsOut)minute=rules.lightsOut;
+      if(task==='mall'&&!atMall)return settle('completed','free');
+      return settle(task==='lesson'&&elapsed>rules.limit?'failed':'completed',task);
+    }
+    job.station=slow&&!food&&stops.find(s=>gap(s,position)<rules.stationRadius);
+    ui.Board.hidden=!job.station;
+    ui.Skip.hidden=true;
+    const nav=job.directions?.update?.(position);
+    job.line=nav?.line;
+    ui.Arrow.hidden=!nav;
+    if(nav)ui.Arrow.style.transform='rotate('+(nav.heading-heading)+'rad)';
+    const remain=rules.limit-elapsed;
+    const time=morning()?(remain>0?clock(Math.ceil(remain)):t('已迟到')):clock(minute);
+    const name=food?'帮带午饭 · 鉴湖站':event?(en()?event.en:event.title):rules.names[task];
+    setText(ui.Target,t(name)+(goal?(event?'　':' · ')+Math.ceil(range)+(en()?' m　':' 米　'):'　')+time);
+    const turn=nav&&nav.distance<rules.nearTurn&&Math.abs(nav.turn)>.38?(nav.turn>0?'右转':'左转'):'前行';
+    let hint=nav?t(turn)+' · '+t(nav.street):'';
+    if(event)hint=(diary.over?(en()?'Oops　':'翻车了　'):'')+ruleText(event,en())+(limit?' '+clock(Math.max(0,seconds)):'');
+    if(morning()&&elapsed>=rules.reminderAt&&remain>rules.noticeCooldown&&!notice) {
+      notice=true;
+      job.until=elapsed+rules.noticeCooldown;
+      checkpoint();
+    }
+    if(elapsed<job.until)hint=day.notice;
+    if(job.read)hint=job.read==='message'?(en()?'Stop to reply':'停稳后回复'):(en()?'Stop to view plans':'停稳后查看行程');
+    else if(event?.mode==='stay'&&reached)hint=ruleText(event,en())+'　'+Math.ceil(outing.wait-job.hold);
+    else if(job.station)hint=t(rules.stops[job.station])+(en()?' · Board here':' · 可上车');
+    else if(range<rules.nearTurn||atMall)hint=slow?'已到达，稍候…':'按 S 或刹车键停稳';
+    else if(task==='home'&&minute>=rules.lightsOut)hint='宿舍已断电';
+    setText(ui.Hint,t(hint));
+  }
+  function tick(dt) {
+    if(!runner&&getActiveCampus()!=='whut'&&ui.Entry.hidden){previousCampus=null;return;}
+    const state=[getActiveCampus(),!!worldState.onlineRoom,race.phase,!!race.gameplay.active,available(),getGameplayProfileId(),getLanguage()].join();
+    if(previousCampus!==state){previousCampus=state;entry();}
+    if(!runner)return;
+    if(!enabled())return exit();
+    if(race.paused||!dt||ui.Dialog.open||performanceScene)return;
+    if(!job) {
+      if(Math.abs(race.rider.speed)<=rules.stop)present();
+      return;
+    }
+    ui.Pause.hidden=false;
+    ui.Today.hidden=Boolean(bus)||job.task==='food';
+    advance(bus?Math.min(dt,bus.duration-bus.time):dt);
+    if(bus) {
+      bus.time+=dt;
+      if(bus.time>=bus.duration)return alight(false);
+      const {p,heading,remaining}=bus.sample(bus.time);
+      locate([p[0],ROAD_Y+race.worldQuery.rideElevation(p[0],p[2]),p[2]],heading);
+      setText(ui.Target,(en()?'Shuttle → ':'校车　→　')+t(rules.stops[bus.end]));
+      const speed=(bus.sample(Math.max(0,bus.time-.1)).remaining-remaining)*36;
+      setText(ui.Hint,Math.round(speed)+' km/h · '+Math.ceil(remaining)+(en()?' m · ETA ':' 米 · ')+clock(Math.ceil(bus.duration-bus.time))+(en()?'':' 后到站'));
+      ui.Board.hidden=ui.Arrow.hidden=true;
+      ui.Skip.hidden=false;
+    } else navigate(dt);
+    if(elapsed-previousSave>=rules.saveEvery)checkpoint();
+  }
+  return {tick,
+    get weather(){return runner?(minute>=rules.nightStart?'night':day.rain?'rain':minute>=outing.sunset?'sunset':'day'):undefined;},
+    get rainAfterDark(){return Boolean(runner&&day.rain&&minute>=rules.nightStart);},
+    get ambience(){return runner&&!ui.Dialog.open&&!performanceScene?{rain:day.rain,
+      bell:!!job?.station&&!bus&&minute<rules.nightStart}:null;},
+    get dormBlackout(){return Boolean(runner)&&minute>=rules.lightsOut;},
+    get riding(){return Boolean(bus);},get dialogue(){return ui.Dialog.open||Boolean(performanceScene);},
+    get line(){return bus?null:job?.line;},
+    get target(){return job&&!bus&&job.task!=='food'&&destination(job.task)?point(destination(job.task)):null;}};
+}

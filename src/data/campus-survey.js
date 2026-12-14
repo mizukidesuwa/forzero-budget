@@ -6,6 +6,10 @@ export const campusGeometry = Object.freeze({
   bridgeAllowance:.28, hillStep:4, hillTaper:12, hillTrees:11.5, banks:9, roadPaint:'#efe5c7',
   planeTolerance:1e-11, pavingSides:12, walk:1.75, curb:'#c5c4b6', pathTrim:'#e1d6b6', lampPitch:52, treePitch:16,
   ramp:87, clearance:5.6, tolerance:.35, runIn:16, gateHalf:3.4,
+  tunnel:{ramp:84,drop:5.2,thickness:.66,apron:12,shoulder:.55,wall:.35,step:2,lampPitch:9,
+    parapet:.72,trim:.15,lip:.22,gutter:.24,railWidth:.13,
+    west:{stripe:'#165cbd',height:1.95,panel:'#e5edf3',centre:'#f2ac53'},
+    nanhu:{stripe:'#16827f',height:1.22,panel:'#d9d6c8',centre:'#ffdd9b'}},
   minimum:480, maximum:2350, grass:'#8eaa72', path:'#bcb8a8', asphalt:'#576268',
   terraceRadius:12, terraceFlat:7, channelDepth:.65, channelBlend:8, trailSpacing:1.7,
   trailHalf:3.2, trailBlend:35, hillsideGrade:.305, trailMargin:1.8, trailGate:2.95, trailLift:.023, trailPaintLift:.008,
@@ -19,6 +23,16 @@ export const campusEdges={
   bayPitch:72, blockPitch:94, skylinePitch:78, setback:8.6, frontage:26, skyline:68,
   gdut:{accent:'#147a78',streets:['东区校道','东区南路','生活东区西门','环教路','知行大道','生活西区中路']},
   zzu:{accent:'#ad4939',streets:['厚德大道','天健大道','东门广场','南门广场','秋实路','桃李路','仁和大道西侧']},
+  whut:{towerFade:[510,655],economyFade:[145,204],grovePitch:7.3,planePitch:11.8,cycleBay:7.15,parkingLimit:245,verge:11.8,accent:'#13747e',streets:['智园路','理工大道','鉴湖迎宾路','博学楼前路','佰港城外街','学海路','西院生活路','东院图书馆路'],
+    walks:[[223,235,83,8,-.05],[223,223,72,6,-.05],[223,250,76,6,-.05],[225,236,6,32,0],
+      [230,311,72,6,-.05],[230,282,73,6,-.05],[336,238,73,10,-.16],[351,240,6,18,0],
+      [660,239,70,7,-.2],[656,243,6,18,0],[427,390,49,7,-.18],[428,399,6,22,-.18],
+      [1172,147,72,8,-.15],[1182,159,12,30,-.15],[1033,55,36,8,-.16],[1031,68,6,33,-.16],
+      [1435,-85,118,7,-.1],[1433,-73,6,25,-.1],[1381,-78,5,19,-.1],[1493,-75,6,28,-.1],
+      [1410,-477,42,7,0],[1408,-484,5,16,0],[1737,-334,62,8,0],[1730,-338,6,10,0],
+      [1723,-283,53,6,0],[1730,-290,5,12,0],[1851,-266,37,5,0],[1746,-230,55,8,0]],
+    lights:[[260,369],[259,384],[243,381.5],[242,365.8],[279,363],[262,354]],
+    boulevards:['智园路','智园南路','博学楼前路','鉴湖迎宾路','鉴湖大门','学海路','西院图书馆路','东院教学路','佰港城外街']},
 };
 
 export const campusTraffic=Object.freeze({
@@ -28,7 +42,7 @@ export const campusTraffic=Object.freeze({
 });
 
 /** @typedef {[number,number]} Pair */
-/** @typedef {{name:string,half:number,nodes:string[],kind:'street'|'path'|'bridge'|'city'|'deck'}} CampusRoad */
+/** @typedef {{name:string,half:number,nodes:string[],kind:'street'|'path'|'bridge'|'city'|'deck'|'tunnel'}} CampusRoad */
 /** @typedef {{zone:string,name:string,form:string,x:number,z:number,w:number,depth:number,floors:number,yaw:number}} CampusLot */
 /** @typedef {{id:string,name:string,description:string,nodes:string[],stops:[string,string][]}} CampusRoute */
 /** @typedef {{id:string,name:string,description:string,points:Pair[],heights:number[],gates:[number,string][]}} CampusTrail */
@@ -110,5 +124,5 @@ export function createSurvey(u0, v0, scale, northing=v=>v) {
   function route(id,name,description,chain,stops) {
     routes.push({id,name,description,nodes:chain.split(' '),stops});
   }
-  return {cycleParking:new Set(/** @type {string[]} */ ([])),u0,v0,scale,point,nodes,roads,lots,lakes,hills,rise,trails,trail,cascade,pavilions,routes,labels,courts,court,link,lot,lake,route};
+  return {paintLift:Number(campusGeometry.trailPaintLift),hillStep:Number(campusGeometry.hillStep),cycleParking:new Set(/** @type {string[]} */ ([])),u0,v0,scale,point,nodes,roads,lots,lakes,hills,rise,trails,trail,cascade,pavilions,routes,labels,courts,court,link,lot,lake,route};
 }

@@ -214,7 +214,18 @@ export function createCareerRunner({ story, store, startActivity, runId, newId =
       const run = store.read().runs[id];
       const node = nodes.get(run.nodeId)?.node;
       return structuredClone({ viewId: viewId(run), chapterId: run.chapterId, nodeId: run.nodeId, type: node?.type, node, finished: run.finished,
-        task: run.nextTask, completedChapters: run.completedChapters });
+        task: run.nextTask, completedChapters: run.completedChapters, choices:run.choices, variables:run.variables });
+    },
+    /** Persist resumable activity facts only while the matching task owns the session.
+     * @param {string} attemptId @param {GameplayFields} facts */
+    checkpoint(attemptId,facts) {
+      return store.transact(draft=>{
+        const run=draft.runs[id];
+        if(run.nextTask?.attemptId!==attemptId || !activeAttempt(attemptId)) return false;
+        run.variables={...run.variables,...facts};
+        run.viewRevision++;
+        return true;
+      });
     },
     /** @param {string} token */
     advance(token) {

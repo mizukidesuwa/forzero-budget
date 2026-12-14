@@ -19,7 +19,8 @@ vec3 frontageColor(vec3 wall) {
   bool metal = curtain || family == ${material.steel}.0 || family == ${material.louvre}.0;
   bool shop = family == ${material.shop}.0;
   bool base = family == ${material.rusticated}.0;
-  bool classroom = family == ${material.classroom}.0;
+  bool residence = family == ${material.residence}.0;
+  bool classroom = residence || family == ${material.classroom}.0;
   bool arcade = family == ${material.arcade}.0;
   bool arch = arcade || family == ${material.roundHead}.0;
   bool stone = base || arcade || family == ${material.stone}.0;
@@ -78,6 +79,10 @@ vec3 frontageColor(vec3 wall) {
   glass += vec3(.10,.13,.16)*(1.-facing)*(1.-facing);
   // Warm interiors come in small groups, without point lights or time noise.
   float occupied = smoothstep(.58,.82,seed)*uAtmosphere.y;
+  if (residence) {
+    occupied = smoothstep(.27,.61,seed)*uAtmosphere.y*(1.-uDormBlackout);
+    glass *= 1.-.74*uDormBlackout;
+  }
   glass = mix(glass,vec3(1.89,1.26,.62)*(1.+q.y*.34),occupied);
   glass *= 1.-.24*smoothstep(size.y-.10-aa.y,size.y+aa.y,p.y);
   vec2 bars = abs(q-vec2(0.,shop?.19:arch?size.y-(arcade?.78:.50)*size.x:.034));

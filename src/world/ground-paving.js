@@ -31,7 +31,7 @@ function streetHalfPlane(points,a,b,side) {
 }
 
 /** @param {number[][]} points @param {number[][]} cover */
-function streetMinus(points,cover) {
+export function streetMinus(points,cover) {
   let shared=points;
   for(let i=0;i<cover.length&&shared.length>=3;i++)
     shared=streetHalfPlane(shared,cover[i],cover[(i+1)%cover.length],1);

@@ -53,7 +53,7 @@ function district(id,survey) {
   assert.equal(new Set(sites).size,5);
   const sight=(from,to)=>chaseContact(from,to,onlineChaseRules,q).visible;
   assert.ok(sight([scene.start.x,.04,scene.start.z],[scene.start.x+1,.04,scene.start.z]));
-  const lot=survey.lots.find(l=>l.zone===(id==='gdut'?'G03':'Z02'));
+  const lot=survey.lots.find(l=>id==='whut'?l.form==='boxue':l.zone===(id==='gdut'?'G03':'Z02'));
   const blocked=game.getCampusProvider(id).getBuildings().find(b=>{
     if(b.name!==lot.name || b.height<2 || b.w>12) return false;
     const a=[b.x-b.w/2-2,.041,b.z],z=[b.x+b.w/2+2,.041,b.z];
@@ -98,7 +98,7 @@ function deliver(id,trial,survey) {
   const courier=game.CampusCourier;
   const controller=registerCourierActivity(trial,()=> 'Courier');
   const sites=game.courierLandmarks(id);
-  assert.equal(sites.length,id==='gdut'?12:14);
+  assert.equal(sites.length,id==='whut'?12:id==='gdut'?12:14);
   assert.equal(new Set(sites.map(s=>s.id)).size,sites.length);
   const seen=[];
   for(const site of sites) {
@@ -107,8 +107,8 @@ function deliver(id,trial,survey) {
     assert.equal(game.nearestCourierLandmark(id,x,z),site.name);
     seen.push(site.id);
   }
-  const target=sites.find(s=>s.id==='east');
-  const points=survey.routes[0].nodes.map(n=>[survey.nodes[n][0],game.ROAD_Y,survey.nodes[n][1]]);
+  const target=sites.find(s=>s.id===(id==='whut'?'hall':'east'));
+  const points=(id==='whut'?survey.routes[0].nodes.slice(0,-1):survey.routes[0].nodes).map(n=>[survey.nodes[n][0],game.ROAD_Y,survey.nodes[n][1]]);
   points[points.length-1]=target.p;
   trial.rider.position=points[0];
   const start=()=>trial.gameplay.request('courier',{mapId:id,landmarkId:target.id}).attemptId;
@@ -127,7 +127,7 @@ function deliver(id,trial,survey) {
   assert.equal(markers.at(-1).tMs,result.facts.timeMs);
   assert.ok(tracks[0].samples.length>100);
   const progress=courier.refreshProgress();
-  assert.deepEqual(progress.discovered[id],['east']);
+  assert.deepEqual(progress.discovered[id],[target.id]);
   if(id==='zzu')assert.deepEqual(progress.discovered.gdut,['east']);
   return {sites:seen,completed:target.name,limit,...ride,markers,samples:tracks[0].samples.length};
 }
@@ -177,7 +177,7 @@ function chaseTrial(id,event) {
 }
 
 export function commuteChecks() {
-  for(const id of ['szu','ucl','shunde','shunde2','gdut','zzu']) {
+  for(const id of ['szu','ucl','shunde','shunde2','gdut','zzu','whut']) {
     game.setActiveCampus(id);
     game.buildRidingScene(id);
     const query=game.createWorldQuery(id);

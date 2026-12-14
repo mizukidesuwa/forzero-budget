@@ -3,6 +3,7 @@ export const WIND_LABELS = ['偏西风', '西北风', '偏北风', '东北风', 
 export const WEEKLY_WEATHERS = ['day', 'sunset', 'night', 'rain'];
 
 export const puddleCourseStations = {
+  whut:[['morning',.17,.47,.91],['lake-ring',.31,.77],['campus-link',.2,.46,.68],['night-return',.26,.6],['avenue',.24,.64],['bole',.32,.55]],
   gdut: [['gongyi',.13,.35,.54,.79],['tuanknot',.14,.41,.62],['dorm-express',.18,.57,.74],['cricket',.26,.55],['outer-ring',.62,.83]],
   zzu: [['yuanhe',.15,.34,.6,.89],['meihu',.11,.52],['four-gardens',.14,.36,.65,.81],['heyuan',.27,.61],['houshan',.22,.51,.8]],
   szu: [['libraries', .13, .32, .61, .83], ['lakes', .16, .39, .67], ['lixiang-park', .23, .49, .75]],

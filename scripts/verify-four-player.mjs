@@ -24,7 +24,7 @@ const hostRenderOnly = process.argv.includes('--host-render-only');
 const shunde2 = process.argv.includes('--shunde2');
 const campus = process.argv.find(arg=>arg.startsWith('--campus='))?.slice(9);
 const routeKind = process.argv.find(arg=>arg.startsWith('--route-kind='))?.slice(13) ?? 'fixed';
-assert.ok(!campus || ['gdut','zzu'].includes(campus) && !shunde2);
+assert.ok(!campus || ['gdut','zzu','whut'].includes(campus) && !shunde2);
 assert.ok(['fixed','network','seed'].includes(routeKind));
 assert.ok(!longRoute || campus && routeKind==='network');
 const selectedDistrict = campus ? districtSceneForMap(campus) : districtScene();
@@ -39,7 +39,7 @@ async function campusReference(id) {
   assert.ok(event && (!fixed || routeKind==='fixed'),'Unknown fixed campus course '+fixed);
   if(routeKind==='seed') event=game.makeSeedCourse(game.readSeedCode('326',id),id);
   if(routeKind==='network') {
-    const names=longRoute?(id==='gdut'?'south outerA east metro westJoin cricket culture cs south':'southL pine north med southR southL').split(' '):
+    const names=longRoute?(id==='whut'?'dorm jh parking horse eastDoor eastBus':id==='gdut'?'south outerA east metro westJoin cricket culture cs south':'southL pine north med southR southL').split(' '):
       game.getCampusProvider(id).getCampusPlan().routes[1].nodes;
     const draft=game.buildCustomNetworkRoute(id,names,game.networkForCampus(id));
     event=game.resolveRouteRef(draft.code,{networkFor:game.networkForCampus,makeNetworkCourse:game.makeNetworkCourse}).event;
@@ -455,7 +455,7 @@ try {
       if(longRoute) assert.equal(samples[0][3],3600000);
       assert.ok(samples[0][4].length>0);
       assert.match(samples[0][2],/^dc1-/);
-      if(['gdut','zzu'].includes(campus)) assert.ok(samples[0][4].some(row=>row[5]==='pilot'));
+      if(['gdut','zzu','whut'].includes(campus)) assert.ok(samples[0][4].some(row=>row[5]==='pilot'));
       for(const sample of samples) assert.deepEqual(sample,samples[0]);
       console.log('PASS: matching rush traffic on all four clients',samples[0][4].length);
     }

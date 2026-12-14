@@ -5,6 +5,20 @@ import { legacyShunde2CourierNames, shunde2Names as names } from './shunde2-plac
 
 /** @type {Readonly<Record<string, readonly CourierSite[]>>} */
 export const COURIER_SITE_SPECS = {
+  whut: [
+    {id:'dorm',name:'智园',courseId:'morning',gateIndex:0,district:'南湖南院'},
+    {id:'canteen',name:'智苑食堂',courseId:'morning',gateIndex:1,district:'南湖南院'},
+    {id:'bo',name:'博学楼',courseId:'morning',gateIndex:2,district:'南湖南院'},
+    {id:'jianhu',name:'鉴湖站',courseId:'morning',gateIndex:6,district:'南湖北院'},
+    {id:'hall',name:'鉴湖主楼',courseId:'lake-ring',gateIndex:0,district:'南湖北院'},
+    {id:'incubator',name:'孵化楼',courseId:'campus-link',gateIndex:2,district:'南湖北院'},
+    {id:'stadium',name:'西院运动场',courseId:'campus-link',gateIndex:4,district:'西院'},
+    {id:'pegasus',name:'飞马广场',courseId:'campus-link',gateIndex:6,district:'西院'},
+    {id:'east',name:'东院教四楼',courseId:'campus-link',gateIndex:9,district:'东院'},
+    {id:'gym',name:'东院体育馆',courseId:'campus-link',gateIndex:11,district:'东院'},
+    {id:'mall',name:'佰港城外街',courseId:'night-return',gateIndex:0,district:'文治街'},
+    {id:'library',name:'南湖图书馆',courseId:'night-return',gateIndex:8,district:'南湖南院'},
+  ],
   gdut: [
     { id:'gate', name:'大学城南门', courseId:'gongyi', gateIndex:0, district:'工大广场' },
     { id:'cs', name:'工学一号馆', courseId:'gongyi', gateIndex:2, district:'计算机学院' },

@@ -71,7 +71,7 @@ export function renderer(canvas, lakeBounds = []) {
 
   const surfaceUniforms = ['uVp', 'uModel', 'uLight', 'uNearLight', 'uFarOnly', 'uEye', 'uSun', 'uDepth', 'uNearDepth',
     'uReflection', 'uDecal', 'uGroundNoise', 'uTerrainField', 'uTerrainDomain', 'uCover', 'uCoverDomain', 'uPropFade', 'uSize', 'uTime', 'uMaterial', 'uMirror', 'uGhost', 'uReflect',
-    'uFogColor', 'uFillLow', 'uFillHigh', 'uSunColor', 'uHeadPos', 'uHeadDir', 'uRiderPos', 'uAtmosphere', 'uFogParams'];
+    'uFogColor', 'uFillLow', 'uFillHigh', 'uSunColor', 'uHeadPos', 'uHeadDir', 'uRiderPos', 'uAtmosphere', 'uFogParams', 'uDormBlackout'];
   const localLights = createLocalLights(gl, program);
   function surfaceProgram(vertex, fragment) {
     function link(source, uniforms) {
@@ -422,6 +422,7 @@ export function renderer(canvas, lakeBounds = []) {
     bindTexture(4, groundNoise);
   }
 
+  let dormBlackout=false;
   function surfacePass(surface, projection, eye, farLight, nearLight, size, time, objects,
     { isReflection = false, ghost = false, reflect = true, cover = null, propFade = null } = {}, drawMeshes = drawBatches) {
     if (objects.length === 0) return;
@@ -429,6 +430,10 @@ export function renderer(canvas, lakeBounds = []) {
     const pipeline = useLamps ? surface.withLights() : surface.unlit;
     const { p, u } = pipeline;
     gl.useProgram(p);
+    if(u.uDormBlackout&&pipeline.blackout!==dormBlackout) {
+      gl.uniform1f(u.uDormBlackout,dormBlackout?1:0);
+      pipeline.blackout=dormBlackout;
+    }
     if (useLamps) gl.uniform1i(u.uStreetLightCount, localLights.streetCount);
     if (surface === propSurface) gl.uniform2fv(u.uPropFade, propFade);
     if (surface === terrainSurface) {
@@ -523,6 +528,7 @@ export function renderer(canvas, lakeBounds = []) {
 
   function draw(camera, world, route, riderObjects, riderPosition, time, ghosts, traffic, aa, head = null, ghostStyle = 1,
     wake = null, trafficBatches = null, rideFrame = undefined, graphics = graphicsPresets.standard) {
+    dormBlackout=rideFrame?.dormBlackout===true;
     if (head) { headPos = head.pos; headDir = head.dir; }
     if (riderPosition) riderPos = riderPosition;
     const width = gl.drawingBufferWidth, height = gl.drawingBufferHeight;
@@ -628,10 +634,15 @@ export function renderer(canvas, lakeBounds = []) {
       surfacePass(foliageSurface, camera.vp, camera.eye, csm.farLight, nearLight, size, time, foliageList, lighting);
     }
     const visibleProps = visiblePropBatches(world.roadsideProps?.details, frustum, camera.eye, graphics.propDistance);
-    const streets = visiblePropBatches(world.roadsideProps?.streets, frustum, camera.eye, campusEdges.fade[1]);
+    const farFade=campusEdges.whut.towerFade;
+    const towers=visiblePropBatches(world.roadsideProps?.towers,frustum,camera.eye,farFade[1]);
+    if(towers.length)surfacePass(propSurface,camera.vp,camera.eye,csm.farLight,nearLight,size,time,towers,
+      {...lighting,propFade:farFade},(batches,uniforms)=>drawPropBatches(batches,uniforms,1));
+    const streetFade=world.roadsideProps?.towers?.length && graphics.propDensity<1 ? campusEdges.whut.economyFade:campusEdges.fade;
+    const streets = visiblePropBatches(world.roadsideProps?.streets, frustum, camera.eye, streetFade[1]);
     if (streets.length) {
       surfacePass(propSurface, camera.vp, camera.eye, csm.farLight, nearLight, size, time, streets,
-        { ...lighting, propFade:campusEdges.fade }, (batches, uniforms) => drawPropBatches(batches, uniforms, 1));
+        { ...lighting, propFade:streetFade }, (batches, uniforms) => drawPropBatches(batches, uniforms, 1));
     }
     if (visibleProps.length) {
       surfacePass(propSurface, camera.vp, camera.eye, csm.farLight, nearLight, size, time, visibleProps, lighting,

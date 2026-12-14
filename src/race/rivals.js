@@ -36,7 +36,7 @@ function readTraffic(trial,actor,old,t,maxLane) {
     const [px,,pz]=pose.point,dx=px-x,dz=pz-z;
     const gap=dx*fx+dz*fz,side=dz*fx-dx*fz;
     if(gap<0 || gap>nearest || Math.abs(side)>van.halfW+traffic.avoidanceGap ||
-      Math.abs(trial.worldQuery.rideElevation(px,pz)-y)>rivalRules.maxHeight) continue;
+      Math.abs((trial.worldQuery.trafficElevation??trial.worldQuery.rideElevation)(px,pz,pose.frame.f)-y)>rivalRules.maxHeight) continue;
     nearest=gap;
     const move=(side>=0?-1:1)*(van.halfW+traffic.avoidanceGap-Math.abs(side));
     const target=actor.lanePosition+move;
@@ -104,7 +104,7 @@ function startGrid(trial, vehicle, count) {
     if (progress + front >= event.length) return false;
     const frame = rivalFrame(event, progress);
     const footprint = add(frame.p, scale(frame.side, lane));
-    const onDeck = event.flyover && getCampusProvider(event.campus,event.mapRevision)?.deckAligned?.(frame.f)!==false && query.flyoverAt(footprint[0], footprint[2], event.id) !== null;
+    const onDeck = event.flyover && getCampusProvider(event.campus,event.mapRevision)?.deckAligned?.(frame.f,footprint[0],footprint[2])!==false && query.flyoverAt(footprint[0], footprint[2], event.id) !== null;
     // Check the center and both ends of the vehicle, including its outer edge on each side.
     return [0, front, -rear].every(along => [-edge, 0, edge].every(across => {
       const point = add(add(footprint, scale(frame.f, along)), scale(frame.side, across));
@@ -172,7 +172,7 @@ export function rivalPose(event, actor, query = createWorldQuery(event.campus, e
     (actor.apexOffset ?? 0);
   const lane = mix(actor.grid.lane, actor.lanePosition + line, merge);
   const provider = getCampusProvider(event.campus, event.mapRevision);
-  const followsDeck = Boolean(event.flyover && provider?.deckAligned?.(frame.f)!==false && query.flyoverAt(base[0], base[2], event.id) !== null);
+  const followsDeck = Boolean(event.flyover && provider?.deckAligned?.(frame.f,base[0],base[2])!==false && query.flyoverAt(base[0], base[2], event.id) !== null);
   const safe = (/** @type {number[]} */ [x, , z]) => provider?.rivalLineAt?.(x, z, followsDeck) ??
     (followsDeck ? query.flyoverAt(x, z, event.id) !== null : query.safeToRide(x, z, event.campus === 'szu'));
   const linePoint = add(base, scale(frame.side, lane));

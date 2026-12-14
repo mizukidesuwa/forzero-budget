@@ -729,7 +729,7 @@ function registeredMapChart(width,height,dpr,compact,event,focus,exploring,cityV
   return { canvas, width, height, dpr, event, focus, exploring, cityView, project, unproject };
 }
 
-export function renderCampusMap(element,race,compact,focused=false,overlay=null) {
+export function renderCampusMap(element,race,compact,focused=false,overlay=null,guidance=null) {
   const width = element.clientWidth, height = element.clientHeight;
   if (!width || !height) return;
   const dpr=Math.min(2,devicePixelRatio||1),event=race.event;
@@ -762,6 +762,21 @@ export function renderCampusMap(element,race,compact,focused=false,overlay=null)
   ctx.setTransform(1,0,0,1,0,0);
   ctx.drawImage(layout.canvas,0,0);
   ctx.setTransform(dpr,0,0,dpr,0,0);
+  if(exploring&&guidance?.length&&!worldState.onlineRoom) {
+    ctx.save();
+    ctx.beginPath();
+    for(const point of guidance)ctx.lineTo(...layout.project(point));
+    ctx.lineJoin='round';
+    ctx.strokeStyle='#082c39';
+    ctx.lineWidth=compact?4:7;
+    ctx.stroke();
+    ctx.strokeStyle='#ffd377';
+    ctx.lineWidth=compact?2:4;
+    ctx.stroke();
+    const [x,y]=layout.project(guidance.at(-1));
+    ctx.beginPath();ctx.arc(x,y,compact?3.5:7,0,TAU);ctx.fillStyle='#ffdc7b';ctx.fill();
+    ctx.restore();
+  }
   for(const gate of (exploring || overlay?.hideCourse) && !focused ? [] : event.gates) {
     const [x,y] = layout.project(gate.p);
     const active = race.phase !== 'free' && race.phase !== 'done' && race.nextGate === gate.index;

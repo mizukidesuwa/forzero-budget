@@ -10,8 +10,8 @@ import { frameTiming } from '../src/data/frame-timing.js';
 
 const args = process.argv.slice(2);
 const campus=args.find(arg=>arg.startsWith('--map='))?.slice(6)??'shunde2';
-const section={gdut:['gongyi',190],zzu:['yuanhe',895],shunde2:null};
-assert.ok(Object.hasOwn(section,campus),'Choose --map=gdut, zzu or shunde2');
+const section={whut:['morning',924],gdut:['gongyi',190],zzu:['yuanhe',895],shunde2:null};
+assert.ok(Object.hasOwn(section,campus),'Choose --map=whut, gdut, zzu or shunde2');
 const point=args.find(arg=>arg.startsWith('--section='))?.slice(10);
 if(point) {
   const [course,metres,...extra]=point.split(',');

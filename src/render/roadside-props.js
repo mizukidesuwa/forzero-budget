@@ -1,7 +1,7 @@
 // @ts-check
 import { TAU, WATER_Y, cross, normalize, randomSource, subtract } from '../core/math.js';
 import { campusEdges } from '../data/campus-survey.js';
-import { emitTransitBay } from '../world/assets/index.js';
+import { emitCampusStreetLife,emitTransitBay } from '../world/assets/index.js';
 import { along, courseFrame, transitSites } from '../world/geometry.js';
 import { getCampusProvider } from '../world/registry.js';
 import { Shape } from '../core/shape.js';
@@ -11,7 +11,7 @@ import { buildingAt, cityWallAt, rideElevation, surfaceKindAt, terrainMeshHeight
  * @typedef {'boulder' | 'fernShrub' | 'meadowGrass' | 'wildflowers' | 'roadPebbles' | 'trailBollard'} PropKind
  * @typedef {{ x: number, z: number, r: number }} TreeSite
  * @typedef {{ low: [number, number, number], high: [number, number, number] }} PropBounds
- * @typedef {{ kind: PropKind|'street', mesh: any, count: number, bounds: PropBounds, castsShadow: boolean, isFoliage: boolean }} PropBatch
+ * @typedef {{ kind: PropKind|'street'|'tower', mesh: any, count: number, bounds: PropBounds, castsShadow: boolean, isFoliage: boolean }} PropBatch
  */
 
 const CELL_SIZE = 96;
@@ -21,31 +21,34 @@ const CELL_SIZE = 96;
 function streetEntries() {
   /** @type {Map<string,Shape>} */
   const shapes=new Map();
-  /** @type {Map<string,{shape:Shape, raw:number[], bounds:PropBounds}>} */
+  /** @type {Map<string,{far:boolean,shape:Shape, raw:number[], bounds:PropBounds}>} */
   const groups=new Map();
-  for(const {mode,index,x,z,yaw,accent} of transitSites) {
-    const variation=mode==='skyline'?index%3:0;
+  for(const {mode,index,x,z,yaw,accent,scale=1,y=0} of transitSites) {
+    const life=['tower','plane','rack','shelter','notice','locker','seat','parterre'].includes(mode);
+    const variation=['tower','skyline','plane','rack'].includes(mode)?index%3:0;
     const key=mode+variation;
     let shape=shapes.get(key);
     if(!shape) {
       shape=new Shape();
-      emitTransitBay({x:0,z:0,yaw:0,index:variation,mode,accent},{scenery:shape});
+      if(life)emitCampusStreetLife({mode,index:variation},{scenery:shape});
+      else emitTransitBay({x:0,z:0,yaw:0,index:variation,mode,accent},{scenery:shape});
       shapes.set(key,shape);
     }
     const cell=key+':'+Math.floor(x/campusEdges.cell)+':'+Math.floor(z/campusEdges.cell);
     let group=groups.get(cell);
     if(!group) {
-      group={shape,raw:[],bounds:{low:[x,0,z],high:[x,mode==='skyline'?50:7,z]}};
+      group={shape,far:mode==='tower',raw:[],bounds:{low:[x,0,z],high:[x,mode==='tower'?76:mode==='skyline'?50:mode==='plane'?23:7,z]}};
       groups.set(cell,group);
     }
-    group.raw.push(x,0,z,1,-yaw,0,1,0);
+    group.raw.push(x,y,z,scale,-yaw,0,1,0);
     const {low,high}=group.bounds;
-    const r=mode==='skyline'?18:mode==='shops'?13:7;
+    high[1]=Math.max(high[1],y+(mode==='plane'?14*scale:0));
+    const r=mode==='tower'?22:mode==='skyline'?18:mode==='plane'?9*scale:mode==='shops'?13:7;
     low[0]=Math.min(low[0],x-r);low[2]=Math.min(low[2],z-r);
     high[0]=Math.max(high[0],x+r);high[2]=Math.max(high[2],z+r);
   }
-  return Array.from(groups.values(),({shape,raw,bounds})=>({shape,bounds,
-    kind:/** @type {const} */('street'),castsShadow:true,isFoliage:false,instances:new Float32Array(raw)}));
+  return Array.from(groups.values(),({shape,raw,bounds,far})=>({shape,bounds,
+    kind:far?/** @type {const} */('tower'):/** @type {const} */('street'),castsShadow:!far,isFoliage:false,instances:new Float32Array(raw)}));
 }
 
 /** @type {Record<PropKind, number>} */
@@ -487,12 +490,13 @@ export function buildRoadsideProps(gpu, campus, treeSites = [], layoutKey = null
   const batches = entries.map(({ kind, castsShadow, isFoliage, instances, bounds }, i) => ({
     kind, castsShadow, isFoliage, count: instances.length / 8, bounds, mesh: resources.meshes[i],
   }));
-  const details=batches.filter(b=>b.kind!=='street'),streets=batches.filter(b=>b.kind==='street');
+  const details=batches.filter(b=>b.kind!=='street'&&b.kind!=='tower'),streets=batches.filter(b=>b.kind==='street');
+  const towers=batches.filter(b=>b.kind==='tower');
   return {
-    batches, details, streets,
+    batches, details, streets, towers,
     dispose() {
       resources.dispose();
-      batches.length = details.length = streets.length = 0;
+      batches.length = details.length = streets.length = towers.length = 0;
     },
   };
 }

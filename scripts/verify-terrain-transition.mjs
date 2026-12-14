@@ -397,6 +397,12 @@ assert.ok(Math.abs(onDeck.position[1] - (6 + roadY - CITY_ASPHALT)) < .001);
   assert.equal(cross(14.2, 14.4, layered, layers, raised), .5, 'The bridge gate admits a low jump on the bridge');
   assert.equal(cross(8.1, 8.3, layered, layers, raised), null, 'Riding underneath does not pass the bridge gate');
   assert.equal(cross(14.2, 14.4, layered, layers), null, 'Riding on the bridge does not pass a lower gate');
+  const bore = terrain('test-below-grade', () => -6, { flyoverAt: () => 0 });
+  const upper = { ...raised, p: [0, ROAD_Y, 0] };
+  const crossing = { campus: bore.campus, flyover: true };
+  assert.equal(cross(.1, .3, crossing, bore, upper), .5, 'Street gate over a tunnel uses the negative terrain offset once');
+  assert.equal(cross(-5.9, -5.7, crossing, bore, upper), null, 'Tunnel traffic cannot trigger the street gate');
+  assert.equal(cross(.1, .3, crossing, bore, { ...upper, rise: 0 }), null, 'Street traffic cannot trigger the tunnel gate');
 }
 
 const bridgeOverCliff = terrain('test-bridge-over-cliff', ledge, { flyoverAt: () => 14 });

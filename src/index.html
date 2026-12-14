@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b0d0f">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 340 340'%3E%3Crect width='340' height='340' rx='52' fill='%230b0d0f'/%3E%3Cg transform='translate(0,116)'%3E%3Cg transform='translate(14,0) skewX(-10)' font-family='Arial Black, Arial, sans-serif'%3E%3Ctext x='10' y='65' font-size='59' font-weight='950' letter-spacing='-2' fill='%23ffffff'%3EFOR%3Ctspan fill='%23ff6433'%3EZERO%3C/tspan%3E:%3C/text%3E%3Ctext x='15' y='96' font-size='26' font-weight='900' letter-spacing='9' fill='%23ff6433'%3EBUDGET%3C/text%3E%3C/g%3E%3C/g%3E%3C/svg%3E">
-<meta name="description" content="FORZERO: BUDGET（有限竞速：地贫线）— 在深圳大学、广东工业大学大学城校区、郑州大学主校区、伦敦 UCL、顺峰山、栖霭湖山道和香港大潭笃水塘与柏架山道参加三维计时竞速。">
+<meta name="description" content="FORZERO: BUDGET（有限竞速：地贫线）— 在深圳大学、广东工业大学大学城校区、郑州大学主校区、武汉理工大学、伦敦 UCL、顺峰山、栖霭湖山道和香港大潭笃水塘与柏架山道参加三维计时竞速。">
 <title>FORZERO: BUDGET · 有限竞速：地贫线 {{FORZERO_BUILD_VERSION}}</title>
 <!-- @style -->
 </head>
@@ -167,6 +167,26 @@
         <div class="map-foot"><span id="mapClock" class="map-time"></span><span id="mapNext"></span><div class="references"><span id="szuReferences"><a href="https://www.szu.edu.cn/xxgk/xydt.htm" rel="noopener noreferrer" target="_blank">校方校园地图</a><span> · </span><a href="https://www.thepaper.cn/newsDetail_forward_18845502" rel="noopener noreferrer" target="_blank">楼宇实景</a><span> · </span><a href="https://www.lib.szu.edu.cn/about/floor-plan" rel="noopener noreferrer" target="_blank">图书馆</a></span><span id="uclReference" hidden><a href="https://maps.ucl.ac.uk/downloads/" rel="noopener noreferrer" target="_blank">UCL 校园地图</a><span> · </span><a href="https://www.nicholashare.co.uk/projects/view/new-student-centre-ucl" rel="noopener noreferrer" target="_blank">学生中心实景</a><span> · </span><a href="https://www.london.ac.uk/about/history/history-senate-house/senate-house-architecture-design" rel="noopener noreferrer" target="_blank">Senate House</a><span> · </span><a href="https://www.ucl.ac.uk/ioe/about-ioe/contact-ioe/visitor-accessibility" rel="noopener noreferrer" target="_blank">IOE</a><span> · </span><a href="https://tfl.gov.uk/maps/track/tube" rel="noopener noreferrer" target="_blank">TfL</a></span></div></div>
       </aside>
     </section>
+    <aside id="schoolTrip" hidden aria-label="武理的一天">
+      <b id="schoolArrow" aria-hidden="true">↑</b>
+      <div><strong id="schoolTarget"></strong><span id="schoolHint"></span></div>
+      <button type="button" id="schoolBoard" hidden>上车</button>
+      <button type="button" id="schoolSkip" hidden>跳过行程</button>
+      <button type="button" id="schoolToday">今日</button>
+      <button type="button" id="schoolMessage" hidden aria-live="polite" aria-atomic="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M6 4h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-7l-5 3v-3a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3Z"/><path d="M8 9h8M8 13h5"/>
+        </svg>
+        <strong id="schoolSender"></strong><span id="schoolPreview"></span>
+      </button>
+      <button type="button" id="schoolPause">暂停</button>
+      <button type="button" id="schoolExit">退出</button>
+    </aside>
+    <dialog id="schoolDialog" aria-labelledby="schoolTitle">
+      <div class="school-head"><small>WHUT　/　武理的一天</small><button type="button" id="schoolClose">退出彩蛋</button></div>
+      <h2 id="schoolTitle" tabindex="-1"></h2>
+      <p id="schoolText"></p><div id="schoolActions"></div>
+    </dialog>
     <div class="stage-controls">
       <button class="float-button" id="exitActivity" type="button" hidden>退出比赛</button>
       <button class="float-button" id="cameraToggle" type="button" aria-keyshortcuts="V" aria-label="切换视角，当前第三人称" title="切换视角，当前第三人称"><span id="cameraModeTag">3P</span><kbd>V</kbd></button>
@@ -225,6 +245,11 @@
           <button type="button" aria-controls="settingsFiles"></button>
         </nav>
         <section id="settingsGeneral">
+          <div class="setting-line" id="schoolEntry" hidden>
+            <span>武理的一天<small>单人剧情彩蛋 · 校车与作息为游戏改编</small></span>
+            <button class="action" type="button" id="schoolStart">开启彩蛋</button>
+            <button class="action" type="button" id="schoolRestart" hidden>从早晨重来</button>
+          </div>
           <div class="setting-line"><span>最近的骑行<small>骑行一秒后可看，最多回看八秒</small></span><button class="action" type="button" data-ride-clip disabled>路边回放</button></div>
           <div class="setting-line"><label for="settingsLanguage">界面语言</label><select id="settingsLanguage">
             <option value="zh-CN" lang="zh-CN">简体中文</option><option value="en" lang="en">English</option>
@@ -358,7 +383,8 @@
         <section class="guide-card">
           <h3>模式、工坊与联机</h3>
           <ul>
-            <li>打开「地图与旅行」，到站后点「选择目的地」，即可前往深圳大学、广东工业大学大学城校区、郑州大学主校区、伦敦 UCL、顺峰山、栖霭湖山道或香港大潭笃水塘与柏架山道。</li>
+            <li>打开「地图与旅行」，到站后点「选择目的地」，即可前往深圳大学、广东工业大学大学城校区、郑州大学主校区、武汉理工大学、伦敦 UCL、顺峰山、栖霭湖山道或香港大潭笃水塘与柏架山道。</li>
+            <li>在武汉理工大学自由骑行时，打开「设置 → 常规与画面 → 武理的一天」。停稳后可在站点乘校车，随时退出并保留剧情进度。</li>
             <li>香港有四条固定赛线和八个闪送点。各站可玩项目包括闪送打卡、计时赛（含区间单练与 0.90× 紫牌大师）、周赛种子和友人多影子对战。</li>
             <li>「车库」支持自定义配装槽、5 槽配件取舍调校与外观定制；「联机」支持 BO1 / BO3 / 积分联赛 / 盲盒随机 / 四项全能及赛前改车、车流、风场与碰撞箱规则。</li>
           </ul>
@@ -607,6 +633,7 @@
             <option value="shunde2-district-chase">栖霭湖山道 · 环湖街区</option>
             <option value="gdut-district-chase">广东工业大学 · 工学馆街区</option>
             <option value="zzu-district-chase">郑州大学 · 元和广场街区</option>
+            <option value="whut-district-chase">武汉理工大学 · 鉴湖街区</option>
           </select>
         </div>
         <p class="bike-note" id="onlineDistrictHelp" hidden>在所选街区骑过一个触发区，再选一个出口撤离。</p>

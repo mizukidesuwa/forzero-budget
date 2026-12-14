@@ -17,11 +17,11 @@ in vec3 color;
 out vec4 pixel;
 void main() { pixel = vec4(color, 1.); }`;
 
-export function createPreviewRenderer(canvas) {
+export function createPreviewRenderer(canvas, shaders = {vertex,fragment}) {
   const gl = canvas.getContext('webgl2', { alpha:false, antialias:true, powerPreference:'low-power' });
   if (!gl) throw new Error('WebGL 2 unavailable');
   const program = gl.createProgram();
-  for (const [kind,source] of [[gl.VERTEX_SHADER,vertex],[gl.FRAGMENT_SHADER,fragment]]) {
+  for (const [kind,source] of [[gl.VERTEX_SHADER,shaders.vertex],[gl.FRAGMENT_SHADER,shaders.fragment]]) {
     const shader = gl.createShader(kind);
     gl.shaderSource(shader,source);
     gl.compileShader(shader);
@@ -31,6 +31,7 @@ export function createPreviewRenderer(canvas) {
   }
   gl.linkProgram(program);
   if (!gl.getProgramParameter(program,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
+  const clock = gl.getUniformLocation(program,'clock');
   const vp = gl.getUniformLocation(program,'vp'), model = gl.getUniformLocation(program,'model');
 
   class Mesh {
@@ -69,13 +70,14 @@ export function createPreviewRenderer(canvas) {
   return {
     Mesh,
     dispose() { gl.deleteProgram(program); },
-    drawFrame(items, matrix) {
+    drawFrame(items, matrix, time = 0) {
       gl.viewport(0,0,canvas.width,canvas.height);
       gl.enable(gl.DEPTH_TEST);
       gl.clearColor(.082,.128,.112,1);
       gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
       gl.useProgram(program);
       gl.uniformMatrix4fv(vp,false,matrix);
+      if(clock)gl.uniform1f(clock,time);
       for (const [mesh,pose] of items) {
         if (!mesh?.count) continue;
         gl.bindVertexArray(mesh.vao);
