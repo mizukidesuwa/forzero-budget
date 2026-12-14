@@ -1,17 +1,25 @@
 // @ts-check
 
+/** Only consume private staging arrays after their last synchronous read.
+ * Older engines reclaim them by garbage collection as before.
+ * @param {{buffer: {byteLength: number, transfer?: (size: number) => ArrayBuffer}}} view */
+export function releaseStaging(view) {
+  if (view.buffer.byteLength) view.buffer.transfer?.(0);
+}
+
+/** @typedef {HTMLCanvasElement | import('../core/sign-source.js').SignSource} LabelSource */
 /** @typedef {{ texture: WebGLTexture | null, users: number }} LabelTexture */
 
 /**
- * Meshes own the uploaded texture. Only the weak key refers to the source canvas.
- * @param {(source: HTMLCanvasElement) => WebGLTexture} upload
+ * Meshes own the uploaded texture. Only the weak key refers to the label source.
+ * @param {(source: LabelSource) => WebGLTexture} upload
  * @param {(texture: WebGLTexture | null) => void} remove
  */
 export function createLabelTextures(upload, remove) {
-  /** @type {WeakMap<HTMLCanvasElement, LabelTexture>} */
+  /** @type {WeakMap<LabelSource, LabelTexture>} */
   const sources = new WeakMap();
   return {
-    /** @param {HTMLCanvasElement} source */
+    /** @param {LabelSource} source */
     acquire(source) {
       let label = sources.get(source);
       if (!label?.texture) {

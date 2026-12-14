@@ -1,6 +1,6 @@
 // @ts-check
 import { TAU, cross, lerpPoint, normalize, randomSource, scale, subtract } from '../core/math.js';
-import { Shape } from '../core/shape.js';
+import { SceneShape } from '../core/shape.js';
 
 const CANOPY_TIERS = [
   [0.44, 0.56, 0.27], // Warm sunlit olive
@@ -26,7 +26,7 @@ function pickCanopyTier(seed) {
 
 /**
  * Emit a soft rounded cloud-puff ellipsoid with sculptural normals and top-warm / bottom-cool gradient.
- * @param {Shape} out
+ * @param {SceneShape} out
  * @param {number[]} center
  * @param {number[]} radii
  * @param {number[]} treeCenter
@@ -71,7 +71,7 @@ function emitSoftPuff(out, center, radii, treeCenter, crownCy, crownRy, color, l
 
 /**
  * Measure AABB center and half-extents for an ellipsoid vertex range.
- * @param {number[]} verts @param {number} start @param {number} end
+ * @param {ArrayLike<number>} verts @param {number} start @param {number} end
  */
 function measureRange(verts, start, end) {
   let minX = Infinity, maxX = -Infinity;
@@ -96,7 +96,7 @@ function measureRange(verts, start, end) {
 
 /**
  * Read a vec3 attribute slice from Shape vertices.
- * @param {number[]} verts
+ * @param {ArrayLike<number>} verts
  * @param {number} vertIdx
  * @param {number} offset
  * @returns {[number, number, number]}
@@ -131,7 +131,7 @@ function upwardFacetNormal(a, b, c) {
 
 /**
  * Emit a solid continuous V-folded palm frond mesh from paired stem segments, eliminating floating gaps.
- * @param {Shape} out
+ * @param {SceneShape} out
  * @param {Array<{ a: number[], b: number[], wR: number[], wL: number[] }>} segs
  * @param {number} frondIdx
  */
@@ -193,13 +193,12 @@ function emitSolidPalmFrond(out, segs, frondIdx) {
 /**
  * Replace lone spherical mountain/lollipop crowns with multi-hue sculpted cloud clusters
  * and reconstruct floating palm triangles into solid arched fronds.
- * @param {Shape & { lodEllipsoids?: Array<{ start: number, lon: number, lat: number }> }} source
+ * @param {(SceneShape | import('../core/shape.js').Shape) & { lodEllipsoids?: Array<{ start: number, lon: number, lat: number }> }} source
  */
 export function sculptFoliageShape(source) {
-  const out = /** @type {Shape & { lodEllipsoids?: Array<{ start: number, lon: number, lat: number }> }} */ (new Shape());
   /** @type {Array<{ start: number, lon: number, lat: number }>} */
   const keptLods = [];
-  out.lodEllipsoids = keptLods;
+  const out = Object.assign(new SceneShape(), { lodEllipsoids: keptLods });
 
   const verts = source.vertices;
   const indices = source.indices;
@@ -291,10 +290,10 @@ export function sculptFoliageShape(source) {
   }
 
   const remap = new Uint32Array(vertexCount);
-  // Reserve the retained ring prefix once. Imported rings can share vertices.
-  let ringVertices = 0;
-  for (const ring of keptRingsByStart.values()) ringVertices += (ring.lon + 1) * (ring.lat + 1);
-  out.vertices.length = Math.min(ringVertices, vertexCount) * 11;
+  // No more than four triangles per palm segment and three ellipsoids per
+  // replacement crown. Keep binary64 until the existing cell packing pass.
+  const extra = palmSegs.length * 4 * 3 + targetsByStart.size * (8 * 5 + 7 * 4 + 6 * 4);
+  const prefix = out.resizeVertices(vertexCount, vertexCount + extra);
   let copiedVertices = 0;
   const copyVertex = (/** @type {number} */ oldIdx) => {
     const mapped = remap[oldIdx];
@@ -302,14 +301,14 @@ export function sculptFoliageShape(source) {
     const next = copiedVertices++;
     const base = oldIdx * 11;
     const dest = next * 11;
-    for (let k = 0; k < 11; k++) out.vertices[dest + k] = verts[base + k];
+    for (let k = 0; k < 11; k++) prefix[dest + k] = verts[base + k];
     const grad = keptRingShadeByVertex[oldIdx];
     if (grad) {
-      const vy = out.vertices[next * 11 + 1];
+      const vy = prefix[next * 11 + 1];
       const t = Math.max(0, Math.min(1, (vy - grad.minY) / grad.spanY));
-      out.vertices[next * 11 + 6] = Math.min(1, out.vertices[next * 11 + 6] * (0.76 + 0.34 * t));
-      out.vertices[next * 11 + 7] = Math.min(1, out.vertices[next * 11 + 7] * (0.82 + 0.26 * t));
-      out.vertices[next * 11 + 8] = Math.min(1, out.vertices[next * 11 + 8] * (0.88 + 0.06 * t));
+      prefix[next * 11 + 6] = Math.min(1, prefix[next * 11 + 6] * (0.76 + 0.34 * t));
+      prefix[next * 11 + 7] = Math.min(1, prefix[next * 11 + 7] * (0.82 + 0.26 * t));
+      prefix[next * 11 + 8] = Math.min(1, prefix[next * 11 + 8] * (0.88 + 0.06 * t));
     }
     remap[oldIdx] = next + 1;
     return next;
@@ -328,7 +327,7 @@ export function sculptFoliageShape(source) {
     if (replacedVertex[i0] && replacedVertex[i1] && replacedVertex[i2]) continue;
     out.indices.push(copyVertex(i0), copyVertex(i1), copyVertex(i2));
   }
-  out.vertices.length = copiedVertices * 11;
+  out.resizeVertices(copiedVertices);
 
   // Emit continuous arched fronds grouped by connected stem spine.
   if (palmSegs.length) {

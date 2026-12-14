@@ -20,6 +20,7 @@ const root=resolve(option('build','dist-v2/whut-phone-preview'));
 const platform=option('platform','desktop');
 const mobile=platform==='mobile';
 const skip=process.argv.includes('--skip');
+const memoryCheck=process.argv.includes('--memory');
 await mkdir(out,{recursive:true});
 const build=await openCampusBuild(platform,root);
 const {rpc,close}=await openTestBrowser({timeoutMs:60000,hardwarePreferred:true});
@@ -350,10 +351,56 @@ async function branches() {
   assert.deepEqual(await evaluate('issues'),[]);
   console.log('Pause, cancellation, restoration, double skip, campus transfer, refresh, restart, late self-ride, declined lunch & meeting, unexpected mall, study, return and race replacement passed.');
 }
-async function measureTravel() {
+// Count actual texture sources. Do not retain the canvases, textures or scene.
+function trackMapUploads() {
+  const {WebGL2RenderingContext,HTMLCanvasElement}=globalThis;
+  const seen=new WeakSet(),labels=new WeakMap();
+  globalThis.uploadStats={canvases:0,labels:0,pixels:0,live:0,workers:0};
+  const stats=globalThis.uploadStats;
+  globalThis.addEventListener('webglcontextlost',()=>globalThis.issues.push('lost WebGL context'),true);
+  if(globalThis.Worker)globalThis.Worker=new Proxy(globalThis.Worker,{construct(target,args){
+    stats.workers++;
+    return Reflect.construct(target,args);
+  }});
+  const proto=WebGL2RenderingContext.prototype;
+  const upload=proto.texImage2D,remove=proto.deleteTexture;
+  proto.texImage2D=function(...args) {
+    const canvas=args[5];
+    if(args.length===6&&canvas instanceof HTMLCanvasElement&&
+        ((canvas.width===512&&canvas.height===100)||(canvas.width===1050&&canvas.height===205))) {
+      if(!seen.has(canvas)){seen.add(canvas);stats.canvases++;}
+      const texture=this.getParameter(this.TEXTURE_BINDING_2D);
+      labels.set(texture,true);
+      stats.live++;
+      stats.labels++;
+      stats.pixels+=canvas.width*canvas.height;
+    }
+    return upload.apply(this,args);
+  };
+  proto.deleteTexture=function(texture) {
+    if(labels.delete(texture))stats.live--;
+    return remove.call(this,texture);
+  };
+}
+
+async function measureTravel(before) {
   const cycles=[];
+  const checkLabels=async(id,prior)=>{
+    const now=await evaluate('uploadStats');
+    const count={whut:97,gdut:13,zzu:13}[id];
+    if(count){
+      assert.equal(now.canvases,1,'All named signs use the same scratch canvas');
+      assert.equal(now.labels-prior.labels,count);
+      assert.equal(now.live,count,'Previous campus textures still allocated');
+      assert.equal(now.pixels-prior.pixels,count*(mobile?512*100:1050*205));
+      if(mobile)assert.equal(now.workers,0,'Speculative map generation on touch');
+    }
+    return now;
+  };
+  await checkLabels('whut',before);
   for(let i=0;i<6;i++) {
     const id=i%2?'whut':'szu';
+    const prior=await evaluate('uploadStats');
     const start=performance.now();
     await evaluate(`f.arriveAtStation(); f.ui.travel.click();
       f.ui.travelChoices.querySelector('[data-destination="${id}"]').click()`);
@@ -364,7 +411,26 @@ async function measureTravel() {
     assert.equal(glError,0);
     await call('HeapProfiler.collectGarbage');
     const memory=await call('Runtime.getHeapUsage');
-    cycles.push({id,loadMs:load,glError,...memory});
+    cycles.push({id,loadMs:load,glError,...memory,uploads:await checkLabels(id,prior)});
+  }
+  if(mobile) {
+    const visits=[];
+    for(const id of ['gdut','zzu','whut','zzu','gdut','whut','shunde2']){
+      const prior=await evaluate('uploadStats');
+      const portrait=visits.length%2===1;
+      await call('Emulation.setDeviceMetricsOverride',{width:portrait?390:844,height:portrait?664:390,deviceScaleFactor:3,mobile});
+      await wait('innerWidth==='+ (portrait?390:844));
+      await evaluate('f.arriveAtStation();f.ui.travel.click()');
+      await click('[data-destination="'+id+'"]');
+      await wait('f.activeCampus==="'+id+'"&&!f.pendingCampus');
+      const uploads=await checkLabels(id,prior);
+      await click('#phoneToggle');await click('[data-app=map]');await wait('!mapScreen.hidden');
+      await click('#mapIn');await click('#mapLocate');await click('#mapReturn');await click('#phoneClose');
+      await wait('mapScreen.hidden&&!phone.open');
+      assert.equal(await evaluate("f.canvas.getContext('webgl2').getError()"),0);
+      visits.push({id,portrait,uploads,heap:await call('Runtime.getHeapUsage')});
+    }
+    await writeFile(resolve(out,'touch-travel.json'),JSON.stringify(visits,null,2));
   }
   console.log(cycles.map(row=>[row.id,row.loadMs,row.usedSize]));
   await writeFile(resolve(out,'travel-memory.json'),JSON.stringify(cycles,null,2));
@@ -1017,7 +1083,10 @@ async function morning() {
 }
 try {
   await call('Page.enable');
-  await call('Emulation.setDeviceMetricsOverride',{width:mobile?844:1280,height:mobile?390:720,deviceScaleFactor:1,mobile});
+  const portrait=mobile&&memoryCheck;
+  await call('Emulation.setDeviceMetricsOverride',portrait?{width:390,height:664,deviceScaleFactor:3,mobile}:
+    {width:mobile?844:1280,height:mobile?390:720,deviceScaleFactor:1,mobile});
+  if(memoryCheck)await call('Page.addScriptToEvaluateOnNewDocument',{source:'('+trackMapUploads.toString()+')()'});
   if(mobile)await call('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:5});
   await call('Page.addScriptToEvaluateOnNewDocument',{source:`
     window.issues=[];addEventListener('error',e=>issues.push(e.message));addEventListener('unhandledrejection',e=>issues.push(String(e.reason)));
@@ -1035,10 +1104,11 @@ try {
   else await call('Page.navigate',{url:build.url});
   await wait('globalThis.__FORZERO__?.ready');
   await evaluate('window.f=__FORZERO__;void 0');
+  const before=memoryCheck?await evaluate('uploadStats'):null;
   await travel();
   assert.ok(await evaluate('schoolTrip.hidden&&!schoolDialog.open'));
   if(process.argv.includes('--free-shuttle'))await freeShuttle();
-  else if(process.argv.includes('--memory'))await measureTravel();
+  else if(memoryCheck)await measureTravel(before);
   else {
     await click('#settingsButton');
     await shot('settings');

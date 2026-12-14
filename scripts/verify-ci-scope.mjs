@@ -55,7 +55,7 @@ planned(['src/ui/save-sync.js'], ['personal-results', 'save', 'desktop-start']);
 planned(['src/ride/physics.js'], ['terrain-transition', 'ride-controls', 'deterministic-race', 'runtime-parity']);
 planned(['src/ui/audio.js', 'scripts/verify-map-packages.mjs'], [], { release: true });
 assert.deepEqual(planned(['src/ride/physics.js'], ['browser'], { release: true }).localPerformance, ['player-performance']);
-assert.deepEqual(planned(['src/render/webgl-renderer.js'], ['browser-startup', 'ride-presentation'], { release: true }).localPerformance,
+assert.deepEqual(planned(['src/render/webgl-renderer.js'], ['browser-startup', 'ride-presentation', 'touch-travel'], { release: true }).localPerformance,
   ['player-performance', 'performance']);
 assert.deepEqual(planned(['scripts/verify-performance.mjs'], []).localPerformance, ['performance']);
 assert.deepEqual(planned(['scripts/fixtures/hardware-perf.json'], []).localPerformance, ['player-performance', 'performance']);
@@ -75,7 +75,9 @@ for (const file of ['src/future-module/new-contract.js', 'scripts/build.mjs']) {
 }
 const full = filePlan([], {}, { full: true, release: true });
 assert.equal(full.full, true);
-assert.equal(full.browser.length, 12);
+assert.equal(full.browser.length, 13);
+assert.ok(full.browser.includes('touch-travel'));
+planned(['src/core/sign-source.js'], ['browser-startup','ride-presentation','touch-travel'], {release:true});
 assert.ok(full.browser.includes('phone-browser'));
 planned(['src/ui/phone/shell.js'],['phone','career']);
 planned(['src/ui/phone/shell.js'],['phone-browser','career-browser'],{release:true});
