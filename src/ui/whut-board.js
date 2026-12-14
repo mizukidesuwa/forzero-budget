@@ -33,9 +33,9 @@ export function openLetter({message,minute,time,panel,en,answer,task}) {
 }
 
 // All departures return to the same career runner via the current attempt.
-export function openBoard({day,diary,event,minute,panel,depart,focus,choices,en,time,task}) {
+export function openBoard({day,diary,event,minute,panel,depart,focus,choices,en,time,task,aboard=false}) {
   const l=(zh,english)=>en?english:zh;
-  const back=[l('继续骑行','Keep riding'),focus];
+  const back=[aboard?l('继续乘车','Stay aboard'):l('继续骑行','Keep riding'),focus];
   const school=schoolDay.times;
   const release=()=>{
     if(event)diary.skipped[event.id]=day.day;
@@ -62,6 +62,7 @@ export function openBoard({day,diary,event,minute,panel,depart,focus,choices,en,
   buttons.push([l('日程与休息','Plans and rest'),calendar]);
   if(task!=='home')buttons.push([l('夜归智园','Ride home at night'),()=>go('goHome')]);
   const lines=event?[ruleText(event,en)]:[];
+  if(aboard)lines.push(l('改行程会先坐到目的站，乘车时间照算。','Changing plans finishes this ride and counts the travel time.'));
   if(event||task!=='roam')lines.push(l('改换目的地会放下手头的事。','Switching plans ends the current errand.'));
   panel(time(minute)+'　'+l(day.label,'Day '+(day.day+1)),lines.filter(Boolean).join('\n'),[...buttons,back]);
 }

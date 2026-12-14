@@ -184,6 +184,7 @@ export function createWorldQuery(campus = getActiveCampus(), mapRevision = null,
     /** @param {number} x @param {number} z */
     cityWallAt: (x, z, y = 0) => provider?.cityWallAt?.(x, z, y, scene) ?? false,
     rideElevation: elevation,
+    speedBumpAt: provider?.speedBumpAt,
     /** @param {number} x @param {number} z @param {readonly number[]} forward */
     trafficElevation: (x,z,forward)=>provider?.trafficElevation?.(x,z,forward)??elevation(x,z),
     terrainMeshHeight: meshHeight,

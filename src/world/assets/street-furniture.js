@@ -2,6 +2,30 @@
 import { localFrame, localModel } from './local-model.js';
 import { placement, transform } from '../../core/math.js';
 import { streetTreeBedStyle } from '../../data/map-authoring.js';
+import { speedBumpStyle } from '../../data/campus-survey.js';
+
+/** 黄黑橡胶减速带。分块顶面沿车行方向拱起，两端用深色侧板封边。
+ * @param {{x:number,y:number,z:number,dx:number,dz:number,tiles:number}} spec
+ * @param {{pavement:Pick<import('../../core/shape.js').Shape,'quad'|'triangle'>}} sinks */
+export function emitSpeedBump({x,y,z,dx,dz,tiles},{pavement}) {
+  const {block,length,profile,dark,yellow}=speedBumpStyle;
+  const step=length/(profile.length-1);
+  const {p,direction}=localFrame({x,y,z,yaw:-Math.atan2(dz,dx)});
+  /** @param {number} i @param {number} k */
+  const vertex=(i,k)=>p(i*step-length/2,profile[i],k*block);
+  for(let i=1;i<profile.length;i++){
+    const slope=(profile[i]-profile[i-1])/step;
+    const up=1/Math.hypot(1,slope);
+    const normal=direction(-slope*up,up,0);
+    for(let k=-tiles;k<tiles;k++) {
+      pavement.quad(vertex(i-1,k),vertex(i-1,k+1),vertex(i,k+1),vertex(i,k),k%2?dark:yellow,normal);
+    }
+    for(const sign of [-1,1]){
+      const k=sign*tiles,a=vertex(i-1,k),b=vertex(i,k);
+      pavement.triangle(p(0,0,k*block),sign>0?b:a,sign>0?a:b,dark,direction(0,0,sign));
+    }
+  }
+}
 
 /** @param {{x:number,z:number,yaw:number}} spec
  * @param {{scenery:FurnitureBoxSink,footprint?:(x:number,z:number,w:number,d:number,yaw:number,h:number)=>void}} sinks */

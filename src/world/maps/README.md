@@ -6,6 +6,8 @@
 
 ## 武汉理工大学老校区
 
+武理用 `survey.speedBumps` 开启黄黑减速带。宽度、位置与六段截面来自 `src/data/campus-survey.js` 的 `speedBumpStyle`。路网在 `campuses/layout.js` 生成共用坐标，`emitSpeedBump({x,y,z,dx,dz,tiles},{pavement})` 从前向单位向量和两侧分块数构造拱面。它只在内部使用，无阻挡碰撞体。物理经地图查询 `speedBumpAt` 和 `terrain-contact.js` 分别采样前后轴，穿过中心时按垂直于减速带的速度决定起跳。用 `node scripts/assets.mjs preview emitSpeedBump` 检查立体轮廓。
+
 [勘图记录及实骑命令](campus-plan/WHUT.md) 列出两条下穿和校园照片依据。`src/data/whut.js` 的 `link` 以两个端点登记 `tunnel`。保留对应 `city` 地面路段，两层投影交叉处不建公共节点。`campuses/underpass.js` 建局部坐标、路床和盖板，`emitUnderpass(bore,{road,masonry,scenery,lamp})` 经资产索引接入。底面沿 cut 裁切。计时、标线、交通和复位分别传行驶方向或所处高度，避免仅靠平面投影推断层级。
 
 原生地块由 `campuses/landmarks.js` 绑定 `emitBoxueHall`、`emitNanhuLibrary`、`emitJianhuHall`、`emitEastTeachingFour`、`emitPegasusSquare`、`emitBaigangMall`、`emitMafangshanGate` 和 `emitCampusStation`。它们接受 CampusLot 和 `{masonry,scenery,footprint,inscription,lamp}`，经 localModel 共用变换。住宅用单独窗材质接收剧情的断电参数。内部发射器不作为地图包 public ID。站台和载客车分离，后者复用 `emitCampusCommuter`，只在有效的单人任务中渲染。

@@ -3,6 +3,7 @@ import { createSurvey } from './campus-survey.js';
 
 // North is up. Survey coordinates are relative to the Nanhu GIS view.
 export const whut=createSurvey(900,180,1.36);
+whut.speedBumps=true;
 const {link,lot,lake,court,route}=whut;
 link('智园路',5,'street',['dorm',262,236],['nh',306,245],['west',392,259]);
 link('博学西路',5,'street',['canteen',365,393],'west',['boW',411,201]);

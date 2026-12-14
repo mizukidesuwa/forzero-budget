@@ -9,7 +9,7 @@ export { emitQuarryBlock } from './quarry-block.js';
 export { createCycleFootbridge, emitCycleFootbridge } from './cycle-footbridge.js';
 export { transitFootprints, emitTransitBay, emitStreetTreeBed, emitCycleShelter, emitCampusPortal } from './street-furniture.js';
 export { emitStreetLamp, emitLondonLantern } from './lamps.js';
-export { emitMergeHatching, emitParkBench, emitCourtyardBench, emitPlanter, emitTrailPost, emitParkDirectionSign } from './street-furniture.js';
+export { emitSpeedBump, emitMergeHatching, emitParkBench, emitCourtyardBench, emitPlanter, emitTrailPost, emitParkDirectionSign } from './street-furniture.js';
 export { emitTrafficChevron, emitCampusSignal, emitCampusCommuter, emitLondonTrafficVehicle, emitCityTrafficVehicle, emitParkShuttleVehicle } from './traffic-vehicles.js';
 export { emitLeapingCarp } from './lake-sculpture.js';
 export { emitWaterBasin, emitRockCascade } from './water-basin.js';

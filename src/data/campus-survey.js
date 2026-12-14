@@ -18,6 +18,12 @@ export const campusGeometry = Object.freeze({
   shallows:4.8, deepUv:.42, foamUv:.98, floorHeight:3.7,
 });
 
+// Lengths in metres. The mesh and the wheel probes use the same transverse profile.
+export const speedBumpStyle=Object.freeze({
+  minWidth:5,minRun:68,start:15.35,length:.45,blocksPerMetre:1.62,block:.51,
+  profile:[0,.027,.044,.050,.044,.027,0],dark:'#393b37',yellow:'#ebae42',
+  probeMargin:1.25,
+});
 export const campusEdges={
   fade:[236,324], cell:192,
   bayPitch:72, blockPitch:94, skylinePitch:78, setback:8.6, frontage:26, skyline:68,
@@ -124,5 +130,5 @@ export function createSurvey(u0, v0, scale, northing=v=>v) {
   function route(id,name,description,chain,stops) {
     routes.push({id,name,description,nodes:chain.split(' '),stops});
   }
-  return {paintLift:Number(campusGeometry.trailPaintLift),hillStep:Number(campusGeometry.hillStep),cycleParking:new Set(/** @type {string[]} */ ([])),u0,v0,scale,point,nodes,roads,lots,lakes,hills,rise,trails,trail,cascade,pavilions,routes,labels,courts,court,link,lot,lake,route};
+  return {speedBumps:false,paintLift:Number(campusGeometry.trailPaintLift),hillStep:Number(campusGeometry.hillStep),cycleParking:new Set(/** @type {string[]} */ ([])),u0,v0,scale,point,nodes,roads,lots,lakes,hills,rise,trails,trail,cascade,pavilions,routes,labels,courts,court,link,lot,lake,route};
 }

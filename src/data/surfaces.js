@@ -58,6 +58,7 @@ export const terrainIndexCellLimit = 64;
 export const terrainContactRules = Object.freeze({
   axles: Object.freeze({ bike: [-.62, .65], ebike: [-.63, .69], trail: [-.68, .751], chair: [-.15, .449] }),
   gravity: 9.81,
+  speedBump: {threshold:8, liftScale:.32, maxLift:1.7},
   pitchRate: 16,
   maxPitch: .48,
   contactTravel: .065,

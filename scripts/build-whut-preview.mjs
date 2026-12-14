@@ -1,11 +1,19 @@
 import assert from 'node:assert/strict';
-import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { whut } from '../src/data/whut.js';
+import { readBuildManifest } from './build-manifest.mjs';
 
-const input=resolve('dist-v2/whut2-evidence'),root=resolve('dist-v2/whut2-preview'),out=resolve(root,'evidence');
-const txt=f=>readFile(resolve(input,f),'utf8');
+const pkg=JSON.parse(await readFile('package.json','utf8'));
+const root=resolve('dist-v2/whut-'+pkg.version),out=resolve(root,'evidence');
+const {mobile}=readBuildManifest(root,pkg);
+const input=resolve(root+'-checks'),archive=resolve('dist-v2/whut2-evidence');
+const current=new Set(await readdir(input));
+const evidencePath=f=>resolve(current.has(f)?input:archive,f);
+const txt=f=>readFile(evidencePath(f),'utf8');
+for(const f of ['rides.json','events.json','timetable.json','day-live.log','mobile-branches.log','budget.log','lights.json','bump-profile.png'])
+  assert.ok(current.has(f),'Missing current evidence '+f);
 const json=f=>txt(f+'.json').then(JSON.parse);
 const reports={events:'54 件校园趣事与场景统计','mobile-open':'触屏自由选择','desktop-open':'跨周选择','desktop-arcade':'默认骑手过场','mobile-arcade':'自定义骑手过场',
   'motion-before':'通道改前','motion-after':'通道改后','motion-after-pc':'桌面逐帧扫描','motion-after-mobile':'触屏逐帧扫描',shuttle:'校车连续穿行',rides:'赛线与道路',activities:'闪送与追捕',generated:'种子与每周',opponents:'AI 与车辆',
@@ -27,24 +35,29 @@ const gallery=[
 ];
 const [source,ride,screen,roomLog,peak,tunnel,memory,views,day,branches,asset]=await Promise.all([
   readFile(new URL('./fixtures/whut-play.html',import.meta.url),'utf8'),json('rides'),json('browser-desktop'),txt('room-final.log'),
-  json('peak'),json('tunnel'),json('travel-memory'),json('views'),txt('day.log'),txt('branches.log'),txt('assetperf.log')]);
+  json('peak'),json('tunnel'),json('travel-memory'),json('views'),txt('day-live.log'),txt('mobile-branches.log'),txt('budget.log')]);
 const {runs}=ride.whut;
 assert.equal(runs.length,16);
 assert.ok(runs.every(r=>r.phase==='done'&&r.missed===0&&r.rescues===0));
-assert.equal(ride.whut.triangles,188288);
+assert.equal(ride.whut.triangles,192688);
 const [events,pc,touch,base,final,lights,open,trip,show,custom]=await Promise.all(['events','motion-after-pc','motion-after-mobile',
   'motion-before','motion-after','lights','desktop-open','shuttle','desktop-arcade','mobile-arcade'].map(json));
 assert.equal(events.stories.length,54);
+assert.equal(events.bumpSummary.sites,25);
+assert.equal(events.bumpSummary.passes,400);
 assert.ok(events.messages.chats===7&&events.messages.distinct>=3&&events.messages.quiet);
 const messageChecks=await Promise.all(['desktop','mobile'].map(async platform=>{
-  const [chat,parcel,days]=await Promise.all(['chat','parcel','open'].map(k=>txt(platform+'-'+k+'.log')));
+  const [chat,parcel,days,moving]=await Promise.all(['chat','parcel','open','moving'].map(k=>readFile(resolve(input,platform+'-'+k+'.log'),'utf8')));
+  assert.ok(moving.includes('all four stations, lunch and onboard changes passed on '+platform));
+  const [normal,fast]=JSON.parse(await readFile(resolve(input,platform+'-bump.json'),'utf8'));
+  assert.ok(normal.air===0&&normal.ground&&fast.air>0&&fast.landings===1&&fast.ground);
   assert.ok(chat.includes('casual reply and return to free riding passed on '+platform));
   assert.ok(parcel.includes('resume unread, decline and ride away passed on '+platform));
   assert.ok(days.includes('Open day passed.'));
   const progress=await json(platform+'-open');
   assert.equal(progress.turns.at(-1).day,8);
   assert.equal(progress.diary.done.missed0,8);
-  return {platform,results:[chat,parcel,days].map(log=>log.trim().split('\n').at(-1))};
+  return {platform,normal,fast,results:[chat,parcel,days,moving].map(log=>log.trim().split('\n').at(-1))};
 }));
 assert.equal(events.parking,1524);
 assert.equal(events.lots,135);
@@ -94,17 +107,18 @@ const fields={cards,races,brightness:'宿舍窗户 '+lights.dorm.join(' → ')+'
   memory:memory.filter(r=>r.id==='whut').map(r=>(r.usedSize/1048576).toFixed(2)).join('、'),
   reports:Object.entries(reports).map(([f,label])=>'<a href="evidence/'+f+'.json">'+label+'</a>').join('')+
     '<a href="evidence/acceptance.json">验收摘要和校验值</a>'};
-const html=source.replace(/\{\{(\w+)\}\}/g,(_,key)=>{assert.ok(fields[key]);return fields[key];});
+const html=source.replaceAll('forzero-budget-mobile.html',mobile.file).replace(/\{\{(\w+)\}\}/g,(_,key)=>{assert.ok(fields[key]);return fields[key];});
 await mkdir(out,{recursive:true});
 const files=new Set([...html.matchAll(/(?:href|src)="evidence\/([^"]+)"/g)].map(m=>m[1]));
 for(const pic of views.whut.pictures)files.add(pic.file);
 const hashes={};
-const inputs=['desktop/index.html','desktop/style.css','desktop/game.js','forzero-budget-mobile.html'];
+const inputs=['desktop/index.html','desktop/style.css','desktop/game.js',mobile.file];
 await Promise.all(inputs.map(async file=>{
   hashes[file]=createHash('sha256').update(await readFile(resolve(root,file))).digest('hex');
 }));
 const upload=JSON.parse(asset.split(/\r?\n/).find(row=>row.startsWith('{"campus":"whut"')));
-const summary={hashes,upload,events:events.stories.length,messages:events.messages,messageChecks,
+const summary={version:pkg.version,hashes,upload,bumps:events.bumpSummary,
+  references:[...files].filter(f=>!current.has(f)&&!['WHUT.md','acceptance.json'].includes(f)),events:events.stories.length,messages:events.messages,messageChecks,
   parking:events.parking,open,show,custom,trip,frames:fields.frames,
   directedStoryTraffic:events.flows,physicalPhone:false,customSkin:custom.skin,
   wallProbes:final.map((run,i)=>({tag:run.tag,frames:run.scan.length,before:base[i].noise,after:run.noise})),
@@ -122,7 +136,7 @@ await Promise.all([...files].map(async f=>{
       .replace(/\[工程索引\]\([^)]+\)/,'源码仓库的 FORZERO-WORK-GUIDE.md'));
   }
   if(f==='room.json'||f==='acceptance.json')return writeFile(dest,JSON.stringify(f==='room.json'?room:summary,null,2));
-  return copyFile(f.startsWith('old-')?resolve(input,'original',f.slice(4)):resolve(input,f),dest);
+  return copyFile(f.startsWith('old-')?resolve(archive,'original',f.slice(4)):evidencePath(f),dest);
 }));
 await writeFile(resolve(root,'PLAY.html'),html);
 console.log(files.size,'verified evidence files linked from or indexed by PLAY.html');
