@@ -15,8 +15,8 @@ import { openTestBrowser } from './browser-runner.mjs';
 import { openCampusBuild } from './lib/campus-browser.mjs';
 
 const option=(name,fallback)=>process.argv.find(arg=>arg.startsWith('--'+name+'='))?.split('=')[1]??fallback;
-const out=resolve(option('out','dist-v2/whut-5.6.1-checks'));
-const root=resolve(option('build','dist-v2/whut-5.6.1'));
+const out=resolve(option('out','dist-v2/whut-5.6.2-checks'));
+const root=resolve(option('build','dist-v2/whut-5.6.2'));
 const platform=option('platform','desktop');
 const mobile=platform==='mobile';
 const skip=process.argv.includes('--skip');
@@ -374,6 +374,77 @@ async function chat() {
   await click('#schoolExit');
   assert.deepEqual(await evaluate('issues'),[]);
   console.log('Live riding, immediate chat, casual reply and return to free riding passed on',platform);
+}
+async function freeShuttle() {
+  const save=()=>evaluate(`localStorage.getItem('${careerSaveKey}')`);
+  const before=await save();
+  const visible='Boolean(schoolBoard.getClientRects().length)';
+  console.log('Free arrival',await evaluate('[f.race.rider.position,f.race.gameplay.active,schoolTrip.hidden]'));
+  assert.ok(!await evaluate(visible));
+  assert.ok(await evaluate("!f.race.gameplay.request('campus-shuttle',{start:'nh',end:'jh'})"));
+  await pedal('gas',true);
+  await wait(visible,12000);
+  await pedal('gas',false);
+  assert.ok(await evaluate('f.race.rider.speed>1.15&&!schoolDialog.open'));
+  await shot('free-stop');
+  await click('#schoolBoard');
+  assert.ok(await evaluate('schoolDialog.open&&schoolClose.hidden&&schoolActions.children.length===4'));
+  await pick('继续骑行');
+  await cycle('nh');
+  await delay(350);
+  console.log('At Zhiyuan',await evaluate('[f.race.rider.position,schoolTrip.hidden,schoolBoard.hidden,'+visible+']'));
+  assert.ok(await evaluate(visible),'No boarding control at Zhiyuan with story off');
+  const ride=async name=>{
+    await wait(visible);
+    await click('#schoolBoard');
+    await pick(name);
+    await wait('!schoolSkip.hidden&&!schoolTrip.hidden');
+    assert.ok(await evaluate("f.race.gameplay.active?.actionId==='campus-shuttle'&&schoolToday.hidden&&schoolExit.hidden&&f.race.storyMinute==null"));
+  };
+  const skip=async stop=>{
+    await click('#schoolSkip');
+    await wait(visible);
+    assert.ok(await evaluate(`schoolTrip.hidden&&!f.race.gameplay.active&&schoolBoard.textContent.includes('${stop}')`));
+  };
+  await ride('鉴湖站');
+  const p=await evaluate('f.race.rider.position');
+  await delay(2950);
+  await click('#schoolPause');
+  const paused=await evaluate('f.race.rider.position');
+  assert.notDeepEqual(p,paused);
+  await delay(300);
+  assert.deepEqual(await evaluate('f.race.rider.position'),paused);
+  await shot('free-ride');
+  await click('#schoolPause');
+  await skip('鉴湖站');
+  await ride('西院站');await skip('西院站');
+  // Stand beside the West Campus shelter, beyond the radius of the road node.
+  const west=whut.lots.find(x=>x.form==='station'&&x.name==='西院站');
+  await evaluate(`Object.assign(f.race.rider,{position:[${west.x},.043,${west.z+3}],speed:0});void 0`);
+  await delay(350);
+  const [x,,z]=await evaluate('f.race.rider.position');
+  assert.ok(Math.hypot(x-whut.nodes.westBus[0],z-whut.nodes.westBus[1])>22);
+  await shot('free-shelter');
+  await ride('东院站');await skip('东院站');
+  await ride('南湖智园站');await skip('南湖智园站');
+  await cycle('dorm');await wait('schoolBoard.hidden');
+  assert.equal(await save(),before);
+  await cycle('nh');await wait(visible);
+  await click('#settingsButton');await click('#schoolStart');await choose();
+  await cycle('nh');await wait(visible);
+  assert.ok(await evaluate('schoolTrip.contains(schoolBoard)&&!schoolToday.hidden&&document.querySelectorAll("#schoolBoard").length===1'));
+  await click('#schoolBoard');await pick('继续骑行');await click('#schoolExit');
+  await wait(visible);
+  const savedStory=await save();
+  assert.ok(savedStory&&savedStory!==before);
+  await ride('鉴湖站');await skip('鉴湖站');
+  assert.equal(await save(),savedStory);
+  await ride('南湖智园站');
+  await click('#rcNav-explore');await click('#travel');
+  await wait('schoolTrip.hidden&&!f.race.gameplay.active');
+  assert.ok(await evaluate('!f.race.paused&&f.race.storyMinute==null'));
+  assert.deepEqual(await evaluate('issues'),[]);
+  console.log('Free shuttle passed: moving, decline, pause, four stops, shelter, resume riding, no story save and travel cancellation on',platform);
 }
 async function moving() {
   const movingDialog=async selector=>{
@@ -832,7 +903,8 @@ try {
   await evaluate('window.f=__FORZERO__;void 0');
   await travel();
   assert.ok(await evaluate('schoolTrip.hidden&&!schoolDialog.open'));
-  if(process.argv.includes('--memory'))await measureTravel();
+  if(process.argv.includes('--free-shuttle'))await freeShuttle();
+  else if(process.argv.includes('--memory'))await measureTravel();
   else {
     await click('#settingsButton');
     await shot('settings');

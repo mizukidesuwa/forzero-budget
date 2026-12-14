@@ -12,7 +12,8 @@
 
 - 第二轮用 `npm run build -- --pages --out=dist-v2/whut2-preview` 隔离出包。`whut-grounds.js` 布置停车、街具、林荫和城市远景，发射器在 `src/world/assets/whut-street.js`。彩蛋的定向车流用 `src/data/commute.js` 的 schoolRush 和 schoolFlow。事件前置条件与日记在 `src/data/whut-events.js`。`src/data/whut-messages.js` 负责按里程、时段和地点投递，保存本日已见消息，处理闲聊和邀约。`src/ui/whut-board.js` 分开显示「今日」行程和单条对话。街机对应 `src/{data,render,ui,world/assets}/whut-arcade.js`，站姿在 `src/ride/models.js` 的 standingRider。
 - `verify-whut-browser.mjs` 追加 `--moving` 实测行驶中打开「今日」、近站上车和变更行程，`--bump` 实测博学楼前路低速起伏与高速落地，`--chat` 实测骑行中收到闲聊、直接回复及消退，`--parcel` 核对邀请、未读续玩、拒绝、直接骑远及到站揭晓，`--open` 实测跨日及跨周，`--arcade` 测过场和恢复，`--public` 验公共照明。指定测试用 `WHUT_ENCODER` 为本地 FFmpeg 路径后，`--arcade` 同步输出画面，`--film` 录南湖到西院两段校车。运行游戏不依赖编码器。`node scripts/verify-whut-motion.mjs` 采集双洞运动，`--before` 指向旧试玩，`--matrix` 加双向、晴雨夜和镜头，另加 `--mobile` 验触屏视口。
-- 5.6.1 本地包用 `npm run build:release -- --bundle-node --out=dist-v2/whut-5.6.1`，定向验证及截图在 `dist-v2/whut-5.6.1-checks`。试玩页使用本次减速带、行程与赛线结果，沿用的画廊和历史性能附件列入 `acceptance.json` 的 `references`。
+- 5.6.2 的自由骑行和彩蛋共用 `src/world/school-shuttle.js` 的站亭、停靠点判定与线路采样，以及 `src/ui/whut-day.js` 的上车按钮和乘车流程。自由乘车由 `campus-shuttle` 管理暂停、退出和切换活动。剧情乘车沿用原任务。
+- 运行 `node scripts/verify-whut-browser.mjs --free-shuttle --build=dist-v2/whut-5.6.2 --out=dist-v2/whut-5.6.2-checks` 验证默认关彩蛋时的四站换乘、站亭侧上车、暂停、退出及存档隔离。加 `--platform=mobile` 验触屏。
 - 第二轮验收记录在 `dist-v2/whut2-evidence`。完成对应测试并归档各平台的原始 JSON、截图、灯光采样及本机运行日志后，`node scripts/build-whut-preview.mjs` 用 `scripts/fixtures/whut-play.html` 整理本地交付。`node scripts/verify-whut-browser.mjs --play` 核对页面、链接、地图入口及彩蛋，追加 `--platform=mobile` 核对手机。
 
 ### 地图制作与渲染

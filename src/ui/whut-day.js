@@ -11,7 +11,7 @@ import { openBoard,openLetter,reply,ruleText } from './whut-board.js';
 import { openArcade } from './whut-arcade.js';
 import { createCareerStore } from '../race/career-store.js';
 import { CampusCourier } from '../race/courier.js';
-import { boardShuttle } from '../world/school-shuttle.js';
+import { boardShuttle,nearbyStop,shuttleStops,validShuttleTrip } from '../world/school-shuttle.js';
 import { schoolDirections } from '../world/school-directions.js';
 import { getCampusProvider } from '../world/registry.js';
 
@@ -22,7 +22,6 @@ const {nodes}=whut;
 const point=id=>[nodes[id][0],ROAD_Y,nodes[id][1]];
 const toward=(a,b)=>Math.atan2(nodes[b][1]-nodes[a][1],nodes[b][0]-nodes[a][0]);
 const clock=s=>String(Math.floor(s/60)).padStart(2,'0')+':'+String(Math.floor(s%60)).padStart(2,'0');
-const stops=Object.keys(rules.stops);
 const gap=(id,[x,,z])=>Math.hypot(nodes[id][0]-x,nodes[id][1]-z);
 const daySeed=()=>crypto.getRandomValues(new Uint32Array(1))[0];
 
@@ -63,6 +62,7 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
     getGameplayProfileId()===personalProfileId && available();
   const graph=()=>getCampusProvider('whut','whut-1').buildNetwork();
   const canStep=()=>job&&runner&&enabled()&&race.gameplay.active?.attemptId===job.id;
+  const freeRide=()=>!runner&&!bus&&!race.paused&&!race.gameplay.active&&enabled();
   const morning=()=>job?.task==='walk'||job?.task==='lesson';
   function locate(position,heading) {
     Object.assign(race.rider,{position,heading,speed:0,steering:0,throttle:0,brake:0,yawRate:0,lean:0,slip:0,
@@ -109,6 +109,8 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
   }
   function panel(title,text,buttons,chat=false) {
     clearInput();
+    ui.Close.hidden=!runner;
+    ui.Dialog.querySelector('small').hidden=!runner;
     ui.Dialog.classList.toggle('school-chat',chat);
     ui.Title.textContent=t(title);
     ui.Text.textContent=t(text);
@@ -183,6 +185,7 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
         job={id:result.attemptId,task:'food',hold:0,directions:route('food')};
         if(variables.foodLeft!=null)CampusCourier.remaining=variables.foodLeft;
       }
+      ui.Today.hidden=ui.Exit.hidden=false;
       ui.Today.textContent=t('今日');
       job.travel=race.rider.travel;
       ui.Message.hidden=true;
@@ -202,13 +205,12 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
         job={id:attemptId,task:request.task,directions:route(request.task),hold:0,
           visitedMall:Boolean(runner.readView().choices.game)};
       },
-      setPaused(paused) {race.paused=paused;ui.Pause.textContent=t(paused?'继续':'暂停');},
+      setPaused:setRidePaused,
       release(result) {
         if(job?.id!==result.attemptId)return;
         race.paused=false;
         clearInput();
-        if(bus)locate(point(bus.start),toward(bus.start,rules.faces[bus.start]));
-        bus=null;
+        if(bus)leaveBus(bus.start);
         ui.Trip.hidden=true;
       },
     };
@@ -252,16 +254,59 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
     } finally {owned=false;}
     present();
   }
-  function board(start,end,time=0) {
-    if(bus||!canStep()||race.paused||!stops.includes(start)||!stops.includes(end)||start===end)return;
-    const event=mission();
-    if(event?.mode==='shuttle')diary.boarded=end===event.target;
-    if(event?.mode==='sprint'||event?.mode==='slow')diary.over=true;
+  function setRidePaused(paused) {
+    race.paused=paused;
+    setText(ui.Pause,t(paused?'继续':'暂停'));
+  }
+  function updateBoardButton(station) {
+    const hidden=!station;
+    if(ui.Board.hidden!==hidden)ui.Board.hidden=hidden;
+    if(!station)return;
+    // A single button docks in the story HUD, or stands alone during free riding.
+    if(!runner&&ui.Board.parentElement===ui.Trip)ui.Trip.before(ui.Board);
+    setText(ui.Board,runner?t('上车'):t(rules.stops[station])+'　'+t('上车'));
+  }
+  function leaveBus(stop) {
+    bus=null;
+    ui.Skip.hidden=true;
+    ui.Today.hidden=ui.Exit.hidden=false;
+    clearInput();
+    if(getActiveCampus()==='whut'){
+      locate(point(stop),toward(stop,rules.faces[stop]));
+      resetView();
+    }
+  }
+  // Only free riding needs a new attempt. A story trip belongs to its current task.
+  race.gameplay.register('campus-shuttle',request=>{
+    const {start,end}=request??{};
+    if(!freeRide()||!validShuttleTrip(start,end)||
+      nearbyStop(race.rider.position)!==start)return null;
+    return {
+      profileId:getGameplayProfileId(),snapshot:{mapId:'whut',mapRevision:'whut-1',start,end},
+      start({attemptId}){board(start,end,0,attemptId);},
+      setPaused:setRidePaused,
+      release(result){
+        if(bus?.attemptId!==result.attemptId)return;
+        race.paused=false;
+        ui.Trip.hidden=true;
+        leaveBus(result.status==='completed'?end:start);
+      },
+    };
+  });
+  function board(start,end,time=0,attemptId) {
+    if(!attemptId&&(!canStep()||bus||race.paused||!validShuttleTrip(start,end)))return;
     const trip=boardShuttle(graph(),start,end);
-    diary.inbox.id='';
-    ui.Message.hidden=true;
-    ui.Board.hidden=true;
-    bus={...trip,time:Math.max(0,Math.min(time,trip.duration))};
+    if(runner){
+      const event=mission();
+      if(event?.mode==='shuttle')diary.boarded=end===event.target;
+      if(event?.mode==='sprint'||event?.mode==='slow')diary.over=true;
+      diary.inbox.id='';
+    }
+    bus={...trip,time:Math.max(0,Math.min(time,trip.duration)),attemptId};
+    ui.Today.hidden=ui.Exit.hidden=!runner;
+    ui.Message.hidden=ui.Arrow.hidden=ui.Board.hidden=true;
+    ui.Trip.hidden=ui.Skip.hidden=ui.Pause.hidden=false;
+    setText(ui.Pause,t('暂停'));
     clearInput();
     checkpoint();
     resetView();
@@ -283,15 +328,16 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
     race.storyMinute=minute;
   }
   function alight(skip,changingPlans=false) {
+    if(bus?.attemptId&&!race.paused){
+      race.gameplay.finish(bus.attemptId,'completed',{skipped:skip});
+      return;
+    }
     if(!bus||!canStep()||race.paused)return;
     if(skip)advance(bus.duration-bus.time);
-    locate(point(bus.end),toward(bus.end,rules.faces[bus.end]));
-    bus=null;
+    leaveBus(bus.end);
     job.station=null;
     job.travel=race.rider.travel;
     job.directions=route(job.task);
-    ui.Skip.hidden=true;
-    resetView();
     if(job.task==='food'&&CampusCourier.remaining<=0){
       race.gameplay.finish(job.id,'failed',{reason:'courier-timeout'});
       return;
@@ -303,6 +349,8 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
   function open(restart) {
     if(runner)exit();
     if(!enabled()||race.gameplay.active)return;
+    ui.Board.hidden=true;
+    if(ui.Board.parentElement!==ui.Trip)ui.Skip.before(ui.Board);
     closeSettings();
     const saved=store.read().runs[runId];
     const old=saved?.variables??{};
@@ -347,6 +395,7 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
   ui.Exit.onclick=ui.Close.onclick=exit;
   ui.Dialog.oncancel=e=>{
     e.preventDefault();
+    if(!runner){ui.Dialog.close();focusStage();return;}
     if(ui.Dialog.classList.contains('school-chat'))ui.Actions.lastElementChild?.click();
     else exit();
   };
@@ -416,15 +465,22 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
   }
   ui.Today.onclick=showBoard;
   ui.Board.onclick=()=>{
-    if(!canStep()||bus||race.paused||ui.Dialog.open)return;
-    const station=job.station;
-    if(!station||distance(station)>rules.stationRadius)return;
-    const options=stops.filter(s=>s!==station).map(s=>[rules.stops[s],()=>board(station,s)]);
+    if(bus||race.paused||ui.Dialog.open||!(runner?canStep():freeRide()))return;
+    const station=nearbyStop(race.rider.position);
+    if(!station)return;
+    const owner=job?.id;
+    const options=shuttleStops.filter(s=>s!==station).map(s=>[rules.stops[s],()=>{
+      if(owner){if(job?.id===owner)board(station,s);}
+      else race.gameplay.request('campus-shuttle',{start:station,end:s});
+    }]);
     panel(rules.stops[station],'选择目的地。下车后继续骑自己的车。',[...options,['继续骑行',focusStage]]);
   };
   // A station shortcut belongs to ordinary travel. Release the story before
   // travel moves the rider, so the next shuttle frame cannot undo the move.
-  document.getElementById('travel').addEventListener('click',()=>{if(runner)exit();},true);
+  document.getElementById('travel').addEventListener('click',()=>{
+    if(runner)exit();
+    else if(bus?.attemptId)race.gameplay.cancel(bus.attemptId,'travel');
+  },true);
   addEventListener('pagehide',checkpoint);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)checkpoint();});
   function navigate(dt) {
@@ -458,8 +514,8 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
       if(task==='mall'&&!atMall)return settle('completed','free');
       return settle(task==='lesson'&&elapsed>rules.limit?'failed':'completed',task);
     }
-    job.station=stops.find(s=>gap(s,position)<=rules.stationRadius);
-    ui.Board.hidden=!job.station;
+    job.station=nearbyStop(position);
+    updateBoardButton(job.station);
     ui.Skip.hidden=true;
     const nav=job.directions?.update?.(position);
     job.line=nav?.line;
@@ -485,15 +541,18 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
     setText(ui.Hint,t(hint));
   }
   function tick(dt) {
-    if(!runner&&getActiveCampus()!=='whut'&&ui.Entry.hidden){previousCampus=null;return;}
+    if(!runner&&!bus&&getActiveCampus()!=='whut'&&ui.Entry.hidden&&ui.Board.hidden){previousCampus=null;return;}
     const state=[getActiveCampus(),!!worldState.onlineRoom,race.phase,!!race.gameplay.active,available(),getGameplayProfileId(),getLanguage()].join();
     if(previousCampus!==state){previousCampus=state;entry();}
-    if(!runner)return;
-    if(!enabled())return exit();
+    if(!runner&&!bus){
+      updateBoardButton(freeRide()&&nearbyStop(race.rider.position));
+      return;
+    }
+    if(!enabled())return bus?.attemptId?race.gameplay.cancel(bus.attemptId,'unavailable'):exit();
     if(race.paused||!dt||ui.Dialog.open||performanceScene)return;
-    if(!job)return;
+    if(!job&&!bus)return;
     ui.Pause.hidden=false;
-    advance(bus?Math.min(dt,bus.duration-bus.time):dt);
+    if(runner)advance(bus?Math.min(dt,bus.duration-bus.time):dt);
     if(bus) {
       bus.time+=dt;
       if(bus.time>=bus.duration)return alight(false);
@@ -505,7 +564,7 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
       ui.Board.hidden=ui.Arrow.hidden=true;
       ui.Skip.hidden=false;
     } else navigate(dt);
-    if(elapsed-previousSave>=rules.saveEvery)checkpoint();
+    if(runner&&elapsed-previousSave>=rules.saveEvery)checkpoint();
   }
   return {tick,
     get weather(){return runner?(minute>=rules.nightStart?'night':day.rain?'rain':minute>=outing.sunset?'sunset':'day'):undefined;},
