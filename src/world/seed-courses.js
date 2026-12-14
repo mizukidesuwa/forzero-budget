@@ -284,7 +284,7 @@ export function viableSeedTrack(path, network, campus = getActiveCampus()) {
     const frame = courseFrame(path, distance);
     for (const offset of [-.48, .48]) {
       const [x, , z] = offsetVertex(frame, offset, 0);
-      const deck = network.deckAligned?.(frame.f) && network.deckAt(x,z)!=null;
+      const deck = network.deckAligned?.(frame.f,x,z) && network.deckAt(x,z)!=null;
       if (!deck && !clear(x, z)) return false;
     }
   }

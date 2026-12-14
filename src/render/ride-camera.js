@@ -131,7 +131,9 @@ export function rideCamera(race, aspect, prior, dt, mode, reducedMotion, cameraM
       target = add(target, scale(s, turn * rules.apexOffset));
     }
   }
-  target[1]+=rideElevation(target[0],target[2])-rideElevation(p[0],p[2]);
+  const level=race.worldQuery?.trafficElevation;
+  const ground=level?(x,z)=>level(x,z,f):rideElevation;
+  target[1]+=ground(target[0],target[2])-ground(p[0],p[2]);
   let origin = add(p,add(scale(f,-.57),[0,2.7,0]));
   if (cameraWallHit(origin[0],origin[2],origin[1])) origin = [p[0],p[1]+2.15,p[2]];
   const riderFocus = add(p, [0, alternateCamera.second.lookHeight, 0]);

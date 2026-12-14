@@ -33,7 +33,7 @@ export const lampSites = [];
 export const cityJunctions = [];
 export const cityVehicles = [];
 export const commuters = [];
-/** @type {{mode:string,index:number,x:number,z:number,yaw:number,accent:string}[]} */
+/** @type {{mode:string,index:number,x:number,z:number,yaw:number,accent:string,scale?:number,y?:number}[]} */
 export const transitSites=[];
 export const trafficSources = () => cityVehicles.concat(commuters);
 export const citySolid = [];

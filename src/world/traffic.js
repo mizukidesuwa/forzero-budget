@@ -5,7 +5,7 @@ import { getActiveCampus, getPreferences, worldState } from '../core/state.js';
 import { eventMotion,planEvents,stream } from './campus-events.js';
 import { planRightOfWay } from './traffic-priority.js';
 import { commuteDistance,scheduleCommute } from './commute.js';
-import { commuteRules,trafficAtMinute } from '../data/commute.js';
+import { commuteRules,trafficAtMinute,schoolRush } from '../data/commute.js';
 import { trafficSources, courseFrame, offsetVertex } from './geometry.js';
 import { getCampusProvider } from './registry.js';
 
@@ -154,7 +154,7 @@ export function trafficSeedFor(event, round) {
 }
 
 /** @param {number[] | null} [spawn] @param {number | null} [heading] */
-export function makeTrafficFormation(actors, mode, seed, spawn = null, countdown = 3, heading = null, gates = []) {
+export function makeTrafficFormation(actors, mode, seed, spawn = null, countdown = 3, heading = null, gates = [], schoolPeriod = 0) {
   if (mode === 'off') return [];
   let hash = 2166136261;
   for (const ch of String(seed)) hash = Math.imul(hash ^ ch.charCodeAt(0), 16777619);
@@ -220,7 +220,7 @@ export function makeTrafficFormation(actors, mode, seed, spawn = null, countdown
     lineup.push(...placed);
   }
   const commuters=dynamicSeed(seed)?scheduled.flatMap((line,index)=>
-    scheduleCommute([line],mode,stream(seed+':line:'+index),spawn,countdown,heading)):
+    scheduleCommute([line],mode,stream(seed+':line:'+index),spawn,countdown,heading,schoolPeriod)):
     scheduleCommute(scheduled,mode,random,spawn,countdown,heading);
   const vehicles=lineup.concat(commuters);
   if(dynamicSeed(seed)) {
@@ -248,20 +248,22 @@ export function trialTraffic(trial) {
   if ((trial.rideEnvironment || trial.phase !== 'free') && trial.raceTraffic) return trial.raceTraffic;
   const session = worldState.onlineRoom;
   const prefs = getPreferences();
-  const mode = liveTraffic(session ? session.state.traffic : prefs?.traffic);
+  const minute=!session && trial.phase==='free' ? trial.storyMinute : undefined;
+  const mode = minute!=null&&prefs?.traffic!=='off'?trafficAtMinute(minute):liveTraffic(session ? session.state.traffic : prefs?.traffic);
   const activeCampus = getActiveCampus();
   const revision = worldState.trafficSceneRevision;
   const cache = trial.freeTraffic;
   const sameScene=cache?.campus===activeCampus && cache.revision===revision;
   const auto=!session && prefs?.traffic==='auto';
   const time=trial.freeClock??0;
-  const tide=session?0:liveTide();
-  if(sameScene && cache.mode===mode && cache.tide===tide) {
+  const tide=session?0:minute!=null?tideAt(minute):liveTide();
+  const schoolPeriod=minute!=null&&activeCampus==='whut'?schoolRush(minute):0;
+  if(sameScene && cache.mode===mode && cache.tide===tide && (cache.schoolPeriod??0)===schoolPeriod) {
     if(!cache.incoming || Math.abs(time-cache.checked)<commuteRules.transitionSeconds) return cache;
   } else {
     const nonce=sameScene?cache.nonce:session?.state.round?.trafficSeed ?? crypto.getRandomValues(new Uint32Array(1))[0];
     const seed=sessionSeed(tide,nonce);
-    const incoming=makeTrafficFormation(trafficSources(),mode,seed);
+    const incoming=makeTrafficFormation(trafficSources(),mode,seed,null,3,null,[],schoolPeriod);
     // Fade in nearby traffic at the free-ride clock. Later entries
     // from the ends of open routes already have a timed approach.
     if(!sameScene && trial.rider?.position && !session) {
@@ -272,9 +274,9 @@ export function trialTraffic(trial) {
       }
     }
     if(!sameScene || mode==='off') {
-      return trial.freeTraffic={mode,campus:activeCampus,revision,auto,seed,nonce,tide,vehicles:incoming};
+      return trial.freeTraffic={mode,campus:activeCampus,revision,auto,seed,nonce,tide,schoolPeriod,vehicles:incoming};
     }
-    Object.assign(cache,{incoming,outgoing:cache.vehicles,admitted:[],mode,auto,seed,tide});
+    Object.assign(cache,{incoming,outgoing:cache.vehicles,admitted:[],mode,auto,seed,tide,schoolPeriod});
   }
   // Keep close traffic on its current trajectory, and introduce the next
   // timetable at a distance so a period change cannot spawn a car on the rider.

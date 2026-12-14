@@ -51,7 +51,7 @@ export function prepareTraffic(camera, time, actors, meshes, elevation, grade = 
     const { frame, point } = pose;
     const dx = point[0] - ex, dz = point[2] - ez, distanceSq = dx * dx + dz * dz;
     if (distanceSq >= drawDistance * drawDistance) continue;
-    const renderPoint = [point[0], point[1] + elevation(point[0], point[2]), point[2]];
+    const renderPoint = [point[0], point[1] + elevation(point[0],point[2],frame.f), point[2]];
     if (planes) {
       const [x, y, z] = renderPoint;
       const radius = Math.hypot(actor.halfL, actor.halfW);

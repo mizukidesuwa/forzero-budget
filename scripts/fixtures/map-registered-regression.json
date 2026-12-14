@@ -1,4 +1,71 @@
 {
+  "whut": {
+    "digest": "021f0ada45b9cb045da2addfd3e62867a5348b1965e7b20e3b8c0d0dc7b0ea45",
+    "routes": 6,
+    "roads": 58,
+    "probes": 32165,
+    "ghost": {
+      "format": "litchi-ghost",
+      "version": 1,
+      "course": {
+        "campus": "whut",
+        "id": "morning",
+        "seed": null,
+        "layout": "e017c5b1",
+        "environment": "env1|whut|morning|forward:1|traffic=traffic:1:whut:morning:forward:1:day:none|wind=none"
+      },
+      "rider": {
+        "name": "map-regressi",
+        "vehicle": "bike",
+        "paint": "classic"
+      },
+      "run": {
+        "time": 142057.05643043388,
+        "splits": [
+          1445.8459970838753,
+          16234.595451752059,
+          36896.57659432755,
+          60386.07937822731,
+          74745.5196814205,
+          96709.52300986498,
+          120934.11339422742,
+          142057.05643043388
+        ],
+        "samples": [
+          [
+            0,
+            -857.283,
+            0.041,
+            79.226,
+            0.2018,
+            0,
+            0,
+            0
+          ],
+          [
+            71128,
+            -157.327,
+            0.041,
+            42.278,
+            -0.9537,
+            11.55,
+            790.547,
+            -0.121
+          ],
+          [
+            142057.056,
+            481.826,
+            0.041,
+            3.717,
+            0.1651,
+            0,
+            1597.197,
+            0
+          ]
+        ]
+      }
+    }
+  },
   "shunde2": {
     "digest": "0c060a482f7e7ae8778afcf438f48dafbbdd8a95204a3329307dc6691fe6497c",
     "routes": 4,

@@ -317,11 +317,11 @@ export function createShadowChase() {
     rejoin(rider, query = null, playSound = null) {
       if (this.phase !== 'active' || !rider) return false;
       const spot = query?.nearestSafeRoad
-        ? query.nearestSafeRoad(rider.position[0], rider.position[2])
-        : nearestSafeRoad(rider.position[0], rider.position[2], this.campus);
+        ? query.nearestSafeRoad(rider.position[0], rider.position[2], rider.position[1])
+        : nearestSafeRoad(rider.position[0], rider.position[2], this.campus, rider.position[1]);
       if (!spot) return false;
       const safe = 'p' in spot ? spot.p : spot;
-      const y = (query?.rideElevation ? query.rideElevation(safe[0], safe[2]) : rideElevation(safe[0], safe[2], this.campus)) + ROAD_Y;
+      const y = 'p' in spot && Number.isFinite(safe[1]) ? safe[1] : (query?.rideElevation ? query.rideElevation(safe[0], safe[2]) : rideElevation(safe[0], safe[2], this.campus)) + ROAD_Y;
       rider.position = [safe[0], y, safe[2]];
       if ('heading' in spot && Number.isFinite(spot.heading)) rider.heading = spot.heading;
       rider.speed = 0;

@@ -5,7 +5,7 @@ import { Shape } from '../core/shape.js';
 import { RIDER_SKIN_HIP, riderContacts, vehicleSkinMounts } from '../data/vehicles.js';
 import { bicycleMotion } from '../data/ride-presentation.js';
 import everydayRider from '../data/everyday-rider.cjs';
-import { trailRiderLimbs } from '../data/rider-skin-trail.js';
+import { trailRiderArt,trailRiderLimbs } from '../data/rider-skin-trail.js';
 import { createTrailTubes, emitTrailBody } from './everyday-rider-mesh.js';
 import { skinSpecHash } from './rider-skin.js';
 import { analyzeSkinLimbs, emitAnimatedSkinLimbs, emitStaticSkinParts } from './skin-animation.js';
@@ -484,14 +484,14 @@ function emitCustomRiderBody(mesh, spec, excludeLimbs = 'none') {
   const eyeScale = Math.min(headWidth, headHeight);
   mesh.ellipsoid(add(headBase, [.17 * depth, .02 * h, .085 * width * eyeScale]), [.035 * depth, .043 * h, .030 * width], eye, 10, 6);
   mesh.ellipsoid(add(headBase, [.17 * depth, .02 * h, -.085 * width * eyeScale]), [.035 * depth, .043 * h, .030 * width], eye, 10, 6);
-  if (spec.limbMode !== 'hidden') for (const side of [-1, 1]) {
+  if (excludeLimbs==='none'&&spec.limbMode !== 'hidden') for (const side of [-1, 1]) {
     const radius = .052 * (p.limbRadiusScale ?? 1), hand = [.43, 1.052, side * .238];
     const shoulderPoint = point(.01, .39, side * .15 * width), elbow = point(.20, .28, side * .21 * width);
     mesh.tube(shoulderPoint, elbow, radius, radius * .86, body, 9);
     mesh.tube(elbow, hand, radius * .78, radius * .55, skinTone, 9);
     mesh.ellipsoid(hand, [.045 * (p.handScale ?? 1), .032 * (p.handScale ?? 1), .035 * (p.handScale ?? 1)], skinTone, 9, 6);
   }
-  if (spec.limbMode === 'full') for (const side of [-1, 1]) {
+  if (excludeLimbs!=='all'&&spec.limbMode === 'full') for (const side of [-1, 1]) {
     const radius = .055 * (p.limbRadiusScale ?? 1), thigh = point(-.04, -.01, side * .13 * width);
     const knee = point(.02, -.22, side * .16 * width), ankle = point(.13, -.42, side * .15 * width);
     mesh.tube(thigh, knee, radius, radius * .86, body, 9);
@@ -696,6 +696,82 @@ function fitLeg(hip, knee, ankle, shoe, roll, center, bodyPose) {
     return add(target, subtract(p, source));
   };
   return { point, shoe, roll };
+}
+
+// Pose the selected riding kit on a standing skeleton. Reuse each garment,
+// glove and shoe, including user-authored limb chains.
+export function standingRider(skin) {
+  const standard=isEverydayRider(skin);
+  const torso=new Shape(),head=new Shape(),limbs=new Shape();
+  const kit=standard?trailRiderLimbs:skin;
+  const info=analyzeSkinLimbs(kit);
+  let pivot=trailRiderArt.headCenter;
+  if(standard)emitTrailBody(torso,head);
+  else if(skin.model?.parts?.length) {
+    const face=part=>part.anchor==='head'||part.id==='head';
+    emitStaticSkinParts(torso,skin,'all',(_,p)=>face(p));
+    emitStaticSkinParts(head,skin,'all',(_,p)=>!face(p));
+    pivot=info.staticParts.find(p=>p.id==='head')?.center??pivot;
+  } else emitCustomRiderBody(torso,skin,'all');
+  const hip=RIDER_SKIN_HIP;
+  function pose({hands,weight,dip,turn,look}) {
+    limbs.clearGeometry();
+    const tilt=standard?.53:.22;
+    const bodyPose=multiply(placement([.016,.855-dip,weight],-.07*weight,turn,tilt-.65*dip),
+      placement(scale(hip,-1)));
+    const headPose=multiply(bodyPose,multiply(placement(pivot,0,look,standard?-.49-dip:-.24),placement(scale(pivot,-1))));
+    const tubes=standard?createTrailTubes():null;
+    emitAnimatedSkinLimbs(limbs,kit,{
+      bodyPose,steerTransform:placement(ORIGIN),grip:[0,0,0],spin:0,drawTube:tubes?.append,
+      fitArm(parts,s) {
+        const contact=hands[s===1?1:0];
+        if(standard)return fitEverydayArm(parts,s,contact,bodyPose);
+        const fit=fitImportedArm(parts,s,contact,bodyPose);
+        if(fit)return fit;
+        const sleeve=parts.find(p=>p.id.endsWith('_sleeve'));
+        const forearm=parts.find(p=>p.id.endsWith('_forearm'));
+        const glove=parts.find(p=>p.id.endsWith('_hand'));
+        if(sleeve?.from&&forearm?.from&&glove?.center&&sleeve.from[0]<forearm.from[0]&&forearm.from[0]<glove.center[0])
+          return fitArm(sleeve.from,forearm.from,glove.center,s,contact,bodyPose);
+        const {minX,spanX}=info.armSpan[s<0?'left':'right'];
+        const end=parts.find(p=>p.center)?.center??[minX+spanX,1.05,s*.23];
+        return p=>lerpPoint(transform(bodyPose,p),add(contact,subtract(p,end)),clamp((p[0]-minX)/spanX,0,1));
+      },
+      fitLeg(parts,s) {
+        const chain=fittedChain(parts,s,false);
+        const shoe=chain?.end??parts.find(p=>p.id.endsWith('_shoe'));
+        const sole=[.06+s*.075,(shoe?.size?.[1]??.1)/2,s*.195];
+        if(chain)return fitLeg(chain.a,chain.b,chain.c,shoe,0,sole,bodyPose);
+        const thigh=parts.find(p=>p.id.endsWith('_upper_leg'));
+        const shin=parts.find(p=>p.id.endsWith('_lower_leg'));
+        const ankle=parts.find(p=>p.id.endsWith('_ankle'))?.to??shin?.to;
+        if(thigh?.from&&shin?.from&&ankle&&shoe?.center&&shoe.size&&thigh.from[1]>shin.from[1]&&shin.from[1]>ankle[1])
+          return fitLeg(thigh.from,shin.from,ankle,shoe,0,sole,bodyPose);
+        const {hipY,spanY}=info.legSpan[s<0?'left':'right'];
+        const anchor=shoe?.center??[.08,hipY-spanY,s*.14];
+        return {point:p=>lerpPoint(transform(bodyPose,p),add(sole,subtract(p,anchor)),clamp((hipY-p[1])/spanY,0,1)),shoe,roll:0};
+      },
+    });
+    tubes?.draw(limbs);
+    for(const s of [-1,1]){
+      const side=s<0?'left':'right';
+      if(!info.armParts[side].length){
+        const shoulder=[.04,1.31,s*.16],elbow=[.19,1.14,s*.21],wrist=[.41,1.05,s*.23];
+        const point=fitArm(shoulder,elbow,wrist,s,hands[s===1?1:0],bodyPose);
+        limbs.tube(point(shoulder),point(elbow),.08,.05,skin.palette?.body??'#276eac');
+        limbs.tube(point(elbow),point(wrist),.05,.035,skin.palette?.skin??'#e0a67e');
+        limbs.ellipsoid(point(wrist),[.063,.044,.048],skin.palette?.accent??'#293b41');
+      }
+      if(!info.legParts[side].length){
+        const a=transform(bodyPose,add(hip,[0,0,s*.1])),b=[s*.075,.085,s*.195],knee=bendLeg(a,b);
+        limbs.tube(a,knee,.095,.065,skin.palette?.body??'#345064');
+        limbs.tube(knee,b,.06,.04,skin.palette?.skin??'#e0a67e');
+        limbs.ellipsoid(add(b,[.044,-.033,0]),[.13,.05,.066],skin.palette?.accent??'#273347');
+      }
+    }
+    return {bodyPose,headPose};
+  }
+  return {torso,head,limbs,pose};
 }
 
 // Powered vehicles have fixed foot supports. Bake the fit once per skin/vehicle.

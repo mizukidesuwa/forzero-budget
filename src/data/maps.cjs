@@ -137,6 +137,16 @@ registerMapDefinition({
   online: ['fixed','seed','network'], sceneSeed: 45001,
 });
 
+registerMapDefinition({
+  id:'whut', mapRevision:'whut-1',
+  display:{name:'武汉理工大学', station:'南湖智园站', arrival:[-867.68,.041,76.16], heading:Math.atan2(9,44),
+    bounds:{minX:-1470,maxX:1510,minZ:-1160,maxZ:1400}},
+  labels:{title:'武汉理工大学',button:'武理小地图',free:'武理校道',zoom:'看全校',stationHint:'从智园出发，经博学楼前路去鉴湖'},
+  fixedCourses:['morning','lake-ring','campus-link','night-return','avenue','bole'],
+  workshop:{revision:'whut-network-v1'},seed:{prefix:'W',version:1,generator:'campus'},
+  online:['fixed','seed','network'],sceneSeed:42070,
+});
+
 const CAMPUS_NETWORKS = Object.freeze(Object.fromEntries(mapDefinitions().map(map => [
   map.id, map.workshop?.revision ?? map.legacyNetworkRevision ?? null,
 ])));

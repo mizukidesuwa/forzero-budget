@@ -1,3 +1,4 @@
+import { emitEastTeachingFour, emitBoxueHall, emitNanhuLibrary, emitJianhuHall, emitPegasusSquare, emitBaigangMall, emitCampusStation, emitMafangshanGate } from '../../assets/index.js';
 import { entrance } from './entrances.js';
 import { sports } from './sports.js';
 import { frontageMaterial } from '../../../data/map-assets.js';
@@ -278,7 +279,7 @@ function residences(site,{wing,box,volume}) {
   const {w,depth,floors,zone}=site, south=zone[0]==='G', high=site.form==='tower';
   const wainscot=south?'#b9b4a2':'#b9a596';
   const wall=high?'#dfc6ac':south?zone==='G08'?'#b98067':'#c3bfa4':zone==='Z08'?'#a35847':'#c1795e';
-  const h=wing(0,-.6,w-1,depth-2.5,floors,wall,{storey:3.15,bay:3.1,shade:south ? .95:.55,trim:wainscot});
+  const h=wing(0,-.6,w-1,depth-2.5,floors,wall,{residence:zone.startsWith('W')&&site.name.endsWith('舍'),storey:3.15,bay:3.1,shade:south ? .95:.55,trim:wainscot});
   const stair=w*.34;
   for(const s of [-1,1]) {
     volume(s*stair,depth*.4,3.65,h+1.35,depth*.18,high?glass:wainscot);
@@ -488,6 +489,9 @@ function redCore(site,{wing,volume,box,inscription}) {
 /** @param {import('../../../data/campus-survey.js').CampusLot} site @param {import('../../assets/local-model.js').Footprint} footprint */
 export function buildLandmark(site,footprint) {
   const a=architecture(site,footprint);
+  const custom={eastFour:emitEastTeachingFour,boxue:emitBoxueHall,nanhu:emitNanhuLibrary,jianhu:emitJianhuHall,pegasus:emitPegasusSquare,
+    mall:emitBaigangMall,station:emitCampusStation,whutGate:emitMafangshanGate}[site.form];
+  if(custom)return custom(site,{footprint,masonry,scenery,inscription:a.inscription,lamp:addLampSite});
   switch(site.form) {
     case 'southGate':
     case 'sideGate': return entrance(site,a);

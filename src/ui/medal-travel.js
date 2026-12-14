@@ -126,7 +126,7 @@ export function createMedalTravelController({
       if (!rows?.length) continue;
       const def = mapDefinition(campusId);
       const baseName = translate(def?.display.name ?? campusId);
-      const customRevision = def && !['szu', 'ucl', 'shunde', 'shunde2', 'gdut', 'zzu'].includes(campusId) ? ` · ${def.mapRevision}` : '';
+      const customRevision = def && !['szu', 'ucl', 'shunde', 'shunde2', 'gdut', 'zzu','whut'].includes(campusId) ? ` · ${def.mapRevision}` : '';
       const heading = document.createElement('h3');
       heading.className = 'medal-group-title';
       heading.textContent = message`${baseName}${customRevision}（${rows.length} 条）`;

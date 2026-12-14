@@ -212,7 +212,25 @@ function playFreehubTick(ctx, destination, time) {
   } catch {}
 }
 
-export function updateRideAudio(rider, dt, active = true) {
+// One-shot mechanical impact. The existing master gain and mute setting own it.
+export function campusClick(message=false) {
+  if(!isSoundEnabled())return;
+  const engine=ensureRideAudioEngine();
+  if(!engine)return;
+  const {ctx,noise}=engine,start=ctx.currentTime;
+  const impact=ctx.createBufferSource(),level=ctx.createGain(),filter=ctx.createBiquadFilter();
+  impact.buffer=noise.buffer;
+  filter.type='bandpass';
+  filter.frequency.value=message?310:1480;
+  filter.Q.value=message?3:.75;
+  level.gain.setValueAtTime(.23,start);
+  level.gain.exponentialRampToValueAtTime(.0001,start+(message?.28:.075));
+  impact.connect(filter);filter.connect(level);level.connect(soundOutput);
+  impact.onended=()=>{impact.disconnect();filter.disconnect();level.disconnect();};
+  impact.start(start);impact.stop(start+.3);
+}
+
+export function updateRideAudio(rider, dt, active = true, school = null) {
   installAudioUnlock();
   const engine = ensureRideAudioEngine();
   if (!engine) return;
@@ -220,6 +238,24 @@ export function updateRideAudio(rider, dt, active = true) {
     const ctx = engine.ctx;
     const now = ctx.currentTime;
     const enabled = active && isSoundEnabled() && rider;
+    if(enabled&&school&&!engine.ambient){
+      const wet=ctx.createGain(),rain=ctx.createBiquadFilter(),echo=ctx.createGain(),delay=ctx.createDelay();
+      rain.type='highpass';rain.frequency.value=3250;
+      wet.gain.value=echo.gain.value=0;
+      delay.delayTime.value=.118;
+      engine.noise.connect(rain);rain.connect(wet);wet.connect(engine.masterGain);
+      engine.surfGain.connect(delay);engine.windGain.connect(delay);delay.connect(echo);echo.connect(engine.masterGain);
+      engine.ambient={wet,echo,lastBell:-30};
+    }
+    if(engine.ambient) {
+      const ambient=engine.ambient;
+      ambient.wet.gain.setTargetAtTime(enabled&&school?.rain?.024:0,now,.18);
+      ambient.echo.gain.setTargetAtTime(enabled&&school&&rider.position[1]<-2?.78:0,now,.09);
+      if(enabled&&school?.bell&&now-ambient.lastBell>16){
+        ambient.lastBell=now;
+        playBuiltInTone('bell');
+      }
+    }
     engine.masterGain.gain.setTargetAtTime(enabled ? 0.55 : 0, now, 0.05);
     if (!enabled) {
       engine.windGain.gain.setTargetAtTime(0, now, 0.05);

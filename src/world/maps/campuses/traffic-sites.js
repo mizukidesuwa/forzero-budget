@@ -5,6 +5,34 @@
 /** @typedef {{sites:StopSite[], trips:string[][], gates:string[][]}} District */
 /** @type {Record<string,District>} */
 export const districts = {
+  whut:{
+    sites:[
+      {via:'dormS canteen',allow:['stop'],fraction:.48},
+      {via:'libW poolN',allow:['works','stop'],fraction:.55},
+      {via:'west canteen',allow:['stop'],fraction:.55},
+      {via:'bo boE',allow:['stop','works'],fraction:.49},
+      {via:'jh main',allow:['stop'],fraction:.47},
+      {via:'eastGate gongMid',allow:['works','stop'],fraction:.54},
+      {via:'junction corner',allow:['stop'],fraction:.55},
+      {via:'luoGate luoB',allow:['works'],fraction:.53},
+    ],
+    trips:[
+      ['liE libE libS libW canteen dormS dorm'],
+      ['dorm nh west boW bo boE ridge east circle portal mouth exit turn plaza bend jh main',
+        'hui dormS canteen west boW bo boE ridge east'],
+      ['eastClass teach4 eastBus youth eastSW luoGate labGate southLab'],
+      ['eastGate main jh bend plaza turn exit mouth portal circle east boleE liE libE libS libW canteen'],
+      ['jh jhWest jhN ballN inc parkN parking gate1 trackE rose'],
+      ['main jh bend plaza turn exit mouth portal circle east boleE liE yue park poolN sports'],
+      ['boE bo boW west nh dorm','eastBus teach4 eastClass eastPlaza eastDoor luo westBus wut horse pegW westDorm'],
+    ],
+    gates:[
+      ['luoB luo eastDoor eastPlaza','luoB luo westBus wut horse'],
+      ['xLake xSouth main jh','xLake xSouth gong eastGate'],
+      ['culture south southCircle poolN','culture south southEast zhuo'],
+      ['gate1 trackE rose dining','gate1 trackE rose xiyuan work'],
+    ],
+  },
   gdut:{
     sites:[
       {via:'eastRd outerEast',allow:['stop','works'],fraction:.58},

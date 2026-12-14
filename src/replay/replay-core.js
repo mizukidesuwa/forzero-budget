@@ -24,13 +24,14 @@ export function recordingRules(vehicle,workshop=false) {
  * @param {number[]} previous
  * @param {number[]} next
  * @param {number} [margin]
+ * @param {number} [baseY] Road surface before deck rise, in the same coordinates as the samples.
  * @returns {number | null}
  */
-export function crossesGate(gate, previous, next, margin = 0) {
+export function crossesGate(gate, previous, next, margin = 0, baseY = gate.p[1]) {
   const a = dot(subtract(previous, gate.p), gate.f), b = dot(subtract(next, gate.p), gate.f);
   if (a > 0 || b <= 0) return null;
   const at = -a / (b - a), hit = lerpPoint(previous, next, at);
-  if ((gate.rise ?? 0) > .4 && Math.abs(hit[1] - gate.p[1] - (gate.rise ?? 0)) > .85) return null;
+  if ((gate.rise ?? 0) > .4 && Math.abs(hit[1] - baseY - (gate.rise ?? 0)) > .85) return null;
   const offset = dot(subtract(hit, gate.p), gate.side);
   return offset >= (gate.minCross ?? -gate.half) - margin && offset <= (gate.maxCross ?? gate.half) + margin ? at : null;
 }

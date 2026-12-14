@@ -1,0 +1,755 @@
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import assert from 'node:assert/strict';
+import { fileURLToPath,pathToFileURL } from 'node:url';
+import { access,mkdir,writeFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import everyday from '../src/data/everyday-rider.cjs';
+import { DRIVER_KEY } from '../src/ride/vehicles.js';
+import { whut } from '../src/data/whut.js';
+import { careerSaveKey } from '../src/race/career-store.js';
+import { COURIER_KEY } from '../src/race/courier.js';
+import { openTestBrowser } from './browser-runner.mjs';
+import { openCampusBuild } from './lib/campus-browser.mjs';
+
+const option=(name,fallback)=>process.argv.find(arg=>arg.startsWith('--'+name+'='))?.split('=')[1]??fallback;
+const out=resolve(option('out','dist-v2/whut2-evidence'));
+const root=resolve(option('build','dist-v2/whut2-preview'));
+const platform=option('platform','desktop');
+const mobile=platform==='mobile';
+const skip=process.argv.includes('--skip');
+await mkdir(out,{recursive:true});
+const build=await openCampusBuild(platform,root);
+const {rpc,close}=await openTestBrowser({timeoutMs:60000,hardwarePreferred:true});
+const {targetId}=await rpc('Target.createTarget',{url:'about:blank'});
+const {sessionId}=await rpc('Target.attachToTarget',{targetId,flatten:true});
+const call=(method,params={})=>rpc(method,params,sessionId);
+async function evaluate(expression) {
+  const {result,exceptionDetails}=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
+  if(exceptionDetails) throw Error(exceptionDetails.exception?.description??exceptionDetails.text);
+  return result.value;
+}
+async function wait(test,ms=25000) {
+  // Hosted software rendering can advance the ride clock much slower than wall time.
+  // Keep the same controls, in-game deadlines, gates and arrival assertions.
+  const deadline=Date.now()+ms*(process.env.FORZERO_BROWSER_FUNCTIONAL_ONLY==='1'?8:1);
+  while(!await evaluate(test)) {
+    if(Date.now()>deadline) throw Error(test+' '+JSON.stringify(await evaluate('[issues,globalThis.__FORZERO__?.race?.rider.position,schoolTarget.textContent]')));
+    await delay(45);
+  }
+}
+async function shot(key) {
+  const {data}=await call('Page.captureScreenshot',{format:'png'});
+  await writeFile(resolve(out,platform+'-'+key+'.png'),Buffer.from(data,'base64'));
+}
+async function centre(selector) {
+  const coord=await evaluate(`(()=>{
+    const el=document.querySelector(${JSON.stringify(selector)});
+    if(!el||el.disabled||!el.getClientRects().length)return null;
+    el.scrollIntoView({block:'nearest'});
+    const r=el.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;
+    return el.contains(document.elementFromPoint(x,y))?{x,y}:null;
+  })()`);
+  assert.ok(coord,'Cannot click '+selector);
+  return coord;
+}
+const touch=point=>call('Input.dispatchTouchEvent',{type:point?'touchStart':'touchEnd',touchPoints:point?[{...point,id:1}]:[]});
+async function click(sel) {
+  const p=await centre(sel);
+  if(mobile){await touch(p);await touch();}
+  else for(const type of ['mousePressed','mouseReleased'])await call('Input.dispatchMouseEvent',{type,...p,button:'left',clickCount:1});
+  await delay(150);
+}
+async function pedal(key,down) {
+  if(mobile)return touch(down?await centre('[data-drive="'+key+'"]'):null);
+  const name=key==='gas'?'W':'S';
+  await call('Input.dispatchKeyEvent',{type:down?'keyDown':'keyUp',key:name.toLowerCase(),code:'Key'+name,windowsVirtualKeyCode:name.charCodeAt(0)});
+}
+async function straight() {
+  await pedal('gas',true);
+  await wait("parseInt(schoolTarget.textContent.split('·')[1])<=Math.max(6,f.race.rider.speed**2/11+2)");
+  await pedal('gas',false);
+  await pedal('brake',true);
+  await wait("schoolDialog.open||!schoolBoard.hidden||Math.abs(f.race.rider.speed)<.3",5600);
+  await pedal('brake',false);
+  console.log(await evaluate('[schoolTarget.textContent,schoolHint.textContent,f.race.rider.position]'));
+}
+// Accelerate longer legs by feeding steering inputs into the live fixed-step
+// bicycle. Arrival and story decisions stay with the ordinary frame loop.
+async function cycle(nodes) {
+  const path=nodes.split(' ').map(key=>key==='lamp'?whut.point(269.2,349):whut.nodes[key]);
+  assert.ok(path.every(Boolean));
+  const result=await evaluate(`(()=>{
+    const path=${JSON.stringify(path)},race=f.race,start=race.rider.travel;
+    let i=0,minY=0,stopped=0;
+    for(let k=0;k<120*900;k++){
+      const {position:[x,y,z],speed,heading,yawRate}=race.rider;
+      const [a,b]=path[i],d=Math.hypot(a-x,b-z);
+      minY=Math.min(minY,y);
+      if(d<2.7&&i<path.length-1){i++;continue;}
+      const h=Math.atan2(b-z,a-x)-heading;
+      const turn=Math.atan2(Math.sin(h),Math.cos(h));
+      const desired=d<3&&i===path.length-1?0:Math.min(9,1.45+d*.29)/(1+Math.abs(turn)*.95);
+      race.step({gas:speed<desired-.04,brake:speed>desired+.1,
+        steering:Math.max(-1,Math.min(1,turn*2.3-yawRate*.13))});
+      if(i===path.length-1&&d<6&&speed<.3)return {i,minY,meters:race.rider.travel-start,x,z};
+      stopped=speed<.15?stopped+1:0;
+      if(stopped>300)break;
+    }
+    return {stuck:true,i,pos:race.rider.position,target:path[i]};
+  })()`);
+  console.log(nodes.split(' ').at(-1),result);
+  assert.ok(!result.stuck,JSON.stringify(result));
+  return result;
+}
+const run=()=>evaluate(`JSON.parse(localStorage.getItem('${careerSaveKey}')).runs['whut-day']`);
+async function choose(i=1) {
+  await wait('schoolDialog.open',4000);
+  await click('#schoolActions button:nth-child('+i+')');
+}
+async function travel() {
+  await click('#rcNav-explore');
+  await click('#travel');
+  if(!await evaluate('travelDialog.open')){
+    if(!await evaluate('travel.getClientRects().length'))await click('#rcNav-explore');
+    await click('#travel');
+  }
+  await click('[data-destination="whut"]');
+  await wait("f.activeCampus==='whut'&&!f.pendingCampus");
+}
+async function branches() {
+  const board=async()=>{
+    await wait('!schoolBoard.hidden',4200);
+    await click('#schoolBoard');
+    await choose();
+    await wait('!schoolSkip.hidden');
+  };
+  const resume=async(restart=false)=>{
+    await click('#settingsButton');
+    await click(restart?'#schoolRestart':'#schoolStart');
+  };
+  const reload=async()=>{
+    assert.deepEqual(await evaluate('issues'),[]);
+    await call('Page.reload');
+    await delay(600);
+    await wait('globalThis.__FORZERO__?.ready');
+    await evaluate('window.f=__FORZERO__;void 0');
+    if(await evaluate('f.activeCampus!=="whut"'))await travel();
+  };
+  await choose();
+  await cycle('nh');
+  await board();
+  await delay(2700);
+  await click('#schoolPause');
+  assert.ok(await evaluate('f.race.paused'));
+  const p=await evaluate('f.race.rider.position');
+  await delay(400);
+  assert.deepEqual(await evaluate('f.race.rider.position'),p);
+  await click('#schoolExit');
+  assert.ok(await evaluate('schoolTrip.hidden&&!f.race.gameplay.active&&!f.race.paused'));
+  const state=await run();
+  assert.ok(state.variables.aboard.time>1.6);
+  await resume();
+  await wait('!schoolSkip.hidden');
+  const count=await evaluate(`Object.keys(JSON.parse(localStorage.getItem('${careerSaveKey}')).results).length`);
+  await evaluate('schoolSkip.click();schoolSkip.click()');
+  await wait('schoolTarget.textContent.includes("鉴湖主楼")');
+  assert.equal((await run()).nodeId,'lesson');
+  assert.equal(await evaluate(`Object.keys(JSON.parse(localStorage.getItem('${careerSaveKey}')).results).length`),count+1);
+  await reload();
+  await resume();
+  await wait('!schoolTrip.hidden');
+  assert.equal((await run()).nodeId,'lesson');
+  assert.equal((await run()).variables.seed,state.variables.seed);
+  await reload();
+  await resume(true);
+  assert.equal((await run()).nodeId,'roll');
+  await choose(2);
+  assert.equal((await run()).nodeId,'lesson');
+  await cycle('nh west boW bo boE ridge east circle portal mouth');
+  await click('#schoolExit');
+  // Simulate time spent waiting in the isolated browser profile only.
+  await evaluate(`(()=>{
+    const key='${careerSaveKey}',d=JSON.parse(localStorage.getItem(key));
+    const old=d.runs['whut-day'];
+    old.packageVersion='1';
+    delete old.variables.diary;
+    old.variables.elapsed=211;
+    localStorage.setItem(key,JSON.stringify(d));
+  })()`);
+  await resume();
+  await wait('schoolTarget.textContent.includes("迟到")');
+  assert.equal((await run()).packageVersion,'2');
+  assert.equal((await run()).variables.seed,state.variables.seed);
+  const lower=await cycle('exit turn plaza bend jh main');
+  assert.ok(lower.minY<-5);
+  await wait('schoolDialog.open',3300);
+  assert.equal((await run()).nodeId,'late');
+  await shot('late');
+  await choose();
+  await choose(2);
+  await choose();
+  await choose(2);
+  await choose();
+  assert.equal((await run()).nodeId,'library');
+  await choose();
+  await cycle('jh');
+  await board();
+  await click('#schoolSkip');
+  await cycle('west canteen sports arena culture ding junction corner mallGate mall');
+  await wait('schoolDialog.open',3500);
+  assert.equal((await run()).nodeId,'game');
+  await choose(2);
+  await delay(1350);
+  assert.equal((await run()).nodeId,'study');
+  await cycle('mallGate corner junction ding culture arena sports canteen libW bookW library');
+  await wait('schoolDialog.open',3800);
+  assert.equal((await run()).nodeId,'quiet');
+  await shot('study');
+  await choose();
+  await cycle('bookW bo boW west nh dorm');
+  await wait('schoolDialog.open',3500);
+  assert.equal((await run()).nodeId,'summary');
+  await shot('study-summary');
+  await choose(2);
+  assert.ok((await run()).finished);
+  await resume(true);
+  await choose();
+  await cycle('nh');
+  await board();
+  await evaluate("f.ui.travel.click()");
+  await wait("schoolTrip.hidden&&f.race.storyMinute==null&&f.ui.travel.textContent==='选择目的地'");
+  await evaluate("if(!f.ui.travelDialog.open)f.ui.travel.click();f.ui.travelChoices.querySelector('[data-destination=szu]').click()");
+  await wait('f.activeCampus==="szu"&&!f.pendingCampus');
+  assert.ok(await evaluate('!f.race.gameplay.active&&schoolEntry.hidden'));
+  await travel();
+  await resume();
+  await wait('!schoolSkip.hidden');
+  await evaluate('f.ui.startTrial.click()');
+  await wait('schoolTrip.hidden&&f.race.phase!=="free"',3800);
+  assert.ok(await evaluate('f.race.storyMinute==null && f.race.gameplay.active.actionId!=="campus-ride"'));
+  assert.deepEqual(await evaluate('issues'),[]);
+  console.log('Pause, cancellation, restoration, double skip, campus transfer, refresh, restart, late self-ride, declined lunch & meeting, unexpected mall, study, return and race replacement passed.');
+}
+async function measureTravel() {
+  const cycles=[];
+  for(let i=0;i<6;i++) {
+    const id=i%2?'whut':'szu';
+    const start=performance.now();
+    await evaluate(`f.arriveAtStation(); f.ui.travel.click();
+      f.ui.travelChoices.querySelector('[data-destination="${id}"]').click()`);
+    await wait(`f.activeCampus==='${id}'&&!f.pendingCampus`);
+    const load=performance.now()-start;
+    await evaluate('new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))))');
+    const glError=await evaluate("f.canvas.getContext('webgl2').getError()");
+    assert.equal(glError,0);
+    await call('HeapProfiler.collectGarbage');
+    const memory=await call('Runtime.getHeapUsage');
+    cycles.push({id,loadMs:load,glError,...memory});
+  }
+  console.log(cycles.map(row=>[row.id,row.loadMs,row.usedSize]));
+  await writeFile(resolve(out,'travel-memory.json'),JSON.stringify(cycles,null,2));
+  assert.ok(cycles.every(c=>c.usedSize>0));
+  assert.deepEqual(await evaluate('issues'),[]);
+}
+async function english() {
+  await click('#schoolClose');
+  await evaluate("f.openSettings();f.ui.settingsLanguage.value='en';f.ui.settingsLanguage.dispatchEvent(new Event('change'));f.closeSettings();f.updateHud();void 0");
+  await click('#settingsButton');
+  assert.equal(await evaluate('schoolStart.textContent'),'Resume story');
+  await click('#schoolStart');
+  assert.match(await evaluate('schoolText.textContent'),/Jianhu Main Hall/);
+  await choose();
+  await cycle('nh');
+  await click('#schoolBoard');
+  await choose();
+  await wait('!schoolSkip.hidden');
+  assert.match(await evaluate('schoolTarget.textContent'),/Shuttle/);
+  await click('#schoolSkip');
+  await cycle('main');
+  await wait('schoolDialog.open');
+  assert.match(await evaluate('schoolText.textContent'),/Right on time/);
+  assert.deepEqual(await evaluate('issues'),[]);
+  await shot('english');
+}
+async function pick(label) {
+  await wait('schoolDialog.open');
+  const index=await evaluate(`[...schoolActions.children].findIndex(b=>b.textContent.includes(${JSON.stringify(label)}))`);
+  assert.ok(index>=0,label+' '+await evaluate('schoolActions.innerText'));
+  await choose(index+1);
+}
+async function publicLights(){
+  await choose(3);
+  await cycle('nh');
+  await click('#schoolToday');await pick('夜归智园');
+  await evaluate('f.race.rider.heading=-1.04;f.cameraRevision++;void 0');
+  await wait('f.race.storyMinute>=1379',16000);
+  assert.ok(await evaluate('f.race.storyMinute<1380'));
+  await shot('public-on');
+  await wait('f.race.storyMinute>=1380',12000);
+  await delay(210);await shot('public-out');
+  await click('#schoolExit');
+  assert.deepEqual(await evaluate('issues'),[]);
+  console.log('Zhiyuan canteen lights at 22:59 and 23:00.');
+}
+async function shuttleFilm(){
+  await choose(3);
+  await cycle('nh');
+  await wait('!schoolBoard.hidden');
+  await click('#schoolBoard');await pick('西院站');await wait('!schoolSkip.hidden');
+  const passages=[];
+  for(const place of ['nanhu','west']){
+    await wait('f.race.rider.position[1]<-.35',160000);
+    const encoder=spawn(process.env.WHUT_ENCODER,['-loglevel','error','-y','-f','image2pipe','-vcodec','mjpeg','-r','12','-i','pipe:0','-vf','format=yuv420p','-an','-vcodec','libx264','-preset','fast','-crf','18','-movflags','+faststart',resolve(out,place+'-shuttle.mp4')],{windowsHide:true,stdio:['pipe','ignore','inherit']});
+    const done=once(encoder,'exit');
+    let frames=0,lowest=0;
+    const start=await evaluate('f.race.freeClock');
+    for(;;){
+      const [now,h]=await evaluate('[f.race.freeClock,f.race.rider.position[1]]');
+      lowest=Math.min(lowest,h);
+      if(h>-.1||now-start>25)break;
+      if(frames<12*(now-start)){
+        const {data}=await call('Page.captureScreenshot',{format:'jpeg',quality:93});
+        while(frames<12*(now-start)){
+          if(!encoder.stdin.write(Buffer.from(data,'base64')))await once(encoder.stdin,'drain');
+          frames++;
+        }
+      }else await delay(20);
+    }
+    encoder.stdin.end();assert.equal((await done)[0],0);
+    assert.ok(lowest<-5&&frames>120);
+    passages.push({place,frames,lowest});console.log(passages.at(-1));
+  }
+  await click('#schoolSkip');await wait('schoolSkip.hidden');
+  const pos=await evaluate('f.race.rider.position');
+  assert.ok(Math.hypot(pos[0]-whut.nodes.westBus[0],pos[2]-whut.nodes.westBus[1])<1);
+  await click('#schoolExit');
+  assert.deepEqual(await evaluate('issues'),[]);
+  await writeFile(resolve(out,'shuttle.json'),JSON.stringify({passages,pos},null,2));
+}
+// Seed only the test profile. Delivery still requires riding to the right place.
+async function seededMorning(seed) {
+  await click('#schoolClose');
+  await evaluate(`(()=>{
+    const key='${careerSaveKey}',save=JSON.parse(localStorage.getItem(key));
+    save.runs['whut-day'].variables.seed=${seed};
+    localStorage.setItem(key,JSON.stringify(save));
+  })()`);
+  await click('#settingsButton');await click('#schoolRestart');await wait('schoolDialog.open');
+  assert.equal((await run()).variables.seed,seed);
+  await choose(3);
+  await wait('!schoolToday.hidden&&!schoolTrip.hidden');
+  assert.ok(await evaluate('schoolMessage.hidden'));
+}
+async function readMessage(id) {
+  await wait('!schoolMessage.hidden',3500);
+  assert.equal((await run()).variables.diary.inbox.id,id);
+  assert.ok(await evaluate('!schoolDialog.open&&schoolSender.textContent.length>0&&schoolPreview.textContent.length>0'));
+  await click('#schoolMessage');await wait('schoolDialog.open',3000);
+  assert.ok(await evaluate('schoolMessage.hidden&&schoolTitle.textContent.includes(schoolSender.textContent)'));
+}
+async function chat() {
+  await seededMorning(287);
+  await pedal('gas',true);
+  await wait('!schoolMessage.hidden',20000);
+  assert.ok(await evaluate('f.race.rider.speed>1.15&&!schoolDialog.open'));
+  assert.equal((await run()).variables.diary.inbox.id,'breakfast');
+  await pedal('gas',false);await click('#schoolMessage');
+  assert.ok(await evaluate('!schoolDialog.open'));
+  await pedal('brake',true);await wait('schoolDialog.open',6000);await pedal('brake',false);
+  assert.ok(await evaluate('schoolMessage.hidden&&!schoolClose.getClientRects().length'));
+  await shot('chat');
+  await pick('帮我按一下');
+  await wait('!schoolMessage.hidden&&schoolMessage.disabled');
+  assert.match(await evaluate('schoolPreview.textContent'),/机器人/);
+  assert.equal((await run()).variables.diary.active,'');
+  await shot('banter');
+  await wait('schoolMessage.hidden',13000);
+  assert.ok(await evaluate('!schoolDialog.open&&schoolArrow.hidden&&!schoolTrip.hidden'));
+  await click('#schoolExit');
+  assert.deepEqual(await evaluate('issues'),[]);
+  console.log('Live riding, opt-in stop, casual reply and return to free riding passed on',platform);
+}
+async function parcel() {
+  const quiet=async()=>{
+    assert.equal(await evaluate('schoolToday.textContent'),'今日');
+    assert.doesNotMatch(await evaluate('[schoolHint,schoolTarget,schoolMessage.hidden?null:schoolMessage,schoolDialog.open?schoolDialog:null].map(n=>n?.innerText).join(" ")'),
+      /附近|[•·]|巴掌|巨型|纸箱|衣柜|取件码末尾|XXL|雨伞|一把伞|折起来/);
+  };
+  const ride=async(start=true)=>{
+    if(start)await seededMorning(2);
+    else await choose(3);
+    await quiet();
+    await click('#schoolToday');await quiet();
+    assert.doesNotMatch(await evaluate('schoolDialog.innerText'),/取件|取个件|钥匙|室友|同桌/);
+    await shot('today');await pick('继续骑行');
+    assert.equal((await run()).variables.diary.inbox.draw,0);
+    await cycle('zhiyuan');await wait('!schoolMessage.hidden',3500);await quiet();
+    assert.match(await evaluate('schoolMessage.innerText'),/室友[\s\S]*帮我取个件/);
+  };
+  await ride();await shot('incoming');
+  await readMessage('parcel0');await quiet();
+  assert.match(await evaluate('schoolText.textContent'),/慧园/);
+  await shot('parcel-invite');
+  await pick('行，我去拿');await quiet();
+  assert.equal((await run()).variables.diary.active,'parcel0');
+  await click('#schoolToday');await quiet();await pick('继续骑行');
+  await cycle('dorm dormS hui food');await wait('schoolDialog.open');
+  assert.equal((await run()).variables.diary.done.parcel0,0);
+  assert.match(await evaluate('schoolText.textContent'),/衣柜[\s\S]*一把伞/);
+  await choose();await click('#schoolExit');
+  const restart=async()=>{
+    await click('#settingsButton');await click('#schoolRestart');await wait('schoolDialog.open');
+    await ride(false);
+  };
+  await restart();
+  const {inbox}=(await run()).variables.diary;
+  await click('#schoolExit');await click('#settingsButton');await click('#schoolStart');
+  assert.deepEqual((await run()).variables.diary.inbox,inbox);
+  await readMessage('parcel0');await pick('今天走不开');
+  assert.equal((await run()).variables.diary.skipped.parcel0,0);
+  await click('#schoolExit');await restart();
+  await cycle('dorm nh west boW bo boE ridge');
+  await wait('schoolMessage.hidden',3500);
+  const diary=(await run()).variables.diary;
+  assert.ok(!diary.active&&!diary.miss&&!diary.inbox.id);
+  assert.deepEqual(diary.skipped,{});assert.deepEqual(diary.done,{});
+  await click('#schoolToday');
+  assert.doesNotMatch(await evaluate('schoolDialog.innerText'),/取件|取个件|钥匙|室友|同桌/);
+  await pick('继续骑行');await click('#schoolExit');
+  await click('#settingsButton');await click('#schoolRestart');await choose(3);
+  await click('#schoolToday');await pick('去佰港城');
+  assert.equal((await run()).nodeId,'mall');
+  await cycle('zhiyuan');
+  await wait('!schoolMessage.hidden&&schoolMessage.classList.contains("compact")',16000);
+  assert.ok(await evaluate('!schoolDialog.open&&!schoolPreview.getClientRects().length&&schoolSender.getClientRects().length>0'));
+  await readMessage('parcel0');
+  assert.match(await evaluate('schoolText.textContent'),/答应后会改道/);
+  await pick('不回了');
+  const after=await run();
+  assert.equal(after.nodeId,'mall');
+  assert.deepEqual(after.variables.diary.skipped,{});
+  assert.ok(await evaluate('schoolMessage.hidden&&!schoolDialog.open&&schoolTarget.textContent.includes("佰港城")'));
+  await click('#schoolExit');
+  assert.deepEqual(await evaluate('issues'),[]);
+  console.log('No spoilers, accept, ignore while navigating, resume unread, decline and ride away passed on',platform);
+}
+async function openDay() {
+  const today=async()=>{await wait('!schoolToday.hidden&&!schoolTrip.hidden');await click('#schoolToday');};
+  const next=async()=>{
+    await today();await pick('日程与休息');await pick('就地结束今天');
+    assert.equal((await run()).nodeId,'summary');
+    await choose();
+    assert.equal((await run()).nodeId,'roll');
+  };
+  const turns=[];
+  await seededMorning(764);
+  await cycle('zhiyuan');await readMessage('keys0');await pick('好，我去车站');
+  assert.equal((await run()).variables.diary.active,'keys0');
+  await cycle('dorm nh');await wait('schoolDialog.open');
+  const state=await run();
+  assert.equal(state.nodeId,'report');assert.equal(state.variables.diary.done.keys0,0);
+  await shot('keys');await choose();
+  await next();
+  await choose(3);await cycle('nh');await readMessage('keys1');await pick('行，我带过去');
+  const before=await run();assert.equal(before.variables.diary.active,'keys1');
+  await click('#schoolExit');await click('#settingsButton');await click('#schoolStart');
+  const resumed=await run();
+  assert.equal(resumed.variables.diary.active,'keys1');
+  assert.equal(resumed.variables.seed,before.variables.seed);
+  await cycle('west canteen');
+  await wait('schoolDialog.open');
+  assert.equal((await run()).variables.diary.done.keys1,1);
+  await shot('tomorrow');await choose();
+  for(let day=2;day<=8;day++){
+    await next();
+    const r=await run();
+    assert.equal(r.variables.day,day);
+    assert.equal(r.variables.seed,before.variables.seed);
+    turns.push({day,meeting:r.variables.meeting,cancelled:r.variables.cancelled});
+    if(day===2){
+      await choose(3);await cycle('dormS');await readMessage('keys2');await pick('好，这就来');
+      await today();await pick('放下这件事');
+      assert.equal((await run()).variables.diary.skipped.keys2,day);
+    }else{
+      await choose(4);
+      assert.ok(await evaluate('f.race.storyMinute>=708'));
+    }
+  }
+  await cycle('nh');await readMessage('missed0');await shot('week-two');await pick('好，这就来');
+  await cycle('dorm zhiyuan');await wait('schoolDialog.open');
+  assert.equal((await run()).variables.diary.done.missed0,8);
+  await choose();await click('#schoolExit');
+  assert.ok(await evaluate('!f.race.gameplay.active&&f.race.storyMinute==null'));
+  assert.deepEqual(await evaluate('issues'),[]);
+  await writeFile(resolve(out,platform+'-open.json'),JSON.stringify({turns,diary:(await run()).variables.diary},null,2));
+  console.log('Open day passed. Accept, stop, restore, abort, next-day reply, eight day changes and missed roll call.');
+}
+async function arcade() {
+  const scene='document.querySelector("#schoolArcade[open]")';
+  await choose(3);
+  await wait('!schoolTrip.hidden');
+  await click('#schoolToday');
+  await shot('today');
+  await pick('去佰港城');
+  assert.equal((await run()).nodeId,'mall');
+  await cycle('dormS canteen sports arena culture ding junction corner mallGate mall');
+  await wait('schoolDialog.open',4200);
+  const start=await run();
+  assert.equal(start.nodeId,'game');
+  assert.match(await evaluate('schoolTitle.textContent'),/滴蜡DX/);
+  assert.ok(start.variables.minute<540);
+  await shot('early');
+  await choose();
+  await wait(scene,2500);
+  const skin=await evaluate('schoolArcade.dataset.kit');
+  assert.equal(skin,mobile?'whut-coral':'everyday-rider');
+  await click('#arcadePause');
+  const progress='document.querySelector("#schoolArcade progress").value';
+  const t=await evaluate(progress);
+  await delay(310);assert.equal(await evaluate(progress),t);
+  await click('#arcadePause');
+  let encoder,done;
+  if(process.env.WHUT_ENCODER){
+    encoder=spawn(process.env.WHUT_ENCODER,['-loglevel','error','-y','-f','image2pipe','-vcodec','mjpeg','-r','15','-i','pipe:0','-vf','format=yuv420p','-an','-vcodec','libx264','-preset','fast','-crf','17','-movflags','+faststart',resolve(out,platform+'-dila.mp4')],{windowsHide:true,stdio:['pipe','ignore','inherit']});
+    done=once(encoder,'exit');
+  }
+  let frames=0;
+  const beats=[[1.7,'dila'],[4.1,'hands'],[5.94,'cross'],[8.45,'miss'],[11.94,'phone']];
+  while(await evaluate(scene)){
+    const at=await evaluate('document.querySelector("#schoolArcade progress")?.value??14');
+    if(at>=13.59)break;
+    if(beats.length&&at>=beats[0][0])await shot(beats.shift()[1]);
+    if(encoder&&frames<Math.round(at*15)) {
+      const {data}=await call('Page.captureScreenshot',{format:'jpeg',quality:92});
+      while(frames<Math.round(at*15)){
+        if(!encoder.stdin.write(Buffer.from(data,'base64')))await once(encoder.stdin,'drain');
+        frames++;
+      }
+    }else await delay(22);
+  }
+  if(encoder){encoder.stdin.end();assert.equal((await done)[0],0);}
+  await wait('schoolDialog.open');
+  assert.equal(beats.length,0);
+  const after=await run();
+  assert.equal(after.nodeId,'unread');
+  assert.equal(after.variables.minute,start.variables.minute+39);
+  await choose();await choose();
+  await wait(scene);
+  await delay(1480);await shot('encore');
+  await call('Page.reload');
+  await delay(670);await wait('globalThis.__FORZERO__?.ready');
+  await evaluate('window.f=__FORZERO__;void 0');
+  if(await evaluate('f.activeCampus!=="whut"'))await travel();
+  await click('#settingsButton');await click('#schoolStart');
+  await wait(scene);
+  assert.equal((await run()).nodeId,'encore');
+  await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await call('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await wait('!document.querySelector("#schoolArcade")',2400);
+  await click('#settingsButton');await click('#schoolStart');await wait(scene);
+  await click('#arcadeSkip');
+  await wait('schoolDialog.open');
+  const last=await run();
+  assert.equal(last.nodeId,'last');assert.equal(last.variables.minute,after.variables.minute+74);
+  assert.deepEqual(last.variables.position,start.variables.position);
+  await choose();
+  assert.equal((await run()).nodeId,'home');
+  await delay(1160);
+  assert.equal((await run()).nodeId,'home');
+  assert.deepEqual(await evaluate('issues'),[]);
+  const result={platform,frames,skin,minutes:[start,after,last].map(r=>r.variables.minute),
+    position:last.variables.position,paused:true,reloaded:true,cancelled:true,skip:true};
+  await writeFile(resolve(out,platform+'-arcade.json'),JSON.stringify(result,null,2));
+  console.log('Arcade passed',result);
+}
+async function afternoon() {
+  const before=await evaluate(`localStorage.getItem('${COURIER_KEY}')`);
+  await choose();
+  await shot('lunch');
+  await choose();
+  assert.equal((await run()).nodeId,'food');
+  await cycle('jh');
+  await wait('schoolDialog.open',4500);
+  assert.equal((await run()).nodeId,'thanks');
+  assert.equal(await evaluate(`localStorage.getItem('${COURIER_KEY}')`),before);
+  await choose();
+  await shot('meeting');
+  await choose();
+  await wait('!schoolBoard.hidden');
+  await click('#schoolBoard');
+  await choose(2);
+  await wait('!schoolSkip.hidden');
+  await click('#schoolSkip');
+  await cycle('wut horse');
+  await choose();
+  await choose(2);
+  await cycle('wut westBus');
+  await wait('!schoolBoard.hidden');
+  await click('#schoolBoard');
+  await choose(1);
+  await wait('!schoolSkip.hidden');
+  await click('#schoolSkip');
+  await cycle('west canteen sports arena culture ding junction corner mallGate mall');
+  await wait('schoolDialog.open',3800);
+  assert.equal((await run()).nodeId,'game');
+  await shot('game');
+  await choose();
+  await wait('document.querySelector("#schoolArcade[open]")');
+  await click('#arcadeSkip');
+  await choose();
+  await choose(2);
+  assert.equal((await run()).nodeId,'home');
+  await cycle('mallGate corner junction ding culture arena sports canteen dormS lamp');
+  await wait("f.race.storyMinute>=1377");
+  assert.ok(await evaluate('f.race.storyMinute<1380'));
+  await evaluate('f.race.rider.heading=-2.09;f.cameraRevision++;void 0');
+  await wait('f.race.storyMinute>=1379',15000);
+  assert.ok(await evaluate('f.race.storyMinute<1380'));
+  await shot('lights-on');
+  await wait('f.race.storyMinute>=1380',18000);
+  await delay(250);
+  assert.equal(await evaluate('schoolHint.textContent'),'宿舍已断电');
+  await shot('lights-out');
+  await cycle('dorm');
+  await wait('schoolDialog.open',3500);
+  assert.equal((await run()).nodeId,'summary');
+  assert.doesNotMatch(await evaluate('schoolText.textContent'),/路灯/);
+  await shot('summary');
+  await choose();
+  assert.equal((await run()).variables.day,1);
+  assert.equal((await run()).nodeId,'roll');
+  await click('#schoolClose');
+  assert.ok(await evaluate('f.race.phase==="free"&&!f.race.gameplay.active&&schoolTrip.hidden&&f.race.storyMinute==null'));
+}
+async function openPlay() {
+  const url=pathToFileURL(resolve(root,'PLAY.html')).href;
+  const entry=process.argv.includes('--root')?pathToFileURL(resolve('PLAY.html')).href:url;
+  await call('Page.navigate',{url:entry});
+  await wait("document.readyState==='complete'&&!!document.querySelector('.hero')");
+  assert.equal(await evaluate('location.href'),url);
+  const audit=await evaluate(`(()=>{
+    const images=[...document.images];
+    const range=document.querySelector('input[type=range]');
+    range.value='75';
+    range.dispatchEvent(new Event('input'));
+    const moved=document.querySelector('.compare').style.getPropertyValue('--pos');
+    return {overflow:document.documentElement.scrollWidth-innerWidth,broken:images.filter(i=>!i.naturalWidth).map(i=>i.src),
+      moved,images:images.length,files:[...document.links].filter(a=>a.protocol==='file:'&&!a.hash).map(a=>a.href),
+      errors:issues,rows:document.querySelectorAll('tbody tr').length};
+  })()`);
+  assert.deepEqual(audit.broken,[]);
+  assert.deepEqual(audit.errors,[]);
+  assert.equal(audit.rows,8);
+  assert.equal(audit.moved,'75%');
+  const videos=await evaluate(`Promise.all([...document.querySelectorAll('video')].map(video=>new Promise((resolve,reject)=>{
+    video.addEventListener('loadeddata',()=>resolve([video.videoWidth,video.videoHeight,video.duration]),{once:true});
+    video.onerror=()=>reject(Error(video.error?.message||video.src));
+    video.preload='auto';video.load();
+  })))`);
+  assert.equal(videos.length,3);
+  assert.ok(videos.every(([w,h,d])=>w>600&&h>300&&d>12));
+  console.log('Video decoding',videos);
+  assert.ok(audit.overflow<=0);
+  await Promise.all(audit.files.map(f=>access(fileURLToPath(f))));
+  if(mobile) {
+    await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile});
+    await delay(250);
+    assert.ok(await evaluate('document.documentElement.scrollWidth<=innerWidth'));
+    await shot('play-portrait');
+    await call('Emulation.setDeviceMetricsOverride',{width:844,height:390,deviceScaleFactor:1,mobile});
+    await delay(250);
+  }
+  await shot('play');
+  await click('#'+platform);
+  await wait('globalThis.__FORZERO__?.ready');
+  assert.equal(await evaluate('location.href'),build.url);
+  console.log('PLAY',platform,audit.files.length,'links,',audit.images,'images, no viewport overflow. Entered',build.url);
+}
+async function morning() {
+  const vehicle=await evaluate("[f.race.rider.vehicle,f.preferences.cameraView]");
+  await shot('roll');
+  await click('#schoolActions button');
+  await wait('!schoolTrip.hidden');
+  await straight();
+  await wait('!schoolBoard.hidden',1800);
+  await click('#schoolBoard');
+  await wait('schoolDialog.open');
+  await click('#schoolActions button');
+  await wait('!schoolSkip.hidden');
+  await shot('shuttle');
+  if(skip)await click('#schoolSkip');
+  else {
+    await wait('f.race.rider.position[1]<-5',160000);
+    await delay(1600);
+    await shot('inside');
+  }
+  await wait('schoolSkip.hidden&&schoolTarget.textContent.includes("鉴湖主楼")',75000);
+  console.log('Alighted',await evaluate('[f.race.rider.position,f.race.rider.heading]'));
+  assert.deepEqual(await evaluate("[f.race.rider.vehicle,f.preferences.cameraView]"),vehicle);
+  await shot('alight');
+  await straight();
+  await wait('schoolDialog.open',3200);
+  await shot('here');
+  const evidence=await evaluate('[schoolTitle.textContent,schoolText.textContent,issues,f.race.rider.position]');
+  assert.deepEqual(evidence[2],[]);
+  assert.match(evidence[1],/正好/);
+  await writeFile(resolve(out,platform+'-morning.json'),JSON.stringify({build:build.url,skip,evidence},null,2));
+  console.log('Morning passed',platform,evidence);
+  if(process.argv.includes('--day')){
+    await afternoon();
+    assert.deepEqual(await evaluate('issues'),[]);
+    console.log('Lunch, meeting, mall, lights, summary and day two passed.');
+  }
+}
+try {
+  await call('Page.enable');
+  await call('Emulation.setDeviceMetricsOverride',{width:mobile?844:1280,height:mobile?390:720,deviceScaleFactor:1,mobile});
+  if(mobile)await call('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:5});
+  await call('Page.addScriptToEvaluateOnNewDocument',{source:`
+    window.issues=[];addEventListener('error',e=>issues.push(e.message));addEventListener('unhandledrejection',e=>issues.push(String(e.reason)));
+  `});
+  if(mobile&&process.argv.includes('--arcade')){
+    const spec={...everyday,id:'whut-coral',label:'Coral',palette:{...everyday.palette,shirt:'#ef4844',hair:'#243453',shoe:'#f2b034'}};
+    spec.model=structuredClone(spec.model);
+    for(const p of spec.model.parts){
+      if(p.id==='parted_hair'){p.center=[.058,1.71,0];p.size=[.17,.121,.162];}
+      if(p.id.endsWith('_hand'))p.material='hair';
+    }
+    await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(location.href.startsWith('file:')||location.href.startsWith('http'))localStorage.setItem('${DRIVER_KEY}',JSON.stringify(${JSON.stringify({skinId:spec.id,skinSpec:spec})}));`});
+  }
+  if(process.argv.includes('--play'))await openPlay();
+  else await call('Page.navigate',{url:build.url});
+  await wait('globalThis.__FORZERO__?.ready');
+  await evaluate('window.f=__FORZERO__;void 0');
+  await travel();
+  assert.ok(await evaluate('schoolTrip.hidden&&!schoolDialog.open'));
+  if(process.argv.includes('--memory'))await measureTravel();
+  else {
+    await click('#settingsButton');
+    await shot('settings');
+    await click('#schoolStart');
+    await wait('schoolDialog.open');
+    if(process.argv.includes('--play')){
+      assert.match(await evaluate('schoolTitle.textContent'),/早八/);
+      assert.deepEqual(await evaluate('issues'),[]);
+      console.log('Opened WHUT from PLAY and enabled the story via Settings.');
+    } else if(process.argv.includes('--branches'))await branches();
+    else if(process.argv.includes('--public'))await publicLights();
+    else if(process.argv.includes('--film'))await shuttleFilm();
+    else if(process.argv.includes('--chat'))await chat();
+    else if(process.argv.includes('--parcel'))await parcel();
+    else if(process.argv.includes('--open'))await openDay();
+    else if(process.argv.includes('--arcade'))await arcade();
+    else if(process.argv.includes('--english'))await english();
+    else await morning();
+  }
+} catch(e) {
+  await shot('debug');
+  console.log(await evaluate('[issues,globalThis.f?.activeCampus,document.querySelector("dialog[open]")?.id]'));
+  throw e;
+} finally {
+  await close();
+  build.close();
+}

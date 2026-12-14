@@ -74,5 +74,11 @@
       3428
     ],
     "meshCells": 2088
+  },
+  "whut": {
+    "source": "whut-1 first native survey",
+    "terrain": [-867.68, 76.16, 0],
+    "shapeTriangles": [61608, 81448, 0, 95887, 7023, 16239, 96, 4772],
+    "meshCells": 1750
   }
 }

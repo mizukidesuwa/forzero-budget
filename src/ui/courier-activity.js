@@ -27,6 +27,7 @@ export function registerCourierActivity(race,getName=()=>riderName()) {
     const target=landmarkId?content.landmark(landmarkId):null;
     if (landmarkId?!target:!courierLandmarks(mapId).length) return {reason:'landmark-unavailable'};
     const profile=bindGameplayProfile(profileId);
+    const storyOnly=mapId==='whut'&&Boolean(/** @type {{storyOnly?:boolean}} */(request)?.storyOnly);
     const replay=target?createCourierRecording():null;
     const name=riderName(getName());
     return {
@@ -34,14 +35,14 @@ export function registerCourierActivity(race,getName=()=>riderName()) {
       snapshot:{mapId,mapRevision:installedRevision,landmarkId:landmarkId??null,rulesRevision:courierRulesRevision},
       start:({attemptId})=>{
         if (!CampusCourier.start(mapId,race.rider.position,race.rider,{
-          target,profile,
+          target,profile,storyOnly,
           record:replay?.sample,
           report:(status,facts)=>{race.gameplay.finish(attemptId,status,facts);},
         })) throw new Error('闪送暂时无法开始');
       },
       settle:result=>{
         const recording=replay?.finish(result,name);
-        if (recording) replayByProfile.set(profileId,recording);
+        if (recording&&!storyOnly) replayByProfile.set(profileId,recording);
       },
       release:()=>CampusCourier.stop(false),
     };

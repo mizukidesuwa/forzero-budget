@@ -3,7 +3,7 @@ import { mix } from '../core/math.js';
 import { timetable } from './traffic-timetable.js';
 import { buildDistrict } from './campus-events.js';
 import { Shape } from '../core/shape.js';
-import { commuteLines,commuteRules as rules } from '../data/commute.js';
+import { commuteLines,commuteRules as rules,motorTrafficSpeed,schoolFlow } from '../data/commute.js';
 import { courseFrame,joinTrack,offsetVertex } from './geometry.js';
 import { emitCampusCommuter } from './assets/traffic-vehicles.js';
 
@@ -40,6 +40,7 @@ export function buildCommute(campus,provider) {
   const district=buildDistrict(campus,network,vehicle,distantBike);
   return lines.map(({via,kind,counts,stop,lane},index)=>{
     const spec=rules.shapes[kind];
+    const speed=kind==='car'?motorTrafficSpeed(campus,spec.speed):spec.speed;
     if(!meshes.has(kind)) meshes.set(kind,vehicle(kind,distantBike));
     /** @type {Path} */
     let path;
@@ -57,8 +58,8 @@ export function buildCommute(campus,provider) {
     const cycling=spec.halfW<.5;
     const offset=lane??path.width*(cycling?rules.cycleLane:rules.motorLane);
     const leftHand=campus==='ucl';
-    return {district:index===0?district:null,...spec,.../** @type {Models} */(meshes.get(kind)),kind,path,counts,
-      timetable:timetable(path,spec.speed,stop),lane:leftHand?-offset:offset,
+    return {schoolLine:campus==='whut'?via:undefined,district:index===0?district:null,...spec,.../** @type {Models} */(meshes.get(kind)),kind,path,counts,
+      speed,timetable:timetable(path,speed,stop),lane:leftHand?-offset:offset,
       terminalFade:rules.fade,reentryDistance:rules.reentry,collisionOpacity:rules.collisionOpacity};
   });
 }
@@ -78,8 +79,9 @@ export function commuteDistance(actor,clock) {
 }
 
 /** @param {Template[]} templates @param {string} mode @param {()=>number} random
- * @param {number[]|null} spawn @param {number} countdown @param {number|null} heading */
-export function scheduleCommute(templates,mode,random,spawn,countdown,heading) {
+ * @param {number[]|null} spawn @param {number} countdown @param {number|null} heading
+ * @param {number} [periodId] */
+export function scheduleCommute(templates,mode,random,spawn,countdown,heading,periodId=0) {
   /** @type {ScheduledActor[]} */
   const actors=[];
   if(mode==='off') return actors;
@@ -97,10 +99,12 @@ export function scheduleCommute(templates,mode,random,spawn,countdown,heading) {
     return true;
   }
   for(const line of templates) {
-    const count=line.counts[mode==='rush'?2:mode==='standard'?1:0];
+    const flow=periodId&&line.schoolLine?schoolFlow(line.schoolLine,periodId):undefined;
+    const count=Math.round(line.counts[mode==='rush'?2:mode==='standard'?1:0]*(flow?.[1]??1));
     const flip=random()<.5?1:-1;
+    const forward=flow?Math.round(count*flow[0]):flip===1?Math.ceil(count/2):Math.floor(count/2);
     for(const sign of [1,-1]) {
-      const direction=sign*flip,n=sign===1?Math.ceil(count/2):Math.floor(count/2);
+      const direction=sign*flip,n=direction===1?forward:count-forward;
       if(!n) continue;
       const period=line.timetable.period,spacing=period/n,phase=random()*period;
       let previous=-Infinity;

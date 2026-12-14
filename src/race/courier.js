@@ -187,12 +187,12 @@ export const CampusCourier = {
    * @param {string} campus
    * @param {readonly number[]} pos
    * @param {unknown} rider
-   * @param {{ target?: ReturnType<typeof courierLandmarkAt>, profile?: import('../core/gameplay-profiles.js').GameplayProfile,
+   * @param {{ target?: ReturnType<typeof courierLandmarkAt>, storyOnly?: boolean, profile?: import('../core/gameplay-profiles.js').GameplayProfile,
    * record?: (elapsedMs: number, position: readonly number[], terminal?: boolean) => void,
    * report?: ((status: import('./gameplay-session.js').GameplayStatus, facts: import('./gameplay-session.js').GameplayFields) => void) | null }} [context]
    */
   start(campus = getActiveCampus(), pos = worldState.race.rider.position, rider = worldState.race?.rider ?? null,
-    { target = null, profile = bindGameplayProfile(), report = null, record } = {}) {
+    { target = null, profile = bindGameplayProfile(), report = null, record, storyOnly = false } = {}) {
     if (worldState.race && worldState.race.phase !== 'free') return false;
     if (worldState.onlineRoom) return false;
     const eventSeed = worldState.race?.event?.seed ?? worldState.race?.event?.id ?? campus;
@@ -208,6 +208,7 @@ export const CampusCourier = {
     this.orders = orders;
     this.target = picked;
     this.fixedTarget = target?.id ?? null;
+    this.storyOnly=storyOnly;
     this.report = report;
     this.record = record;
     this.elapsedMs = 0;
@@ -278,12 +279,14 @@ export const CampusCourier = {
     if (delivered) {
       this.deliveries++;
       this.streak++;
-      const progress = explorerProgressFor(this.profile);
-      progress.totalDeliveries++;
-      if (this.streak > progress.bestStreak) progress.bestStreak = this.streak;
-      const list = progress.discovered[campus] ?? (progress.discovered[campus] = []);
-      if (!list.includes(delivered.id)) list.push(delivered.id);
-      this.saveProgress(this.profile);
+      if (!this.storyOnly) {
+        const progress = explorerProgressFor(this.profile);
+        progress.totalDeliveries++;
+        if (this.streak > progress.bestStreak) progress.bestStreak = this.streak;
+        const list = progress.discovered[campus] ?? (progress.discovered[campus] = []);
+        if (!list.includes(delivered.id)) list.push(delivered.id);
+        this.saveProgress(this.profile);
+      }
       this.summaryText = `已送达 ${delivered.name}`;
       this.summaryUntil = now + 2200;
       worldState.hooks.playSound?.('checkpoint');

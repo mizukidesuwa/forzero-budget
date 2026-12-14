@@ -1,0 +1,72 @@
+#schoolDialog,#schoolTrip {
+  border:1px solid #9ae1d84d;
+  background:#102e33f5;
+  color:#fbf6e6;
+  box-shadow:0 12px 44px #071f2752;
+  border-radius:16px;
+  font:600 14px/1.5 system-ui,sans-serif;
+}
+#schoolDialog {width:min(430px,90vw);padding:22px;max-height:85dvh;overflow:auto;margin:auto}
+#schoolDialog::backdrop {background:#091b236b}
+#schoolDialog .school-head,#schoolTrip:not([hidden]),#schoolActions {display:flex;align-items:center;gap:8px}
+#schoolDialog .school-head {justify-content:space-between}
+#schoolDialog small {color:#8ce0cd;letter-spacing:.08em}
+#schoolDialog h2 {font-size:22px;margin:16px 0 0}
+#schoolText {white-space:pre-line;font-weight:500;font-size:15px;line-height:1.8;margin:10px 0 22px}
+#schoolActions {flex-wrap:wrap}
+#schoolDialog button,#schoolTrip button {font:inherit;border:0;border-radius:9px;background:#FFFFFF1F;color:inherit;cursor:pointer;padding:8px 12px;min-height:36px}
+#schoolActions button:first-child,#schoolTrip #schoolBoard,#schoolTrip #schoolSkip {background:#fdd584;color:#153539}
+#schoolDialog button:hover,#schoolTrip button:hover {filter:brightness(1.18);box-shadow:inset 0 0 0 1px #ffe6ac}
+#schoolTrip {position:absolute;top:10px;left:50%;transform:translateX(-50%);padding:9px 11px;z-index:13;max-width:90%;width:max-content}
+#schoolTrip #schoolMessage:not([hidden]) {
+  position:absolute;top:calc(100% + 8px);left:50%;transform:translateX(-50%);
+  width:max-content;max-width:min(310px,78vw);display:grid;grid-template-columns:26px 1fr;
+  align-items:center;text-align:left;padding:8px 15px 8px 11px;column-gap:6px;
+  background:#102e33f5;color:#93ebd8;border:1px solid #89e2cc80;border-radius:15px;
+  box-shadow:0 6px 19px #071f2745;white-space:normal;
+}
+#schoolMessage svg {grid-row:1 / 3;justify-self:center}
+#schoolTrip #schoolPreview {grid-column:2;color:#fff8e9;font-size:14px;line-height:1.45}
+#schoolTrip #schoolMessage.compact #schoolPreview {display:none}
+#schoolTrip #schoolMessage.compact {border-radius:24px;opacity:.88;padding:4px 13px 4px 7px}
+#schoolTrip #schoolMessage:disabled {cursor:default}
+#schoolDialog.school-chat #schoolText {background:#f3f7eb;color:#143638;padding:12px 15px;border-radius:3px 15px 15px;line-height:1.6}
+#schoolDialog.school-chat .school-head {display:none}
+#schoolDialog.school-chat #schoolTitle {color:#a8f1df;font-size:16px;margin-top:0;outline:none}
+#schoolDialog.school-chat #schoolActions {justify-content:flex-end}
+#schoolDialog.school-chat #schoolActions button:first-child {background:#99ebc6}
+@media(max-height:500px) and (orientation:landscape) {
+  #schoolTrip #schoolMessage:not([hidden]) {display:flex;gap:7px;max-width:53vw;top:calc(100% + 5px);padding:5px 10px}
+  #schoolTrip #schoolPreview {font-size:12px}
+}
+#schoolArrow {font:bold 25px/30px system-ui;width:30px;text-align:center;color:#ffdb84}
+@media(max-width:680px){#schoolTrip>div {min-width:0;overflow-wrap:anywhere}#schoolTrip span {line-height:1.3}}
+#schoolTrip span {display:block;font-size:12px;color:#9adfcf}
+#schoolTrip button {font-size:12px;white-space:nowrap;padding:5px 9px}
+#schoolEntry[hidden],#schoolEntry button[hidden],#schoolTrip[hidden],#schoolTrip button[hidden],#schoolDialog:not([open]) {display:none}
+@media(max-width:920px),(max-height:550px) {
+  #schoolTrip {top:6px;padding:5px 7px;font-size:12px;gap:5px}
+  #schoolTrip span {font-size:11px}
+  #schoolDialog {padding:14px}
+  #schoolDialog h2 {margin-top:8px;font-size:19px}
+  #schoolText {font-size:14px;line-height:1.6;margin-bottom:12px}
+}
+.stage:has(#schoolTrip:not([hidden]) #schoolSkip:not([hidden])) :is(.speedometer,.touch) {visibility:hidden}
+@media(max-height:500px) and (orientation:landscape) {
+  .stage:has(#schoolTrip:not([hidden])) #miniButton {right:auto;left:9px;top:8px;transform-origin:top left}
+}
+@media(max-width:560px) {
+  #schoolTrip {top:62px}
+  #schoolTrip button {white-space:normal;padding:5px 6px}
+  #schoolEntry {flex-wrap:wrap}
+}
+#schoolArcade[open]{position:fixed;inset:0;margin:auto;width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;background:#101326;color:#fff;border:none;padding:0;overflow:hidden;font-family:system-ui,sans-serif}
+#schoolArcade canvas{width:100%;height:100%;display:block}
+#schoolArcade h2,#schoolArcade p,#schoolArcade button,#schoolArcade progress{position:absolute;margin:0}
+#schoolArcade h2{top:5%;left:4%;font-size:clamp(20px,4vh,44px);letter-spacing:.08em;font-style:italic;color:white;text-shadow:2px 3px 0 #216486}
+#schoolArcade small{display:block;color:#76f4d9;font-size:10px;letter-spacing:.2em;margin-top:6px;font-style:normal;text-shadow:none}
+#schoolArcade button{top:5%;padding:9px 17px;min-height:38px;cursor:pointer;font:600 14px system-ui;border:1px solid #ffffff57;background:#131733bf;color:white;border-radius:20px}
+#schoolArcade #arcadePause{right:calc(4% + 92px)}
+#schoolArcade #arcadeSkip{right:4%;background:#ffcc74;color:#131730}
+#schoolArcade p{bottom:6%;left:50%;transform:translateX(-50%);padding:8px 19px;border-radius:5px;background:#101326df;border-left:3px solid #79f6d6;font:600 clamp(12px,2.3vh,20px) system-ui;white-space:nowrap}
+#schoolArcade progress{bottom:0;left:0;width:100%;height:4px;accent-color:#ffce71;border:none}

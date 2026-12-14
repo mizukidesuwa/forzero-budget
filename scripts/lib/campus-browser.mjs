@@ -106,7 +106,7 @@ export function campusControls({call,evaluate,wait,out,platform}) {
     assert.equal(en[0],english);
     assert.doesNotMatch(en[1],/[\u4e00-\u9fff]/);
     assert.ok(en[2]<=en[3]+1);
-    assert.equal(en[4],id==='gdut'?12:14);
+    assert.equal(en[4],id==='whut'?12:id==='gdut'?12:14);
     await snapshot(id,'arrival');
     await evaluate("document.getElementById('rcNav-explore').click();document.getElementById('rcMap').click()");
     assert.equal(await evaluate('ui.mapTitle.textContent'),campusEnglish[map.labels.title]);
@@ -116,7 +116,7 @@ export function campusControls({call,evaluate,wait,out,platform}) {
     assert.equal(await evaluate('ui.mapRouteBuild.hidden'),false);
     await evaluate("ui.mapRouteBuild.click();ui.bigMap.scrollIntoView({block:'center'})");
     await delay(180);
-    const names=id==='gdut'?['south','cs','east']:['southR','towerE','east'];
+    const names=id==='whut'?['bo','mouth','main']:id==='gdut'?['south','cs','east']:['southR','towerE','east'];
     const network=game.networkForCampus(id);
     const draft=game.buildCustomNetworkRoute(id,names,network);
     assert.ok(draft.valid);
@@ -141,6 +141,22 @@ export function campusControls({call,evaluate,wait,out,platform}) {
     assert.equal(await evaluate('ui.campusName.textContent'),map.display.name);
     await evaluate("document.getElementById('rcNav-challenges').click();ui.routeCodeButton.click()");
     assert.equal(await evaluate('ui.currentRouteCode.value'),draft.code);
+    let workshopRide;
+    if(id==='whut') {
+      await evaluate(`ui.seedInput.value=${JSON.stringify(actual)};ui.seedForm.requestSubmit()`);
+      assert.deepEqual(await evaluate('f.race.event.networkEdges'),draft.route.edges);
+      await startTrial();
+      workshopRide=await evaluate(`(()=>{
+        const r=f.race,run=(${driveFixedCourse.toString()})(r,f,{limitSeconds:450});
+        f.updateHud();
+        return {phase:r.phase,gates:r.nextGate,total:r.event.gates.length,time:run?.time,rescued:Number.isFinite(r.lastRejoin)};
+      })()`);
+      assert.equal(workshopRide.phase,'done');
+      assert.equal(workshopRide.gates,workshopRide.total);
+      assert.equal(workshopRide.rescued,false);
+      assert.ok(workshopRide.time>0);
+      await evaluate('ui.exitActivity.click();f.race.freeRide();ui.routeCodeButton.click()');
+    }
     const week=await evaluate('ui.weeklyCode.value');
     assert.match(week,new RegExp('^'+map.seed.prefix+'1-W[0-9]{8}$'));
     const seed=game.readSeedCode('326',id);
@@ -159,7 +175,7 @@ export function campusControls({call,evaluate,wait,out,platform}) {
       await wait('!f.updateDrive().gas');
       await evaluate('f.arriveAtStation()');
     }
-    return {english:en.slice(0,2),workshop:actual,week,seed,touch};
+    return {english:en.slice(0,2),workshop:actual,workshopRide,week,seed,touch};
   }
   async function review(id,prefix='') {
     await evaluate('f.updateHud();ui.reviewMapButton.click()');

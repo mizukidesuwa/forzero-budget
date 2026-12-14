@@ -113,7 +113,7 @@ export function emitTrailHead(mesh) {
 }
 
 /** @param {Shape} mesh */
-export function emitTrailBody(mesh) {
+export function emitTrailBody(mesh, headMesh=mesh) {
   cutBlock(mesh, [
     [-.244,.935,.094,.131,-.010], [-.218,.986,.135,.162,-.019], [-.184,1.056,.112,.143,-.018],
   ], kit.shorts);
@@ -127,7 +127,7 @@ export function emitTrailBody(mesh) {
     return i === 1 || i === 5 ? kit.flank : kit.jersey;
   });
   cutBlock(mesh, [[.076,1.330,.053,.061,-.024],[.141,1.433,.053,.056,-.021]], kit.skin);
-  emitTrailHead(mesh);
+  emitTrailHead(headMesh);
 }
 
 const sides = 7;

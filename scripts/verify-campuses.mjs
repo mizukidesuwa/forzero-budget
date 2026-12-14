@@ -21,12 +21,22 @@ import { crossesRaceLine } from '../src/race/records.js';
 import { routeRules } from '../src/data/routes.js';
 
 const resolvers={makeSeedCourse:game.makeSeedCourse,networkFor:game.networkForCampus,makeNetworkCourse:game.makeNetworkCourse};
-const targets=['gdut','zzu'];
+const targets=process.argv.includes('--whut')?['whut']:['gdut','zzu'];
 const out=resolve(process.argv.find(arg=>arg.startsWith('--out='))?.slice(6)??'dist-v2/campus-evidence');
 const reference=JSON.parse(await readFile(new URL('./fixtures/map-assets-2.1.2.json',import.meta.url),'utf8'));
 const szuCost=reference.campuses.szu.shapeTriangles.reduce((sum,n)=>sum+n,0);
 const results={};
 const views={
+  whut:[
+    ['canteen',303,244,339,229],['zhiyuan',222,241,230,223,'first'],['classBreak',1162,167,1190,146],
+    ['northLife',1405,-68,1437,-87],['eastLife',1711,-340,1730,-333],['shopLife',-67,1001,-34,1009,'third','night'],
+    ['nanhu',558,273,577,174],['library',570,265,543,368],['dorm',274,263,228,250,'third','night'],
+    ['north',1125,-77,1078,5],['northGate',1231,-122,1170,-87],['jianhu',1165,309,1182,111],['west',1469,-503,1487,-520],['westTrack',1440,-284,1389,-295],['northCourt',1111,2,1157,-14],['eastDoor',1665,-504,1748,-504],
+    ['east',1777,-402,1817,-385],['eastApproach',1778,-461,1813,-391],['bole',665,276,682,283],['mall',-39,1048,-11,944,'third','night'],
+    ['nanhuEntry',825,160,900,85],['nanhuNight',863,122,933,52,'third','night'],
+    ['nanhuRain',889,96,800,185,'third','rain'],['westEntry',1266,-143.5,1392,-238],
+    ['westRain',1310,-176.5,1392,-238,'third','rain'],['westNight',1326,-188.5,1232,-118,'third','night'],
+  ],
   gdut:[
     ['groveEntry',445,393,465,390],['groveClimb',465,389,478,375,'first'],['groveCrest',488,374,511,365,'third','sunset'],
     ['groveReverse',520,369,496,367,'third','rain'],
@@ -82,6 +92,11 @@ function checkTerrain(id,query,bounds) {
     const x=vertices[a]+(dx+ex)/3,z=vertices[a+2]+(dz+ez)/3;
     const y=(vertices[a+1]+vertices[b+1]+vertices[c+1])/3;
     assert.ok(Math.abs(y-query.rideElevation(x,z))<1e-7,id+' unequal terrain at '+[x,z]);
+  }
+  if(id==='whut') {
+    const {tunnels}=campusLayout(game.getCampusProvider(id).getCampusPlan());
+    assert.equal(tunnels.length,2);
+    for(const {cut:[a,b,c]} of tunnels)area+=Math.hypot(a[0]-b[0],a[1]-b[1])*Math.hypot(b[0]-c[0],b[1]-c[1]);
   }
   assert.ok(Math.abs(area-(maxX-minX)*(maxZ-minZ))<.001,id+' ground overlap or gap');
 }
@@ -144,7 +159,11 @@ function checkGround(id) {
       for (const offset of [-.92*path.width,-1.1,0,1.1,.92*path.width]) {
         const [x,,z]=game.offsetVertex(frame,offset,0);
         const deck=query.flyoverAt(x,z);
-        assert.equal(query.rideElevation(x,z),0,id+' raised pavement '+[x,z]);
+        if(roads[i].kind==='tunnel') {
+          assert.ok(query.rideElevation(x,z)<=0 && query.rideElevation(x,z)>=-5.2);
+          if(query.rideElevation(x,z)<-.001)assert.equal(query.terrainMeshHeight(x,z),null);
+        } else if(id==='whut'&&deck!==null) assert.equal(query.trafficElevation(x,z,frame.f),0);
+        else assert.equal(query.rideElevation(x,z),0,id+' raised pavement '+[x,z]);
         assert.ok(query.terrainMeshHeight(x,z)<game.ROAD_Y,id+' exposed terrain '+[x,z]);
         const info=()=>id+' '+roads[i].name+' '+[x,z]+' '+JSON.stringify(query.buildingAt(x,z));
         if(roads[i].kind==='deck') {
@@ -172,7 +191,7 @@ function checkTrail(id) {
   assert.equal(survey.trails.length,1);
   const {path,id:courseId}=survey.trails[0];
   const event=game.coursesByCampus[id].find(e=>e.id===courseId);
-  const expected=id==='gdut'?{peak:7.6,gates:5}:{peak:15,gates:7};
+  const expected=id==='whut'?{peak:7.8,gates:6}:id==='gdut'?{peak:7.6,gates:5}:{peak:15,gates:7};
   assert.equal(event.gates.length,expected.gates);
   const decorVertices=['forward','reverse'].map(direction=>checkTrailMarkers(getCourseVariant(event,{direction}),query));
   assert.ok(Math.abs(event.elevation.gain-expected.peak)<.25);
@@ -332,6 +351,69 @@ const tours={
   ],
 };
 
+function checkWuhan() {
+  const q=game.createWorldQuery('whut');
+  const plan=game.getCampusProvider('whut').getCampusPlan();
+  const {graph,tunnels}=campusLayout(plan);
+  const seen=new Set(['dorm']);
+  for(const node of seen)for(const {to} of graph.edges.get(node))seen.add(to);
+  assert.equal(seen.size,Object.keys(plan.nodes).length);
+  const rides=[];
+  const event=game.coursesByCampus.whut.find(e=>e.id==='avenue');
+  for(const t of tunnels) {
+    const [x,z]=t.plan(t.length/2,0);
+    assert.ok(q.flyoverAt(x,z)>0&&q.rideElevation(x,z)<-5);
+    assert.ok(q.nearestSafeRoad(x,z,0).p[1]>0&&q.nearestSafeRoad(x,z,-5).p[1]<-5);
+    assert.ok(!graph.edges.get('exit').some(edge=>edge.to==='xGate'));
+    const upper=event.markers.find(m=>Math.hypot(m.p[0]-x,m.p[2]-z)<3);
+    assert.ok(upper?.rise>5);
+    const frame=game.courseFrame(event.path,upper.distance);
+    const gate={...frame,half:3.4,rise:upper.rise};
+    const at=(d,y)=>[frame.p[0]+frame.f[0]*d,y,frame.p[2]+frame.f[2]*d];
+    assert.ok(crossesRaceLine(gate,at(-1,.041),at(1,.041),event,q)!==null);
+    assert.equal(crossesRaceLine(gate,at(-1,-5.16),at(1,-5.16),event,q),null);
+    // Force the regular race recovery mechanism at both heights.
+    for(const course of [event,game.coursesByCampus.whut.find(c=>c.id===(t.half>4?'morning':'campus-link'))]) {
+      const trial=new game.TimeTrial(course,game.stockBike,'bike',q);
+      assert.notEqual(trial.start(),false);
+      while(trial.phase==='count')trial.step();
+      let d=0,best=Infinity;
+      for(let m=0;m<course.length;m+=.25) {
+        const [u,,v]=game.along(course.path,m);
+        const gap=Math.hypot(u-x,v-z);
+        if(gap<best){best=gap;d=m;}
+      }
+      assert.ok(best<3);
+      trial.nextGate=course.gates.findIndex(g=>g.distance>d);
+      assert.ok(trial.nextGate>0);
+      trial.routeAnchor=d+3.1;
+      trial.rejoin();
+      const [u,y,v]=trial.rider.position;
+      assert.ok(Math.hypot(u-x,v-z)<4 && (course===event?y>0:y<-5),course.id+' rejoin '+trial.rider.position);
+      trial.freeRide();
+    }
+    const levels=[0,t.length/2,t.length].map(d=>{const [x,z]=t.plan(d,0);return [x,0,z];});
+    for(const direction of [1,-1]){
+      const lower=rideStreetWaypoints(direction>0?levels:levels.slice().reverse(),q,event,'tunnel',100);
+      assert.ok(lower.lowest<-5.1&&lower.finish>0);
+      const surface=rideStreetWaypoints([at(-28*direction,0),at(28*direction,0)],q,event,'avenue',35);
+      assert.ok(surface.lowest>-.02&&surface.finish>0);
+      rides.push({lower,surface});
+    }
+  }
+  const tour=['dorm','nh','west','boW','bo','boE','ridge','east','circle','portal','mouth','exit','turn','plaza','bend',
+    'jh','jhWest','jhN','ballN','inc','parkN','parking','gate1','trackE','rose','dining','pegW','horse','wut','westBus',
+    'luo','eastDoor','eastPlaza','eastClass','teach4','eastBus','youth','eastGym'];
+  itinerary(graph,tour);
+  const points=tour.map(id=>{const [x,z]=plan.nodes[id];return [x,.041,z];});
+  for(const path of [points,points.slice().reverse()]) {
+    const ride=rideStreetWaypoints(path,q,event,'WHUT tour',1300,null,7.8);
+    assert.ok(ride.meters>3000&&ride.lowest<-5);
+    rides.push(ride);
+  }
+  return rides;
+}
+
 function checkTours(id) {
   const query=game.createWorldQuery(id);
   const survey=game.getCampusProvider(id).getCampusPlan();
@@ -405,7 +487,7 @@ function timed(id,event,vehicle='bike',opponents=0,difficulty='standard') {
   }
   const rivals=trial.rivals.map(actor=>({name:actor.name,timeMs:actor.finished,gates:actor.splits.length}));
   const result={vehicle,opponents,difficulty,rivals,code:ref.code,layout:roundTrip.layout,length:event.length,phase:trial.phase,
-    passed:trial.nextGate,gates:event.gates.length,timeMs:run?.time};
+    passed:trial.nextGate,gates:event.gates.length,missed:event.gates.length-trial.nextGate,rescues:Number.isFinite(trial.lastRejoin)?1:0,timeMs:run?.time};
   console.log(JSON.stringify(result));
   assert.equal(trial.phase,'done',JSON.stringify(trial.rider.position));
   assert.equal(trial.nextGate,event.gates.length);
@@ -424,7 +506,7 @@ function checkGenerated(id) {
   game.buildRidingScene(id);
   const network=game.networkForCampus(id);
   const survey=game.getCampusProvider(id).getCampusPlan();
-  const other=targets.find(key=>key!==id);
+  const other=targets.find(key=>key!==id)??'gdut';
   const runs=[],seeds=[];
   const open=game.coursesByCampus[id][0];
   assert.equal(game.routeRefForCourse(open,{laps:2}),null);
@@ -530,9 +612,12 @@ if (process.argv.includes('--activities')) {
   for(const id of targets) {
     results[id]=checkGround(id);
     results[id].trail=checkTrail(id);
-    results[id].contacts=checkObstacles(id);
-    results[id].edges=checkRoadEdges(id);
-    results[id].tours=checkTours(id);
+    if(id==='whut') results[id].tours=checkWuhan();
+    else {
+      results[id].contacts=checkObstacles(id);
+      results[id].edges=checkRoadEdges(id);
+      results[id].tours=checkTours(id);
+    }
     for (const base of game.coursesByCampus[id]) {
       for(const direction of ['forward','reverse']) {
         for(const laps of courseIsLoop(base)?[1,2,3]:[1]) {

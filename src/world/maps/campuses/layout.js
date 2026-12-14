@@ -2,6 +2,7 @@
 import { CITY_ASPHALT, ROAD_Y, clamp } from '../../../core/math.js';
 import { campusGeometry } from '../../../data/campus-survey.js';
 import { along, courseFrame, joinTrack, makeCourse, pointDistance, streetGapSquared, travelTable } from '../../geometry.js';
+import { underpass } from './underpass.js';
 import { trailCourse, upland } from './upland.js';
 import { seedRoadNetwork } from '../../road-network.js';
 import { indexStreets, streetCell } from '../../spatial-grid.js';
@@ -38,12 +39,14 @@ export function campusLayout(survey) {
   const gradePaths = lines.filter(line => line.kind!=='deck').map(line => line.path);
   const streets = indexStreets(gradePaths);
   // Keep even the corners of terrain cells outside the pavement and sidewalks.
-  const apron = campusGeometry.walk + Math.SQRT2*campusGeometry.hillStep;
+  const apron = campusGeometry.walk + Math.SQRT2*survey.hillStep;
   const taper = campusGeometry.hillTaper;
   const slopes = survey.hills.length ? indexStreets(gradePaths,
     Math.max(...gradePaths.map(path=>path.width))+apron+taper) : null;
   const shores=indexStreets(lakes.map(bank=>travelTable(bank.map(([x,z])=>[x,0,z]),0)),apron);
-  const overpass = lines.find(line => line.kind==='deck');
+  const overpasses=lines.filter(line=>line.kind==='deck');
+  const tunnels=lines.filter(line=>line.kind==='tunnel').map(line=>
+    underpass(nodes[line.nodes[0]],nodes[line.nodes[1]],line.half));
   const terrain=upland(survey,natural,vergeScale);
   const safePaths=[...gradePaths,...terrain.trails.map(t=>t.path)];
   const banks = (terrain.stream.length?[...lakes,terrain.stream]:lakes).map(bank => {
@@ -65,14 +68,27 @@ export function campusLayout(survey) {
   }
   /** @param {number} x @param {number} z */
   function deckAt(x,z) {
-    if (!overpass) return null;
+    for(const t of tunnels) {
+      const deck=t.deck(x,z);
+      if(deck!==null) return deck;
+    }
+    const overpass=overpasses.find(line=>{
+      const [a,b]=line.nodes.map(id=>nodes[id]);
+      return x>=a[0]&&x<=b[0]&&Math.abs(z-a[1])<=line.half;
+    });
+    if(!overpass) return null;
     const [a,b] = overpass.nodes.map(id => nodes[id]);
     if (x<a[0] || x>b[0] || Math.abs(z-a[1])>overpass.half) return null;
     const t = clamp(Math.min(x-a[0],b[0]-x)/campusGeometry.ramp,0,1);
     return CITY_ASPHALT+campusGeometry.clearance*t*t*(3-2*t);
   }
   /** @param {number} x @param {number} z */
-  function nearest(x,z) {
+  function elevation(x,z) {
+    for(const t of tunnels) if(t.contains(x,z)) return t.grade(t.station(x,z));
+    return terrain.elevation(x,z);
+  }
+  /** @param {number} x @param {number} z @param {number} [y] */
+  function nearest(x,z,y) {
     let best = Infinity, d = 0, path = gradePaths[0];
     for (const lane of safePaths) {
       for (let i=1;i<lane.rows.length;i++) {
@@ -80,12 +96,15 @@ export function campusLayout(survey) {
         const dx=b.p[0]-a.p[0], dz=b.p[2]-a.p[2];
         const t=clamp(((x-a.p[0])*dx+(z-a.p[2])*dz)/(span*span),0,1);
         const gap=(x-a.p[0]-t*dx)**2+(z-a.p[2]-t*dz)**2;
+        if(y!==undefined && tunnels.some(bore=>bore.deck(x,z)!==null &&
+          bore.across([dx,0,dz])!==(y>-campusGeometry.tunnel.drop/2))) continue;
         if (gap<best) { best=gap; d=a.distance+t*span; path=lane; }
       }
     }
     const {f}=courseFrame(path,d);
     const [px,py,pz]=along(path,d);
-    return {p:[px,py+terrain.elevation(px,pz),pz],heading:Math.atan2(f[2],f[0])};
+    const upper=tunnels.some(bore=>bore.deck(px,pz)!==null&&bore.across(f));
+    return {p:[px,py+(upper?0:elevation(px,pz)),pz],heading:Math.atan2(f[2],f[0])};
   }
   /** @param {number} x @param {number} z */
   function natural(x,z) {
@@ -125,15 +144,22 @@ export function campusLayout(survey) {
       return points.every(p=>streetGapSquared(s,p.x,p.z)<radius*radius);
     })??false;
   }
-  /** @param {{path:typeof paths[number]}} edge */
-  const elevated=edge=>edge.path===overpass?.path;
-  // The deck runs east–west. The same XZ point can occur twice on a
-  // workshop ride that comes back along the north–south underpass.
-  const deckAligned=(/** @type {readonly number[]} */ f)=>Math.abs(f[0])>Math.abs(f[2]);
+  const upperPaths=new Set(overpasses.map(line=>line.path));
+  const aboveTunnel=new Set(graph.edgeIds.filter(id=>{
+    const edge=graph.edgeById(id);
+    return edge && tunnels.some(t=>t.crosses(along(edge.path,edge.start),along(edge.path,edge.end)));
+  }));
+  /** @param {{path:typeof paths[number],id?:string}} edge */
+  const elevated=edge=>upperPaths.has(edge.path)||aboveTunnel.has(edge.id??'');
+  /** @param {readonly number[]} f @param {number} [x] @param {number} [z] */
+  function deckAligned(f,x,z) {
+    if(x!==undefined&&z!==undefined) for(const t of tunnels) if(t.deck(x,z)!==null) return t.across(f);
+    return Math.abs(f[0])>Math.abs(f[2]);
+  }
   const roadNames=Object.fromEntries(lines.flatMap(line=>line.nodes.map(id=>[id,line.name])));
   const network={...graph,roadNames,elevated,deckAligned,deckAt,approach:{gateInset:12,rollIn:5.2},
     gateHalfWidth:(/** @type {{path:typeof paths[number]}} */ edge)=>Math.min(campusGeometry.gateHalf,edge.path.width-.22)};
-  return {survey,lines,paths,paved,plaza,wet,deckAt,nearest,coveredByStreet,graph:network,...terrain};
+  return {survey,lines,paths,paved,plaza,wet,deckAt,nearest,coveredByStreet,graph:network,...terrain,tunnels,elevation};
 }
 
 /** @param {RoadGraph} graph @param {string[]} ids */
@@ -160,7 +186,7 @@ export function fixedCourses(campus,{graph,survey,trails,elevation}) {
       const distance=i===0 ? 0 : i===stops.length-1 ? path.length : pointDistance(path,survey.nodes[at]);
       return [distance,label,campusGeometry.gateHalf];
     });
-    if(parts.some(graph.elevated)) {
+    if(survey.nodes.bridgeN && parts.some(graph.elevated)) {
       const [x]=survey.nodes.bridgeN;
       const nearest=pointDistance(path,[x,survey.nodes.rampW[1]]);
       const frame=courseFrame(path,nearest);

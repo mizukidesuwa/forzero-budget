@@ -210,7 +210,7 @@ export function resolveVehicleCollisions(rider, x, z, y, trafficClock, mayRide, 
       if (!pose || pose.entering || pose.opacity < (van.collisionOpacity ?? 0)) continue;
       const { frame, point: vp } = pose;
       if (Math.abs(vp[0] - x) > 10 || Math.abs(vp[2] - z) > 10) continue;
-      if (Math.abs(query.rideElevation(vp[0], vp[2]) - y) > 2.2) continue;
+      if (Math.abs((query.trafficElevation??query.rideElevation)(vp[0],vp[2],frame.f)-y)>2.2) continue;
       const fx = frame.f[0] * van.direction, fz = frame.f[2] * van.direction, rx = -fz, rz = fx;
       const dx = x - vp[0], dz = z - vp[2], lf = dx * fx + dz * fz, lr = dx * rx + dz * rz;
       const ex = (van.halfL ?? 2.15) + r, ez = (van.halfW ?? .92) + r;
@@ -285,7 +285,7 @@ export function resolveVehicleCollisions(rider, x, z, y, trafficClock, mayRide, 
   if (hit && blocked && Math.hypot(x - previousX, z - previousZ) < rules.minDisplacement) {
     if (state.blockedSince === null) state.blockedSince = timeline;
     if (timeline - state.blockedSince >= rules.unstuckWindowMs) {
-      const spot = query.nearestSafeRoad?.(x, z);
+      const spot = query.nearestSafeRoad?.(x, z,y);
       const point = spot?.p;
       const clear = point && mayRide(point[0], point[2]) && actors.every(van => {
         const pose = trafficClock === null ? null : cachedTrafficPosition(van, trafficClock);

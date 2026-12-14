@@ -2,6 +2,9 @@
 // A private mesh collects every visual layer. Labels are measured, never drawn into a DOM.
 import * as assets from '../../src/world/assets/index.js';
 import * as styles from '../../src/data/map-assets.js';
+import { whut } from '../../src/data/whut.js';
+import { arcadePose } from '../../src/data/whut-arcade.js';
+import { underpass } from '../../src/world/maps/campuses/underpass.js';
 import { shunde2Road } from '../../src/data/shunde2-road.js';
 import { Shape } from '../../src/core/shape.js';
 import { campusFootprint, facadeOf } from '../../src/world/geometry.js';
@@ -18,7 +21,21 @@ const faceAt=side=>facadeOf(lot,side);
 const terrain={treeSites:[],range:(min,max)=>(min+max)/2};
 const outline=[[-18,-12],[18,-12],[18,12],[-18,12]];
 
+// Preserve the dimensions and orientation of the campus lot, centred in the preview.
+const whutSite=name=>[{...whut.lots.find(site=>site.name===name),...origin},{inscription:()=>{},lamp:()=>{}}];
 export const recipes={
+  emitEastTeachingFour:()=>whutSite('东院教四楼'),
+  emitBoxueHall:()=>whutSite('博学主楼'),
+  emitNanhuLibrary:()=>whutSite('南湖图书馆'),
+  emitJianhuHall:()=>whutSite('鉴湖主楼'),
+  emitPegasusSquare:()=>whutSite('飞马广场'),
+  emitBaigangMall:()=>whutSite('维佳佰港城'),
+  emitCampusStation:()=>whutSite('智园站'),
+  emitMafangshanGate:()=>whutSite('卓越门'),
+  emitCampusStreetLife:()=>[{mode:'rack',index:0}],
+  emitUnderpass:()=>[underpass(whut.nodes.mouth,whut.nodes.exit,4.3),{lamp:()=>{}}],
+  emitDilaCorner:()=>[{sign:[[2.015,0,.8]]}],
+  emitDilaLights:()=>[{t:3,pose:arcadePose(3,false)}],
   emitAzaleaBed:()=>[{...plant,flowering:true}],
   emitSedgeBank:()=>[plant],
   emitWoodlandFloor:()=>[plant],
@@ -78,7 +95,7 @@ export const recipes={
 export function internalInputs(symbol) {
   const mesh=new Shape(), solids=[];
   const [spec,dependencies={}]=recipes[symbol]();
-  const sinks={scenery:mesh,masonry:mesh,foliage:mesh,urban:mesh,pavement:mesh,water:mesh,shape:mesh,
+  const sinks={road:mesh,scenery:mesh,masonry:mesh,foliage:mesh,urban:mesh,pavement:mesh,water:mesh,shape:mesh,
     footprint:(x,z,w,d,yaw,top)=>solids.push(campusFootprint(x,z,w,d,yaw,top)),...dependencies};
   if(symbol==='emitUclArrivalCourtDetails') {
     sinks.footprint=({x,z,width,depth,yaw,height})=>solids.push(campusFootprint(x,z,width,depth,yaw,height));

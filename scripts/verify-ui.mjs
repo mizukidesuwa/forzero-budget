@@ -62,7 +62,7 @@ try {
     `);
   }
   async function checkDestinations(label) {
-    for(const id of ['tai-tam-tuk','gdut','zzu'])await checkButton(label,id);
+    for(const id of ['tai-tam-tuk','gdut','zzu','whut'])await checkButton(label,id);
   }
   async function checkButton(label,id) {
     const entry = '#travelChoices [data-destination="'+id+'"]';

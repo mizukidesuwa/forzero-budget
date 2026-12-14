@@ -132,3 +132,9 @@
   #travelChoices svg { display:none; }
   #travelChoices button strong { font-size:.84rem; }
 }
+@media (max-height:355px) and (orientation:landscape) {
+  #travelChoices button { min-height:44px; }
+  #travelChoices button:last-child:nth-child(odd) { grid-column:1/-1; }
+  #travelChoices button span { min-width:0; }
+  #travelChoices button small { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+}

@@ -1,9 +1,10 @@
 // @ts-check
+import { schoolTask } from '../data/whut-day.js';
 import { careerActions, storyPackageRules as rules } from '../data/career-actions.js';
 import { tuning190 } from '../ride/tuning-rules.js';
 
 /** @typedef {keyof typeof careerActions} StoryAction */
-/** @typedef {{mapId: string, mapRevision: string, routeCode?: string, landmarkId?: string, budget?: number}} StoryParameters */
+/** @typedef {{mapId: string, mapRevision: string, task?: string, routeCode?: string, landmarkId?: string, budget?: number}} StoryParameters */
 /** @typedef {{status: import('./gameplay-session.js').GameplayStatus, next: string, fact?: string, atMost?: number, equals?: string}} StoryBranch */
 /** @typedef {{id: string, scope: 'chapter' | 'attempt'}} StoryReward */
 /** @typedef {{id: string, type: 'dialogue', speaker?: string, text: string, next: string}} DialogueNode */
@@ -83,6 +84,8 @@ export function loadStoryPackage(input, content) {
           if (!validId(parameters?.mapId) || !validRevision(parameters.mapRevision) || !content.map(parameters.mapId, parameters.mapRevision)) {
             invalid(`缺少地图 ${parameters?.mapId ?? '?'} 修订 ${parameters?.mapRevision ?? '?'}`, chapter, node);
           }
+          if (node.action==='campus-ride' && (story.id!=='whut-day' || parameters.mapId!=='whut' ||
+            parameters.mapRevision!=='whut-1'||!schoolTask(parameters.task))) invalid('校内任务无效',chapter,node);
           if (node.action === 'time-trial' && (!nonempty(parameters.routeCode) || !content.route(parameters))) invalid(`路线 ${parameters.routeCode ?? '?'} 不可用`, chapter, node);
           if (node.action === 'courier' && (!validId(parameters.landmarkId) || !content.landmark(parameters))) invalid(`地标 ${parameters.landmarkId ?? '?'} 不可用`, chapter, node);
           if (parameters.budget !== undefined && (node.action !== 'time-trial' || typeof parameters.budget !== 'number' ||

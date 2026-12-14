@@ -1,5 +1,37 @@
 # 更新日志（CHANGELOG）
 
+## 5.6.0 — 武汉理工大学特别篇《武理的一天》
+
+- **新地图**　从南湖智园出发，穿过地下通道去鉴湖，沿校道骑到西院和东院，或绕上伯乐山。新增 6 条固定赛道，支持计时、AI、路线工坊、每周挑战、闪送、追捕和联机。全游戏现有 8 张内置地图、46 条固定赛道。
+- **开启彩蛋**　在「地图与旅行」前往武汉理工大学。单人自由骑行时，点「设置 → 常规与画面 → 开启彩蛋」。赶早八可以在智园站刹停，乘校车穿过地下通道，到鉴湖站下车继续骑。彩蛋默认关闭。
+- **今天自由安排**　去食堂、图书馆或佰港城走走，路上偶尔会收到室友或同学的消息。停稳后可以回复，也可以继续骑。54 条邀约、7 段闲聊，部分故事会延续到另一天。
+- **从早到晚**　午饭、临时周会、晚自习和「滴蜡DX」都可以自己选择。游戏时间 23:00 宿舍窗灯熄灭，街道和公共区域仍有照明。校园布局和作息为游戏改编。
+- **车速与计时**　武理的城市机动车流和往返佰港城的小汽车提速 15%，校车与两轮车保持原速。修复部分高架检查门重复计入地形高度、骑过桥面时可能漏判的问题。
+- **手机横屏**　小屏旅行菜单的最后一个目的地独占一行，长站名和路线说明收进一行。在 568×320 视口可直接点到所有内置目的地。
+
+## 《武理的一天》开发与验收记录
+
+- `dialogs-and-travel.css` 调整低高度横屏下的单行站点说明与末行布局，`verify-ui.mjs` 将武理加入直接点击检查。通过桌面和 4 个触屏视口检查。中英文帮助从抵达武理后介绍彩蛋入口，避免暗示需要另选骑行模式。托管环境的武理功能测试允许软件渲染使用更长的实际等待时间，保留游戏内时限、骑行输入和到站断言。
+
+- **发行验收**　`npm run release:github -- --skip-build` 在隔离工程中通过 30 项检查。正式构建通过武理桌面闲聊、手机触屏取件及桌面跳过首程乘车后至次日的剧情验收。新增 `whut-browser` 后完整发行浏览器检查由 10 项增至 11 项，`verify-ci-scope.mjs` 同时核对武理源码与发行检查的选择结果。
+
+- `src/data/commute.js` 按地图设置机动车速度，城市道路共用同向车速，通勤小汽车按新速度生成行车表。相同输入下对照其他校园的车流，复核转弯降速和路口让行。`records.js` 与 `replay-core.js` 区分实骑路面高度和回放相对高度。`verify-terrain-transition.mjs` 增加地下道路与街面检查门交叉测试。通过地形、确定性竞速、动态校园、运行时架构和武理实骑检查，未重采历史基线。
+
+- **5.6.0 发行准备**　同步安装包、下载说明和 5.5.0 桌面存档迁移入口。`scripts/lib/asset-examples.mjs` 补齐 12 个武理内部发射器的独立调用，地图包仍限 35 个公开资产。通过 `verify-asset-authoring.mjs` 的 65 个内部示例和 21 组专项，未改变公共目录或基线。通过 lint、类型检查、栖霭湖回归、`npm run build:release -- --bundle-node`、`verify-release-staging.mjs` 和两种桌面 ZIP 启动。正式构建抽查桌面闲聊与手机触屏来信。
+
+- **路上来信**　「今日」保留行程与休息。原有 54 条邀约转为骑行中的单条来信，另有 7 段闲聊。地点、时段、行程与当日经历影响来信。停稳才展开对话，只有答应邀约才改道，不回也不计失败。`src/data/whut-messages.js` 处理投递与回复，`whut-events.js` 的日记兼容旧档，`src/ui/whut-day.js`、`whut-board.js` 和 `whut.css` 负责骑行提示与对话。更新本地试玩页及验收记录。通过隔离构建、lint、typecheck、`verify-runtime-architecture.mjs`、`verify-whut.mjs`、双端 `verify-whut-browser.mjs --chat`、`--parcel`、`--open` 及桌面 `--day`。未改地图、物理或基线。
+
+- **消息与提示**　「今日」的 54 条中英文校园消息改为简短邀约。骑行中不再自动播报事件标题，取件等后续情节抵达后揭晓，试玩页折叠后续截图。断电提示只保留「宿舍已断电」。未改触发条件、存档与基线。通过隔离构建、lint、typecheck、`verify-whut.mjs` 及 `verify-whut-browser.mjs` 的 `--parcel`、`--open`、`--day`、`--arcade` 和 `--play` 定向检查。
+
+- **第二轮 · 双洞与街面**　`underpass.js` 让坡道、顶板、边缘与墙带共用断面，修正墙面法线和重复路缘，保留分层碰撞与阴影。南湖至东院按勘图记录补楼群、树冠、车棚、沿街铺面和便道。135 个地块，新增 254 组架棚。远景单独剔除，常规网格 188288 面、1764 分区。沿用原几何、性能及路线基线。
+- **第二轮 · 开放日程**　原剧情包 v2 兼容旧节点。「今日」支持自由骑行、拒绝、错过和跨日回访。54 个地点事件、18 条链，通勤方向随时段变化，仅在武理的单人彩蛋生效。23:00 宿舍断电，食堂和路灯保留。佰港城「滴蜡DX」使用玩家当前骑手的模型和服饰，三维演出可暂停和跳过。
+- **第二轮 · 本地验收**　`npm run build -- --pages --out=dist-v2/whut2-preview`，`npm run lint`、`npm run typecheck`、`npm run verify:map-assets-perf -- --uploads` 和 `node scripts/verify-whut.mjs` 通过。`verify-whut-motion.mjs` 验双向及晴雨夜 48 组，`verify-whut-browser.mjs` 验乘车、午饭、跨周、迁移、过场、触屏模拟和换图。双向多圈 16 次完赛。另验工坊分享、四客户端房间、AI、校车、存档、运行时与动态交通，见 [工程索引](FORZERO-WORK-GUIDE.md#武汉理工大学--武理的一天)。本轮不更新正式标签。
+
+- **南湖到马房山**　新增内置地图 `whut-1`，六条固定赛线串联南湖南院、北院、鉴湖、东西院、伯乐山与佰港城支线。双层道路按位置、方向和高度区分雄楚大道与工大路两条下穿，接入通勤、计时、工坊、追捕、闪送、勋章、复盘和联机。地块、校门、站台、调查与近似见 [武理勘图](src/world/maps/campus-plan/WHUT.md)。
+- **校园生活**　本图「设置 → 常规与画面」提供默认关闭的单人彩蛋。沿用原剧情包、活动会话和存档，新增校内到点任务与按需载客的四站校车。早八、午饭差事、随机周会、晚自习、商场、返程和次日均可玩。23:00 降低宿舍窗光，保留公共照明。
+- **新图基线**　首次登记地图几何和碰撞快照 `map-registration.json`、`map-registered-regression.json` 的 whut 项及六条 `whut-courses.json` 轨迹，原地图基线未刷新。`node scripts/verify-campuses.mjs --whut` 实跑 16 组正反向与多圈，零漏门零救援。另验活动、种子、AI、触屏、工坊导入、幽灵、换图与实景截图。四客户端 `verify-four-player.mjs --campus=whut --course=morning --drive --rush --network-only` 同房完赛。
+- **本地验收**　通过 `npm run lint`、`npm run typecheck`、隔离 `npm run build -- --pages --out=dist-v2/whut-preview`、`npm run verify:map-assets-perf -- --uploads`，以及 data、assets、maps whut、shunde2、runtime-architecture、esm-parity、deterministic-race、dynamic-campus、personal-results、replay-record、career、career-browser、browser、save、desktop-start 和服务端检查。新增 `scripts/verify-whut.mjs` 与 `scripts/verify-whut-browser.mjs`，桌面及手机单文件触屏仿真均实走乘车首程，复验全天与分支。详见 [验证索引](FORZERO-WORK-GUIDE.md#武汉理工大学--武理的一天)。
+
 ## 5.5.0 — 动态校园与交通系统
 
 - **越野小摩托**　修复储备用尽后长按 Shift 或触屏技能键反复增压的问题。松键并恢复到 25% 储备可再次触发。原厂平路 30 秒从 981 次变为 1 次，末速从 81.69 回到 76.00 km/h。快接合与长效配件同样只触发一次，保留独立火箭助推。

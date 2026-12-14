@@ -622,7 +622,7 @@ export class TimeTrial {
         this.rejoin();
         this.rejoinReason = label;
       } else {
-        const spot = query.nearestSafeRoad(this.rider.position[0], this.rider.position[2]);
+        const spot = query.nearestSafeRoad(this.rider.position[0], this.rider.position[2], this.rider.position[1]);
         if (spot) {
           this.rider.position = [...spot.p];
           this.previousRiderPose = null;

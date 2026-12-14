@@ -4,6 +4,13 @@ import { shunde2English } from './shunde2-places.js';
 // English translations keyed by the original built-in UI text.
 export const englishText = {
   ...campusEnglish,
+  '武汉理工大学 · 鉴湖街区':'Wuhan University of Technology · Jianhu District',
+  '抵达武汉理工大学后，打开「设置 → 常规与画面 → 武理的一天」。停稳后可在站点乘校车，随时退出并保留剧情进度。':'After arriving at WHUT, go to Settings → General & graphics → A day at WHUT. Brake to a stop to board a shuttle. You can leave and resume the story at any time.',
+  '今日':'Today','上车':'Board','跳过行程':'Skip ride','WHUT　/　武理的一天':'WHUT / A day on campus','退出彩蛋':'Leave story',
+  '单人剧情彩蛋 · 校车与作息为游戏改编':'Solo story · Fictional schedules','开启彩蛋':'Start story','从早晨重来':'Restart morning',
+  '武汉理工大学':'Wuhan University of Technology','武理的一天':'A day at WHUT','南湖智园站':'Nanhu · Zhiyuan',
+  '武理小地图':'WHUT minimap','武理校道':'WHUT roads','从智园出发，经博学楼前路去鉴湖':'From Zhiyuan, ride past Boxue to Jianhu.',
+  '南湖赶早八':'Eight o’clock dash','穿过博学楼前，从雄楚大道下方直奔鉴湖主楼。':'Pass Boxue and ride under Xiongchu Avenue to Jianhu Main Hall.',
   '来车提示':'Approaching traffic',
   '预计交会时标出来车，横向箭头表示汇入方向':'Mark projected conflicts. Side arrows indicate crossing direction.',
   '旧版车流':'Previous traffic rules',
@@ -211,7 +218,7 @@ export const englishText = {
   "在车库可比较不同载具的碎石极速和抓地。顺峰山湖心亭从青云塔山脚一侧上栈道，低速居中通过。": "Compare gravel speed and grip in the Garage. To reach the Lake Pavilion at Shunfengshan, enter the boardwalk near Qingyun Pagoda. Keep to the centre and ride slowly.",
   "在顺峰山落水或冲出山路悬崖时会被送回路面，计时赛另加 2 秒罚时。": "Falling into water or off a mountain road at Shunfengshan returns you to the road. Time trials add a 2 s penalty.",
   "模式、工坊与联机": "Modes, Garage & Multiplayer",
-  "打开「地图与旅行」，到站后点「选择目的地」，即可前往深圳大学、广东工业大学大学城校区、郑州大学主校区、伦敦 UCL、顺峰山、栖霭湖山道或香港大潭笃水塘与柏架山道。": "Open Maps & travel. At the station, select Choose Destination to visit Shenzhen University, Guangdong University of Technology (University Town), Zhengzhou University (Main Campus), UCL in London, Shunfengshan, Mistperch Lake & Ridge Road, or Tai Tam Tuk Reservoir & Mount Parker Road in Hong Kong.",
+  "打开「地图与旅行」，到站后点「选择目的地」，即可前往深圳大学、广东工业大学大学城校区、郑州大学主校区、武汉理工大学、伦敦 UCL、顺峰山、栖霭湖山道或香港大潭笃水塘与柏架山道。": "Open Maps & travel. At the station, select Choose Destination to visit Shenzhen University, Guangdong University of Technology (University Town), Zhengzhou University (Main Campus), Wuhan University of Technology, UCL in London, Shunfengshan, Mistperch Lake & Ridge Road, or Tai Tam Tuk Reservoir & Mount Parker Road in Hong Kong.",
   "香港有四条固定赛线和八个闪送点。各站可玩项目包括闪送打卡、计时赛（含区间单练与 0.90× 紫牌大师）、周赛种子和友人多影子对战。": "Hong Kong has four fixed courses and eight delivery stops. Depending on the map, try deliveries, time trials with sector practice and a 0.90× Author Medal target, weekly challenges or friend ghost races.",
   "「车库」支持流派预设、5 槽配件取舍调校与外观定制；「联机」支持 BO1 / BO3 / 积分联赛 / 盲盒随机 / 四项全能及赛前改车、车流、风场与碰撞箱规则。": "The Garage offers presets, five tuning slots and cosmetic options. Multiplayer offers BO1, BO3, Points League, Random Draw and All-Rounder, with pre-race tuning, traffic, wind and collision rules.",
   "「车库」支持自定义配装槽、5 槽配件取舍调校与外观定制；「联机」支持 BO1 / BO3 / 积分联赛 / 盲盒随机 / 四项全能及赛前改车、车流、风场与碰撞箱规则。": "The Garage offers custom loadout slots, five tuning slots and cosmetic options. Multiplayer offers BO1, BO3, Points League, Random Draw and All-Rounder, with pre-race tuning, traffic, wind and collision rules.",

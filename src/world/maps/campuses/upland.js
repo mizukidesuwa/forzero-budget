@@ -65,7 +65,7 @@ function ease(fraction) {
 export function upland(survey,natural,vergeScale) {
   const {hills,cascade,pavilions}=survey;
   const trails=survey.trails.map(trailLine);
-  const step=style.hillStep, reach=style.trailHalf+style.trailBlend;
+  const step=survey.hillStep, reach=style.trailHalf+style.trailBlend;
   const index=indexStreets(trails.map(t=>t.path),reach);
   /** @param {number} x @param {number} z @param {number} [extra] */
   function gravel(x,z,extra=0) {

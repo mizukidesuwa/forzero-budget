@@ -17,6 +17,11 @@ export const commuteRules=Object.freeze({
     service:{paint:'#d99144',halfL:1.36,halfW:.72,height:1.65,speed:4.4},
   },
 });
+/** City lanes share a speed to maintain headway. Campus shuttles have their own timetable.
+ * @param {string} campus @param {number} base Metres per second. @returns {number} */
+export function motorTrafficSpeed(campus,base) {
+  return campus==='whut'?base*1.15:base;
+}
 // Local campus day. A race stores the concrete density and seed.
 export const commuteSchedule=Object.freeze([
   [0,'sparse'],[390,'standard'],[450,'rush'],[540,'standard'],
@@ -32,10 +37,42 @@ export function trafficAtMinute(minute) {
   return 'sparse';
 }
 
+// Fractions travelling in the authored direction, only in the optional WHUT
+// day. Thin less busy links without exceeding their normal rush count.
+/** @type {Readonly<Record<string,number[][]>>} */
+const whutFlows=Object.freeze({
+  dorm:[[.78,1],[.21,.85],[.16,1]],
+  wen:[[.33,.76],[.84,1],[.72,.9]],
+  westBus:[[.8,1],[.24,1],[.22,.72]],
+  eastGate:[[.8,1],[.15,.86],[.23,.74]],
+  boE:[[.34,.79],[.78,1],[.85,1]],
+});
+/** @param {number} minute */
+export function schoolRush(minute) {
+  if(minute>=390&&minute<540)return 1;
+  if(minute>=690&&minute<780)return 2;
+  return minute>=1020?3:0;
+}
+/** @param {string|number} via @param {number} period */
+export function schoolFlow(via,period) {
+  return typeof via==='string'?whutFlows[via.split(' ')[0]]?.[period-1]:undefined;
+}
+
 /** @typedef {keyof typeof commuteRules.shapes} VehicleKind */
 /** @typedef {{via:string|number,kind:VehicleKind,counts:[number,number,number],stop?:number,lane?:number}} Line */
 /** @type {Record<string,Line[]>} */
 export const commuteLines={
+  whut:[
+    {via:'nh west boW bo boE ridge east circle portal mouth exit turn plaza bend jh main eastGate',kind:'shuttle',counts:[1,2,3],stop:.81},
+    {via:'dorm nh west boW bo boE ridge east circle portal mouth exit turn plaza bend jh main',kind:'bike',counts:[3,6,11]},
+    {via:'wen liE libE libS libW canteen dormS hui',kind:'ebike',counts:[2,5,9]},
+    {via:'jh jhWest jhN ballN inc parkN parking gate1 trackE rose dining pegW horse wut westBus',kind:'shuttle',counts:[1,2,3],stop:.72},
+    {via:'westBus luo eastDoor eastPlaza eastClass teach4 eastBus youth eastGym field fieldS',kind:'shared',counts:[3,5,9]},
+    {via:'westDorm pegW horse wut westBus luo eastDoor eastPlaza eastClass teach4 eastBus',kind:'shuttle',counts:[1,1,2],stop:.39},
+    {via:'eastGate northB north court jhN jhWest jh main',kind:'ebike',counts:[2,4,8]},
+    {via:'shop mall mallGate corner junction ding culture south southEast',kind:'car',counts:[2,4,6]},
+    {via:'boE bookE libE liE yue park southCircle south',kind:'bike',counts:[1,3,5]},
+  ],
   gdut:[
     {via:'south plaza admin complex southArts arts library teach north midGate',kind:'bike',counts:[3,6,10]},
     {via:'midGate north teach library arts southArts complex admin plaza gateSide approach southTurn tech',kind:'shuttle',counts:[1,3,4],stop:.35},

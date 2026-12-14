@@ -49,7 +49,7 @@ export function createCareerRuntime({ race, ready, resetProfile, scheduleSave, s
     } else {
       if (node.action === 'courier' && race.phase !== 'free') race.freeRide('career-courier');
       result = race.gameplay.requestWithReason(node.action, {
-        ...node.parameters, destination: mapId, profileId: context.profileId,
+        ...node.parameters, destination: mapId, profileId: context.profileId, storyOnly:context.runId==='whut-day',
       }, { beforeStart: bind });
     }
     if ('reason' in result) chooseProfile(previousProfileId);
