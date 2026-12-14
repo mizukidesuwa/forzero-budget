@@ -1,6 +1,8 @@
 // @ts-check
 import { TAU, WATER_Y, cross, normalize, randomSource, subtract } from '../core/math.js';
-import { along, courseFrame } from '../world/geometry.js';
+import { campusEdges } from '../data/campus-survey.js';
+import { emitTransitBay } from '../world/assets/index.js';
+import { along, courseFrame, transitSites } from '../world/geometry.js';
 import { getCampusProvider } from '../world/registry.js';
 import { Shape } from '../core/shape.js';
 import { buildingAt, cityWallAt, rideElevation, surfaceKindAt, terrainMeshHeight, waterHazardAt } from '../world/query.js';
@@ -9,10 +11,42 @@ import { buildingAt, cityWallAt, rideElevation, surfaceKindAt, terrainMeshHeight
  * @typedef {'boulder' | 'fernShrub' | 'meadowGrass' | 'wildflowers' | 'roadPebbles' | 'trailBollard'} PropKind
  * @typedef {{ x: number, z: number, r: number }} TreeSite
  * @typedef {{ low: [number, number, number], high: [number, number, number] }} PropBounds
- * @typedef {{ kind: PropKind, mesh: any, count: number, bounds: PropBounds, castsShadow: boolean, isFoliage: boolean }} PropBatch
+ * @typedef {{ kind: PropKind|'street', mesh: any, count: number, bounds: PropBounds, castsShadow: boolean, isFoliage: boolean }} PropBatch
  */
 
 const CELL_SIZE = 96;
+
+/** Keep full-sized roadside solids on economy settings. Only the small
+ * decorative plants use density thinning. */
+function streetEntries() {
+  /** @type {Map<string,Shape>} */
+  const shapes=new Map();
+  /** @type {Map<string,{shape:Shape, raw:number[], bounds:PropBounds}>} */
+  const groups=new Map();
+  for(const {mode,index,x,z,yaw,accent} of transitSites) {
+    const variation=mode==='skyline'?index%3:0;
+    const key=mode+variation;
+    let shape=shapes.get(key);
+    if(!shape) {
+      shape=new Shape();
+      emitTransitBay({x:0,z:0,yaw:0,index:variation,mode,accent},{scenery:shape});
+      shapes.set(key,shape);
+    }
+    const cell=key+':'+Math.floor(x/campusEdges.cell)+':'+Math.floor(z/campusEdges.cell);
+    let group=groups.get(cell);
+    if(!group) {
+      group={shape,raw:[],bounds:{low:[x,0,z],high:[x,mode==='skyline'?50:7,z]}};
+      groups.set(cell,group);
+    }
+    group.raw.push(x,0,z,1,-yaw,0,1,0);
+    const {low,high}=group.bounds;
+    const r=mode==='skyline'?18:mode==='shops'?13:7;
+    low[0]=Math.min(low[0],x-r);low[2]=Math.min(low[2],z-r);
+    high[0]=Math.max(high[0],x+r);high[2]=Math.max(high[2],z+r);
+  }
+  return Array.from(groups.values(),({shape,raw,bounds})=>({shape,bounds,
+    kind:/** @type {const} */('street'),castsShadow:true,isFoliage:false,instances:new Float32Array(raw)}));
+}
 
 /** @type {Record<PropKind, number>} */
 const SPACING = {
@@ -417,7 +451,7 @@ function placeRoadsideProps(campus, treeSites) {
       entries.push({ ...proto, instances: new Float32Array(raw), bounds });
     }
   }
-  return entries;
+  return [...entries,...streetEntries()];
 }
 
 function createPropPrototypes() {
@@ -453,11 +487,12 @@ export function buildRoadsideProps(gpu, campus, treeSites = [], layoutKey = null
   const batches = entries.map(({ kind, castsShadow, isFoliage, instances, bounds }, i) => ({
     kind, castsShadow, isFoliage, count: instances.length / 8, bounds, mesh: resources.meshes[i],
   }));
+  const details=batches.filter(b=>b.kind!=='street'),streets=batches.filter(b=>b.kind==='street');
   return {
-    batches,
+    batches, details, streets,
     dispose() {
       resources.dispose();
-      batches.length = 0;
+      batches.length = details.length = streets.length = 0;
     },
   };
 }

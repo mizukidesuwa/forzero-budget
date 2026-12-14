@@ -31,6 +31,8 @@ export const checks = Object.freeze({
   'asset-authoring': check('scripts/verify-asset-authoring.mjs'),
   assets: check('scripts/verify-assets.mjs'),
   maps: check('scripts/verify-maps.mjs'),
+  'traffic-sight': check('scripts/verify-traffic-sight.mjs','focused',{browser:true}),
+  'dynamic-campus': check('scripts/verify-dynamic-campus.mjs','extra'),
   campuses: check('scripts/verify-campuses.mjs'),
   'campus-activities': check('scripts/verify-campuses.mjs','fast',{args:['--activities']}),
   'campus-routes': check('scripts/verify-campuses.mjs','fast',{args:['--generated']}),

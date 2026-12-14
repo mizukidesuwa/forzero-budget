@@ -16,6 +16,7 @@ import { activeWind, captureRideEnvironment } from '../world/environment.js';
 import { courseFrame, plannedSpeed } from '../world/geometry.js';
 import { createWorldQuery } from '../world/query.js';
 import { resolveMap } from '../world/registry.js';
+import { isWeeklySeed } from './seed-code.js';
 import { raceTrafficTime, stageRaceTraffic, trialTraffic } from '../world/traffic.js';
 import {
   checkpointRecordKey, crossesRaceLine, guideProgressAt, loadBest, personalResultHistory, vehicleBenchmark,
@@ -118,8 +119,12 @@ export class TimeTrial {
     return records;
   }
 
+  get randomTraffic() {
+    return !worldState.onlineRoom && !this.online && !this.opponent && !this.extraOpponents.length && !isWeeklySeed(this.event.seed);
+  }
+
   get previewEnvironmentKey() {
-    return raceEnvironmentKey(this.event, this.captureStartEnvironment());
+    return raceEnvironmentKey(this.event,this.captureStartEnvironment());
   }
 
   /** @param {Parameters<typeof captureRideEnvironment>[2]} [options] */
@@ -298,6 +303,8 @@ export class TimeTrial {
     this.rider.draft = null;
     this.rider.drafting = false;
     this.aiWinCount = null;
+    if (this.rideEnvironment) this.freeTraffic = null;
+    this.raceTraffic = null;
     this.rideEnvironment = null;
     this.environmentKey = null;
     const vehicle = this.opponent?.vehicle ?? this.vehicle;
@@ -393,6 +400,7 @@ export class TimeTrial {
       ride.paved = ride.surfaceKind === 'paved';
     }
     ride.energy = this.rider.energy;
+    ride.boostLocked = this.rider.boostLocked;
     if (ride.tuning?.rocketBoost) {
       ride.rocketTime = this.rider.rocketTime;
       ride.skillHeld = this.rider.skillHeld;

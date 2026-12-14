@@ -208,7 +208,7 @@ export function createDriveInput(touchPad, { enabled, touchSize }) {
     pollGamepad,
     hasKey: code => driveCodes.has(code),
     press(event) {
-      if (keys.has(event.code)) return;
+      if (keys.has(event.code) || (event.repeat && driveCodes.get(event.code) === 'sprint')) return;
       keys.add(event.code);
       queue(event);
     },

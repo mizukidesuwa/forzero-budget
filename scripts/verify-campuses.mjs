@@ -636,7 +636,15 @@ if (process.argv.includes('--activities')) {
         await evaluate('f.race.freeRide(); f.stage.focus(); void 0');
         game.setActiveCampus(id);
         game.buildRidingScene(id);
-        const traffic=game.makeTrafficFormation(game.trafficSources(),'rush','free:'+id);
+        const seed=await evaluate(`(async()=>{
+          f.preferences.traffic='rush';
+          f.race.freeTraffic=null;
+          await new Promise(requestAnimationFrame);
+          await new Promise(requestAnimationFrame);
+          return f.race.freeTraffic.seed;
+        })()`);
+        assert.match(seed,/^dc1-/);
+        const traffic=game.makeTrafficFormation(game.trafficSources(),'rush',seed);
         for(const kind of ['shared','shuttle','ebike']) {
           const subject=traffic.find(actor=>actor.kind===kind && game.trafficPosition(actor,0)?.opacity===1);
           const {frame,point}=game.trafficPosition(subject,0);

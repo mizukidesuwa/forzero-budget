@@ -189,3 +189,66 @@ export function emitCycleShelter(spec,sinks) {
     box([u,1.04,.18],[.17,.083,.26],rubber);
   }
 }
+
+/** @type {Record<string,[number,number,number]>} */
+export const transitFootprints={stop:[8,2.6,3.5],parking:[11,2.6,1.5],shops:[22,9,6.25],fence:[12,.32,1.6]};
+
+/** Small street modules. The occupied pavement is one footprint per bay.
+ * @param {import('./local-model.js').Site & {mode:string,accent:string,index:number}} spec
+ * @param {{scenery:Pick<import('../../core/shape.js').Shape,'box'>,footprint?:import('./local-model.js').Footprint}} sinks
+ */
+export function emitTransitBay(spec,sinks) {
+  const {box,solid}=localModel(spec,sinks);
+  const {accent,mode,index}=spec;
+  if(transitFootprints[mode]) solid(0,0,...transitFootprints[mode]);
+  const dark='#364958',light='#f6eacf',glass='#60929b',steel='#596467';
+  if(mode==='stop') {
+    box([0,.09,0],[8,.18,2.6],'#b6b1a3');
+    for(const x of [-2.7,0,2.7]) box([x,1.48,.92],[.12,2.96,.15],steel);
+    box([0,1.56,.94],[5.35,1.79,.07],glass);
+    box([0,1.86,.86],[5.35,.17,.06],light);
+    box([0,2.99,0],[6.6,.18,2.55],accent);
+    box([0,2.84,-1.23],[6.6,.13,.09],light);
+    box([0,.4,.4],[3.4,.46,.39],dark);
+    box([0,.66,.38],[3.65,.10,.62],'#c78851');
+    box([-3.6,1.67,-.81],[.11,3.34,.11],steel);
+    box([-3.6,2.9,-.81],[.19,.99,.83],accent);
+    box([-3.6,2.98,-.81],[.21,.38,.59],light);
+    box([-3.6,1.71,-.81],[.14,1,.65],light);
+    for(let i=0;i<4;i++) box([-3.6,1.41+.18*i,-.81],[.17,.06,.5],i%2?dark:accent);
+  } else if(mode==='parking') {
+    box([0,.045,0],[11,.09,2.6],'#939b96');
+    for(let i=0;i<2;i++) {
+      const u=-3.25+4.25*i;
+      box([u,.27,0],[3,.36,1.47],dark);
+      box([u,.65,0],[3.85,.63,1.68],i?'#eee6cf':accent);
+      box([u-.11,1.18,0],[2.24,.54,1.46],glass);
+      box([u-.11,1.46,0],[2.26,.10,1.48],i?'#eee6cf':accent);
+    }
+    for(const u of [3.75,4.6]) {
+      for(const v of [-.59,.59]) box([u,.31,v],[.18,.5,.46],dark);
+      box([u,.62,0],[.47,.34,1.43],u<4?accent:'#d2913f');
+      box([u,1,.54],[.18,.65,.18],dark);
+      box([u,1.27,.54],[.62,.11,.14],steel);
+      box([u,.86,-.29],[.44,.19,.66],dark);
+    }
+  } else if(mode==='shops') {
+    box([0,3,0],[22,6,9],'#c9b69a');
+    box([0,6.1,0],[22.4,.24,9.5],light);
+    for(let i=-1;i<=1;i++) {
+      box([i*7,1.51,-4.54],[6.5,2.95,.14],dark);
+      box([i*7,2,-4.62],[5.9,1.65,.08],glass);
+      box([i*7,3.25,-5.12],[7,.49,1.65],i?accent:'#cf7549');
+      box([i*7,4.79,-4.52],[5.66,1.18,.11],glass);
+      for(const u of [-1,1]) box([i*7+u,4.79,-4.6],[.12,1.25,.1],light);
+    }
+  } else if(mode==='fence') {
+    for(const x of [-6,-3,0,3,6]) box([x,.8,0],[.24,1.6,.32],'#b8b19d');
+    for(const y of [.21,.85,1.34]) box([0,y,0],[12,.12,.15],steel);
+  } else {
+    const h=15+index*17%32;
+    box([0,h/2,0],[28,h,19],index%2?'#a3b4b6':'#bdbab3');
+    box([3,h+1,0],[13,2,10],'#9facae');
+    for(let y=4;y<h;y+=5) box([0,y,-9.55],[25,1.81,.16],'#7f979e');
+  }
+}

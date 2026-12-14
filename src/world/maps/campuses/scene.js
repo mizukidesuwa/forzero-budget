@@ -55,6 +55,6 @@ export function buildCampusScene(layout,bounds) {
   }
   landscape(layout,solids,bounds);
   markings(layout);
-  plantAvenues(layout,solids);
+  plantAvenues(layout,solids,bounds);
   return solids;
 }

@@ -1,14 +1,49 @@
 import { clamp, placement } from '../core/math.js';
 import { commuteRules } from '../data/commute.js';
-import { londonTraffic } from '../data/traffic.js';
-import { cachedTrafficPosition,trafficCandidates } from '../world/traffic.js';
+import { londonTraffic,trafficRules } from '../data/traffic.js';
+import { trafficPosition,cachedTrafficPosition,trafficCandidates } from '../world/traffic.js';
 import { frustumPlanes, seesBounds } from './bounds.js';
 
-export function prepareTraffic(camera, time, actors, meshes, elevation, grade = null) {
+const queryDistance = Math.max(londonTraffic.render.drawDistance,
+  commuteRules.cycleRender.drawDistance, commuteRules.motorRender.drawDistance);
+
+// A projected near miss is presentation only. The mark is depth tested by
+// the scene (walls and crests still occlude it) and fades on both approaches.
+function cue(camera,rider,actor,pose,p,time,distance,opacity,meshes,batches) {
+  const rules=trafficRules.sight;
+  if(distance<rules.near || rider.speed<1 || distance>(rider.speed+actor.speed)*rules.horizon+actor.halfL) return;
+  const fx=Math.cos(rider.heading),fz=Math.sin(rider.heading);
+  const dx=p[0]-rider.position[0],dz=p[2]-rider.position[2];
+  if(dx*fx+dz*fz<0 || Math.abs(p[1]-rider.position[1])>2.2) return;
+  const across=(pose.frame.f[2]*fx-pose.frame.f[0]*fz)*actor.direction;
+  const side=Math.abs(across)>.55;
+  if(Math.abs(dz*fx-dx*fz)>rules.lateral+actor.halfW+Math.abs(across)*actor.speed*rules.horizon+4) return;
+  let best=Infinity,at=0;
+  for(let t=rules.step;t<=rules.horizon;t+=rules.step) {
+    const next=trafficPosition(actor,time+t);
+    if(!next || next.entering || next.opacity<actor.collisionOpacity) continue;
+    const x=next.point[0]-rider.position[0],z=next.point[2]-rider.position[2];
+    const along=Math.max(0,Math.abs(x*fx+z*fz-rider.speed*t)-actor.halfL-(rider.speed+actor.speed)*rules.step*.5);
+    const miss=Math.hypot(along,z*fx-x*fz);
+    if(miss<best) { best=miss;at=t; }
+  }
+  const alpha=opacity*clamp((rules.horizon-at)/rules.fade,0,1)*
+    clamp((distance-rules.near)/(rules.full-rules.near),0,1)*clamp(rules.lateral+actor.halfW-best,0,1);
+  if(alpha<=0) return;
+  const mesh=meshes.get(side?'crossing':'closing');
+  const scale=Math.max(rules.minScale,distance*rules.scale);
+  const yaw=Math.atan2(camera.back[0],camera.back[2])+(side && across<0?Math.PI:0);
+  const m=placement([p[0],p[1]+(actor.height??2)+rules.lift*scale,p[2]],0,yaw);
+  for(let i=0;i<12;i++) m[i]*=scale;
+  if(!batches.has(mesh)) batches.set(mesh,[]);
+  batches.get(mesh).push([m,alpha]);
+}
+
+export function prepareTraffic(camera, time, actors, meshes, elevation, grade = null, rider = null) {
   const [ex, , ez] = camera.eye;
   const models = [], batches = new Map();
   const planes=camera.vp?frustumPlanes(camera.vp):null;
-  for (const actor of trafficCandidates(actors,time,ex,ez,londonTraffic.render.drawDistance)) {
+  for (const actor of trafficCandidates(actors,time,ex,ez,queryDistance)) {
     const {detailDistance,fadeDistance,drawDistance}=actor.pedalModel?commuteRules.cycleRender:
       actor.timetable?commuteRules.motorRender:londonTraffic.render;
     const pose = cachedTrafficPosition(actor, time);
@@ -26,15 +61,13 @@ export function prepareTraffic(camera, time, actors, meshes, elevation, grade = 
     }
     const heading = Math.atan2(frame.f[2] * actor.direction, frame.f[0] * actor.direction);
     const transform = placement(renderPoint, 0, -heading, grade ? Math.atan(grade(renderPoint, heading)) : 0);
-    if (!actor.lodModel) {
-      models.push([meshes.get(actor.model), transform]);
-      continue;
-    }
     const close=pose.pedal?actor.pedalModel:actor.model;
-    const mesh = meshes.get(distanceSq < detailDistance * detailDistance ? close : actor.lodModel);
+    const mesh = meshes.get(pose.signal ? actor.signal : distanceSq < detailDistance * detailDistance ? close : actor.lodModel ?? close);
     const rangeOpacity = clamp((drawDistance - Math.sqrt(distanceSq)) / (drawDistance - fadeDistance), 0, 1);
     if (!batches.has(mesh)) batches.set(mesh, []);
-    batches.get(mesh).push([transform, Math.min(pose.opacity, rangeOpacity)]);
+    const opacity=Math.min(pose.opacity,rangeOpacity);
+    batches.get(mesh).push([transform,opacity]);
+    if(rider) cue(camera,rider,actor,pose,renderPoint,time,Math.sqrt(distanceSq),opacity,meshes,batches);
   }
   return { models, batches };
 }

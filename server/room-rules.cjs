@@ -284,6 +284,7 @@ function beginRoomRound(room,now) {
   const poseNumber = players.every(player=>player.roundIdentity) ? room.roundSerial & 0xffff : number;
   room.round = {number,id:`${room.matchId}:${number}`,poseNumber,goAt,deadline:goAt+(isChase?chaseRules.durationMs:room.route?.networkRevision?ROUTE_RULES.workshopTimeMs:20*60_000),
     trafficSeed:randomBytes(4).readUInt32LE(),
+    trafficMinute:new Date(goAt).getHours()*60+new Date(goAt).getMinutes(),
     windSeed:randomBytes(4).readUInt32LE(),windMode:room.windMode,budget,blindSeed,
     ...(isChase ? {
       ...(district ? {} : { replayMap:{ mapId:room.route.campus,mapRevision:room.route.mapRevision } }),

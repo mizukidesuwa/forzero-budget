@@ -1,5 +1,7 @@
 // @ts-check
-import { clamp,mix } from '../core/math.js';
+import { mix } from '../core/math.js';
+import { timetable } from './traffic-timetable.js';
+import { buildDistrict } from './campus-events.js';
 import { Shape } from '../core/shape.js';
 import { commuteLines,commuteRules as rules } from '../data/commute.js';
 import { courseFrame,joinTrack,offsetVertex } from './geometry.js';
@@ -25,26 +27,6 @@ function vehicle(kind,distantBike) {
   return {model:mesh(),lodModel:bike?distantBike:mesh(false),pedalModel:bike?mesh(true,-1):undefined};
 }
 
-/** All riders on a line share a monotone distance/time table. The dwell
- * is a repeated distance, so seeking in a replay needs no mutable AI clock.
- * @param {Path} path @param {number} speed @param {number} [stop] */
-function timetable(path,speed,stop) {
-  const count=Math.ceil(path.length/rules.pitch),step=path.length/count;
-  const station=stop?Math.round(count*stop):-1;
-  const times=[{time:0,distance:0}];
-  let time=0;
-  for(let i=1;i<=count;i++) {
-    const d=i*step;
-    const a=courseFrame(path,d-rules.pitch).f,b=courseFrame(path,d+rules.pitch).f;
-    const bend=clamp(a[0]*b[0]+a[2]*b[2],0,1);
-    const braking=station<0?1:Math.min(1,Math.sqrt(Math.abs(i-.5-station)*step/rules.brakingDistance));
-    time+=step/(speed*Math.min(braking,mix(rules.bendScale,1,bend)));
-    times.push({time,distance:d});
-    if(i===station) times.push({time:time+=rules.stopSeconds,distance:d});
-  }
-  return {times,duration:time,period:time+rules.reentry/speed};
-}
-
 /** @param {string} campus @param {{getReplayPaths?:()=>Iterable<Path>,buildNetwork?:()=>any}} provider */
 export function buildCommute(campus,provider) {
   const lines=commuteLines[campus];
@@ -55,7 +37,8 @@ export function buildCommute(campus,provider) {
   const meshes=new Map();
   const distantBike=new Shape();
   emitCampusCommuter({kind:'bike',paint:rules.shapes.shared.paint,detail:false},{shape:distantBike});
-  return lines.map(({via,kind,counts,stop,lane})=>{
+  const district=buildDistrict(campus,network,vehicle,distantBike);
+  return lines.map(({via,kind,counts,stop,lane},index)=>{
     const spec=rules.shapes[kind];
     if(!meshes.has(kind)) meshes.set(kind,vehicle(kind,distantBike));
     /** @type {Path} */
@@ -74,13 +57,13 @@ export function buildCommute(campus,provider) {
     const cycling=spec.halfW<.5;
     const offset=lane??path.width*(cycling?rules.cycleLane:rules.motorLane);
     const leftHand=campus==='ucl';
-    return {...spec,.../** @type {Models} */(meshes.get(kind)),kind,path,counts,
+    return {district:index===0?district:null,...spec,.../** @type {Models} */(meshes.get(kind)),kind,path,counts,
       timetable:timetable(path,spec.speed,stop),lane:leftHand?-offset:offset,
       terminalFade:rules.fade,reentryDistance:rules.reentry,collisionOpacity:rules.collisionOpacity};
   });
 }
 
-/** @param {ScheduledActor} actor @param {number} clock */
+/** @param {{timetable:ReturnType<typeof timetable>,start:number,direction:number}} actor @param {number} clock */
 export function commuteDistance(actor,clock) {
   const {times,period,duration}=actor.timetable;
   const t=((actor.start+actor.direction*clock)%period+period)%period;

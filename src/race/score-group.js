@@ -1,4 +1,5 @@
 // @ts-check
+import { trafficGroup } from '../data/traffic-session.js';
 
 /**
  * @typedef {Readonly<{
@@ -15,7 +16,7 @@
  */
 export function scoreGroupKey(purpose, conditions, challenge) {
   const { mapId, mapRevision, routeKey, layout, vehicle, environmentKey, rulesRevision } = conditions;
-  const shared = [purpose, mapId, routeKey, layout, vehicle, environmentKey, mapRevision, rulesRevision];
+  const shared = [purpose, mapId, routeKey, layout, vehicle, purpose==='budget-challenge'?environmentKey:trafficGroup(environmentKey), mapRevision, rulesRevision];
   return 'race-group:1:' + JSON.stringify(challenge
     ? [...shared, challenge.challengeId, challenge.budgetLimit]
     : shared);

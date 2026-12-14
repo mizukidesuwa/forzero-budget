@@ -48,9 +48,12 @@ if (mapPackages.before) assert.equal(campus, mapPackages.before.id);
 else assert.ok(['szu', 'ucl', 'shunde', 'shunde2', 'gdut', 'zzu'].includes(campus), 'Choose an installed map');
 assert.ok(['rain', 'day', 'sunset', 'night'].includes(weather), 'Use --weather=rain, day, sunset or night');
 const targetCourse = option('course');
+const trafficSeed=option('traffic-seed');
+if(trafficSeed) assert.ok(traffic.before && traffic.after && /^dc1-[0-6]-[0-9]{1,10}$/.test(trafficSeed));
 const scenario = weather === 'sunset' || weather === 'night'
   ? { start: 2, metersPerFrame: .016, speed: .96 }
   : { start: 1395, metersPerFrame: .23, speed: 13.8 };
+if(trafficSeed) scenario.trafficSeed=trafficSeed;
 const gate = process.argv.includes('--gate');
 const qualityPreset = option('quality') ?? 'standard';
 assert.ok(['standard','clear','economy'].includes(qualityPreset));
@@ -213,6 +216,10 @@ function ride(capture,riderCount,scenario,epoch) {
     const rivals=[...race.rivals];
     if(rivals.length!==3 || rivals.some(r=>r.vehicle!=='bike')) throw Error('Expected three bicycle opponents');
     race.freeRide(); race.rivals=rivals;
+  }
+  if(scenario.trafficSeed) {
+    race.freezeEnvironment(Object.freeze({...race.captureStartEnvironment(),trafficSeed:scenario.trafficSeed}));
+    if(race.raceTraffic.seed!==scenario.trafficSeed) throw Error('Benchmark traffic mismatch');
   }
   f.stage.focus(); f.cameraRevision++;
   // Keep the timed rAF path on the browser timeline. Readback-only rides use a

@@ -103,7 +103,7 @@ const motion = matchMedia('(prefers-reduced-motion: reduce)');
 const touchDriving = matchMedia('(pointer: coarse)');
 
 export const PREF_KEY='szu-litchi-display-1';
-const defaultPreferences={...displayPreferences(),ghost:true,brakeLine:true,cameraMotion:false,weather:'day',sound:true,soundVolume:soundVolumeRange.defaultValue,collision:false,traffic:'sparse',touchSize:interfaceScale.normal,hudScale:'auto',cameraView:'third',windSpeed:0,windDir:0,fps:true};
+const defaultPreferences={...displayPreferences(),ghost:true,brakeLine:true,cameraMotion:false,weather:'day',sound:true,soundVolume:soundVolumeRange.defaultValue,collision:false,trafficHints:true,traffic:'sparse',touchSize:interfaceScale.normal,hudScale:'auto',cameraView:'third',windSpeed:0,windDir:0,fps:true};
 
 function readPreferences() {
   try {
@@ -118,6 +118,7 @@ function readPreferences() {
       sound:typeof saved.sound==='boolean'?saved.sound:true,
       soundVolume:knownSoundVolume(saved.soundVolume),
       collision:saved.collision===true,
+      trafficHints:saved.trafficHints!==false,
       traffic:knownTrafficPreference(saved.traffic),
       soloBudget:tuning190.normalizeBudget(saved.soloBudget),
       windMode:knownWindMode(saved.windMode),
@@ -163,7 +164,7 @@ const ui = Object.fromEntries([
   'liveDelta','windPill','activityHud','activityTitle','activityDetail','courierTag','courierButton',
   'touchBell',
   'medalButton','medalDialog','medalClose','medalSummary','medalUnlocks','medalSections',
-  'settingsSound','soundVolume','soundVolumeValue','settingsCollision','settingsTraffic','settingsTouchSize','settingsTouchSizeValue','settingsHudScale','settingsHudScaleValue','settingsHudAuto','settingsGuideBtn','guideSettings','friendMultiBar','friendMultiCount','friendMultiPlay',
+  'settingsSound','soundVolume','soundVolumeValue','settingsCollision','settingsTrafficHints','settingsTraffic','settingsTouchSize','settingsTouchSizeValue','settingsHudScale','settingsHudScaleValue','settingsHudAuto','settingsGuideBtn','guideSettings','friendMultiBar','friendMultiCount','friendMultiPlay',
   'friendFilters','friendCampus','gateFlash','friendCourse','friendVehicle','friendBoardNote','friendScores','friendScoreTemplate',
   'seedButton','routeCodeButton','seedDialog','seedForm','seedInput','seedCampus','seedStatus','seedRandom','seedClose',
   'seedTitle','weeklySection','weeklyActions','seedInputLabel','currentRouteSection','currentRouteCode','currentRouteCopy',
@@ -444,6 +445,8 @@ function focusStage() { stage.focus({preventScroll:true}); }
 function beginOnlineChaseRound(district,build) {
   rideSession.exitLocalActivity('online-round');
   race.abandon();
+  // Anchor the shared schedule before assigning any local district spawn.
+  race.freezeEnvironment(race.captureStartEnvironment());
   if (build) {
     race.rider.vehicle=build.vehicle;
     race.rider.bike=build.bike;
@@ -1086,6 +1089,7 @@ async function run() {
       previousCamera, raceTrafficTime(race), trialTraffic(race).vehicles, cars,
       race.worldQuery.rideElevation, getCampusProvider(race.worldQuery.campus, race.worldQuery.mapRevision)?.pitchRemoteRiders
         ? race.worldQuery.riderGrade : null,
+      preferences.trafficHints ? rider : null,
     );
     for(const [index,rival] of aiRiders.entries()) {
       if(roomLimbs[index]) trafficModels.push(...ghostMeshes(rival,roomLimbs[index]));
@@ -1226,6 +1230,7 @@ async function run() {
     priorTimestamp = now;
     if(!race.paused&&!settingsOpen&&!rideClips.playing) waterTime+=dt;
     const chaseSnap = getOnlineRoom() ? getOnlineChaseSnapshot(now) : null;
+    if(chaseSnap?.active) rideSession.syncChaseClock(now,dt);
     const roomRacing = getOnlineRoom()?.state.phase==='race' && !getOnlineRoom().retired && (race.phase!=='free' || Boolean(chaseSnap?.active));
     const freeRunning = !rideClips.playing&&!getOnlineRoom()&&!settingsOpen&&!pendingCampus&&!ui.seedDialog.open&&!ui.friendDialog.open&&!ui.onlineDialog.open&&!ui.medalDialog?.open&&!ui.travelDialog.open;
     const chaseLocked = (!getOnlineRoom() && ShadowChase.phase === 'headstart') ||

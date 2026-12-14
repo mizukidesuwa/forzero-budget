@@ -192,6 +192,22 @@ function trailBoost(traction, speed = 12) {
   return rider;
 }
 
+for (const traction of ['stock','quickEngage','longDrive']) {
+  const rider = trailBoost(traction);
+  for (let i=0; i<framesFor(5) && rider.skill; i++) game.updateVehicleSkill(rider,skillPressed,game.PHYSICS_STEP);
+  assert.equal(rider.boostLocked,true);
+  game.updateVehicleSkill(rider,cruise,game.PHYSICS_STEP);
+  for (let i=0; i<framesFor(7); i++) {
+    if(i===120) rider.tuning = game.buildVehicleTuning('trail', {traction:'stock'});
+    game.updateVehicleSkill(rider,{...skillPressed,brake:i<40},game.PHYSICS_STEP,i>=80);
+    assert.equal(rider.skill,'');
+  }
+  assert.equal(rider.boostBonus,0);
+  game.updateVehicleSkill(rider,cruise,game.PHYSICS_STEP);
+  game.updateVehicleSkill(rider,skillPressed,game.PHYSICS_STEP);
+  assert.equal(rider.skill,'降档增压');
+}
+
 const stockTrail = trailBoost('stock');
 const quickTrail = trailBoost('quickEngage');
 const longTrail = trailBoost('longDrive');
@@ -362,6 +378,18 @@ for (const [vehicle, slot] of [['trail', 'gears'], ['ebike', 'motor'], ['chair',
   assert.equal(rocket.skillForce, 1.45, `${vehicle} can launch again after cooldown`);
 }
 
+{
+  const trial = new game.TimeTrial(event,game.stockBike,'trail',query);
+  assert.notEqual(trial.start(),false);
+  while(trial.phase==='count') trial.step(cruise);
+  trial.rider.speed=7;
+  for(let i=0;i<framesFor(9);i++) game.updateVehicleSkill(trial.rider,skillPressed,game.PHYSICS_STEP);
+  assert.ok(trial.rider.boostLocked && trial.rider.energy===1);
+  assert.ok(trial.rejoin());
+  trial.rider.speed=7;
+  game.updateVehicleSkill(trial.rider,skillPressed,game.PHYSICS_STEP);
+  assert.equal(trial.rider.skill,'','rescue cannot rearm an exhausted, still held boost');
+}
 const originalTunings = game.worldState.vehicleTunings;
 game.worldState.vehicleTunings = { ...originalTunings, trail: { gears: 'rocket' } };
 try {

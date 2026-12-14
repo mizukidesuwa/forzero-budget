@@ -135,7 +135,7 @@ function addOnlinePeer(session,id,offer) {
     }
     if(channel.label!==ONLINE_CHANNEL) {
       channel.close();
-      showOnlineMessage('骑手版本不一致，请更新到支持协议 v5 的版本。');
+      showOnlineMessage('骑手版本不一致，请更新到支持协议 v6 的版本。');
       return;
     }
     peer.channel = channel;
@@ -1130,7 +1130,7 @@ function receiveOnlineRoom(session,state) {
   if (onlineRoom!==session) return;
   if(state.protocol!==tuning190.protocol) {
     leaveOnline(true, session);
-    showOnlineMessage('联机版本不匹配，请更新到支持协议 v5 的版本。');
+    showOnlineMessage('联机版本不匹配，请更新到支持协议 v6 的版本。');
     return;
   }
   const previous = session.state;
@@ -1173,7 +1173,7 @@ function receiveOnlineRoom(session,state) {
     worldState.ui.onlineDialog.close();
   }
   if ((state.phase==='between'||state.phase==='done') && previous.phase!==state.phase) {
-    if (worldState.race.phase==='race'||worldState.race.phase==='count') worldState.race.abandon();
+    if (worldState.race.phase==='race'||worldState.race.phase==='count'||(worldState.race.phase==='free' && worldState.race.rideEnvironment)) worldState.race.abandon();
     if (app.isSettingsOpen()) app.closeSettings();
     showOnlineDialog();
     if (state.phase==='between' && previous.phase==='race' && state.format==='random' && session.id===state.host) {

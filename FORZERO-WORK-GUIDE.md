@@ -22,6 +22,13 @@
 | 生成可离线打开的单模型页面 | [生成器](scripts/lib/asset-preview.mjs)、[作者预览](src/ui/asset-preview.js)、[共享 WebGL2 网格](src/render/preview-mesh.js) | `node scripts/assets.mjs preview emitLeapingCarp`、`node scripts/verify-map-author-editor.mjs` |
 | 无画面检查几何、接地、通行 | [几何报告](src/ui/asset-inspection.js)、[结构诊断](src/ui/asset-structure.js)、[测试场景](scripts/lib/asset-probes.mjs)、[目录回归](scripts/verify-asset-authoring.mjs) | `node scripts/assets.mjs check all --json`、`node scripts/verify-asset-authoring.mjs` |
 
+## 5.5.0 动态校园
+
+- 入口为 src/world/traffic.js。src/data/traffic-session.js 分隔种子与成绩，src/world/environment.js 捕获预览，src/race/ride-launch.js 在校验发车后抽取随机号。房间由 server/room-rules.cjs 统一时段和种子，协议 v6。无版本前缀的原局沿用原时刻表。已记录的环境与成绩证据保留完整种子。
+- src/data/campus-events.js 配置预告、互斥、让行、占道和可通行宽度。src/world/maps/campuses/traffic-sites.js 声明道路和可选转向。src/world/traffic-timetable.js、campus-events.js、traffic-priority.js 建立可直接查询的停车、绕行、车群和让行时间表。src/render/traffic.js 只预测来车提示，不参与物理判定。
+- node scripts/verify-dynamic-campus.mjs 验两校七个时段、时刻表、索引、关闭、重开与四条开碰撞赛线。构建后用 node scripts/verify-traffic-sight.mjs 检查桌面及离线触屏输入，保存晴、雨、夜各交会时刻的画面。对比脚本增加 --traffic=rush --traffic-seed=dc1-1-77，可配合 --course=yuanhe --start=255 或 --course=outer-ring --start=1570。旧构建把相同输入读为普通种子。
+- 联机按 node scripts/verify-four-player.mjs --campus=zzu --route-kind=network --long --drive --rush --network-only 核对四端在相同比赛时刻的车辆空间位置。回归包括 verify-data、verify-ride-controls、verify-deterministic-race、verify-personal-results、verify-replay-record、verify-campuses 和 verify-map-assets-perf --uploads。
+
 ## 生效源码索引
 
 ### 5.2 运行时与模拟

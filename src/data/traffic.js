@@ -1,5 +1,6 @@
 export const trafficRules = {
   seedVersion: 1,
+  sight: {horizon:6.5, fade:1.45, near:10, full:22, lateral:2.6, step:.5, scale:.023, minScale:.58, lift:1.2},
   seedPrefix: 'traffic',
   impact: {
     mass: { bike:1,shared:1.05,ebike:1.35,service:4,shuttle:7,car:13,cab:14,bus:38 },
@@ -49,6 +50,6 @@ export const londonTraffic = {
   lane: 2.05, wideLane: 2.6, busEvery: 4, busesPerRoute: 1,
   reentryDistance: 48, terminalFade: 17, collisionOpacity: .7,
   formation: { sparse: 3, standard: 5, gap: 34, sightDistance: 110, sightDot: .66 },
-  render: { detailDistance: 75, fadeDistance: 166, drawDistance: 190 },
+  render: { detailDistance: 75, fadeDistance: 188, drawDistance: 232 },
   dimensions: { cab: { halfL: 2.25, halfW: .96, height: 1.8 }, bus: { halfL: 4.65, halfW: 1.20, height: 3.8 } },
 };

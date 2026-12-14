@@ -1,6 +1,9 @@
+import { dynamicSeed, sessionSeed, tideAt } from '../data/traffic-session.js';
 import { londonTraffic, trafficRules } from '../data/traffic.js';
 import { clamp, randomSource } from '../core/math.js';
 import { getActiveCampus, getPreferences, worldState } from '../core/state.js';
+import { eventMotion,planEvents,stream } from './campus-events.js';
+import { planRightOfWay } from './traffic-priority.js';
 import { commuteDistance,scheduleCommute } from './commute.js';
 import { commuteRules,trafficAtMinute } from '../data/commute.js';
 import { trafficSources, courseFrame, offsetVertex } from './geometry.js';
@@ -12,8 +15,25 @@ export function trafficPosition(actor, time) {
   const distance=actor.timetable?commuteDistance(actor,time):wrapDistance(start+direction*speed*time,cycle);
   if(distance===null || distance>=path.length) return null;
   const frame = courseFrame(path, distance, actor.loop);
-  const opacity = terminalFade ? clamp(Math.min(distance, path.length - distance) / terminalFade, 0, 1) : 1;
-  return { frame, point: offsetVertex(frame, offset, .042), opacity,
+  const entryAge=time-(actor.revealAt??-Infinity);
+  const motion=actor.action?eventMotion(actor,time,distance):null;
+  const point=offsetVertex(frame,motion?.offset??offset,.042);
+  if(motion?.slope) {
+    const angle=Math.atan2(frame.f[2],frame.f[0])+Math.atan(motion.slope);
+    frame.f=[Math.cos(angle),0,Math.sin(angle)];
+    frame.side=[-frame.f[2],0,frame.f[0]];
+  }
+  // Use world time/distance only. Even at full speed the entry is readable
+  // for four seconds before it can impart an impulse.
+  const sinceEntry = actor.entryGrace && terminalFade
+    ? (direction > 0 ? distance : path.length-distance) / speed : Infinity;
+  const opacity = sinceEntry < Infinity
+    ? clamp(Math.min(sinceEntry / commuteRules.entryFade,
+        (direction > 0 ? path.length-distance : distance) / terminalFade), 0, 1)
+    : terminalFade ? clamp(Math.min(distance, path.length - distance) / terminalFade, 0, 1) : 1;
+  return { frame, point, opacity:Math.min(motion?.opacity??1,opacity,clamp(entryAge/commuteRules.entryFade,0,1)),
+    entering: motion?.entering || Math.min(sinceEntry,entryAge) < commuteRules.entryGrace,
+    signal:motion?.signal,behavior:motion?.state,
     pedal:actor.pedalModel && Math.floor(distance/commuteRules.pedalMeters)%2===1 };
 }
 
@@ -99,19 +119,27 @@ export function knownTrafficPreference(value) {
 
 // Only live input reads wall time. Fixed-step simulation and replay consume
 // a frozen mode, including rooms created with the host's local time.
-let sampledMinute=-1,localDensity;
-export function liveTraffic(value) {
-  if(value!=='auto') return knownTraffic(value);
+let sampledMinute=-1,localDensity,localTide;
+export function liveTide() {
   const minute=Math.floor(Date.now()/60000);
   if(minute!==sampledMinute) {
     const clock=new Date(minute*60000);
-    localDensity=trafficAtMinute(clock.getHours()*60+clock.getMinutes());
+    const minutes=clock.getHours()*60+clock.getMinutes();
+    localDensity=trafficAtMinute(minutes);
+    localTide=tideAt(minutes);
     sampledMinute=minute;
   }
+  return localTide;
+}
+
+export function liveTraffic(value) {
+  if(value!=='auto') return knownTraffic(value);
+  liveTide();
   return localDensity;
 }
 
 export function trafficSeedFor(event, round) {
+  if (round?.trafficMinute != null) return sessionSeed(tideAt(round.trafficMinute),round.trafficSeed);
   if (round) return round.trafficSeed ?? (event.id + ':' + round.goAt);
   if (event?.seed) return event.seed;
   const variant = event?.variant
@@ -126,7 +154,7 @@ export function trafficSeedFor(event, round) {
 }
 
 /** @param {number[] | null} [spawn] @param {number | null} [heading] */
-export function makeTrafficFormation(actors, mode, seed, spawn = null, countdown = 3, heading = null) {
+export function makeTrafficFormation(actors, mode, seed, spawn = null, countdown = 3, heading = null, gates = []) {
   if (mode === 'off') return [];
   let hash = 2166136261;
   for (const ch of String(seed)) hash = Math.imul(hash ^ ch.charCodeAt(0), 16777619);
@@ -191,7 +219,29 @@ export function makeTrafficFormation(actors, mode, seed, spawn = null, countdown
     }
     lineup.push(...placed);
   }
-  return lineup.concat(scheduleCommute(scheduled,mode,random,spawn,countdown,heading));
+  const commuters=dynamicSeed(seed)?scheduled.flatMap((line,index)=>
+    scheduleCommute([line],mode,stream(seed+':line:'+index),spawn,countdown,heading)):
+    scheduleCommute(scheduled,mode,random,spawn,countdown,heading);
+  const vehicles=lineup.concat(commuters);
+  if(dynamicSeed(seed)) {
+    for(const actor of vehicles) {
+      actor.entryGrace=true;
+      if(!actor.loop && !actor.terminalFade) {
+        const {rows}=actor.path,first=rows[0].p,last=rows.at(-1).p;
+        if(Math.hypot(first[0]-last[0],first[2]-last[2])>commuteRules.pitch) {
+          actor.terminalFade=commuteRules.fade;
+          actor.collisionOpacity=commuteRules.collisionOpacity;
+        }
+      }
+    }
+    const district=scheduled.find(actor=>actor.district)?.district;
+    if(district) {
+      const events=planEvents(district,mode,seed,gates,spawn,countdown);
+      planRightOfWay(vehicles,events);
+      vehicles.push(...events);
+    }
+  }
+  return vehicles;
 }
 
 export function trialTraffic(trial) {
@@ -205,17 +255,27 @@ export function trialTraffic(trial) {
   const sameScene=cache?.campus===activeCampus && cache.revision===revision;
   const auto=!session && prefs?.traffic==='auto';
   const time=trial.freeClock??0;
-  if(sameScene && cache.mode===mode && cache.auto===auto) {
+  const tide=session?0:liveTide();
+  if(sameScene && cache.mode===mode && cache.tide===tide) {
     if(!cache.incoming || Math.abs(time-cache.checked)<commuteRules.transitionSeconds) return cache;
-  } else if(auto && sameScene && cache.auto) {
-    cache.incoming=makeTrafficFormation(trafficSources(),mode,'free:'+activeCampus);
-    cache.outgoing=cache.vehicles;
-    cache.admitted=[];
-    cache.mode=mode;
-  } else return trial.freeTraffic={
-    mode,campus:activeCampus,revision,auto,
-    vehicles:makeTrafficFormation(trafficSources(),mode,'free:'+activeCampus),
-  };
+  } else {
+    const nonce=sameScene?cache.nonce:session?.state.round?.trafficSeed ?? crypto.getRandomValues(new Uint32Array(1))[0];
+    const seed=sessionSeed(tide,nonce);
+    const incoming=makeTrafficFormation(trafficSources(),mode,seed);
+    // Fade in nearby traffic at the free-ride clock. Later entries
+    // from the ends of open routes already have a timed approach.
+    if(!sameScene && trial.rider?.position && !session) {
+      const [x,,z]=trial.rider.position;
+      for(let i=incoming.length-1;i>=0;i--) {
+        const p=trafficPosition(incoming[i],time)?.point;
+        if(p && Math.hypot(p[0]-x,p[2]-z)<commuteRules.spawnRadius) incoming[i].revealAt=time;
+      }
+    }
+    if(!sameScene || mode==='off') {
+      return trial.freeTraffic={mode,campus:activeCampus,revision,auto,seed,nonce,tide,vehicles:incoming};
+    }
+    Object.assign(cache,{incoming,outgoing:cache.vehicles,admitted:[],mode,auto,seed,tide});
+  }
   // Keep close traffic on its current trajectory, and introduce the next
   // timetable at a distance so a period change cannot spawn a car on the rider.
   const [x,,z]=trial.rider.position;
@@ -240,7 +300,7 @@ export function stageRaceTraffic(trial, environment = null) {
   trial.trafficElapsed = 0;
   trial.raceTraffic = {
     mode, seed,
-    vehicles: makeTrafficFormation(trafficSources(), mode, seed, trial.rider.position, trial.countdown, trial.rider.heading),
+    vehicles: makeTrafficFormation(trafficSources(), mode, seed, trial.rider.position, trial.countdown, trial.rider.heading,trial.event.gates),
   };
 }
 

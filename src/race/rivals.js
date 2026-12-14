@@ -2,6 +2,8 @@
 
 import { add, clamp, dot, mix, scale, subtract } from '../core/math.js';
 import { packPose, replayAt } from '../replay/ghost.js';
+import { encounterRules as traffic } from '../data/campus-events.js';
+import { cachedTrafficPosition, trafficCandidates } from '../world/traffic.js';
 import { courseFrame } from '../world/geometry.js';
 import { createWorldQuery } from '../world/query.js';
 import { getCampusProvider } from '../world/registry.js';
@@ -16,6 +18,34 @@ import { benchmarkRules, draftingRules, rivalDrivers, rivalRules, rivalStartProt
 export { rivalDrivers, rivalStartProtection } from '../data/race.js';
 
 /** @typedef {import('./time-trial.js').TimeTrial} TimeTrial */
+/** @typedef {{until:number,shift:number,rate:number}} Avoidance */
+/** @type {WeakMap<Rival,Avoidance>} */
+const avoidance=new WeakMap();
+
+/** @param {TimeTrial} trial @param {Rival} actor @param {RivalPose} old @param {number} t @param {number} maxLane */
+function readTraffic(trial,actor,old,t,maxLane) {
+  if(!trial.rideEnvironment?.collision || !trial.raceTraffic?.vehicles.length) return null;
+  const prior=avoidance.get(actor);
+  if(prior && prior.until>t) return prior;
+  const [x,y,z]=old.position,fx=Math.cos(old.heading),fz=Math.sin(old.heading);
+  let nearest=Number(traffic.avoidanceLook);
+  const result={until:t+traffic.avoidancePeriod,shift:0,rate:1};
+  for(const van of trafficCandidates(trial.raceTraffic.vehicles,t,x,z,nearest)) {
+    const pose=cachedTrafficPosition(van,t);
+    if(!pose || pose.entering || pose.opacity<(van.collisionOpacity??0)) continue;
+    const [px,,pz]=pose.point,dx=px-x,dz=pz-z;
+    const gap=dx*fx+dz*fz,side=dz*fx-dx*fz;
+    if(gap<0 || gap>nearest || Math.abs(side)>van.halfW+traffic.avoidanceGap ||
+      Math.abs(trial.worldQuery.rideElevation(px,pz)-y)>rivalRules.maxHeight) continue;
+    nearest=gap;
+    const move=(side>=0?-1:1)*(van.halfW+traffic.avoidanceGap-Math.abs(side));
+    const target=actor.lanePosition+move;
+    if(Math.abs(target)<=maxLane) result.shift=target-actor.lane;
+    else result.rate=clamp((gap-van.halfL)/traffic.avoidanceLook,.25,1);
+  }
+  avoidance.set(actor,result);
+  return result;
+}
 /** @typedef {keyof typeof rivalRules.difficulty} AiDifficulty */
 /** @typedef {keyof typeof draftingRules.vehicles} Vehicle */
 /** @typedef {'aggressive' | 'drafter' | 'steady'} RivalStyle */
@@ -291,7 +321,8 @@ export function stepRivals(trial, dt) {
       const passOffset = player ? (player.side >= 0 ? -Math.min(1.5, maxLane) : Math.min(1.5, maxLane))
         : slingshotCut || defendShift || yieldShift || (crowded ? (actor.place % 2 ? -.45 : .45) : 0);
       const press = contactEnabled ? pressLane(actor, old, trial.rider, roadHalf, contactTime) : null;
-      const desired = clamp(press ?? actor.lane + passOffset, -maxLane, maxLane) * (1 - turn * .35);
+      const trafficPlan=readTraffic(trial,actor,old,sinceGo,maxLane);
+      const desired = clamp(press ?? actor.lane + (trafficPlan?.shift || passOffset), -maxLane, maxLane) * (1 - turn * .35);
       actor.lanePosition = mix(actor.lanePosition, desired, 1 - Math.exp(-3.4 * dt));
 
       const inCorner = Math.abs(old.steering) >= rivalRules.maximumCurve;
@@ -330,7 +361,7 @@ export function stepRivals(trial, dt) {
       const boost = actor.clock > elapsedMs + rivalRules.tactics.scheduleLeadMarginMs ? 1 + (rawBoost - 1) * .25 : rawBoost;
       const maxRate = boost * Math.max(.55, 1 + (actor.speedOffset ?? 0));
       const rate = player ? Math.min(maxRate, followSpeed / Math.max(1, old.speed)) : maxRate;
-      actor.clock = Math.min(actor.run.time, actor.clock + activeTime * 1000 * rate);
+      actor.clock = Math.min(actor.run.time, actor.clock + activeTime * 1000 * rate * (trafficPlan?.rate??1));
     }
     const pose = actor.pose = rivalPose(trial.event, actor, trial.worldQuery);
     pose.startProtected = sinceGo < rivalStartProtection;

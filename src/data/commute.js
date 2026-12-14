@@ -1,9 +1,9 @@
 // @ts-check
 /** Travel in metres and seconds. Lane offsets are measured from the path centre. */
 export const commuteRules=Object.freeze({
-  motorRender:{detailDistance:60,fadeDistance:120,drawDistance:148},
-  cycleRender:{detailDistance:38,fadeDistance:84,drawDistance:110},
-  transitionRange:85,transitionSeconds:1,
+  motorRender:{detailDistance:60,fadeDistance:184,drawDistance:226},
+  cycleRender:{detailDistance:38,fadeDistance:164,drawDistance:204},
+  entryGrace:5.5,entryFade:1.65,transitionRange:244,transitionSeconds:1,
   bucketSeconds:.5,cellSize:64,guard:24,near:10,fade:18,reentry:42,collisionOpacity:.7,
   pitch:3.5,bendScale:.45,stopSeconds:4,brakingDistance:18,spawnRadius:31,sight:110,sightDot:.66,
   pedalMeters:2,groupSpacing:8,spacingJitter:.14,

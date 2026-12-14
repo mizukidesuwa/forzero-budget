@@ -1,3 +1,4 @@
+import { campusEdges } from '../data/campus-survey.js';
 import { createRangeDrawer } from './range-drawer.js';
 import { compactStaticVertices, enableStaticAttributes } from './static-vertices.js';
 import { bakeCloudDensity } from './cloud-texture.js';
@@ -399,7 +400,7 @@ export function renderer(canvas, lakeBounds = []) {
       for (const batch of propBatches) {
         if (!batch.castsShadow) continue;
         gl.bindVertexArray(batch.mesh.vao);
-        gl.drawElementsInstanced(gl.TRIANGLES, batch.mesh.count, gl.UNSIGNED_INT, batch.mesh.offset, Math.ceil(batch.count * density));
+        gl.drawElementsInstanced(gl.TRIANGLES, batch.mesh.count, gl.UNSIGNED_INT, batch.mesh.offset, Math.ceil(batch.count * (batch.kind==='street'?1:density)));
       }
       gl.bindVertexArray(null);
     }
@@ -626,7 +627,12 @@ export function renderer(canvas, lakeBounds = []) {
     if (foliageList.length) {
       surfacePass(foliageSurface, camera.vp, camera.eye, csm.farLight, nearLight, size, time, foliageList, lighting);
     }
-    const visibleProps = visiblePropBatches(world.roadsideProps?.batches, frustum, camera.eye, graphics.propDistance);
+    const visibleProps = visiblePropBatches(world.roadsideProps?.details, frustum, camera.eye, graphics.propDistance);
+    const streets = visiblePropBatches(world.roadsideProps?.streets, frustum, camera.eye, campusEdges.fade[1]);
+    if (streets.length) {
+      surfacePass(propSurface, camera.vp, camera.eye, csm.farLight, nearLight, size, time, streets,
+        { ...lighting, propFade:campusEdges.fade }, (batches, uniforms) => drawPropBatches(batches, uniforms, 1));
+    }
     if (visibleProps.length) {
       surfacePass(propSurface, camera.vp, camera.eye, csm.farLight, nearLight, size, time, visibleProps, lighting,
         (batches, uniforms) => drawPropBatches(batches, uniforms, graphics.propDensity));

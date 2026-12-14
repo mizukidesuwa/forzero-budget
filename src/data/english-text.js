@@ -4,6 +4,8 @@ import { shunde2English } from './shunde2-places.js';
 // English translations keyed by the original built-in UI text.
 export const englishText = {
   ...campusEnglish,
+  '来车提示':'Approaching traffic',
+  '预计交会时标出来车，横向箭头表示汇入方向':'Mark projected conflicts. Side arrows indicate crossing direction.',
   '旧版车流':'Previous traffic rules',
   '地图视角':'Map controls','放大地图':'Zoom in','缩小地图':'Zoom out','定位骑手':'Locate rider','恢复全图':'Full map',
   '看选线':'Fit route','收起面板':'Hide panel','展开面板':'Show panel','路线里程':'Route distance',
@@ -904,7 +906,7 @@ export const englishText = {
   "违禁": "Banned",
   "标准骑手": "Standard Rider",
   "默认 · 山地骑手": "Default · Trail rider",
-  "骑手版本不一致，请更新到支持协议 v5 的版本。": "Rider versions differ. Update to a version that supports protocol v5.",
+  "骑手版本不一致，请更新到支持协议 v6 的版本。": "Rider versions differ. Update to a version that supports protocol v6.",
   "与一位骑手的连接遇到问题。可重新进房，或切换网络后重试。": "Connection to a rider failed. Rejoin the room or try another network.",
   "信令发送失败，可重新进房重试。": "Could not send connection data. Rejoin the room to retry.",
   "积分联赛": "Points League",
@@ -973,7 +975,7 @@ export const englishText = {
   "这个浏览器无法建立 WebRTC 连接。": "This browser cannot establish a WebRTC connection.",
   "输入房主 IP 加入房间；如需自己建房，请通过「启动游戏.bat」打开。": "Enter the host IP to join. To host a room, start the game with “启动游戏.bat”.",
   "房间赛道与本机版本不一致。": "The room’s course differs from your local version.",
-  "联机版本不匹配，请更新到支持协议 v5 的版本。": "Multiplayer version mismatch. Update to a version that supports protocol v5.",
+  "联机版本不匹配，请更新到支持协议 v6 的版本。": "Multiplayer version mismatch. Update to a version that supports protocol v6.",
   "房间连接已关闭，请重新进房。": "The room connection closed. Rejoin the room.",
   "正在重新连接房间服务…": "Reconnecting to the room…",
   "请输入房主 IP 地址。": "Enter the host IP address.",

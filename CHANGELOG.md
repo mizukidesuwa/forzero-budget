@@ -1,5 +1,14 @@
 # 更新日志（CHANGELOG）
 
+## 5.5.0 — 动态校园与交通系统
+
+- **越野小摩托**　修复储备用尽后长按 Shift 或触屏技能键反复增压的问题。松键并恢复到 25% 储备可再次触发。原厂平路 30 秒从 981 次变为 1 次，末速从 81.69 回到 76.00 km/h。快接合与长效配件同样只触发一次，保留独立火箭助推。
+- **提前观察**　外围机动车和两轮统一使用远景轮廓、实例渐隐与端点保护。可选的来车提示按预计交会方向显示。计时关闭车流时一并关闭车群、临停和养护。仅关闭碰撞仍可观察交通。
+- **两校骑行**　广工外环、生活区、广工通道和郑大天健大道、四园及外围道路接入分时车群、校门汇入、路口让行、接驳临停、借道超车与养护锥桶。新增站台、围栏、停车、街铺和远景楼群，保留真实路网、林坡标记与地图包修订。
+- **联机与复现**　使用协议 v6，联机各端须升级。服务端统一发车种子与交通时段。重开普通比赛更换路况，好友影子保留精确环境，个人成绩按相同时段与规则比较。保留旧种子读取、历史成绩和无车流成绩，不迁移玩家存档。
+- **开发与验证**　主要入口为 src/ride/physics.js、src/race/ride-launch.js、src/world/{traffic,campus-events,traffic-priority}.js、src/render/{traffic,roadside-props}.js 和 server/room-rules.cjs。验证命令见 FORZERO-WORK-GUIDE.md 的 5.5.0 节。原资产、性能、路线与模拟基线均未重采。桌面启动器优先识别相邻的 5.4.1 安装目录，旧目录只读。
+- **本地验收**　verify-data、verify-ride-controls、verify-dynamic-campus、verify-personal-results、verify-replay-record、verify-campuses（含浏览器与双向林坡）、verify-map-assets-perf --uploads、server/verify、lint、typecheck、build:release -- --bundle-node 和 verify-desktop-start 通过。高峰开碰撞骑完大学城双环、东区早八、元和书香线与四园南行，35 个检查门全部通过，无救援。Chrome 158、RTX 5070 Ti Laptop、同机 1280×720 快速分辨率和 FXAA，对照两校各三轮，平均帧间隔均约 3.33 ms。七图四轮采样稳态堆峰值 413 MiB，切图峰值 469 MiB。触屏数据来自浏览器模拟。
+
 ## 5.4.1 — 双校越野赛道修复
 
 - 修复郑大「厚山越野」和广工「南坡林径」的检查门、横幅、方向箭头和刹车线埋入山坡的问题。两校通过 `src/world/maps/campuses/provider.js` 按骑行地形放置赛道标记。保留原路网修订、赛道布局、计时、成绩和录像。

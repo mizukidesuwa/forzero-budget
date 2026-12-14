@@ -121,7 +121,7 @@ export function readGroupedPersonalResult(raw, key, currentEvent) {
     const catalog = /** @type {Record<string, Record<string, Record<string, number>>>} */ (tuning.prices);
     const parts = catalog[conditions.vehicle];
     if (!score || score.schemaVersion !== 1 || score.personalEligible !== true || !score.attemptId ||
-        run.unranked || run.blind || run.vehicle !== conditions.vehicle || run.environment !== conditions.environmentKey ||
+        run.unranked || run.blind || run.vehicle !== conditions.vehicle || run.environment !== score.environmentKey ||
         !Object.hasOwn(catalog, conditions.vehicle) || run.time > recordingRules(conditions.vehicle,score.routeRef?.source==='network').limit ||
         scoreGroupKey('personal', score) !== scoreGroupKey('personal', conditions) ||
         !validResultTiming(run.time, run.splits) || !Array.isArray(run.samples) ||
@@ -135,7 +135,7 @@ export function readGroupedPersonalResult(raw, key, currentEvent) {
 
     const ref = score.routeRef;
     if (!ref || ref.campus !== conditions.mapId || ref.mapRevision !== conditions.mapRevision || ref.layout !== conditions.layout) return null;
-    const allowedMedals = !reason && score.medalEnvironmentKey === conditions.environmentKey && Array.isArray(run.medals)
+    const allowedMedals = !reason && score.medalEnvironmentKey === score.environmentKey && Array.isArray(run.medals)
       ? mergeRaceMedals(run.medals.filter(receipt => receipt?.time >= run.time &&
           receipt.time <= recordingRules(conditions.vehicle,score.routeRef?.source==='network').limit &&
           awardTier(receipt.time, receipt.thresholds) === receipt.tier))
@@ -153,7 +153,7 @@ export function readGroupedPersonalResult(raw, key, currentEvent) {
       else {
         if (!validResultTiming(run.time,run.splits,event.gates.length)) return null;
         if (verifiedHistoricalTraffic(event,conditions.environmentKey)) reason||='旧版车流';
-        else if (!rideEnvironmentFromKey(event,conditions.environmentKey)) return null;
+        else if (!rideEnvironmentFromKey(event,score.environmentKey)) return null;
       }
       return { run, conditions, reason, medals: allowedMedals };
     }

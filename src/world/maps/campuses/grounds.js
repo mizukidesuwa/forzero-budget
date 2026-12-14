@@ -249,13 +249,15 @@ export function buildCampusTraffic({lines}) {
   const models=cars.map((paint,i)=>{
     const shape=new Shape();
     emitCityTrafficVehicle({paint,bus:i===cars.length-1},{shape});
-    return shape;
+    const lodModel=new Shape();
+    emitCityTrafficVehicle({paint,bus:i===cars.length-1,detail:false},{shape:lodModel});
+    return {model:shape,lodModel};
   });
   for(const {path,kind} of lines) {
     if(kind!=='city'||path.length<roadLength) continue;
     for(let i=0;i<models.length;i++) {
       const bus=i===models.length-1,direction=i%2?-1:1;
-      cityVehicles.push({path,direction,offset:direction*path.width*lane,model:models[i],kind:bus?'bus':'car',
+      cityVehicles.push({path,direction,offset:direction*path.width*lane,...models[i],kind:bus?'bus':'car',
         halfL:bus?4.4:2.25,halfW:bus?1.22:.96,speed:roadSpeed,start:(i+.5)*path.length/models.length,
         formation,terminalFade,reentryDistance,collisionOpacity});
     }

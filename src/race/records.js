@@ -1,6 +1,7 @@
 import { ROAD_Y, clamp, lerpPoint, mix } from '../core/math.js';
 import { courseVariantSuffix } from './course-variants.js';
-import { previousTrafficKey,knownRaceEnvironmentKey, raceEnvironmentKey } from './environment-key.js';
+import { dynamicSeed, trafficGroup } from '../data/traffic-session.js';
+import { readRaceEnvironmentKey, previousTrafficKey,knownRaceEnvironmentKey, raceEnvironmentKey } from './environment-key.js';
 import { worldState } from '../core/state.js';
 import { bindGameplayProfile } from '../core/gameplay-profiles.js';
 import {
@@ -78,7 +79,7 @@ export function readRecord(event, key, vehicle = 'bike', environment = null, sto
     const r = group ? score?.run : JSON.parse(raw);
     if (!r || r.unranked || r.blind || score?.reason || !validResultTiming(r.time, r.splits, event.gates.length, group ? 0 : null) ||
         r.time > recordingRules(vehicle,Boolean(event.networkEdges)).limit) return null;
-    if (environment !== null && (r.environment !== environment || r.vehicle !== vehicle)) return null;
+    if (environment !== null && (trafficGroup(r.environment) !== trafficGroup(environment) || r.vehicle !== vehicle)) return null;
     if (!group && !validReplay(r, event.gates.length)) return null;
     const result = { ...r, ...(score && { medals: score.medals }) };
     if (includeReplayDetails) {
@@ -114,13 +115,24 @@ export function personalResultHistory(event, vehicle, environment, storage = bin
     if (!key || key === activeKey) continue;
     const group = personalGroupConditions(key);
     if (!group || group.mapId !== current?.mapId || group.routeKey !== current?.routeKey ||
-        (group.environmentKey !== environment && group.environmentKey!==previousTrafficKey(environment)) || group.vehicle !== vehicle) continue;
+        (group.environmentKey !== trafficGroup(environment) && group.environmentKey!==previousTrafficKey(environment)) || group.vehicle !== vehicle) continue;
     const result = readGroupedPersonalResult(storage.getItem(key), key, event);
     if (result) rows.push({
       ...result, reason: result.reason || (current && scoreDifference(group, current)) || '规则未核实',
     });
   }
-  for (const key of new Set([legacyCheckpointRecordKey(event, vehicle, environment), base, recordKey(event, vehicle),
+  // Old ungrouped saves are keyed by the exact environment. Preserve their
+  // medal evidence when the preview uses a different per-attempt nonce.
+  const legacyKeys=[];
+  for(const key of keys) {
+    if(!key?.startsWith(base+environmentRecordMarker)) continue;
+    const candidate=checkpointRecordEnvironment(key);
+    const identity=readRaceEnvironmentKey(candidate);
+    if(candidate && identity && dynamicSeed(identity.trafficSeed) &&
+      (trafficGroup(candidate)===trafficGroup(environment) || raceEnvironmentKey(event,{...identity,
+        trafficSeed:null,windMode:identity.wind?.mode,windSeed:identity.wind?.seed})===environment)) legacyKeys.push(key);
+  }
+  for (const key of new Set([...legacyKeys,legacyCheckpointRecordKey(event, vehicle, environment), base, recordKey(event, vehicle),
     ...(vehicle === 'bike' && event.oldKey ? [event.oldKey] : [])])) {
     try {
       const run = JSON.parse(storage.getItem(key));

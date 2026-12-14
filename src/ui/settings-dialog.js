@@ -198,6 +198,7 @@ export function createSettingsController({
     applyHudScale();
     if (stage.dataset.cameraView !== preferences.cameraView) bumpCameraRevision();
     showCameraMode(stage, ui, preferences.cameraView);
+    ui.settingsTrafficHints.checked = preferences.trafficHints !== false;
     ui.settingsTraffic.value = preferences.traffic;
     ui.settingsTraffic.disabled = Boolean(getOnlineRoom());
     ui.settingsCollision.disabled = Boolean(getOnlineRoom()) || preferences.traffic === 'off';
@@ -536,7 +537,7 @@ export function createSettingsController({
         else savePreferences();
       });
     }
-    for (const [key, control] of [['ghost', ui.settingsGhost], ['brakeLine', ui.settingsBrakeLine], ['cameraMotion', ui.settingsCameraMotion], ['sound', ui.settingsSound], ['collision', ui.settingsCollision], ['fps', ui.settingsFps]]) {
+    for (const [key, control] of [['ghost', ui.settingsGhost], ['brakeLine', ui.settingsBrakeLine], ['cameraMotion', ui.settingsCameraMotion], ['sound', ui.settingsSound], ['trafficHints', ui.settingsTrafficHints], ['collision', ui.settingsCollision], ['fps', ui.settingsFps]]) {
       if (!control) continue;
       control.addEventListener('change', () => {
         preferences[key] = control.checked;
