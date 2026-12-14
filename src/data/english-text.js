@@ -5,7 +5,7 @@ import { shunde2English } from './shunde2-places.js';
 export const englishText = {
   ...campusEnglish,
   '武汉理工大学 · 鉴湖街区':'Wuhan University of Technology · Jianhu District',
-  '在武汉理工大学自由骑行时，打开「设置 → 常规与画面 → 武理的一天」。停稳后可在站点乘校车，随时退出并保留剧情进度。':'While riding freely at WHUT, go to Settings → General & graphics → A day at WHUT. Brake to a stop to board a shuttle. You can leave and resume the story at any time.',
+  '抵达武汉理工大学后，打开「设置 → 常规与画面 → 武理的一天」。停稳后可在站点乘校车，随时退出并保留剧情进度。':'After arriving at WHUT, go to Settings → General & graphics → A day at WHUT. Brake to a stop to board a shuttle. You can leave and resume the story at any time.',
   '今日':'Today','上车':'Board','跳过行程':'Skip ride','WHUT　/　武理的一天':'WHUT / A day on campus','退出彩蛋':'Leave story',
   '单人剧情彩蛋 · 校车与作息为游戏改编':'Solo story · Fictional schedules','开启彩蛋':'Start story','从早晨重来':'Restart morning',
   '武汉理工大学':'Wuhan University of Technology','武理的一天':'A day at WHUT','南湖智园站':'Nanhu · Zhiyuan',
