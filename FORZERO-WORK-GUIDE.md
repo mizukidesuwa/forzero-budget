@@ -2,6 +2,11 @@
 
 本文档是源码、构建和验证的按需索引，不是第二份开发规则。规则只看仓库根目录的 AGENTS.md。
 
+### 触屏旅行与资源回收 · 5.7.1
+
+- `src/core/sign-source.js` 保存路牌绘制参数，`src/render/mesh-resources.js` 按来源管理纹理。触屏宽度上限在 `src/data/display-resolution.js`。旅行目的地预加载见 `src/ui/medal-travel.js`。切图顺序和失败回滚见 `src/runtime/world-lifecycle.js`。
+- 运行 `node scripts/verify-whut-browser.mjs --build=dist-v2 --platform=mobile --memory` 或 `npm run verify:all -- --check=touch-travel`，覆盖三倍像素密度的竖屏出发、深大与武理往返、横竖屏切入广工和郑大、大地图缩放定位和栖霭湖按需加载。检查画布复用、纹理释放和 WebGL 错误。浏览器报告的堆和缓冲区采样不能代替 iPhone 真机进程测量。
+
 ### 游戏手机与剧情工坊 · 5.7.0
 
 - [剧情包作者指南](src/world/maps/UGC.md#制作配套剧情) 与 [深大示例](scripts/fixtures/phone-story.json)。src/ui/phone/shell.js 管页面和清理，install.js 装配受限接口，ride-apps.js、story-apps.js 实现仪表、地图、消息及日程。src/ui/ride-status.js 显示节点声明的提示。样式见 src/styles/phone.css。

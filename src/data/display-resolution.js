@@ -1,6 +1,9 @@
 // @ts-check
 import { frameTiming } from './frame-timing.js';
 
+// Logical label sizes stay independent of screen orientation and device pixel ratio.
+export const touchSignWidth = 512;
+
 export const nearShadowResolution = Object.freeze({
   economy: 384, compact: 640, full: 1024, clear: 1792, enterCompact: 480, leaveCompact: 540,
 });

@@ -104,6 +104,7 @@ const stage = byId('stage');
 const canvas = byId('world');
 const motion = matchMedia('(prefers-reduced-motion: reduce)');
 const touchDriving = matchMedia('(pointer: coarse)');
+const touchDevice = touchDriving.matches || navigator.maxTouchPoints > 0;
 
 export const PREF_KEY='szu-litchi-display-1';
 const defaultPreferences={...displayPreferences(),ghost:true,brakeLine:true,cameraMotion:false,weather:'day',sound:true,soundVolume:soundVolumeRange.defaultValue,collision:false,trafficHints:true,traffic:'sparse',touchSize:interfaceScale.normal,hudScale:'auto',cameraView:'third',windSpeed:0,windDir:0,fps:true};
@@ -652,6 +653,7 @@ const settings = createSettingsController({
 });
 
 const medalTravel = createMedalTravelController({
+  allowPreload: !touchDevice,
   ui,
   race,
   stage,
@@ -895,7 +897,7 @@ async function run() {
   void initCustomSounds();
   if (desktopInstallId) await desktopStartup;
   let gpu;
-  try { gpu = renderer(canvas); }
+  try { gpu = renderer(canvas, [], { touch: touchDevice }); }
   catch (error) {
     console.error(error);
     unavailable('当前浏览器无法启动 3D。请用支持 WebGL 2 的浏览器打开，或查看俯视地图。');
@@ -1312,8 +1314,7 @@ async function run() {
   ready = true;
   document.getElementById('bootLoader')?.setAttribute('hidden','');
   update(performance.now());
-  // Prepare the built-in mountain's static surfaces after the first playable frame.
-  if (window.requestIdleCallback) window.requestIdleCallback(() => getCampusProvider('shunde2')?.prepareScene?.());
+  if (!touchDevice) window.requestIdleCallback?.(medalTravel.preloadDestinations);
 }
 
 bindSaveUi({

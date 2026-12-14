@@ -241,6 +241,21 @@ export class SceneShape extends Shape {
     this.vertices = [];
   }
 
+  /** Reserve a contiguous prefix for indexed copies, followed by normal vertex emission.
+   * @param {number} count @param {number} [capacity] @returns {Float64Array} */
+  resizeVertices(count, capacity = count) {
+    const used = count * 11;
+    if (capacity < count) throw new RangeError('Insufficient vertex capacity');
+    if (capacity * 11 > this.storage.length) {
+      const next = new Float64Array(capacity * 11);
+      next.set(this.vertices);
+      this.storage = next;
+    } else if (used > this.used) this.storage.fill(0, this.used, used);
+    this.used = used;
+    this.view = this.storage.subarray(0, used);
+    return this.view;
+  }
+
   /** @param {number[]} p @param {number[]} n @param {number[]} c
    * @param {number} [u] @param {number} [v] @returns {number} */
   vertex(p, n, c, u = 0, v = 0) {

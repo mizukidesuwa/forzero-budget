@@ -1,5 +1,5 @@
 import { IDENTITY, ROAD_Y, add, scale } from '../core/math.js';
-import { Shape, readShapeGeometry } from '../core/shape.js';
+import { SceneShape, Shape, readShapeGeometry } from '../core/shape.js';
 import { worldState } from '../core/state.js';
 import { groundCover as coverLayout, groundMeshBatching } from '../data/map-assets.js';
 import { brakingPaint } from '../race/records.js';
@@ -10,6 +10,7 @@ import {
 import { getCampusProvider } from '../world/registry.js';
 import { courseDeckRiseAt } from '../world/query.js';
 import { shunde2Road } from '../data/shunde2-road.js';
+import { releaseStaging } from './mesh-resources.js';
 import { meshCells } from './bounds.js';
 import { sculptFoliageShape } from './foliage-sculpt.js';
 import { emitTrafficChevron } from '../world/assets/index.js';
@@ -77,6 +78,8 @@ export function courseDecor(gpu, event, stage) {
 
 function releaseShapes(...shapes) {
   for (const shape of shapes) {
+    // Prepared layers can be shared between visits. SceneShape owns its storage.
+    if (shape instanceof SceneShape) releaseStaging(shape.vertices);
     shape.clearGeometry();
     if (shape.lodEllipsoids) shape.lodEllipsoids.length = 0;
   }

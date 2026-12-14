@@ -1,13 +1,15 @@
 import { groundCoverPixels } from '../src/render/ground-cover.js';
 import { groundCover } from '../src/data/map-assets.js';
 import { stoneParapetStyle } from '../src/data/map-authoring.js';
+import { createSignRasterizer, signSource } from '../src/core/sign-source.js';
+import { touchSignWidth } from '../src/data/display-resolution.js';
 import { SceneShape } from '../src/core/shape.js';
 import { cross, dot, subtract } from '../src/core/math.js';
 import { compactStaticVertices, staticStride, enableStaticAttributes } from '../src/render/static-vertices.js';
 import { verifyLakeArchitecture } from './lib/verify-lake-architecture.mjs';
 import { emitFrontageCourse } from '../src/world/assets/index.js';
 import { frontageMaterial } from '../src/data/map-assets.js';
-import { createLabelTextures, uploadStaticInstances } from '../src/render/mesh-resources.js';
+import { createLabelTextures, releaseStaging, uploadStaticInstances } from '../src/render/mesh-resources.js';
 import assert from 'node:assert/strict';
 import { createTerrainField } from '../src/render/terrain-field.js';
 import { sculptFoliageShape } from '../src/render/foliage-sculpt.js';
@@ -91,6 +93,25 @@ verifyLakeArchitecture();
   assert.equal(staged.indices.length, 0);
   assert.equal(staged.vertex([1,2,3], [0,1,0], [1,1,1]), 0);
   assert.equal(staged.vertices.length, 11);
+}
+
+// Retained views only belong to the current scene. Older engines still clear
+// geometry through the regular lifecycle when transfer is unavailable.
+{
+  const stage = new SceneShape();
+  const prefix = stage.resizeVertices(2, 8);
+  prefix[0] = 42;
+  stage.resizeVertices(1);
+  assert.equal(stage.vertex([1,2,3], [0,1,0], [1,1,1]), 1);
+  assert.equal(stage.vertices[0], 42);
+  assert.equal(stage.vertices.buffer, prefix.buffer);
+  releaseStaging(stage.vertices);
+  if (ArrayBuffer.prototype.transfer) assert.equal(prefix.byteLength, 0);
+  stage.clearGeometry();
+  assert.equal(stage.vertex([1,2,3], [0,1,0], [1,1,1]), 0);
+  const legacy = { buffer: {byteLength: 1024} };
+  releaseStaging(legacy);
+  assert.equal(legacy.buffer.byteLength, 1024);
 }
 
 // Cross-lane edges must not paint a dirt stripe through the centre of the road.
@@ -248,6 +269,39 @@ function digest(shape) {
   assert.notEqual(next.texture, original);
   labels.release(next);
   assert.equal(removed.length, 2);
+}
+
+// Raster reuse must never merge different sign identities or leak a failed paint.
+{
+  const calls = [];
+  const ctx = { save() { calls.push('save'); }, restore() { calls.push('restore'); },
+    scale(x, y) { calls.push([x,y]); }, clearRect() {}, beginPath() {} };
+  let canvases = 0;
+  const raster = createSignRasterizer(touchSignWidth, () => {
+    canvases++;
+    return { getContext: () => ctx };
+  });
+  const labels = createLabelTextures(source => {
+    const pixels = raster(source);
+    return { width: pixels.width, height: pixels.height };
+  }, () => {});
+  const label = text => signSource(1050, 205, (context, w, h) => {
+    assert.equal(context, ctx);
+    calls.push([text,w,h]);
+  });
+  const a = label('A'), b = label('B');
+  const front = labels.acquire(a), back = labels.acquire(a), next = labels.acquire(b);
+  assert.equal(front, back);
+  assert.notEqual(front.texture, next.texture);
+  assert.deepEqual(next.texture, { width: 512, height: 100 });
+  assert.deepEqual(calls, ['save',[512/1050,100/205],['A',1050,205],'restore',
+    'save',[512/1050,100/205],['B',1050,205],'restore']);
+  assert.throws(() => raster(signSource(80, 20, () => { throw Error('paint'); })), /paint/);
+  assert.equal(calls.at(-1), 'restore');
+  const image = { width: 144, height: 96 };
+  assert.equal(raster(image), image);
+  assert.equal(canvases, 1);
+  for (const owner of [front, back, next]) labels.release(owner);
 }
 
 // Nonadjacent cells share a prototype. Each VAO retains its instance offsets

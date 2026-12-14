@@ -4,10 +4,11 @@ import { compactStaticVertices, enableStaticAttributes } from './static-vertices
 import { bakeCloudDensity } from './cloud-texture.js';
 import { uploadGroundCover } from './ground-cover.js';
 import { createTerrainField } from './terrain-field.js';
-import { createLabelTextures, enableShapeAttributes, uploadStaticInstances } from './mesh-resources.js';
-import { graphicsPresets, nearShadowResolution } from '../data/display-resolution.js';
+import { createLabelTextures, enableShapeAttributes, releaseStaging, uploadStaticInstances } from './mesh-resources.js';
+import { graphicsPresets, nearShadowResolution, touchSignWidth } from '../data/display-resolution.js';
 import { createPostProcess } from './post-process.js';
 import { createWakeLines } from './wake-lines.js';
+import { createSignRasterizer } from '../core/sign-source.js';
 import { signCanvas } from '../core/canvas.js';
 import { readShapeGeometry } from '../core/shape.js';
 import { WATER_Y, add, identity, multiply, ortho, randomSource, scale, viewAt } from '../core/math.js';
@@ -24,7 +25,7 @@ export function reflectionAreaForView(world, camera, frustum, graphics, lakeBoun
   return waterReflectionArea(camera, frustum, world.waterBounds ?? lakeBounds);
 }
 
-export function renderer(canvas, lakeBounds = []) {
+export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
   const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: true, powerPreference: 'high-performance' });
   if (!gl) throw new Error('WebGL 2 unavailable');
   const viewportLimit = gl.getParameter(gl.MAX_VIEWPORT_DIMS);
@@ -132,12 +133,21 @@ export function renderer(canvas, lakeBounds = []) {
   const post = createPostProcess(gl, program);
   const drawTireEffects = createTireEffects(gl, program);
 
+  const rasterize = createSignRasterizer(touch ? touchSignWidth : Infinity);
   function canvasTexture(source) {
+    const pixels = rasterize(source);
     const tex = gl.createTexture();
+    if (!tex) throw new Error('Cannot allocate map texture');
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    try {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    } catch (error) {
+      gl.deleteTexture(tex);
+      throw error;
+    } finally {
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    }
     gl.generateMipmap(gl.TEXTURE_2D);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -230,6 +240,10 @@ export function renderer(canvas, lakeBounds = []) {
         const indices = shape.indices instanceof Uint32Array ? shape.indices : new Uint32Array(shape.indices);
         gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
         this.count = shape.indices.length;
+      }
+      if (shape.cellBuffer) {
+        releaseStaging(vertices);
+        releaseStaging(shape.indices);
       }
     }
   }

@@ -24,6 +24,7 @@ function historyReasonLabel(reason) {
 }
 
 export function createMedalTravelController({
+  allowPreload,
   ui,
   race,
   stage,
@@ -228,6 +229,12 @@ export function createMedalTravelController({
     });
     ui.travelChoices.replaceChildren(...choices);
     ui.travelDialog.showModal();
+    preloadDestinations();
+  }
+
+  // Travel still prepares the chosen destination before uploading its scene.
+  function preloadDestinations() {
+    if (!allowPreload || getPendingCampus()) return;
     for (const id of Object.keys(campuses)) {
       if (id !== getActiveCampus()) getCampusProvider(id)?.prepareScene?.();
     }
@@ -259,6 +266,7 @@ export function createMedalTravelController({
     atTravelPoint,
     arriveAtStation,
     requestTravel,
+    preloadDestinations,
     updateTravelButton,
     updateCampusLabels,
   };

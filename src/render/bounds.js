@@ -1,4 +1,5 @@
 import { distantDetail } from '../data/map-assets.js';
+import { releaseStaging } from './mesh-resources.js';
 import { distantIndexBuffer } from './distant-detail.js';
 import { clamp, identity, mix, multiply, transform } from '../core/math.js';
 import { readShapeGeometry } from '../core/shape.js';
@@ -86,6 +87,7 @@ export function meshCells(gpu, shapes, material = 0, cellWidth = 32, lod = null)
     }
     position += source.length;
   }
+  releaseStaging(triangleCells);
   const crowns = new Map();
   if (lod) {
     let base = 0;
@@ -100,6 +102,7 @@ export function meshCells(gpu, shapes, material = 0, cellWidth = 32, lod = null)
   const buffers = crowns.size || lod?.terrainStep
     ? distantIndexBuffer(vertices, packedIndices, ranges, crowns, lod.terrainStep ?? 0)
     : { indices: packedIndices, distant: new Map() };
+  if (buffers.indices.buffer !== packedIndices.buffer) releaseStaging(packedIndices);
   const owner = new gpu.Mesh({ vertices, indices: buffers.indices, cellBuffer: true }, material);
   const { vao, texture } = owner;
   return ranges.map(range => {

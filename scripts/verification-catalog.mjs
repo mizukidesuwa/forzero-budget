@@ -36,6 +36,7 @@ export const checks = Object.freeze({
   campuses: check('scripts/verify-campuses.mjs'),
   whut: check('scripts/verify-campuses.mjs','fast',{args:['--whut']}),
   'whut-day': check('scripts/verify-whut.mjs'),
+  'touch-travel': check('scripts/verify-whut-browser.mjs','activities',{args:['--build=dist-v2','--platform=mobile','--memory','--out=dist-v2/touch-travel']}),
   'whut-browser': check('scripts/verify-whut-browser.mjs','activities',{args:['--build=dist-v2','--skip','--day']}),
   'campus-activities': check('scripts/verify-campuses.mjs','fast',{args:['--activities']}),
   'campus-routes': check('scripts/verify-campuses.mjs','fast',{args:['--generated']}),

@@ -1,3 +1,4 @@
+import { signSource } from '../core/sign-source.js';
 import { signCanvas } from '../core/canvas.js';
 import {
   ROAD_Y, add, clamp, dot, length, lerpPoint, mix,
@@ -296,7 +297,7 @@ export function fitsBetweenBuildings(a, b) {
 }
 
 export function namedSign(title, subtitle, background, ink) {
-  return signCanvas(1050, 205, (ctx, w, h) => {
+  return signSource(1050, 205, (ctx, w, h) => {
     ctx.fillStyle = background; ctx.fillRect(0, 0, w, h);
     ctx.textAlign = 'center'; ctx.fillStyle = ink;
     ctx.font = '700 104px "Microsoft YaHei","PingFang SC",sans-serif';
@@ -339,16 +340,17 @@ export function glazing(face, y, bays, color = '#45646a', h = 1.02) {
 }
 
 export function buildingNameplate(block) {
-  const canvas = signCanvas(820, 196, (ctx, w, h) => {
+  const { name, use } = block;
+  const canvas = signSource(820, 196, (ctx, w, h) => {
     ctx.fillStyle = '#314a41';
     ctx.fillRect(0, 0, w, h);
     ctx.textAlign = 'center';
     ctx.fillStyle = '#f0e8c9';
     ctx.font = '700 94px "Microsoft YaHei", "PingFang SC", sans-serif';
-    ctx.fillText(block.name, w / 2, 101);
+    ctx.fillText(name, w / 2, 101);
     ctx.font = '500 35px "Microsoft YaHei", "PingFang SC", sans-serif';
     ctx.fillStyle = '#d5dbbd';
-    ctx.fillText(block.use, w / 2, 153);
+    ctx.fillText(use, w / 2, 153);
   });
   const w = Math.max(3.3, 1.12 * block.name.length);
   plate(canvas, [block.x, 2.87, block.z + block.depth / 2 + .66], w, .90);
