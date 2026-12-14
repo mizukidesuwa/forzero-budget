@@ -4,6 +4,7 @@
 
 - **旅行**　触屏设备只在选定目的地后准备场景，启动或打开旅行列表时不提前生成其他地图。横竖屏共用同一策略。沿用原切图回滚和存档逻辑，桌面续接 5.7.0 存档。
 - **渲染**　`src/core/sign-source.js` 让路牌共用一张临时画布，触屏端按最多 512 像素宽上传。武理 97 张路牌的首层纹理从 2088 万像素降至 497 万。树冠在 `SceneShape` 预留连续顶点，分块上传后及时释放独占缓冲区。保留原精度、碰撞、路网与玩法。
+- **存档检查**　跨 20:00 后车流时段会改变预览成绩组。桌面恢复测试在固定时区内完成三次安装，新增重启前两组落盘时间断言，保留重启后当前和历史成绩断言。游戏计时和分组规则不变。
 - **验收**　运行 lint、typecheck、build、build:release 和 scripts 下的 verify-assets、verify-map-assets-perf --uploads、verify-render-visibility、verify-runtime-architecture、verify-shunde2、verify-save、verify-ui、verify-browser-startup、verify-whut、verify-phone-browser --story、verify-whut-browser --paths 及 --memory。Windows WebKit 和 Chrome 触屏模拟覆盖横竖屏进入武理、郑大、广工，缩放定位、返回与换图。未取得 iPhone 崩溃日志，未做真机结论。七图树冠几何摘要一致，未重采基线。新增触屏旅行专项，完整发行浏览器检查从 12 项增至 13 项。
 
 ## 5.7.0 — 游戏手机、剧情工坊与《武理的一天》

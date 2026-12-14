@@ -2000,6 +2000,12 @@ try {
       await verifySaveHandoff(true,'Fresh browser context');
       console.log('Desktop progress survived tab close with a held or outdated save acknowledgement.');
       console.log('Launcher recovery retained 134 deliveries across a port change and a fresh browser context, then committed them to disk.');
+      // Keep all three installs in the same traffic band. A real clock boundary
+      // changes the preview leaderboard even when both records are on disk.
+      // Choose a fixed offset with local time between 00:00 and 05:59, leaving
+      // at least 30 minutes before the 06:30 band. Wall time still advances.
+      const zones = ['UTC', 'Etc/GMT+6', 'Etc/GMT-12', 'Etc/GMT-6'];
+      await rpc('Emulation.setTimezoneOverride', { timezoneId: zones[Math.floor(new Date().getUTCHours() / 6)] }, sessionId);
       first = await makeInstall('Driver A');
       second = await makeInstall('Driver B');
       const port = await start(first.shell,0);
@@ -2102,11 +2108,15 @@ try {
         })()`);
         await waitForDiskBest(reverse,key,time);
       }
+      const groups = (await loadSave(reverse)).storage;
+      assert.deepEqual([recordKey, historyKey].map(key => JSON.parse(groups[key]).time), [90000, 110000],
+        'The desktop file must retain both current and previous rules before relaunch');
       await openInstall(url,'Driver C');
       await wait('__FORZERO__.race.best===90000 && __FORZERO__.race.historicalBest?.run.time===110000',
         'Old-then-current restore lost an independently saved desktop group after relaunch');
       console.log('Desktop installs reused the same browser origin and kept their own drivers and friend archives on disk.');
     } finally {
+      await rpc('Emulation.setTimezoneOverride', { timezoneId: '' }, sessionId);
       await Promise.all([first?.shell.shutdown(),second?.shell.shutdown(),reverse?.shell.shutdown(),rocketInstall?.shell.shutdown()]);
       await rm(temp,{recursive:true,force:true});
     }
