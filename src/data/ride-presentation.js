@@ -14,7 +14,14 @@ export const bicycleMotion = Object.freeze({
   fullBrakePitch: rideFeedback.brakePitchMax,
 });
 
+// In grip space +X is forward and +Z is the right-hand side.
+export const firstPersonGrip = Object.freeze({
+  palm: [-.012,.009,0], elbow: [-.21,-.135,.14], wristRange: .115,
+  stickBase: -.011, stickLength: .062, stickAngle: .48,
+});
+
 export const roadsideReplay = Object.freeze({
+  settledRoll: .005,
   seconds: 8, samplesPerSecond: 15, minimumSeconds: 1,
   shotSeconds: 3.8, eyeHeight: 1.42, shoulder: 4.4,
 });

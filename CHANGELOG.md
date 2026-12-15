@@ -1,5 +1,18 @@
 # 更新日志（CHANGELOG）
 
+## 5.8.2 — 压弯碰撞与第一人称皮肤
+
+- **压弯撞击后自然回正**　四种车在重撞、侧滑失控或落地失误时保留原来的倾角，随后逐渐回稳。车把继续跟手，停住时不会自动掉头。还在向前滑时，转向会在约 0.3 秒内逐渐恢复，重撞后最迟约半秒可继续驾驶。
+- **第一人称使用当前皮肤的手**　手形、手套、腕饰和前臂取自所选皮肤，轮椅右手跟随摇杆。导入皮肤只有一侧手臂时，另一侧只显示车辆控件。换装后直接生效。
+- **视线与回放**　第一人称侧滑视线平滑回中，地平线保持稳定。路边回放会录完停车后的回正动作。桌面版可接续 5.8.1 存档，保留 v7 成绩、影子与联机协议。建议联机双方更新到 5.8.2。
+
+## 5.8.2 开发与验收记录
+
+- `src/ride/{dynamics,physics}.js` 将重撞后的抓地恢复与真正的位置复位分开，保留倾角、抬轮和方向输入。沿用车型自身的压弯响应，在有前进速度时逐步恢复转向。`src/render/ride-camera.js` 平滑第一人称侧滑视线。`src/replay/ride-clip.js` 记录停车后的侧倾，包括轮椅。
+- `src/ride/skin-animation.js`、`src/render/rider-view.js` 复用皮肤手部和前臂图元，按车型与皮肤缓存，轮椅摇杆独立。测试覆盖缺失部件、单臂、三档导入模型、换装及握点。未变更成绩分组、影子格式、网络包或物理基线。
+- 通过 `npm run lint`、`npm run typecheck`、`npm run build:release -- --bundle-node`、`node scripts/verify-ci-scope.mjs` 和 `node scripts/verify-all.mjs --skip-build --checks=personal-results,replay-record,legacy-replay,assets,terrain-transition,ride-controls,runtime-architecture,save,runtime-parity,deterministic-race,map-assets-perf,render-visibility,rider-skins`。小摩托双向满舵实骑模拟中，撞前侧倾 35.2°，撞击当步约 35.3°，半秒内收至 1° 以内。通过 `node scripts/verify-ride-presentation.mjs` 的桌面与触屏换装检查、浏览器启动和移动端生命周期检查。
+- `npm run release:stage -- --skip-build --require-windows` 核对五个附件的 SHA-256。两种桌面 ZIP 解压后通过 `node scripts/verify-desktop-start.mjs` 和 `--portable`。版本钩子同步下载与 5.8.1 存档兼容。
+
 ## 5.8.1 — 碰撞恢复与飞坡操控
 
 - **重撞不再自动翻圈**　四种车都保持原视角，骑手留在车上。正撞硬墙会停下，斜擦可以顺墙滑开。重撞只保留减速、碰撞声和轻微震动，约半秒后就能继续骑。持续刹车会保持停车，松开再按才倒车。

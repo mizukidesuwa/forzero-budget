@@ -228,7 +228,7 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
   const recovering = rider.crashTime > 0;
   const heldBrake = recovering && input.brake;
   const brakePress = input.brakePress;
-  if (recovering) input = {};
+  if (recovering) input = { steering: steeringAxis(input) };
   const rearLoaded = (contact?.rear ?? true) && !(rider.rearLift > .12);
   const frontLoaded = (contact?.front ?? true) && !(rider.frontLift > .17);
   const grounded = rearLoaded || frontLoaded;
@@ -419,7 +419,7 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
   const turnGrip = wheelGrip * baseGrip * wetCircleGrip;
   const maxTurn = turnGrip / turnSpeed;
   const load = grounded ? Math.abs(wanted) / maxTurn : 0;
-  const flipLean = grounded && handling.maxLean > 0 && Math.abs(rider.lean) > corneringPhysics.flipLeanFloor && wanted * rider.lean < 0;
+  const flipLean = grounded && (!recovering || velocity > 0) && handling.maxLean > 0 && Math.abs(rider.lean) > corneringPhysics.flipLeanFloor && wanted * rider.lean < 0;
   const flipAmount = flipLean ? clamp(Math.abs(rider.lean) / corneringPhysics.flipLeanFull, 0, 1) : 0;
   const satStart = corneringPhysics.saturationStart;
   const turnRatio = load <= satStart ? load : Math.max(

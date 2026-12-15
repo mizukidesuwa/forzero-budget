@@ -150,6 +150,7 @@ async function verifyV7Dynamics() {
   }
   assert.ok(yaw>1 && pitch>1 && failed,'Large rotations can spoil the landing');
   await verifyImpactAndFlight(rig,drop);
+  await verifyBankedImpacts(rig,query);
   const boundary=rig('trail','day',false,{...drop,inBounds:x=>x<0});
   Object.assign(boundary.rider,{speed:10,position:[-.03,5+game.ROAD_Y,0]});
   boundary.tick(neutral);
@@ -165,6 +166,63 @@ async function verifyV7Dynamics() {
   console.log('V7 stock controller, powered swap, coasting, pivot, load transfer, split contact, slide recovery, controlled flight and impact recovery passed.');
 }
 if (!captureFrom) await verifyV7Dynamics();
+
+async function verifyBankedImpacts(rig, query) {
+  const { recoverImpact, clearMotion } = await import('../src/ride/dynamics.js');
+  const track = { ...query, surfaceKindAt:()=>'paved', detailAt:()=>undefined, safeToRide:x=>x<5 };
+  const bank = rider => rider.vehicle==='chair' ? rider.chairRoll : rider.lean;
+  for (const vehicle of vehicles) for (const side of [-1,1]) for (const after of [side,0,-side]) {
+    const { rider, tick } = rig(vehicle,'day',false,track);
+    rider.speed=18;
+    let before=0;
+    for (let n=0;n<72 && !rider.crashTime;n++) {
+      before=bank(rider);
+      tick({ gas:true, steering:side*.85 });
+    }
+    const start=bank(rider), heading=rider.heading;
+    assert.ok(rider.crashTime>0 && before*side>.08, vehicle+' enters impact banked');
+    assert.ok(Math.abs(start-before)<.015, vehicle+' retains its bank at contact');
+    for (let n=1;n<=60;n++) {
+      const prior=bank(rider);
+      tick({ gas:true, steering:after });
+      const now=bank(rider);
+      assert.ok(now*side>=0 && Math.abs(now)<=Math.abs(prior) && Math.abs(now-prior)<.045,
+        vehicle+' unwinds progressively without snapping or bouncing');
+      assert.ok(Math.abs(rider.heading-heading)<1e-8 && rider.speed===0, 'a stopped chassis must not pivot during recovery');
+      if(n===12) assert.ok(Math.abs(now)>.25*Math.abs(start) && Math.abs(now)<.65*Math.abs(start));
+    }
+    assert.ok(Math.abs(bank(rider))<.02 && !rider.crashTime);
+    assert.ok(Math.abs(rider.steering-after)<.01, 'steering tracks held, released and reversed inputs');
+    clearMotion(rider);
+    assert.equal(bank(rider),0);
+  }
+  // Keep a full-speed approach from rest. The last turn is almost normal
+  // to the wall even though the motorcycle is still banked at 35 degrees.
+  for (const side of [-1,1]) {
+    const { rider, tick } = rig('trail','day',false,{ ...track, safeToRide:x=>x<19.37 });
+    rider.heading=-side*.37429;
+    for(let i=0;i<240;i++) tick({gas:true});
+    for(let i=0;i<72;i++) tick({gas:true,steering:side});
+    const before=rider.lean;
+    assert.ok(!rider.crashTime && side*before>.60);
+    tick({gas:true,steering:side});
+    assert.ok(rider.crashTime>0 && Math.abs(rider.lean-before)<.005);
+    for(let i=0;i<60;i++) tick({gas:true,steering:side});
+    assert.ok(Math.abs(rider.lean)<.02 && rider.steering*side>.99);
+
+    const rolling=rig('trail','day',false,track);
+    Object.assign(rolling.rider,{speed:10,steering:side,lean:.28*side});
+    recoverImpact(rolling.rider,.6);
+    assert.equal(rolling.rider.lean,.28*side);
+    let early=0;
+    for(let i=1;i<=60;i++) {
+      rolling.tick({steering:side});
+      if (i===6) early=rolling.rider.yawRate*side;
+      if (i===36) assert.ok(early>0 && early<.1 && rolling.rider.yawRate*side>.5);
+    }
+    assert.ok(rolling.rider.heading*side>.1 && rolling.rider.speed>0 && !rolling.rider.crashTime);
+  }
+}
 
 async function verifyImpactAndFlight(rig, drop) {
   const { rideTransform } = await import('../src/render/rider-view.js');
@@ -656,6 +714,11 @@ if (captureFrom) {
   const first = (rider, prior, dt = 1 / 60, reduced = false) =>
     rideCamera({ ...camRace, rider }, 16 / 9, prior, dt, 'first', reduced);
   const straight = { ...camRace.rider, yawRate: 0 };
+  const drifting = first({...straight, slideAngle:.65});
+  const recovering = first(straight, drifting);
+  assert.ok(recovering.travel>0 && recovering.travel<drifting.travel && recovering.right[1]===0);
+  assert.ok(first(straight,recovering,.5).travel<.002);
+  assert.equal(first(straight,drifting,step,true).travel,0);
   const level = first(straight);
   assert.ok(level.target[1] < level.eye[1] && level.target[0] > level.eye[0], '1P looks down the road');
   const bend = { ...camRace.rider, tuck: 1, terrainContact: { position: straight.position, pitch: .2 } };

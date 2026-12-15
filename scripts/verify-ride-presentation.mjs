@@ -109,10 +109,14 @@ function installProbe() {
   const depthRange = proto.depthRange;
   proto.depthRange = function (near, far) {
     stats.controlPass = near === 0 && far === .025;
+    if (stats.controlPass) stats.controlMeshes = [];
     return depthRange.call(this, near, far);
   };
   proto.drawElements = function (mode, count, type, offset) {
-    if (stats.controlPass && count > 0) stats.controlDraws++;
+    if (stats.controlPass && count > 0) {
+      stats.controlDraws++;
+      stats.controlMeshes.push(count);
+    }
     if (types.get(programs.get(this)) === 'puddle') stats.puddleDraws++;
     return drawElements.call(this, mode, count, type, offset);
   };
@@ -176,6 +180,20 @@ async function sampleRiderView(vehicle) {
   }
   return { draws, active: stats.controlPass, vehicle:race.rider.vehicle,
     pivot, errors: stats.errors, skill:race.rider.skill, hint:ui.sprintKeys.textContent, view:ui.cameraModeTag.textContent };
+}
+
+async function swapRiderHands(proposal) {
+  const { ui } = globalThis.__FORZERO__;
+  if (proposal) {
+    ui.riderSkinImport.value = JSON.stringify(proposal);
+    ui.riderSkinImportButton.click();
+    globalThis.document.getElementById('riderSkinApply').click();
+  } else {
+    ui.riderSkin.value = 'default';
+    ui.riderSkin.dispatchEvent(new Event('change'));
+  }
+  await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  return { skin: ui.riderSkin.value, meshes: globalThis.presentationStats.controlMeshes };
 }
 
 async function sampleRaceCameras() {
@@ -328,6 +346,18 @@ try {
         await writeFile(join(out, entry.layout + '-first-' + kind + '.png'), Buffer.from(data,'base64'));
       }
     }
+    const defaultMeshes = await evaluate('globalThis.presentationStats.controlMeshes');
+    const { medium } = JSON.parse(await readFile(new URL('./fixtures/rider-skin-quarry-models.json',import.meta.url),'utf8'));
+    const selected = await evaluate('(' + swapRiderHands.toString() + ')(' + JSON.stringify(medium) + ')');
+    assert.equal(selected.skin, medium.spec.id);
+    assert.notDeepEqual(selected.meshes, defaultMeshes, entry.layout+' skin replaces first-person hand geometry');
+    if (out) {
+      const { data } = await call('Page.captureScreenshot', { format: 'png' });
+      await writeFile(join(out, entry.layout + '-first-custom.png'), Buffer.from(data,'base64'));
+    }
+    const restored = await evaluate('(' + swapRiderHands.toString() + ')()');
+    assert.equal(restored.skin,'default');
+    assert.deepEqual(restored.meshes,defaultMeshes,entry.layout+' restores the original hands without reloading');
     await evaluate('__FORZERO__.ui.cameraToggle.click(); __FORZERO__.ui.cameraToggle.click(); __FORZERO__.race.freeRide()');
     const { lineup, startingPhase, lenses } = await evaluate('(' + sampleRaceCameras.toString() + ')()');
     assert.equal(startingPhase, 'count');

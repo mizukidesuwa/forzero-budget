@@ -98,10 +98,11 @@ export function rideCamera(race, aspect, prior, dt, mode, reducedMotion, cameraM
     const origin = add(p, [0, (heights[rider.vehicle] ?? heights.bike) + lift, 0]);
     const eye = avoidObstacle(origin, add(origin, scale(f, forward)),
       (x, z, y) => cameraWallHit(x, z, y) || cameraTerrainHit(x, z, y));
-    const travel = reducedMotion ? 0 : clamp((rider.slideAngle ?? 0) * .35, -.23, .23);
+    const drift = clamp((rider.slideAngle ?? 0) * .35, -.23, .23);
+    const travel = reducedMotion ? 0 : mix(prior?.travel ?? drift, drift, response);
     const target = add(eye, scale(headingVector(rider.heading + lead + travel), look));
     target[1] += Math.tan(gaze - rules.gazeDown) * look;
-    return { ...cameraProjection(eye, target, aspect, portrait ? rules.portraitFov : rules.fov, near, false), gaze, lead, lift };
+    return { ...cameraProjection(eye, target, aspect, portrait ? rules.portraitFov : rules.fov, near, false), gaze, lead, lift, travel };
   }
   let eye, target, roll = 0, elastic = 0;
   if (mode === 'second') {

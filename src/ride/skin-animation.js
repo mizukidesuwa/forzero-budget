@@ -1,5 +1,6 @@
 // @ts-check
-import { add, clamp, lerpPoint, subtract, transform } from '../core/math.js';
+import { add, clamp, dot, length, lerpPoint, scale, subtract, transform } from '../core/math.js';
+import { firstPersonGrip } from '../data/ride-presentation.js';
 import { skinBoxBevelFraction } from '../data/rider-skins.js';
 import { RIDER_SKIN_HIP as RIDER_HIP } from '../data/vehicles.js';
 
@@ -214,6 +215,56 @@ function emitPartGeometry(mesh, part, center, from, to, yaw = part.yaw, roll = p
     const a = from ?? part.from, b = to ?? part.to;
     if (drawTube) drawTube(mesh, a, b, part.radius ?? 0, part.radius2 ?? 0, part.color, part);
     else mesh.tube(a, b, part.radius, part.radius2, part.color, 10);
+  }
+}
+
+/**
+ * Fit a single skin's distal arm to the local handlebar grip. The wrist is
+ * the pivot for the throttle. The forearm follows the elbow down out of view.
+ * @param {import('../core/shape.js').Shape} hand
+ * @param {import('../core/shape.js').Shape} arm
+ * @param {ScaledSkinPart[]} parts Already assigned to this side by analyzeSkinLimbs.
+ * @param {number} side
+ * @param {SkinTube} [drawTube]
+ */
+export function emitGripSkin(hand, arm, parts, side, drawTube) {
+  const { palm, elbow, wristRange } = firstPersonGrip;
+  // A hand anchor may also contain shoulder pads, an upper arm and straps.
+  // Pick the distal joint by geometry when the author used custom part IDs.
+  const distal = parts.filter(p => !/shoulder|upper|elbow|armband/i.test(p.id));
+  const isPalm = (/** @type {ScaledSkinPart} */ p) => /hand|glove|gripper|paw|palm/i.test(p.id);
+  const links = distal.filter(p => p.from && p.to);
+  const reach = (/** @type {ScaledSkinPart} */ p) => Math.max(p.from?.[0] ?? -Infinity, p.to?.[0] ?? -Infinity);
+  const forearm = links.find(p => /forearm|lower/i.test(p.id)) ??
+    links.filter(p => !/cuff|watch|finger|thumb/i.test(p.id)).sort((a,b) => reach(b)-reach(a))[0];
+  const [a,b] = [forearm?.from,forearm?.to];
+  const start = a && b && a[0]>b[0] ? b : a;
+  const end = a && b && a[0]>b[0] ? a : b;
+  const solids = distal.filter(p => p.center).sort((a,b) => (b.center?.[0] ?? 0)-(a.center?.[0] ?? 0));
+  const palmPart = solids.find(isPalm) ?? solids.find(p => p.center && (!end || length(subtract(p.center,end))<wristRange));
+  const joint = palmPart?.center ?? end;
+  if (!joint) return;
+
+  const axis = start && end ? subtract(start,end) : [0,0,0];
+  const extent = Math.max(1e-8,dot(axis,axis));
+  const toward = subtract([elbow[0],elbow[1],side*elbow[2]],palm);
+  /** @param {number[]} p @returns {[number,number,number]} */
+  const onHand = p => [p[0]-joint[0]+palm[0],p[1]-joint[1]+palm[1],p[2]-joint[2]+palm[2]];
+  /** @param {number[]} p @returns {[number,number,number]} */
+  const onArm = p => {
+    if (!end) return onHand(p);
+    const offset = subtract(p,end);
+    const along = clamp(dot(offset,axis)/extent,0,1);
+    const fitted = add(palm,add(offset,scale(subtract(toward,axis),along)));
+    return [fitted[0],fitted[1],fitted[2]];
+  };
+  for (const part of distal) {
+    const near = [part.center,part.from,part.to].some(p => p && length(subtract(p,joint))<=wristRange);
+    if (!near && part!==forearm) continue;
+    const sleeve = part===forearm || /forearm|wrist|cuff|watch|sleeve/i.test(part.id);
+    const point = sleeve ? onArm : onHand;
+    emitPartGeometry(sleeve ? arm : hand,part,part.center && point(part.center),
+      part.from && point(part.from),part.to && point(part.to),part.yaw,part.roll,drawTube);
   }
 }
 

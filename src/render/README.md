@@ -91,7 +91,7 @@
 
 ### 驾驶近景与上下文恢复
 
-`rider-view.js` 只为本地第一人称构造手臂、握把和控件。近景沿相机局部坐标绘制，横竖屏单独定比例，沿用道路投影和水平地平线。只在场景完成后压缩近景深度范围，绘制后恢复，不写入阴影或倒影。换车型、外观或皮肤时释放旧网格，WebGL 恢复时由 `createRideModels` 重建缓存。用 `node scripts/verify-ride-presentation.mjs --out=dist-v2/ride-v7-preview` 检查近景和深度复位，另跑 `node scripts/verify-mobile-lifecycle.mjs`。
+`rider-view.js` 只为本地第一人称构造手臂、握把和控件。`src/ride/skin-animation.js` 的 `emitGripSkin` 从左右手臂各自的部件取出手、近腕配饰和前臂，将手中心或臂端放到握点。默认骑手复用 `trailRiderLimbs`，没有手臂的皮肤只显示车辆控件。轮椅摇杆独立绘制，右手跟随杆顶。近景沿相机局部坐标绘制，横竖屏单独定比例，沿用道路投影和水平地平线。只在场景完成后压缩近景深度范围，绘制后恢复，不写入阴影或倒影。换车型、外观或皮肤时释放旧网格，WebGL 恢复时由 `createRideModels` 重建缓存。用 `node scripts/verify-ride-presentation.mjs --out=dist-v2/ride-v7-preview` 检查近景和深度复位，另跑 `node scripts/verify-mobile-lifecycle.mjs`。
 
 ## 3. 色彩脚本与材质调校准则
 

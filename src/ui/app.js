@@ -1038,9 +1038,9 @@ async function run() {
       return;
     }
     if (!school.riding && !controlsLocked && !race.paused && !getOnlineRoom() && (race.phase === 'free' || race.phase === 'race') &&
-        rideClips.clip.due(dt, rider.speed)) {
+        rideClips.clip.due(dt, rider.speed, rider.crashTime > 0)) {
       rideClips.clip.push({ position:p, heading:poseVisual.heading, travel:poseVisual.travel, lean:poseVisual.lean, terrainPitch:pitch,
-        speed:rider.speed, vehicle:rider.vehicle, pedalPhase:rider.pedalPhase ?? 0, stand:rider.stand ?? 0, tuck:rider.tuck ?? 0,
+        speed:rider.speed, vehicle:rider.vehicle, chairRoll:rider.chairRoll, pedalPhase:rider.pedalPhase ?? 0, stand:rider.stand ?? 0, tuck:rider.tuck ?? 0,
         ...visual, sceneTime:waterTime, trafficTime:raceTrafficTime(race) });
     }
     if(lastCameraRevision!==cameraRevision){previousCamera=undefined;lastCameraRevision=cameraRevision;}

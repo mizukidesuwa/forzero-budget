@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createRiderView } from '../src/render/rider-view.js';
 import { createRiderPoseMesh } from '../src/render/pose-stream.js';
 import { Shape } from '../src/core/shape.js';
 import { riderSkinPrompt, riderSkinRefinePrompt } from '../src/data/rider-skin-prompt.js';
@@ -12,6 +13,51 @@ import { emitAnimatedSkinLimbs } from '../src/ride/skin-animation.js';
 import * as game from '../src/test-exports.js';
 import { pathToFileURL } from 'node:url';
 import { verifySkinAuthoring } from './lib/rider-skin-authoring.mjs';
+
+function verifyGripMeshes(standard, bare, arms, models) {
+  class Mesh {
+    constructor(shape) {
+      assert.ok(shape.indices.length>0, 'no empty uploads for missing hands');
+      this.shape=shape;
+    }
+    dispose() { assert.ok(!this.disposed); this.disposed=true; }
+  }
+  const render=createRiderView({Mesh});
+  const camera={eye:[0,0,0],back:[-1,0,0],up:[0,1,0],right:[0,0,1],tangent:[1,.56]};
+  const rig={grip:[0,0,.23]};
+  const show=(skin,vehicle='bike',steering=0) => render(camera,
+    {vehicle,brake:0,throttle:0,lean:0}, {steering,vibration:0,compression:0,brakePitch:0},rig,skin,false);
+  const check=(spec,limbs=spec)=>{
+    const items=show(spec);
+    assert.equal(items.length,8);
+    for (const [name,index] of [['left',3],['right',6]]) {
+      const parts=game.analyzeSkinLimbs(limbs).armParts[name];
+      const hand=parts.find(p=>p.center && /hand|gripper|glove/.test(p.id));
+      const forearm=parts.find(p=>p.from && /forearm|lower/.test(p.id));
+      assert.deepEqual(items[index-1][0].shape.vertices.slice(6,9),game.rgb(forearm.color), 'skin forearm');
+      const shape=items[index][0].shape;
+      assert.deepEqual(shape.vertices.slice(6,9),game.rgb(hand.color),'skin hand');
+      assert.equal(shape.indices.length/3,sharedRules.SKIN_CONSTANTS.modelTriangleCosts[hand.primitive]);
+      assert.equal(Math.sign(items[index][1][14]),name==='left'?-1:1);
+    }
+    const again=show(spec,'bike',.6);
+    assert.ok(again.every(([mesh],i)=>mesh===items[i][0]),'steering reuses uploaded meshes');
+    return items;
+  };
+  const original=check(standard,trailRiderLimbs);
+  for(const proposal of Object.values(models)) check(game.validateSkinProposal(proposal).proposal.spec);
+  assert.ok(original.every(([mesh])=>mesh.disposed),'changing skin releases all near-view buffers');
+  assert.equal(show(bare).length,4,'only the frame, bars and two levers');
+  assert.equal(show(arms).length,6,'a single tube per arm does not gain extra fingers');
+  const oneArm={...arms,model:{...arms.model,parts:arms.model.parts.filter(p=>p.id!=='right_arm')}};
+  assert.equal(show(oneArm).length,5,'asymmetric model retains the declared side');
+  const chair=show(bare,'chair',1);
+  assert.equal(chair.length,3,'joystick remains visible without a hand');
+  const clothed=show(standard,'chair',1);
+  assert.equal(clothed.length,7);
+  const ball=game.transform(clothed[4][1],[0,.062,0]);
+  for(let i=0;i<3;i++) assert.ok(Math.abs(ball[i]-clothed[6][1][12+i])<1e-6,'hand follows tilted joystick');
+}
 
 export function verifyRiderSkins() {
   verifySkinAuthoring();
@@ -485,6 +531,7 @@ export function verifyRiderSkins() {
   }
   const quarryModels = JSON.parse(readFileSync(new URL('./fixtures/rider-skin-quarry-models.json', import.meta.url), 'utf8'));
   assert.deepEqual(Object.keys(quarryModels), ['low', 'medium', 'high']);
+  verifyGripMeshes(commuter,limblessSpec,animatedSkinSpec,quarryModels);
   for (const [tier, proposal] of Object.entries(quarryModels)) {
     const result = game.validateSkinProposal(proposal);
     assert.ok(result.valid, tier + ': ' + JSON.stringify(result.errors));

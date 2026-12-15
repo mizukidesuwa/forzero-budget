@@ -2,7 +2,11 @@
 import { Shape } from '../core/shape.js';
 import { clamp, multiply, placement, scale } from '../core/math.js';
 import { bicyclePaints } from '../ride/vehicles.js';
-import { bicycleTrim } from '../ride/models.js';
+import { bicycleTrim, isEverydayRider } from '../ride/models.js';
+import { createTrailTubes } from '../ride/everyday-rider-mesh.js';
+import { analyzeSkinLimbs, emitGripSkin } from '../ride/skin-animation.js';
+import { trailRiderLimbs } from '../data/rider-skin-trail.js';
+import { firstPersonGrip } from '../data/ride-presentation.js';
 
 /** @typedef {{vehicle:string, heading:number, speed:number, lean:number, travel:number, brake:number, throttle:number,
  * airPitch?:number, airYaw?:number, chairRoll?:number, edgeRoll?:number, frontLift?:number, rearLift?:number,
@@ -11,7 +15,7 @@ import { bicycleTrim } from '../ride/models.js';
  * @typedef {{steering:number,vibration:number,brakePitch:number,compression:number}} Motion
  * @typedef {{eye:number[],back:number[],up:number[],right:number[],tangent:number[]}} Camera
  * @typedef {{look?:{category:string,trim:keyof typeof bicycleTrim},paint?:keyof typeof bicyclePaints,grip:number[]}} Rig
- * @typedef {{palette?:Record<string,string>}} Skin
+ * @typedef {Readonly<import('../ride/rider-skin.js').SkinSpec>} Skin
  * @typedef {{dispose:()=>void}} Mesh
  * @typedef {{Mesh:new(shape:Shape)=>Mesh}} Device
  */
@@ -36,9 +40,9 @@ function buildControls(gpu,vehicle,rig,skin) {
   const chair = vehicle === 'chair', bike = vehicle === 'bike', trail = vehicle === 'trail';
   const rim = '#293235', metal = '#99a9ab', rubber = '#20262b';
   const paint = bike ? bicyclePaints[rig.paint ?? 'classic'].color : trail ? '#cc5a34' : '#287474';
-  const garment = skin?.palette?.body ?? skin?.palette?.jersey ?? '#286899';
-  const hand = skin?.palette?.glove ?? skin?.palette?.accent ?? '#394347';
-  const wrist = skin?.palette?.skin ?? '#d79977';
+  const standard = isEverydayRider(skin);
+  const { armParts } = analyzeSkinLimbs(standard ? trailRiderLimbs : skin);
+  const stick = new Shape();
   const hub = new Shape(), frame = new Shape();
   const width = chair ? .245 : bike ? rig.grip[2] : trail ? .316 : .275;
   const drop = bike && rig.look?.category !== 'campus';
@@ -72,8 +76,9 @@ function buildControls(gpu,vehicle,rig,skin) {
       frame.ellipsoid([.228,-.117,.106*side],[.098,.054,.059],rim);
       if (side>0) {
         hub.beveledBox([0,-.025,z],[.129,.038,.082],rim,.16);
-        grip.tube([0,-.03,0],[0,.054,0],.014,.009,rubber);
-        grip.ellipsoid([0,.047,0],[.025,.021,.025],metal);
+        const top = [0,firstPersonGrip.stickLength,0];
+        stick.tube([0,0,0],top,.014,.009,rubber);
+        stick.ellipsoid(top,[.025,.021,.025],metal);
       }
     } else {
       const finish = bike ? bicycleTrim[rig.look?.trim ?? 'coal'] : rubber;
@@ -91,20 +96,13 @@ function buildControls(gpu,vehicle,rig,skin) {
       lever.tube([.065,.007,-side*.032],[.061,.002,side*.069],.008,.006,metal);
       lever.ellipsoid([.061,.002,side*.069],[.009,.009,.009],metal);
     }
-    arm.tube([-.215,-.139,side*.145],[-.081,-.03,side*.041],.062,.038,garment,12);
-    arm.tube([-.088,-.035,side*.047],[-.027,.004,side*.012],.038,.026,wrist,12);
-    arm.tube([-.086,-.034,side*.046],[-.071,-.024,side*.036],.039,.038,rim,12);
-    grip.ellipsoid([-.019,.009,0],[.053,.031,.049],hand,12,8);
-    grip.beveledBox([-.021,.035,0],[.043,.012,.067],garment,.18);
-    for (let k=0;k<4;k++) {
-      const finger = side*(k-1.5)*.021;
-      grip.tube([.005,.023,finger],[.031,.009,finger],.012,.010,hand,8);
-      grip.tube([.031,.009,finger],[.027,-.014,finger],.010,.009,hand,8);
-    }
-    grip.ellipsoid([.001,-.005,-side*.043],[.026,.014,.016],hand);
-    return {side,z, hand:new gpu.Mesh(grip), arm:new gpu.Mesh(arm), lever:chair?null:new gpu.Mesh(lever)};
+    const tubes = standard ? createTrailTubes() : null;
+    emitGripSkin(grip,arm,side<0 ? armParts.left : armParts.right,side,tubes?.append);
+    tubes?.draw(arm);
+    return {side,z, hand:grip.indices.length ? new gpu.Mesh(grip) : null,
+      arm:arm.indices.length ? new gpu.Mesh(arm) : null, lever:chair ? null : new gpu.Mesh(lever)};
   });
-  return {frame:new gpu.Mesh(frame), hub:new gpu.Mesh(hub), sides, width};
+  return {frame:new gpu.Mesh(frame), hub:new gpu.Mesh(hub), stick:chair ? new gpu.Mesh(stick) : null, sides, width};
 }
 
 /** Local +X points forward. Rescale the near objects only, leaving the road projection
@@ -125,8 +123,8 @@ export function createRiderView(gpu) {
     if (!parts || lastVehicle !== vehicle || lastRig !== rig || lastSkin !== skin) {
       const next = buildControls(gpu,vehicle,rig,skin);
       if (parts) {
-        parts.frame.dispose(); parts.hub?.dispose();
-        for (const s of parts.sides) { s.hand.dispose(); s.arm.dispose(); s.lever?.dispose(); }
+        parts.frame.dispose(); parts.hub.dispose(); parts.stick?.dispose();
+        for (const s of parts.sides) { s.hand?.dispose(); s.arm?.dispose(); s.lever?.dispose(); }
       }
       parts = next; lastVehicle = vehicle; lastRig = rig; lastSkin = skin;
     }
@@ -146,9 +144,17 @@ export function createRiderView(gpu) {
     const result = [[parts.frame,root]];
     if (parts.hub) result.push([parts.hub,turn]);
     for (const s of parts.sides) {
-      const stick = chair && s.side>0;
-      const grip = multiply(turn,placement([0,stick ? .051 : 0,s.z+(stick?motion.steering*.029:0)]));
-      result.push([s.arm,grip], [s.hand,multiply(grip,placement([0,0,0],0,0,
+      let y = 0, z = s.z;
+      if (parts.stick && s.side>0) {
+        const {stickBase,stickAngle,stickLength} = firstPersonGrip;
+        const angle = motion.steering*stickAngle;
+        result.push([parts.stick,multiply(turn,placement([0,stickBase,z],angle))]);
+        y = stickBase + Math.cos(angle)*stickLength;
+        z += Math.sin(angle)*stickLength;
+      }
+      const grip = multiply(turn,placement([0,y,z]));
+      if (s.arm) result.push([s.arm,grip]);
+      if (s.hand) result.push([s.hand,multiply(grip,placement([0,0,0],0,0,
         !chair && s.side>0 && vehicle!=='bike' ? -rider.throttle*.33 : 0))]);
       if (s.lever) result.push([s.lever,multiply(grip,placement([0,0,0],0,s.side*rider.brake*.29))]);
     }
