@@ -29,6 +29,9 @@
 
 ### 地图制作与渲染
 
+- [场景内存和实骑对照](src/render/scene-performance.md) 记录 5.7.1 工作树对照、硬件口径和复测命令。用 `node scripts/compare-scene-queries.mjs --baseline=<包含 src 的对照源码根目录>` 交错测试深大、栖霭湖的镜头和高程，核对几何与采样摘要。浏览器两版对拍另用 `scripts/compare-ride-rendering.mjs`，可选武理和 `--uncapped` 压力测试。
+- `src/core/mesh-channels.js` 负责只读网格的分属性存储和展开。`src/world/mesh-surface.js` 索引原始位置，`src/render/bounds.js` 接手独占的场景缓冲，`src/render/static-vertices.js` 按 GPU 实际读取的属性合并顶点。`node scripts/verify-map-assets-perf.mjs --uploads --harbor` 分开统计原布局和实际顶点字节，并按近远景索引逐项核对。
+
 新地图的场景、危险区、固定赛道、路线码和验收步骤见 [地图制作指南](src/world/maps/README.md)。每周挑战的路网输入、通用引擎边界和复验步骤见 [每周挑战接入规范](src/world/maps/README.md#每周挑战接入规范)。WebGL2 渲染管线、风格化色彩光照与核显预算见 [美术与渲染指南](src/render/README.md)。
 
 郑州大学主校区与广东工业大学大学城校区的[分阶段制作计划](src/world/maps/campus-plan/README.md)、[任务交接](src/world/maps/campus-plan/TASKS.md)和[验收清单](src/world/maps/campus-plan/VERIFY.md)供新地图开发使用。详见[本地交付记录与复验命令](src/world/maps/campus-plan/DELIVERY.md)。

@@ -1,0 +1,102 @@
+// Compare two independent source trees without changing either scene's
+// global state during measurement. Camera probes are not frame timings.
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { pathToFileURL } from 'node:url';
+import { resolve } from 'node:path';
+
+const baseline = process.argv.find(arg => arg.startsWith('--baseline='))?.slice(11);
+assert.ok(baseline, 'Pass --baseline=<source tree containing src/>');
+const cameraSteps = 5000, roadSteps = 60000;
+const digest = values => createHash('sha256').update(values).digest('hex');
+
+async function load(root) {
+  const module = name => import(pathToFileURL(resolve(root, 'src', name)).href);
+  const [game, lake, camera, geometry] = await Promise.all([
+    module('test-exports.js'), module('world/maps/shunde2.js'),
+    module('render/ride-camera.js'), module('core/shape.js'),
+  ]);
+  return {game, lake, camera, geometry};
+}
+
+function prepare({game, lake, camera, geometry}, campus) {
+  game.setActiveCampus(campus);
+  game.buildRidingScene(campus);
+  const worldQuery = game.createWorldQuery(campus);
+  const event = game.coursesByCampus[campus][0];
+  const frames = Array.from({length:cameraSteps}, (_, i) => {
+    const {p,f} = game.courseFrame(event.path, event.length*i/cameraSteps);
+    return {worldQuery, event, phase:'free', moved:true,
+      rider:{position:game.courseGround(event,p), heading:Math.atan2(f[2],f[0]), speed:10}};
+  });
+  const poses = new Float64Array(cameraSteps*6);
+  function follow() {
+    let prior;
+    for (let i = 0; i < frames.length; i++) {
+      prior = camera.rideCamera(frames[i], 16/9, prior, 1/60, 'third', false);
+      poses.set(prior.eye, i*6);
+      poses.set(prior.target, i*6+3);
+    }
+    return poses;
+  }
+  const tests = {follow};
+  if (campus === 'shunde2') {
+    const hash = createHash('sha256');
+    for (const shape of [game.road, game.terrain]) {
+      const {vertices, indices} = geometry.readShapeGeometry(shape);
+      hash.update(vertices).update(indices);
+    }
+    const d = [0,3,24,55], points = new Float64Array(roadSteps*d.length*2);
+    for (let i = 0; i < roadSteps; i++) {
+      const {p,side} = game.courseFrame(lake.park2Path, lake.park2Path.length*i/roadSteps);
+      for (let k = 0; k < d.length; k++) {
+        const j = i + k*roadSteps, offset = d[k]*Math.sin(j*.283754);
+        points[j*2] = p[0]+side[0]*offset;
+        points[j*2+1] = p[2]+side[2]*offset;
+      }
+    }
+    const heights = new Float64Array(roadSteps);
+    const surface = new Float64Array(points.length);
+    for (let i = 0; i < points.length; i += 2) {
+      const x = points[i], z = points[i+1];
+      surface[i] = worldQuery.terrainMeshHeight(x,z) ?? -Infinity;
+      surface[i+1] = ['paved','grass','gravel'].indexOf(lake.park2SurfaceKind(x,z));
+    }
+    for (const [k, offset] of d.entries()) {
+      tests['height±'+offset] = () => {
+        for (let i = 0, j = k*roadSteps*2; i < roadSteps; i++, j += 2)
+          heights[i] = lake.park2Height(points[j],points[j+1]);
+        return heights;
+      };
+    }
+    return {tests, evidence:hash.update(points).update(surface).digest('hex')};
+  }
+  return {tests, evidence:event.id};
+}
+
+const trees = await Promise.all([load(baseline), load(resolve(import.meta.dirname,'..'))]);
+assert.notEqual(trees[0].game, trees[1].game, 'Need two independent source trees');
+const results = [];
+for (const campus of ['shunde2','szu']) {
+  const pair = trees.map(tree => prepare(tree, campus));
+  assert.equal(pair[0].evidence, pair[1].evidence, campus+' geometry, terrain and material probes');
+  for (const name of Object.keys(pair[0].tests)) {
+    const probes = pair.map(item => item.tests[name]);
+    const expected = digest(probes[0]());
+    assert.equal(digest(probes[1]()), expected, campus+' '+name);
+    const timings = [[],[]];
+    for (const version of [0,1,1,0,0,1,1,0,0,1,1,0]) {
+      const start = performance.now();
+      const values = probes[version]();
+      timings[version].push(performance.now()-start);
+      assert.equal(digest(values), expected);
+    }
+    const [before, after] = timings.map(group => {
+      const sorted = group.slice().sort((a,b) => a-b);
+      return (sorted[2]+sorted[3])/2;
+    });
+    results.push({campus, name, samples:name==='follow'?cameraSteps:roadSteps, sha256:expected,
+      before, after, speedup:before/after, timings});
+  }
+}
+console.log(JSON.stringify({node:process.version, units:'ms per batch', results}, null, 2));

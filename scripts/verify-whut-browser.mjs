@@ -355,7 +355,7 @@ async function branches() {
 function trackMapUploads() {
   const {WebGL2RenderingContext,HTMLCanvasElement}=globalThis;
   const seen=new WeakSet(),labels=new WeakMap();
-  globalThis.uploadStats={canvases:0,labels:0,pixels:0,live:0,workers:0};
+  globalThis.uploadStats={canvases:0,labels:0,pixels:0,maskPixels:0,live:0,workers:0};
   const stats=globalThis.uploadStats;
   globalThis.addEventListener('webglcontextlost',()=>globalThis.issues.push('lost WebGL context'),true);
   if(globalThis.Worker)globalThis.Worker=new Proxy(globalThis.Worker,{construct(target,args){
@@ -374,6 +374,8 @@ function trackMapUploads() {
       stats.live++;
       stats.labels++;
       stats.pixels+=canvas.width*canvas.height;
+      if(args[2]===this.R8 && args[3]===this.RED && args[4]===this.UNSIGNED_BYTE)
+        stats.maskPixels+=canvas.width*canvas.height;
     }
     return upload.apply(this,args);
   };
@@ -393,6 +395,7 @@ async function measureTravel(before) {
       assert.equal(now.labels-prior.labels,count);
       assert.equal(now.live,count,'Previous campus textures still allocated');
       assert.equal(now.pixels-prior.pixels,count*(mobile?512*100:1050*205));
+      assert.equal(now.maskPixels-prior.maskPixels,now.pixels-prior.pixels,'All two-colour campus signs retain full resolution in R8');
       if(mobile)assert.equal(now.workers,0,'Speculative map generation on touch');
     }
     return now;

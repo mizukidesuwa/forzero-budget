@@ -51,7 +51,7 @@ export function enableShapeAttributes(gl) {
 /** @typedef {import('../core/shape.js').Shape} Shape
  * @typedef {{ vbo: WebGLBuffer, index: WebGLBuffer, count: number, offset: number,
  *   material: number, texture: WebGLTexture, dispose(): void }} PrototypeMesh
- * @typedef {Pick<PrototypeMesh, 'count'|'offset'|'material'|'texture'> & {vao: WebGLVertexArrayObject | null}} InstanceMesh */
+ * @typedef {Pick<PrototypeMesh, 'count'|'offset'|'material'|'texture'> & {vao: WebGLVertexArrayObject | null, instanceOffset:number}} InstanceMesh */
 
 /**
  * Cells retain separate VAOs and draw order. Their vertex/index buffers are shared by
@@ -101,7 +101,8 @@ export function uploadStaticInstances(gl, entries, makeMesh) {
       }
       const vao = gl.createVertexArray();
       if (!vao) throw new Error('Unable to allocate the instance vertex array');
-      const mesh = { vao, count: owner.count, offset: owner.offset, material: owner.material, texture: owner.texture };
+      const mesh = { vao, count: owner.count, offset: owner.offset, material: owner.material, texture: owner.texture,
+        instanceOffset: offset };
       meshes.push(mesh);
       gl.bindVertexArray(vao);
       gl.bindBuffer(gl.ARRAY_BUFFER, owner.vbo);
@@ -121,5 +122,11 @@ export function uploadStaticInstances(gl, entries, makeMesh) {
   } finally {
     gl.bindVertexArray(null);
   }
-  return { meshes, dispose };
+  /** Replace only the visible prefix. Every VAO keeps its original base.
+   * @param {InstanceMesh} mesh @param {Float32Array} values @param {number} count */
+  function updateInstances(mesh, values, count) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bufferSubData(gl.ARRAY_BUFFER, mesh.instanceOffset, values, 0, count * 8);
+  }
+  return { meshes, dispose, updateInstances };
 }

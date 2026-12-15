@@ -1950,11 +1950,13 @@ function drawGateLinkBorders() {
 }
 
 function szuCityWallAt(x, z, y, scene = worldState) {
-  if (inCampus(x, z) || y >= 38) return false;
+  if (y >= 38) return false;
   const obs = scene.ridingObstacles;
   const nearby = obs?.region === 'szu' ? obs.city.get(streetCell(x, z)) : citySolid;
-  return nearby?.some(b => (b.kind === 'frontage' || b.kind === 'tower') &&
-    Math.abs(x - b.x) < b.w / 2 + .34 && Math.abs(z - b.z) < b.d / 2 + .34) ?? false;
+  // Camera rays mostly pass through empty cells. Test the campus perimeter
+  // only when a city wall would actually obstruct this point.
+  return !!nearby?.some(b => (b.kind === 'frontage' || b.kind === 'tower') &&
+    Math.abs(x - b.x) < b.w / 2 + .34 && Math.abs(z - b.z) < b.d / 2 + .34) && !inCampus(x, z);
 }
 
 function szuSurfaceAt(x, z, exploring = false, scene = worldState) {

@@ -19,10 +19,15 @@ export const streetCell = (x, z) => Math.floor(x / ROAD_CELL) * 4096 + Math.floo
  * @template {{width: number, rows: readonly {p: readonly number[]}[]}} P
  * @param {readonly P[]} paths
  * @param {number} [reach]
+ * @param {boolean} [shareBuckets] Share immutable candidate lists for long straight streets.
  * @returns {Map<number, {path: P, x: number, z: number, dx: number, dz: number, ratio: number, row: number}[]>}
  */
-export function indexStreets(paths, reach) {
+export function indexStreets(paths, reach, shareBuckets = false) {
   const index = new Map();
+  // All cells with the same prefix receive the same next list. Keep the
+  // transition table only for the current segment. Dense curves with many
+  // short links still use the in-place builder.
+  const extensions = shareBuckets ? new Map() : null;
   for (const path of paths) {
     const edge = reach ?? path.width + 7.5;
     for (let row = 1; row < path.rows.length; row++) {
@@ -34,11 +39,19 @@ export function indexStreets(paths, reach) {
       const right = Math.floor((Math.max(a[0], b[0]) + edge) / ROAD_CELL);
       const top = Math.floor((Math.min(a[2], b[2]) - edge) / ROAD_CELL);
       const bottom = Math.floor((Math.max(a[2], b[2]) + edge) / ROAD_CELL);
+      extensions?.clear();
       for (let col = left; col <= right; col++) for (let line = top; line <= bottom; line++) {
         const key = streetCell(col * ROAD_CELL, line * ROAD_CELL);
-        let bucket = index.get(key);
-        if (!bucket) index.set(key, bucket = []);
-        bucket.push(segment);
+        const bucket = index.get(key);
+        if (extensions) {
+          let next = extensions.get(bucket);
+          if (!next) {
+            next = bucket ? bucket.concat(segment) : [segment];
+            extensions.set(bucket, next);
+          }
+          index.set(key, next);
+        } else if (bucket) bucket.push(segment);
+        else index.set(key, [segment]);
       }
     }
   }

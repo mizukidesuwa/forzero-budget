@@ -17,6 +17,44 @@ import { ROAD_CELL, courseFrame, putObstacle, streetCell } from '../../geometry.
 
 const epsilon = 1e-7;
 
+// The riding query needs the original clipped triangles in insertion order.
+// The render mesh cannot substitute for them: stitched edges and extra centre
+// fans would change the epsilon test at a material boundary.
+/** @param {RoadFace[]} faces @returns {Float64Array} */
+function materialTriangles(faces) {
+  const data = new Float64Array(faces.length * 7);
+  let i = 0;
+  for (const {polygon, material} of faces) {
+    for (const [x, z] of polygon) { data[i++] = x; data[i++] = z; }
+    data[i++] = material.kind === 'paved' ? 1 : 0;
+  }
+  return data;
+}
+
+/** @param {Float64Array} data */
+export function materialLookup(data) {
+  /** @type {Map<number, number[]>} */
+  const cells = new Map();
+  for (let i = 0; i < data.length; i += 7) {
+    const left = Math.min(data[i],data[i+2],data[i+4]), right = Math.max(data[i],data[i+2],data[i+4]);
+    const top = Math.min(data[i+1],data[i+3],data[i+5]), bottom = Math.max(data[i+1],data[i+3],data[i+5]);
+    putObstacle(cells, i, (left+right)/2, (top+bottom)/2, (right-left)/2, (bottom-top)/2);
+  }
+  /** @param {number} x @param {number} z @returns {'paved'|'gravel'|'grass'} */
+  return function materialAt(x, z) {
+    const offsets = cells.get(streetCell(x,z));
+    if (offsets) for (const i of offsets) {
+      const ax = data[i], az = data[i+1], bx = data[i+2], bz = data[i+3], cx = data[i+4], cz = data[i+5];
+      if (x < Math.min(ax,bx,cx)-epsilon || x > Math.max(ax,bx,cx)+epsilon ||
+          z < Math.min(az,bz,cz)-epsilon || z > Math.max(az,bz,cz)+epsilon) continue;
+      if ((bx-ax)*(z-az)-(bz-az)*(x-ax) >= -epsilon &&
+          (cx-bx)*(z-bz)-(cz-bz)*(x-bx) >= -epsilon &&
+          (ax-cx)*(z-cz)-(az-cz)*(x-cx) >= -epsilon) return data[i+6] ? 'paved' : 'gravel';
+    }
+    return 'grass';
+  };
+}
+
 /** @param {Point} a @param {Point} b @param {Point} p */
 const turn = (a, b, p) => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
 
@@ -297,7 +335,7 @@ export function buildRoadCoverage(strips, { heightAt, step }) {
   /** @param {number} x @param {number} z */
   const materialAt = (x, z) => faceAt(x, z)?.material.kind ?? 'grass';
 
-  return { deckAt, emit, uncovered, materialAt };
+  return { deckAt, emit, uncovered, materialAt, materials: () => materialTriangles(faces) };
 }
 
 /**

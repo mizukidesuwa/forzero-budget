@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { PreparedShape, readShapeGeometry } from '../src/core/shape.js';
+import { borrowChannels, packChannels, writeChannels } from '../src/core/mesh-channels.js';
+import { terrainIndexCellLimit } from '../src/data/surfaces.js';
+import { indexSurfaceTriangles, preparedTerrainIndex, sampleMeshSurface } from '../src/world/mesh-surface.js';
 import { meshCells } from '../src/render/bounds.js';
 import { rideCourse } from './lib/drive-course.mjs';
 import serverRouteRules from '../server/route-rules.cjs';
@@ -100,6 +103,49 @@ function geometryDigest({ vertices, indices }) {
     .update(indices instanceof Uint32Array ? indices : new Uint32Array(indices)).digest('hex');
 }
 const preparedDigests = preparedLayers.map(geometryDigest);
+
+// Packed transport is lossless at the Shape boundary. Count actual buffers,
+// including index and dictionary storage, independently of browser heap size.
+{
+  let raw = 0, packed = 0;
+  for (const layer of preparedLayers) {
+    const {vertices, indices, channels} = layer;
+    raw += vertices.byteLength + indices.byteLength;
+    packed += indices.byteLength;
+    for (const {values, ids} of channels) packed += values.buffer.byteLength + ids.buffer.byteLength;
+    const target = new Float32Array(vertices.length+11);
+    writeChannels(channels, target, 11);
+    assert.deepEqual(target.subarray(11), Float32Array.from(vertices));
+  }
+  assert.ok(packed < raw / 2, 'Channel dictionaries must save at least half of prepared mesh storage');
+  console.log('Prepared surface bytes', {raw, packed});
+  const ground = preparedLayers[1];
+  const editable = indexSurfaceTriangles(ground, 0, ground.indices.length, { maxCellsPerFace: terrainIndexCellLimit });
+  const compact = preparedTerrainIndex(ground, terrainIndexCellLimit);
+  const p = ground.vertices;
+  for (let i = 0; i < p.length; i += 11*13) {
+    for (const d of [0, 1e-8, -.37]) {
+      const x = p[i]+d, z = p[i+2]-d;
+      assert.deepEqual(sampleMeshSurface(compact,x,z), sampleMeshSurface(editable,x,z));
+    }
+  }
+}
+
+// Cover all dictionary widths, including signed zero, hash collisions and
+// identical normals/UVs shared by otherwise distinct neighbouring vertices.
+{
+  const vertices = new Float64Array(65537*11);
+  for (let i = 0; i < 65537; i++) {
+    vertices[i*11] = i/7;
+    vertices[i*11+4] = i%2 ? -0 : 0;
+    vertices[i*11+7] = (i%257)/256;
+  }
+  const source = { vertices, indices: new Uint32Array([0,256,65536]) };
+  const packed = packChannels(source);
+  assert.deepEqual(packed.channels.map(c=>c.ids.BYTES_PER_ELEMENT), [4,1,2,1]);
+  const copy = structuredClone(packed, {transfer: packed.channels.flatMap(c=>[c.values.buffer,c.ids.buffer])});
+  assert.equal(geometryDigest(borrowChannels(copy)), geometryDigest(source));
+}
 
 // Prepared layers keep their source precision, working offsets and public Array editing API.
 {

@@ -6,26 +6,68 @@ import { ROAD_CELL, streetCell } from './spatial-grid.js';
  * dy: number, ey: number, inverse: number, minX: number, maxX: number, minZ: number, maxZ: number,
  * hard: boolean }} SurfaceTriangle
  * @typedef {{ cells: Map<number, SurfaceTriangle[]>, largeFaces: SurfaceTriangle[] }} SurfaceIndex
+ * @typedef {import('../core/mesh-channels.js').Channel} Channel
+ * @typedef {{vertices: Float64Array, indices: Uint32Array, channels?: Channel[]}} PreparedGeometry
+ * @typedef {{positions: Float64Array, offsets: Uint32Array, cells: Map<number, number[]>, largeFaces: number[]}} PreparedIndex
  */
 
 /** @type {readonly SurfaceTriangle[]} */
 const noFaces = [];
+/** @type {readonly number[]} */
+const noOffsets = [];
 
-/** @type {WeakMap<Float64Array, WeakMap<Uint32Array, {maxCellsPerFace: number, index: WeakRef<SurfaceIndex>}>>} */
+/** @type {WeakMap<Float64Array | Channel, WeakMap<Uint32Array, {maxCellsPerFace: number, index: WeakRef<PreparedIndex>}>>} */
 const preparedTerrain = new WeakMap();
+
+/**
+ * Borrowed terrain outlives the upload. A cell needs only offsets into its
+ * immutable index stream, in draw order. Never use this for editable layers
+ * whose vertices can be detached or reused as soon as the upload completes.
+ * @param {PreparedGeometry} geometry @param {number} limit
+ * @returns {PreparedIndex}
+ */
+function indexOffsets(geometry, limit) {
+  const channel = geometry.channels?.[0];
+  const v = channel?.values ?? geometry.vertices;
+  const ix = geometry.indices.map(i => channel ? channel.ids[i]*3 : i*11);
+  /** @type {Map<number, number[]>} */
+  const cells = new Map();
+  const largeFaces = [];
+  for (let i = 0; i < ix.length; i += 3) {
+    const a = ix[i], b = ix[i+1], c = ix[i+2];
+    const det = (v[b]-v[a])*(v[c+2]-v[a+2]) - (v[b+2]-v[a+2])*(v[c]-v[a]);
+    if (Math.abs(det) < .000001) continue;
+    const left = Math.floor(Math.min(v[a], v[b], v[c]) / ROAD_CELL);
+    const right = Math.floor(Math.max(v[a], v[b], v[c]) / ROAD_CELL);
+    const top = Math.floor(Math.min(v[a+2], v[b+2], v[c+2]) / ROAD_CELL);
+    const bottom = Math.floor(Math.max(v[a+2], v[b+2], v[c+2]) / ROAD_CELL);
+    if ((right-left+1) * (bottom-top+1) > limit) {
+      largeFaces.push(i);
+      continue;
+    }
+    for (let col = left; col <= right; col++) for (let row = top; row <= bottom; row++) {
+      const key = streetCell(col * ROAD_CELL, row * ROAD_CELL);
+      const bucket = cells.get(key);
+      if (bucket) bucket.push(i);
+      else cells.set(key, [i]);
+    }
+  }
+  return {positions: v, offsets: ix, cells, largeFaces};
+}
 
 /**
  * Index a whole immutable terrain supplied by its scene producer. A different index
  * stream or grid policy needs its own pass even when the vertex storage is shared.
  * Idle maps can release their collision objects independently of the prepared mesh.
- * @param {{vertices: Float64Array, indices: Uint32Array}} geometry
+ * @param {PreparedGeometry} geometry
  * @param {number} maxCellsPerFace
- * @returns {SurfaceIndex}
+ * @returns {PreparedIndex}
  */
 export function preparedTerrainIndex(geometry, maxCellsPerFace) {
-  const { vertices, indices } = geometry;
+  const { indices } = geometry;
+  const vertices = geometry.channels?.[0] ?? geometry.vertices;
   if (typeof WeakRef === 'undefined') {
-    return indexSurfaceTriangles(geometry, 0, indices.length, { maxCellsPerFace });
+    return indexOffsets(geometry, maxCellsPerFace);
   }
   let byIndices = preparedTerrain.get(vertices);
   if (!byIndices) preparedTerrain.set(vertices, byIndices = new WeakMap());
@@ -34,7 +76,7 @@ export function preparedTerrainIndex(geometry, maxCellsPerFace) {
     const cached = previous.index.deref();
     if (cached) return cached;
   }
-  const index = indexSurfaceTriangles(geometry, 0, indices.length, { maxCellsPerFace });
+  const index = indexOffsets(geometry, maxCellsPerFace);
   byIndices.set(indices, { maxCellsPerFace, index: new WeakRef(index) });
   return index;
 }
@@ -85,13 +127,14 @@ export function indexSurfaceTriangles(mesh, from, to, {
 }
 
 /**
- * @param {SurfaceIndex | null | undefined} index
+ * @param {SurfaceIndex | PreparedIndex | null | undefined} index
  * @param {number} x
  * @param {number} z
  * @returns {{ height: number, hard: boolean } | null}
  */
 export function sampleMeshSurface(index, x, z) {
   if (!index) return null;
+  if ('offsets' in index) return samplePrepared(index, x, z);
   const local = index.cells.get(streetCell(x, z)) ?? noFaces;
   const { largeFaces } = index, count = largeFaces.length + local.length;
   let top = -Infinity, hard = false;
@@ -109,4 +152,31 @@ export function sampleMeshSurface(index, x, z) {
     }
   }
   return top === -Infinity ? null : { height: top, hard };
+}
+
+/** Match the editable path's bounds, determinant cut, arithmetic order and
+ * last-hit tie rule. Prepared terrain has no hard-paving overlays.
+ * @param {PreparedIndex} index @param {number} x @param {number} z
+ */
+function samplePrepared({positions: p, offsets: ix, cells, largeFaces}, x, z) {
+  const local = cells.get(streetCell(x, z)) ?? noOffsets;
+  const count = largeFaces.length + local.length;
+  let top = -Infinity;
+  for (let j = 0; j < count; j++) {
+    const i = j < largeFaces.length ? largeFaces[j] : local[j-largeFaces.length];
+    const a = ix[i], b = ix[i+1], c = ix[i+2];
+    const ax = p[a], bx = p[b], cx = p[c];
+    if (x < Math.min(ax,bx,cx) || x > Math.max(ax,bx,cx)) continue;
+    const az = p[a+2], bz = p[b+2], cz = p[c+2];
+    if (z < Math.min(az,bz,cz) || z > Math.max(az,bz,cz)) continue;
+    const dx = bx-ax, dz = bz-az, ex = cx-ax, ez = cz-az;
+    const det = dx*ez - dz*ex;
+    const inverse = 1/det;
+    const u = ((x-ax)*ez - (z-az)*ex)*inverse;
+    const v = (dx*(z-az) - dz*(x-ax))*inverse;
+    if (u < -.00001 || v < -.00001 || u+v > 1.00001) continue;
+    const y = p[a+1], height = y + u*(p[b+1]-y) + v*(p[c+1]-y);
+    if (height >= top - .00001) top = height;
+  }
+  return top === -Infinity ? null : {height: top, hard: false};
 }

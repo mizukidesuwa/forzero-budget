@@ -53,17 +53,21 @@ export function campusLayout(survey) {
   }
   const paths = lines.map(line => line.path);
   const gradePaths = lines.filter(line => line.kind!=='deck').map(line => line.path);
-  const streets = indexStreets(gradePaths);
+  const streets = indexStreets(gradePaths, undefined, true);
   // Keep even the corners of terrain cells outside the pavement and sidewalks.
   const apron = campusGeometry.walk + Math.SQRT2*survey.hillStep;
   const taper = campusGeometry.hillTaper;
   const slopes = survey.hills.length ? indexStreets(gradePaths,
-    Math.max(...gradePaths.map(path=>path.width))+apron+taper) : null;
-  const shores=indexStreets(lakes.map(bank=>travelTable(bank.map(([x,z])=>[x,0,z]),0)),apron);
+    Math.max(...gradePaths.map(path=>path.width))+apron+taper, true) : null;
+  const shores=indexStreets(lakes.map(bank=>travelTable(bank.map(([x,z])=>[x,0,z]),0)),apron,true);
   const overpasses=lines.filter(line=>line.kind==='deck');
   const tunnels=lines.filter(line=>line.kind==='tunnel').map(line=>
     underpass(nodes[line.nodes[0]],nodes[line.nodes[1]],line.half));
   const terrain=upland(survey,natural,vergeScale);
+  // Only the grid construction calls vergeScale. Don't retain the two wide
+  // construction indices in the closures used by the riding queries.
+  slopes?.clear();
+  shores.clear();
   const safePaths=[...gradePaths,...terrain.trails.map(t=>t.path)];
   const banks = (terrain.stream.length?[...lakes,terrain.stream]:lakes).map(bank => {
     const xs = bank.map(p=>p[0]), zs = bank.map(p=>p[1]);

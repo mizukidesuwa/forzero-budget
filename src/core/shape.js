@@ -207,7 +207,7 @@ export class Shape {
   }
 }
 
-/** @typedef {{vertices: Float64Array, indices: Uint32Array}} PreparedGeometry */
+/** @typedef {{vertices: Float64Array, indices: Uint32Array, channels?: import('./mesh-channels.js').Channel[]}} PreparedGeometry */
 
 /**
  * Read an immutable layer without expanding it into the editable Shape arrays.

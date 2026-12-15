@@ -45,7 +45,7 @@ if (option('pack-before') || option('pack-after')) {
 }
 const campus = option('map') ?? mapPackages.before?.id ?? 'shunde2';
 if (mapPackages.before) assert.equal(campus, mapPackages.before.id);
-else assert.ok(['szu', 'ucl', 'shunde', 'shunde2', 'gdut', 'zzu'].includes(campus), 'Choose an installed map');
+else assert.ok(['szu', 'ucl', 'shunde', 'shunde2', 'gdut', 'zzu', 'whut'].includes(campus), 'Choose an installed map');
 assert.ok(['rain', 'day', 'sunset', 'night'].includes(weather), 'Use --weather=rain, day, sunset or night');
 const targetCourse = option('course');
 const trafficSeed=option('traffic-seed');
@@ -225,7 +225,10 @@ function ride(capture,riderCount,scenario,epoch) {
   // Keep the timed rAF path on the browser timeline. Readback-only rides use a
   // common epoch so fractional particle emission cannot inherit sub-ms offsets
   // from page startup. The game caps the first integration step before warmup.
-  const origin=capture ? epoch : lab.lastTimestamp+1000/60;
+  // Starting the team trial may reset the game clock after the last rAF.
+  // A stale first timestamp is rejected by the frame loop and cannot advance
+  // this draw-driven sequence. Wall intervals still come from the native rAF.
+  const origin=capture ? epoch : Math.max(lab.lastTimestamp, performance.now())+1000/60;
   Object.assign(lab,{active:true,gl,timer:gl.getExtension('EXT_disjoint_timer_query_webgl2'),pending:[],rows:[],images:[],
     sequence:0,origin,lastWall:performance.now(),capture});
   const advance=race.advance;
@@ -265,7 +268,10 @@ function ride(capture,riderCount,scenario,epoch) {
   };});
 }
 
-const {rpc,close}=await openTestBrowser({hardwarePreferred:true,timeoutMs:120000,launchArgs:['--enable-precise-memory-info']});
+const uncapped = process.argv.includes('--uncapped');
+const launchArgs = ['--enable-precise-memory-info'];
+if (uncapped) launchArgs.push('--disable-frame-rate-limit', '--disable-gpu-vsync');
+const {rpc,close}=await openTestBrowser({hardwarePreferred:true,timeoutMs:120000,launchArgs});
 const results=[], images={before:[],after:[]};
 const imageRuns = {};
 // Navigations in the same renderer can charge a later build for reclaiming
@@ -415,7 +421,7 @@ try {
     }
   }
   const comparison = results.length ? compareRides(results) : [];
-  await writeFile(join(output,'comparison.json'),JSON.stringify({host,browser,traffic,reuseTab,disableMultiDraw,profile,captureOriginMs,vehicle:'bike',qualityPreset,comparison,bundleSha256,mapPackages,riders,campus,scenario,capture,imageRuns,viewport:[1280,720],settings:weather + ', ' + resolution + ', FXAA, third person',results,quality},null,2)+'\n');
+  await writeFile(join(output,'comparison.json'),JSON.stringify({host,browser,traffic,reuseTab,disableMultiDraw,profile,uncapped,captureOriginMs,vehicle:'bike',qualityPreset,comparison,bundleSha256,mapPackages,riders,campus,scenario,capture,imageRuns,viewport:[1280,720],settings:weather + ', ' + resolution + ', FXAA, third person',results,quality},null,2)+'\n');
   if (gate) {
     console.table(comparison);
     if (!comparison.some(row=>row.metric==='gpuMs')) console.warn('GPU timer unavailable. GPU acceptance pending.');
