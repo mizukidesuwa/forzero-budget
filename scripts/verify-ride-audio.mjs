@@ -50,10 +50,10 @@ function tapAudio() {
     };
   }
 
-  // Freehub ticks last about 20 ms. Latch their exact PCM on the audio
+  // Freehub ticks and landing impacts are brief. Latch their PCM on the audio
   // thread while SwiftShader can occupy the browser thread for several ticks.
-  function registerFreehubMeter() {
-    class FreehubMeter extends globalThis.AudioWorkletProcessor {
+  function registerPeakMeter() {
+    class PeakMeter extends globalThis.AudioWorkletProcessor {
       constructor() {
         super();
         this.window = new Float32Array(2048);
@@ -83,12 +83,12 @@ function tapAudio() {
         return true;
       }
     }
-    globalThis.registerProcessor('forzero-freehub-meter', FreehubMeter);
+    globalThis.registerProcessor('forzero-peak-meter', PeakMeter);
   }
 
   const connect = AudioNode.prototype.connect;
   const edges = new Map();
-  let mixer, freehub;
+  let mixer, freehub, landing;
   const feedsMixer = node => [...edges].some(([source, links]) => source instanceof OscillatorNode && links.has(node));
   AudioNode.prototype.connect = function (destination, ...ports) {
     const result = connect.call(this, destination, ...ports);
@@ -123,13 +123,19 @@ function tapAudio() {
         connect.call(analyser, silence);
         return analyser;
       };
-      const moduleUrl = URL.createObjectURL(new Blob([`(${registerFreehubMeter.toString()})()`], { type: 'text/javascript' }));
+      const moduleUrl = URL.createObjectURL(new Blob([`(${registerPeakMeter.toString()})()`], { type: 'text/javascript' }));
       try { await context.audioWorklet.addModule(moduleUrl); }
       finally { URL.revokeObjectURL(moduleUrl); }
-      freehub = new globalThis.AudioWorkletNode(context, 'forzero-freehub-meter', { channelCount: 1, outputChannelCount: [1] });
-      connect.call(freehub, silence);
+      const createMeter = () => {
+        const node = new globalThis.AudioWorkletNode(context, 'forzero-peak-meter', { channelCount: 1, outputChannelCount: [1] });
+        connect.call(node, silence);
+        return node;
+      };
+      freehub = createMeter();
+      landing = createMeter();
+      connect.call(output(impactFilter), landing);
       mixer = mixed;
-      this.channels = { surface: tap(surface), skid: tap(skid), landing: tap(output(impactFilter)), mixed: tap(mixed), output: tap(master) };
+      this.channels = { surface: tap(surface), skid: tap(skid), mixed: tap(mixed), output: tap(master) };
       return true;
     },
     async measure({ settle = 330, duration = 300, minFrames = 0 } = {}, trigger) {
@@ -140,10 +146,10 @@ function tapAudio() {
         if (performance.now() >= cutoff) throw Error('Web Audio clock stalled at ' + context.currentTime + 's');
         await new Promise(resolve => setTimeout(resolve, 15));
       };
-      const meter = command => new Promise((resolve, reject) => {
-        const timeout = setTimeout(() => reject(Error('Freehub PCM meter did not answer ' + command)), 5000);
-        freehub.port.onmessage = ({ data }) => { clearTimeout(timeout); resolve(data); };
-        freehub.port.postMessage(command);
+      const meter = (node, command) => new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => reject(Error('PCM meter did not answer ' + command)), 5000);
+        node.port.onmessage = ({ data }) => { clearTimeout(timeout); resolve(data); };
+        node.port.postMessage(command);
       });
 
       // Browser and Web Audio clocks can diverge during shader compilation.
@@ -152,7 +158,7 @@ function tapAudio() {
       const channels = Object.entries(this.channels);
       const peaks = Object.fromEntries(channels.map(([channel]) => [channel, 0]));
       const samples = new Float32Array(channels[0][1].fftSize);
-      await meter('start');
+      await Promise.all([meter(freehub, 'start'), meter(landing, 'start')]);
       trigger?.();
       // The game schedules ticks on render updates. Give it time to emit
       // several under load, then read the latched PCM rather than a snapshot.
@@ -168,7 +174,7 @@ function tapAudio() {
         }
         await waitForSample();
       } while (context.currentTime < end || observedFrames < minFrames);
-      peaks.freehub = await meter('stop');
+      [peaks.freehub, peaks.landing] = await Promise.all([meter(freehub, 'stop'), meter(landing, 'stop')]);
       return peaks;
     },
   };

@@ -1169,7 +1169,7 @@ try {
     assert.equal(oldGhost.course.mapRevision, '1');
     const oldBest = await evaluate(`JSON.parse(localStorage.getItem(${JSON.stringify(result.key)}))`);
     assert.equal(oldBest.time, Math.min(result.time, oldGhost.run.time));
-    await importPackage(v2, true, /再次旅行/);
+    await importPackage(v2, true, /^Harbor（2）已安装。先去别的地图，再回来启用此版本。$/);
     assert.equal(await evaluate('__FORZERO__.race.event.mapRevision'), '1');
     await travelTo('szu');
     await travelTo('harbor');
@@ -1238,7 +1238,7 @@ try {
     await evaluate('__FORZERO__.ui.friendClose.click()');
     const liveBefore = await evaluate('(() => { const f=__FORZERO__; return [f.race.event.mapRevision, f.courseGround(f.race.event,[50,0,0])[1]]; })()');
     await importGhost(oldGhost);
-    assert.match(await evaluate('__FORZERO__.ui.friendStatus.textContent'), /已存入档案/, 'An exported older installed revision must import into the friend archive');
+    assert.equal(await evaluate('__FORZERO__.ui.friendStatus.textContent'), '地图版本不同，影子已归档。', 'An exported older installed revision must import into the friend archive');
     await reviewGhost(oldGhost, '1', false);
     const liveAfter = await evaluate('(() => { const f=__FORZERO__; return [f.race.event.mapRevision, f.courseGround(f.race.event,[50,0,0])[1]]; })()');
     assert.deepEqual(liveAfter, liveBefore, 'Old replay must not change the live revision or terrain');
@@ -1261,7 +1261,7 @@ try {
     await travelTo('harbor');
     assert.equal(await evaluate('__FORZERO__.race.event.mapRevision'), '2');
     await reviewGhost(oldGhost, null, false);
-    await importPackage(harborText, true, /再次旅行/);
+    await importPackage(harborText, true, /^Harbor（1）已安装。先去别的地图，再回来启用此版本。$/);
     await reviewGhost(oldGhost, '1', false);
     assert.deepEqual(await evaluate('(() => { const f=__FORZERO__; return [f.race.event.mapRevision, f.courseGround(f.race.event,[50,0,0])[1]]; })()'), liveBefore);
     console.log('Player build imported, blocked at ' + collisionX.toFixed(2) + ' m, recovered, required all gates, timed ' +
@@ -1523,7 +1523,9 @@ try {
         const text = files.get(file);
         const pack = JSON.parse(text);
         const expected = pack.courses.map(course => course.id);
-        await travelTo(pack.id, pack.name);
+        const caption = pack.id === 'tai-tam-tuk' ? '香港大潭笃水塘与柏架山道' : pack.name;
+        if (pack.id === 'tai-tam-tuk') assert.equal(pack.name, '香港 · 大潭笃水塘 & 柏架山道');
+        await travelTo(pack.id, caption);
         assert.deepEqual(await evaluate('[...__FORZERO__.ui.coursePicker.options].map(option => option.value)'),
           expected, platform + ' courses before importing any files');
         for (const courseId of expected) {
@@ -1542,7 +1544,7 @@ try {
         // Existing 5.0.0 downloads must still import without duplicating the official destination.
         await importPackage(text, true);
         assert.equal(await evaluate(library), originalLibrary, 'An identical reimport must not create a library entry');
-        await travelTo(pack.id, pack.name);
+        await travelTo(pack.id, caption);
         assert.deepEqual(await evaluate('[...__FORZERO__.ui.coursePicker.options].map(option => option.value)'), expected);
         await evaluate('__FORZERO__.ui.startTrial.click()');
         await wait('["count","race"].includes(__FORZERO__.race.phase)', file + ' did not enter the race after reimport');
