@@ -733,7 +733,7 @@ if (process.argv.includes('--activities')) {
       const arrival=await evaluate(`[ui.campusName.textContent,f.race.event.campus,f.race.event.mapRevision,
         f.race.event.id,f.createWorldQuery().safeToRide(f.race.rider.position[0],f.race.rider.position[2],true)]`);
       console.log('Travel',arrival);
-      assert.deepEqual(arrival,[map.display.name,id,map.mapRevision,map.fixedCourses[0],true]);
+      assert.deepEqual(arrival,[map.display.name.replace(' · ',''),id,map.mapRevision,map.fixedCourses[0],true]);
       if(id==='szu') continue;
       if(results[id]) {
         if(process.argv.includes('--views') || process.argv.includes('--transfer')) continue;

@@ -138,7 +138,7 @@ export function campusControls({call,evaluate,wait,out,platform}) {
     await evaluate('ui.routeBuildApply.click()');
     assert.deepEqual(await evaluate('f.race.event.networkEdges'),draft.route.edges);
     await language('zh-CN');
-    assert.equal(await evaluate('ui.campusName.textContent'),map.display.name);
+    assert.equal(await evaluate('ui.campusName.textContent'),map.display.name.replace(' · ',''));
     await evaluate("document.getElementById('menuButton').click();document.getElementById('raceCenter').click();ui.routeCodeButton.click()");
     assert.equal(await evaluate('ui.currentRouteCode.value'),draft.code);
     let workshopRide;
