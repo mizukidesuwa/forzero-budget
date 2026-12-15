@@ -11,7 +11,7 @@ export function instruments(read,en) {
       const distance=document.createElement('span');
       value.textContent=speed.toFixed(1);
       distance.textContent=(meters/1000).toFixed(2)+' km';
-      card.append(en()?'RIDE  /  PAUSED':'本次骑行　·　已暂停',value,' km/h',distance);
+      card.append(en()?'RIDE  /  PAUSED':'本次骑行　已暂停',value,' km/h',distance);
       return card;
     },
     mount({root}) {

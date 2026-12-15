@@ -8,7 +8,10 @@ import { trafficAtMinute,schoolRush } from '../src/data/commute.js';
 import { sessionSeed,tideAt } from '../src/data/traffic-session.js';
 import { answerMessage,chats,checkMessages,incoming,letter } from '../src/data/whut-messages.js';
 import {schoolPhone} from '../src/ui/whut-phone.js';
-import {schoolClock,schoolTime,rollSeconds} from '../src/data/whut-agenda.js';
+import {smallTalk} from '../src/data/whut-chats.js';
+import {lifeEvents} from '../src/data/whut-life.js';
+import {courseFor,courses,studyOptions,canStudy,usefulStop} from '../src/data/whut-schedule.js';
+import {schoolClock,schoolTime,rollSeconds,prepareDay,updateAgenda} from '../src/data/whut-agenda.js';
 import { reply } from '../src/ui/whut-board.js';
 import { whut } from '../src/data/whut.js';
 import { transitSites } from '../src/world/geometry.js';
@@ -45,7 +48,7 @@ for(let day=0;day<28;day++) {
   const story=loadStoryPackage(whutStory(schedule),content);
   assert.equal(story.chapters[0].entry,'roam');
   assert.equal(story.schemaVersion,2);
-  assert.equal(story.version,'3');
+  assert.equal(story.version,'4');
   assert.throws(()=>loadStoryPackage(story,{...content,localActions:undefined}),/校内任务/);
   assert.notEqual(daySummary(schedule,{again:'last'},{late:true}),daySummary(schedule,{},{late:false}));
   days.push(schedule);
@@ -53,6 +56,104 @@ for(let day=0;day<28;day++) {
 for(let i=0;i<28;i+=7)assert.equal(days.slice(i,i+7).filter(d=>d.regular).length,1);
 assert.equal(new Set(days.map(d=>d.meeting)).size,5);
 assert.ok(days.some(d=>d.cancelled)&&!days[0].cancelled);
+assert.equal(courses.length,8);
+assert.equal(new Set(courses.map(c=>c.id)).size,8);
+assert.equal(lifeEvents.length,50);
+assert.equal(lifeEvents.filter(e=>e.rare).length,10);
+assert.equal(smallTalk.length+chats.length,50);
+assert.equal(new Set([...smallTalk,...lifeEvents].map(e=>e.id)).size,93);
+for(const c of courses){
+  const day=scheduleDay(1,7,c.id);
+  assert.equal(day.course.node,c.node);
+  assert.ok(whut.nodes[c.node]&&content.landmark({landmarkId:c.place}));
+  const story=loadStoryPackage(whutStory(day),content);
+  assert.equal(story.schedule[0].place.landmarkId,c.place);
+  const point=id=>[whut.nodes[id][0],0,whut.nodes[id][1]];
+  const phone=schoolPhone({day,story,point,diary:newDiary(),en:()=>false,t:s=>s,
+    state:()=>({valid:true,minute:c.start,elapsed:0,choices:{},variables:{},task:'roam'}),copy:()=>['',''],
+    checkpoint(){},depart(){throw Error('Previewing a class started navigation');}});
+  assert.deepEqual(phone.location(c.place)?.arrival,point(c.node));
+  assert.deepEqual(phone.location('library')?.arrival,point('library'));
+  if(c.station!=='nh'){
+    const shuttle=boardShuttle(graph,'nh',c.station);
+    const [x,z]=whut.nodes[c.node],[sx,sz]=whut.nodes[c.station];
+    assert.ok(rollSeconds(c.start)>shuttle.duration+Math.hypot(sx-x,sz-z)/5+25,c.id);
+  }
+}
+const budgets=new Set(),seenLife=new Set();
+for(let i=1;i<=2000;i++){
+  const day=scheduleDay(i,51),a=newDiary(),b=newDiary();
+  prepareDay(day,a);prepareDay(day,b);
+  assert.deepEqual(a,b);
+  const slots=a.plan.filter(e=>e.id.startsWith('life-'));
+  budgets.add(slots.length+a.roadLimit);
+  for(const event of slots)seenLife.add(event.id);
+  if(day.moved){
+    assert.notEqual(day.course.place,courseFor(i,51).place);
+    assert.equal(day.previousRoom,courseFor(i,51).name);
+  }
+}
+assert.deepEqual([...budgets].sort(),[0,1,2,3,4,5]);
+assert.equal(seenLife.size,50);
+for(const event of [...lifeEvents,...smallTalk]){
+  for(const en of [true,false]){
+    const day=scheduleDay(0,91),diary=newDiary();
+    diary.plan=[{id:event.id,at:620,until:680}];
+    let minute=620;
+    const phoneFor=(d,log)=>schoolPhone({day:d,diary:log,story:whutStory(d),en:()=>en,t:s=>s,
+      state:()=>({valid:true,minute,elapsed:4,choices:{},variables:{},task:'roam'}),copy:()=>['',''],
+      checkpoint(){},depart(){throw Error('A reply replaced the ride');}});
+    const phone=phoneFor(day,diary);
+    phone.update();
+    const message=phone.chat.messages().find(r=>r.id===event.id);
+    assert.ok(message.title&&message.text&&!message.text.includes('·'));
+    assert.equal(message.actions.length,event.id.startsWith('life-')?2:1);
+    const outcomes=new Set();
+    for(const action of message.actions){
+      const copy=newDiary(diary,true);
+      const view=phoneFor(day,copy);
+      view.chat.respond(event.id,action.id);
+      const once=structuredClone(copy);
+      view.chat.respond(event.id,action.id==='a'?'b':'a');
+      assert.deepEqual(once,copy);
+      assert.equal(view.chat.messages().find(r=>r.id===event.id).reply,action.text);
+      if(action.id==='reply'){
+        assert.ok(view.chat.messages().find(r=>r.id===event.id).follow);
+        continue;
+      }
+      const next=newDiary(copy),tomorrow=scheduleDay(1,91,undefined,next.decisions);
+      const second=phoneFor(tomorrow,next);
+      second.update();second.update();
+      const callbacks=second.chat.messages().filter(m=>m.id==='next-'+event.id);
+      assert.equal(callbacks.length,1);
+      outcomes.add(callbacks[0].text);
+      assert.ok(!next.plan.some(e=>e.id===event.id));
+      if(event.id==='life-alarm')assert.equal(tomorrow.early,action.id==='a');
+    }
+    if(message.actions.length===2)assert.equal(outcomes.size,2);
+    minute=680;phone.chat.respond(event.id,message.actions[0].id);
+    assert.equal(diary.mail.letters.find(r=>r.id===event.id).status,'expired');
+  }
+}
+assert.deepEqual(studyOptions(708),[]);
+assert.deepEqual(studyOptions(1109),[]);
+assert.deepEqual(studyOptions(1110),[1180,1210,1275]);
+assert.deepEqual(studyOptions(1163),[1193,1223,1275]);
+assert.deepEqual(studyOptions(1344),[1350]);
+assert.deepEqual(studyOptions(1350),[]);
+assert.equal(canStudy(1150,true),false);
+const studied=newDiary();
+studied.studied=true;studied.studyMinutes=30;
+updateAgenda(days[0],studied,1150,1,{});
+assert.ok(!studied.mail.letters.some(m=>m.id==='library'));
+assert.match(daySummary(days[0],{game:'one'},{diary:studied}),/一把.*30 分钟/);
+const stopDistance=(a,b)=>Math.hypot(...whut.nodes[a].map((v,i)=>v-whut.nodes[b][i]));
+const stations=Object.keys(schoolDay.stops);
+assert.equal(usefulStop('jh','horse',stations,stopDistance),'westBus');
+assert.equal(usefulStop('jh','teach4',stations,stopDistance),'eastBus');
+assert.equal(usefulStop('jh','main',stations,stopDistance),'');
+assert.equal(usefulStop('jh','',stations,stopDistance),'');
+console.log('8 courses, 2,000 daily plans, 50 choices with callbacks, chats, study and route stops passed');
 const copy=whutStory(days[0]);
 copy.chapters[0].nodes[1].parameters.task='invalid';
 assert.throws(()=>loadStoryPackage(copy,content),/校内任务/);

@@ -76,14 +76,14 @@ export function installPhone({race,career,source,status,controls,available,reset
     el('mapReturn').textContent=en()?'Back to phone':'返回手机';
     el('mapReturn').focus();
     if(location){
-      if(!mapControls.preview(location.place)){back();return;}
+      if(!mapControls.preview(location.place,location.arrival)){back();return;}
       place.hidden=false;
       place.disabled=!location.action;
-      place.textContent=[location.label,location.action].filter(Boolean).join(' · ');
+      place.textContent=[location.label,location.action].filter(Boolean).join('　');
       place.onclick=()=>{
         if(!valid()||!showingMap||source()!==content||!content.location(key))return;
         if(location.warning&&place.dataset.confirm!=='yes'){
-          place.textContent=location.warning+(en()?' · Confirm':' · 确认');
+          place.textContent=location.warning+(en()?'　Confirm':'　确认');
           place.dataset.confirm='yes';return;
         }
         phone.close();

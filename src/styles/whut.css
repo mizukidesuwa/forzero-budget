@@ -1,45 +1,66 @@
 .stage > #schoolBoard:not([hidden]) {
   position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:13;
-  border:2px solid #153539;border-radius:12px;background:#fdd584;color:#153539;
-  padding:9px 15px;min-height:42px;font:700 14px/1.35 system-ui,sans-serif;cursor:pointer;
+  border:1px solid var(--edge);border-left:3px solid var(--accent);border-radius:var(--radius);
+  background:var(--surface);color:var(--ink);padding:9px 15px;min-height:42px;font-weight:700;
 }
 @media(max-width:560px){.stage > #schoolBoard:not([hidden]){top:62px}}
-#schoolDialog,#rideBanner {
-  border:1px solid #9ae1d84d;
-  background:#102e33f5;
-  color:#fbf6e6;
-  box-shadow:0 12px 44px #071f2752;
-  border-radius:16px;
-  font:600 14px/1.5 system-ui,sans-serif;
+#schoolDialog {width:min(520px,calc(100% - 24px));padding:var(--inset)}
+#schoolDialog .school-head,#rideBanner:not([hidden]),#schoolTrip:not([hidden]),#rideStatus:not([hidden]) {display:flex;align-items:center;gap:var(--gap)}
+#schoolDialog .school-head {justify-content:space-between;margin-bottom:12px}
+.school-head small {font-weight:650;font-size:.83rem;color:var(--muted);font-variant-numeric:tabular-nums}
+#schoolClose {border:0;color:var(--muted);min-height:32px;background:transparent;padding:4px 0 4px 12px}
+#schoolClose:hover {color:var(--ink)}
+#schoolTitle {font-size:1.45rem;font-weight:800;line-height:1.25;letter-spacing:-.025em;margin:0;outline:none}
+#schoolText {white-space:pre-line;font-size:1rem;line-height:1.65;margin:10px 0 0;overflow-wrap:anywhere}
+#schoolActions {
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--gap);
+  border-top:1px solid var(--line);margin-top:18px;padding-top:16px;
 }
-#schoolDialog {width:min(430px,90vw);padding:22px;max-height:85dvh;overflow:auto;margin:auto}
-#schoolDialog::backdrop {background:#091b236b}
-#schoolDialog .school-head,#rideBanner:not([hidden]),#schoolTrip:not([hidden]),#rideStatus:not([hidden]),#schoolActions {display:flex;align-items:center;gap:8px}
-#schoolDialog .school-head {justify-content:space-between}
-#schoolDialog small {color:#8ce0cd;letter-spacing:.08em}
-#schoolDialog h2 {font-size:22px;margin:16px 0 0}
-#schoolText {white-space:pre-line;font-weight:500;font-size:15px;line-height:1.8;margin:10px 0 22px}
-#schoolActions {flex-wrap:wrap}
-#schoolDialog button,#rideBanner button {font:inherit;border:0;border-radius:9px;background:#FFFFFF1F;color:inherit;cursor:pointer;padding:8px 12px;min-height:36px}
-#schoolActions button:first-child,#rideBanner #schoolBoard,#rideBanner #schoolSkip {background:#fdd584;color:#153539}
-#schoolDialog button:hover,#rideBanner button:hover {filter:brightness(1.18);box-shadow:inset 0 0 0 1px #ffe6ac}
-#rideBanner #rideLocation {text-align:left;background:none;white-space:normal;padding:1px 2px;min-height:34px}
+#schoolActions .action {min-height:44px;display:flex;align-items:center;justify-content:space-between;text-align:left;gap:6px;padding:10px 12px}
+#schoolActions .action:last-child:nth-child(odd) {grid-column:1/-1}
+#schoolActions .action:only-child {justify-content:center}
+#schoolActions .action span {font-size:.8rem;color:var(--muted);white-space:nowrap;font-weight:500}
+#schoolDialog.stations #schoolText {font-size:.89rem;color:var(--muted)}
+#schoolDialog.stations #schoolActions {grid-template-columns:repeat(3,minmax(0,1fr))}
+#schoolDialog.stations .action:not(:last-child) {flex-direction:column;align-items:flex-start;justify-content:center}
+#schoolDialog.stations .action:last-child {grid-column:1/-1;justify-content:center}
+#schoolActions .action.route-stop {border-color:var(--accent);color:var(--accent-ink);background:#382a24;box-shadow:inset 3px 0 var(--accent)}
+#schoolActions .route-stop span {color:var(--ink)}
+#rideBanner {
+  color:var(--ink);background:#191e24f7;border:1px solid var(--edge);border-left:3px solid var(--accent);
+  border-radius:var(--radius);box-shadow:0 4px 16px #06090e44;font-size:.875rem;line-height:1.4;
+}
+#rideBanner button {font-weight:600;color:inherit;border-radius:var(--radius);background:var(--control);border:1px solid var(--edge);min-height:36px}
+#rideBanner button:hover {background:var(--hover);border-color:var(--muted)}
+#rideBanner #rideDismiss {background:transparent;border:0;color:var(--muted)}
+@media(max-width:540px){
+  #schoolDialog #schoolActions,#schoolDialog.stations #schoolActions {grid-template-columns:1fr}
+  #schoolDialog.stations #schoolActions .action {flex-direction:row;align-items:center;justify-content:space-between}
+  #schoolDialog.stations #schoolActions .action:last-child {justify-content:center}
+}
+@media(max-height:500px){
+  #schoolDialog .school-head {margin-bottom:4px}
+  #schoolDialog #schoolActions {margin-top:10px;padding-top:10px}
+  #schoolActions .action {padding:7px 10px;min-height:38px}
+}
+#rideBanner #rideLocation {text-align:left;background:none;border:0;white-space:normal;padding:1px 2px;min-height:34px}
 #rideLocation:disabled {cursor:default}
 #rideBanner #rideDismiss {font-size:19px;background:none;padding:3px 7px}
 #rideStatus {min-width:0;overflow-wrap:anywhere}
 #schoolTrip:not([hidden]) {flex-shrink:0;gap:5px}
 #rideBanner {position:absolute;top:10px;left:50%;transform:translateX(-50%);padding:9px 11px;z-index:13;max-width:90%;width:max-content}
-#rideArrow {font:bold 25px/30px system-ui;width:30px;text-align:center;color:#ffdb84}
+#rideArrow {font:bold 25px/30px system-ui;width:30px;text-align:center;color:var(--accent-ink)}
 @media(max-width:680px){#rideBanner>div {min-width:0;overflow-wrap:anywhere}#rideBanner span {line-height:1.3}}
-#rideBanner span {display:block;font-size:12px;color:#9adfcf}
+#rideBanner span {display:block;font-size:12px;color:var(--muted)}
 #rideBanner button {font-size:12px;white-space:nowrap;padding:5px 9px}
+#schoolEntry:not([hidden]) {display:contents}
 #schoolEntry[hidden],#schoolEntry button[hidden],#rideBanner[hidden],#rideBanner button[hidden],#schoolDialog:not([open]) {display:none}
 @media(max-width:920px),(max-height:550px) {
   #rideBanner {top:6px;padding:5px 7px;font-size:12px;gap:5px}
   #rideBanner span {font-size:11px}
   #schoolDialog {padding:14px}
-  #schoolDialog h2 {margin-top:8px;font-size:19px}
-  #schoolText {font-size:14px;line-height:1.6;margin-bottom:12px}
+  #schoolDialog h2 {font-size:19px}
+  #schoolText {font-size:14px;line-height:1.5;margin-top:6px}
 }
 .stage:has(#rideBanner:not([hidden]) #schoolSkip:not([hidden])) :is(.speedometer,.touch) {visibility:hidden}
 @media(max-height:500px) and (orientation:landscape) {
@@ -50,15 +71,13 @@
   #rideBanner #rideLocation {line-height:1.25}
   #rideStatus:not([hidden]) {gap:4px}
   #rideBanner button {white-space:normal;padding:5px 6px}
-  #schoolEntry {flex-wrap:wrap}
 }
 #schoolArcade[open]{position:fixed;inset:0;margin:auto;width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;background:#101326;color:#fff;border:none;padding:0;overflow:hidden;font-family:system-ui,sans-serif}
 #schoolArcade canvas{width:100%;height:100%;display:block}
 #schoolArcade h2,#schoolArcade p,#schoolArcade button,#schoolArcade progress{position:absolute;margin:0}
 #schoolArcade h2{top:5%;left:4%;font-size:clamp(20px,4vh,44px);letter-spacing:.08em;font-style:italic;color:white;text-shadow:2px 3px 0 #216486}
-#schoolArcade small{display:block;color:#76f4d9;font-size:10px;letter-spacing:.2em;margin-top:6px;font-style:normal;text-shadow:none}
-#schoolArcade button{top:5%;padding:9px 17px;min-height:38px;cursor:pointer;font:600 14px system-ui;border:1px solid #ffffff57;background:#131733bf;color:white;border-radius:20px}
+#schoolArcade button{top:5%;padding:9px 17px;min-height:38px;cursor:pointer;font:600 14px system-ui;border:1px solid var(--edge);background:var(--surface);color:var(--ink);border-radius:var(--radius)}
 #schoolArcade #arcadePause{right:calc(4% + 92px)}
-#schoolArcade #arcadeSkip{right:4%;background:#ffcc74;color:#131730}
-#schoolArcade p{bottom:6%;left:50%;transform:translateX(-50%);padding:8px 19px;border-radius:5px;background:#101326df;border-left:3px solid #79f6d6;font:600 clamp(12px,2.3vh,20px) system-ui;white-space:nowrap}
-#schoolArcade progress{bottom:0;left:0;width:100%;height:4px;accent-color:#ffce71;border:none}
+#schoolArcade #arcadeSkip{right:4%}
+#schoolArcade p{bottom:6%;left:50%;transform:translateX(-50%);padding:8px 19px;border-radius:var(--radius);background:var(--surface);border-left:3px solid var(--accent);font:600 clamp(12px,2.3vh,20px) system-ui;white-space:nowrap}
+#schoolArcade progress{bottom:0;left:0;width:100%;height:4px;accent-color:var(--accent);border:none}

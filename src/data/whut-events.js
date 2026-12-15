@@ -4,7 +4,7 @@ import {journal} from '../race/story-mail.js';
 /** @typedef {[string,string,string,string,string,string,string,string,Mode?,string?]} Scene */
 /** @typedef {{id:string,prev:string,origin:string,target:string,title:string,text:string,end:string,en:string,enText:string,finish:string,mode:Mode,via:string}} CampusEvent */
 /** @typedef {{id:string,at:number,minute:number,draw:number,meters:number,next:number,ready:number,seen:string[],answered:boolean}} Inbox */
-/** @typedef {{mail:import('../race/story-mail.js').Journal,inbox:Inbox,done:Record<string,number>,skipped:Record<string,number>,active:string,started:number,via:boolean,over:boolean,boarded:boolean,last:string,miss:boolean,studied:boolean}} Diary */
+/** @typedef {{mail:import('../race/story-mail.js').Journal,inbox:Inbox,done:Record<string,number>,skipped:Record<string,number>,active:string,started:number,via:boolean,over:boolean,boarded:boolean,last:string,miss:boolean,studied:boolean,studyMinutes:number,decisions:import('./story-calendar.js').Decisions,history:Record<string,number>,plan?:{id:string,at:number,until:number}[],roadLimit?:number}} Diary */
 export const outing={radius:190,period:2,chainDays:5,rare:.075,clockRate:.47,lateRate:.12,speed:6.5,wait:4,
   pace:6.2,grace:14,advance:[540,708,720,875,1030,1150,1260,1377,1380],sunset:1020,
   rainChance:.32,gameMinutes:[39,74]};
@@ -19,8 +19,8 @@ const threads={
   ],
   roll:[
     ['nh','main','比谁先到？','我先出发啦，鉴湖主楼门口见！','同桌晚了一步，在签到表上给你画了个小皇冠。','Race you to class?','Meet me outside Jianhu Main Hall. First one there wins!','You beat your classmate to the register.','sprint'],
-    ['main','bo','换教室了','课代表刚发消息，让大家回博学楼。','跑到博学楼才发现，老师也在往鉴湖赶。','Room change','The class rep wants us back at Boxue Hall.','The teacher is riding the other way.'],
-    ['bo','bo','能进会议吗？','早八改线上了。在博学楼找个地方停下，试一下链接。','全班在线，老师在等发起人。你点开群一看，发起人是自己。','Can you join the call?','Class is online. Stop at Boxue Hall and try the link.','Everyone is waiting for the host. That would be you.','stay'],
+    ['main','bo','上回那节课','去博学楼取下上回的签到表，老师找我要呢。','第一行就签错了。姓名那一栏写的“到”。','Last class','Pick up last week’s attendance sheet at Boxue Hall.','The first name on it is Present.'],
+    ['bo','bo','能进会议吗？','小组讨论改线上了，在博学楼找个地方停下，试试链接。','全组都在等主持人入会。你切回群里，链接是自己发的。','Can you join the call?','Group discussion online. Stop at Boxue Hall and try the link.','Everyone is waiting for the host. That would be you.','stay'],
   ],
   bus:[
     ['nh','jh','帮我留个座','你坐校车去鉴湖站的话，帮我留个靠窗的位子呗。','你留了一路的座位，室友刚发来共享单车的账单。','Save me a seat','Take the shuttle to Jianhu and save me a window seat.','Your roommate went by bike.','shuttle'],
@@ -111,7 +111,7 @@ export const campusEvents=Object.entries(threads).flatMap(([key,rows])=>rows.map
 /** @param {Partial<Diary>} [old] @param {boolean} [resume] @returns {Diary} */
 export function newDiary(old={},resume=false) {
   const inbox={id:'',at:0,minute:0,draw:0,meters:0,next:0,ready:0,seen:[],answered:false};
-  return {mail:journal(),done:{...old.done},skipped:{...old.skipped},active:'',started:0,via:false,over:false,boarded:false,last:'',miss:false,studied:false,
+  return {mail:journal(),done:{...old.done},skipped:{...old.skipped},active:'',started:0,via:false,over:false,boarded:false,last:'',miss:false,studied:false,studyMinutes:0,decisions:structuredClone(old.decisions??{}),history:{...old.history},
     ...(resume?structuredClone(old):{}),inbox:resume&&old.inbox?structuredClone(old.inbox):inbox};
 }
 /** @param {CampusEvent} e @param {import('./whut-day.js').SchoolSchedule} date

@@ -66,7 +66,7 @@ export function installStoryWorkshop({ career, race, openSettings, closeSettings
     for(const profile of [personalProfileId,'rehearsal']){
       const b=document.createElement('button');
       b.type='button';b.className='action';b.dataset.work=item.id;b.dataset.mode=profile;
-      bindText(b,()=>item.title()+' · '+translate(profile===personalProfileId?'正式游玩':'试演'));
+      bindText(b,()=>item.title()+'　'+translate(profile===personalProfileId?'正式游玩':'试演'));
       b.onclick=()=>{
         if(!item.available(profile)){render(translate('请先从旅行站前往任务指定地图。'));return;}
         release();
@@ -205,6 +205,7 @@ export function installStoryWorkshop({ career, race, openSettings, closeSettings
     previousSaveHook?.(info);
     if (info?.storyChanged) syncFromStorage({ force: true });
   };
+  byId('rcStoryWorkshop').addEventListener('click',showWorkshop);
   formal.addEventListener('click', () => activate(personalProfileId));
   rehearsal.addEventListener('click', () => activate('rehearsal'));
   continueButton.addEventListener('click',()=>runner?.readView().node?.presentation==='dialogue'?present():showWorkshop());

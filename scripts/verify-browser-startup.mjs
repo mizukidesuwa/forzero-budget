@@ -50,11 +50,12 @@ try {
       input.dispatchEvent(new Event("change"));
       const text = selector => document.querySelector(selector).textContent;
       return [document.querySelector('#phoneToggle').getAttribute('aria-label'), text('#phoneClose'), text('#schoolExit'),
+        text('#rcNav-story span'), text('#schoolStart'), text('#rcStoryWorkshop'),
         text('#budgetChallengeVehicle [value=chair]'), text('#budgetChallengeWeather [value=day]'),
         text('#budgetChallengeWeather [value=sunset]')];
     })()`);
-    assert.deepEqual(await language('zh-CN'), ['手机 (T)', '收起', '退出', '轮椅', '晴天', '黄昏']);
-    assert.deepEqual(await language('en'), ['Phone (T)', 'Close', 'Exit', 'Wheelchair', 'Clear', 'Sunset']);
+    assert.deepEqual(await language('zh-CN'), ['手机 (T)', '收起', '退出剧情', '剧情', '开启剧情', '剧情工坊', '轮椅', '晴天', '黄昏']);
+    assert.deepEqual(await language('en'), ['Phone (T)', 'Close', 'Exit Story', 'Story', 'Start story', 'Story Workshop', 'Wheelchair', 'Clear', 'Sunset']);
     assert.equal(await evaluate('document.documentElement.lang'), 'en');
     await evaluate('__FORZERO__.closeSettings()');
     if (entry.layout === 'mobile') {

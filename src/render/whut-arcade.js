@@ -1,3 +1,4 @@
+import everyday from '../data/everyday-rider.cjs';
 import { arcade,arcadePose } from '../data/whut-arcade.js';
 import { identity,placement,multiply,perspective,viewAt,add,scale,subtract } from '../core/math.js';
 import { Shape } from '../core/shape.js';
@@ -27,7 +28,7 @@ const lighting={
     vec3 n=normalize(normal);
     vec3 key=vec3(.91,.88,1.)*(.43+.48*max(0.,dot(n,normalize(vec3(-.65,1.,.43)))));
     vec3 tint=mix(vec3(.16,1.,.97),vec3(1.,.52,.19),smoothstep(-.28,.28,world.z));
-    vec3 screen=vec3(.58,1.38,.0)-world;
+    vec3 screen=vec3(.58,1.38,sign(world.z)*.635)-world;
     float glow=1./(1.+3.8*dot(screen,screen));
     float light=.56+.44*sin(clock*5.+world.z*5.);
     vec3 rgb=base*(key+vec3(.14,.29,.42)*max(0.,-n.x)+tint*1.09*max(0.,n.x)*glow);
@@ -35,7 +36,7 @@ const lighting={
     rgb+=bright*base*.71+tint*(.04+.13*light)*glow;
     rgb+=vec3(.13,.024,.078)*max(0.,-n.z)*max(0.,1.-abs(world.z)*.45);
     if(world.y<.08){
-      float stripe=exp(-12.*abs(abs(world.z)-.74));
+      float stripe=exp(-12.*abs(abs(world.z)-1.24));
       rgb+=tint*(stripe*.41+.19*glow)*max(0.,1.-abs(world.x-.21)*.5);
       rgb+=vec3(.12,.047,.12)*exp(-2.*abs(world.z+1.75));
     }
@@ -65,36 +66,75 @@ function marquee(){
   }
   return sign;
 }
-function camera(t,aspect) {
+function camera(t,aspect,replay) {
   let eye,target,fov;
-  if(t<arcade.cut||t>arcade.out){
-    const a=t<arcade.cut?t/arcade.cut:(arcade.duration-t)/(arcade.duration-arcade.out);
-    eye=[-2.52+a*.43,1.44+.29*a,1.96+a*.22];target=[.42,1.092,0];fov=.721;
+  const end=t>=arcade.out;
+  if(t<arcade.cut||end){
+    const u=end?(arcade.duration-t)/(arcade.duration-arcade.out):t/arcade.cut;
+    const dir=(end!==replay)?-1:1;
+    eye=[-3.07+.49*u,1.39+.52*u,dir*(1.93-u*.84)];target=[.47,1.126,0];fov=.754;
   }else if(t<arcade.reverse){
-    eye=[-1.02+(t-arcade.cut)*.094,2.93,.21-(t-arcade.cut)*.12];target=[.478,1.38,0];fov=.703;
+    const u=(t-arcade.cut)/(arcade.reverse-arcade.cut);
+    eye=[-.864+.2*u,2.64+.26*u,1.3-.57*u];target=[.56,1.36,.624];fov=.826;
+  }else if(t<arcade.phone){
+    const u=(t-arcade.reverse)/(arcade.phone-arcade.reverse);
+    eye=[-1.88+.43*u,1.68+.33*u,2.34-.34*u];target=[.54,1.34,.33];fov=.665;
   }else{
-    eye=[-.625-(t-7.26)*.09,1.71,2.05];target=[.37,1.32,.035];fov=.708;
+    eye=[-.14,1.59,2.04];target=[.19,1.38,.71];fov=.72;
   }
-  if(aspect<1.13)eye=add(target,scale(subtract(eye,target),1.13/aspect));
+  const fit=(t<arcade.cut||end)?1.4:1.16;
+  if(aspect<fit)eye=add(target,scale(subtract(eye,target),fit/aspect));
   return multiply(perspective(fov,aspect,.035,15),viewAt(eye,target).matrix);
 }
 export function createDilaRenderer(canvas,skin) {
   const gpu=createPreviewRenderer(canvas,lighting);
-  const room=new Shape(),lights=new Shape(),actor=standingRider(skin);
+  const room=new Shape();
   emitDilaCorner({sign:marquee()},{scenery:room});
-  const meshes=[room,actor.torso,actor.head,actor.limbs,lights].map(s=>new gpu.Mesh(s));
-  const [corner,body,helmet,limbs,pads]=meshes,I=identity(),floor=placement([0,.075,0]);
-  return {
-    draw(t,replay) {
-      const pose=arcadePose(t,replay);
+  const meshes=[];
+  function mesh(shape){
+    const result=new gpu.Mesh(shape);
+    meshes.push(result);
+    return result;
+  }
+  const corner=mesh(room);
+  // The blue kit is local to this standing rig. Recolour its jersey and cap
+  // without touching a player's saved palette or the shared rider mesh.
+  function tintKit(shape,waiting=false){
+    const v=shape.vertices;
+    for(let i=6;i<v.length;i+=11){
+      if(v[i+2]<=v[i+1]||v[i+2]<.38)continue;
+      const blue=v[i+2];
+      v[i]=blue*1.13;v[i+1]=blue*(waiting?.78:.44);v[i+2]=blue*(waiting?.22:.64);
+    }
+  }
+  function player(kit,z){
+    const actor=standingRider(kit),lights=new Shape();
+    if(z<0){tintKit(actor.torso);tintKit(actor.head);}
+    const body=mesh(actor.torso),head=mesh(actor.head),limbs=mesh(actor.limbs),pads=mesh(lights);
+    const floor=placement([0,.075,z]),cabinet=placement([0,0,z]);
+    return (t,pose)=>{
       lights.clearGeometry();
       emitDilaLights({t,pose},{scenery:lights});
       const {bodyPose,headPose}=actor.pose({...pose,hands:pose.hands.map(p=>subtract(p,[0,.075,0]))});
+      if(z<0)tintKit(actor.limbs);
       limbs.update(actor.limbs);pads.update(lights);
-      gpu.drawFrame([[corner,I],[body,multiply(floor,bodyPose)],[helmet,multiply(floor,headPose)],[limbs,floor],[pads,I]],
-        camera(t,canvas.width/canvas.height),t);
+      return [[body,multiply(floor,bodyPose)],[head,multiply(floor,headPose)],[limbs,floor],[pads,cabinet]];
+    };
+  }
+  const main=player(skin,arcade.offset),other=player(everyday,-arcade.offset);
+  const guest=standingRider(everyday);
+  const waiting=guest.pose({hands:[[.08,.79,-.22],[.12,.79,.22]],weight:.03,dip:.015,turn:-.32,look:-.04});
+  const queue=placement([-.61,.012,-1.99],0,-.68);
+  const crowd=[guest.torso,guest.head,guest.limbs].map((shape,i)=>{
+    tintKit(shape,true);
+    return [mesh(shape),multiply(queue,[waiting.bodyPose,waiting.headPose,identity()][i])];
+  });
+  return {
+    draw(t,replay) {
+      const pose=arcadePose(t,replay),second=arcadePose(t,!replay,true);
+      gpu.drawFrame([[corner,identity()],...crowd,...main(t,pose),...other(t,second)],camera(t,canvas.width/canvas.height,replay),t);
       return pose;
     },
-    dispose(){for(const mesh of meshes)mesh.dispose();gpu.dispose();}
+    dispose(){for(const item of meshes)item.dispose();gpu.dispose();}
   };
 }

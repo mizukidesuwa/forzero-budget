@@ -359,17 +359,18 @@ export function createMapControls({
     updateMapZoom,
     openMap,
     initMapControls,
-    preview(place){
+    preview(place,arrival){
       const target=resolvePlace(place);
       if(!target||!getMapOpen())return false;
-      preview=target;
+      // A built-in activity can stop at a different entrance from the race gate.
+      preview=arrival?{...target,p:arrival}:target;
       setZoomMap(false);
       navigation.reset();
       updateMapZoom();
       redrawBigMap();
       const layout=mapCache.get(ui.bigMap);
       if(!layout)return false;
-      navigation.focus(layout.project(target.p));
+      navigation.focus(layout.project(preview.p));
       return true;
     },
     currentOverlay,

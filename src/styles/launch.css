@@ -16,6 +16,12 @@
   border-radius:50% 50% 50% 0; transform:rotate(-45deg);
 }
 .rcNav { height:100%; }
+.rcDrawer:has(#rcStory:not([hidden])) { z-index:16; }
+@media (max-width:1350px) { .masthead .rcNav button { padding-inline:clamp(4px,1vw,13px); } }
+@media (max-width:460px) {
+  .masthead .rcNav button { padding-inline:3px;line-height:1.2; }
+  html[lang="en"] .masthead .rcNav button { font-size:.72rem; }
+}
 .rcNav button {
   height:100%; gap:8px; border:0; padding:0 clamp(10px,1.65vw,28px);
   background:none; font-size:.95rem; font-weight:650; color:var(--muted);

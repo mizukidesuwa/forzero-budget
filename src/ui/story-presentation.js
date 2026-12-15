@@ -107,7 +107,11 @@ export function createSceneDialogue({clearInput,focusStage}){
         if(option.optionId)runner.choose(viewId,option.optionId);else runner.advance(viewId);
         refresh();
       })),button(label('稍后继续','Later'),close));
+      title.tabIndex=-1;
+      for(const action of dialog.querySelectorAll('button'))action.classList.add('action');
       dialog.showModal();
+      title.focus({preventScroll:true});
+      dialog.scrollTop=0;
       return true;
     },
   };
