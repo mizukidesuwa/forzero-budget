@@ -16,7 +16,7 @@
   --display:"Arial Black","Segoe UI Black","PingFang SC","Microsoft YaHei",sans-serif;
   --gap:8px;
   --pad:16px;
-  --radius:3px;
+  --radius:6px;
   --target:40px;
   font-family:"Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",system-ui,sans-serif;
   font-variant-numeric:tabular-nums;
@@ -79,8 +79,6 @@ kbd { padding:2px 5px; border:1px solid var(--edge); border-bottom-width:2px; bo
   background-repeat:no-repeat;
 }
 
-.settings-button i { width:15px; height:15px; border:2px dotted currentColor; border-radius:50%; display:grid; place-items:center; }
-.settings-button i::after { content:""; width:7px; height:7px; border:1.5px solid currentColor; border-radius:50%; }
 .notice {
   position:absolute; z-index:5; left:50%; top:58%; transform:translate(-50%,-50%); text-align:center;
   padding:12px var(--pad); width:min(87%,370px); border-left:3px solid var(--accent);
@@ -94,5 +92,5 @@ kbd { padding:2px 5px; border:1px solid var(--edge); border-bottom-width:2px; bo
 @media (max-width:640px),(max-height:500px) {
   :root { --pad:10px; --gap:6px; }
   .action,.float-button { padding-inline:9px; font-size:.82rem; }
-  .float-button kbd,.settings-button i { display:none; }
+  .float-button kbd { display:none; }
 }

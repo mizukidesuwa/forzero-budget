@@ -1,5 +1,18 @@
 # 更新日志（CHANGELOG）
 
+## 5.10.2 — 全屏菜单与闪送导航
+
+- 载入地图即可自由骑行。窗口、全屏和触屏共用「菜单」，可直接打开车库、勋章、剧情和联机。单人打开菜单时暂停，返回上层保留选择。联机不中断比赛。
+- 「赛事中心」集中显示赛道图、天气、预算和成绩。浏览固定赛道、方向或圈数时车辆留在原地，确认发车后才切换。完赛仍可直接重跑、复盘和改装。
+- 横屏避开刘海和底部手势区。闪送跟随当前目标，在深大、UCL、广工、郑大、武理和栖霭湖共用剧情转向提示与地图路线。没有路网时显示直线方向与距离。
+- 单人和普通联机建房默认开启车辆碰撞。已保存的开关和特殊赛制的固定规则保持不变。
+
+### 工程与验证
+
+- `src/index.html`、`src/ui/{launch-menus,course-preview,app}.js` 和 `src/styles/` 共用舞台内菜单。`node scripts/verify-ui.mjs --screenshots`、`verify-browser.mjs`、`verify-browser-startup.mjs` 通过，覆盖全屏操作、键盘逐层返回、暂选不挪车、菜单停表、中英文、四种触屏尺寸、150% 缩放和 844×390 模拟安全区。实际设备仍需真机确认。
+- `src/world/courier-directions.js`、`src/ui/{courier-activity,ride-status,whut-day}.js` 复用剧情转向逻辑。`verify-route-builder-chase.mjs`、`verify-whut.mjs`、`verify-whut-browser.mjs --build=dist-v2 --paths`、`verify-phone-browser.mjs --build=dist-v2 --story` 桌面与触屏通过，覆盖六图路径、转向、订单恢复和剧情隔离。
+- `src/data/traffic.js` 统一初始碰撞设置，`verify-deterministic-race.mjs`、`verify-four-player.mjs --network-only`、`verify-save.mjs`、`verify-map-registration.mjs --browser`、`verify-mobile-lifecycle.mjs --rounds=1` 通过。`npm run lint`、`typecheck`、`build`、`build:release`、`build:release:win`、`node scripts/verify-runtime-architecture.mjs`、`verify-esm-parity.mjs`、`verify-desktop-start.mjs` 通过，未调整基线。
+
 ## 5.10.1 — 早八考勤、武理导航与佰港城滴蜡DX
 
 - 08:05 点名结束后收起默认赶课提醒。可以主动导航或自行到教室迟到签到。09:00 下课后清除课程导航，未到课记缺勤，可以找同桌补笔记。停课不算缺勤，其他行程照常进行。

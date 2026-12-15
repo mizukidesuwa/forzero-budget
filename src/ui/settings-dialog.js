@@ -241,7 +241,7 @@ export function createSettingsController({
   function updateSettingsActions() {
     const active = race.phase === 'race' || race.phase === 'count';
     const environmentLocked = Boolean(race.rideEnvironment) && (active || ShadowChase.isRunning());
-    setText(ui.settingsContinue, active && !race.paused ? '继续比赛' : '返回骑行');
+    setText(ui.settingsContinue, ui.gameMenu.open ? '返回' : active && !race.paused ? '继续比赛' : '返回骑行');
     ui.recover.hidden = race.phase !== 'race';
     const exitLabel = getOnlineRoom() ? '' : localActivityExitLabel(race.phase, ShadowChase);
     ui.settingsExit.hidden = !exitLabel;

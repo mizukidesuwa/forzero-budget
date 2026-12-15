@@ -144,7 +144,7 @@ export function installGarage(race, getOnlineRoom) {
     closeTop.hidden = false;
     closeTop.setAttribute('aria-label', tr('关闭车库', 'Close garage'));
     if (race.phase === 'free' && !getOnlineRoom())
-      $('settingsContinue').textContent = tr('返回发车区', 'Return to start');
+      $('settingsContinue').textContent = tr('返回', 'Back');
     speedTitle.textContent = tr('已安装配装 · 整车速度', 'Installed build · Top speeds');
     summary.textContent = tr('我的配装槽', 'My loadout slots');
     performanceTitle.textContent = tr(

@@ -164,7 +164,6 @@ export function getOnlineChaseHud(view, timeLabel) {
   return {activity: {mode: 'online-chase', title: translate(title), detail}, warning: '', callout};
 }
 
-const courierArrows = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
 
 /**
  * @param {CourierState} courier
@@ -176,20 +175,15 @@ const courierArrows = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
 export function getCourierHud(courier, rider, campus, nowMs) {
   const showSummary = nowMs < courier.summaryUntil;
   if (courier.active && courier.target) {
-    const { p, name, district } = courier.target;
+    const { p } = courier.target;
     if (!rider?.position || !p) return null;
-    const dx = p[0] - rider.position[0], dz = p[2] - rider.position[2];
-    const distance = Math.round(Math.hypot(dx, dz));
-    const bearing = Math.atan2(dz, dx) - (rider.heading ?? 0);
-    const relative = Math.atan2(Math.sin(bearing), Math.cos(bearing));
-    const arrow = courierArrows[((Math.round(relative / (Math.PI / 4)) % 8) + 8) % 8];
     const orderCount = courier.activeOrders?.().length ?? 1;
-    const ordersTag = orderCount > 1 ? ` · ${message`待送 ${orderCount} 单`}` : '';
+    const ordersTag = orderCount > 1 ? ' · ' + message`待送 ${orderCount} 单` : '';
     const flash = showSummary ? ' · ' + courierSummary(courier.summaryText) : '';
     return {
       mode: 'courier',
-      title: message`闪送目标 · ${translate(name)}（${translate(district)}）`,
-      detail: message`余 ${Math.ceil(courier.remaining)}s · ${arrow} ${distance}m · 连单 ${courier.streak} · 探索 ${courier.discoveredCount(campus)}/10${ordersTag}${flash}`,
+      title: translate('校园闪送') + ordersTag,
+      detail: message`余 ${Math.ceil(courier.remaining)}s · 连单 ${courier.streak} · 探索 ${courier.discoveredCount(campus)}${flash}`,
     };
   }
   return showSummary ? {mode: 'courier', title: translate('校园闪送'), detail: courierSummary(courier.summaryText)} : null;

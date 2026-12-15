@@ -143,8 +143,8 @@ try {
     await wait(setupPage,`__FORZERO__.activeCampus==='${campus}'&&!__FORZERO__.pendingCampus`,'host arrival');
     await setupPage.evalPage(`(()=>{
       const u=__FORZERO__.ui;
-      document.getElementById('rcNav-challenges').click();
-      u.routeCodeButton.click();u.seedInput.value=${JSON.stringify(expected.code)};u.seedForm.requestSubmit();
+      u.menuButton.click();document.getElementById('raceCenter').click();
+      u.routeCodeButton.click();u.seedInput.value=${JSON.stringify(expected.code)};u.seedForm.requestSubmit();document.getElementById('menuClose').click();
     })()`);
     await wait(setupPage,`!__FORZERO__.ui.seedDialog.open && __FORZERO__.race.event.id===${JSON.stringify(expected.eventId)}`,'host route import');
   }

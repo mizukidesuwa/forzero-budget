@@ -111,7 +111,7 @@ async function choose(i=1) {
   await click('#schoolActions button:nth-child('+i+')');
 }
 async function travel() {
-  await click('#rcNav-explore');
+  await click('#menuButton');await click('#rcNav-explore');
   await click('#travel');
   if(!await evaluate('travelDialog.open')){
     if(!await evaluate('travel.getClientRects().length'))await click('#rcNav-explore');
@@ -150,7 +150,7 @@ async function chatAt(thread,option){
   if(option)await phoneAction(option);
 }
 async function builtin(mode='personal'){
-  await click('#rcNav-story');await click('#rcStoryWorkshop');
+  await click('#menuButton');await click('#rcNav-story');await click('#rcStoryWorkshop');
   await wait('settingsDialog.open&&storyWorkshop.open');
   await click('[data-work="whut-day"][data-mode="'+mode+'"]');
   await wait('!schoolTrip.hidden&&!settingsDialog.open');
@@ -250,7 +250,7 @@ async function evening(){
       }
       localStorage.setItem(key,JSON.stringify(d));
     })()`);
-    await click('#rcNav-story');await click('#schoolStart');await wait('!schoolTrip.hidden');
+    await click('#menuButton');await click('#rcNav-story');await click('#schoolStart');await wait('!schoolTrip.hidden');
   };
   await changeClock(476,true);
   assert.equal((await run()).packageVersion,'4');
@@ -268,7 +268,7 @@ async function evening(){
   assert.equal(waited.variables.minute,1180);
   assert.equal(waited.variables.diary.studyMinutes,30);
   assert.ok(!waited.variables.diary.mail.letters.some(row=>row.id==='library'&&row.status==='pending'));
-  await choose();await click('#schoolExit');await click('#rcNav-story');await click('#schoolRestart');
+  await choose();await click('#schoolExit');await click('#menuButton');await click('#rcNav-story');await click('#schoolRestart');
   await wait('!schoolTrip.hidden');
   await changeClock(1245);
   await navigate('mall');await cycle('dormS canteen sports arena culture ding junction corner mallGate mall');
@@ -323,7 +323,7 @@ async function attendance(){
       save.runs['whut-day'].variables.minute=${minute};
       localStorage.setItem(key,JSON.stringify(save));
     })()`);
-    await click('#rcNav-story');await click('#schoolStart');await wait('!schoolTrip.hidden');
+    await click('#menuButton');await click('#rcNav-story');await click('#schoolStart');await wait('!schoolTrip.hidden');
   }
   await resumeAt(484.92);
   await wait('f.race.storyMinute>485&&rideStatus.hidden');
@@ -369,7 +369,7 @@ async function paths(){
   assert.equal(resumed.variables.seed,first.variables.seed);
   assert.equal(resumed.variables.diary.done.class,0);
   await click('#schoolExit');
-  await click('#rcNav-story');await click('#schoolRestart');
+  await click('#menuButton');await click('#rcNav-story');await click('#schoolRestart');
   await wait('!rideStatus.hidden');
   await click('#rideDismiss');await wait('rideStatus.hidden');
   assert.ok(await evaluate('!schoolTrip.hidden&&!phone.open'));
@@ -402,7 +402,7 @@ async function paths(){
   await click('#schoolExit');
   assert.equal(JSON.stringify(await run()),formal);
   await builtin();await click('#schoolExit');
-  await click('#rcNav-story');await click('#schoolStart');await wait('!schoolTrip.hidden');
+  await click('#menuButton');await click('#rcNav-story');await click('#schoolStart');await wait('!schoolTrip.hidden');
   assert.equal((await run()).variables.day,1);
   assert.deepEqual(await evaluate('issues'),[]);
   await writeFile(resolve(out,platform+'-paths.json'),JSON.stringify({first,arrival,resumed,missed,deferred,delivery,day2:await run()},null,2));
@@ -416,7 +416,7 @@ async function branches() {
     await wait('!schoolSkip.hidden');
   };
   const resume=async(restart=false)=>{
-    await click('#rcNav-story');
+    await click('#menuButton');await click('#rcNav-story');
     await click(restart?'#schoolRestart':'#schoolStart');
   };
   const reload=async()=>{
@@ -719,7 +719,7 @@ async function measureTravel(before) {
 async function english() {
   await click('#schoolExit');
   await evaluate("f.openSettings();f.ui.settingsLanguage.value='en';f.ui.settingsLanguage.dispatchEvent(new Event('change'));f.closeSettings();f.updateHud();void 0");
-  await click('#rcNav-story');
+  await click('#menuButton');await click('#rcNav-story');
   assert.equal(await evaluate('schoolStart.textContent'),'Resume story');
   await click('#schoolStart');
   await today();
@@ -807,7 +807,7 @@ async function seededMorning(seed) {
     save.runs['whut-day'].variables.seed=${seed};
     localStorage.setItem(key,JSON.stringify(save));
   })()`);
-  await click('#rcNav-story');await click('#schoolRestart');await wait('!schoolTrip.hidden');
+  await click('#menuButton');await click('#rcNav-story');await click('#schoolRestart');await wait('!schoolTrip.hidden');
   assert.equal((await run()).variables.seed,seed);
   assert.ok(await evaluate('!phoneToggle.hidden&&!schoolDialog.open&&!phone.open'));
   assert.equal((await run()).variables.diary.inbox.id,'');
@@ -899,7 +899,7 @@ async function freeShuttle() {
   await cycle('dorm');await wait('schoolBoard.hidden');
   assert.equal(await save(),before);
   await cycle('nh');await wait(visible);
-  await click('#rcNav-story');await click('#schoolStart');await wait('!schoolTrip.hidden');
+  await click('#menuButton');await click('#rcNav-story');await click('#schoolStart');await wait('!schoolTrip.hidden');
   await cycle('nh');await wait(visible);
   assert.ok(await evaluate('schoolTrip.contains(schoolBoard)&&!phoneToggle.hidden&&document.querySelectorAll("#schoolBoard").length===1'));
   await click('#schoolBoard');await pick('继续骑行');await click('#schoolExit');
@@ -909,7 +909,7 @@ async function freeShuttle() {
   await ride('鉴湖站');await skip('鉴湖站');
   assert.equal(await save(),savedStory);
   await ride('南湖智园站');
-  await click('#rcNav-explore');await click('#travel');
+  await click('#menuButton');await click('#rcNav-explore');await click('#travel');
   await wait('schoolTrip.hidden&&!f.race.gameplay.active');
   assert.ok(await evaluate('!f.race.paused&&f.race.storyMinute==null'));
   assert.deepEqual(await evaluate('issues'),[]);
@@ -971,7 +971,7 @@ async function moving() {
   assert.ok(await evaluate('schoolSkip.hidden&&!schoolDialog.open'));
   await click('#schoolExit');
   // Starting a delivery from Nanhu leaves enough time for one real timetable.
-  await click('#rcNav-story');await click('#schoolRestart');await wait('!schoolTrip.hidden');
+  await click('#menuButton');await click('#rcNav-story');await click('#schoolRestart');await wait('!schoolTrip.hidden');
   await rest(708);await chatAt('room','yes');
   await cycle('nh');await wait('!schoolBoard.hidden');await click('#schoolBoard');await pick('鉴湖站');
   await wait('!schoolSkip.hidden');
@@ -979,7 +979,7 @@ async function moving() {
   assert.ok(lunch.foodLeft>90&&lunch.aboard.end==='jh');
   await click('#schoolExit');
   await evaluate(`(()=>{const key='${careerSaveKey}',d=JSON.parse(localStorage.getItem(key)),r=d.runs['whut-day'];r.packageVersion='2';delete r.variables.diary.mail;localStorage.setItem(key,JSON.stringify(d));})()`);
-  await click('#rcNav-story');await click('#schoolStart');
+  await click('#menuButton');await click('#rcNav-story');await click('#schoolStart');
   assert.equal((await run()).packageVersion,'4');
   assert.equal((await run()).variables.course,'math');
   await wait('!schoolSkip.hidden');await click('#schoolSkip');await wait('schoolDialog.open',4500);
@@ -1058,12 +1058,12 @@ async function parcel() {
   assert.match(await evaluate('schoolText.textContent'),/衣柜[\s\S]*一把伞/);
   await choose();await click('#schoolExit');
   const restart=async()=>{
-    await click('#rcNav-story');await click('#schoolRestart');await wait('!schoolTrip.hidden');
+    await click('#menuButton');await click('#rcNav-story');await click('#schoolRestart');await wait('!schoolTrip.hidden');
     await ride(false);
   };
   await restart();
   const {inbox}=(await run()).variables.diary;
-  await click('#schoolExit');await click('#rcNav-story');await click('#schoolStart');
+  await click('#schoolExit');await click('#menuButton');await click('#rcNav-story');await click('#schoolStart');
   assert.deepEqual((await run()).variables.diary.inbox,inbox);
   await readMessage('parcel0');await phoneAction('no');
   assert.equal((await run()).variables.diary.skipped.parcel0,0);
@@ -1076,7 +1076,7 @@ async function parcel() {
   assert.equal(diary.mail.letters.find(m=>m.id==='parcel0').status,'expired');
   await today();assert.doesNotMatch(await evaluate('phoneBody.innerText'),/取件|取个件|钥匙|同桌/);
   await click('#phoneClose');await click('#schoolExit');
-  await click('#rcNav-story');await click('#schoolRestart');await wait('!schoolTrip.hidden');
+  await click('#menuButton');await click('#rcNav-story');await click('#schoolRestart');await wait('!schoolTrip.hidden');
   await navigate('mall');
   assert.equal((await run()).nodeId,'mall');
   await cycle('zhiyuan');
@@ -1113,7 +1113,7 @@ async function openDay() {
   await next();
   await cycle('nh');await readMessage('keys1');await phoneAction('yes');
   const before=await run();assert.equal(before.variables.diary.active,'keys1');
-  await click('#schoolExit');await click('#rcNav-story');await click('#schoolStart');
+  await click('#schoolExit');await click('#menuButton');await click('#rcNav-story');await click('#schoolStart');
   const resumed=await run();
   assert.equal(resumed.variables.diary.active,'keys1');
   assert.equal(resumed.variables.seed,before.variables.seed);
@@ -1206,13 +1206,13 @@ async function arcade() {
   await delay(670);await wait('globalThis.__FORZERO__?.ready');
   await evaluate('window.f=__FORZERO__;void 0');
   if(await evaluate('f.activeCampus!=="whut"'))await travel();
-  await click('#rcNav-story');await click('#schoolStart');
+  await click('#menuButton');await click('#rcNav-story');await click('#schoolStart');
   await wait(scene);
   assert.equal((await run()).nodeId,'encore');
   await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
   await call('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
   await wait('!document.querySelector("#schoolArcade")',2400);
-  await click('#rcNav-story');await click('#schoolStart');await wait(scene);
+  await click('#menuButton');await click('#rcNav-story');await click('#schoolStart');await wait(scene);
   await click('#arcadeSkip');
   await wait('!schoolTrip.hidden');
   const last=await run();
@@ -1395,7 +1395,7 @@ try {
   await evaluate('window.f=__FORZERO__;void 0');
   const before=memoryCheck?await evaluate('uploadStats'):null;
   if(process.argv.includes('--calendar')){
-    await click('#rcNav-story');
+    await click('#menuButton');await click('#rcNav-story');
     assert.ok(await evaluate('schoolEntry.hidden&&!rcStoryTravel.hidden&&!settingsDialog.open'));
     await click('#rcStoryTravel');
     await wait('travelDialog.open');
@@ -1416,7 +1416,7 @@ try {
     }
     assert.equal(await evaluate(`localStorage.getItem('${careerSaveKey}')`),before);
     assert.deepEqual(await evaluate('issues'),[]);
-    await click('#rcNav-story');await click('#schoolStart');await wait('!schoolTrip.hidden');
+    await click('#menuButton');await click('#rcNav-story');await click('#schoolStart');await wait('!schoolTrip.hidden');
     await today();await phoneAction('sleep');await continueNight();
     await navigate('mall');
     await cycle('dormS canteen sports arena culture ding junction corner mallGate mall');
@@ -1432,7 +1432,7 @@ try {
   }else if(process.argv.includes('--free-shuttle'))await freeShuttle();
   else if(memoryCheck)await measureTravel(before);
   else {
-    await click('#rcNav-story');
+    await click('#menuButton');await click('#rcNav-story');
     assert.ok(await evaluate('!rcStory.hidden&&!settingsDialog.open&&!schoolEntry.hidden&&!settingsGeneral.contains(schoolStart)'));
     assert.equal(await evaluate('schoolStart.textContent'),'开启剧情');
     await shot('story-menu');

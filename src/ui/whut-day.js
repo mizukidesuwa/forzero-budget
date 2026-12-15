@@ -15,6 +15,7 @@ import { openArcade } from './whut-arcade.js';
 import { createCareerStore } from '../race/career-store.js';
 import { CampusCourier } from '../race/courier.js';
 import { boardShuttle,nearbyStop,shuttleStops,validShuttleTrip } from '../world/school-shuttle.js';
+import { turnPrompt } from './ride-status.js';
 import { schoolDirections } from '../world/school-directions.js';
 import { getCampusProvider } from '../world/registry.js';
 
@@ -637,11 +638,7 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
     else if(range<rules.nearTurn||atMall)hint=slow?'已到达，稍候…':'按 S 或刹车键停稳';
     else if(task==='home'&&minute>=rules.lightsOut)hint='宿舍已断电';
     if(cue&&range>rules.nearTurn&&!atMall){
-      const turn=t(cue.turn>0?'右转':'左转');
-      const meters=Math.ceil(cue.distance/5)*5;
-      const prompt=cue.now?(en()?turn+' now':'现在'+turn):
-        (en()?turn+' in '+meters+' m':'前方 '+meters+' 米'+turn);
-      hint=prompt+(event?'　'+hint:'');
+      hint=turnPrompt(cue,en())+(event?'　'+hint:'');
     }
     const place=lesson?day.course.place:({main:'hall',horse:'pegasus',teach4:'east',mall:'mall',dorm:'dorm',library:'library',jh:'jianhu'})[goal];
     status=goal&&view.node.status?{id:job.id+':'+goal,title,hint:t(hint),angle:nav?nav.heading-heading:undefined,place}:undefined;

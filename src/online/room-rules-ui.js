@@ -1,3 +1,4 @@
+import { trafficRules } from '../data/traffic.js';
 import { liveTraffic } from '../world/traffic.js';
 import { clamp } from '../core/math.js';
 import tuning190 from '../ride/tuning-rules.js';
@@ -16,6 +17,7 @@ export function createOnlineRoomRulesForm(ui, change) {
     onlineBudgetMin:min,onlineBudgetMax:max,onlineAllowIllegal:illegal,onlineEnvironment:environment,
     onlineVehicleRule:vehicle,onlineCollision:collision,onlineTuningTime:tuning,onlineWeather:weather,
     onlineTraffic:traffic,onlineWindMode:windMode,onlineWindSpeed:windSpeed,onlineWindDir:windDir}=ui;
+  collision.checked=trafficRules.collision.enabledByDefault;
   const controls=[...fields.querySelectorAll('select,input,button')];
   const alternateFixed=document.createElement('option');
   const settings=[

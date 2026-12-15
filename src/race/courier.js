@@ -99,6 +99,8 @@ function explorerProgressFor(profile) {
 export const CampusCourier = {
   active: false,
   campus: 'szu',
+  storyOnly: false,
+  /** @type {ReturnType<typeof courierLandmarkAt>} */
   target: null,
   orders: [],
   remaining: 0,
