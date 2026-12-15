@@ -4,7 +4,7 @@ import { TAU, clamp, mix } from '../core/math.js';
 import { motorAudio, rideFeedback } from '../data/ride-controls.js';
 
 /** @typedef {{ speed: number, steering: number, brakeDeceleration?: number, throttle?: number, brake?: number, slip?: number, paved?: boolean, surfaceKind?: string, vehicle?: string, gripLoad?: number, contactImpulse?: number, regenDrag?: number, skillForce?: number,
- *   roughness?: number, rpm?: number, dynamicLoad?: number, landingImpulse?: number, terrainContact?: { front: boolean, rear: boolean, frontSurface?: string | null,
+ *   roughness?: number, rpm?: number, dynamicLoad?: number, crashTime?: number, landingImpulse?: number, terrainContact?: { front: boolean, rear: boolean, frontSurface?: string | null,
  *   rearSurface?: string | null, landing?: number } }} RideTelemetry */
 
 /** @param {number} rate @param {number} dt */
@@ -39,7 +39,8 @@ export function createRideFeedback() {
     phase = (phase + dt * rideFeedback.gravelVibrationFrequency * TAU) % TAU;
     const impact = rideFeedback.terrainImpact;
     const compression = Math.max(landingStrength(rider), (rider.contactImpulse ?? 0) * impact.edgeCompressionScale);
-    return { steering, brakePitch, vibration: Math.sin(phase) * vibration,
+    const pulse = !reducedMotion && rider.crashTime ? (rider.contactImpulse ?? 0) * impact.vibrationMax : 0;
+    return { steering, brakePitch, vibration: Math.sin(phase) * (vibration + pulse),
       compression: reducedMotion ? 0 : compression * impact.compressionMax };
   };
 }

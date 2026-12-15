@@ -94,7 +94,7 @@ node scripts/verify-all.mjs --module=rule-contracts
 | 内容与旅行 | `src/core/content-identity.js`、`src/runtime/{content-catalog,travel-activity,world-lifecycle}.js` 负责修订键、玩法依赖与切图回退 | `npm run verify:all -- --module=content-catalog` |
 | 帧调度 | `src/data/frame-timing.js`、`src/runtime/ride-frame.js`、`src/ui/presentation-updates.js` 分开推进模拟和刷新视图 | `npm run verify:all -- --module=runtime-architecture` |
 
-[6.0 未来计划](src/runtime/PLAN.md)待审核。5.8.0 采用驾驶规则 v7，保留已有地图包和存档兼容。
+[6.0 未来计划](src/runtime/PLAN.md)待审核。5.8.1 沿用驾驶规则 v7，保留已有地图包、存档和成绩分组。离地按键与重撞恢复由 `src/ride/physics.js` 和 `src/ride/dynamics.js` 共同处理，参数见 `src/data/dynamics.js`。用 `node scripts/verify-ride-controls.mjs` 验四车碰撞、持续刹车和空中特技，用 `node scripts/verify-ride-presentation.mjs` 验桌面与触屏第一人称。
 
 ### 其他生效入口
 

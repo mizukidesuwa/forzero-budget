@@ -23,7 +23,7 @@ import { bicycleGravelSpeed, buildVehicleTuning, stockBike, wetBrakeScale, wetGr
 
 import { grassSlowdownScale, surfacePhysics, terrainContactRules, terrainStepRules, uphillSpeedScale, windPhysics } from '../data/surfaces.js';
 import { wheelContact } from './wheel-contact.js';
-import { clearMotion, settleFlight, transmission, tumble, wheelDynamics } from './dynamics.js';
+import { beginFlight, clearMotion, recoverImpact, settleFlight, transmission, wheelDynamics } from './dynamics.js';
 import { chassis, traction } from '../data/dynamics.js';
 import { factoryController, factoryMotor, skillPhysics } from '../data/vehicle-skills.js';
 import { poweredDefaults } from '../data/vehicles.js';
@@ -225,7 +225,10 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
   if (!contact && rider.terrainContact) { clearMotion(rider); rider.dropOrigin = null; }
   const previousSpeed = rider.speed;
   if (!contact) rider.wheelMaterials = undefined;
-  if (rider.crashTime > 0) input = {};
+  const recovering = rider.crashTime > 0;
+  const heldBrake = recovering && input.brake;
+  const brakePress = input.brakePress;
+  if (recovering) input = {};
   const rearLoaded = (contact?.rear ?? true) && !(rider.rearLift > .12);
   const frontLoaded = (contact?.front ?? true) && !(rider.frontLift > .17);
   const grounded = rearLoaded || frontLoaded;
@@ -251,6 +254,11 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
   const wheelImpulse = wheelContact(rider, query, contact, exploring, weather.rain, dt);
   rider.throttle = mix(rider.throttle, input.gas && !input.brake ? clamp(input.gasPressure ?? 1, 0, 1) : 0, 1 - Math.exp(-12.6 * dt));
   updateBrakePressure(rider, input, dt);
+  if (heldBrake) {
+    // Carry a continuous brake through recovery as a stop, never a reverse request.
+    rider.brakeHeldFromMotion = true;
+    rider.brakePress = brakePress;
+  }
 
   if (!input.sprint) rider.sprintLocked = false;
   rider.sprinting = rearLoaded && cycling && (paved || gravel || bike.magicGrip) && !input.brake && input.sprint && !rider.sprintLocked && rider.speed > sprint.minSpeed && rider.energy > sprint.minEnergy;
@@ -568,10 +576,10 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
       x = p[0];
       z = p[2];
       wallImpulse = 1;
-      rider.speed *= wallSlidePhysics.deadStopScale;
+      rider.speed = 0;
       rider.lateralSpeed = 0;
       if (velocity * Math.sqrt(chassis[vehicle].mass / 110) > traction.collisionSpeed) {
-        tumble(rider, velocity, rider.steering || rider.yawRate);
+        recoverImpact(rider, 0);
       }
     }
   }
@@ -618,6 +626,8 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
   if (nextContact.front || nextContact.rear) {
     settleFlight(rider, stability, -(contact?.verticalSpeed ?? 0));
     if (nextContact.groundedSupport && !rider.hazard && query.waterHazardAt(x, z, nextSupport.useDeck ? nextSupport.deck : null)) rider.hazard = 'water';
+  } else if (grounded && !rider.crashTime) {
+    beginFlight(rider, input.gas, input.brake, steer);
   }
   rider.terrainContact = nextContact;
   rider.position = nextContact.position;
@@ -642,7 +652,8 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
   const rise = heightAfter - heightBefore;
   const edge = (nextContact.front || nextContact.rear) && (surfaceKind !== rider.surfaceKind || (puddle && !hadPuddle));
   const surfaceImpulse = velocity < impact.minimumSpeed ? 0 : Math.max(wheelImpulse, edge ? impact.edgeImpulse : 0, wallImpulse);
-  const impulse = rider.hazard ? 0 : Math.max(nextContact.landing, surfaceImpulse);
+  const hardImpact = !recovering && rider.crashTime > 0;
+  const impulse = rider.hazard ? 0 : Math.max(nextContact.landing, surfaceImpulse, hardImpact ? 1 : 0);
   const impactDecay = Math.exp(-impact.decayRate * dt);
   rider.previousRise = rise;
   rider.contactImpulse = Math.max(impulse, (rider.contactImpulse ?? 0) * impactDecay);

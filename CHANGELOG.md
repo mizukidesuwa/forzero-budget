@@ -1,5 +1,17 @@
 # 更新日志（CHANGELOG）
 
+## 5.8.1 — 碰撞恢复与飞坡操控
+
+- **重撞不再自动翻圈**　四种车都保持原视角，骑手留在车上。正撞硬墙会停下，斜擦可以顺墙滑开。重撞只保留减速、碰撞声和轻微震动，约半秒后就能继续骑。持续刹车会保持停车，松开再按才倒车。
+- **飞坡更稳，特技由你决定**　起飞前一直按着的加速、刹车和方向只会微调姿态。想在空中翻转，离地后再按相应按键。比如按着加速飞出后新按左转，车会向左转体，持续加速不会同时触发后空翻。落地没摆正会损失一部分速度，车头顺着行进方向回稳。
+- **存档与联机**　桌面版可接续 5.8.0 存档，保留驾驶规则 v7 的成绩和影子。联机协议仍为 v7，建议房主与玩家一起更新到 5.8.1。
+
+## 5.8.1 开发与验收记录
+
+- `src/ride/{physics,dynamics,ride-feedback}.js` 在双轮离地时记录按键，分开处理持续输入和新动作。保留短跳响应，限制长按调姿。重撞时按方向处理速度，持续刹车不会误触倒车。`src/race/time-trial.js` 在复位当步清除空中姿态。`src/render/rider-view.js` 与 `src/ui/app.js` 取消事故翻滚、人车分离和强制切镜。
+- `scripts/verify-ride-controls.mjs` 覆盖四车正撞硬墙与 1 米台阶、半秒恢复、持续制动、长落差与独立特技。`scripts/verify-ride-presentation.mjs` 增加重撞时第一人称控制模型绘制检查。固定路线和双图四车轨迹与 v7 一致，未改基线。
+- 通过 `npm run lint`、`npm run typecheck`、`npm run build:release -- --bundle-node`、`node scripts/verify-ci-scope.mjs`、`node scripts/verify-all.mjs --skip-build --checks=personal-results,assets,terrain-transition,ride-controls,runtime-architecture,chase-blind,save,runtime-parity,deterministic-race,map-assets-perf,render-visibility,rider-skins`，以及 `ride-presentation`、`ride-audio`、`mobile-lifecycle`。通过 `npm run release:stage -- --skip-build --require-windows`，五个附件校验一致。两个桌面 ZIP 分别解压通过 `node scripts/verify-desktop-start.mjs` 与 `--portable`，存档兼容新增 5.8.0。
+
 ## 5.8.0 — 四车驾驶物理与第一人称重做
 
 - **四种车，四种手感**　自行车更讲究保速，新国标电动车原厂平路驱动限速 25 km/h 且不支持超频，越野小摩托可以在碎石弯道利用增压甩尾，电动轮椅可以原地差速掉头。两轮车停稳后长按方向即可用脚挪车。

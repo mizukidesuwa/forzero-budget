@@ -12,7 +12,9 @@ export const traction = Object.freeze({
   capacitorCharge: .12, gravityLift: .15, engineBrake: .53,
   gears: [0, 6, 10.5, 15, 19], shiftTime: .115, downshiftGap: 1.4,
   windPush: .026, reverseResponse: 1.25,
-  maxSlide: 1.26, recovery: 1.05, tipTime: .46,
+  maxSlide: 1.26, recovery: .5, tipTime: .46,
+  recoveryDrag: .48, slideRetention: .64, landingRetention: .68, landingMinRetention: .40,
+  trimPitch: .18, trimYaw: .10, trimResponse: 5, trickRamp: 4,
   trickDelay: .18, airPitch: 3.95, airYaw: 3.25, crashAngle: 1.06,
   collisionSpeed: 11.7, rebound: .17, landingSpeed: 8,
 });

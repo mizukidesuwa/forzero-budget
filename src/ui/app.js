@@ -23,7 +23,7 @@ import { liveDeltaMs } from '../race/records.js';
 import { aiRank } from '../race/rivals.js';
 import { hasSeedCourses } from '../race/seed-code.js';
 import { TimeTrial } from '../race/time-trial.js';
-import { rideTransform, dismount } from '../render/rider-view.js';
+import { rideTransform } from '../render/rider-view.js';
 import { createRideModels } from '../render/ride-models.js';
 import { getActiveWeatherId, currentWeather, drawRainOverlay } from '../render/atmosphere.js';
 import { knownWeather, rideWeather } from '../data/weather.js';
@@ -1000,7 +1000,7 @@ async function run() {
     viewport.fit(width, height, dpr, now, gpu.releaseTargets);
     const { limbs, roomLimbs } = models;
     const pitch = poseVisual.terrainPitch ?? currentTerrainContact(poseVisual)?.pitch ?? Math.atan(riderGrade(p, poseVisual.heading));
-    const cameraView = school.riding || rider.crashTime > 0 ? 'third' : preferences.cameraView;
+    const cameraView = school.riding ? 'third' : preferences.cameraView;
     const firstPerson = !playback && cameraView === 'first';
     const liveSteering = controlsLocked ? 0 : updateDrive().steering;
     const visual = playback?.sample ?? rideFeedback(rider, liveSteering, race.paused ? 0 : dt, motion.matches);
@@ -1028,7 +1028,6 @@ async function run() {
       riderMeshes=poweredRiderPose(rig,root,{ steering:steer, brakePitch:visual.brakePitch, travel:poseVisual.travel, footStep:rider.footStep, wheelTurn:rider.wheelTurn },skinEntry,limbs);
       tagHeight=rig.tagHeight;
     }
-    if (!school.riding && !playback && !firstPerson) dismount(rider,riderMeshes,motion.matches);
     if (playback) {
       const camera = roadsideCamera(playback.anchor, rider, playback.side, width / height);
       const { models: playbackModels, batches } = prepareTraffic(camera, rider.trafficTime, trialTraffic(race).vehicles, cars,
