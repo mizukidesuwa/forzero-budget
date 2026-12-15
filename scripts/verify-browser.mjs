@@ -224,9 +224,9 @@ try {
     assert.equal(await evaluate('__FORZERO__.ui.mapCourse.textContent'), 'Roads Around Mistperch Lake');
     if (workshop) {
       await verifyShunde2Workshop();
-      await evaluate("document.getElementById('rcNav-explore').click()");
+      await evaluate("__FORZERO__.ui.menuButton.click();document.getElementById('rcNav-explore').click()");
       assert.equal(await evaluate("document.getElementById('rcRoute').disabled"), false, 'Shunde2 must enable route workshop shortcut in explore drawer');
-      await evaluate("document.getElementById('rcNav-run').click()");
+      await evaluate("document.getElementById('menuClose').click()");
     } else await evaluate('__FORZERO__.ui.mapReturn.click()');
     await evaluate(`(() => {
       const { ui } = __FORZERO__;
@@ -579,7 +579,6 @@ try {
       const r=f.race;
       const previous={rider:r.rider,freeClock:r.freeClock,previousRiderPose:r.previousRiderPose,
         moved:r.moved,freeHazardNotice:r.freeHazardNotice};
-      const introHidden=u.intro.hidden;
       try {
         r.rider={...r.rider,position:r.rider.position.slice(),speed:6,steering:.9,yawRate:0,draft:null};
         const atRest=Number(meter.getAttribute('aria-valuenow'));
@@ -598,7 +597,6 @@ try {
       } finally {
         Object.assign(r,previous);
         f.updateHud();
-        u.intro.hidden=introHidden;
       }
     };
     u.bikeButton.click();
@@ -811,7 +809,7 @@ try {
   assert.deepEqual(hudModes.chaseSession, ['shadow-chase', true, 'cancelled', null]);
   assert.deepEqual(hudModes.free, emptyHud);
   assert.deepEqual(hudModes.courier, {...emptyHud,activity:'courier'});
-  assert.match(hudModes.courierTitle, /^闪送目标/);
+  assert.match(hudModes.courierTitle, /^校园闪送 · 待送 3 单/);
   assert.deepEqual(hudModes.countdown, {...emptyHud,timing:true,callout:'count'});
   assert.equal(hudModes.timedExit, '退出比赛');
   assert.equal(hudModes.chaseExit, '退出追捕');
@@ -906,32 +904,32 @@ try {
   console.log('Budget challenge workshop issue, rain launch, real checkpoint sequence, retry and duplicate backup restore passed.');
   console.log('Shared HUD passed mode switching, route warnings and paused chase map transitions.');
 
-  // B08 & B09: native form controls keep arrow navigation/text keys, and one Escape closes drawer without opening Settings.
+  // B08 & B09: native form controls keep arrow navigation/text keys, and one Escape returns to the menu without opening Settings.
   await evaluate(`(() => {
     const f = __FORZERO__, u = f.ui;
+    u.menuButton.click(); document.getElementById('raceCenter').click();
     u.raceMode.value = 'solo';
     u.raceMode.focus();
   })()`);
   await rpc('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 }, sessionId);
   await rpc('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 }, sessionId);
   assert.deepEqual(await evaluate('__FORZERO__.updateDrive().brake'), false, 'ArrowDown on raceMode select must not engage brake');
-  await evaluate("document.getElementById('rcNav-explore').click()");
-  assert.equal(await evaluate("document.querySelector('.rcDrawer').hidden"), false);
+  assert.equal(await evaluate("document.getElementById('raceSetup').hidden"), false);
   await rpc('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, sessionId);
   await rpc('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, sessionId);
-  assert.deepEqual(await evaluate("[document.querySelector('.rcDrawer').hidden, __FORZERO__.ui.settingsDialog.open]"),
-    [true, false], 'Single Escape must close drawer without opening Settings');
+  assert.deepEqual(await evaluate("[document.getElementById('raceSetup').hidden,__FORZERO__.ui.gameMenu.open,__FORZERO__.ui.settingsDialog.open]"),
+    [true, true, false], 'Single Escape must return to main menu without opening Settings');
   await rpc('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, sessionId);
   await rpc('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, sessionId);
-  assert.equal(await evaluate('__FORZERO__.ui.settingsDialog.open'), true, 'Second Escape from stage opens Settings');
+  assert.equal(await evaluate('__FORZERO__.ui.gameMenu.open'), false, 'Second Escape returns to the ride');
   await evaluate(`(() => {
     const f = __FORZERO__;
-    f.ui.driverName.focus();
+    f.ui.menuButton.click();f.ui.settingsButton.click();f.ui.driverName.focus();
   })()`);
   await rpc('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'w', code: 'KeyW', windowsVirtualKeyCode: 87 }, sessionId);
   await rpc('Input.dispatchKeyEvent', { type: 'keyUp', key: 'w', code: 'KeyW', windowsVirtualKeyCode: 87 }, sessionId);
   assert.equal(await evaluate('__FORZERO__.updateDrive().gas'), false, 'KeyW inside driverName input must not engage throttle');
-  await evaluate('__FORZERO__.closeSettings()');
+  await evaluate("__FORZERO__.closeSettings(); document.getElementById('menuClose').click()");
 
   await evaluate(`(()=>{
     const f=__FORZERO__,u=f.ui,r=f.race;
@@ -1366,7 +1364,18 @@ try {
   await rpc('Input.dispatchMouseEvent',{type:'mouseReleased',...expand,button:'left',clickCount:1},sessionId);
   await wait("document.fullscreenElement===__FORZERO__.stage||__FORZERO__.stage.classList.contains('expanded')", 'Stage did not go fullscreen');
   assert.equal(await evaluate('__FORZERO__.stage.contains(__FORZERO__.ui.cameraToggle) && __FORZERO__.ui.cameraToggle.getBoundingClientRect().width > 0'), true);
-  await evaluate('__FORZERO__.ui.cameraToggle.click()');
+  await evaluate('__FORZERO__.ui.menuButton.click()');
+  const onStage = id => evaluate(`(() => {
+    const b=document.getElementById(${JSON.stringify(id)}), r=b.getBoundingClientRect();
+    return __FORZERO__.stage.contains(b) && r.width>0 && r.height>0 && r.left>=0 && r.top>=0 &&
+      r.right<=innerWidth+1 && r.bottom<=innerHeight+1 && b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+  })()`);
+  for (const id of ['medalButton','bikeButton','rcNav-story','onlineButton','raceCenter']) {
+    assert.ok(await onStage(id),'Full screen must keep '+id+' reachable');
+  }
+  await evaluate("document.getElementById('raceCenter').click()");
+  for (const id of ['coursePicker','raceMode','startTrial','rcCurrentBuild']) assert.ok(await onStage(id),id);
+  await evaluate("document.getElementById('menuClose').click();__FORZERO__.ui.cameraToggle.click()");
   assert.deepEqual(await evaluate('[__FORZERO__.stage.dataset.cameraView,__FORZERO__.ui.cameraModeTag.textContent,__FORZERO__.ui.cameraToggle.getAttribute("aria-label")]'),
     ['first', '1P', 'Switch camera, current: First-person view']);
   await evaluate("window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyV'}))");
@@ -1443,9 +1452,9 @@ try {
     if (campus === 'shunde') {
       await verifyShunde2Ui({ workshop: true });
       await travelTo('shunde');
-      await evaluate("document.getElementById('rcNav-explore').click()");
+      await evaluate("__FORZERO__.ui.menuButton.click();document.getElementById('rcNav-explore').click()");
       assert.equal(await evaluate("document.getElementById('rcRoute').disabled"), true, 'Shunde without workshop network must disable route workshop shortcut');
-      await evaluate("document.getElementById('rcNav-run').click()");
+      await evaluate("document.getElementById('menuClose').click()");
       console.log('Shunde2 desktop travel, English map, course selector and start passed.');
       continue;
     }

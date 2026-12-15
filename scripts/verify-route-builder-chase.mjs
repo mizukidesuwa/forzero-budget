@@ -7,6 +7,8 @@ import { districtChaseRules, districtScene } from '../src/data/modes.js';
 import { districtChaseContact, evaluateDistrictChase } from '../src/race/district-chase.js';
 import { advanceOnlineChaseLock } from '../src/race/online-chase.js';
 import { encodeRouteCode, parseRouteCode } from '../src/race/route-code.js';
+import { courierDirections } from '../src/world/courier-directions.js';
+import { courierLandmarks, seedRoadNetwork, travelTable } from '../src/test-exports.js';
 import { validateRouteRef } from '../src/race/route-validation.js';
 import { mapDefinition } from '../src/data/maps.js';
 import {
@@ -120,6 +122,32 @@ setStorage({
     reject({networkFor:{szu:network}}, error);
   }
   assert.equal(validateRouteRef({campus:'szu', id:'lakes'}, {networkFor:()=>assert.fail('Fixed route read a network')}).length, null);
+}
+
+// Guidance ends at the delivery gate, even when the gate is between junctions.
+{
+  const flat = () => 0, end = [60,0,28];
+  const graph=seedRoadNetwork({a:[0,0],b:[60,0],c:[60,50]},
+    [[travelTable([[0,0,0],[60,0,0],[60,0,50]]),'road','a','b','c']],{},0,200);
+  const guide=courierDirections(graph,end,flat);
+  const slow=guide.update([0,0,0],4);
+  assert.equal(slow.cue,null);
+  assert.ok(Math.abs(slow.distance-88)<.01);
+  assert.deepEqual(slow.line.at(-1),end);
+  const fast=guide.update([0,0,0],16);
+  assert.ok(fast.cue.turn>0&&!fast.cue.now);
+  assert.ok(guide.update([51,0,0],7).cue.now);
+  assert.equal(guide.update([60,0,27],3).cue,null);
+  const fallback=courierDirections(null,end,flat).update([0,0,0],8);
+  assert.equal(fallback.line,null);
+  assert.equal(fallback.cue,null);
+  assert.equal(fallback.distance,Math.hypot(60,28));
+  for(const id of ['szu','ucl','gdut','zzu','whut','shunde2']) {
+    const orders=courierLandmarks(id),network=networkForCampus(id);
+    const route=courierDirections(network,orders.at(-1).p,flat).update(orders[0].p,8);
+    assert.ok(route.line?.length>1 && Number.isFinite(route.distance), id+' delivery path');
+    assert.deepEqual(route.line.at(-1),orders.at(-1).p);
+  }
 }
 
 // 2. Plan B: Visual Map Route Builder on szu & ucl + rejection on shunde

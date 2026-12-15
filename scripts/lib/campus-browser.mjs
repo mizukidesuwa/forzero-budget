@@ -108,7 +108,7 @@ export function campusControls({call,evaluate,wait,out,platform}) {
     assert.ok(en[2]<=en[3]+1);
     assert.equal(en[4],id==='whut'?12:id==='gdut'?12:14);
     await snapshot(id,'arrival');
-    await evaluate("document.getElementById('rcNav-explore').click();document.getElementById('rcMap').click()");
+    await evaluate("document.getElementById('menuButton').click();document.getElementById('rcNav-explore').click();document.getElementById('rcMap').click()");
     assert.equal(await evaluate('ui.mapTitle.textContent'),campusEnglish[map.labels.title]);
     await evaluate('ui.mapZoom.click()');
     await delay(140);
@@ -139,7 +139,7 @@ export function campusControls({call,evaluate,wait,out,platform}) {
     assert.deepEqual(await evaluate('f.race.event.networkEdges'),draft.route.edges);
     await language('zh-CN');
     assert.equal(await evaluate('ui.campusName.textContent'),map.display.name);
-    await evaluate("document.getElementById('rcNav-challenges').click();ui.routeCodeButton.click()");
+    await evaluate("document.getElementById('menuButton').click();document.getElementById('raceCenter').click();ui.routeCodeButton.click()");
     assert.equal(await evaluate('ui.currentRouteCode.value'),draft.code);
     let workshopRide;
     if(id==='whut') {
