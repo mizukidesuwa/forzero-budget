@@ -80,8 +80,9 @@ function terrainPatches(v, ix, first, end, step) {
 }
 
 /** @param {Float32Array} vertices @param {Uint32Array} indices @param {IndexRange[]} ranges
- * @param {Map<number,Rings>} crowns @param {number} terrainStep */
-export function distantIndexBuffer(vertices, indices, ranges, crowns, terrainStep) {
+ * @param {Map<number,Rings>} crowns @param {number} terrainStep
+ * @param {Uint32Array} [storage] Owned space including the near prefix and room for the far LOD. */
+export function distantIndexBuffer(vertices, indices, ranges, crowns, terrainStep, storage) {
   /** @type {Map<IndexRange,IndexRange>} */
   const distant = new Map();
   /** @type {Uint32Array | null} */
@@ -92,8 +93,8 @@ export function distantIndexBuffer(vertices, indices, ranges, crowns, terrainSte
   /** @param {number} first @param {number} skip */
   function startReplacement(first, skip) {
     if (!combined) {
-      combined = new Uint32Array(indices.length * 2);
-      combined.set(indices);
+      combined = storage ?? new Uint32Array(indices.length * 2);
+      if (!storage) combined.set(indices);
     }
     if (first > copyFrom) {
       combined.set(indices.subarray(copyFrom, first), cursor);

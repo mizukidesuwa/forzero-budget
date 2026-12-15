@@ -4,7 +4,7 @@ import { TAU } from '../core/math.js';
 import { customWindLimits } from '../data/environment.js';
 import { courseVariantRules } from '../data/race.js';
 import { trafficRules } from '../data/traffic.js';
-import { knownWeather } from '../render/atmosphere.js';
+import { knownWeather } from '../data/weather.js';
 import { knownWindMode } from '../world/ride-environment.js';
 import { knownTraffic, trafficSeedFor } from '../world/traffic.js';
 

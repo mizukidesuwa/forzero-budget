@@ -1,5 +1,5 @@
 // @ts-check
-import { worldState } from '../core/state.js';
+import { scheduleSave } from '../core/ride-services.js';
 import { bindGameplayProfile } from '../core/gameplay-profiles.js';
 import { recordKey } from './records.js';
 import { aiRank, knownAiDifficulty } from './rivals.js';
@@ -35,6 +35,6 @@ export function recordAiWin(trial) {
   const teamKey = keyFor(event, vehicle, aiDifficulty, 'team');
   const teamWins = readWins(storage, teamKey) + 1;
   try { storage?.setItem(teamKey, String(teamWins)); } catch {}
-  worldState.hooks.scheduleSave?.();
+  scheduleSave();
   return teamWins + readWins(storage, keyFor(event, vehicle, aiDifficulty, 'duel'));
 }

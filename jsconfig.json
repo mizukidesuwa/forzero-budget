@@ -8,10 +8,12 @@
     "allowJs": true,
     "noEmit": true,
     "skipLibCheck": true,
-    "types": []
+    "types": ["node"]
   },
   "include": [
     "src/**/*.js",
+    "src/**/*.cjs",
+    "server/**/*.cjs",
     "server/**/*.mjs",
     "scripts/**/*.mjs"
   ],

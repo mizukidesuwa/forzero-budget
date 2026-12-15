@@ -22,7 +22,7 @@ export function bicyclePresentation(feedback, lean, reducedMotion) {
  * @param {ReturnType<ReturnType<typeof import('../ride/models.js').bicycleRigCache>['prepare']>} rig
  * @param {ReturnType<typeof import('./pose-stream.js').createRiderPoseMesh>} limbs
  * @param {Float32Array} root
- * @param {{ turn: number, travel: number, skin?: any, body?: any, options?: {pedalPhase?: number, tuck?: number, stand?: number, brakePitch?: number, bodyRoll?: number}, forkTravel?: number }} pose
+ * @param {{ turn: number, travel: number, skin?: any, body?: any, options?: {pedalPhase?: number, tuck?: number, stand?: number, footStep?: number, brakePitch?: number, bodyRoll?: number}, forkTravel?: number }} pose
  */
 export function bicycleRenderPose(rig, limbs, root, { turn, travel, skin, body, options, forkTravel = 0 }) {
   const fork = placement(rig.pivot, 0, turn);

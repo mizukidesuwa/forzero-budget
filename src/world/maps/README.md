@@ -165,6 +165,10 @@ node --input-type=module -e "import * as assets from './src/world/assets/index.j
 
 ## 2. 接入场景和自由骑行
 
+地图默认用双精度构建。只有 `masonry`、`scenery`、`urban` 三层都只供显示，且写入后不再参与高程、碰撞、改色或顶点变换时，提供者才可声明 `visualSolids: true`。实骑上传时这三层可直接写入最终的 Float32 格式。深大的山坡抬升、顺峰山的实体地形及未声明的地图包保留双精度。普通 `buildRidingScene(id)`、作者检查和独立模拟继续用双精度。修改后用 `node scripts/verify-map-assets-perf.mjs --uploads --harbor` 对拍两种构建路径。
+
+驾驶规则 v7 保留三类基础路面和既有地图包格式。地图提供者可选实现 `detailAt(x, z, kind, scene)`，根据本图道路与铺面轮廓返回 `tiles`、`curb`、`shoulder`、`mud` 或 `undefined`。桥上跳过桥下材质。细分类影响接触反馈、滚阻和抓地，路线合法性仍读 `surfaceKindAt`。路口、坡道和过街口需留出通行空间，装饰物不增加碰撞。地图包和栖霭湖通过 `inBounds(x, z)` 区分界外与图内落差。越界立即复位，飞越图内落差时等落地再判危险区。用 `verify-ride-controls`、`verify-shunde2`、`verify-map-packages --browser` 核对落地、复位和地图修订。
+
 独立模拟在构建场景后调用 `captureSimulationWorld(campus, revision)` 保留本图查询。依赖场景索引的地图提供者需把最后一个可选的 `scene` 参数传到碰撞和路面查询。参数顺序见 [createWorldQuery](../query.js) 的 `safeToRide`、`buildingAt`、`cityWallAt` 和 `surfaceAt`。默认实时查询继续使用当前场景。切换地图后复查旧实例的地表、高度和障碍，运行 `node scripts/verify-runtime-architecture.mjs`。
 
 

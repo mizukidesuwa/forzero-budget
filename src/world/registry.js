@@ -6,6 +6,9 @@ import { mapDefinition } from '../data/maps.js';
 /** @typedef {{ length?: number, width?: number, rows: readonly { p: readonly number[] }[] }} ReplayPath */
 /**
  * @typedef {Record<string, any> & {
+ *   inBounds?: (x: number, z: number) => boolean,
+ *   detailAt?: (x: number, z: number, kind: string, scene: import('./query.js').SceneQueries) => string | undefined,
+ *   visualSolids?: boolean,
  *   getReplayPaths?: () => Iterable<ReplayPath>,
  *   roadsideHalfWidth?: (path: ReplayPath, distance: number) => number,
  *   refineCourses?: () => void,

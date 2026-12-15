@@ -1,0 +1,198 @@
+// @ts-check
+import { clamp, mix } from '../core/math.js';
+import { chassis, traction as rules } from '../data/dynamics.js';
+import { terrainContactRules } from '../data/surfaces.js';
+
+/** @typedef {keyof typeof chassis} Vehicle
+ * @typedef {{vehicle:Vehicle, speed:number, throttle:number, brake:number, yawRate:number, steering:number,
+ *  heading:number, lean:number, slip:number, gripLoad?:number, skill?:string, powerSlip?:number, cadence?:number,
+ *  frontLoad?:number, lateralSpeed?:number, lateralForce?:number, rearSlip?:number, frontSlip?:number,
+ *  rearGrip?:number, frontGrip?:number, pivotTime?:number, gear?:number, shift?:number, rpm?:number,
+ *  frontLift?:number, rearLift?:number, tip?:number, chairRoll?:number, tipTimer?:number, brakeLock?:number,
+ *  crashTime?:number, crashSide?:number, crashSpeed?:number, airtime?:number, airPitch?:number, airYaw?:number,
+ *  flightHeading?:number, footStep?:number, accel?:number, slideAngle?:number, liftVelocity?:number,
+ *  frontSlipAngle?:number, rearSlipAngle?:number, leftWheelSpeed?:number, rightWheelSpeed?:number, wheelTurn?:number}} Body
+ * @typedef {{yaw:number, steer:number, dt:number, velocity:number, grounded:boolean, advanced:boolean,
+ *   front:number, rear:number, previousSpeed:number, asymmetry:number, brake:boolean, gas:boolean,
+ *   loose:boolean, gravity:boolean, wheelLoad:number, boosting:boolean}} Step
+ */
+/** @param {number} rate @param {number} dt */
+const blend = (rate, dt) => 1 - Math.exp(-rate * dt);
+/** @param {number} angle */
+const wrap = angle => Math.atan2(Math.sin(angle), Math.cos(angle));
+
+/** Torque multiplier at the crank or automatic gearbox. @param {Body} b @param {number} dt */
+export function transmission(b, dt) {
+  const speed = Math.abs(b.speed);
+  if (b.vehicle === 'bike') {
+    const cadence = b.cadence ?? 0;
+    return 1 - .12 * clamp((cadence - 160) / 65, 0, 1);
+  }
+  if (b.vehicle !== 'trail') return 1;
+  const gear = b.gear ?? 0;
+  b.shift = Math.max(0, (b.shift ?? 0) - dt);
+  if (b.shift === 0) {
+    const up = speed > (rules.gears[gear + 1] ?? Infinity);
+    const down = gear > 0 && speed < rules.gears[gear] - rules.downshiftGap;
+    b.gear = gear + Number(up) - Number(down);
+    if (b.gear !== gear) b.shift = rules.shiftTime;
+  }
+  const revs = clamp((speed + (b.skill === '降档增压' ? 2.2 : 0)) / (rules.gears[(b.gear ?? 0) + 1] ?? 23), 0, 1);
+  b.rpm = 1300 + 8200 * revs;
+  return (1 - .12 * (1 - revs) ** 2) * (b.shift > 0 ? .6 : 1);
+}
+
+/** @param {Body} b @param {number} speed @param {number} side */
+export function tumble(b, speed, side) {
+  if (b.crashTime) return;
+  b.crashTime = rules.recovery;
+  b.crashSide = Math.sign(side) || 1;
+  b.crashSpeed = speed;
+  b.speed = Math.min(4, Math.max(0, b.speed) * .45);
+  b.yawRate = b.lateralSpeed = b.lateralForce = b.tipTimer = 0;
+}
+
+/** @param {Body} b */
+export function clearMotion(b) {
+  b.lateralSpeed = b.lateralForce = b.slideAngle = b.frontSlip = b.rearSlip = b.brakeLock = 0;
+  b.airtime = b.airPitch = b.airYaw = b.tipTimer = b.chairRoll = b.crashTime = b.pivotTime = 0;
+  b.frontLift = b.rearLift = b.footStep = b.accel = b.slip = b.yawRate = b.lean = b.gripLoad = 0;
+  b.frontLoad = chassis[b.vehicle].front;
+}
+
+// A driven rear wheel on loose ground can break away even when the governor
+// has cut extra thrust. Counter-steering or lifting closes the slide.
+ /** @param {Body} b @param {boolean} loose @param {number} power */
+function trailPower(b, loose, power) {
+  const throttle = b.throttle * clamp((Math.abs(b.steering) - .27) * 1.65, 0, 1);
+  const boost = b.skill === '火箭爆发' ? .83 : (b.powerSlip ?? 0) * 3.6;
+  const excess = b.vehicle === 'bike' && !loose ? 0 : clamp(power - .72, 0, .35);
+  return throttle * clamp(boost + excess, 0, 1) * (loose ? 1 : .48);
+}
+
+/** Resolve velocities in the body frame, in metres per second. Flight carries the launch
+ * direction independently of the visual attitude and the landing direction.
+ * @param {Body} b @param {Step} s */
+export function wheelDynamics(b, s) {
+  const { dt, velocity: v, advanced } = s, car = chassis[b.vehicle];
+  const chair = b.vehicle === 'chair';
+  const [back, front] = terrainContactRules.axles[b.vehicle];
+  const wheelbase = front - back;
+  if (b.crashTime) {
+    b.crashTime = Math.max(0, b.crashTime - dt);
+    b.speed = Math.min(Math.max(0, s.previousSpeed), 4) * Math.exp(-4 * dt);
+    b.steering = b.lean = b.slip = b.yawRate = 0;
+    if (!b.crashTime) { clearMotion(b); b.speed = 0; }
+    return;
+  }
+  if (!s.grounded) {
+    if (!b.airtime) b.flightHeading = b.heading;
+    b.airtime = (b.airtime ?? 0) + dt;
+    const authority = clamp((b.airtime - rules.trickDelay) * 4, 0, 1);
+    const pitch = Number(s.gas) - Number(s.brake);
+    const yaw = s.steer;
+    const assist = advanced ? .7 : 3.4;
+    b.airPitch = wrap((b.airPitch ?? 0) * (pitch ? 1 : Math.exp(-assist * dt)) + pitch * authority * rules.airPitch * dt);
+    b.airYaw = wrap((b.airYaw ?? 0) * (yaw ? 1 : Math.exp(-assist * dt)) + yaw * authority * rules.airYaw * dt);
+    b.lateralSpeed = (b.lateralSpeed ?? 0) * Math.exp(-terrainContactRules.airDrag * dt);
+    b.yawRate *= Math.exp(-16 * dt);
+    b.gripLoad = 0;
+    return;
+  }
+  const accel = (b.speed - s.previousSpeed) / dt;
+  b.accel = mix(b.accel ?? 0, clamp(accel, -15, 13), blend(17, dt));
+  const load = clamp(car.front - car.cog * b.accel / (9.81 * wheelbase), .045, .955);
+  b.frontLoad = mix(b.frontLoad ?? car.front, load, blend(12, dt));
+  const brakeDemand = b.brake * clamp(v / 2, 0, 1);
+  const angle = Math.abs(b.lean);
+  const rearPower = b.throttle * Math.max(0, b.accel) / Math.max(3, s.rear);
+  const frontScale = clamp(1 + (b.frontLoad - car.front) * .48, .72, 1.2);
+  const rearScale = clamp(1 - (b.frontLoad - car.front) * .8, .6, 1.25);
+  // A shared longitudinal/lateral budget on each axle. ABS can only release pressure.
+  const lock = clamp((brakeDemand * 9.4 / Math.max(1, s.front) - .86) * 1.6, 0, 1);
+  b.brakeLock = mix(b.brakeLock ?? 0, lock * (advanced ? 1 : .42), blend(21, dt));
+  const frontDemand = brakeDemand * (.55 + angle * .45) + b.brakeLock * .16;
+  const driveSlip = trailPower(b, s.loose, rearPower);
+  const rearDemand = brakeDemand * (.43 + b.frontLoad * .29) + rearPower * .62 +
+    (b.powerSlip ?? 0) + (s.boosting ? .19 * Math.abs(b.steering) : 0);
+  const airborneGrip = s.gravity ? 1 - rules.gravityLift : 1;
+  const capacity = (/** @type {number} */ longitudinal) => Math.sqrt(Math.max(.10, 1 - longitudinal ** 2));
+  b.frontGrip = s.front * frontScale * capacity(frontDemand) * airborneGrip;
+  b.rearGrip = s.rear * rearScale * capacity(rearDemand) * airborneGrip;
+  const speed = Math.max(2, v);
+  const side = b.lateralSpeed ?? 0;
+  b.rearSlipAngle = Math.atan2(side + back * b.yawRate, speed);
+  b.frontSlipAngle = Math.atan2(side + front * b.yawRate, speed) - Math.atan2(s.yaw * wheelbase, speed);
+  const desired = Math.abs(s.yaw) * v;
+  const frontExcess = clamp((desired / Math.max(1, b.frontGrip) - .90) * 1.3, 0, 1);
+  const rearExcess = clamp((desired / Math.max(1, b.rearGrip) - .88) * 1.6 +
+    (b.powerSlip ?? 0) + Math.max(0, rearDemand - .91) +
+    Math.max(0, Math.abs(b.rearSlipAngle) - Math.abs(Math.atan2(back * b.yawRate, speed)) - .05) * (s.loose ? 1.35 : .5) +
+    driveSlip * .32, 0, 1);
+  b.frontSlip = mix(b.frontSlip ?? 0, frontExcess, blend(15, dt));
+  b.rearSlip = mix(b.rearSlip ?? 0, rearExcess, blend(advanced ? 8 : 12, dt));
+  const weight = clamp((v - 1.4) / 4.2, 0, 1);
+  const overload = clamp(Math.max(0, b.rearSlip - b.frontSlip * .7) + driveSlip, 0, 1) * weight;
+  const turn = clamp(s.yaw, -b.frontGrip / speed, b.frontGrip / speed);
+  const steerBalance = mix(s.yaw, turn, weight) * (1 - .1 * b.frontSlip + overload * car.slide * (advanced ? .6 : .4));
+  const counter = Math.sign(side) === Math.sign(s.steer);
+  const traction = (counter ? 1.45 : 1) * (advanced ? .65 : 1);
+  const correcting = clamp(side * traction * .20, -.72, .72) * weight;
+  const walking = v < .13 && !chair && !s.gas;
+  b.pivotTime = walking && s.steer ? (b.pivotTime ?? 0) + dt : 0;
+  const pivot = clamp((b.pivotTime - rules.walkDelay) * 5, 0, 1);
+  b.footStep = pivot * (.78 + .22 * Math.sin(b.pivotTime * 12));
+  const lowYaw = walking ? car.pivot * s.steer * pivot * (.38 + .62 * b.footStep)
+    : steerBalance * (chair ? 1 : clamp(v / rules.walkSpeed, 0, 1));
+  const split = s.asymmetry * (chair ? .8 : 0) * clamp(v / 3, 0, 1);
+  const yaw = lowYaw + correcting + split;
+  b.yawRate = mix(b.yawRate, yaw, blend(car.response * (1 - .22 * overload), dt));
+  if (chair) {
+    b.wheelTurn = (b.wheelTurn ?? 0) + b.yawRate * dt;
+    b.leftWheelSpeed = b.speed + rules.track * b.yawRate / 2;
+    b.rightWheelSpeed = b.speed - rules.track * b.yawRate / 2;
+    b.yawRate = (b.leftWheelSpeed - b.rightWheelSpeed) / rules.track;
+  }
+  // Axle force follows the steering request with finite relaxation. A saturated
+  // rear contact produces an outward velocity until re-grip or counter-steering.
+  const available = (b.frontGrip * b.frontLoad + b.rearGrip * (1 - b.frontLoad)) * s.wheelLoad;
+  const inertia = b.speed * b.yawRate;
+  const damp = (advanced ? 4 : s.loose ? 6.5 : 8.5) * (counter ? 1.55 : 1) * (1 - overload * .8);
+  const steerScrub = clamp(b.frontSlipAngle * Math.sign(s.yaw) * -1, 0, .45);
+  const target = inertia * (1 - overload * .92 - steerScrub * b.frontSlip * .21) - side * damp;
+  const maxForce = available * (1 - .23 * b.rearSlip);
+  const rearBreakaway = driveSlip * Math.sign(s.yaw) * weight * (advanced ? 7.4 : 5.4);
+  b.lateralForce = mix(b.lateralForce ?? 0, clamp(target, -maxForce, maxForce), blend(car.response * .89, dt));
+  const lateral = side + dt * (b.lateralForce - inertia - rearBreakaway);
+  const maxSide = v * Math.sin(rules.maxSlide);
+  b.lateralSpeed = clamp(lateral, -maxSide, maxSide) * mix(Math.exp(-24 * dt), 1, weight);
+  b.slideAngle = Math.atan2(b.lateralSpeed, speed);
+  b.gripLoad = Math.abs(inertia) / Math.max(.1, available);
+  b.slip = Math.max(b.slip, Math.abs(b.slideAngle), b.rearSlip * .73, b.frontSlip * .72, b.brakeLock);
+  b.frontLift = mix(b.frontLift ?? 0, clamp((b.accel + (s.boosting ? 1.4 : 0) * clamp(1 - v / 8, 0, 1) - car.wheelie) * .085, 0, .44), blend(10, dt));
+  b.rearLift = mix(b.rearLift ?? 0, clamp((-b.accel - car.stop) * .085, 0, .34), blend(12, dt));
+  const roll = chair ? Math.sign(inertia) * clamp((Math.abs(inertia) - 7.2) * .12, 0, .65) : 0;
+  b.chairRoll = mix(b.chairRoll ?? 0, roll, blend(7, dt));
+  const tipping = v > 5 && (Math.abs(b.slideAngle) > (advanced ? .60 : .76) ||
+    (chair && Math.abs(b.chairRoll) > .45 && Math.abs(b.steering) > .9));
+  b.tipTimer = tipping ? (b.tipTimer ?? 0) + dt : Math.max(0, (b.tipTimer ?? 0) - dt * 3);
+  if (b.tipTimer >= rules.tipTime) tumble(b, v, b.yawRate);
+}
+
+/** @param {Body} b @param {number} stability @param {number} impact */
+export function settleFlight(b, stability, impact) {
+  if (!b.airtime) return;
+  const yaw = b.airYaw ?? 0, pitch = b.airPitch ?? 0;
+  if (b.airtime > rules.trickDelay && b.speed > 2) {
+    const side = b.lateralSpeed ?? 0;
+    b.heading = wrap(b.heading + yaw);
+    if (Math.max(Math.abs(yaw), Math.abs(pitch)) > rules.crashAngle + stability) {
+      tumble(b, b.speed, yaw || pitch);
+    } else {
+      b.lateralSpeed = side * Math.cos(yaw) - b.speed * Math.sin(yaw);
+      b.speed = b.speed * Math.cos(yaw) + side * Math.sin(yaw);
+      if (impact > rules.landingSpeed) b.liftVelocity = Math.min(2.4, impact * rules.rebound * (1 - stability));
+    }
+  }
+  b.airtime = b.airPitch = b.airYaw = 0;
+}

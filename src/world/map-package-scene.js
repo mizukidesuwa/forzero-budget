@@ -509,7 +509,7 @@ export function createMapPackageScene(pack) {
       groundCover: cover,
       buildScene, getCourses: () => events, getReplayPaths: () => paths, getBuildings: () => footprints,
       getSpawnPoints: () => recovery.map(({ p, heading }, i) => ({ position: p, heading, name: i ? '复位点 ' + i : pack.station })),
-      buildingAt, safeToRide, surfaceKindAt, flyoverAt, courierSites, waterHazardAt, cliffHazardAt,
+      buildingAt, safeToRide, inBounds: inside, surfaceKindAt, flyoverAt, courierSites, waterHazardAt, cliffHazardAt,
       rivalLineAt: (/** @type {number} */ x, /** @type {number} */ z, /** @type {boolean} */ followsDeck) => {
         const deck = followsDeck ? flyoverAt(x, z) : null;
         return deck === null ? !followsDeck && safeToRide(x, z) :

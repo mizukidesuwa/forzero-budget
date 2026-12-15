@@ -14,9 +14,9 @@ import sharedRules from './shared-rules.cjs';
 import district from './district-chase.cjs';
 import { hostedMapRequestBytes, loadHostedMaps, prepareHostedMap } from './map-packages.mjs';
 
-const {ROOM_ROUNDS,ALL_ROUND_VEHICLES,lockRoomVehicle,tally,settle,settleChaseRound,settleDistrictRound,tagChaseRunner,retire,beginTuning,beginRoomRound,nextChaseHunterId,
+const {changeRoomPhase,ROOM_ROUNDS,ALL_ROUND_VEHICLES,lockRoomVehicle,tally,settle,settleChaseRound,settleDistrictRound,tagChaseRunner,retire,beginTuning,beginRoomRound,nextChaseHunterId,
   roomVehicle,roomParts,roomBuildProblem,roomBudgetProblems,tuningDeadlineReached,roomPlayerOnline,roomRosterOnline} = rules;
-const {DISTRICT_CHASE_RULES,computeSkinSpecHash:skinSpecHash,districtRules,districtScene,districtSceneReference,isChaseFormat} = sharedRules;
+const {isCurrentRound,DISTRICT_CHASE_RULES,computeSkinSpecHash:skinSpecHash,districtRules,districtScene,districtSceneReference,isChaseFormat} = sharedRules;
 const {districtZoneEvent,districtMatchResult} = district;
 
 const LIMIT = 4;
@@ -448,16 +448,11 @@ function removePlayer(room,player) {
   if (room.host===player.id) room.host=room.players.keys().next().value;
   retire(room,player.id);
   if ((room.phase==='between'||room.phase==='tuning') && room.players.size<2) {
-    room.phase = 'done';
+    changeRoomPhase(room, 'done');
     room.tuning = null;
     room.winners = tally(room);
   }
   publish(room);
-}
-
-function isCurrentRound(room,player,body) {
-  return room.phase==='race' && body.round===room.round?.number &&
-    (body.roundId===room.round.id || (body.roundId===undefined && !player.roundIdentity));
 }
 
 function allRoomPlayersReady(room) {
@@ -526,7 +521,7 @@ function applyCommand(room,player,body) {
       const budgets=roomBudgetSettings(body,room);
       const updatedRoute = body.route===undefined ? null : resolveRoomRoute(body,room.installedMaps,room.hostedMap);
       const {format,vehicleRule,weather} = body;
-      if (format!==undefined && !Object.hasOwn(ROOM_ROUNDS,format)) throw new RoomError('赛制无效。',400);
+      if (format!==undefined && (typeof format !== 'string' || !Object.hasOwn(ROOM_ROUNDS,format))) throw new RoomError('赛制无效。',400);
       if (vehicleRule!==undefined && !VEHICLE_RULES.has(vehicleRule)) throw new RoomError('车型规则无效。',400);
       if (weather!==undefined && !WEATHERS.has(weather)) throw new RoomError('天气无效。',400);
       if (format!==undefined) room.format = format;
@@ -541,14 +536,14 @@ function applyCommand(room,player,body) {
     if (body.collision!==undefined) room.collision = Boolean(body.collision);
     if (body.traffic!==undefined) room.traffic = normalizeTraffic(body.traffic);
       if (room.phase==='done') {
-        room.phase = 'lobby';
+        changeRoomPhase(room, 'lobby');
         room.matchId = identifier();
         room.round = null;
         room.tuning = null;
         room.history = [];
         room.standing = [];
         room.winners = [];
-        delete room.roster;
+        room.roster = [];
       }
       lockRoomVehicle(room);
       if (room.phase==='tuning') {
@@ -783,14 +778,14 @@ export function createRideServer({page,assets,soundDir,iceServers=[{urls:'stun:s
       }
       if (req.method==='POST' && pathname==='/online/rooms') {
         const body = await readRequest(req,hostedMapRequestBytes);
-        if (body?.protocol!==tuning190.protocol) throw new RoomError('联机版本不匹配，请更新到支持协议 v6 的版本。',400);
+        if (body?.protocol!==tuning190.protocol) throw new RoomError('联机版本不匹配，请更新到支持协议 v7 的版本。',400);
         const joining = typeof body.code==='string';
         let room = joining?rooms.get(body.code):null;
         if (joining && !room) throw new RoomError('找不到房间。',404);
         if (room && room.phase!=='lobby') throw new RoomError('这场比赛已经开始。');
         if (!room) {
           if (rooms.size>=ROOM_LIMIT) throw new RoomError('房间已达上限，请稍后再试。',503);
-          if (!Object.hasOwn(ROOM_ROUNDS,body.format)) throw new RoomError('赛制无效。',400);
+          if (typeof body.format !== 'string' || !Object.hasOwn(ROOM_ROUNDS,body.format)) throw new RoomError('赛制无效。',400);
           const district = body.format===DISTRICT_CHASE_RULES.format;
           const scene = district ? districtScene(body.districtScene ?? undefined) : null;
           if (district && !scene) throw new RoomError('房主缺少所需街区捉人场景或修订。',400);
@@ -814,7 +809,7 @@ export function createRideServer({page,assets,soundDir,iceServers=[{urls:'stun:s
           room = {code,matchId:identifier(),roundSerial:0,players:new Map(),format:body.format,route,installedMaps,hostedMap,
             ...roomBudgetSettings(params?.roomSettings??body),
             windMode:normalizeWindMode(body.windMode),windSeed:randomBytes(4).readUInt32LE(),
-            vehicleRule,weather,windSpeed,windDir,tuningSeconds,collision,traffic,tuning:null,phase:'lobby',round:null,history:[],standing:[],winners:[],
+            vehicleRule,weather,windSpeed,windDir,tuningSeconds,collision,traffic,tuning:null,phase:'lobby',round:null,roster:[],history:[],standing:[],winners:[],
             ...(scene && {districtScene:scene,districtRules:params,...params.roomSettings})};
         }
         if (req.destroyed && !req.complete) return;
@@ -904,7 +899,7 @@ async function listenWithFallback(server,host,requestedPort,allowFallback) {
 const gameVersion = (page, assets) => /(?:FORZERO:\s*BUDGET[^<]*?|荔园环骑)\s+([0-9.]+)<\/title>/
   .exec(String(assets?.['/index.html']?.body ?? page))?.[1] ?? null;
 
-const desktopSaveVersions = ['5.7.1','5.7.0','5.6.2','5.6.1','5.6.0','5.5.0','5.4.1','5.4.0','5.3.0','5.2.2','5.2.1','5.2.0','5.1.1','5.1.0','5.0.3','5.0.2','5.0.1','5.0.0','4.1.0','4.0.5','4.0.4','4.0.3','4.0.2','4.0.1','4.0.0','3.1.19','3.1.18','3.1.17','3.1.16','3.1.15','3.1.14','3.1.13','3.1.12','3.1.11','3.1.10','3.1.9','3.1.8','3.1.7','3.1.6','3.1.5','3.1.4','3.1.3','3.1.2','3.1.1','3.1.0','3.0.2','3.0.1','3.0.0','2.6.6fork-b7','2.6.6fork-b6','2.6.6fork-b5','2.6.6','2.6.5','2.6.4','2.6.3','2.6.2','2.6.1','2.6.0','2.5.7','2.5.6','2.5.5','2.5.4','2.5.3','2.5.2','2.5.1.1','2.5.1','2.5.0','2.4.0','2.3.4','2.3.3.1','2.3.3','2.3.2','2.3.1',
+const desktopSaveVersions = ['5.7.2','5.7.1','5.7.0','5.6.2','5.6.1','5.6.0','5.5.0','5.4.1','5.4.0','5.3.0','5.2.2','5.2.1','5.2.0','5.1.1','5.1.0','5.0.3','5.0.2','5.0.1','5.0.0','4.1.0','4.0.5','4.0.4','4.0.3','4.0.2','4.0.1','4.0.0','3.1.19','3.1.18','3.1.17','3.1.16','3.1.15','3.1.14','3.1.13','3.1.12','3.1.11','3.1.10','3.1.9','3.1.8','3.1.7','3.1.6','3.1.5','3.1.4','3.1.3','3.1.2','3.1.1','3.1.0','3.0.2','3.0.1','3.0.0','2.6.6fork-b7','2.6.6fork-b6','2.6.6fork-b5','2.6.6','2.6.5','2.6.4','2.6.3','2.6.2','2.6.1','2.6.0','2.5.7','2.5.6','2.5.5','2.5.4','2.5.3','2.5.2','2.5.1.1','2.5.1','2.5.0','2.4.0','2.3.4','2.3.3.1','2.3.3','2.3.2','2.3.1',
   '2.1.0','2.0.0','1.9.1.1','1.9.1','1.9.0','1.8.8','1.8.7','1.8.6','1.8.5','1.8.1'];
 const legacySaveVersions = ['1.8.0','1.7.0','1.6.6','1.6.5','1.6.4','1.6.3','1.6.2','1.6.1','1.6.0','1.5.0'];
 

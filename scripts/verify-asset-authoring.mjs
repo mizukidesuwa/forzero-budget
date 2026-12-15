@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { withRandom } from '../src/core/math.js';
 import * as emitters from '../src/world/assets/index.js';
 import { mapAssetDefinitions } from '../src/data/map-authoring.js';
 import { parseMapPackage } from '../src/world/map-package-format.js';
@@ -11,6 +13,16 @@ import { exampleMap, inspectMap } from '../src/ui/asset-inspection.js';
 import { assetIndex, search } from './lib/asset-index.mjs';
 import { internalSample, recipes } from './lib/asset-examples.mjs';
 
+// Starting from the index alone would silently miss a newly exported emitter.
+const assets = new URL('../src/world/assets/', import.meta.url);
+for (const name of readdirSync(assets)) {
+  if (name === 'index.js' || !name.endsWith('.js')) continue;
+  const category = await import(new URL(name, assets));
+  for (const [symbol, emit] of Object.entries(category)) {
+    if (/^emit[A-Z]/.test(symbol)) assert.equal(emitters[symbol], emit, name + ' missing from assets/index.js: ' + symbol);
+  }
+}
+const noSharedRandom = () => assert.fail('An independent preview consumed the world random stream');
 const rows=assetIndex(), available=rows.filter(r=>r.kind==='public'), internal=rows.filter(r=>r.kind==='internal');
 const layout=()=>[...worldShapes.map(s=>[s.vertices.length,s.indices.length]),treeSites.length,lampSites.length];
 const before=layout();
@@ -20,7 +32,7 @@ assert.deepEqual([...available,...internal].map(r=>r.symbol).sort(),Object.keys(
 for(const {id,definition,source} of available) {
   assert.equal(source.split(':')[0],definition.source);
   const map=exampleMap(id), json=JSON.stringify(map);
-  const [report]=inspectMap(json);
+  const [report]=withRandom(noSharedRandom, () => inspectMap(json));
   assert.equal(report.asset,id);
   assert.deepEqual(report.issues,[]);
   if(definition.since>1) assert.throws(()=>parseMapPackage(JSON.stringify({...map,assetVersion:definition.since-1})),/catalogue version/);
@@ -31,7 +43,7 @@ for(const {id,definition,source} of available) {
   }
 }
 for(const {symbol} of internal) {
-  const {report}=internalSample(symbol);
+  const {report}=withRandom(noSharedRandom, () => internalSample(symbol));
   assert.deepEqual(report.issues,[]);
   const map=exampleMap('park-bench');
   assert.throws(()=>parseMapPackage(JSON.stringify({...map,assets:[{id:symbol,x:10,z:12}]})),/unknown public asset/);

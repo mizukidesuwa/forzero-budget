@@ -143,6 +143,11 @@ const preparedDigests = preparedLayers.map(geometryDigest);
   const source = { vertices, indices: new Uint32Array([0,256,65536]) };
   const packed = packChannels(source);
   assert.deepEqual(packed.channels.map(c=>c.ids.BYTES_PER_ELEMENT), [4,1,2,1]);
+  assert.equal(new Set(packed.channels.flatMap(c=>[c.values.buffer,c.ids.buffer])).size,8);
+  assert.deepEqual(Array.from(packed.channels[0].ids), Array.from({length:65537},(_,i)=>i));
+  assert.deepEqual(Array.from(packed.channels[1].values), [0,0,0,0,-0,0]);
+  assert.ok(packChannels({vertices:new Float64Array(),indices:new Uint32Array()}).channels
+    .every(c=>!c.values.length&&!c.ids.length));
   const copy = structuredClone(packed, {transfer: packed.channels.flatMap(c=>[c.values.buffer,c.ids.buffer])});
   assert.equal(geometryDigest(borrowChannels(copy)), geometryDigest(source));
 }
@@ -677,7 +682,15 @@ assert.ok(!foliageVertices.some((nx, i) => i % 11 === 3 && (
   const dropX = edgeX + .1 * Math.cos(heading), dropZ = edgeZ + .1 * Math.sin(heading);
   assert.ok(position[1] - query.rideElevation(dropX, dropZ) >= shunde2Road.cliffDrop);
   Object.assign(trial.rider, { position, heading, speed: 12, paved: false });
-  for (let i = 0; i < 140 && !trial.freeHazardNotice; i++) trial.step(input);
+  let airborneSteps = 0;
+  for (let i = 0; i < 140; i++) {
+    trial.step(input);
+    assert.equal(trial.freeHazardNotice, null, 'No teleport while descending through open air');
+    if (trial.rider.airtime > 0) airborneSteps++;
+  }
+  assert.ok(airborneSteps > 100 && trial.rider.position[1] < position[1] - 6);
+  // The original landing site is an unsafe bank. Keep the original recovery checks.
+  for (let i = 0; i < 280 && !trial.freeHazardNotice; i++) trial.step(input);
   const [x, y, z] = trial.rider.position;
   assert.match(trial.freeHazardNotice?.text ?? '', /冲出山路/);
   assert.ok(park2Paved(x, z) && trial.rider.speed === 0 && Math.abs(y - position[1]) < 1, 'Recovery must return to the upper road');

@@ -1,13 +1,22 @@
+// @ts-check
 import { normalizeRouteSpec } from './route-code.js';
 import { routeNetworkRevision } from '../data/routes.js';
 
+/**
+ * @typedef {Readonly<import('./route-code.js').RouteRef>} Route
+ * @typedef {{from:string, to:string, length?:number, span?:number}} Edge
+ * @typedef {{revision?:string, minimum?:number, maximum?:number, edgeById:(id:string,direction:1|-1)=>Edge|null}} Network
+ * @typedef {{networkFor?:Record<string,Network>|((campus:string,mapRevision?:string)=>Network|null)|null,
+ *   expectedRevision?:string|((campus:string,mapRevision?:string)=>string|null)|null}} ValidationOptions
+ * @typedef {{valid:false, route:null, error:string}} InvalidRoute
+ * @typedef {InvalidRoute | {valid:true, route:Route, length:null, error:null} |
+ *   {valid:true, route:Route, length:number, network:Network, error:null}} Validation
+ */
+
+/** @param {string} message @returns {InvalidRoute} */
 function fail(message) { return { valid: false, route: null, error: message }; }
 
-/**
- * Validate a canonical route reference against injected network metadata.
- * The validator never reads a map or mutates a route.  A network provider may
- * expose edgeById(id), length and min/max bounds for the current revision.
- */
+/** @param {unknown} input @param {ValidationOptions} [options] @returns {Validation} */
 export function validateRouteRef(input, {
   networkFor = null,
   expectedRevision = null,
@@ -39,6 +48,7 @@ export function validateRouteRef(input, {
   return { valid: true, route, length: total, network, error: null };
 }
 
+/** @param {unknown} input @param {ValidationOptions} [options] @returns {string|null} */
 export function routeValidationError(input, options = {}) {
   return validateRouteRef(input, options).error;
 }

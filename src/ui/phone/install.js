@@ -126,6 +126,7 @@ export function installPhone({race,career,source,status,controls,available,reset
   function sync(){
     const content=source();
     if(content!==priorSource||priorVersion!==content?.version||language!==getLanguage()){
+      language=getLanguage();
       priorSource=content;priorVersion=content?.version;
       const unread=content?.chat.messages().filter(row=>!row.read)??[];
       badge.hidden=!unread.length;
@@ -141,13 +142,6 @@ export function installPhone({race,career,source,status,controls,available,reset
     if(alert.hidden!==hideAlert)alert.hidden=hideAlert;
     banner(status(),controls(),!hidden);
     if(trigger.hidden!==hidden)trigger.hidden=hidden;
-    if(language!==getLanguage()){
-      language=getLanguage();
-      trigger.setAttribute('aria-label',en()?'Phone (T)':'手机 (T)');
-      el('phoneHome').setAttribute('aria-label',en()?'Home':'主屏幕');
-      el('phoneBack').textContent=en()?'Back':'返回';
-      el('phoneClose').textContent=en()?'Close':'收起';
-    }
   }
   return {sync,dispose(){
     phone.dispose();

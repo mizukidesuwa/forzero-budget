@@ -12,11 +12,39 @@ const digest = values => createHash('sha256').update(values).digest('hex');
 
 async function load(root) {
   const module = name => import(pathToFileURL(resolve(root, 'src', name)).href);
-  const [game, lake, camera, geometry] = await Promise.all([
+  const [game, lake, camera, geometry, scene, packing, resources] = await Promise.all([
     module('test-exports.js'), module('world/maps/shunde2.js'),
     module('render/ride-camera.js'), module('core/shape.js'),
+    module('render/scene-upload.js'), module('render/static-vertices.js'), module('render/mesh-resources.js'),
   ]);
-  return {game, lake, camera, geometry};
+  return {game, lake, camera, geometry, scene, packing, resources};
+}
+
+// This is a deterministic live-byte count at the end of construction.
+// It excludes JS objects, indices, borrowed layers and driver storage.
+function inspectUpload({game, geometry, scene, packing, resources}, campus) {
+  game.setActiveCampus(campus);
+  game.buildRidingScene(campus, {upload:true});
+  const layers = game.worldShapes.filter(shape => shape instanceof geometry.SceneShape);
+  const bytes = layers.reduce((total, shape) => total + shape.vertices.buffer.byteLength, 0);
+  const hash = createHash('sha256');
+  const result = scene.uploadRidingScene({
+    Mesh: class {
+      constructor(shape, material) {
+        if (!shape.cellBuffer) return;
+        const {vertices, indices} = shape;
+        const packed = packing.packStaticMesh(vertices, indices, material);
+        hash.update(packed?.data ?? vertices).update(indices);
+        resources.releaseStaging(vertices);
+        resources.releaseStaging(indices);
+      }
+      dispose() {}
+    },
+    bake() {},
+    instanceMeshes: entries => ({meshes:entries.map(()=>({})),dispose(){}}),
+  }, campus);
+  scene.disposeRidingScene(result.world, result.cars, new Map());
+  return {bytes, digest:hash.digest('hex')};
 }
 
 function prepare({game, lake, camera, geometry}, campus) {
@@ -77,26 +105,37 @@ function prepare({game, lake, camera, geometry}, campus) {
 const trees = await Promise.all([load(baseline), load(resolve(import.meta.dirname,'..'))]);
 assert.notEqual(trees[0].game, trees[1].game, 'Need two independent source trees');
 const results = [];
-for (const campus of ['shunde2','szu']) {
-  const pair = trees.map(tree => prepare(tree, campus));
-  assert.equal(pair[0].evidence, pair[1].evidence, campus+' geometry, terrain and material probes');
-  for (const name of Object.keys(pair[0].tests)) {
-    const probes = pair.map(item => item.tests[name]);
-    const expected = digest(probes[0]());
-    assert.equal(digest(probes[1]()), expected, campus+' '+name);
-    const timings = [[],[]];
-    for (const version of [0,1,1,0,0,1,1,0,0,1,1,0]) {
-      const start = performance.now();
-      const values = probes[version]();
-      timings[version].push(performance.now()-start);
-      assert.equal(digest(values), expected);
+if (process.argv.includes('--uploads')) {
+  for (const campus of ['szu','ucl','shunde','shunde2','gdut','zzu','whut']) {
+    for (const visit of ['first','repeat']) {
+      const [before, after] = trees.map(tree => inspectUpload(tree, campus));
+      assert.equal(before.digest, after.digest, campus+' '+visit+' packed vertices and indices');
+      results.push({campus,visit,before:before.bytes,after:after.bytes,sha256:after.digest});
     }
-    const [before, after] = timings.map(group => {
-      const sorted = group.slice().sort((a,b) => a-b);
-      return (sorted[2]+sorted[3])/2;
-    });
-    results.push({campus, name, samples:name==='follow'?cameraSteps:roadSteps, sha256:expected,
-      before, after, speedup:before/after, timings});
   }
+  console.log(JSON.stringify({node:process.version, units:'owned scene vertex bytes',results}, null, 2));
+} else {
+  for (const campus of ['shunde2','szu']) {
+    const pair = trees.map(tree => prepare(tree, campus));
+    assert.equal(pair[0].evidence, pair[1].evidence, campus+' geometry, terrain and material probes');
+    for (const name of Object.keys(pair[0].tests)) {
+      const probes = pair.map(item => item.tests[name]);
+      const expected = digest(probes[0]());
+      assert.equal(digest(probes[1]()), expected, campus+' '+name);
+      const timings = [[],[]];
+      for (const version of [0,1,1,0,0,1,1,0,0,1,1,0]) {
+        const start = performance.now();
+        const values = probes[version]();
+        timings[version].push(performance.now()-start);
+        assert.equal(digest(values), expected);
+      }
+      const [before, after] = timings.map(group => {
+        const sorted = group.slice().sort((a,b) => a-b);
+        return (sorted[2]+sorted[3])/2;
+      });
+      results.push({campus, name, samples:name==='follow'?cameraSteps:roadSteps, sha256:expected,
+        before, after, speedup:before/after, timings});
+    }
+  }
+  console.log(JSON.stringify({node:process.version, units:'ms per batch', results}, null, 2));
 }
-console.log(JSON.stringify({node:process.version, units:'ms per batch', results}, null, 2));

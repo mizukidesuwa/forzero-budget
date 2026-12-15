@@ -1,13 +1,15 @@
+// @ts-check
 import sharedRules from './shared-rules.cjs';
 import districtScenesCatalog from './district-scenes.cjs';
 
-export const launchModes = Object.freeze(['solo', 'team', 'chase']);
+export const launchModes = Object.freeze(/** @type {const} */ (['solo', 'team', 'chase']));
 
-export const knownLaunchMode = value => value === 'duel' ? 'team' : launchModes.includes(value) ? value : 'solo';
+/** @param {unknown} value @returns {typeof launchModes[number]} */
+export const knownLaunchMode = value => value === 'duel' ? 'team' : launchModes.find(mode => mode === value) ?? 'solo';
 
 export const chaseRules = Object.freeze({
   storageKey: 'forzero-chase-v1',
-  rulesRevision: 'v2',
+  rulesRevision: 'v3',
   loopLaps: 2,
   rejoinPenaltyMs: 2000,
   pingFadeMs: 4200,

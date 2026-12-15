@@ -34,6 +34,78 @@ function isChaseFormat(format) {
   return format === 'chase' || format === DISTRICT_CHASE_RULES.format;
 }
 
+const ALL_ROUND_VEHICLES = Object.freeze(/** @type {const} */ (['bike','ebike','chair','trail']));
+const ROOM_ROUNDS = Object.freeze({bo1:1, bo3:3, league:5, random:3, triathlon:ALL_ROUND_VEHICLES.length,
+  chase:ONLINE_CHASE_RULES.rounds, [DISTRICT_CHASE_RULES.format]:DISTRICT_CHASE_RULES.rounds});
+
+/** @typedef {keyof typeof ROOM_ROUNDS} RoomFormat */
+/** @typedef {'lobby'|'tuning'|'race'|'between'|'done'} RoomPhase */
+/** @typedef {{number:number, id:string}} RoundIdentity */
+/** @type {Readonly<Record<RoomPhase,readonly RoomPhase[]>>} */
+const ROOM_TRANSITIONS = {
+  lobby:['tuning','race'], tuning:['race','done'], race:['between','done'], between:['tuning','race','done'], done:['lobby'],
+};
+
+/** @param {RoomPhase} from @param {RoomPhase} to */
+function canChangeRoomPhase(from, to) {
+  return Object.hasOwn(ROOM_TRANSITIONS, from) && ROOM_TRANSITIONS[from].includes(to);
+}
+
+/** @param {RoundIdentity} round */
+function roundCommandFields(round) {
+  return {round:round.number, roundId:round.id};
+}
+
+/** Only clients without negotiated round identity may omit roundId.
+ * @param {{phase:RoomPhase,round?:RoundIdentity|null}} room
+ * @param {{roundIdentity?:boolean}} player @param {{round?:unknown,roundId?:unknown}} body */
+function isCurrentRound(room,player,body) {
+  return room.phase === 'race' && !!room.round && body.round === room.round.number &&
+    (body.roundId === room.round.id || (body.roundId === undefined && !player.roundIdentity));
+}
+
+/** @param {unknown} value @returns {value is Record<string,unknown>} */
+function isRecord(value) {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** Check the room envelope before changing local state. Routes and skins have separate validators.
+ * @param {unknown} state @param {number} protocol @returns {boolean} */
+function validRoomSnapshot(state, protocol) {
+  if (!isRecord(state) || state.protocol !== protocol ||
+      typeof state.phase !== 'string' || !Object.hasOwn(ROOM_TRANSITIONS,state.phase) ||
+      typeof state.format !== 'string' || !Object.hasOwn(ROOM_ROUNDS,state.format) ||
+      typeof state.matchId !== 'string' || !state.matchId || !isRecord(state.route) ||
+      !Array.isArray(state.players) || !Array.isArray(state.history) ||
+      !Array.isArray(state.standing) || !Array.isArray(state.winners)) return false;
+  const ids = new Set();
+  for (const player of state.players) {
+    if (!isRecord(player) || typeof player.id !== 'string' || !player.id || ids.has(player.id)) return false;
+    ids.add(player.id);
+  }
+  const {round,tuning,phase} = state;
+  if (phase === 'tuning') return round === null && isRecord(tuning) && Number.isFinite(tuning.endsAt);
+  if (tuning != null) return false;
+  if (phase === 'lobby') return round === null;
+  // A departure during tuning can finish the match before any round was started.
+  if (phase === 'done' && round === null) return true;
+  if (!isRecord(round) || typeof round.number !== 'number' || !Number.isSafeInteger(round.number) ||
+      round.number < 1 || round.id !== state.matchId + ':' + round.number ||
+      typeof round.goAt !== 'number' || typeof round.deadline !== 'number' ||
+      !Number.isFinite(round.goAt) || !Number.isFinite(round.deadline) || round.deadline <= round.goAt ||
+      !Array.isArray(round.results) || !isRecord(round.builds)) return false;
+  return phase !== 'race' || !isChaseFormat(state.format) || (isRecord(round.chase) &&
+    typeof round.chase.hunterId === 'string' && isRecord(round.chase.caught));
+}
+
+/**
+ * @typedef {import('./maps.cjs').RouteSource} RouteSource
+ * @typedef {{ id: string, direction: 1 | -1 }} RouteEdge
+ * @typedef {{ direction: 'forward'|'reverse', laps: number }} RouteVariant
+ * @typedef {{schemaVersion:number, campus:string, source:RouteSource, id:string|null, seed:string|null,
+ *   networkRevision:string|null, edges:readonly RouteEdge[], variant:Readonly<RouteVariant>,
+ *   layout?:string, mapRevision?:string}} RouteRef
+ */
 const ROUTE_RULES = Object.freeze({
   schemaVersion: 1,
   codePrefix: 'R',
@@ -271,6 +343,37 @@ function normalizeRouteDirection(value) {
   return null;
 }
 
+/** Read numeric fields without accepting booleans, arrays or object coercion.
+ * @param {unknown} value */
+function routeInteger(value) {
+  return typeof value === 'number' || (typeof value === 'string' && /^\d+$/.test(value)) ? Number(value) : NaN;
+}
+
+/** Validate the common R1 fields before the caller checks its installed maps and source-specific payload.
+ * @param {unknown} value @returns {{raw:Record<string,unknown>, route:RouteRef}|null} */
+function routeEnvelope(value) {
+  if (!isRecord(value) || typeof value.campus !== 'string') return null;
+  const campus = value.campus.trim().toLowerCase();
+  const schemaVersion = routeInteger(value.schemaVersion ?? ROUTE_RULES.schemaVersion);
+  if (!campus || schemaVersion !== ROUTE_RULES.schemaVersion) return null;
+  const edges = normalizeRouteEdges(value.edges);
+  if (!edges) return null;
+  const source = value.source ?? (edges.length || value.networkRevision ? 'network' : value.seed ? 'seed' : 'fixed');
+  if (source !== 'fixed' && source !== 'seed' && source !== 'network') return null;
+  if ((source === 'network') !== (edges.length > 0)) return null;
+  const variant = value.variant ?? {};
+  if (!isRecord(variant)) return null;
+  const direction = normalizeRouteDirection(variant.direction ?? value.direction);
+  const laps = routeInteger(variant.laps ?? value.laps ?? 1);
+  if (!direction || !Number.isInteger(laps) || laps < 1 || laps > ROUTE_RULES.maxLaps) return null;
+  const { mapRevision } = value;
+  if (mapRevision !== undefined && (typeof mapRevision !== 'string' || !ROUTE_TOKEN_PATTERN.test(mapRevision))) return null;
+  return { raw:value, route:{
+    schemaVersion, campus, source, id:null, seed:null, networkRevision:null, edges, variant: { direction, laps },
+    ...(mapRevision === undefined ? {} : { mapRevision }),
+  }};
+}
+
 /** @param {unknown} value @returns {1 | -1 | null} */
 function normalizeRouteEdgeDirection(value) {
   if (value === -1 || value === 'reverse' || value === '-1') return -1;
@@ -321,7 +424,7 @@ function decodeRouteEdges(value, rules = ROUTE_RULES) {
  * @template T
  * @param {unknown} text
  * @param {(value: string) => string | null} resolveCampus
- * @param {(input: any) => T | null} normalizeRoute
+ * @param {(input: unknown) => T | null} normalizeRoute
  * @param {string | undefined} [mapRevision]
  * @param {{
  *   schemaVersion: number,
@@ -345,7 +448,7 @@ function parseCanonicalRouteCode(text, resolveCampus, normalizeRoute, mapRevisio
   const max = source === 'network' ? rules.maxNetworkRevisionLength : source === 'seed' ? rules.maxSeedLength : rules.maxRouteIdLength;
   const payload = decodeRouteToken(parts[3], max);
   const direction = normalizeRouteDirection(parts[4]);
-  const laps = Number(parts[5]);
+  const laps = routeInteger(parts[5]);
   if (!payload || !direction || !Number.isInteger(laps)) return null;
   const edges = parts.length === 7 ? decodeRouteEdges(parts[6], rules) : [];
   if (!edges) return null;
@@ -357,17 +460,18 @@ function parseCanonicalRouteCode(text, resolveCampus, normalizeRoute, mapRevisio
 }
 
 /**
- * @param {any} route
+ * @param {Readonly<RouteRef> | null} route
  * @param {{ schemaVersion: number, codePrefix: string, maxCodeLength: number }} [rules]
  * @returns {string | null}
  */
 function encodeCanonicalRouteCode(route, rules = ROUTE_RULES) {
   if (!route) return null;
   const payload = route.source === 'fixed' ? route.id : route.source === 'seed' ? route.seed : route.networkRevision;
+  if (!payload) return null;
   const edges = route.edges.length
     ? '.' + route.edges.map((/** @type {{ id: string, direction: 1 | -1 }} */ edge) => `${encodeRouteToken(edge.id)}~${edge.direction}`).join(',')
     : '';
-  const code = `${rules.codePrefix}${route.schemaVersion}.${route.campus}.${ROUTE_SOURCE_CODE[/** @type {keyof typeof ROUTE_SOURCE_CODE} */ (route.source)]}.${encodeRouteToken(payload)}.${route.variant.direction}.${route.variant.laps}${edges}`;
+  const code = `${rules.codePrefix}${route.schemaVersion}.${route.campus}.${ROUTE_SOURCE_CODE[route.source]}.${encodeRouteToken(payload)}.${route.variant.direction}.${route.variant.laps}${edges}`;
   return code.length <= rules.maxCodeLength ? code : null;
 }
 
@@ -406,6 +510,7 @@ function computeSkinSpecHash(spec) {
 module.exports = {
   MAX_SAVE_BYTES: 10_000_000,
   ONLINE_CHASE_RULES,
+  ROOM_ROUNDS, ALL_ROUND_VEHICLES, canChangeRoomPhase, roundCommandFields, isCurrentRound, validRoomSnapshot,
   ...districtRuleCatalog,
   ...districtSceneCatalog,
   isChaseFormat,
@@ -419,6 +524,7 @@ module.exports = {
   normalizeRouteDirection,
   normalizeRouteEdgeDirection,
   normalizeRouteEdges,
+  routeEnvelope,
   decodeRouteEdges,
   parseCanonicalRouteCode,
   encodeCanonicalRouteCode,

@@ -1,8 +1,10 @@
 import { prepareRideLaunch } from './ride-launch.js';
+import { nextTrialPhase } from '../data/race.js';
 import { resultPolicy } from './result-policy.js';
 import { COUNTDOWN_TICKS, PHYSICS_STEP, REJOIN_MS, STEP_MS } from '../core/clock.js';
 import { clamp, mix } from '../core/math.js';
-import { worldState } from '../core/state.js';
+import { driverAppearance, hasOnlineRoom, onlineRoundBuild, playRideSound, refreshLiveBicycle,
+  reportRecordCommit, reportSaveFailure, scheduleSave } from '../core/ride-services.js';
 import { bindGameplayProfile, getGameplayProfileId } from '../core/gameplay-profiles.js';
 import { MAX_REPLAY_SAMPLES, crossesGate, packPose, recordingRules, replayAt } from '../replay/ghost.js';
 import { replayFromTimedAttempt } from '../replay/timed-replay.js';
@@ -75,7 +77,7 @@ export class TimeTrial {
     if (this.vehicle !== vehicle) {
       this.vehicle = vehicle;
       this.freeRide();
-      if (worldState.race && this === worldState.race) worldState.hooks.refreshBicycleModels?.();
+      refreshLiveBicycle(this);
     }
     return true;
   }
@@ -120,7 +122,7 @@ export class TimeTrial {
   }
 
   get randomTraffic() {
-    return !worldState.onlineRoom && !this.online && !this.opponent && !this.extraOpponents.length && !isWeeklySeed(this.event.seed);
+    return !hasOnlineRoom() && !this.online && !this.opponent && !this.extraOpponents.length && !isWeeklySeed(this.event.seed);
   }
 
   get previewEnvironmentKey() {
@@ -130,7 +132,7 @@ export class TimeTrial {
   /** @param {Parameters<typeof captureRideEnvironment>[2]} [options] */
   captureStartEnvironment(options) {
     const environment = captureRideEnvironment(this.event, null, options);
-    if (!this.opponent || worldState.onlineRoom) return environment;
+    if (!this.opponent || hasOnlineRoom()) return environment;
     return matchRecordedEnvironment(this.event, environment, this.opponent.environment) ?? environment;
   }
 
@@ -221,7 +223,7 @@ export class TimeTrial {
 
   prepareTimedAttempt(request = {}) {
     const { practice = null, recordReplay = true, onStart, onTerminal, onRelease } = request;
-    const launch = prepareRideLaunch(this, request, worldState.hooks.onlineRoundBuild);
+    const launch = prepareRideLaunch(this, request, onlineRoundBuild);
     if ('reason' in launch) return launch;
     const { profileId, profile, snapshot, rider, event, environmentKey, challenge, environment, illegal } = launch;
     return {
@@ -237,7 +239,7 @@ export class TimeTrial {
         this.rider = rider;
         this.countdownTicks = practice ? Math.round(COUNTDOWN_TICKS * .5) : COUNTDOWN_TICKS;
         this.countdown = this.countdownTicks * PHYSICS_STEP;
-        this.phase = 'count';
+        this.transition('start');
         if (practice) this.setupPractice(practice.fromGate, practice.toGate, environmentKey);
         this.freezeEnvironment(environment);
         if (!practice && !challenge) {
@@ -293,6 +295,13 @@ export class TimeTrial {
     this.resetRide();
   }
 
+  /** @param {import('../data/race.js').TrialEvent} event */
+  transition(event) {
+    const next = nextTrialPhase(this.phase, event);
+    if (!next) throw new Error(`Invalid trial transition ${this.phase} -> ${event}`);
+    this.phase = next;
+  }
+
   resetRide() {
     this.attemptId = null;
     this.attemptProfile = null;
@@ -312,7 +321,7 @@ export class TimeTrial {
       const { position, heading, paved, surfaceKind } = this.rider;
       this.rider = { ...makeCyclist(this.event, this.bike, vehicle, null, this.worldQuery), position, heading, paved, surfaceKind };
     }
-    this.phase = 'free';
+    this.transition('reset');
     this.setRecordContext(this.entryVehicle, this.previewEnvironmentKey);
     this.elapsed = 0;
     this.nextGate = 0;
@@ -377,7 +386,7 @@ export class TimeTrial {
     };
     const doneGate = this.practice ? this.practice.toGate + 1 : gates.length;
     if (this.nextGate < doneGate) {
-      worldState.hooks.playSound?.('checkpoint');
+      playRideSound('checkpoint');
       return false;
     }
     this.finishAt(split, this.attemptId);
@@ -385,6 +394,15 @@ export class TimeTrial {
   }
 
   rejoin() {
+    if (this.phase === 'free' && (this.rider.crashTime || this.rider.dropOrigin || this.rider.airtime)) {
+      const origin = this.rider.dropOrigin ?? this.rider.position;
+      const spot = this.worldQuery.nearestSafeRoad(origin[0], origin[2], origin[1]);
+      if (!spot) return false;
+      Object.assign(this.rider, { position: [...spot.p], heading: spot.heading, speed: 0, crashTime: 0,
+        airtime: 0, dropOrigin: null, recoveryOrigin: null, hazard: null });
+      this.previousRiderPose = null;
+      return true;
+    }
     if (this.phase !== 'race') return false;
     const { gates } = this.event;
     const last = gates[Math.max(this.practice?.fromGate ?? 0, this.nextGate - 1)];
@@ -419,7 +437,7 @@ export class TimeTrial {
     this.lastCorner = null;
     this.missedGate = false;
     this.onGuide = true;
-    worldState.hooks.playSound?.('rejoin');
+    playRideSound('rejoin');
     return true;
   }
 
@@ -469,9 +487,9 @@ export class TimeTrial {
   finishAt(time, attemptId = this.attemptId) {
     if (!attemptId) return null;
     if (attemptId !== this.gameplay.active?.attemptId || attemptId !== this.attemptId) return this.gameplay.getResult(attemptId);
-    if ((this.phase !== 'count' && this.phase !== 'race') || !Number.isFinite(time) || time <= 0) return null;
+    if (!Number.isFinite(time) || time <= 0 || !nextTrialPhase(this.phase, 'finish')) return null;
+    this.transition('finish');
     this.elapsed = time;
-    this.phase = 'done';
     this.onGuide = false;
     this.rider.speed = 0;
     this.saveReplayFrame(time);
@@ -484,14 +502,15 @@ export class TimeTrial {
       vehicle, parts:vehicle === 'bike' ? this.rider.bike : this.rider.tuning.parts,
       time, feedback, limit:this.gameplay.active.snapshot.storyBudget ?? soloBudget(this).limit,
     });
+    const appearance = driverAppearance();
     this.lastRun = {
       time, vehicle: this.rider.vehicle, splits: this.splits.slice(), samples: this.frames, corners: this.cornerScores.slice(),
       trafficSeed: this.raceTraffic?.seed ?? null, environment: this.environmentKey ?? null,
       unranked: policy.unranked,
       feedback, advice,
-      ...(this.rider.vehicle === 'bike' && worldState.driverProfile ? { appearance: bicycleAppearance(worldState.driverProfile, this.rider.bike) } : {}),
+      ...(this.rider.vehicle === 'bike' && appearance ? { appearance: bicycleAppearance(appearance, this.rider.bike) } : {}),
     };
-    worldState.hooks.playSound?.('finish');
+    playRideSound('finish');
     const splitsMs = this.splits.slice();
     const { completion, personalEligible, challengeEligible } = policy;
     this.settleFinish(time, this.gameplay.active.snapshot, personalEligible);
@@ -502,7 +521,7 @@ export class TimeTrial {
       challengeEligible,
     });
     if (policy.recordReplay && run && result?.status === 'completed') {
-      const participant = { participantId: result.profileId, name: worldState.driverProfile?.name || 'Rider' };
+      const participant = { participantId: result.profileId, name: appearance?.name || 'Rider' };
       const recording = { attemptId, frames: run.samples };
       run.replayRecord = replayFromTimedAttempt(result, recording, participant, resolveMap);
     }
@@ -544,7 +563,7 @@ export class TimeTrial {
       profileRecords.delete(key);
     }
     if (!outcome.saved && outcome.unsavedBestRun) {
-      worldState.hooks.onSaveWriteFailed?.({
+      reportSaveFailure({
         profileId: this.attemptProfile.id,
         key,
         run: outcome.unsavedBestRun,
@@ -552,12 +571,12 @@ export class TimeTrial {
       });
       return;
     }
-    worldState.hooks.onRecordCommitted?.({
+    reportRecordCommit({
       profileId: this.attemptProfile.id,
       key,
       compacted: outcome.quotaCompacted,
     });
-    worldState.hooks.scheduleSave?.();
+    scheduleSave();
   }
 
   step(input) {
@@ -567,11 +586,11 @@ export class TimeTrial {
       this.countdown = --this.countdownTicks * PHYSICS_STEP;
       const afterSec = Math.ceil(this.countdown);
       if (this.countdownTicks === 0) {
-        this.phase = 'race';
+        this.transition('go');
         if (this.practice?.entrySpeed) this.rider.speed = this.practice.entrySpeed;
-        worldState.hooks.playSound?.('go');
+        playRideSound('go');
       } else if (afterSec < beforeSec) {
-        worldState.hooks.playSound?.('countdown');
+        playRideSound('countdown');
       }
       return;
     }
@@ -614,6 +633,7 @@ export class TimeTrial {
       feedback.lastCollisionCount = collisions;
     }
     this.moved ||= distanceSquared > .0001 ** 2;
+    if (this.rider.hazard === 'cliff' && this.rider.dropOrigin) this.rider.hazard = null;
     if (this.rider.hazard) {
       const reason = this.rider.hazard;
       this.rider.hazard = null;
@@ -622,7 +642,9 @@ export class TimeTrial {
         this.rejoin();
         this.rejoinReason = label;
       } else {
-        const spot = query.nearestSafeRoad(this.rider.position[0], this.rider.position[2], this.rider.position[1]);
+        const origin = this.rider.recoveryOrigin ?? this.rider.position;
+        this.rider.recoveryOrigin = null;
+        const spot = query.nearestSafeRoad(origin[0], origin[2], origin[1]);
         if (spot) {
           this.rider.position = [...spot.p];
           this.previousRiderPose = null;
@@ -635,7 +657,7 @@ export class TimeTrial {
           this.rider.paved = this.rider.surfaceKind === 'paved';
           const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
           this.freeHazardNotice = { text: label + '，已强制遣返最近赛道', until: now + 2200 };
-          worldState.hooks.playSound?.('rejoin');
+          playRideSound('rejoin');
         }
       }
       return;

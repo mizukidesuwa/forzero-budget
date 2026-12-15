@@ -1,4 +1,5 @@
 import { TAU, UP, add, cross, dot, length, normalize, placement, rgb, scale, subtract, transform } from './math.js';
+import { sceneStorage } from '../data/map-assets.js';
 
 const ellipsoidAngles = new Map();
 
@@ -225,12 +226,31 @@ export function readShapeGeometry(shape) {
 export class SceneShape extends Shape {
   /** @param {ArrayLike<number>} values */
   set vertices(values) {
+    this.exclusive = false;
     this.storage = new Float64Array(values);
     this.used = values.length;
     this.view = this.storage;
   }
 
-  /** @returns {Float64Array} */
+  /** Only for exclusive, short-lived scene layers. Providers can opt in
+   * to final float precision for write-only solids. Collision, editing and
+   * procedural work always retain double precision.
+   * @param {number} count @param {boolean} visualOnly */
+  beginUpload(count, visualOnly) {
+    const Type = visualOnly ? Float32Array : Float64Array;
+    const limit = sceneStorage.reserveVertices * 11 * Type.BYTES_PER_ELEMENT;
+    this.exclusive = true;
+    this.storage = new Type(count * 11);
+    if (!count && ArrayBuffer.prototype.resize && ArrayBuffer.prototype.transferToFixedLength) {
+      // A browser may refuse the virtual reservation before any pages are used.
+      try { this.storage = new Type(new ArrayBuffer(0, { maxByteLength: limit })); }
+      catch (error) { if (!(error instanceof RangeError)) throw error; }
+    }
+    this.used = 0;
+    this.view = this.storage.subarray(0, 0);
+  }
+
+  /** @returns {Float64Array | Float32Array} */
   get vertices() {
     if (this.view.length !== this.used) this.view = this.storage.subarray(0, this.used);
     return this.view;
@@ -249,6 +269,7 @@ export class SceneShape extends Shape {
     if (capacity * 11 > this.storage.length) {
       const next = new Float64Array(capacity * 11);
       next.set(this.vertices);
+      if (this.exclusive) this.storage.buffer.transfer?.(0);
       this.storage = next;
     } else if (used > this.used) this.storage.fill(0, this.used, used);
     this.used = used;
@@ -256,16 +277,29 @@ export class SceneShape extends Shape {
     return this.view;
   }
 
+  /** Keep allocation and fallback work out of the vertex writer. */
+  growStorage() {
+    const data = this.storage, buffer = data.buffer;
+    const step = sceneStorage.blockVertices * 11;
+    const bytes = (this.used + step) * data.BYTES_PER_ELEMENT;
+    if (buffer.resizable && bytes <= buffer.maxByteLength) {
+      buffer.resize(bytes);
+      return data;
+    }
+    const Type = data instanceof Float32Array ? Float32Array : Float64Array;
+    const length = Math.max(step, Math.ceil(this.used * 1.5 / 11) * 11);
+    const next = new Type(length);
+    next.set(data);
+    if (this.exclusive) buffer.transfer?.(0);
+    this.storage = next;
+    return next;
+  }
+
   /** @param {number[]} p @param {number[]} n @param {number[]} c
    * @param {number} [u] @param {number} [v] @returns {number} */
   vertex(p, n, c, u = 0, v = 0) {
     const i = this.used;
-    let data = this.storage;
-    if (i + 11 > data.length) {
-      data = new Float64Array(Math.max(4096 * 11, i * 2));
-      data.set(this.storage);
-      this.storage = data;
-    }
+    const data = i + 11 <= this.storage.length ? this.storage : this.growStorage();
     data[i] = p[0]; data[i+1] = p[1]; data[i+2] = p[2];
     data[i+3] = n[0]; data[i+4] = n[1]; data[i+5] = n[2];
     data[i+6] = c[0]; data[i+7] = c[1]; data[i+8] = c[2];

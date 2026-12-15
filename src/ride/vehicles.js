@@ -1,8 +1,10 @@
 import { mix } from '../core/math.js';
-import { getStorage, worldState } from '../core/state.js';
+import { getStorage } from '../core/state.js';
+import { scheduleSave } from '../core/ride-services.js';
 import tuning190 from './tuning-rules.js';
 
 import { corneringPhysics } from '../data/ride-controls.js';
+import { traction } from '../data/dynamics.js';
 import { brakeChoices, frameChoices, gearChoices, glueGrassRatio, sprintChoices, tyreChoices, vehicleTuningChoices } from '../data/parts.js';
 import { bicycleBase, poweredDefaults, poweredGravel, vehicleChoices } from '../data/vehicles.js';
 import { isDeletedLocalSkin, skinForProfile, skinSpecHash } from './rider-skin.js';
@@ -63,7 +65,7 @@ export function readDriverProfile() {
 
 export function storeDriverProfile(profile) {
   try { getStorage()?.setItem(DRIVER_KEY, JSON.stringify(profile)); } catch {}
-  worldState.hooks.scheduleSave?.();
+  scheduleSave();
 }
 
 export function chairCheerClock(randomFn = Math.random) {
@@ -117,7 +119,7 @@ export function bicycleAbility(bike) {
  * @param {number} weatherGrip
  */
 export function wetGripScale(tuning, weatherGrip) {
-  return tuning.magicGrip ? 1 : mix(weatherGrip, 1, tuning.wetMitigate ?? 0);
+  return mix(weatherGrip, 1, tuning.magicGrip ? traction.glueWet : tuning.wetMitigate ?? 0);
 }
 
 /**
@@ -289,5 +291,5 @@ export function savedVehicleTunings() {
 
 export function storeVehicleTunings(tunings) {
   try { getStorage()?.setItem(tuningKey, JSON.stringify(tunings)); } catch {}
-  worldState.hooks.scheduleSave?.();
+  scheduleSave();
 }

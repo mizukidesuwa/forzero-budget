@@ -1,6 +1,6 @@
 {
   "name": "forzero-budget",
-  "version": "5.7.2",
+  "version": "5.8.0",
   "private": true,
   "description": "FORZERO: BUDGET (有限竞速：地贫线) build tooling",
   "scripts": {
@@ -22,6 +22,7 @@
     "release:github:light": "node scripts/stage-release.mjs --github --light"
   },
   "devDependencies": {
+    "@types/node": "^22.20.7",
     "esbuild": "0.28.2",
     "eslint": "^10.15.0",
     "globals": "^17.14.0",

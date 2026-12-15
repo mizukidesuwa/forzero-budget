@@ -4,6 +4,10 @@ import { frameTiming } from './frame-timing.js';
 // Logical label sizes stay independent of screen orientation and device pixel ratio.
 export const touchSignWidth = 512;
 
+// During rotation the layout viewport and browser chrome can settle on
+// different frames. Keep presenting to the old surface in the meantime.
+export const viewportSettleMs = 120;
+
 export const nearShadowResolution = Object.freeze({
   economy: 384, compact: 640, full: 1024, clear: 1792, enterCompact: 480, leaveCompact: 540,
 });

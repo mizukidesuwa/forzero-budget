@@ -1,27 +1,17 @@
-import { courseVariantRules } from '../data/race.js';
+import { courseVariantSuffix, resolveCourseVariant } from './course-rules.js';
+export { courseIsLoop, courseSupportsReverse, courseVariantSuffix } from './course-rules.js';
 import { along, makeCourse, travelTable } from '../world/geometry.js';
 import { initCourseBenchmarks } from './course-benchmarks.js';
 
 const variants = new WeakMap();
 
-export function courseIsLoop(event) {
-  const a = event.gates[0].p, b = event.gates.at(-1).p;
-  return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) <= courseVariantRules.loopTolerance;
-}
-
-export function courseSupportsReverse(event) {
-  const base = event?.baseCourse ?? event;
-  return Boolean(base) && base.supportsReverse !== false;
-}
-
-export function courseVariantSuffix({ direction, laps } = {}) {
-  return (direction === 'reverse' ? ':rev' : '') + (laps > 1 ? ':' + laps + 'lap' : '');
-}
-
-export function deriveCourseVariant(event, { direction = 'forward', laps = 1 } = {}) {
+export function deriveCourseVariant(event, options = {}) {
   const base = event.baseCourse ?? event;
-  const reverse = direction === 'reverse' && courseSupportsReverse(base);
-  const count = courseIsLoop(base) && courseVariantRules.laps.includes(laps) ? laps : 1;
+  return buildVariant(base, resolveCourseVariant(base, options));
+}
+
+function buildVariant(base, variant) {
+  const reverse = variant.direction === 'reverse', count = variant.laps;
   if (!reverse && count === 1) return base;
   const length = base.length;
   const positions = [along(base.path, 0), ...base.path.rows.filter(row => row.distance > 0 && row.distance < length)
@@ -46,7 +36,6 @@ export function deriveCourseVariant(event, { direction = 'forward', laps = 1 } =
   spec[0][1] = '起点';
   spec.at(-1)[0] = path.length;
   spec.at(-1)[1] = '终点';
-  const variant = { direction: reverse ? 'reverse' : 'forward', laps: count };
   const suffix = [reverse && '反向', count > 1 && count + ' 圈'].filter(Boolean);
   const derived = makeCourse(base.id, [base.name, ...suffix].join(' · '), base.description, path, spec, path.length, {
     absolute: true, campus: base.campus, mapRevision: base.mapRevision, cityAccess: base.cityAccess,
@@ -109,12 +98,11 @@ export function deriveCourseVariant(event, { direction = 'forward', laps = 1 } =
 
 export function getCourseVariant(event, options = {}) {
   const base = event.baseCourse ?? event;
-  const direction = options.direction === 'reverse' ? 'reverse' : 'forward';
-  const laps = courseIsLoop(base) && courseVariantRules.laps.includes(options.laps) ? options.laps : 1;
-  const suffix = courseVariantSuffix({ direction, laps });
+  const variant = resolveCourseVariant(base, options);
+  const suffix = courseVariantSuffix(variant);
   if (!suffix) return base;
   let cache = variants.get(base);
   if (!cache) variants.set(base, cache = new Map());
-  if (!cache.has(suffix)) cache.set(suffix, deriveCourseVariant(base, { direction, laps }));
+  if (!cache.has(suffix)) cache.set(suffix, buildVariant(base, variant));
   return cache.get(suffix);
 }

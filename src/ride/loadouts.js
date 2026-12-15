@@ -1,6 +1,7 @@
 // @ts-check
 
-import { getStorage, worldState } from '../core/state.js';
+import { getStorage } from '../core/state.js';
+import { scheduleSave } from '../core/ride-services.js';
 import { loadoutRules } from '../data/parts.js';
 import { tuning190 } from './tuning-rules.js';
 import { bicycleStyle, knownPaint } from './vehicles.js';
@@ -110,7 +111,7 @@ export function readLoadoutLibrary(storage = getStorage()) {
 export function storeLoadoutLibrary(library, storage = getStorage()) {
   const normalized = normalizeLoadoutLibrary(library);
   try { storage?.setItem(LOADOUT_KEY, JSON.stringify(normalized)); } catch {}
-  worldState.hooks.scheduleSave?.();
+  scheduleSave();
   return normalized;
 }
 

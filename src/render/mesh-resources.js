@@ -2,9 +2,12 @@
 
 /** Only consume private staging arrays after their last synchronous read.
  * Older engines reclaim them by garbage collection as before.
- * @param {{buffer: {byteLength: number, transfer?: (size: number) => ArrayBuffer}}} view */
+ * @param {{buffer: {byteLength: number, transfer?: (size: number) => ArrayBuffer,
+ * transferToFixedLength?: (size: number) => ArrayBuffer}}} view */
 export function releaseStaging(view) {
-  if (view.buffer.byteLength) view.buffer.transfer?.(0);
+  if (!view.buffer.byteLength) return;
+  if (view.buffer.transferToFixedLength) view.buffer.transferToFixedLength(0);
+  else view.buffer.transfer?.(0);
 }
 
 /** @typedef {HTMLCanvasElement | import('../core/sign-source.js').SignSource} LabelSource */

@@ -7,6 +7,8 @@ import { districtChaseRules, districtScene } from '../src/data/modes.js';
 import { districtChaseContact, evaluateDistrictChase } from '../src/race/district-chase.js';
 import { advanceOnlineChaseLock } from '../src/race/online-chase.js';
 import { encodeRouteCode, parseRouteCode } from '../src/race/route-code.js';
+import { validateRouteRef } from '../src/race/route-validation.js';
+import { mapDefinition } from '../src/data/maps.js';
 import {
   buildCustomNetworkRoute,
   buildRidingScene,
@@ -82,6 +84,42 @@ setStorage({
     progressEstimate: climb.gates[0].distance,
   });
   assert.equal(Math.round(fbDelta), 0);
+}
+
+// Network metadata belongs to the requested revision, even when another map is active.
+{
+  const {mapRevision, workshop} = mapDefinition('szu');
+  const edges = Object.freeze(['east', Object.freeze({id:'west', direction:-1})]);
+  const input = Object.freeze({campus:'szu', mapRevision, networkRevision:workshop.revision, edges});
+  const segment = {from:'b', to:'c', length:60};
+  const network = {
+    minimum:100, maximum:100, revision:workshop.revision,
+    edgeById: (id, dir) => id === 'east' && dir === 1 ? {from:'a', to:'b', span:40} :
+      id === 'west' && dir === -1 ? segment : null,
+  };
+  const networkFor = (id, revision) => {
+    assert.deepEqual([id, revision], ['szu', mapRevision]);
+    return network;
+  };
+  const result = validateRouteRef(input, {networkFor});
+  assert.equal(result.valid, true);
+  assert.equal(result.length, 100);
+  assert.equal(result.network, network);
+  assert.deepEqual(result.route.edges, [{id:'east', direction:1}, {id:'west', direction:-1}]);
+  assert.equal(edges[0], 'east');
+  const reject = (options, reason) => {
+    const failure = validateRouteRef(input, options);
+    assert.equal(failure.valid, false);
+    assert.equal(failure.route, null);
+    assert.match(failure.error, reason);
+  };
+  reject({}, /没有这张道路网络/);
+  reject({networkFor, expectedRevision:()=> 'other'}, /版本不匹配/);
+  for (const [length, error] of [[0,/无效/], [NaN,/无效/], [Infinity,/无效/], [59,/范围/], [61,/范围/]]) {
+    segment.length = length;
+    reject({networkFor:{szu:network}}, error);
+  }
+  assert.equal(validateRouteRef({campus:'szu', id:'lakes'}, {networkFor:()=>assert.fail('Fixed route read a network')}).length, null);
 }
 
 // 2. Plan B: Visual Map Route Builder on szu & ucl + rejection on shunde

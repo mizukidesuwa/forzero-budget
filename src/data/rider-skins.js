@@ -1,3 +1,4 @@
+// @ts-check
 import sharedRules from './shared-rules.cjs';
 
 const skinSpec = sharedRules.SKIN_CONSTANTS;

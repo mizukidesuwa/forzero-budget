@@ -1,6 +1,6 @@
 import { clamp } from '../core/math.js';
 import { cameraViews, interfaceScale, knownHudScale, knownTouchSize } from '../data/interface.js';
-import { rocketSkill, vehicleSkills } from '../data/vehicle-skills.js';
+import { factoryController, factoryMotor, rocketSkill, vehicleSkills } from '../data/vehicle-skills.js';
 import { updateDraftHud } from './draft-hud.js';
 import { getLanguage, message, setLabel, setLanguageAttribute, setText, translate } from './language.js';
 
@@ -34,7 +34,7 @@ export function createDrivingHud(stage, ui) {
     setText(ui.windPill, wind);
 
     const rocket = rider.tuning?.rocketBoost;
-    const skill = rocket ? rocketSkill : vehicleSkills[rider.vehicle];
+    const skill = rocket ? rocketSkill : factoryMotor(rider) ? factoryController : vehicleSkills[rider.vehicle];
     const language = getLanguage();
     if (stage.dataset.vehicle !== rider.vehicle) stage.dataset.vehicle = rider.vehicle;
     if (shownSkill !== skill || shownLanguage !== language) {
@@ -45,7 +45,7 @@ export function createDrivingHud(stage, ui) {
       setLanguageAttribute(ui.sprintMeter, 'aria-label', translate(skill.meter));
     }
 
-    const load = clamp(rider.gripLoad ?? 0, 0, 1);
+    const load = clamp(Math.max(rider.dynamicLoad ?? 0, rider.gripLoad ?? 0), 0, 1);
     const loadStatus = load > .90 ? 'limit' : load > .72 ? 'high' : 'normal';
     if (ui.gripMeter.dataset.load !== loadStatus) ui.gripMeter.dataset.load = loadStatus;
     updateDriveMeter(ui.gripMeter, ui.gripFill, ui.gripValue, Math.round(100 * (1 - load)));

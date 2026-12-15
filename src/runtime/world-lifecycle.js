@@ -4,6 +4,34 @@ import { clearWorldShapes, sceneLists } from '../world/geometry.js';
 import { buildRidingScene } from '../world/scene-builder.js';
 import { prepareRoomMapReturn } from '../world/map-packages.js';
 
+function captureScene() {
+  const previous = getActiveCampus();
+  const lists = sceneLists.map(items => items.slice());
+  const { ridingObstacles, groundSurfaces, indexedRoads, seededLayout, trafficSceneRevision } = worldState;
+  return () => {
+    setActiveCampus(previous);
+    for (const [index, items] of sceneLists.entries()) {
+      items.length = 0;
+      for (const item of lists[index]) items.push(item);
+    }
+    Object.assign(worldState, { ridingObstacles, groundSurfaces, indexedRoads, seededLayout, trafficSceneRevision });
+  };
+}
+
+/** Re-emit the lost geometry only. Restore the live actors before uploading
+ * their models, since traffic formations look them up by object identity. */
+export function rebuildRidingGeometry() {
+  const restore = captureScene();
+  try {
+    buildRidingScene(getActiveCampus(), { geometryOnly: true, upload: true });
+  } catch (error) {
+    clearWorldShapes();
+    throw error;
+  } finally {
+    restore();
+  }
+}
+
 /**
  * @template T
  * @param {string} destination
@@ -11,20 +39,13 @@ import { prepareRoomMapReturn } from '../world/map-packages.js';
  * @returns {T}
  */
 export function loadTravelDestination(destination, prepare) {
-  const previous = getActiveCampus();
-  const lists = sceneLists.map(items => items.slice());
-  const { ridingObstacles, groundSurfaces, indexedRoads, seededLayout, trafficSceneRevision } = worldState;
+  const restore = captureScene();
   try {
     setActiveCampus(destination);
-    buildRidingScene(destination);
+    buildRidingScene(destination, { upload: true });
     return prepare();
   } catch (error) {
-    setActiveCampus(previous);
-    for (const [index, items] of sceneLists.entries()) {
-      items.length = 0;
-      for (const item of lists[index]) items.push(item);
-    }
-    Object.assign(worldState, { ridingObstacles, groundSurfaces, indexedRoads, seededLayout, trafficSceneRevision });
+    restore();
     clearWorldShapes();
     throw error;
   }

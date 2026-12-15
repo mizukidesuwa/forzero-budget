@@ -44,7 +44,17 @@ try {
     assert.equal(await evaluate('Boolean(__FORZERO__.race?.event && __FORZERO__.ui.startTrial)'), true);
     assert.ok(await evaluate('document.querySelector("canvas").width > 0'));
     await evaluate('__FORZERO__.openSettings()');
-    await evaluate('(() => { const input = __FORZERO__.ui.settingsLanguage; input.value = "en"; input.dispatchEvent(new Event("change")); })()');
+    const language = code => evaluate(`(() => {
+      const input = __FORZERO__.ui.settingsLanguage;
+      input.value = ${JSON.stringify(code)};
+      input.dispatchEvent(new Event("change"));
+      const text = selector => document.querySelector(selector).textContent;
+      return [document.querySelector('#phoneToggle').getAttribute('aria-label'), text('#phoneClose'), text('#schoolExit'),
+        text('#budgetChallengeVehicle [value=chair]'), text('#budgetChallengeWeather [value=day]'),
+        text('#budgetChallengeWeather [value=sunset]')];
+    })()`);
+    assert.deepEqual(await language('zh-CN'), ['手机 (T)', '收起', '退出', '轮椅', '晴天', '黄昏']);
+    assert.deepEqual(await language('en'), ['Phone (T)', 'Close', 'Exit', 'Wheelchair', 'Clear', 'Sunset']);
     assert.equal(await evaluate('document.documentElement.lang'), 'en');
     await evaluate('__FORZERO__.closeSettings()');
     if (entry.layout === 'mobile') {

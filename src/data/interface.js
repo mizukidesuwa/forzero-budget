@@ -1,10 +1,12 @@
+// @ts-check
 export const interfaceScale = Object.freeze({ min: 50, max: 150, step: 5, normal: 100 });
 export const soundVolumeRange = Object.freeze({ min: 0, max: 100, step: 1, defaultValue: 100 });
 export const preferredAudioSampleRate = 48000;
 
+/** @param {unknown} value @returns {number} */
 export function knownSoundVolume(value) {
   const { min, max, defaultValue } = soundVolumeRange;
-  return Number.isFinite(value) ? Math.min(max, Math.max(min, Math.round(value))) : defaultValue;
+  return typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, Math.round(value))) : defaultValue;
 }
 
 export const desktopSaveTiming = Object.freeze({ debounceMs: 400, retryMs: 5000, timeoutMs: 8000, pendingConflictRetries: 3 });
@@ -16,8 +18,9 @@ export const cameraViews = Object.freeze({
   second: { tag: '2P', label: '第二人称（前方回看）' },
 });
 
+/** @param {unknown} value @returns {keyof typeof cameraViews} */
 export function knownCameraView(value) {
-  return typeof value === 'string' && Object.hasOwn(cameraViews, value) ? value : 'third';
+  return typeof value === 'string' && Object.hasOwn(cameraViews, value) ? /** @type {keyof typeof cameraViews} */ (value) : 'third';
 }
 
 export const alternateCamera = Object.freeze({
@@ -45,19 +48,23 @@ export const alternateCamera = Object.freeze({
   terrainClearance: .12,
 });
 
+/** @type {Readonly<Record<string, number>>} */
 const previousTouchSizes = { compact: 80, standard: 100, large: 110 };
 
+/** @template T @param {unknown} value @param {T} fallback @returns {number | T} */
 function normaliseScale(value, fallback) {
   if (typeof value === 'string' && /^\d+$/.test(value)) value = Number(value);
-  if (!Number.isFinite(value)) return fallback;
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
   const { min, max, step } = interfaceScale;
   return Math.max(min, Math.min(max, Math.round(value / step) * step));
 }
 
+/** @param {unknown} value @returns {number | 'auto'} */
 export function knownHudScale(value) {
   return normaliseScale(value, 'auto');
 }
 
+/** @param {unknown} value @returns {number} */
 export function knownTouchSize(value) {
   const legacy = typeof value === 'string' && Object.hasOwn(previousTouchSizes, value);
   return normaliseScale(legacy ? previousTouchSizes[value] : value, interfaceScale.normal);

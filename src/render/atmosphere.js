@@ -1,4 +1,5 @@
 import { normalize } from '../core/math.js';
+import { sizeCanvas } from '../core/canvas-size.js';
 import { rideWeather } from '../data/weather.js';
 import { getActiveWeatherId } from '../world/weather.js';
 
@@ -102,8 +103,9 @@ export function drawRainOverlay(canvas, speed, now, reduced = false) {
   if (reduced) return;
   const w = canvas.clientWidth, h = canvas.clientHeight;
   if (!w || !h) return;
-  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  sizeCanvas(canvas, w, h);
   const ctx = canvas.getContext('2d');
+  if (!ctx) return;
   ctx.clearRect(0, 0, w, h);
   ctx.strokeStyle = 'rgba(218, 234, 244, 0.16)';
   ctx.lineWidth = 0.85;

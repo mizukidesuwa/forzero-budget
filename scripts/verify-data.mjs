@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { englishText } from '../src/data/english-text.js';
+import { knownCameraView, knownHudScale, knownSoundVolume, knownTouchSize } from '../src/data/interface.js';
+import { knownLaunchMode } from '../src/data/modes.js';
+import { vehicleSkills } from '../src/data/vehicle-skills.js';
+import { vehicleChoices, vehicleSkinMounts } from '../src/data/vehicles.js';
+import { onlineContactRules } from '../src/data/traffic.js';
 import { corneringPhysics } from '../src/data/ride-controls.js';
 import {
   LOADOUT_KEY, captureLoadoutSlot, defaultVehicleLoadouts, findMatchingLoadoutIndex,
@@ -13,6 +18,21 @@ import { verifyRiderSkins } from './verify-rider-skins.mjs';
 const require = createRequire(import.meta.url);
 const shared = require('../server/tuning-190.cjs');
 const { roomBuildProblem } = require('../server/room-rules.cjs');
+for (const table of [shared.prices, vehicleSkills, vehicleSkinMounts, onlineContactRules.bodies, game.draftingRules.vehicles]) {
+  assert.deepEqual(Object.keys(table).sort(), Object.keys(vehicleChoices).sort(), 'Missing or obsolete vehicle entry');
+}
+for (const value of [null, undefined, {}, NaN, Infinity, 'constructor', '__proto__']) {
+  assert.equal(knownHudScale(value), 'auto');
+  assert.equal(knownTouchSize(value), 100);
+  assert.equal(knownSoundVolume(value), 100);
+  assert.equal(knownCameraView(value), 'third');
+  assert.equal(knownLaunchMode(value), 'solo');
+}
+assert.deepEqual(['compact', 'standard', 'large'].map(knownTouchSize), [80, 100, 110]);
+assert.deepEqual(['0', '87', '88', '200', '80px'].map(knownHudScale), [50, 85, 90, 150, 'auto']);
+assert.deepEqual([-1, 12.5, 125, '25'].map(knownSoundVolume), [0, 13, 100, 100]);
+assert.deepEqual(['first', 'second', 'third'].map(knownCameraView), ['first', 'second', 'third']);
+assert.deepEqual(['solo', 'duel', 'team', 'chase'].map(knownLaunchMode), ['solo', 'team', 'team', 'chase']);
 assert.equal(game.tuning190, shared);
 assert.deepEqual([...shared.illegalParts].sort(), ['capacitor', 'glue', 'gravity', 'rocket']);
 assert.equal(shared.prices.bike.tyres.usedSlick, 60);
@@ -106,6 +126,7 @@ const event = game.coursesByCampus.szu[0];
 const prices = shared.prices.bike.tyres;
 const originalPrice = prices.race;
 const prefs = game.getPreferences();
+const previousRoom = game.worldState.onlineRoom;
 game.setPreferences({ ...prefs, soloBudget: '400' });
 try {
   prices.race = 401;
@@ -116,7 +137,18 @@ try {
   prices.race = 400;
   assert.equal(game.soloBudget(trial).over, 0);
   assert.equal(roomBuildProblem({ vehicleRule: 'bike', budget: '400' }, { bike: trial.bike }), '');
+  for (const [state, expectedLimit] of [
+    [{budget:'open'}, null], [{budget:'700', tuning:{budget:300}}, 300],
+    [{phase:'race', budget:'700', round:{budget:350}}, 350],
+  ]) {
+    game.worldState.onlineRoom = {state};
+    const {limit, over} = game.workshopBudget(trial);
+    assert.equal(limit, expectedLimit);
+    assert.equal(over, expectedLimit === null ? 0 : 400 - expectedLimit);
+    assert.equal(game.soloBudget(trial).limit, 400);
+  }
 } finally {
+  game.worldState.onlineRoom = previousRoom;
   prices.race = originalPrice;
   game.setPreferences(prefs);
 }

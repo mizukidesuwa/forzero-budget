@@ -3,6 +3,7 @@ import { add, clamp, mix } from '../core/math.js';
 import { desktopInstallId } from '../core/browser-storage.js';
 import { getActiveCampus, getPreferences, getStorage, worldState } from '../core/state.js';
 import { districtChaseRules, districtChaseZoneAt, districtRules, districtScene, districtScenes, districtSceneReference, UCL_DISTRICT_SCENE } from '../data/modes.js';
+import sharedRules from '../data/shared-rules.cjs';
 import { districtReplayRules } from '../data/district-replay.js';
 import { defaultRiderSkin } from '../data/rider-skins.js';
 import { chaseReplayState } from './chase-replay-state.js';
@@ -135,7 +136,7 @@ function addOnlinePeer(session,id,offer) {
     }
     if(channel.label!==ONLINE_CHANNEL) {
       channel.close();
-      showOnlineMessage('骑手版本不一致，请更新到支持协议 v6 的版本。');
+      showOnlineMessage('骑手版本不一致，请更新到支持协议 v7 的版本。');
       return;
     }
     peer.channel = channel;
@@ -392,7 +393,7 @@ function onlineRaceRank(now) {
 
 const ONLINE_FORMAT = {bo1:'BO1',bo3:'BO3',league:'积分联赛',random:'盲盒随机',triathlon:'四项全能',chase:'联机捉人',
   [districtChaseRules.format]:'街区捉人'};
-const ONLINE_VEHICLE_RULE = {bike:'统一自行车',trail:'统一越野小摩托',ebike:'统一电动自行车',chair:'统一电动轮椅',any:'自由混选'};
+const ONLINE_VEHICLE_RULE = {bike:'统一自行车',trail:'统一越野小摩托',ebike:'统一新国标电动车',chair:'统一电动轮椅',any:'自由混选'};
 const ONLINE_API = '/online/rooms';
 const ONLINE_HOST_KEY = 'szu-litchi-online-host-1';
 let onlineRoom = worldState.onlineRoom = null;
@@ -1126,11 +1127,17 @@ async function syncOnlineClock(session) {
   renderOnline();
 }
 
+function roomSnapshotProblem(state) {
+  if (state?.protocol !== tuning190.protocol) return '联机版本不匹配，请更新到支持协议 v7 的版本。';
+  return sharedRules.validRoomSnapshot(state, tuning190.protocol) ? null : '房间数据无效，请重新加入。';
+}
+
 function receiveOnlineRoom(session,state) {
   if (onlineRoom!==session) return;
-  if(state.protocol!==tuning190.protocol) {
+  const problem = roomSnapshotProblem(state);
+  if (problem) {
     leaveOnline(true, session);
-    showOnlineMessage('联机版本不匹配，请更新到支持协议 v6 的版本。');
+    showOnlineMessage(problem);
     return;
   }
   const previous = session.state;
@@ -1294,6 +1301,8 @@ async function joinOnline(code) {
       ...routeFields,
     };
     const {id,token,room,iceServers} = await onlineRequest(origin+ONLINE_API,{...entry,...details});
+    const snapshotProblem = roomSnapshotProblem(room);
+    if (snapshotProblem) throw new Error(translate(snapshotProblem));
     const returnCampus = getActiveCampus();
     const rideSessionId = app.enterOnlineRoom();
     const remoteSkins = new Map();
@@ -1463,7 +1472,7 @@ function tickOnline(now) {
       worldState.race.event!==session.course) return;
   const {round} = session.state;
   const identity = roundIdentity(round);
-  const roundCommand = { round:round.number, roundId:round.id };
+  const roundCommand = sharedRules.roundCommandFields(round);
   const countdownAt = round.goAt-session.serverOffset-COUNTDOWN_TICKS*STEP_MS;
   if (now<countdownAt) return;
   if (session.startedRound!==identity) {
@@ -1649,7 +1658,7 @@ async function triggerOnlineChaseCloak() {
     return false;
   }
   try {
-    await onlineCommand(session, { action: 'chase-cloak', round: round.number, roundId: round.id });
+    await onlineCommand(session, { action: 'chase-cloak', ...sharedRules.roundCommandFields(round) });
     return true;
   } catch {
     return false;

@@ -1,9 +1,18 @@
+// @ts-check
+/** @satisfies {Record<import('./vehicles.js').VehicleId, {action:string, meter:string}>} */
 export const vehicleSkills = {
   bike: { action: '冲刺', meter: '冲刺耐力' },
   trail: { action: '降档增压', meter: '增压储备' },
   ebike: { action: '超频', meter: '电量 / 温控' },
   chair: { action: '爆发', meter: '扭矩储备' },
 };
+
+export const factoryController = Object.freeze({ action: '加速', meter: '原厂电控 · 无超频', limit: 25 / 3.6 });
+
+/** @param {{vehicle:string, tuning?:{parts?:Record<string,string>}|null}} rider */
+export function factoryMotor(rider) {
+  return rider.vehicle === 'ebike' && (rider.tuning?.parts?.motor ?? 'stock') === 'stock';
+}
 
 export const rocketSkill = {
   action: '火箭助推', meter: '火箭充能', ready: '火箭就绪', active: '火箭爆发', cooldown: '火箭冷却',
@@ -30,5 +39,5 @@ export const skillPhysics = {
     draftingRecovery: .070, pavedRecovery: .052, gravelRecovery: .046, grassRecovery: .035,
     force: 7.64, agileStandForce: .20, standForce: .15 },
   magicEnergyRecovery: .63,
-  magicUphillGradeScale: .05,
+  magicUphillGradeScale: .28,
 };

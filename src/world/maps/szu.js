@@ -1997,6 +1997,14 @@ registerCampus('szu', {
   flyoverHalf: flyover.half,
   safeToRide: szuSafeToRide,
   surfaceAt: szuSurfaceAt,
+  detailAt(x, z, kind, scene) {
+    if (kind !== 'paved') return;
+    const hit = nearestStreet(x, z, null, scene);
+    if (hit.street && hit.distance <= hit.street.width) return;
+    if (baishiBridge.landingAt(x,z) || cityStreetAt(x,z) || gateApronAt(x,z)) return;
+    if (hit.street && hit.distance <= hit.street.width + .21) return 'shoulder';
+    if (onParkWalk(x,z) || pavedGroundAt(x,z,scene)) return 'tiles';
+  },
   buildingAt: szuBuildingAt,
   cityWallAt: szuCityWallAt,
   rideElevation: hillHeight,

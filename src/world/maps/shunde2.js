@@ -1,6 +1,7 @@
 // shunde2 · 栖霭湖山道
 import { ROAD_Y, TAU, WATER_Y, clamp, mix, normalize, random, randomSource, range, rgb, tint } from '../../core/math.js';
 import { SceneShape } from '../../core/shape.js';
+import { resetChart } from '../../core/canvas-size.js';
 import { borrowChannels, packChannels } from '../../core/mesh-channels.js';
 import { requestSurfaceMeshes } from './shunde2/surface-worker.js';
 import { emitShallows, shoreline } from './shunde2/shore.js';
@@ -836,6 +837,12 @@ let park2SurfaceMeshes, preparingSurfaces, workerFailed = false;
 
 export function generatePark2SurfaceMeshes() {
   const surface = new SceneShape(), ground = new SceneShape();
+  // Reserve the grid plus its road cuts and verges before the first quad.
+  // Extra cuts can still grow the layer. Only the emitted prefix is packed.
+  const grid = shunde2Road.terrain;
+  const cols = Math.floor((grid.east - park2Bounds.minX) / grid.step);
+  const rows = Math.floor((grid.south - park2Bounds.minZ) / grid.step);
+  ground.resizeVertices(0, cols * rows * grid.stagingVerticesPerTile);
   const { minX, maxX, minZ, maxZ } = shunde2Backdrop.bounds;
   ground.quad([minX, -.2, minZ], [maxX, -.2, minZ], [maxX, -.2, maxZ], [minX, -.2, maxZ], '#96aa73');
   const coverage = park2RoadCoverage();
@@ -855,7 +862,11 @@ export function generatePark2SurfaceMeshes() {
 }
 
 export function preparePark2Layers() {
-  const [surface, ground] = generatePark2SurfaceMeshes().map(packChannels);
+  const [surface, ground] = generatePark2SurfaceMeshes().map(mesh => {
+    const packed = packChannels(mesh);
+    mesh.vertices.buffer.transfer?.(0);
+    return packed;
+  });
   return [{ ...surface, materials: park2RoadCoverage().materials() }, ground];
 }
 
@@ -1284,8 +1295,9 @@ export function buildShunde2World() {
 
 // ---- 导览图 ----
 export function shunde2Chart(width, height, dpr, compact, event, focus, exploring, labelText = value => value,view={zoom:1,x:0,y:0},canvas=document.createElement('canvas')) {
-  canvas.width = width * dpr; canvas.height = height * dpr;
-  const ctx = canvas.getContext('2d'); ctx.scale(dpr, dpr);
+  const ctx = resetChart(canvas, Math.floor(width*dpr), Math.floor(height*dpr));
+  if (!ctx) return null;
+  ctx.scale(dpr, dpr);
   const pad = compact ? 8 : 24;
   const { minX, maxX, minZ, maxZ } = park2Bounds;
   const cx = (minX + maxX) / 2, cz = (minZ + maxZ) / 2;
@@ -1361,6 +1373,7 @@ registerCampus('shunde2', {
       if (lot.kind === 'tree-trunk') yield { x: lot.x, z: lot.z, r: (lot.height - lot.base) * groundCover.lake.trunkScale };
     }
   },
+  visualSolids: true,
   buildScene: buildShunde2World,
   prepareScene: preparePark2Surfaces,
   buildNetwork: buildShunde2Network,
@@ -1379,6 +1392,14 @@ registerCampus('shunde2', {
   safeToRide: (x, z, _exploring, skipHazard, scene) => park2Rideable(x, z, skipHazard, scene),
   surfaceAt: (x, z) => park2FirmSurface(x, z),
   surfaceKindAt: (x, z) => park2SurfaceKind(x, z),
+  detailAt(x,z,kind) {
+    if (kind !== 'gravel') return;
+    const main = nearestOnPath(park2Path, park2Segments, x, z);
+    if (!main || main.distance < gravelStart || main.distance >= gravelEnd) return;
+    const fraction = main.gap / (park2WidthAt(main.distance) * .5);
+    if (fraction >= .81 && fraction <= 1) return 'shoulder';
+  },
+  inBounds: park2WithinBounds,
   buildingAt: park2Fixture,
   rideElevation: (x, z) => park2Height(x, z),
   riderGrade: (position, heading) => {

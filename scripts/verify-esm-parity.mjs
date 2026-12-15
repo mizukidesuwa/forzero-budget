@@ -48,7 +48,8 @@ if (baseline) {
     previous.totalStaticTris = landscape.totalStaticTris;
   }
 }
-const physicsPath = new URL('./fixtures/ride-controls-runtime-v6.json', import.meta.url);
+const physicsPath = new URL('./fixtures/ride-controls-runtime-v7.json', import.meta.url);
+const v6Physics = JSON.parse(readFileSync(new URL('./fixtures/ride-controls-runtime-v6.json', import.meta.url),'utf8'));
 const physics = captureRelease || captureCurrentPhysics ? null : JSON.parse(readFileSync(physicsPath, 'utf8'));
 const game = await import(pathToFileURL(join(sourceRoot, 'src/test-exports.js')));
 const snapshots = {};
@@ -311,6 +312,10 @@ if (baseline) {
     reference[id].medal = '紫牌';
   }
   assert.deepEqual(lapGates(laps), reference, 'Current physics preserves reference lap completion');
+  assert.deepEqual(lapGates(laps), lapGates(v6Physics.laps), 'All v6 gates and medals are retained');
+  for (const [id, lap] of Object.entries(laps)) {
+    assert.ok(Math.abs(lap.elapsed / v6Physics.laps[id].elapsed - 1) < .05, id + ' changes by less than 5%');
+  }
 }
 comparePhysicsSnapshot('laps', laps);
 
@@ -374,6 +379,10 @@ if (baseline) {
       route, checkpoints.filter(checkpoint => checkpoint.tick < 240),
     ])),
   ]));
+  for (const [id, run] of Object.entries(trajectories.ebike)) {
+    assert.ok(v6Physics.trajectories.ebike[id].checkpoints.some(p=>p.skill === '超频'));
+    assert.ok(run.checkpoints.every(p=>p.skill !== '超频' && p.energy === 1));
+  }
   assert.deepEqual(beforeBraking(trajectories), beforeBraking(baseline.deterministic.trajectories),
     'Unchanged bicycle/chair straight-line physics before braking still agrees with the release snapshot');
 }

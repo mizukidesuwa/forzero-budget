@@ -1,7 +1,8 @@
 // @ts-check
 
 import { ROAD_Y, clamp } from '../core/math.js';
-import { getActiveCampus, worldState } from '../core/state.js';
+import { getActiveCampus } from '../core/state.js';
+import { scheduleSave } from '../core/ride-services.js';
 import { bindGameplayProfile, getGameplayProfileId } from '../core/gameplay-profiles.js';
 import { chaseRules } from '../data/modes.js';
 import { replayAt } from '../replay/ghost.js';
@@ -59,7 +60,7 @@ export function readChaseProgress(storage = bindGameplayProfile().storage) {
 /** @param {ChaseProgress} progress @param {Profile['storage']} [storage] */
 export function saveChaseProgress(progress, storage = bindGameplayProfile().storage) {
   try { storage?.setItem(chaseRules.storageKey, JSON.stringify(progress)); } catch {}
-  worldState.hooks.scheduleSave?.();
+  scheduleSave();
 }
 
 /** @param {ChaseCourse} event @param {ChaseRecord | null} record @param {number} runnerElapsedMs @param {string} [campus] */

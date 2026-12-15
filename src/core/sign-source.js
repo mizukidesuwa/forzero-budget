@@ -1,4 +1,5 @@
 // @ts-check
+import { sizeCanvas } from './canvas-size.js';
 
 /** @typedef {(ctx: CanvasRenderingContext2D, width: number, height: number, mask?: boolean) => void} SignPainter */
 /** @typedef {Readonly<{width: number, height: number, paint: SignPainter, palette?: Float32Array}>} SignSource */
@@ -24,8 +25,7 @@ export function createSignRasterizer(maxWidth, createCanvas = () => document.cre
     const canvas = scratch ??= createCanvas();
     const w = Math.min(width, maxWidth);
     const h = Math.max(1, Math.round(height * w / width));
-    if (canvas.width !== w) canvas.width = w;
-    if (canvas.height !== h) canvas.height = h;
+    sizeCanvas(canvas, w, h);
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('Cannot draw map labels');
     ctx.save();

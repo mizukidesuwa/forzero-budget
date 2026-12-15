@@ -1,7 +1,10 @@
+// @ts-check
 export const WEEKLY_SEED_PATTERN = /^[A-Z]\d-W\d{8}$/;
 export const WIND_LABELS = ['偏西风', '西北风', '偏北风', '东北风', '偏东风', '东南风', '偏南风', '西南风'];
+/** @satisfies {import('./weather.js').WeatherId[]} */
 export const WEEKLY_WEATHERS = ['day', 'sunset', 'night', 'rain'];
 
+/** @satisfies {Record<string, [course:string, ...fractions:number[]][]>} */
 export const puddleCourseStations = {
   whut:[['morning',.17,.47,.91],['lake-ring',.31,.77],['campus-link',.2,.46,.68],['night-return',.26,.6],['avenue',.24,.64],['bole',.32,.55]],
   gdut: [['gongyi',.13,.35,.54,.79],['tuanknot',.14,.41,.62],['dorm-express',.18,.57,.74],['cricket',.26,.55],['outer-ring',.62,.83]],

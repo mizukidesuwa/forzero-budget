@@ -6,6 +6,7 @@ export const WATER_Y = 0.017;
 export const CITY_ASPHALT = ROAD_Y - .004;
 
 export const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+/** @param {number} a @param {number} b @param {number} t @returns {number} */
 export const mix = (a, b, t) => a + (b - a) * t;
 export const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 export const subtract = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];

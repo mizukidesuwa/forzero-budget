@@ -18,6 +18,7 @@ export const worldState = {
     windSpeed: 0,
     windDir: 0,
     windMode: 'gust',
+    advancedRide: false,
     soloBudget: 'open',
   },
   vehicleTunings: null,

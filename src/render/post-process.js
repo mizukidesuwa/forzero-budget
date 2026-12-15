@@ -371,13 +371,17 @@ export function createPostProcess(gl, program) {
   };
   const toneCache = createMip();
 
+  /** @returns {{resolve:WebGLFramebuffer|null, color:WebGLTexture|null, depthTex:WebGLTexture|null,
+   * msaa:WebGLFramebuffer|null, sampleColor:WebGLRenderbuffer|null, sampleDepth:WebGLRenderbuffer|null}} */
+  const emptyTargets = () => ({
+    resolve: null, color: null, depthTex: null, msaa: null, sampleColor: null, sampleDepth: null,
+  });
   const scene = {
     compact: false,
     reduced: false, viewWidth: 0, viewHeight: 0,
     effects: false,
     width: 0, height: 0, mode: '', samples: 0, valid: false,
-    resolve: gl.createFramebuffer(), color: gl.createTexture(), depthTex: gl.createTexture(),
-    msaa: gl.createFramebuffer(), sampleColor: gl.createRenderbuffer(), sampleDepth: gl.createRenderbuffer(),
+    ...emptyTargets(),
   };
 
   function configureTex(/** @type {WebGLTexture | null} */ tex, /** @type {number} */ w, /** @type {number} */ h,
@@ -395,20 +399,59 @@ export function createPostProcess(gl, program) {
     if (mip.w === w && mip.h === h) return mip.valid;
     mip.fbo ??= gl.createFramebuffer();
     mip.tex ??= gl.createTexture();
-    if (!mip.fbo || !mip.tex) return false;
     mip.w = w; mip.h = h;
+    if (!mip.fbo || !mip.tex) return rejectMip(mip);
     configureTex(mip.tex, w, h, internalFormat, format, type, gl.LINEAR);
     gl.bindFramebuffer(gl.FRAMEBUFFER, mip.fbo);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, mip.tex, 0);
     mip.valid = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
-    return mip.valid;
+    return mip.valid || rejectMip(mip);
+  }
+
+  /** Remember the failed size. Do not retry a full-screen cache every frame.
+   * @param {Mip} mip */
+  function rejectMip(mip) {
+    const { w, h } = mip;
+    releaseMip(mip);
+    mip.w = w;
+    mip.h = h;
+    return false;
   }
 
   /** @param {Mip} mip */
   function releaseMip(mip) {
+    if (!mip.fbo && !mip.tex && !mip.w && !mip.h) return;
     gl.deleteFramebuffer(mip.fbo);
     gl.deleteTexture(mip.tex);
     Object.assign(mip, createMip());
+  }
+
+  function releaseSamples() {
+    gl.deleteFramebuffer(scene.msaa);
+    gl.deleteRenderbuffer(scene.sampleColor);
+    gl.deleteRenderbuffer(scene.sampleDepth);
+    scene.msaa = scene.sampleColor = scene.sampleDepth = null;
+    scene.samples = 0;
+  }
+
+  function release() {
+    releaseSamples();
+    gl.deleteFramebuffer(scene.resolve);
+    gl.deleteTexture(scene.color);
+    gl.deleteTexture(scene.depthTex);
+    Object.assign(scene, emptyTargets(), { valid: false, width: 0, height: 0, mode: '' });
+    for (const mip of [bloom.nearMip, bloom.middleMip, bloom.farMip, bloom.upMiddle, bloom.upNear,
+      ssao.raw, ssao.blur, toneCache]) releaseMip(mip);
+    ssao.ready = bloom.ready = false;
+  }
+
+  // The default framebuffer includes depth and can still display the
+  // scene. Free partial allocations and retry on the next size or resume.
+  function rejectScene() {
+    const { width, height, mode } = scene;
+    release();
+    Object.assign(scene, { width, height, mode });
+    return null;
   }
 
   /** @param {number} width @param {number} height @param {boolean} compact @param {boolean} effects */
@@ -450,13 +493,19 @@ export function createPostProcess(gl, program) {
   /** @param {number} width @param {number} height @param {string} aa @param {boolean} compact @param {boolean} effects */
   function beginScene(width, height, aa, compact, effects, scale = 1) {
     const mode = aa || 'off';
-    const sizeChanged = scene.width !== width || scene.height !== height || !scene.valid;
+    const sizeChanged = scene.width !== width || scene.height !== height;
     const effectsChanged = scene.compact !== compact || scene.effects !== effects;
     if (sizeChanged || scene.mode !== mode || effectsChanged) {
+      if (sizeChanged || scene.mode !== mode) releaseSamples();
+      if (mode === 'off') releaseMip(toneCache);
       scene.compact = compact;
       scene.effects = effects;
-      scene.width = width; scene.height = height; scene.mode = mode; scene.samples = 0;
+      scene.width = width; scene.height = height; scene.mode = mode;
       if (sizeChanged) {
+        scene.resolve ??= gl.createFramebuffer();
+        scene.color ??= gl.createTexture();
+        scene.depthTex ??= gl.createTexture();
+        if (!scene.resolve || !scene.color || !scene.depthTex) return rejectScene();
         configureTex(scene.color, width, height, hdrSpec.internalFormat, hdrSpec.format, hdrSpec.type, gl.LINEAR);
         configureTex(scene.depthTex, width, height, gl.DEPTH_COMPONENT24, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, gl.NEAREST);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.NONE);
@@ -464,12 +513,17 @@ export function createPostProcess(gl, program) {
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, scene.color, 0);
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, scene.depthTex, 0);
         scene.valid = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
-
+        if (!scene.valid) return rejectScene();
       }
+      if (!scene.valid) return null;
       if (sizeChanged || effectsChanged) configureEffects(width, height, compact, effects);
-      if (scene.valid && (mode === 'msaa' || mode === 'msaa2')) {
+      if (!scene.samples && (mode === 'msaa' || mode === 'msaa2')) {
+        scene.msaa = gl.createFramebuffer();
+        scene.sampleColor = gl.createRenderbuffer();
+        scene.sampleDepth = gl.createRenderbuffer();
         gl.bindFramebuffer(gl.FRAMEBUFFER, scene.msaa);
         for (const count of supportedSamples) {
+          if (!scene.msaa || !scene.sampleColor || !scene.sampleDepth) break;
           if (mode === 'msaa2' && count > 2) continue;
           attachBuffer(scene.sampleColor, gl.COLOR_ATTACHMENT0, hdrSpec.internalFormat, width, height, count);
           attachBuffer(scene.sampleDepth, gl.DEPTH_ATTACHMENT, gl.DEPTH_COMPONENT24, width, height, count);
@@ -478,6 +532,7 @@ export function createPostProcess(gl, program) {
             break;
           }
         }
+        if (!scene.samples) releaseSamples();
       }
     }
     if (!scene.valid) return null;
@@ -513,10 +568,16 @@ export function createPostProcess(gl, program) {
    */
   function present(width, height, aa, camera, exposure = 0.95, bloomStrength = 0.09, aoStrength = 0.45) {
     if (!scene.valid) return false;
+    const runSsao = ssao.ready && aoStrength > 0.01 && Array.isArray(camera?.tangent);
     if (scene.samples) {
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, scene.msaa);
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, scene.resolve);
-      gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+      gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height,
+        gl.COLOR_BUFFER_BIT | (runSsao ? gl.DEPTH_BUFFER_BIT : 0), gl.NEAREST);
+      // Neither per-sample attachment is read again. Tile GPUs can discard both.
+      gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT]);
+    } else if (!runSsao) {
+      gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH_ATTACHMENT]);
     }
 
     gl.disable(gl.DEPTH_TEST);
@@ -542,7 +603,6 @@ export function createPostProcess(gl, program) {
       return true;
     }
 
-    const runSsao = ssao.ready && aoStrength > 0.01 && Array.isArray(camera?.tangent);
     if (runSsao) {
       const tangent = /** @type {number[]} */ (camera.tangent);
       const near = camera.near ?? 0.56, far = camera.far ?? 1200;
@@ -639,6 +699,7 @@ export function createPostProcess(gl, program) {
 
   return {
     hdrSpec,
+    release,
     sceneScale,
     beginScene,
     present,

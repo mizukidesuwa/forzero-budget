@@ -36,21 +36,31 @@ export function frustumPlanes(matrix) {
   return planes;
 }
 
-// Only a scene upload may consume its independent binary64 layers. Narrow
-// the largest layer forward in its own storage first (4 bytes written for
-// every 8 read), then move it to the correct offset before filling the gaps.
+// Only a scene upload may consume its independent layers. Narrow binary64
+// forward in its own storage, then fill the gaps. A write-only layer can
+// already have the final precision and transfer directly into the result.
 // Borrowed layers, course meshes and inspection calls remain read-only.
 function stageVertices(sources, lengths, consume) {
   const total = lengths.reduce((sum, length) => sum + length, 0);
-  const owner = consume ? sources.findIndex(source => source instanceof SceneShape &&
+  let owner = consume ? sources.findIndex(source => source instanceof SceneShape &&
     source.vertices.buffer.byteLength >= total * Float32Array.BYTES_PER_ELEMENT) : -1;
+  if (owner < 0 && consume && ArrayBuffer.prototype.transferToFixedLength) {
+    owner = sources.findIndex(source => source instanceof SceneShape && source.vertices instanceof Float32Array);
+  }
   let vertices;
   if (owner < 0) vertices = new Float32Array(total);
   else {
     const data = sources[owner].vertices;
-    vertices = new Float32Array(data.buffer, 0, total);
-    for (let i = 0; i < data.length; i++) vertices[i] = data[i];
-    if (owner) vertices.copyWithin(lengths.slice(0, owner).reduce((a,b) => a+b, 0), 0, data.length);
+    const buffer = data.buffer;
+    if (data instanceof Float64Array) {
+      const narrow = new Float32Array(buffer, 0, data.length);
+      for (let i = 0; i < data.length; i++) narrow[i] = data[i];
+    }
+    // WebGL uploads need a fixed backing store.
+    vertices = buffer.resizable || buffer.byteLength < total * 4
+      ? new Float32Array(buffer.transferToFixedLength(total * 4))
+      : new Float32Array(buffer, 0, total);
+    if (owner) vertices.copyWithin(lengths.slice(0, owner).reduce((a,b) => a+b, 0), 0, lengths[owner]);
   }
   let position = 0;
   for (const [i, source] of sources.entries()) {
@@ -72,8 +82,20 @@ export function meshCells(gpu, shapes, material = 0, cellWidth = 32, lod = null,
   const cells = [];
   const sources = shapes.map(readShapeGeometry);
   const lengths = sources.map(shape => shape.channels ? shape.channels[0].ids.length * 11 : shape.vertices.length);
-  const packedIndices = new Uint32Array(sources.reduce((sum, shape) => sum + shape.indices.length, 0));
-  if (!packedIndices.length) return [];
+  const count = sources.reduce((sum, shape) => sum + shape.indices.length, 0);
+  if (!count) return [];
+  const crowns = new Map();
+  if (lod) {
+    let base = 0;
+    for (const [i, shape] of shapes.entries()) {
+      for (const ring of shape.lodEllipsoids ?? []) {
+        if (ring.lon > distantDetail.minColumns || ring.lat > distantDetail.minRows) crowns.set(base + ring.start, ring);
+      }
+      base += lengths[i] / 11;
+    }
+  }
+  const combined = crowns.size || lod?.terrainStep ? new Uint32Array(count * 2) : null;
+  const packedIndices = combined ? combined.subarray(0, count) : new Uint32Array(count);
   const vertices = stageVertices(sources, lengths, consume);
   const triangleCells = new Uint32Array(packedIndices.length / 3);
   let position = 0, triangle = 0;
@@ -123,21 +145,9 @@ export function meshCells(gpu, shapes, material = 0, cellWidth = 32, lod = null,
     position += lengths[layer];
   }
   releaseStaging(triangleCells);
-  const crowns = new Map();
-  if (lod) {
-    let base = 0;
-    for (let i = 0; i < shapes.length; i++) {
-      const shape = shapes[i];
-      for (const ring of shape.lodEllipsoids ?? []) {
-        if (ring.lon > distantDetail.minColumns || ring.lat > distantDetail.minRows) crowns.set(base + ring.start, ring);
-      }
-      base += lengths[i] / 11;
-    }
-  }
-  const buffers = crowns.size || lod?.terrainStep
-    ? distantIndexBuffer(vertices, packedIndices, ranges, crowns, lod.terrainStep ?? 0)
+  const buffers = combined
+    ? distantIndexBuffer(vertices, packedIndices, ranges, crowns, lod.terrainStep ?? 0, combined)
     : { indices: packedIndices, distant: new Map() };
-  if (buffers.indices.buffer !== packedIndices.buffer) releaseStaging(packedIndices);
   const owner = new gpu.Mesh({ vertices, indices: buffers.indices, cellBuffer: true }, material);
   const { vao, texture } = owner;
   return ranges.map(range => {

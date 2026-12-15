@@ -169,11 +169,14 @@ export function createWorldQuery(campus = getActiveCampus(), mapRevision = null,
     mapRevision: revision,
     available: provider !== null,
     hasSurfaceKinds: Boolean(provider?.surfaceKindAt),
+    inBounds: provider?.inBounds,
     /** @param {number} x @param {number} z */
     safeToRide: (x, z, exploring = false, skipHazard = false) => provider?.safeToRide?.(x, z, exploring, skipHazard, scene) ?? false,
     /** @param {number} x @param {number} z */
     surfaceAt: (x, z, exploring = false) => provider?.surfaceAt?.(x, z, exploring, scene) ?? false,
     surfaceKindAt: materialAt,
+    /** @param {number} x @param {number} z @param {string} kind @param {boolean} deck */
+    detailAt: (x, z, kind, deck) => deck ? undefined : provider?.detailAt?.(x, z, kind, scene),
     /** @param {CourseGroundReference} event @param {readonly number[]} position */
     courseSurfaceKind(event, [x, , z]) {
       const deck = event.flyover ? deckAt(x, z, event.id) : null;
