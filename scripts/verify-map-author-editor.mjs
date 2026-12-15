@@ -249,7 +249,7 @@ try {
   conflict.assets[0].x += 5;
   const wrong = await game(conflict);
   await submitJoin(wrong);
-  await wrong.wait("document.getElementById('onlineStatus').textContent.includes('哈希不一致')",'Reject different same-revision content');
+  await wrong.wait("document.getElementById('onlineStatus').textContent==='地图包内容不同，请安装房主那一份。'",'Reject different same-revision content');
   assert.equal(await host.evaluate('__FORZERO__.onlineRoom.state.players.length'),1);
   const peer = await game();
   await peer.evaluate("Object.defineProperty(crypto,'subtle',{value:undefined})");
