@@ -3,7 +3,10 @@ import { mkdir,writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import * as game from '../src/test-exports.js';
 import { daySummary,schoolActions,scheduleDay,schoolDay,whutStory } from '../src/data/whut-day.js';
-import { campusEvents,nearbyEvents,newDiary,recordEvent,outing } from '../src/data/whut-events.js';
+import { campusEvents,nearbyEvents,newDiary,recordEvent,outing,reply,ruleText } from '../src/data/whut-events.js';
+import { createCareerRuntime } from '../src/ui/career-runtime.js';
+import { createWhutSession } from '../src/ui/whut-session.js';
+import { createGameplaySession } from '../src/race/gameplay-session.js';
 import { trafficAtMinute,schoolRush } from '../src/data/commute.js';
 import { sessionSeed,tideAt } from '../src/data/traffic-session.js';
 import { answerMessage,chats,checkMessages,incoming,letter } from '../src/data/whut-messages.js';
@@ -13,7 +16,6 @@ import {lifeEvents} from '../src/data/whut-life.js';
 import {lessonPhase,courseFor,courses,studyOptions,canStudy,usefulStop} from '../src/data/whut-schedule.js';
 import {schoolClock,schoolTime,rollSeconds,prepareDay,updateAgenda} from '../src/data/whut-agenda.js';
 import { englishSchoolMessage } from '../src/data/whut-english.js';
-import { reply, ruleText } from '../src/ui/whut-board.js';
 import { whut } from '../src/data/whut.js';
 import { transitSites } from '../src/world/geometry.js';
 import { arcade,arcadePose } from '../src/data/whut-arcade.js';
@@ -24,6 +26,9 @@ import { rideWeather } from '../src/data/weather.js';
 import { emitSpeedBump,emitUnderpass } from '../src/world/assets/index.js';
 import { boardShuttle } from '../src/world/school-shuttle.js';
 import { loadStoryPackage } from '../src/race/story-package.js';
+import { createVenueLedger, mapVenuesFor, nearbyVenue, recordVenuePurchase, venueLedgerSummary } from '../src/data/map-venues.js';
+import { createVenueController } from '../src/ui/venue-controller.js';
+import { localModel } from '../src/world/assets/local-model.js';
 
 const out=resolve(process.argv.find(s=>s.startsWith('--out='))?.slice(6)??'dist-v2/whut-5.6.1-checks');
 const id='whut',provider=game.getCampusProvider(id);
@@ -519,3 +524,264 @@ await writeFile(resolve(out,'events.json'),JSON.stringify({sequences,stories,mes
 console.log(stories.length,'event gates and idempotent outcomes,',poses.length,'standing pose runs,',parking,'rack spaces.');
 await writeFile(resolve(out,'timetable.json'),JSON.stringify({days,trips},null,2));
 console.log(days.length,'days, 4 regular meetings, all variants,',trips.length,'directed shuttle trips, continuous road checks passed.');
+const whutVenues=mapVenuesFor('whut');
+assert.equal(whutVenues.length,15);
+const whutLayout=campusLayout(whut);
+for(const v of whutVenues){
+  const [vx,vz]=v.entry;
+  assert.ok(v.name.trim()&&v.enName.trim()&&v.summary.trim()&&v.enSummary.trim(),v.id);
+  assert.ok(q.safeToRide(vx,vz,true),v.id+' must be safeToRide');
+  assert.equal(whutLayout.paved(vx,vz,0),false,v.id+' must sit outside road pavement');
+  let minRoadGap=Infinity;
+  for(const line of whutLayout.lines){
+    for(let i=1;i<line.path.rows.length;i++){
+      const a=line.path.rows[i-1].p,b=line.path.rows[i].p;
+      const dx=b[0]-a[0],dz=b[2]-a[2],len2=dx*dx+dz*dz||1;
+      const t=Math.max(0,Math.min(1,((vx-a[0])*dx+(vz-a[2])*dz)/len2));
+      const d=Math.hypot(vx-a[0]-t*dx,vz-a[2]-t*dz)-(line.path.width+1.75);
+      if(d<minRoadGap)minRoadGap=d;
+    }
+  }
+  assert.ok(minRoadGap>0,`${v.id} must be outside road+curb (gap=${minRoadGap.toFixed(2)})`);
+  assert.equal(nearbyVenue('whut',[vx,0,vz],0)?.id,v.id);
+  assert.equal(nearbyVenue('whut',[vx,0,vz],5),undefined);
+  for(const item of v.items){
+    assert.ok(item.name.trim()&&item.enName.trim()&&item.reply.trim()&&item.enReply.trim()&&item.price>=0&&item.timeCost>=0);
+  }
+}
+const ledger=createVenueLedger();
+recordVenuePurchase(ledger,{venueId:'zhiyuan-canteen',venueName:'智苑食堂',enVenueName:'Zhiyuan Canteen',itemId:'reganmian',itemName:'招牌热干面',enItemName:'House hot dry noodles',price:6,minute:490});
+recordVenuePurchase(ledger,{venueId:'dila-dx',venueName:'佰港城 · 滴蜡DX',enVenueName:'Baigang Dila DX',itemId:'coin',itemName:'滴蜡DX 投币',enItemName:'Dila DX coin',price:4,minute:1200});
+assert.equal(venueLedgerSummary(ledger,false).total,10);
+assert.equal(venueLedgerSummary(ledger,true).count,2);
+const sampleDay=scheduleDay(0,42070);
+const diaryWithTab=newDiary({purchases:ledger.purchases},true);
+assert.match(daySummary(sampleDay,{},{diary:diaryWithTab}),/今日消费 ¥10/);
+assert.match(englishSchoolMessage('summary',sampleDay,{},{diary:diaryWithTab})[1],/Spent ¥10 today/);
+const emptyDiary=newDiary();
+assert.equal(daySummary(sampleDay,{},{diary:emptyDiary}),daySummary(sampleDay,{},{diary:{...emptyDiary,purchases:undefined}}));
+const mallLot=whut.lots.find(l=>l.name==='维佳佰港城');
+const {p:mallPoint}=localModel({...mallLot,collides:false},{});
+for(const [label,x,z] of [
+  ['mall locker',-1330.5,1156.3],
+  ['mall rack',-1240.4,1181.3],
+  ['mall bollard',mallPoint(14,0,78.5)[0],mallPoint(14,0,78.5)[2]],
+  ['mall planter',mallPoint(24,0,64)[0],mallPoint(24,0,64)[2]],
+  ['mall cafe',mallPoint(34,0,65)[0],mallPoint(34,0,65)[2]],
+  ['mall bin',mallPoint(21,0,58.5)[0],mallPoint(21,0,58.5)[2]],
+  ['mall bike rack',mallPoint(50,0,62)[0],mallPoint(50,0,62)[2]],
+]){
+  assert.equal(q.safeToRide(x,z,true),false,label+' must have collision');
+}
+assert.equal(q.safeToRide(whut.nodes.mall[0],whut.nodes.mall[1],true),true);
+{
+  // Test venue-controller across WHUT (with story adapter) and a non-WHUT map.
+  const canteen = whutVenues.find(v => v.id === 'zhiyuan-canteen');
+  assert.ok(canteen);
+  let activeMap = 'whut', storyActive = false, storyDocked = false, specialPrompt = null, closedCount = 0;
+  const storyLedger = createVenueLedger();
+  const rider = { position: [canteen.entry[0], 0, canteen.entry[1]], speed: 0, heading: 0 };
+  const ctrl = createVenueController({
+    getMapId: () => activeMap,
+    getProfileId: () => 'personal',
+    isOnline: () => false,
+    getPhase: () => 'free',
+    isPaused: () => false,
+    isGameplayActive: () => false,
+    getRider: () => rider,
+    getWorldQuery: () => ({ trafficElevation: () => 0 }),
+    isAvailable: () => true,
+    requestVenueAttempt: (_m, venueId) => {
+      const handler = ctrl.createAttemptHandler({ mapId: activeMap, venueId });
+      if (!handler) return false;
+      handler.start({ attemptId: 'att-1' });
+      return true;
+    },
+    finishVenueAttempt: () => { closedCount++; },
+    getMapRevision: () => 'whut-1',
+    getNetwork: () => graph,
+    getLanguage: () => 'zh',
+    translate: s => s,
+    nowMinutes: () => 500,
+    openFreeArcade: () => {},
+    onCloseDialog: () => { closedCount++; },
+    turnPrompt: () => '',
+  });
+  ctrl.registerAdapter({
+    mapId: 'whut',
+    isStoryActive: () => storyActive,
+    dockedInStoryTrip: () => storyDocked,
+    getStoryContext: () => storyActive ? {
+      active: true, minute: 500, ledger: storyLedger,
+      canEnterVenue: () => true,
+      recordPurchase: (v, item) => recordVenuePurchase(storyLedger, {
+        venueId: v.id, venueName: v.name, enVenueName: v.enName,
+        itemId: item.id, itemName: item.name, enItemName: item.enName, price: item.price, minute: 500,
+      }),
+      extraActions: () => [],
+      openArcade: () => {},
+    } : null,
+    getSpecialPrompt: () => specialPrompt,
+  });
+  // Free roam venue prompt + purchase isolation.
+  assert.equal(ctrl.resolvePrompt()?.venue?.id, canteen.id);
+  assert.equal(ctrl.enterVenue(canteen), true);
+  assert.equal(ctrl.session?.mode, 'free');
+  ctrl.purchase(canteen.items[0]);
+  assert.equal(ctrl.activeLedger().purchases.length, 1);
+  assert.equal(storyLedger.purchases.length, 0);
+  ctrl.closeSession();
+  assert.equal(closedCount, 1);
+  // Special prompt takes priority over roadside venue.
+  specialPrompt = { label: '智园站　上车', run: () => {} };
+  assert.equal(ctrl.resolvePrompt()?.label, '智园站　上车');
+  specialPrompt = null;
+  // Story session opens, isolates ledger, and auto-closes on map switch (map-venues.js:324 fix).
+  storyActive = storyDocked = true;
+  assert.equal(ctrl.dockedInStoryTrip(), true);
+  assert.equal(ctrl.enterVenue(canteen), true);
+  assert.equal(ctrl.session?.mode, 'story');
+  assert.equal(ctrl.session?.mapId, 'whut');
+  ctrl.purchase(canteen.items[0]);
+  assert.equal(storyLedger.purchases.length, 1);
+  activeMap = 'szu';
+  ctrl.tick();
+  assert.equal(ctrl.session, null);
+  assert.equal(ctrl.dockedInStoryTrip(), false);
+  // Non-WHUT map resolves cleanly without WHUT adapter interference, and venues work with no story adapter.
+  storyActive = storyDocked = false;
+  assert.equal(ctrl.snapshot().mapId, 'szu');
+  assert.equal(ctrl.resolvePrompt(), null);
+  const standalone = createVenueController({
+    getMapId: () => 'whut',
+    getProfileId: () => 'personal',
+    isOnline: () => false,
+    getPhase: () => 'free',
+    isPaused: () => false,
+    isGameplayActive: () => false,
+    getRider: () => ({ position: [canteen.entry[0], 0, canteen.entry[1]], speed: 0, heading: 0 }),
+    getWorldQuery: () => ({ trafficElevation: () => 0 }),
+    isAvailable: () => true,
+    requestVenueAttempt: () => true,
+    finishVenueAttempt: () => {},
+    getMapRevision: () => 'whut-1',
+    getNetwork: () => graph,
+    getLanguage: () => 'zh',
+    translate: s => s,
+    nowMinutes: () => 500,
+    openFreeArcade: () => {},
+    turnPrompt: () => '',
+  });
+  assert.equal(standalone.resolvePrompt()?.venue?.id, canteen.id);
+}
+{
+  // Headless DOM-less WHUT day session tests: migration, roll-call/late, road events, arcade commit/rewind.
+  const mem = new Map();
+  game.setStorage({
+    getItem: k => (mem.has(k) ? mem.get(k) : null),
+    setItem: (k, v) => mem.set(k, String(v)),
+    removeItem: k => mem.delete(k),
+  });
+  const gameplay = createGameplaySession();
+  const rider = { position: [whut.nodes.dorm[0], 0, whut.nodes.dorm[1]], heading: 0, speed: 0, travel: 0 };
+  const fakeRace = {
+    phase: 'free', paused: false, gameplay, rider,
+    freeRide: () => {}, refreshPreviewRecords: () => {},
+  };
+  const career = createCareerRuntime({
+    race: fakeRace, ready: () => true, resetProfile: () => {}, scheduleSave: () => {},
+    selectRoute: () => {}, launchTrial: () => ({ reason: 'unused' }),
+  });
+  for (const appId of ['schedule', 'map', 'messages']) career.registerApp(appId);
+  let paused = false, courierLeft = 120, currentMinute = null, arcadeHandler = null, arcadeCoins = 0, panels = [];
+  const session = createWhutSession({
+    career,
+    getMapId: () => 'whut',
+    getProfileId: () => 'personal',
+    isOnline: () => false,
+    getPhase: () => 'free',
+    isPaused: () => paused,
+    setPaused: p => { paused = p; },
+    getGameplayActive: () => gameplay.active,
+    requestAttempt: (actionId, params) => Boolean(gameplay.request(actionId, params)),
+    finishAttempt: (id, st, facts) => { gameplay.finish(id, st, facts); },
+    cancelAttempt: (id, reason) => { gameplay.cancel(id, reason); },
+    subscribeResults: fn => gameplay.subscribe(fn),
+    getRider: () => rider,
+    locateRider: (pos, h) => { rider.position = pos; rider.heading = h; rider.speed = 0; },
+    getCourierRemaining: () => courierLeft,
+    setCourierRemaining: v => { courierLeft = v; },
+    advanceCourierElapsed: () => {},
+    getGraph: () => graph,
+    getRideElevation: () => 0,
+    getTrafficElevation: () => () => 0,
+    safeToRide: () => true,
+    isAvailable: () => true,
+    getLanguage: () => 'zh',
+    en: () => false,
+    t: s => s,
+    daySeed: () => 42070,
+    getSkin: () => null,
+    openArcade: opts => { arcadeHandler = opts; return { dispose() { arcadeHandler = null; } }; },
+    panel: (title, text, buttons) => { panels.push({ title, text, buttons }); },
+    closeDialog: () => {},
+    isDialogOpen: () => false,
+    setTripHidden: () => {},
+    setSkipHidden: () => {},
+    setPauseHidden: () => {},
+    setPauseLabel: () => {},
+    setExitHidden: () => {},
+    updateEntry: () => {},
+    onMinuteChange: m => { currentMinute = m; },
+    onArcadeCoin: () => { arcadeCoins++; },
+    clearInput: () => {},
+    focusStage: () => {},
+    closeSettings: () => {},
+    resetView: () => {},
+    pauseTrial: () => { paused = !paused; },
+  });
+  gameplay.register('campus-ride', session.handleRideAttempt);
+  gameplay.register('campus-arcade', session.handleArcadeAttempt);
+  gameplay.register('campus-shuttle', session.handleShuttleAttempt);
+  // Seed legacy revision 2 save and confirm migration + legacyRoom preservation.
+  mem.set('szu-litchi-career-1', JSON.stringify({
+    version: 1,
+    runs: {
+      'whut-day': {
+        id: 'whut-day', packageId: 'whut-day', packageVersion: '2', chapterId: 'morning', nodeId: 'walk',
+        viewRevision: 3, choices: {}, variables: { day: 1, seed: 42070, elapsed: 42 }, completedChapters: [],
+        nextTask: null, lastAttemptId: null, finished: false,
+      },
+    },
+    results: {}, receipts: {},
+  }));
+  session.open(false, 'personal');
+  assert.equal(session.storyActive, true);
+  assert.equal(career.peekRun('whut-day').packageVersion, '4');
+  assert.equal(career.peekRun('whut-day').variables.legacyRoom, true);
+  assert.ok(currentMinute > schoolDay.morning);
+  session.exit();
+  assert.equal(currentMinute, null);
+  // Fresh day 0: verify roll call -> late -> dismissal and arcade rewind/commit.
+  mem.clear();
+  session.open(true, 'personal');
+  assert.equal(session.controls, true);
+  for (let i = 0; i < 6; i++) session.tick(60);
+  assert.ok(currentMinute >= schoolDay.deadline);
+  const mallVenue = mapVenuesFor('whut').find(v => v.id === 'dila-dx');
+  assert.ok(mallVenue);
+  rider.position = [mallVenue.entry[0], 0, mallVenue.entry[1]];
+  rider.speed = 0;
+  session.tick(0.1);
+  const prompt = session.venueAdapter.getSpecialPrompt();
+  assert.ok(prompt?.label.includes('DX'));
+  prompt.run();
+  assert.ok(panels.at(-1).buttons.length >= 1);
+  panels.at(-1).buttons[0][1]();
+  assert.ok(arcadeHandler, 'Arcade scene should open via CareerRunner');
+  arcadeHandler.exit();
+  assert.equal(career.peekRun('whut-day').nodeId, 'roam', 'Arcade cancel rewinds via CareerRunner.rewind');
+  assert.equal(arcadeCoins, 0);
+  session.exit();
+}
+console.log('15 WHUT roadside venues, purchasing ledger and Baigangcheng plaza collisions passed.');

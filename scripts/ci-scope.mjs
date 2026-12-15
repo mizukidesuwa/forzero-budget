@@ -3,14 +3,14 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { checkTypeDirectives } from './lib/source-contracts.mjs';
-import { allChecks, checks, legacyBrowserChecks, localPerformanceChecks, staticChecks } from './verification-catalog.mjs';
+import { allChecks, checks, distinctChecks, localPerformanceChecks, releaseBrowserChecks, staticChecks } from './verification-catalog.mjs';
 import { verificationModules } from './verification-modules.mjs';
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' });
 const version = /^\d+\.\d+\.\d+$/;
 const commitHash = /^[a-f0-9]{40}$/;
 const releaseTag = /^v\d+\.\d+\.\d+$/;
-const docsOrConfig = /^(?:[^/]+\.md|\.github\/.*|\.editorconfig|\.gitignore|LICENSE|server\/README\.md|server\/sound-readme\.txt|src\/.*\.md)$/;
+const docsOrConfig = /^(?:[^/]+\.md|\.editorconfig|\.gitignore|LICENSE|server\/README\.md|server\/sound-readme\.txt|src\/.*\.md)$/;
 const activeCode = /^(?:src\/.*\.(?:js|cjs|css|html)|server\/(?!verify\.mjs$).*\.(?:mjs|cjs))$/;
 const planFiles = new Set([
   'scripts/ci-scope.mjs', 'scripts/verification-catalog.mjs', 'scripts/verification-modules.mjs',
@@ -101,6 +101,10 @@ export function planVerification(files, read = () => [null, null], { release = f
   const selected = new Set();
   const windows = new Set();
   const unknown = [];
+  function selectSource(entry) {
+    for (const id of entry.source) selected.add(id);
+    for (const id of entry.windows) windows.add(id);
+  }
   let sourceChanged = false;
   let lint = false;
   for (const file of files) {
@@ -112,12 +116,10 @@ export function planVerification(files, read = () => [null, null], { release = f
     }
     const test = testFiles.get(file) ??
       (file.startsWith('scripts/fixtures/') ? fixtureTests.find(([path]) => path.test(file))?.[1] : undefined);
-    if (test) {
-      if (!release) {
-        modules.add('verifier');
-        for (const id of test) if (id !== 'hygiene') selected.add(id);
-      }
-      continue;
+    // A verifier can also be an input to other checks declared in verification-modules.mjs.
+    if (test && !release) {
+      modules.add('verifier');
+      for (const id of test) if (id !== 'hygiene') selected.add(id);
     }
 
     const packListOnly = file === 'scripts/build-manifest.mjs' && matchesAfterRedacting(...read(file), packList);
@@ -125,14 +127,15 @@ export function planVerification(files, read = () => [null, null], { release = f
       verificationModules.filter(entry => ['map-packs', 'published-maps'].includes(entry.name)) :
       verificationModules.filter(entry => entry.paths.test(file));
     if (owners.length === 0) {
-      unknown.push(file);
+      if (!test && !file.startsWith('.github/')) unknown.push(file);
       continue;
     }
     sourceChanged ||= activeCode.test(file);
     for (const entry of owners) {
       modules.add(entry.name);
-      for (const id of release ? entry.release : entry.source) selected.add(id);
-      if (!release) for (const id of entry.windows) windows.add(id);
+      if (release) {
+        for (const id of entry.release) selected.add(id);
+      } else selectSource(entry);
     }
   }
 
@@ -140,24 +143,12 @@ export function planVerification(files, read = () => [null, null], { release = f
   if (useFull) {
     if (!release) {
       for (const id of staticChecks) if (!['hygiene', 'desktop-start'].includes(id)) selected.add(id);
-      for (const id of ['browser', 'multiplayer-network']) selected.add(id);
-      windows.add('desktop-start');
+      for (const entry of verificationModules) selectSource(entry);
     } else {
-      for (const id of legacyBrowserChecks) selected.add(id === 'four-player' ? 'multiplayer-host' : id);
+      for (const id of releaseBrowserChecks) selected.add(id === 'four-player' ? 'multiplayer-host' : id);
     }
   }
-  const coveredBy = {
-    'data-rules': 'data',
-    'rider-skins': 'data',
-    'maps-szu': 'maps',
-    'maps-ucl': 'maps',
-    'maps-shunde': 'maps',
-    'browser-startup': 'browser',
-    'map-contract-browser': 'map-package-browser',
-    'map-handoff-browser': 'map-package-browser',
-    'map-lock-browser': 'map-package-browser',
-  };
-  const ids = allChecks.filter(id => selected.has(id) && !selected.has(coveredBy[id]));
+  const ids = distinctChecks(allChecks.filter(id => selected.has(id)));
   const hosted = ids.filter(id => !localPerformanceChecks.has(id));
   return {
     modules: [...modules],

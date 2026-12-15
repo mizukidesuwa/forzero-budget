@@ -19,6 +19,7 @@ import * as game from '../src/test-exports.js';
 import { registerChaseActivity } from '../src/race/chase-activity.js';
 import { resultPolicy } from '../src/race/result-policy.js';
 import { createRideSession } from '../src/ui/ride-session.js';
+import { createModalStack, evaluateStageLocks, routeHotkey } from '../src/ui/stage-modal-router.js';
 
 {
   const {race, onlineRoom, vehicleTunings, hooks} = game.worldState;
@@ -329,7 +330,7 @@ assert.equal(storyContent.route({...params, mapId:'ucl'}), false);
 assert.equal(storyContent.landmark({...params, landmarkId:'no-such-site'}), false);
 assert.equal(storyContent.landmark({...params, landmarkId:game.courierLandmarks('szu')[0].id}), true);
 let pending = null;
-registerTravelActivity(race, {
+const prepareArrival = registerTravelActivity(race, {
   ready:()=>true, inRoom:()=>false, prepare:session.prepareTravel, arrive(){},
   getPending:()=>pending, setPending:value=>{pending=value;},
 });
@@ -337,10 +338,31 @@ const before = race.gameplay.active;
 assert.equal(race.gameplay.requestWithReason('travel', {destination:'szu', mapRevision:'missing'}).reason, 'map-revision-unavailable');
 assert.equal(race.gameplay.requestWithReason('travel', {destination:'szu', targetCourseId:'missing'}).reason, 'route-unavailable');
 assert.equal(race.gameplay.active, before);
-const travel = race.gameplay.request('travel', {destination:'ucl'});
+const localTarget = content.courses.find(course => course.id !== race.event.id);
+const sameMap = race.gameplay.request('travel', {destination:'szu', targetCourseId:localTarget.id});
+assert.equal(race.event.id, localTarget.id, 'Same-map travel must select the requested course');
+assert.deepEqual(race.gameplay.getResult(sameMap.attemptId).facts, {mapId:'szu',courseId:localTarget.id});
+assert.equal(pending, null);
+const station = race.gameplay.request('travel', {destination:'szu'});
+assert.equal(race.gameplay.getResult(station.attemptId).facts.courseId, localTarget.id);
+const londonTarget = mapContent('ucl').courses[1];
+const travel = race.gameplay.request('travel', {destination:'ucl',targetCourseId:londonTarget.id});
 assert.equal(travel.snapshot.mapRevision, mapContent('ucl').mapRevision);
 assert.equal(pending.attemptId, travel.attemptId);
+const cancelledArrival = prepareArrival(travel.attemptId, 'ucl');
 race.gameplay.cancel(travel.attemptId, 'room-entered');
+assert.equal(pending, null);
+const retry = race.gameplay.request('travel', {destination:'ucl',targetCourseId:londonTarget.id});
+assert.equal(prepareArrival(travel.attemptId, 'ucl'), null);
+const arrive = prepareArrival(retry.attemptId, 'ucl');
+assert.equal(race.event.id, localTarget.id, 'Course selection must wait for scene upload');
+scenes.travel('ucl', false);
+cancelledArrival(game.coursesByCampus.ucl[0]);
+assert.equal(race.event.id, localTarget.id);
+assert.equal(race.gameplay.active, retry);
+arrive(game.coursesByCampus.ucl[0]);
+assert.equal(race.event.id, londonTarget.id);
+assert.deepEqual(race.gameplay.getResult(retry.attemptId).facts, {mapId:'ucl',courseId:londonTarget.id});
 assert.equal(pending, null);
 console.log('Versioned content, route/landmark dependencies, rejected requests and travel cancellation passed.');
 
@@ -376,4 +398,124 @@ console.log('An interrupted upload released every staged mesh exactly once.');
   assert.deepEqual([canvas.width,canvas.height],[1,1]);
   fit(390,844,300);
   assert.deepEqual([canvas.width,canvas.height,releases],[1170,2532,4]);
+}
+
+{
+  const baseState = {
+    ready: true,
+    online: false,
+    pendingCampus: false,
+    settingsOpen: false,
+    menuOpen: false,
+    mapOpen: false,
+    clipPlaying: false,
+    schoolDialogue: false,
+    storyDialogue: false,
+    venueDialogue: false,
+    chaseActive: false,
+    chaseLocked: false,
+    courierActive: false,
+    dialogOpen: false,
+    paused: false,
+    documentHidden: false,
+    phase: 'free',
+    roomRacing: false,
+  };
+  const freeLocks = evaluateStageLocks(baseState);
+  assert.equal(freeLocks.freeRunning, true);
+  assert.equal(freeLocks.riding, true);
+  assert.equal(freeLocks.driveEnabled, true);
+  assert.equal(freeLocks.audioEnabled, true);
+  assert.equal(freeLocks.venueAvailable, true);
+  assert.equal(freeLocks.phoneAvailable, true);
+  assert.equal(freeLocks.menuReady, true);
+  assert.equal(freeLocks.seedAvailable, true);
+
+  const menuLocks = evaluateStageLocks({ ...baseState, menuOpen: true });
+  assert.equal(menuLocks.freeRunning, false);
+  assert.equal(menuLocks.riding, false);
+  assert.equal(menuLocks.driveEnabled, false);
+  assert.equal(menuLocks.gamepadEnabled, false);
+  assert.equal(menuLocks.audioEnabled, false);
+  assert.equal(menuLocks.waterRunning, false);
+  assert.equal(menuLocks.venueAvailable, false);
+
+  const schoolDlgLocks = evaluateStageLocks({ ...baseState, schoolDialogue: true });
+  assert.equal(schoolDlgLocks.freeRunning, true);
+  assert.equal(schoolDlgLocks.phoneAvailable, false);
+  assert.equal(schoolDlgLocks.menuReady, false);
+  assert.equal(schoolDlgLocks.audioEnabled, false);
+
+  const onlineRaceLocks = evaluateStageLocks({ ...baseState, online: true, roomRacing: true, phase: 'race' });
+  assert.equal(onlineRaceLocks.freeRunning, false);
+  assert.equal(onlineRaceLocks.riding, true);
+  assert.equal(onlineRaceLocks.gamepadEnabled, true);
+  assert.equal(onlineRaceLocks.seedAvailable, false);
+
+  const keyBase = {
+    code: 'KeyR',
+    defaultPrevented: false,
+    repeat: false,
+    isComposing: false,
+    altKey: false,
+    ctrlKey: false,
+    metaKey: false,
+    shiftKey: false,
+    isFormControl: false,
+    isInteractiveButton: false,
+    isDriveKey: false,
+  };
+  const hotBase = {
+    ready: true,
+    clipPlaying: false,
+    anyDialogOpen: false,
+    settingsOpen: false,
+    pendingCampus: false,
+    mapOpen: false,
+    phoneOpen: false,
+    phoneShowingMap: false,
+    phoneMayOpen: true,
+    venuePromptAvailable: false,
+  };
+
+  assert.equal(routeHotkey({ ...keyBase, code: 'Escape' }, { ...hotBase, phoneOpen: true, anyDialogOpen: true }).action, 'phone-back');
+  assert.equal(routeHotkey({ ...keyBase, code: 'KeyM' }, { ...hotBase, phoneShowingMap: true, mapOpen: true }).action, 'phone-back');
+  assert.equal(routeHotkey({ ...keyBase, code: 'KeyR' }, { ...hotBase, phoneShowingMap: true, mapOpen: true }).action, 'consume');
+  const phoneMap = { ...hotBase, phoneOpen:true, phoneShowingMap:true, mapOpen:true, phoneMayOpen:false };
+  for (const code of ['KeyR','KeyP','KeyM','KeyF','Escape','ShiftLeft','KeyW']) {
+    const input = {...keyBase, code, shiftKey:true, isDriveKey:code === 'ShiftLeft' || code === 'KeyW'};
+    assert.deepEqual(routeHotkey(input, phoneMap), {action:'consume',preventDefault:false,stopPropagation:true}, code);
+  }
+  for (const skip of ['isComposing','isFormControl','defaultPrevented','ctrlKey','altKey','metaKey']) {
+    assert.equal(routeHotkey({...keyBase, [skip]:true}, phoneMap).action, 'none', skip);
+  }
+  assert.equal(routeHotkey({...keyBase, code:'ShiftLeft', isDriveKey:true, shiftKey:true}, hotBase).action, 'drive-press');
+  assert.equal(routeHotkey({ ...keyBase, code: 'KeyT' }, hotBase).action, 'phone-toggle');
+  assert.equal(routeHotkey({ ...keyBase, code: 'Escape' }, { ...hotBase, clipPlaying: true }).action, 'clip-stop');
+  assert.equal(routeHotkey({ ...keyBase, code: 'KeyR' }, { ...hotBase, clipPlaying: true }).action, 'none');
+  assert.equal(routeHotkey({ ...keyBase, code: 'Escape' }, { ...hotBase, anyDialogOpen: true }).action, 'none');
+  assert.equal(routeHotkey({ ...keyBase, code: 'Escape' }, { ...hotBase, mapOpen: true }).action, 'close-map');
+  assert.equal(routeHotkey({ ...keyBase, code: 'Escape' }, hotBase).action, 'open-menu');
+  assert.equal(routeHotkey({ ...keyBase, code: 'KeyE' }, { ...hotBase, venuePromptAvailable: true }).action, 'venue-prompt');
+  assert.equal(routeHotkey({ ...keyBase, code: 'KeyE' }, hotBase).action, 'none');
+  assert.equal(routeHotkey({ ...keyBase, isFormControl: true }, hotBase).action, 'none');
+  assert.equal(routeHotkey({ ...keyBase, code: 'Space', isInteractiveButton: true, isDriveKey: true }, hotBase).action, 'none');
+  assert.deepEqual(routeHotkey({ ...keyBase, code: 'KeyW', isDriveKey: true }, hotBase), { action: 'drive-press', preventDefault: true, stopPropagation: false });
+  assert.equal(routeHotkey({ ...keyBase, code: 'KeyV' }, hotBase).action, 'cycle-camera');
+  assert.equal(routeHotkey({ ...keyBase, code: 'KeyM' }, hotBase).action, 'open-map');
+  assert.equal(routeHotkey({ ...keyBase, code: 'KeyP' }, hotBase).action, 'pause-trial');
+  assert.equal(routeHotkey({ ...keyBase, code: 'KeyF' }, hotBase).action, 'recover-trial');
+  assert.equal(routeHotkey({ ...keyBase, code: 'KeyB' }, hotBase).action, 'ring-bell');
+
+  const stack = createModalStack();
+  stack.push('menu', 'home');
+  stack.push('settings', 'menu');
+  assert.equal(stack.depth, 2);
+  assert.equal(stack.has('menu'), true);
+  assert.deepEqual(stack.top(), { id: 'settings', origin: 'menu' });
+  assert.deepEqual(stack.pop('menu'), { id: 'menu', origin: 'home' });
+  assert.equal(stack.depth, 1);
+  stack.clear();
+  assert.equal(stack.depth, 0);
+  console.log('Stage lock matrix, hotkey router and modal stack passed.');
 }

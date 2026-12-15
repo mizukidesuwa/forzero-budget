@@ -80,6 +80,7 @@
       <div class="map-head"><button class="float-button" id="mapReturn" type="button" aria-keyshortcuts="M">返回骑行</button><h2 id="mapTitle">校园俯视地图</h2><span id="mapLegend">橙色是 player</span></div>
       <div class="map-plate">
         <button type="button" id="phonePlace" hidden></button>
+        <button type="button" id="mapVenueAction" hidden></button>
         <canvas id="bigMap" aria-label="俯视地图，显示校园道路、湖泊、教学楼、检查点和骑手位置">校园俯视地图</canvas>
         <div id="mapReplay" class="map-replay" hidden>
           <button id="replayPlay" class="action" type="button">播放</button>
@@ -170,6 +171,14 @@
       <div class="school-head"><small>武理的一天</small><button type="button" class="action" id="schoolClose">退出剧情</button></div>
       <h2 id="schoolTitle" tabindex="-1"></h2>
       <p id="schoolText"></p><div id="schoolActions"></div>
+    </dialog>
+    <dialog id="venueDialog" class="settings-dialog" aria-labelledby="venueTitle" aria-describedby="venueText">
+      <div class="venue-head"><span class="venue-kind" id="venueKind"></span><small id="venueDistrict"></small><button type="button" class="action" id="venueClose">返回骑行</button></div>
+      <h2 id="venueTitle" tabindex="-1"></h2>
+      <p id="venueText"></p>
+      <div id="venueReceipt" hidden></div>
+      <div id="venueItems"></div>
+      <div class="venue-foot"><button type="button" class="action" id="venueLeave">继续骑行</button></div>
     </dialog>
     <button class="float-button" id="menuButton" type="button" aria-controls="gameMenu" aria-haspopup="dialog" aria-keyshortcuts="Escape"><svg class="menu-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h12"/></svg>菜单</button>
     <button class="float-button" id="stationShortcut" type="button" hidden>选择目的地</button>

@@ -1,4 +1,5 @@
 // @ts-check
+import { venueLedgerSummary } from './map-venues.js';
 /** @type {Readonly<Record<string,string>>} */
 export const schoolEnglish=Object.freeze({
   '今天自由安排':'Make my own plans','翘掉早八，睡到午饭':'Sleep until lunch','先去别处逛逛':'Go exploring',
@@ -53,5 +54,6 @@ export function englishSchoolMessage(id,day,choices,facts) {
   const afternoon=meeting==='none'||!choices.notice?'':choices.notice==='decline'?'Excused from the meeting.':meeting==='cancel'?'A trip to Pegasus for nothing.':
     meeting==='online'?'One very short call.':'One meeting about having fewer meetings.';
   const night=choices.again==='last'?'Three last games.':choices.game==='one'?'Just one game this time.':'';
-  return ['Today’s recap',morning+afternoon+(night?'\n'+night:'')+(log?.studied?' Studied '+(log.studyMinutes?log.studyMinutes+' minutes.':'at the library.'):'')+'\nLights out at 23:00.'];
+  const spent=log?.purchases?.length?'\n'+venueLedgerSummary({purchases:log.purchases},true).text:'';
+  return ['Today’s recap',morning+afternoon+(night?'\n'+night:'')+(log?.studied?' Studied '+(log.studyMinutes?log.studyMinutes+' minutes.':'at the library.'):'')+spent+'\nLights out at 23:00.'];
 }

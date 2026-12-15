@@ -2,13 +2,14 @@ import {readThread} from '../race/story-mail.js';
 import {schoolDay as rules} from '../data/whut-day.js';
 import {meetingPlace,rollSeconds,schoolClock as clock,updateAgenda,conclude} from '../data/whut-agenda.js';
 import {answerMessage,letter,roadMessage,people} from '../data/whut-messages.js';
-import {outing,availableEvent} from '../data/whut-events.js';
+import {outing,availableEvent,ruleText} from '../data/whut-events.js';
 import {resolvePlace} from './story-visit.js';
 import {casualMessage} from '../data/whut-chats.js';
 import {lifeEvent} from '../data/whut-life.js';
 import {rememberChoice} from '../data/story-calendar.js';
 import {lessonPhase,canStudy,library,courseFor} from '../data/whut-schedule.js';
-import {ruleText} from './whut-board.js';
+import {mapVenueByStoryNode,venueLedgerSummary} from '../data/map-venues.js';
+import {ROAD_Y} from '../core/math.js';
 
 const statuses={
   accepted:['已接受','Accepted'],declined:['已拒绝','Declined'],expired:['已过期','Expired'],
@@ -61,6 +62,8 @@ export function schoolPhone({day,diary,story,state,checkpoint,depart,copy,en,t,p
     items.push({label:'23:00　'+text('智园宿舍断电','Zhiyuan lights out')+'  ›',place:'dorm'});
     items.push({label:text('校车','Shuttle')+'\n'+Object.values(rules.stops).map(t).join(' → ')});
     items.push({label:text('明早 ','Tomorrow ')+text(nextClass.subject,nextClass.en)+'　'+t(nextClass.name)});
+    const spent=venueLedgerSummary({purchases:diary.purchases??[]},en());
+    if(spent.count)items.push({label:spent.text});
     for(const thread of ['room','class','project'])if(diary.mail.letters.some(m=>m.thread===thread)){
       items.push({thread,label:chatName(thread)+'  ›'});
     }
@@ -84,7 +87,9 @@ export function schoolPhone({day,diary,story,state,checkpoint,depart,copy,en,t,p
       !(id==='library'&&(diary.studied||minute>=library.closes));
     const node=id===course.place?course.node:({east:'teach4',pegasus:'horse',mall:'mall',library:'library',
       dorm:'dorm',jianhu:'jh',canteen:'canteen',stadium:'trackE'})[id];
-    return {place,arrival:node?point(node):undefined,label:t(target.name),action:allowed?text('导航','Navigate'):'',warning:warning(),
+    const roadside=id===course.place?null:mapVenueByStoryNode('whut',id);
+    const arrival=roadside?[roadside.entry[0],ROAD_Y,roadside.entry[1]]:node?point(node):undefined;
+    return {place,arrival,label:t(target.name),action:allowed?text('导航','Navigate'):'',warning:warning(),
       confirm(){
         const now=state();
         if(allowed&&now.valid&&now.owner===owner&&now.task===task&&resolvePlace(place)&&minute===now.minute)depart(route,minute);
@@ -190,7 +195,7 @@ export function schoolPhone({day,diary,story,state,checkpoint,depart,copy,en,t,p
       if(!no&&'mode' in road)depart('free',minute,null,true);
     }else if(id!=='seat')depart(id,minute,option);
   }
-  return {schedule,location,update,get version(){return version;},
+  return {schedule,location,update,get version(){return version;},get minute(){return state().minute;},
     conclude(id,result){conclude(diary,id,result);version++;},
     act(id){
       const {valid,minute}=state();

@@ -42,6 +42,7 @@ export function createMedalTravelController({
   setPriorTimestamp,
   setCameraRevision,
   getZoomMap,
+  onBeforeTravel,
 }) {
   function renderMedalSection(listEl, items, canJump) {
     if (!listEl) return;
@@ -210,10 +211,7 @@ export function createMedalTravelController({
     });
   }
 
-  function requestTravel() {
-    if (!canTravel() || ui.travelDialog.open) return;
-    clearInput();
-    if (!atTravelPoint()) { arriveAtStation(); updateHud(); return; }
+  function showTravelModal(focusDestination) {
     refreshInstalledMapRevisions();
     setText(ui.travelStation, campuses[getActiveCampus()].station);
     const choices = Object.entries(campuses).filter(([id]) => id !== getActiveCampus()).map(([id, site]) => {
@@ -231,6 +229,7 @@ export function createMedalTravelController({
       button.addEventListener('click', () => {
         if (!canTravel() || !atTravelPoint() || !ui.travelDialog.open) return;
         ui.travelDialog.close();
+        onBeforeTravel?.();
         depart(id);
         ui.notice.hidden = false;
         setRawText(ui.notice, message`正在前往${translate(site.name)}…`);
@@ -241,6 +240,26 @@ export function createMedalTravelController({
     ui.travelChoices.replaceChildren(...choices);
     ui.travelDialog.showModal();
     preloadDestinations();
+    if (focusDestination) {
+      const target = ui.travelChoices.querySelector(`[data-destination="${focusDestination}"]`);
+      if (target instanceof HTMLElement) target.focus();
+    }
+  }
+
+  function requestTravel() {
+    if (!canTravel() || ui.travelDialog.open) return;
+    clearInput();
+    onBeforeTravel?.();
+    if (!atTravelPoint()) { arriveAtStation(); updateHud(); return; }
+    showTravelModal();
+  }
+
+  function openTravelDialog({ focusDestination } = {}) {
+    if (!canTravel() || ui.travelDialog.open) return;
+    clearInput();
+    onBeforeTravel?.();
+    if (!atTravelPoint()) { arriveAtStation(); updateHud(); }
+    showTravelModal(focusDestination);
   }
 
   // Travel still prepares the chosen destination before uploading its scene.
@@ -277,6 +296,7 @@ export function createMedalTravelController({
     atTravelPoint,
     arriveAtStation,
     requestTravel,
+    openTravelDialog,
     preloadDestinations,
     updateTravelButton,
     updateCampusLabels,

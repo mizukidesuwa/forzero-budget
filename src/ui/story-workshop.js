@@ -7,6 +7,7 @@ import { mapDefinition } from '../data/maps.js';
 import { storyFileKey } from '../race/career-store.js';
 import { parseStoryFile } from '../race/story-package.js';
 import { bindText, message, setText, translate } from './language.js';
+import { subscribeSaveRestored } from './save-sync.js';
 
 const activityNames = {visit:'到达地标', 'time-trial':'计时赛', courier:'定点投递', travel:'旅行' };
 const startErrors = {
@@ -86,8 +87,7 @@ export function installStoryWorkshop({ career, race, openSettings, closeSettings
   }
 
   function showWorkshop() {
-    openSettings();
-    document.querySelector('[aria-controls="settingsFiles"]').click();
+    openSettings('display', 'settingsFiles');
     panel.open = true;
     panel.scrollIntoView({ block:'nearest' });
   }
@@ -200,11 +200,9 @@ export function installStoryWorkshop({ career, race, openSettings, closeSettings
       render();
     } catch (error) { render(message`剧情导入失败，${error.message}`); }
   });
-  const previousSaveHook = worldState.hooks.onSaveRestored;
-  worldState.hooks.onSaveRestored = info => {
-    previousSaveHook?.(info);
+  subscribeSaveRestored(info => {
     if (info?.storyChanged) syncFromStorage({ force: true });
-  };
+  });
   byId('rcStoryWorkshop').addEventListener('click',showWorkshop);
   formal.addEventListener('click', () => activate(personalProfileId));
   rehearsal.addEventListener('click', () => activate('rehearsal'));
@@ -228,6 +226,7 @@ export function installStoryWorkshop({ career, race, openSettings, closeSettings
     get dialogue(){return scene.open;},
     get target(){return visit.target;},
     get line(){return visit.target?[race.rider.position,visit.target]:null;},
+    openWorkshop: showWorkshop,
     tick(dt){
       if(!runner)return;
       if(builtins.some(item=>item.active())){release();render();return;}

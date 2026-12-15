@@ -92,6 +92,7 @@ export function plantAvenues(layout,solids,layoutBounds) {
     // planters flank each court, outside its crossing streets.
     for(const {x,z,rx,rz,form} of survey.courts) {
       if(form==='ring')continue;
+      const mallCourt=Math.hypot(x+1265,z-1135)<120;
       for(const s of [-1,1])for(let i=-1;i<=1;i++) {
         const u=x+s*(rx-6),v=z+i*rz*.66;
         if(!clear(u,v,4.4))continue;
@@ -99,7 +100,11 @@ export function plantAvenues(layout,solids,layoutBounds) {
         emitAzaleaBed({x:u,y:.26,z:v,size:1.4,yaw:0,flowering:true},{foliage});
         if(i!==0)emitFloweringTree({x:u,y:.12,z:v,size:1.4,yaw:s*i,cherry:true},{scenery,foliage});
         else emitParkBench({x:u-s*3.95,z:v,yaw:-s*Math.PI/2},{scenery});
-        indexSolid(campusFootprint(u,v,7,4));
+        if(mallCourt) {
+          put(u,v,6.8,3.7,0,1.1);
+          if(i!==0)treeSites.push({x:u,z:v,r:2.8,color:2});
+          else put(u-s*3.95,v,.8,2.1,0,.95);
+        } else indexSolid(campusFootprint(u,v,7,4));
       }
     }
   }

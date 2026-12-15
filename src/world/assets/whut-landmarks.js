@@ -216,6 +216,7 @@ export function emitBaigangMall(site,sinks) {
   wing(0,0,w*.83,depth*.76,6,'#596d77',{glass:true,storey:5.3});
   wing(w*.19,-depth*.19,w*.27,depth*.41,24,'#9e9894',{shade:.66,bay:2.46});
   for(let i=0;i<7;i++)box([0,5.3*i+.28,front],[w*.88,1.6,5],i%2?silver:limestone);
+  solid(0,front,w*.88,5,1.1);
   for(let i=-6;i<=6;i++){
     const x=i*w*.064;
     box([x,17,front+2.76],[.63,30,1.6],white);
@@ -253,6 +254,55 @@ export function emitBaigangMall(site,sinks) {
     inscription(s>0?'电玩  3F':'美食  B1','WEIJIA',2.54,u,3.18,front+14.39);
     solid(u,front+14,2.6,.75,4.8);
     lamp(p(u,3.55,front+15));
+  }
+  emitBaigangPlazaProps(site,sinks);
+}
+
+/** Small forecourt bollards, planters, seating, bins and bike racks off the street.
+ * @param {Lot} site @param {Sinks} sinks */
+function emitBaigangPlazaProps(site,sinks) {
+  const {box,solid,p,scenery}=house(site,sinks);
+  const stone='#cfc5b4',dark='#2f3942',wood='#9e6b43',steel='#7c8a94',shrub='#4c7648';
+  // Stone/steel anti-vehicle bollards along the forecourt edge, keeping stairs & entrances clear.
+  for(const u of [-48,-42,-36,-21,-14,14,24,34,42]) {
+    box([u,.45,78.5],[.38,.9,.38],stone);
+    box([u,.92,78.5],[.4,.08,.4],steel);
+    solid(u,78.5,.55,.55,1.0);
+  }
+  // Raised plaza planter boxes.
+  for(const [u,v] of [[-24,64],[24,64],[-44,67],[44,67]]) {
+    box([u,.36,v],[3.2,.72,1.4],stone);
+    box([u,.73,v],[2.8,.08,1.05],dark);
+    box([u,.92,v],[2.6,.4,.9],shrub);
+    solid(u,v,3.2,1.4,1.12);
+  }
+  // Outdoor cafe table & bench clusters.
+  for(const [u,v] of [[-35,65],[-35,72],[34,65]]) {
+    box([u,.72,v],[1.1,.08,1.1],wood);
+    box([u,.36,v],[.18,.72,.18],dark);
+    for(const s of [-1,1]) {
+      box([u+s*.88,.42,v],[.42,.08,1.15],wood);
+      box([u+s*.88,.21,v],[.36,.42,.9],dark);
+    }
+    solid(u,v,2.2,1.5,.9);
+  }
+  // Dual-bin plaza waste stations.
+  for(const [u,v] of [[-21,58.5],[21,58.5],[-48,73],[45,73]]) {
+    box([u,.52,v],[.9,1.04,.55],dark);
+    box([u-.22,1.06,v],[.38,.08,.5],steel);
+    box([u+.22,1.06,v],[.38,.08,.5],'#2d7d63');
+    solid(u,v,.95,.6,1.1);
+  }
+  // Compact forecourt bike racks.
+  for(const u of [-50,50]) {
+    box([u,.05,62],[4.4,.08,.7],dark);
+    for(let k=-2;k<=2;k++) {
+      const rx=u+k*.9;
+      scenery.tube(p(rx,.08,61.65),p(rx,.72,61.65),.045,.045,steel,6);
+      scenery.tube(p(rx,.72,61.65),p(rx,.72,62.35),.045,.045,steel,6);
+      scenery.tube(p(rx,.72,62.35),p(rx,.08,62.35),.045,.045,steel,6);
+    }
+    solid(u,62,4.5,1.6,1.0);
   }
 }
 

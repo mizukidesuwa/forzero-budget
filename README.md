@@ -12,14 +12,21 @@
 
 ## 直接下载游玩（玩家入口）
 
-**[下载 FORZERO 5.10.2 全屏菜单与闪送导航](https://github.com/mizukidesuwa/forzero-budget/releases/tag/v5.10.2)** · [在线游玩](https://mizukidesuwa.github.io/forzero-budget/) · [版本变更](CHANGELOG.md)
+**[下载 FORZERO 5.10.3 地图路边交互点与武理试点](https://github.com/mizukidesuwa/forzero-budget/releases/tag/v5.10.3)** · [在线游玩](https://mizukidesuwa.github.io/forzero-budget/) · [版本变更](CHANGELOG.md)
 
-- **Windows 免安装完整版（强烈推荐，开箱即联机）**：下载 `forzero-budget-windows-x64-5.10.2.zip`（内置便携 `runtime\node.exe`），完整解压后双击 **`启动游戏.bat`** 即可直接本地自动存档与建房联机，**无需电脑提前安装 Node.js**。
-- **轻量跨平台版（需自备 Node.js 22+）**：下载 `forzero-budget-5.10.2.zip`，适合已安装 Node.js 22+ 或自行部署常驻服的用户。
-- **手机离线单文件版**：下载 `forzero-budget-mobile-5.10.2.html`，直接用手机浏览器打开即可离线游玩。
-- **香港 · 大潭笃水塘 & 柏架山道已内置**。打开「地图与旅行」，到站后在「选择目的地」中选择香港即可前往百年抽水站，无需下载或导入。创作者仍可[单独下载地图源文件](https://github.com/mizukidesuwa/forzero-budget/releases/download/v5.10.2/tai-tam-tuk.json)。
-- **地图作者套件**下载 `forzero-map-author-kit-5.10.2.zip`。其中有格式指南、可导入的剧情示例 `phone-story.json`、离线摆放器、资产目录和同版本建模源码。
+- **Windows 免安装完整版（强烈推荐，开箱即联机）**：下载 `forzero-budget-windows-x64-5.10.3.zip`（内置便携 `runtime\node.exe`），完整解压后双击 **`启动游戏.bat`** 即可直接本地自动存档与建房联机，**无需电脑提前安装 Node.js**。
+- **轻量跨平台版（需自备 Node.js 22+）**：下载 `forzero-budget-5.10.3.zip`，适合已安装 Node.js 22+ 或自行部署常驻服的用户。
+- **手机离线单文件版**：下载 `forzero-budget-mobile-5.10.3.html`，直接用手机浏览器打开即可离线游玩。
+- **香港 · 大潭笃水塘 & 柏架山道已内置**。打开「地图与旅行」，到站后在「选择目的地」中选择香港即可前往百年抽水站，无需下载或导入。创作者仍可[单独下载地图源文件](https://github.com/mizukidesuwa/forzero-budget/releases/download/v5.10.3/tai-tam-tuk.json)。
+- **地图作者套件**下载 `forzero-map-author-kit-5.10.3.zip`。其中有格式指南、可导入的剧情示例 `phone-story.json`、离线摆放器、资产目录和同版本建模源码。
 - **源码与自行构建**　在仓库根目录依次运行 `npm ci` 和 `npm run build:release`。构建产物和校验方法见[构建与迁移指南](FORZERO-WORK-GUIDE.md)。
+
+### 5.10.3 地图路边交互点与武理试点
+
+- 新增**地图级标准可交互地点玩法**，并以**武汉理工大学**为首个试点，接入 **15 处路边交互点**（佰港城滴蜡DX、智苑/慧苑/越苑/韵苑/恬苑/莘子苑六座食堂、佰港城商业街、智园服务站、东院生活服务点、南湖/西院/东院三座图书馆、智园宿舍、飞马广场）与 **4 座校车站地图标点**。
+- **路边停稳交互，不占车道**：建筑模型原地保留，所有进入标识、3D 路边低浮标地环和触发圈均位于道路外侧，靠近停稳后点击按钮或按 **E** 即可进入；计时赛、车队赛、追捕和联机模式自动隐藏 3D 标记，不影响骑行与固定赛道。
+- **自由与剧情双模式、消费账单**：不引入体力或车速加成。自由骑行和《武理的一天》均可随时在食堂、商铺、图书馆和滴蜡DX 消费；手机新增「地点与消费」查看消费清单与点击导航，全屏地图支持点选地点直接开启沿路转向导航；《武理的一天》消费自动汇总到今日小结，在地点或滴蜡DX 内按 **Esc** 只回到路面骑行。
+- **维佳佰港城外场碰撞与广场小物件**：补齐北侧外广场原有花坛、樱花树、长椅、自行车架、快递柜和花池的碰撞箱，修补台阶与亭子脚下的石砖地坪断层，并新增带碰撞箱的阻车石柱、花箱、户外桌椅、垃圾桶和车架。
 
 ### 5.10.2 全屏菜单与闪送导航
 
@@ -205,18 +212,18 @@ Windows 安装 Chrome 后可运行 `.\启动游戏.bat --window` 打开独立游
 ### 1. 桌面完整版（推荐，支持本地自动存档与好友联机）
 
 在 Windows 上安装了 Chrome 的玩家，还可以在游戏目录的终端运行 `.\启动游戏.bat --window` 打开独立游戏窗口。它使用专用的浏览器配置，减少后台进程，内存紧张时可能花更多时间回收对象。普通双击仍使用默认浏览器。两种启动方式共用本安装的磁盘存档。切换前先关闭原窗口，等本地服务退出。只存在于原浏览器的内容可先在设置中导出。未找到 Chrome 时会打开默认浏览器。
-- 从 GitHub Releases 下载并完整解压 **`forzero-budget-windows-x64-5.10.2.zip`**（免装 Node.js）或轻量版 `forzero-budget-5.10.2.zip`：
+- 从 GitHub Releases 下载并完整解压 **`forzero-budget-windows-x64-5.10.3.zip`**（免装 Node.js）或轻量版 `forzero-budget-5.10.3.zip`：
   - **Windows 一键启动**：双击 **`启动游戏.bat`**（优先调用包内 `runtime\node.exe`，自动启动本地应用壳并将存档同步至 `save/player-data.json`，关闭网页约 8 秒后后台自动退出；若轻量版未检测到 Node.js 会降级打开 `index.html`）。
   - **直接浏览器游玩**：直接用现代浏览器打开 `index.html`（支持 `file://` 离线单人游玩与导入/导出 JSON 备份）。
   - **常驻服务部署**（需要 Node.js 22+）：
     ```sh
-    cd forzero-budget-5.10.2
+    cd forzero-budget-5.10.3
     HOST=127.0.0.1 PORT=8787 node server.mjs
     ```
 
 ### 2. 手机单文件离线版
 - 在「设置 → 显示」可选择自动、原生或指定短边尺寸（540、720、900、1080、1440 像素）。选项下方显示实际渲染尺寸。旧版清晰和性能设置会继续生效，直到手动改选。若手机浏览器把新版离线文件作为独立存储空间，可在旧文件中导出存档，再到新版设置中导入。
-- 下载 `forzero-budget-mobile-5.10.2.html`。手机浏览器可直接打开，支持竖屏与横屏触屏。
+- 下载 `forzero-budget-mobile-5.10.3.html`。手机浏览器可直接打开，支持竖屏与横屏触屏。
 
 ### 3. 本地构建与自动化测试
 

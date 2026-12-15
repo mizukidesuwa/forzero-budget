@@ -5,12 +5,20 @@ export const desktopInstallId = installId && /^[a-f0-9]{64}$/.test(installId) ? 
 
 /** @typedef {Pick<Storage, 'length' | 'key' | 'getItem' | 'setItem' | 'removeItem'> & { keys?: () => string[] }} PlayerStorage */
 
-/** @returns {PlayerStorage | null} */
-export function browserPlayerStorage() {
-  let storage;
-  try { storage = globalThis.localStorage; } catch { return null; }
-  if (!storage || !desktopInstallId) return storage ?? null;
-  const prefix = `forzero-install:${desktopInstallId}:`;
+/** @param {string | null} id */
+export function installStoragePrefix(id) {
+  return id ? `forzero-install:${id}:` : '';
+}
+
+/**
+ * Wrap a raw Storage implementation with installation-scoped key prefixing.
+ * @param {Storage | null | undefined} storage
+ * @param {string | null} id
+ * @returns {PlayerStorage | null}
+ */
+export function createPrefixedStorage(storage, id) {
+  if (!storage || !id) return storage ?? null;
+  const prefix = installStoragePrefix(id);
   const keys = () => {
     const own = [];
     for (let i = 0; i < storage.length; i++) {
@@ -27,4 +35,11 @@ export function browserPlayerStorage() {
     setItem: (key, value) => storage.setItem(prefix + key, value),
     removeItem: key => storage.removeItem(prefix + key),
   };
+}
+
+/** @returns {PlayerStorage | null} */
+export function browserPlayerStorage() {
+  let storage;
+  try { storage = globalThis.localStorage; } catch { return null; }
+  return createPrefixedStorage(storage, desktopInstallId);
 }

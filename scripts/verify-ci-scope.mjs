@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { planVerification } from './ci-scope.mjs';
 import { checkTypeDirectives } from './lib/source-contracts.mjs';
-import { checks, fastChecks, legacyBrowserChecks, localPerformanceChecks, releaseAllChecks, staticChecks } from './verification-catalog.mjs';
+import { checks, distinctChecks, fastChecks, legacyBrowserChecks, localPerformanceChecks, releaseAllChecks, staticChecks } from './verification-catalog.mjs';
 import { PERFORMANCE_BUDGET, assertPerformanceReport, isSoftwareRenderer } from './lib/performance-budget.mjs';
 import { compareRides } from './lib/ride-comparison.mjs';
 import { verificationModules } from './verification-modules.mjs';
@@ -63,6 +63,17 @@ assert.equal(jsonOnlyPlan.tools, true, 'Checks importing build tools (e.g. map-p
 planned(['src/world/maps/packs/new-map.json'], ['map-published-browser'], { release: true });
 planned(['src/world/maps/packs/tai-tam-tuk.json'], ['map-packages','tai-tam-tuk','map-published-browser']);
 planned(['scripts/generate-tai-tam-tuk.mjs'], ['tai-tam-tuk']);
+planned(['scripts/generate-tai-tam-tuk.mjs'], ['map-published-browser'], { release: true });
+planned(['.github/workflows/pages.yml'], []);
+planned(['.github/workflows/pages.yml'], ['pages-pwa'], { release: true });
+planned(['scripts/verify-pages-pwa.mjs'], ['pages-pwa'], { release: true });
+planned(['scripts/verify-drafting-ai.mjs'], ['drafting-ai', 'deterministic-race']);
+planned(['scripts/verify-drafting-ai.mjs'], ['ride-presentation'], { release: true });
+const campusFile = 'scripts/verify-campuses.mjs';
+const campusEntries = Object.keys(checks).filter(id => checks[id].args[0] === campusFile);
+const campusVerifier = planned([campusFile], [...campusEntries, 'maps', 'map-assets-perf', 'runtime-parity']);
+assert.equal(campusVerifier.build, true);
+planned(['scripts/verify-campuses.mjs'], ['campus-browser'], { release: true });
 planned(['src/world/maps/packs/tai-tam-tuk.json'], ['map-published-browser'], { release: true });
 for (const file of ['src/entry.js', 'src/world/map-packages.js']) {
   for (const release of [false, true]) {
@@ -86,17 +97,39 @@ for (const file of ['src/ui/map-author-editor.html', 'src/ui/map-workshop-editor
   planned([file], ['map-author-editor','map-contract-browser','map-handoff-browser','map-lock-browser','map-published-browser'], { release:true });
 }
 planned(['src/ui/settings-dialog.js', 'src/ui/app.js'], ['browser', 'ui', 'deterministic-race', 'multiplayer-network', 'save', 'mobile-lifecycle']);
+planned(['src/ui/stage-modal-router.js'], ['runtime-architecture', 'browser-startup', 'ui']);
+planned(['src/ui/stage-modal-router.js'], ['ui'], {release:true});
 assert.equal(planned(['src/world/assets/quarry-block.js'], ['assets', 'asset-authoring', 'maps', 'maps-shunde2', 'map-assets-perf', 'map-packages']).lint, true);
 
+const fullSource = filePlan([], {}, { full: true });
+const registeredSource = verificationModules.flatMap(entry => entry.source);
+const registeredWindows = verificationModules.flatMap(entry => entry.windows);
+const sourceIds = [...fullSource.node, ...fullSource.browser, ...fullSource.localPerformance];
+assert.deepEqual(distinctChecks([...sourceIds, ...registeredSource]), sourceIds,
+  'Full source plan must cover every source check in verification-modules.mjs');
+assert.deepEqual([...fullSource.windows].sort(), [...new Set(registeredWindows)].sort());
+assert.ok(fullSource.node.includes('maps-shunde2'));
+assert.ok(fullSource.windows.includes('desktop-start') && !fullSource.node.includes('desktop-start'));
+assert.ok(fullSource.browser.includes('multiplayer-network') && !fullSource.browser.includes('browser-startup'));
+assert.ok(fullSource.browser.includes('map-published-browser') && fullSource.browser.includes('ui'));
+assert.ok(fullSource.lint && fullSource.tools && fullSource.build);
 for (const file of ['src/future-module/new-contract.js', 'scripts/build.mjs']) {
   const fallback = filePlan([file]);
   assert.deepEqual(fallback.unknown, [file]);
   assert.equal(fallback.full, true);
   assert.ok(fallback.node.includes('runtime-parity') && fallback.browser.includes('browser'));
+  assert.deepEqual(ids(fallback), ids(fullSource), file + ' must trigger the full source plan');
 }
 const full = filePlan([], {}, { full: true, release: true });
 assert.equal(full.full, true);
-assert.equal(full.browser.length, 14);
+const registeredRelease = verificationModules.flatMap(entry => entry.release);
+const expectedBrowsers = distinctChecks([...legacyBrowserChecks, ...registeredRelease])
+  .filter(id => !localPerformanceChecks.has(id))
+  .map(id => id === 'four-player' ? 'multiplayer-host' : id).sort();
+assert.deepEqual([...full.browser].sort(), expectedBrowsers, 'Full CI release must cover focused release checks');
+assert.ok(full.browser.includes('multiplayer-host') && !full.browser.includes('four-player'));
+const unknownRelease = filePlan(['src/future-module/new-contract.js'], {}, { release: true });
+assert.deepEqual(unknownRelease.browser, full.browser, 'Unknown paths require the same release coverage as a missing base');
 assert.ok(full.browser.includes('mobile-lifecycle'));
 planned(['src/ui/render-loop.js'],['mobile-lifecycle']);
 assert.ok(full.browser.includes('touch-travel'));
@@ -196,7 +229,10 @@ const releaseIds = dryRun('--release-all').map(step => step.id);
 assert.deepEqual(releaseIds, dryRun().map(step => step.id));
 assert.deepEqual(releaseIds, releaseAllChecks);
 assert.equal(new Set(releaseIds).size, releaseIds.length);
-for (const required of [...staticChecks, 'maps-shunde2', ...legacyBrowserChecks, 'map-published-browser', 'pages-pwa']) {
+assert.deepEqual(releaseIds.filter(id => checks[id].browser && !localPerformanceChecks.has(id))
+  .map(id => id === 'four-player' ? 'multiplayer-host' : id).sort(), expectedBrowsers,
+  'Local and hosted release suites must agree after the multiplayer substitution');
+for (const required of [...staticChecks, 'maps-shunde2', ...legacyBrowserChecks, 'map-published-browser', 'pages-pwa', 'ride-presentation']) {
   assert.ok(releaseIds.includes(required), `Full release suite must include ${required}`);
 }
 assert.deepEqual(dryRun('--hardware').map(step => step.id), [...localPerformanceChecks]);
