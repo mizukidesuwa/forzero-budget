@@ -122,7 +122,7 @@ assert.equal(archive.filter(row => row.run.score?.attemptId === unavailable.scor
 assert.equal(archive.find(row => row.run.score?.attemptId === unavailable.score.attemptId).reason, '规则未核实');
 assert.deepEqual(archive.find(row => row.run.score?.attemptId === unavailable.score.attemptId).run.splits, old.splits);
 
-for (const rulesRevision of ['ride-controls-v2', 'ride-controls-v4', 'ride-controls-v5']) {
+for (const rulesRevision of ['ride-controls-v2', 'ride-controls-v4', 'ride-controls-v5', 'ride-controls-v6']) {
   const attemptId = 'previous-physics-run-' + rulesRevision;
   const previousPhysics = { ...old, score: { ...old.score, rulesRevision, attemptId } };
   const previousPhysicsKey = checkpointRecordKey(course, 'bike', environment, rulesRevision);

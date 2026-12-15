@@ -45,6 +45,126 @@ function makeRig(vehicle, weather, grade = 0, parts = {}) {
 }
 
 
+function verifyV7Dynamics() {
+  const full = { ...neutral, gas: true, sprint: true };
+  const run = (rig, input, steps) => { for (let i=0;i<steps;i++) rig.tick(input); };
+  const stock = makeRig('ebike','day'), held = makeRig('ebike','day');
+  for (let i=0;i<1200;i++) {
+    stock.tick({...full,sprint:false});
+    held.tick(full);
+    assert.equal(held.rider.speed, stock.rider.speed);
+    assert.equal(held.rider.skill,'');
+    assert.equal(held.rider.skillForce,1);
+    assert.equal(held.rider.skillLimit,1);
+    assert.equal(held.rider.energy,1);
+    assert.equal(held.rider.overheat,0);
+  }
+  assert.ok(Math.abs(held.rider.speed - 25/3.6) < 1e-9);
+  for (const motor of ['standard','smooth','torque','capacitor']) {
+    held.rider.tuning = game.buildVehicleTuning('ebike',{motor});
+    held.tick(full);
+    assert.equal(held.rider.skill,'超频');
+    held.rider.tuning = game.buildVehicleTuning('ebike',{motor:'stock',thermal:'quickCooling'});
+    held.tick(full);
+    assert.equal(held.rider.skill,'');
+    assert.equal(held.rider.skillLimit,1);
+  }
+  const cap = makeRig('ebike','day',0,{motor:'capacitor',thermal:'regenTuning'});
+  run(cap,full,420);
+  assert.ok(cap.rider.overheat > 0 && cap.rider.overclockLocked, 'An unlimited capacitor cannot bypass overheat');
+  const compound = makeRig('ebike','rain',0,{motor:'rocket',tyres:'glue'});
+  compound.rider.speed=10;
+  run(compound,{...full,steering:1},120);
+  assert.ok(compound.rider.slip > .1 && compound.rider.rearGrip < compound.rider.tuning.roadGrip);
+  const slope = makeRig('ebike','day',-.16);
+  run(slope,full,480);
+  assert.ok(slope.rider.speed>25/3.6 && slope.rider.skillForce===1);
+  for (const kind of vehicles) {
+    const rig = makeRig(kind,'day');
+    run(rig,right,20);
+    assert.ok(rig.rider.steering > 0);
+    if(kind === 'chair') {
+      assert.ok(rig.rider.heading > .1);
+      assert.equal(rig.rider.leftWheelSpeed,-rig.rider.rightWheelSpeed);
+    } else assert.equal(rig.rider.heading,0);
+    run(rig,right,110);
+    assert.ok(Math.abs(rig.rider.heading)>.15);
+    assert.equal(rig.rider.travel,0);
+    const heavy = makeRig(kind,'day');
+    heavy.rider.speed=10;
+    heavy.tick(neutral);
+    const load=heavy.rider.frontLoad;
+    run(heavy,braking,20);
+    assert.ok(heavy.rider.frontLoad>load);
+  }
+  const road='v7-wheels';
+  game.registerCampus(road,{
+    rideElevation:()=>0, riderGrade:()=>0, safeToRide:()=>true,
+    surfaceKindAt:(_x,z)=>z>.15?'grass':'paved',
+    detailAt:(x,_z,kind)=>kind==='paved' && x>0?'tiles':undefined,
+  });
+  const query=game.createWorldQuery(road);
+  const rig=(kind,weather,advancedRide=false,custom=query)=>{
+    const rider=game.makeCyclist({campus:road,spawn:[0,game.ROAD_Y,0],heading:0},game.stockBike,kind,null,custom);
+    return {rider,tick:input=>game.moveCyclist(rider,input,step,false,null,null,[],custom,{weather,collision:false,advancedRide})};
+  };
+  const chair=rig('chair','rain');
+  chair.rider.speed=4;
+  chair.tick(neutral);
+  assert.deepEqual(chair.rider.wheelMaterials,['road','mud','tiles','mud']);
+  assert.ok(chair.rider.splitGrip>0 && chair.rider.yawRate>0);
+  const slide=advanced=>{
+    const track={...query,surfaceKindAt:()=>'gravel'};
+    const moto=rig('trail','rain',advanced,track);
+    moto.rider.speed=10;
+    let peak=0;
+    for (let i=0;i<120;i++) {
+      moto.tick({...full,steering:.87});
+      peak=Math.max(peak,Math.abs(moto.rider.lateralSpeed));
+    }
+    assert.ok(peak>1 && moto.rider.rearSlip>0);
+    run(moto,neutral,120);
+    assert.ok(Math.abs(moto.rider.lateralSpeed)<.1);
+    return peak;
+  };
+  assert.ok(slide(true)>slide(false),'reduced assist permits more lateral velocity');
+  const drop={...query,rideElevation:x=>x<0?5:0,cliffHazardAt:(x,_z,y)=>x>=0&&y>4,
+    surfaceKindAt:()=>'paved'};
+  const fly=rig('trail','day',false,drop);
+  Object.assign(fly.rider,{speed:10,position:[-.1,5+game.ROAD_Y,0]});
+  let flight=0;
+  for(let tick=0;tick<240;tick++) {
+    fly.tick(neutral);
+    if(fly.rider.airtime)flight++;
+  }
+  assert.ok(flight>75 && fly.rider.position[0]>10 && fly.rider.position[1]<.2);
+  assert.ok(!fly.rider.hazard && !fly.rider.dropOrigin && fly.rider.speed>0);
+  const tricks=rig('trail','day',true,drop);
+  Object.assign(tricks.rider,{speed:10,position:[-.1,5+game.ROAD_Y,0]});
+  let yaw=0,pitch=0,failed=false;
+  for(let i=0;i<240;i++) {
+    tricks.tick(tricks.rider.airtime>0 ? {...full,steering:1} : neutral);
+    yaw=Math.max(yaw,Math.abs(tricks.rider.airYaw ?? 0));
+    pitch=Math.max(pitch,Math.abs(tricks.rider.airPitch ?? 0));
+    failed ||= tricks.rider.crashTime>0;
+  }
+  assert.ok(yaw>1 && pitch>1 && failed,'Large rotations can spoil the landing');
+  const boundary=rig('trail','day',false,{...drop,inBounds:x=>x<0});
+  Object.assign(boundary.rider,{speed:10,position:[-.03,5+game.ROAD_Y,0]});
+  boundary.tick(neutral);
+  assert.equal(boundary.rider.hazard,'cliff');
+  assert.ok(!boundary.rider.dropOrigin && boundary.rider.position[0]<0,'Outside the map is never a free-flight zone');
+  const wall=rig('trail','day',false,{...drop,rideElevation:()=>0,cliffHazardAt:()=>false,safeToRide:x=>x<1});
+  wall.rider.speed=18;
+  run(wall,neutral,12);
+  assert.ok(wall.rider.crashTime>0);
+  run(wall,neutral,180);
+  assert.equal(wall.rider.crashTime,0);
+  assert.equal(wall.rider.speed,0);
+  console.log('V7 stock controller, powered swap, coasting, pivot, load transfer, split contact, slide recovery, flight and tumble passed.');
+}
+if (!captureFrom) verifyV7Dynamics();
+
 function checkHeldTrail() {
   for (const traction of ['stock','quickEngage','longDrive']) {
     const rig = makeRig('trail','day',0,{traction}), plain = makeRig('trail','day',0,{traction});
@@ -517,6 +637,6 @@ if (captureFrom) {
     wetBrakeTurn.rider.yawRate > yawDuringBrake,
     'Releasing the brake restores wet cornering stability');
 
-  console.log('Ride controls v6 climbing gearing, boost, grass entry, progressive cuts, recovery, steering symmetry, vehicle differentiation, wet friction circle, flip inertia, trail braking, wall slide, brake taps, slope holds and reverse passed.');
+  console.log('Ride controls v7 climbing gearing, boost, grass entry, progressive cuts, recovery, steering symmetry, vehicle differentiation, wet friction circle, flip inertia, trail braking, wall slide, brake taps, slope holds and reverse passed.');
   console.log('Responsive feedback, skid/surface/freewheel targets and the rainy ¥400 Dujuan finish at 30/60/120 FPS passed.');
 }

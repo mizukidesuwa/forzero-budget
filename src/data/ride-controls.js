@@ -1,7 +1,7 @@
 // @ts-check
 
 export const LEGACY_RIDE_RULES_REVISION = '2.6.6';
-export const RIDE_RULES_REVISION = 'ride-controls-v6';
+export const RIDE_RULES_REVISION = 'ride-controls-v7';
 export const KNOWN_RIDE_RULES_REVISIONS = Object.freeze([
   LEGACY_RIDE_RULES_REVISION,
   'ride-controls-v1',
@@ -9,6 +9,7 @@ export const KNOWN_RIDE_RULES_REVISIONS = Object.freeze([
   'ride-controls-v3',
   'ride-controls-v4',
   'ride-controls-v5',
+  'ride-controls-v6',
   RIDE_RULES_REVISION,
 ]);
 
@@ -105,6 +106,7 @@ export const brakingControls = Object.freeze({
 });
 
 export const touchSteering = Object.freeze({
+  fullMs: 155,
   deadZoneRatio: .035,
   minimumDeadZone: 4,
   fullTravelRatio: .5,

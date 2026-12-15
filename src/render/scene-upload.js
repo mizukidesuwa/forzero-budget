@@ -100,9 +100,12 @@ export function uploadRidingScene(gpu, campus) {
     instanceMeshes: entries => retain(gpu.instanceMeshes(entries)),
   };
   try {
-    return buildSceneResources(staging, campus);
+    const scene = buildSceneResources(staging, campus);
+    gpu.checkUpload?.();
+    return scene;
   } catch (error) {
     for (const resource of owned) resource.dispose?.();
+    clearWorldShapes();
     throw error;
   }
 }
@@ -110,8 +113,7 @@ export function uploadRidingScene(gpu, campus) {
 function buildSceneResources(gpu, campus) {
   const solid = meshCells(gpu, [masonry, scenery, urban], 0, undefined, { model: IDENTITY }, true).map(mesh => [mesh, IDENTITY]);
   releaseShapes(masonry, scenery, urban);
-  const sculptedFoliage = sculptFoliageShape(foliage);
-  releaseShapes(foliage);
+  const sculptedFoliage = sculptFoliageShape(foliage, true);
   const foliageMeshes = meshCells(gpu, [sculptedFoliage], 6, undefined, { model: IDENTITY }, true).map(mesh => [mesh, IDENTITY]);
   releaseShapes(sculptedFoliage);
   const shadowCasters = solid.concat(foliageMeshes);

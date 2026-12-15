@@ -1,5 +1,6 @@
 // @ts-check
-import { getPreferences, worldState } from '../core/state.js';
+import { getPreferences } from '../core/state.js';
+import { contactSender, equippedParts, onlineRiderSample, physicsSound, roomCollision } from '../core/ride-services.js';
 import { knownWeather, rideWeather } from '../data/weather.js';
 import { getActiveWeatherId } from '../world/weather.js';
 
@@ -8,33 +9,30 @@ import { getActiveWeatherId } from '../world/weather.js';
 /** @typedef {import('./rider-contact.js').ContactPeer} PhysicsPose */
 
 export function vehicleCollisionEnabled() {
-  const room = /** @type {{state?: {collision?: boolean}} | null} */ (worldState.onlineRoom);
-  return room ? Boolean(room.state?.collision) : Boolean(getPreferences()?.collision);
+  return roomCollision() ?? Boolean(getPreferences()?.collision);
 }
 
 /** @param {string} vehicle */
 export function selectedVehicleParts(vehicle) {
-  return worldState.vehicleTunings?.[vehicle] ?? null;
+  return equippedParts(vehicle);
 }
 
 /** @param {number} now @param {PhysicsSession | null} [race] @returns {PhysicsPose[] | null} */
-export function sampleOnlineRiders(now, race = worldState.race) {
-  const current = /** @type {PhysicsSession | null} */ (worldState.race);
-  if (!worldState.onlineRoom || current !== race || (race?.phase !== 'race' && race?.phase !== 'free')) return null;
-  const sample = /** @type {((at: number) => PhysicsPose[]) | null} */ (worldState.hooks.onlineRiderPoses);
-  return sample?.(now) ?? [];
+export function sampleOnlineRiders(now, race) {
+  return onlineRiderSample(now, race);
 }
 
 /** @param {RideEnvironment | null} environment @param {PhysicsSession | null} [race] */
-export function capturePhysicsStep(environment, race = worldState.race) {
+export function capturePhysicsStep(environment, race) {
   const now = performance.now();
   return {
     now,
     weather: rideWeather[environment ? knownWeather(environment.weather) : getActiveWeatherId()],
+    advancedRide: environment ? environment.advancedRide === true :
+      race?.phase === 'free' && roomCollision() === null && getPreferences()?.advancedRide === true,
     collision: environment?.collision ?? vehicleCollisionEnabled(),
     onlinePoses: sampleOnlineRiders(now, race),
-    sendOnlineRiderContact: /** @type {import('./rider-contact.js').SendRiderContact | undefined} */
-      (worldState.hooks.sendOnlineRiderContact ?? undefined),
-    playSound: worldState.hooks.playSound,
+    sendOnlineRiderContact: contactSender(),
+    playSound: physicsSound(),
   };
 }

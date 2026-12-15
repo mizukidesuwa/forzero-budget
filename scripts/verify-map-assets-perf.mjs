@@ -6,10 +6,11 @@ import { mapDetailPerformanceBudget } from '../src/data/map-assets.js';
 import { mapDefinitions } from '../src/data/maps.js';
 import { installHarbor } from './fixtures/harbor-map.mjs';
 import { uploadRidingScene, disposeRidingScene } from '../src/render/scene-upload.js';
-import { uploadStaticInstances } from '../src/render/mesh-resources.js';
+import { releaseStaging, uploadStaticInstances } from '../src/render/mesh-resources.js';
 import { uploadGroundCover } from '../src/render/ground-cover.js';
 import { compactStaticVertices, packStaticMesh, staticStride } from '../src/render/static-vertices.js';
 import { buildRoadsideProps } from '../src/render/roadside-props.js';
+import { SceneShape } from '../src/core/shape.js';
 
 if (process.argv.includes('--harbor')) installHarbor();
 
@@ -23,6 +24,7 @@ const shapeNames = baseline.shapeOrder;
 // Record scene uploads in Node. Byte counts describe the GL payload and the
 // input canvas area. Browser process memory and driver allocations are sampled separately.
 function inspectUploads(campus) {
+  const reference = createHash('sha256');
   const sources = new Set(game.signs.map(sign => sign.canvas));
   const labelSourcePixels = [...sources].reduce((sum, image) => sum + image.width * image.height, 0);
   let prototypeBytes = 0, instanceBytes = 0, allocated = 0, released = 0, prototypes = 0;
@@ -57,6 +59,7 @@ function inspectUploads(campus) {
     Mesh: class {
       constructor(shape, material) {
         if (!shape.cellBuffer) return;
+        reference.update(shape.vertices).update(shape.indices);
         const indices = shape.indices.slice();
         const packed = packStaticMesh(shape.vertices.slice(), indices, material);
         const bytes = compactStaticVertices(shape.vertices);
@@ -104,6 +107,29 @@ function inspectUploads(campus) {
   disposeRidingScene(world, cars, new Map());
   assert.equal(textures.size, 0);
   assert.equal(released, allocated);
+  // Rebuild with the runtime writer. Check all attributes before packing
+  // and the complete near/far topology, including unused vertices.
+  game.buildRidingScene(campus, { upload: true });
+  const layers = game.worldShapes.filter(shape => shape instanceof SceneShape);
+  const stagingBytes = layers.reduce((sum, shape) => sum + shape.vertices.buffer.byteLength, 0);
+  const actual = createHash('sha256');
+  const repeated = uploadRidingScene({
+    Mesh: class {
+      constructor(shape) {
+        if (!shape.cellBuffer) return;
+        assert.ok(!shape.vertices.buffer.resizable);
+        actual.update(shape.vertices).update(shape.indices);
+        releaseStaging(shape.vertices);
+        releaseStaging(shape.indices);
+      }
+      dispose() {}
+    },
+    bake() {},
+    instanceMeshes: entries => ({ meshes: entries.map(() => ({})), dispose() {} }),
+  }, campus);
+  assert.equal(actual.digest('hex'), reference.digest('hex'), campus + ' runtime staging changed geometry');
+  assert.ok(layers.every(shape => !shape.vertices.buffer.byteLength && !shape.indices.length));
+  disposeRidingScene(repeated.world, repeated.cars, new Map());
   // Reopening a seeded revision must produce the same instances and independent GPU owners.
   const plans = [];
   const capture = { instanceMeshes(entries) {
@@ -122,7 +148,7 @@ function inspectUploads(campus) {
   assert.equal(separateContext.batches.length, batches);
   separateContext.dispose();
   fresh.dispose();
-  console.log(JSON.stringify({ campus, coverBytes, vertexBytes, uploadedVertexBytes, indexBytes, labelSources: sources.size, labelSourcePixels, batches, instances, prototypes,
+  console.log(JSON.stringify({ campus, stagingBytes, coverBytes, vertexBytes, uploadedVertexBytes, indexBytes, labelSources: sources.size, labelSourcePixels, batches, instances, prototypes,
     prototypeBytes, instanceBytes, propBuffers: allocated, releasedPropBuffers: released }));
 }
 

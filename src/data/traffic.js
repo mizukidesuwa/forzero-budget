@@ -1,3 +1,4 @@
+// @ts-check
 export const trafficRules = {
   seedVersion: 1,
   sight: {horizon:6.5, fade:1.45, near:10, full:22, lateral:2.6, step:.5, scale:.023, minScale:.58, lift:1.2},
@@ -27,12 +28,12 @@ export const flyoverClearance = { accessHeight: .40, obstructionHeight: 2.78, de
 export const onlineContactRules = {
   // Longitudinal extents follow the front and rear of each vehicle model.
   // Mass is relative to the stock bicycle and rider.
-  bodies: {
+  bodies: /** @satisfies {Record<import('./vehicles.js').VehicleId, {front:number, rear:number, halfWidth:number, mass:number}>} */ ({
     bike: {front:1.0,rear:.97,halfWidth:.27,mass:1},
     ebike: {front:.98,rear:.92,halfWidth:.27,mass:1.15},
     trail: {front:1.07,rear:1.0,halfWidth:.32,mass:1.6},
     chair: {front:.55,rear:.42,halfWidth:.35,mass:1.1},
-  },
+  }),
   maxHeightGap:1.55, nearDistance:3.6, coincidentDistance:.20, clearance:.025,
   minimumApproach:.45, restitution:.22, maxImpulse:6, maxSpeed:30,
   driftDecay:5, driftStop:.04, contactCooldownMs:700, packetAgeMs:650,

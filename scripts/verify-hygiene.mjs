@@ -4,6 +4,8 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { buildIdentity, stampBuildIdentity } from './build-manifest.mjs';
 import { playerDownloads } from './sync-release-version.mjs';
+import { englishText } from '../src/data/english-text.js';
+import { liveDependencyPath, messageSlots, missingTranslations, staticSpecifiers } from './lib/source-contracts.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const require = createRequire(import.meta.url);
@@ -19,6 +21,9 @@ function walkFiles(dir, extensions, out = []) {
 }
 
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+for (const field of ['dependencies', 'optionalDependencies', 'peerDependencies']) {
+  assert.deepEqual(Object.keys(pkg[field] ?? {}), [], 'Keep npm packages in devDependencies only');
+}
 const version = pkg.version;
 const build = buildIdentity(pkg);
 const lock = JSON.parse(fs.readFileSync(path.join(ROOT, 'package-lock.json'), 'utf8'));
@@ -41,14 +46,10 @@ const srcTuning = require(path.join(ROOT, 'src', 'data', 'tuning-190.cjs'));
 const onlineTuning = require(path.join(ROOT, 'server', 'tuning-190.cjs'));
 assert.deepEqual(onlineTuning, srcTuning, 'server/tuning-190.cjs must match src/data/tuning-190.cjs');
 
-for (const rel of ['src/data/modes.js', 'src/data/routes.js', 'src/data/rider-skins.js']) {
-  const source = fs.readFileSync(path.join(ROOT, rel), 'utf8');
-  assert(source.includes('./shared-rules.cjs'), `${rel} must import ./shared-rules.cjs`);
-}
-for (const rel of ['server/room-rules.cjs', 'server/route-rules.cjs', 'server/server.mjs']) {
-  const source = fs.readFileSync(path.join(ROOT, rel), 'utf8');
-  assert(source.includes('./shared-rules.cjs'), `${rel} must require ./shared-rules.cjs`);
-}
+const sharedConsumers = new Set([
+  'src/data/modes.js', 'src/data/routes.js', 'src/data/rider-skins.js',
+  'server/room-rules.cjs', 'server/route-rules.cjs', 'server/server.mjs',
+]);
 
 const eslintConfigPath = path.join(ROOT, 'eslint.config.mjs');
 assert(fs.existsSync(eslintConfigPath), 'Missing eslint.config.mjs');
@@ -59,6 +60,10 @@ const jsconfigPath = path.join(ROOT, 'jsconfig.json');
 assert(fs.existsSync(jsconfigPath), 'Missing jsconfig.json');
 const jsconfig = JSON.parse(fs.readFileSync(jsconfigPath, 'utf8'));
 assert.equal(jsconfig.compilerOptions?.checkJs, false, 'jsconfig.json must keep compilerOptions.checkJs === false for progressive @ts-check');
+assert.equal(jsconfig.compilerOptions.allowJs, true);
+for (const pattern of ['src/**/*.js', 'src/**/*.cjs', 'server/**/*.cjs', 'server/**/*.mjs', 'scripts/**/*.mjs']) {
+  assert(jsconfig.include.includes(pattern), 'Missing typecheck input: ' + pattern);
+}
 assert(typeof pkg.scripts?.typecheck === 'string' && pkg.scripts.typecheck.includes('tsc -p jsconfig.json --noEmit'),
   'package.json must define scripts.typecheck using tsc -p jsconfig.json --noEmit');
 
@@ -83,27 +88,31 @@ for (const file of assetFiles) {
 }
 
 const runtimeFiles = [
-  ...walkFiles(path.join(ROOT, 'src'), ['.js', '.cjs']),
+  ...walkFiles(path.join(ROOT, 'src'), ['.js', '.cjs', '.mjs']),
   ...walkFiles(path.join(ROOT, 'server'), ['.mjs', '.cjs']),
 ];
 const srcGraph = new Map();
 for (const file of runtimeFiles) {
   const source = fs.readFileSync(file, 'utf8');
-  const rel = path.relative(ROOT, file);
+  const rel = path.relative(ROOT, file).split(path.sep).join('/');
   const isSrc = file.startsWith(path.join(ROOT, 'src') + path.sep);
+  const specs = staticSpecifiers(source);
+  if (specs.has('./shared-rules.cjs')) sharedConsumers.delete(rel);
   const deps = [];
-  for (const match of source.matchAll(/(?:^|\n)\s*import\s+(?:[\s\S]*?\s+from\s+)?['"]([^'"]+)['"]/g)) {
-    const spec = match[1];
-    assert(spec.startsWith('./') || spec.startsWith('../') || spec.startsWith('node:'), `${rel} has non-local import "${spec}"`);
-    if (isSrc && spec.startsWith('.')) deps.push(path.resolve(path.dirname(file), spec));
+  for (const spec of specs) {
+    if (!isSrc && spec.startsWith('node:')) continue;
+    assert(/^\.\.?\//.test(spec), rel + ' has a non-local import: ' + spec);
+    const dep = path.resolve(path.dirname(file), spec);
+    assert(fs.statSync(dep, { throwIfNoEntry: false })?.isFile(), rel + ' has an unresolved import: ' + spec);
+    if (isSrc) deps.push(dep);
   }
-  for (const match of source.matchAll(/\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)/g)) {
-    const spec = match[1];
-    assert(spec.startsWith('./') || spec.startsWith('../') || spec.startsWith('node:'), `${rel} has non-local require "${spec}"`);
-    if (isSrc && spec.startsWith('.')) deps.push(path.resolve(path.dirname(file), spec));
-  }
-  if (isSrc) srcGraph.set(file, [...new Set(deps)].filter(dep => fs.existsSync(dep)));
+  if (isSrc) srcGraph.set(file, deps);
 }
+assert.deepEqual([...sharedConsumers], [], 'Missing required imports of ./shared-rules.cjs');
+const relativeSource = file => path.relative(ROOT, file).split(path.sep).join('/');
+const livePath = liveDependencyPath(new Map([...srcGraph].map(([file, deps]) =>
+  [relativeSource(file), deps.map(relativeSource)])));
+assert.equal(livePath, null, 'A standalone rule depends on live state or presentation via ' + livePath?.join(' -> '));
 
 {
   let index = 0;
@@ -138,15 +147,12 @@ for (const file of runtimeFiles) {
   assert.equal(cycles.length, 0, `src/ static import graph must be acyclic, found SCC(s): ${JSON.stringify(cycles)}`);
 }
 
-const englishText = fs.readFileSync(path.join(ROOT, 'src', 'data', 'english-text.js'), 'utf8');
-const INTENTIONAL_UNTRANSLATED = new Set(['简体中文', '有限竞速：地贫线']);
-const missingLabels = [];
-for (const match of indexHtml.matchAll(/<(?:button|option|h[23]|label|th|small)[^>]*>([^<]+)</g)) {
-  const label = match[1].trim();
-  if (!/[\u4e00-\u9fff]/.test(label) || INTENTIONAL_UNTRANSLATED.has(label)) continue;
-  if (!englishText.includes(label)) missingLabels.push(label);
+const missingLabels = missingTranslations(indexHtml, englishText);
+for (const [label, translation] of Object.entries(englishText)) {
+  assert(translation.trim(), 'Empty translation: ' + label);
+  assert.deepEqual(messageSlots(translation), messageSlots(label), 'Translation placeholders changed: ' + label);
 }
-assert.equal(missingLabels.length, 0, `Missing English translations for src/index.html labels: ${[...new Set(missingLabels)].join(', ')}`);
+assert.equal(missingLabels.length, 0, 'Missing English translations for src/index.html labels: ' + missingLabels.join(', '));
 
 const pagesWorkflowPath = path.join(ROOT, '.github', 'workflows', 'pages.yml');
 assert(fs.existsSync(pagesWorkflowPath), 'Missing .github/workflows/pages.yml');

@@ -194,12 +194,11 @@ function emitSolidPalmFrond(out, segs, frondIdx) {
  * Replace lone spherical mountain/lollipop crowns with multi-hue sculpted cloud clusters
  * and reconstruct floating palm triangles into solid arched fronds.
  * @param {(SceneShape | import('../core/shape.js').Shape) & { lodEllipsoids?: Array<{ start: number, lon: number, lat: number }> }} source
+ * @param {boolean} [consume] Exclusive scene upload may overwrite its input.
  */
-export function sculptFoliageShape(source) {
+export function sculptFoliageShape(source, consume = false) {
   /** @type {Array<{ start: number, lon: number, lat: number }>} */
   const keptLods = [];
-  const out = Object.assign(new SceneShape(), { lodEllipsoids: keptLods });
-
   const verts = source.vertices;
   const indices = source.indices;
   const rings = source.lodEllipsoids ?? [];
@@ -289,26 +288,27 @@ export function sculptFoliageShape(source) {
     }
   }
 
+  const out = Object.assign(consume && source instanceof SceneShape ? source : new SceneShape(), { lodEllipsoids: keptLods });
   const remap = new Uint32Array(vertexCount);
   // No more than four triangles per palm segment and three ellipsoids per
   // replacement crown. Keep binary64 until the existing cell packing pass.
   const extra = palmSegs.length * 4 * 3 + targetsByStart.size * (8 * 5 + 7 * 4 + 6 * 4);
-  const prefix = out.resizeVertices(vertexCount, vertexCount + extra);
+  const prefix = out === source ? out.vertices : out.resizeVertices(vertexCount, vertexCount + extra);
   let copiedVertices = 0;
   const copyVertex = (/** @type {number} */ oldIdx) => {
     const mapped = remap[oldIdx];
     if (mapped) return mapped - 1;
     const next = copiedVertices++;
     const base = oldIdx * 11;
-    const dest = next * 11;
-    for (let k = 0; k < 11; k++) prefix[dest + k] = verts[base + k];
+    const dest = out === source ? base : next * 11;
+    if (out !== source) for (let k = 0; k < 11; k++) prefix[dest + k] = verts[base + k];
     const grad = keptRingShadeByVertex[oldIdx];
     if (grad) {
-      const vy = prefix[next * 11 + 1];
+      const vy = prefix[dest + 1];
       const t = Math.max(0, Math.min(1, (vy - grad.minY) / grad.spanY));
-      prefix[next * 11 + 6] = Math.min(1, prefix[next * 11 + 6] * (0.76 + 0.34 * t));
-      prefix[next * 11 + 7] = Math.min(1, prefix[next * 11 + 7] * (0.82 + 0.26 * t));
-      prefix[next * 11 + 8] = Math.min(1, prefix[next * 11 + 8] * (0.88 + 0.06 * t));
+      prefix[dest + 6] = Math.min(1, prefix[dest + 6] * (0.76 + 0.34 * t));
+      prefix[dest + 7] = Math.min(1, prefix[dest + 7] * (0.82 + 0.26 * t));
+      prefix[dest + 8] = Math.min(1, prefix[dest + 8] * (0.88 + 0.06 * t));
     }
     remap[oldIdx] = next + 1;
     return next;
@@ -321,13 +321,36 @@ export function sculptFoliageShape(source) {
     keptLods.push({ start: newStart, lon: ring.lon, lat: ring.lat });
   }
 
+  let cursor = 0;
   for (let i = 0; i < indices.length; i += 3) {
     if (skipTriangleIndices.has(i)) continue;
     const i0 = indices[i], i1 = indices[i + 1], i2 = indices[i + 2];
     if (replacedVertex[i0] && replacedVertex[i1] && replacedVertex[i2]) continue;
-    out.indices.push(copyVertex(i0), copyVertex(i1), copyVertex(i2));
+    // The prefix never overtakes the triangle being read.
+    out.indices[cursor++] = copyVertex(i0);
+    out.indices[cursor++] = copyVertex(i1);
+    out.indices[cursor++] = copyVertex(i2);
   }
-  out.resizeVertices(copiedVertices);
+  out.indices.length = cursor;
+  if (out === source) {
+    // Each retained vertex has one destination. Swap it into place and
+    // continue with the displaced vertex until the cycle closes or hits
+    // a discarded slot. No second canopy or inverse permutation is needed.
+    for (let i = 0; i < vertexCount; i++) {
+      while (remap[i] && remap[i] !== i + 1) {
+        const target = remap[i] - 1;
+        for (let a = i*11, b = target*11, end = a+11; a < end; a++, b++) {
+          const value = prefix[a];
+          prefix[a] = prefix[b];
+          prefix[b] = value;
+        }
+        remap[i] = remap[target];
+        remap[target] = 0;
+      }
+    }
+  }
+  const growable = 'resizable' in prefix.buffer && prefix.buffer.resizable;
+  out.resizeVertices(copiedVertices, growable ? copiedVertices : copiedVertices + extra);
 
   // Emit continuous arched fronds grouped by connected stem spine.
   if (palmSegs.length) {

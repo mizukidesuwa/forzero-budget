@@ -1,3 +1,4 @@
+// @ts-check
 import { createHash } from 'node:crypto';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -7,6 +8,7 @@ import { createMapPackageScene } from '../src/world/map-package-scene.js';
 
 export const hostedMapRequestBytes = limits.bytes + 32_768;
 
+/** @param {string} text */
 export function prepareHostedMap(text) {
   const pack = parseMapPackage(text);
   const { id, mapRevision, courses } = pack;
@@ -17,10 +19,12 @@ export function prepareHostedMap(text) {
     id, mapRevision, content: canonical,
     mapHash: createHash('sha256').update(canonical).digest('hex'),
     fixedCourses: courses.map(course => course.id),
-    online: ['fixed'],
+    online: /** @type {const} */ (['fixed']),
   };
 }
 
+/** @param {string | undefined} directory @param {readonly {id:string}[]} builtInMaps
+ * @returns {Promise<ReturnType<typeof prepareHostedMap>[]>} */
 export async function loadHostedMaps(directory, builtInMaps) {
   if (!directory) return [];
   const entries = await readdir(directory, { withFileTypes: true }).catch(error => {
@@ -42,7 +46,7 @@ export async function loadHostedMaps(directory, builtInMaps) {
       identities.add(key);
       maps.push(map);
     } catch (error) {
-      throw new Error(name + ' · ' + error.message, { cause: error });
+      throw new Error(name + ' · ' + (error instanceof Error ? error.message : String(error)), { cause: error });
     }
   }
   return maps;

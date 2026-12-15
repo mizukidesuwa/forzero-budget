@@ -2,7 +2,7 @@ import { ROAD_Y, clamp, lerpPoint, mix } from '../core/math.js';
 import { courseVariantSuffix } from './course-variants.js';
 import { dynamicSeed, trafficGroup } from '../data/traffic-session.js';
 import { readRaceEnvironmentKey, previousTrafficKey,knownRaceEnvironmentKey, raceEnvironmentKey } from './environment-key.js';
-import { worldState } from '../core/state.js';
+import { courseIndex, recordContext } from '../core/ride-services.js';
 import { bindGameplayProfile } from '../core/gameplay-profiles.js';
 import {
   crossesGate, recordingRules, referenceCornerScores, validCornerScores, validReplay,
@@ -18,56 +18,16 @@ import { createWorldQuery } from '../world/query.js';
 import {
   MEDAL_LABELS, MEDAL_RANKS, recordRules,
 } from '../data/race.js';
-import { mapDefinition } from '../data/maps.js';
+import { checkpointRecordEnvironment, checkpointRecordKey, environmentRecordMarker, legacyCheckpointRecordKey, recordKey } from './record-keys.js';
+export { checkpointRecordEnvironment, checkpointRecordKey, legacyCheckpointRecordKey, recordKey };
 import { RIDE_RULES_REVISION } from '../data/ride-controls.js';
-import { awardTier, earnedMedal, personalConditions, personalGroupConditions, personalGroupStorageKey, readGroupedPersonalResult,
+import { awardTier, earnedMedal, personalConditions, personalGroupConditions, readGroupedPersonalResult,
   scoreDifference, validResultTiming } from './personal-results.js';
 
 export { CORNER_SPEED_LIMIT, MEDAL_LABELS, MEDAL_RANKS } from '../data/race.js';
 export {
   brakingCorners, brakingPaint, buildCornerCuts, initCourseBenchmarks, makeBenchmark, rideableCut,
 };
-
-export function recordKey(event, vehicle = 'bike') {
-  const prefix = mapDefinition(event.campus, event.mapRevision)?.recordPrefix;
-  const key = event.seed ? 'seed-race:' + event.seed :
-    prefix ? prefix + event.id :
-    event.campus === 'szu' ? (event.id === 'ring' ? 'szu-yuehai-courses-4:ring' :
-      'szu-yuehai-long-courses-' + (event.revision ?? 5) + ':' + event.id) :
-      event.campus + ':' + event.id;
-  return key + (vehicle === 'bike' ? '' : ':' + vehicle) + courseVariantSuffix(event.variant);
-}
-
-const environmentRecordMarker = ':environment:';
-
-/** @param {string | null} [environment] */
-export function legacyCheckpointRecordKey(event, vehicle, environment = null) {
-  const courseKey = 'checkpoints:' + recordKey(event, vehicle);
-  return environment === null ? courseKey : courseKey + environmentRecordMarker + encodeURIComponent(environment);
-}
-
-/** An omitted environment addresses the historical, unscoped archive.
- * @param {string|null} [environment]
- */
-export function checkpointRecordKey(event, vehicle, environment = null, rulesRevision) {
-  const base = legacyCheckpointRecordKey(event, vehicle);
-  const group = environment && personalConditions(event, vehicle, environment, rulesRevision);
-  return group ? personalGroupStorageKey(base, group) : legacyCheckpointRecordKey(event, vehicle, environment);
-}
-
-/** @param {string} key @returns {string | null} */
-export function checkpointRecordEnvironment(key) {
-  if (!key.startsWith('checkpoints:')) return null;
-  const group = personalGroupConditions(key);
-  if (group) return knownRaceEnvironmentKey(group.environmentKey);
-  const marker = key.lastIndexOf(environmentRecordMarker);
-  if (marker < 0) return null;
-  const encoded = key.slice(marker + environmentRecordMarker.length);
-  try {
-    const environment = knownRaceEnvironmentKey(decodeURIComponent(encoded));
-    return environment && encodeURIComponent(environment) === encoded ? environment : null;
-  } catch { return null; }
-}
 
 /** @param {string | null} [environment] */
 export function readRecord(event, key, vehicle = 'bike', environment = null, storage = bindGameplayProfile().storage, includeReplayDetails = true) {
@@ -240,7 +200,7 @@ function collectCourseAchievement(event, includeDetails) {
   let primaryMedal = null;
   let currentTime = null;
   const history = [];
-  const race = worldState.race;
+  const race = recordContext();
   const storage = bindGameplayProfile().storage;
   const environment = raceEnvironmentKey(event);
   const displayEnvironment = includeDetails && race?.event.campus === event.campus && race.event.id === event.id &&
@@ -314,7 +274,7 @@ export function bestCourseAchievement(event) {
   return collectCourseAchievement(event, true);
 }
 
-export function courseMedalSummary(coursesMap = worldState.coursesByCampus) {
+export function courseMedalSummary(coursesMap = courseIndex()) {
   const rows = Object.fromEntries(Object.keys(coursesMap ?? {}).map(id => [id, []]));
   let total = 0, cleared = 0, bronzePlus = 0, silverPlus = 0, goldPlus = 0, authorCount = 0;
   for (const campus of Object.keys(rows)) {
@@ -335,10 +295,10 @@ export function courseMedalSummary(coursesMap = worldState.coursesByCampus) {
 
 /**
  * Count eligible medals without opening replay details or comparing saved awards against today's thresholds.
- * @param {typeof worldState.coursesByCampus} [coursesMap]
+ * @param {ReturnType<typeof courseIndex>} [coursesMap]
  * @returns {{ goldPlus: number, authorCount: number }}
  */
-export function coursePaintStats(coursesMap = worldState.coursesByCampus) {
+export function coursePaintStats(coursesMap = courseIndex()) {
   let goldPlus = 0, authorCount = 0;
   for (const courses of Object.values(coursesMap ?? {})) {
     for (const event of courses ?? []) {

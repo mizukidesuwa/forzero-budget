@@ -2,13 +2,17 @@ import { uploadRidingScene } from '../src/render/scene-upload.js';
 import { registerTravelActivity } from '../src/runtime/travel-activity.js';
 import { activityRoute, mapContent, storyContent } from '../src/runtime/content-catalog.js';
 import { routeRefForCourse } from '../src/world/route-resolver.js';
-import { createWorldLifecycle } from '../src/runtime/world-lifecycle.js';
+import { createWorldLifecycle, rebuildRidingGeometry } from '../src/runtime/world-lifecycle.js';
+import { createViewport } from '../src/render/viewport.js';
+import { trafficSources } from '../src/world/geometry.js';
 import { frameTime, advanceRideFrame } from '../src/runtime/ride-frame.js';
 import { createFrameDiagnostics } from '../src/runtime/frame-diagnostics.js';
 import { createAdaptiveQuality, requestedRenderScale } from '../src/data/display-resolution.js';
 import { presentationUpdates } from '../src/ui/presentation-updates.js';
 import { captureSimulationWorld } from '../src/world/simulation-world.js';
 import { createRideSimulation } from '../src/simulation/ride.js';
+import { canRideFreely, courierRider, equippedParts, onlineRiderSample, roomBudgetState } from '../src/core/ride-services.js';
+import { advanceSimulation } from '../src/simulation/step.js';
 import { createRideEnvironment } from '../src/world/ride-environment.js';
 import assert from 'node:assert/strict';
 import * as game from '../src/test-exports.js';
@@ -16,6 +20,35 @@ import { registerChaseActivity } from '../src/race/chase-activity.js';
 import { resultPolicy } from '../src/race/result-policy.js';
 import { createRideSession } from '../src/ui/ride-session.js';
 
+{
+  const {race, onlineRoom, vehicleTunings, hooks} = game.worldState;
+  const ride = {phase:'free', rider:{vehicle:'bike', position:[2,3,4], bike:{roadSpeed:9}}};
+  const room = {state:{phase:'race', round:{budget:400, builds:{}}, budgetRule:{mode:'fixed',limit:400}}};
+  try {
+    Object.assign(game.worldState, {race:ride, onlineRoom:null, vehicleTunings:{chair:{motor:'stock'}},
+      hooks:{...hooks, onlineRiderPoses:at=>[{id:'peer',at}]}});
+    assert.ok(canRideFreely());
+    const rider = courierRider();
+    rider.position[0] = -1;
+    rider.bike.roadSpeed = -1;
+    assert.deepEqual(ride.rider.position, [2,3,4]);
+    assert.equal(ride.rider.bike.roadSpeed, 9);
+    equippedParts('chair').motor = 'changed';
+    assert.equal(equippedParts('chair').motor, 'stock');
+    game.worldState.onlineRoom = room;
+    assert.equal(canRideFreely(), false);
+    const snapshot = roomBudgetState();
+    assert.deepEqual(snapshot.round, {budget:400});
+    snapshot.round.budget = snapshot.budgetRule.limit = 0;
+    assert.equal(room.state.round.budget, 400);
+    assert.equal(room.state.budgetRule.limit, 400);
+    assert.deepEqual(onlineRiderSample(42, ride), [{id:'peer',at:42}]);
+    game.worldState.race = {...ride};
+    assert.equal(onlineRiderSample(43, ride), null, 'A replaced trial cannot sample online riders');
+    game.worldState.onlineRoom = null;
+    assert.equal(roomBudgetState(), null);
+  } finally { Object.assign(game.worldState, {race, onlineRoom, vehicleTunings, hooks}); }
+}
 const store = new Map();
 game.setStorage({ getItem:key => store.get(key) ?? null, setItem:(key, value) => store.set(key, value), removeItem:key => store.delete(key) });
 game.setActiveCampus('szu');
@@ -91,6 +124,14 @@ const szu = captureSimulationWorld('szu');
 const initial = { campus:'szu' };
 const previous = game.worldState.ridingObstacles;
 const layout = game.worldState.seededLayout;
+const actorsBefore = trafficSources();
+const priorRevision = game.worldState.trafficSceneRevision;
+rebuildRidingGeometry();
+assert.equal(game.worldState.ridingObstacles,previous);
+assert.equal(game.worldState.trafficSceneRevision,priorRevision);
+assert.equal(game.worldState.seededLayout,layout);
+assert.equal(trafficSources().length,actorsBefore.length);
+assert.ok(trafficSources().every((actor,i)=>actor===actorsBefore[i]));
 const disposed = [];
 let rejectUpload = true;
 const scenes = createWorldLifecycle({
@@ -129,6 +170,35 @@ const other = { world:ucl, event:uclEvent, vehicle:'ebike', parts:{motor:'torque
   environment:createRideEnvironment(uclEvent, {traffic:'standard',collision:true,windSpeed:4}, null, null, {}) };
 const london = createRideSimulation(other);
 london.advance(3, input);
+{
+  const dt = game.PHYSICS_STEP;
+  const copy = structuredClone(other.environment);
+  const one = createRideSimulation({...other, environment:copy});
+  const two = createRideSimulation(other);
+  copy.wind.vector[0] += 1;
+  copy.weather = 'rain';
+  assert.deepEqual(one.environment, other.environment);
+  for (const value of [one.environment, one.environment.wind, one.environment.wind.vector]) assert.ok(Object.isFrozen(value));
+  // Two fractional frames must not combine across riders. Sample at the tick boundary within each frame.
+  const samples = [];
+  const sampleAt = t => { samples.push(t); return input; };
+  one.advance(.75 * dt, sampleAt);
+  two.advance(.75 * dt, sampleAt);
+  assert.deepEqual([one.ticks, two.ticks, samples.length], [0, 0, 0]);
+  one.advance(1.25 * dt, sampleAt);
+  assert.deepEqual([one.ticks, two.ticks], [2, 0]);
+  assert.equal(samples.length, 2);
+  assert.ok(Math.abs(samples[0] - .25 * dt) < 1e-12 && Math.abs(samples[1] - 1.25 * dt) < 1e-12);
+  two.advance(1.25 * dt, input);
+  assert.deepEqual(one.rider, two.rider);
+  const clock = {accumulator: dt / 2, step: () => assert.fail('Inactive simulation stepped')};
+  for (const state of [{paused:true}, {phase:'done'}]) {
+    const inactive = {...clock, ...state};
+    advanceSimulation(inactive, 2 * dt, sampleAt);
+    assert.equal(inactive.accumulator, clock.accumulator);
+  }
+  assert.equal(samples.length, 2);
+}
 const a = createRideSimulation(spec), b = createRideSimulation(other);
 game.setPreferences({ ...game.getPreferences(), weather:'night', collision:false, traffic:'off' });
 for (let i = 0; i < 180; i++) {
@@ -286,3 +356,24 @@ assert.throws(() => uploadRidingScene(staging, 'szu'), /interrupted bake/);
 assert.ok(meshes.length > 0);
 assert.ok(meshes.every(mesh => mesh.disposals === 1));
 console.log('An interrupted upload released every staged mesh exactly once.');
+
+{
+  const canvas = { width: 1, height: 1 };
+  const viewport = createViewport(canvas, true);
+  let releases = 0;
+  const fit = (w, h, time) => viewport.fit(w, h, 3, time, () => releases++);
+  fit(390,844,0);
+  fit(0,0,16);
+  fit(844,844,32);
+  fit(844,401,48);
+  fit(844,390,64);
+  assert.deepEqual([canvas.width,canvas.height,releases],[1170,2532,1]);
+  fit(844,390,80);
+  assert.deepEqual([canvas.width,canvas.height,releases],[2532,1170,2]);
+  for (let i=0;i<10;i++) fit(844,391+i,96+i*16);
+  assert.equal(releases,3,'Continuous changes still advance the viewport');
+  viewport.suspend();
+  assert.deepEqual([canvas.width,canvas.height],[1,1]);
+  fit(390,844,300);
+  assert.deepEqual([canvas.width,canvas.height,releases],[1170,2532,4]);
+}

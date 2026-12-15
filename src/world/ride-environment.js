@@ -10,7 +10,7 @@ import { knownTraffic, trafficSeedFor } from './traffic.js';
  * @typedef {{id?: string, campus?: string, seed?: string, variant?: {direction?: string, laps?: number}, environment?: RideWind | null}} RideEnvironmentCourse
  * @typedef {{weather?: string, traffic?: string, collision?: boolean, windSpeed?: number, windDir?: number, windMode?: string}} RidePreferences
  * @typedef {RidePreferences & {windSeed?: string | number, round?: {goAt?: number, trafficSeed?: string | number, windMode?: string, windSeed?: string | number}}} RoomEnvironment
- * @typedef {Readonly<{weather: string, trafficSeed: string, trafficMode: TrafficMode, collision: boolean, wind: RideWind | null, windMode: 'steady' | 'gust', windSeed: string}>} RideEnvironment
+ * @typedef {Readonly<{advancedRide?: boolean, weather: string, trafficSeed: string, trafficMode: TrafficMode, collision: boolean, wind: RideWind | null, windMode: 'steady' | 'gust', windSeed: string}>} RideEnvironment
  */
 
 /** @param {unknown} value */

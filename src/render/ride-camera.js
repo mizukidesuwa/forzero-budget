@@ -98,7 +98,8 @@ export function rideCamera(race, aspect, prior, dt, mode, reducedMotion, cameraM
     const origin = add(p, [0, (heights[rider.vehicle] ?? heights.bike) + lift, 0]);
     const eye = avoidObstacle(origin, add(origin, scale(f, forward)),
       (x, z, y) => cameraWallHit(x, z, y) || cameraTerrainHit(x, z, y));
-    const target = add(eye, scale(headingVector(rider.heading + lead), look));
+    const travel = reducedMotion ? 0 : clamp((rider.slideAngle ?? 0) * .35, -.23, .23);
+    const target = add(eye, scale(headingVector(rider.heading + lead + travel), look));
     target[1] += Math.tan(gaze - rules.gazeDown) * look;
     return { ...cameraProjection(eye, target, aspect, portrait ? rules.portraitFov : rules.fov, near, false), gaze, lead, lift };
   }
@@ -119,6 +120,11 @@ export function rideCamera(race, aspect, prior, dt, mode, reducedMotion, cameraM
       const ahead = along(race.event.path, race.progressEstimate + 9.5 + Math.max(0, rider.speed) * .23);
       const look=normalize(subtract(ahead,p));
       if(dot(f,look)>.72) target=lerpPoint(target,[ahead[0],p[1]+rules.lookHeight,ahead[2]],.145);
+    }
+    if (!reducedMotion && rider.slideAngle) {
+      const follow = clamp(rider.slideAngle * .52, -.32, .32);
+      eye = add(eye,scale(s,-distance * Math.sin(follow)));
+      target = add(target,scale(s,rules.lookAhead * Math.sin(follow)));
     }
     if (cameraMotion && !reducedMotion) {
       const turn = clamp(mix(rider.yawRate ?? 0, rider.steering ?? 0, rules.apexSteeringWeight), -1, 1) *

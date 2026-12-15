@@ -1,3 +1,4 @@
+// @ts-check
 import { feedbackRules } from '../data/race.js';
 
 export function createRaceFeedbackStats() {
@@ -11,6 +12,9 @@ export function createRaceFeedbackStats() {
   };
 }
 
+/** @typedef {readonly ({duration?:number}|null)[]} CornerTimes */
+/** @param {Partial<ReturnType<typeof createRaceFeedbackStats>>} [stats]
+ * @param {CornerTimes} [cornerScores] @param {CornerTimes} [referenceCorners] */
 export function summarizeRaceFeedback(stats = {}, cornerScores = [], referenceCorners = []) {
   const draftingMs = Math.max(0, Number(stats.draftingMs) || 0);
   const looseSurfaceMs = Math.max(0, Number(stats.looseSurfaceMs) || 0);

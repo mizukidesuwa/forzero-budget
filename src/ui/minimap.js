@@ -1,4 +1,5 @@
 import { TAU, add, headingVector } from '../core/math.js';
+import { resetChart, sizeCanvas } from '../core/canvas-size.js';
 import { getLanguage, message, translate } from './language.js';
 import { getActiveCampus, getPreferences, worldState } from '../core/state.js';
 import { CampusCourier } from '../race/courier.js';
@@ -30,6 +31,13 @@ import {
 import { campuses } from '../world/scene-builder.js';
 
 export const mapCache = new WeakMap();
+
+export function releaseMap(element) {
+  const layout = mapCache.get(element);
+  if (layout) sizeCanvas(layout.canvas, 1, 1);
+  mapCache.delete(element);
+  sizeCanvas(element, 1, 1);
+}
 let showMapComparison = true;
 
 export function getShowMapComparison() {
@@ -134,9 +142,8 @@ export function travelPin(ctx,project,campus,compact) {
 }
 
 export function uclChart(width,height,dpr,compact,event,focus,exploring,cityView,_text,camera=fullView,canvas=document.createElement('canvas')) {
-  canvas.width=Math.max(1,Math.round(width*dpr));
-  canvas.height=Math.max(1,Math.round(height*dpr));
-  const ctx=canvas.getContext('2d');
+  const ctx=resetChart(canvas,Math.max(1,Math.round(width*dpr)),Math.max(1,Math.round(height*dpr)));
+  if (!ctx) return null;
   ctx.setTransform(dpr,0,0,dpr,0,0);
   ctx.fillStyle=compact?'#293137':'#e5dfd2';
   ctx.fillRect(0,0,width,height);
@@ -272,8 +279,9 @@ export function uclChart(width,height,dpr,compact,event,focus,exploring,cityView
 }
 
 export function parkChart(width,height,dpr,compact,event,focus,exploring,cityView,_text,camera=fullView,canvas=document.createElement('canvas')) {
-  canvas.width=width*dpr;canvas.height=height*dpr;
-  const ctx=canvas.getContext('2d');ctx.scale(dpr,dpr);
+  const ctx=resetChart(canvas,Math.floor(width*dpr),Math.floor(height*dpr));
+  if (!ctx) return null;
+  ctx.scale(dpr,dpr);
   const pad=compact?8:24;
   const {minX,maxX,minZ,maxZ}=focus?event.extent:parkBounds;
   const centerX=(minX+maxX)/2,centerZ=(minZ+maxZ)/2;
@@ -374,9 +382,8 @@ export function drawComparisonTraces(ctx, project, race, compact) {
 }
 
 export function campusChart(width,height,dpr,compact,event,focus,exploring,cityView,_text,camera=fullView,canvas=document.createElement('canvas')) {
-  canvas.width = Math.max(1, Math.round(width * dpr));
-  canvas.height = Math.max(1, Math.round(height * dpr));
-  const ctx = canvas.getContext('2d');
+  const ctx = resetChart(canvas, Math.max(1, Math.round(width*dpr)), Math.max(1, Math.round(height*dpr)));
+  if (!ctx) return null;
   ctx.setTransform(dpr,0,0,dpr,0,0);
   const pad = compact ? 7 : 21;
   const bounds = cityView ? cityExtent : focus ? {
@@ -707,9 +714,8 @@ function surveyMap(ctx,plan,project,width,height,compact,event,showCourse,zoom) 
 function registeredMapChart(width,height,dpr,compact,event,focus,exploring,cityView,_text,camera=fullView,canvas=document.createElement('canvas')) {
   const revision=mapDefinition(event.campus)?.mapRevision;
   const view=resolveMap(event.campus,revision);
-  canvas.width = Math.max(1, Math.round(width * dpr));
-  canvas.height = Math.max(1, Math.round(height * dpr));
-  const ctx = canvas.getContext('2d');
+  const ctx = resetChart(canvas, Math.max(1, Math.round(width*dpr)), Math.max(1, Math.round(height*dpr)));
+  if (!ctx) return null;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.fillStyle = compact ? '#293137' : '#dadfcd';
   ctx.fillRect(0, 0, width, height);
@@ -734,7 +740,7 @@ export function renderCampusMap(element,race,compact,focused=false,overlay=null,
   if (!width || !height) return;
   const dpr=Math.min(2,devicePixelRatio||1),event=race.event;
   if (!compact && mapReplay.external) {
-    mapCache.delete(element);
+    if (mapCache.has(element)) releaseMap(element);
     drawArchivedReplay(element, width, height, dpr, mapReplay.external, mapReplay.frame);
     return;
   }
@@ -750,15 +756,19 @@ export function renderCampusMap(element,race,compact,focused=false,overlay=null,
     const campus = getActiveCampus();
     const chart = getCampusProvider(campus)?.chart ?? builtInCharts[campus] ?? registeredMapChart;
     layout = chart(width,height,dpr,compact,event,focused,exploring,cityView,translate,camera,layout?.canvas);
+    if (!layout) {
+      releaseMap(element);
+      return;
+    }
     layout.camera=camera;
     layout.campus=getActiveCampus();
     layout.cityView=cityView;
     layout.language=getLanguage();
-    if(element.width!==layout.canvas.width) element.width=layout.canvas.width;
-    if(element.height!==layout.canvas.height) element.height=layout.canvas.height;
+    sizeCanvas(element, layout.canvas.width, layout.canvas.height);
     mapCache.set(element,layout);
   }
   const ctx = element.getContext('2d');
+  if (!ctx) return;
   ctx.setTransform(1,0,0,1,0,0);
   ctx.drawImage(layout.canvas,0,0);
   ctx.setTransform(dpr,0,0,dpr,0,0);

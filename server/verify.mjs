@@ -15,10 +15,31 @@ import { createMapPackageScene } from '../src/world/map-package-scene.js';
 import { courseLayoutFingerprint } from '../src/race/route-layout.js';
 import { worldState } from '../src/core/state.js';
 import routeRules from './route-rules.cjs';
+import roomRules from './room-rules.cjs';
 import sharedRules from './shared-rules.cjs';
 import tuning190 from './tuning-190.cjs';
 
 const { protocol } = tuning190;
+
+const legalChanges = {
+  lobby:['race','tuning'], tuning:['race','done'], race:['between','done'], between:['tuning','race','done'], done:['lobby'],
+};
+for (const from of Object.keys(legalChanges)) for (const to of Object.keys(legalChanges)) {
+  const room = {phase:from};
+  if (legalChanges[from].includes(to)) {
+    roomRules.changeRoomPhase(room, to);
+    assert.equal(room.phase, to);
+  } else {
+    assert.throws(() => roomRules.changeRoomPhase(room, to), /Invalid room transition/);
+    assert.equal(room.phase, from);
+  }
+}
+for (const phase of ['race','done']) {
+  const room = {phase};
+  assert.equal(roomRules.beginRoomRound(room, 0).kind, 'phase');
+  assert.equal(roomRules.beginTuning(room, 0), false);
+  assert.deepEqual(room, {phase});
+}
 
 class Response extends Writable {
   chunks = [];
@@ -27,7 +48,10 @@ class Response extends Writable {
   _write(chunk,_encoding,callback) { this.chunks.push(chunk.toString()); callback(); }
   state() {
     const event = this.chunks.findLast(chunk=>chunk.startsWith('event: room\n'));
-    return event && JSON.parse(event.split('\n')[1].slice(6));
+    if (!event) return null;
+    const snapshot = JSON.parse(event.split('\n')[1].slice(6));
+    assert.ok(sharedRules.validRoomSnapshot(snapshot,protocol), 'Invalid room event in phase ' + snapshot.phase);
+    return snapshot;
   }
 }
 
@@ -50,6 +74,7 @@ async function request(method,url,body,token,status=200) {
   await new Promise(resolve=>response.once('finish',resolve));
   const data = JSON.parse(response.chunks.join(''));
   assert.equal(response.status,status,JSON.stringify(data));
+  if (data.room) assert.ok(sharedRules.validRoomSnapshot(data.room,protocol), 'Invalid room envelope on join');
   return data;
 }
 
@@ -72,7 +97,16 @@ async function race(players,times,{checkEarly=false}={}) {
   const host = players[0];
   await Promise.all(players.map(player=>command(player,'ready',{ready:true})));
   await command(host,'start');
-  const {round} = host.stream.state();
+  const state = host.stream.state();
+  const {round} = state;
+  const commandFields = sharedRules.roundCommandFields(round);
+  assert.ok(sharedRules.isCurrentRound(state,{roundIdentity:true},commandFields));
+  assert.ok(!sharedRules.isCurrentRound(state,{roundIdentity:true},{round:round.number}));
+  assert.ok(!sharedRules.isCurrentRound(state,{roundIdentity:false},{...commandFields,roundId:'stale'}));
+  for (const change of [
+    {protocol:protocol-1}, {phase:'invalid'}, {format:'constructor'}, {players:[state.players[0],state.players[0]]},
+    {round:null}, {round:{...round,id:'previous:1'}}, {round:{...round,goAt:NaN}}, {tuning:{endsAt:1}},
+  ]) assert.equal(sharedRules.validRoomSnapshot({...state,...change},protocol),false);
   if (checkEarly) await command(host,'finish',{round:round.number,ms:times[0]},409);
   time = round.goAt+Math.max(...times)+150;
   await Promise.all(players.map((player,index)=>times[index]===null ? command(player,'retire',{round:round.number}) :
@@ -105,8 +139,8 @@ function assertUnstartedChase(state) {
 try {
   await request('POST','/online/rooms',{name:'Old',protocol:3,format:'bo1',route},undefined,400);
   await request('POST','/online/rooms',{name:'Old',protocol:5,format:'bo1',route},undefined,400);
-  const legacyBuild = await request('POST','/online/rooms',{name:'Old',protocol:4,format:'bo1',route},undefined,400);
-  assert.match(JSON.stringify(legacyBuild), /协议 v6/);
+  const legacyBuild = await request('POST','/online/rooms',{name:'Old',protocol:6,format:'bo1',route},undefined,400);
+  assert.match(JSON.stringify(legacyBuild), /协议 v7/);
   await request('POST','/online/rooms',{name:'A',protocol,format:'bo1',route:{...route,seed:'S2-326'}},undefined,400);
   const a = await enter('甲','bo1');
   const b = await enter('乙',null,a.room.code);
@@ -816,12 +850,15 @@ try {
       return {
         ...loaded,
         source: readFileSync(new URL(url), 'utf8') +
-          '\nexport function qaAttachSession(s) { s.routeKey = onlineRouteKey(s.state.route); onlineRoom = s; }\nexport { receiveOnlinePose as qaReceivePose, onlineRouteKey as qaRouteKey };',
+          '\nexport function qaAttachSession(s) { s.routeKey = onlineRouteKey(s.state.route); onlineRoom = s; }\nexport { receiveOnlinePose as qaReceivePose, onlineRouteKey as qaRouteKey, roomSnapshotProblem };',
       };
     },
   });
   const clientModUrl = pathToFileURL(resolve('src/online/client.js')).href + '?verify=b03b04';
-  const { qaAttachSession, qaReceivePose, tickOnline, bindOnlineApp } = await import(clientModUrl);
+  const { qaAttachSession, qaReceivePose, tickOnline, bindOnlineApp, roomSnapshotProblem } = await import(clientModUrl);
+  assert.equal(roomSnapshotProblem(tieResult), null);
+  assert.match(roomSnapshotProblem({...tieResult, protocol:protocol-1}), /版本/);
+  assert.match(roomSnapshotProblem({...tieResult, players:null}), /房间数据无效/);
   const poseSession = {
     id: tieB.id,
     token: tieB.token,

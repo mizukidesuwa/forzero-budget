@@ -3,6 +3,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { planVerification } from './ci-scope.mjs';
+import { checkTypeDirectives } from './lib/source-contracts.mjs';
 import { checks, fastChecks, legacyBrowserChecks, localPerformanceChecks, releaseAllChecks, staticChecks } from './verification-catalog.mjs';
 import { PERFORMANCE_BUDGET, assertPerformanceReport, isSoftwareRenderer } from './lib/performance-budget.mjs';
 import { compareRides } from './lib/ride-comparison.mjs';
@@ -19,8 +20,28 @@ const planned = (files, expected, options) => {
 };
 
 planned(['README.md', '.github/workflows/release.yml', 'scripts/verify-ci-scope.mjs'], []);
-assert.equal(planned(['eslint.config.mjs'], []).lint, true);
+for (const config of ['eslint.config.mjs', 'jsconfig.json', 'scripts/lib/source-contracts.mjs']) {
+  const plan = planned([config], ['lint-rules']);
+  assert.equal(plan.lint, true);
+  assert.equal(plan.tools, true);
+  assert.equal(plan.build, false);
+  planned([config], [], { release:true });
+}
+assert.equal(planned(['scripts/verify-lint.mjs'], ['lint-rules']).tools, true);
+assert.ok(fastChecks.includes('lint-rules'));
+assert.ok(fastChecks.includes('properties') && fastChecks.includes('mutations'));
+planned(['scripts/verify-properties.mjs'], ['properties','mutations']);
+planned(['scripts/verify-mutations.mjs'], ['mutations']);
+planned(['src/race/course-rules.js'], ['properties','mutations','route-builder-chase','map-registration']);
 planned(['src/render/README.md', 'src/render/next-performance.md'], []);
+planned(['src/runtime/PLAN.md', 'src/ui/README.md'], []);
+planned(['src/data/interface.js'], ['data-rules','browser-startup','ui']);
+planned(['src/race/feedback.js'], ['ride-audio','deterministic-race']);
+const optIn = '// @ts-check\r\nexport const value = 1;';
+const legacy = 'export const value = 2;';
+checkTypeDirectives(['src/ui/view.js'], () => [legacy, optIn]);
+checkTypeDirectives(['src/ui/view.js'], () => [optIn, optIn.replace('1', '2')]);
+assert.throws(() => checkTypeDirectives(['src/ui/view.js'], () => [optIn, legacy]), /view\.js lost its/);
 planned(['src/render/static-vertices.js', 'src/render/ground-cover.js'],
   ['assets', 'map-assets-perf', 'rider-skins', 'browser-startup', 'ride-presentation', 'render-visibility']);
 planned(['scripts/lib/verify-lake-architecture.mjs'], ['assets', 'maps-shunde2']);
@@ -50,12 +71,12 @@ for (const file of ['src/entry.js', 'src/world/map-packages.js']) {
 }
 planned(['scripts/fixtures/deck-contract.mjs'], ['map-lock-browser','career-browser','map-author-editor'], { release: true });
 planned(['scripts/fixtures/deck-contract.mjs', 'src/ui/audio.js'], ['map-packages', 'ride-audio']);
-planned(['server/route-rules.cjs'], ['online', 'multiplayer-network']);
+planned(['server/route-rules.cjs'], ['online', 'multiplayer-network', 'properties', 'mutations']);
 planned(['src/ui/save-sync.js'], ['personal-results', 'save', 'desktop-start']);
 planned(['src/ride/physics.js'], ['terrain-transition', 'ride-controls', 'deterministic-race', 'runtime-parity']);
 planned(['src/ui/audio.js', 'scripts/verify-map-packages.mjs'], [], { release: true });
 assert.deepEqual(planned(['src/ride/physics.js'], ['browser'], { release: true }).localPerformance, ['player-performance']);
-assert.deepEqual(planned(['src/render/webgl-renderer.js'], ['browser-startup', 'ride-presentation', 'touch-travel'], { release: true }).localPerformance,
+assert.deepEqual(planned(['src/render/webgl-renderer.js'], ['browser-startup', 'ride-presentation', 'touch-travel', 'mobile-lifecycle'], { release: true }).localPerformance,
   ['player-performance', 'performance']);
 assert.deepEqual(planned(['scripts/verify-performance.mjs'], []).localPerformance, ['performance']);
 assert.deepEqual(planned(['scripts/fixtures/hardware-perf.json'], []).localPerformance, ['player-performance', 'performance']);
@@ -64,7 +85,7 @@ planned(['scripts/assets.mjs','src/ui/asset-inspection.js'], ['asset-authoring']
 for (const file of ['src/ui/map-author-editor.html', 'src/ui/map-workshop-editor.js']) {
   planned([file], ['map-author-editor','map-contract-browser','map-handoff-browser','map-lock-browser','map-published-browser'], { release:true });
 }
-planned(['src/ui/settings-dialog.js', 'src/ui/app.js'], ['browser', 'ui', 'deterministic-race', 'multiplayer-network', 'save']);
+planned(['src/ui/settings-dialog.js', 'src/ui/app.js'], ['browser', 'ui', 'deterministic-race', 'multiplayer-network', 'save', 'mobile-lifecycle']);
 assert.equal(planned(['src/world/assets/quarry-block.js'], ['assets', 'asset-authoring', 'maps', 'maps-shunde2', 'map-assets-perf', 'map-packages']).lint, true);
 
 for (const file of ['src/future-module/new-contract.js', 'scripts/build.mjs']) {
@@ -75,7 +96,9 @@ for (const file of ['src/future-module/new-contract.js', 'scripts/build.mjs']) {
 }
 const full = filePlan([], {}, { full: true, release: true });
 assert.equal(full.full, true);
-assert.equal(full.browser.length, 13);
+assert.equal(full.browser.length, 14);
+assert.ok(full.browser.includes('mobile-lifecycle'));
+planned(['src/ui/render-loop.js'],['mobile-lifecycle']);
 assert.ok(full.browser.includes('touch-travel'));
 planned(['src/core/sign-source.js'], ['browser-startup','ride-presentation','touch-travel'], {release:true});
 assert.ok(full.browser.includes('phone-browser'));
@@ -151,6 +174,18 @@ for (const [id, entry] of Object.entries(checks)) {
 assert.deepEqual(dryRun('--check=ride-audio').map(step => step.id), ['ride-audio']);
 assert.deepEqual(dryRun('--checks=player-performance,performance').map(step => step.id), full.localPerformance);
 assert.deepEqual(dryRun('--module=skins').map(step => step.id), ['rider-skins','browser']);
+assert.deepEqual(dryRun('--file=AGENTS.md').map(step => step.id), ['ci-scope','hygiene']);
+const fileArgs = ['--file=src/ride/drafting.js', '--file=src\\race\\rival-pace.js', '--file=src/ride/drafting.js'];
+assert.deepEqual(dryRun(...fileArgs).map(step => step.id), ['ci-scope','lint','typecheck','drafting-ai','deterministic-race']);
+const withBuild = JSON.parse(execFileSync(process.execPath, ['scripts/verify-all.mjs','--dry-run',...fileArgs],
+  { cwd:root, encoding:'utf8' }));
+assert.deepEqual(withBuild.map(step => step.id), ['ci-scope','lint','typecheck','build','drafting-ai','deterministic-race']);
+assert.deepEqual(dryRun('--file=src/ui/save-sync.js','--file=scripts/verify-browser-startup.mjs').map(step => step.id),
+  ['ci-scope','lint','typecheck','personal-results','save','browser-startup','desktop-start']);
+for (const invalid of [['--file='], ['--file=src'], ['--file=src/nonexistent.js'], ['--file=../package.json'],
+  ['--file=AGENTS.md','--daily'], ['--file=AGENTS.md','--check=maps']]) {
+  assert.notEqual(spawnSync(process.execPath, [...runner, ...invalid], {cwd:root}).status, 0);
+}
 const dailyIds = dryRun('--daily').map(step => step.id);
 assert.deepEqual(dailyIds, dryRun('--fast').map(step => step.id));
 assert.deepEqual(dailyIds, fastChecks);

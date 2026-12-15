@@ -180,6 +180,12 @@ registerCampus('shunde', {
   safeToRide: (x, z, _exploring, skipHazard, scene) => parkRideable(x, z, skipHazard, scene),
   surfaceAt: (x, z) => parkFirmSurface(x, z),
   surfaceKindAt: (x, z) => parkSurfaceKind(x, z),
+  detailAt(x,z,kind) {
+    if (kind === 'paved' && (onSummitTerrace(x,z) || onGardenPath(x,z))) return 'tiles';
+    if (kind !== 'gravel') return;
+    const cut = shundeShortcutAt(x,z);
+    if (cut && !cut.firm) return 'shoulder';
+  },
   buildingAt: parkFixture,
   rideElevation: (x, z) => parkHeight(x, z),
   riderGrade: (position, heading) => {

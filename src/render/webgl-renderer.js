@@ -176,10 +176,21 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
       this.vao = gl.createVertexArray();
       this.vbo = gl.createBuffer();
       this.index = gl.createBuffer();
-      this.update(source);
-      if (this.staticStride) enableStaticAttributes(gl, this.staticStride);
-      else enableShapeAttributes(gl);
-      gl.bindVertexArray(null);
+      try {
+        if (!this.vao || !this.vbo || !this.index) throw new Error('Cannot allocate scene mesh');
+        this.update(source);
+        if (this.staticStride) enableStaticAttributes(gl, this.staticStride);
+        else enableShapeAttributes(gl);
+      } catch (error) {
+        this.dispose();
+        throw error;
+      } finally {
+        gl.bindVertexArray(null);
+        if (source.cellBuffer) {
+          releaseStaging(source.vertices);
+          releaseStaging(source.indices);
+        }
+      }
     }
 
     dispose() {
@@ -244,10 +255,6 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
         gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
         this.count = shape.indices.length;
       }
-      if (shape.cellBuffer) {
-        releaseStaging(vertices);
-        releaseStaging(shape.indices);
-      }
     }
   }
 
@@ -284,6 +291,11 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
 
   function depthTarget(size) {
     const target = gl.createFramebuffer(), texture = gl.createTexture();
+    if (!target || !texture) {
+      gl.deleteFramebuffer(target);
+      gl.deleteTexture(texture);
+      return null;
+    }
     configureTargetTexture(texture, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
@@ -292,38 +304,85 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, texture, 0);
     gl.drawBuffers([gl.NONE]);
     gl.readBuffer(gl.NONE);
-    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('Shadow framebuffer unavailable');
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+      gl.deleteFramebuffer(target);
+      gl.deleteTexture(texture);
+      return null;
+    }
     return { target, texture, size };
   }
 
-  const worldDepth = depthTarget(Math.min(graphicsPresets.standard.farShadow, maxTexSize));
-  const nearDepth = depthTarget(Math.min(nearShadowResolution.full, maxTexSize));
+  // Select the actual preset before allocating, including on restore.
+  const worldDepth = { size: 0 }, nearDepth = { size: 0 };
+  function releaseDepth(target) {
+    if (!target.texture) return;
+    gl.deleteFramebuffer(target.target);
+    gl.deleteTexture(target.texture);
+    target.target = target.texture = null;
+  }
   function resizeDepth(target, requested) {
-    const size = Math.min(maxTexSize, requested);
-    if (size === target.size) return false;
-    gl.bindTexture(gl.TEXTURE_2D, target.texture);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, size, size, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
-    target.size = size;
-    return true;
+    if (requested === target.requested && target.texture) return false;
+    releaseDepth(target);
+    // On allocation failure keep depth comparisons functional. Retry the
+    // full preset after suspension or a quality change, never every frame.
+    for (let size = Math.min(maxTexSize, requested); size; size >>= 1) {
+      const next = depthTarget(size);
+      if (next) {
+        Object.assign(target, next, { requested });
+        return true;
+      }
+      if (gl.isContextLost()) break;
+    }
+    throw new Error('Shadow framebuffer unavailable');
   }
 
   function fitShadows(shortEdge, graphics) {
     const { economy, compact, full, clear, enterCompact, leaveCompact } = nearShadowResolution;
-    const threshold = nearDepth.size === compact ? leaveCompact : enterCompact;
+    const threshold = nearDepth.requested === compact ? leaveCompact : enterCompact;
     const standardSize = shortEdge < threshold ? compact : full;
     resizeDepth(nearDepth, graphics.effects === 'off' ? economy : graphics.effects === 'full' ? clear : standardSize);
     if (resizeDepth(worldDepth, graphics.farShadow)) csm.dirty = true;
   }
   const reflection = {
-    target: gl.createFramebuffer(), texture: gl.createTexture(), depth: gl.createRenderbuffer(),
+    target: null, texture: null, depth: null,
     width: 0, height: 0, valid: false, lastAt: -Infinity, lastWorld: null, lastWeather: null,
     lastEye: null, lastVp: null,
   };
+
+  function releaseMirror() {
+    gl.deleteFramebuffer(reflection.target);
+    gl.deleteTexture(reflection.texture);
+    gl.deleteRenderbuffer(reflection.depth);
+    reflection.target = reflection.texture = reflection.depth = reflection.lastWorld = null;
+    reflection.width = reflection.height = 0;
+    reflection.valid = false;
+  }
+
+  function releaseTargets(all = false) {
+    post.release();
+    releaseMirror();
+    if (all) {
+      releaseDepth(nearDepth);
+      releaseDepth(worldDepth);
+      csm.lastWorld = null;
+      csm.dirty = true;
+      // Travel can spend hundreds of milliseconds building the next map
+      // before the next rAF. Submit the frees before entering that work.
+      gl.flush();
+    }
+  }
 
   function resizeMirror(width, height, graphics) {
     const reduction = Math.min(graphics.mirrorScale, graphics.mirrorEdge / Math.max(width, height));
     const w = Math.max(1, Math.round(width * reduction)), h = Math.max(1, Math.round(height * reduction));
     if (reflection.width === w && reflection.height === h) return false;
+    reflection.target ??= gl.createFramebuffer();
+    reflection.texture ??= gl.createTexture();
+    reflection.depth ??= gl.createRenderbuffer();
+    if (!reflection.target || !reflection.texture || !reflection.depth) {
+      releaseMirror();
+      return false;
+    }
     configureTargetTexture(reflection.texture, gl.LINEAR);
     const { internalFormat, format, type } = post.hdrSpec;
     gl.texImage2D(gl.TEXTURE_2D, 0, internalFormat, w, h, 0, format, type, null);
@@ -335,7 +394,10 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
     if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
       gl.bindTexture(gl.TEXTURE_2D, reflection.texture);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('Reflection framebuffer unavailable');
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+        releaseMirror();
+        return false;
+      }
     }
     reflection.width = w;
     reflection.height = h;
@@ -609,9 +671,9 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
       reflection.valid = false;
     }
     const area = sceneScale < 1 ? null : reflectionAreaForView(world, camera, frustum, graphics, lakeBounds);
-    const reflect = area !== null;
+    const resized = area && resizeMirror(width, height, graphics);
+    const reflect = area !== null && !!reflection.target;
     if (reflect) {
-      const resized = resizeMirror(width, height, graphics);
       const refresh = resized || !reflection.valid || time - reflection.lastAt >= 1 / graphics.mirrorHz ||
         reflection.lastWorld !== world || reflection.lastWeather !== weather || reflectionViewChanged(camera);
       if (refresh) {
@@ -639,6 +701,7 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
         surfacePass(maskedSurface, reflectedProjection, reflectedEye, csm.farLight, nearLight, mirrorSize, time, mirrored, { isReflection: true });
         skyPass(camera, true);
         gl.disable(gl.SCISSOR_TEST);
+        gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH_ATTACHMENT]);
         reflection.valid = true;
         reflection.lastAt = time;
         reflection.lastWorld = world;
@@ -748,6 +811,13 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
       gl.depthMask(true);
       gl.disable(gl.BLEND);
     }
+    if (rideFrame?.controls?.length) {
+      // Depth-test the controls against one another without letting an adjacent wall hide the hands.
+      gl.depthRange(0,.025);
+      try {
+        surfacePass(opaqueSurface,camera.vp,camera.eye,csm.farLight,nearLight,size,time,rideFrame.controls,lighting);
+      } finally { gl.depthRange(0,1); }
+    }
     if (target) {
       post.present(width, height, aa, camera, weather.exposure ?? 0.95,
         weather.headlight > 0.5 ? 0.14 : 0.09, weather.aoStrength ?? 0.60);
@@ -757,7 +827,11 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
   }
 
   return {
-    Mesh, draw, instanceMeshes,
+    Mesh, draw, instanceMeshes, releaseTargets,
+    checkUpload() {
+      const error = gl.getError();
+      if (error !== gl.NO_ERROR || gl.isContextLost()) throw new Error('Scene upload failed (WebGL ' + error + ')');
+    },
     groundCover: (domain, trees, road) => uploadGroundCover(gl, domain, trees, road),
     maxWidth: Math.min(viewportLimit[0], attachmentLimit),
     maxHeight: Math.min(viewportLimit[1], attachmentLimit),

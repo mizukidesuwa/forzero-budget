@@ -16,6 +16,12 @@ for (const vehicle of Object.keys(vehicles)) {
   rider.position[2] = 2;
   const cut = find(leader.id);
   assert.ok(cut && !cut.inside);
+  const nearer = {...leader, id:'second', position:[34, 0, 2]};
+  assert.equal(game.findWake(rider, [nearer, leader], leader.id).id, leader.id, 'Stay with the tracked leader through lateral exit');
+  const replacement = game.findWake(rider, [nearer], leader.id);
+  const restart = game.advanceDraft(draft, replacement, chargeSeconds / 2, true);
+  assert.equal(restart.charge, .5, 'Charge belongs to one leader');
+  assert.equal(game.advanceDraft(restart, cut, .01, true).burst, 0, 'Switching leaders cannot release a stored burst');
   assert.equal(game.advanceDraft(draft, cut, .01, false).burst, 0, 'braking does not trigger');
   draft = game.advanceDraft(draft, cut, .01, true);
   assert.equal(draft.burst, burstSeconds);

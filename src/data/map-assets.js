@@ -1,3 +1,4 @@
+// @ts-check
 // Static authoring data for the 2.2.0 map detail pass.
 // The 2.1.2 map meshes remain the legacy base layer and are intentionally retained.
 
@@ -174,6 +175,10 @@ export const distantDetail = Object.freeze({
 export const cloudDensityTexture = Object.freeze({ size: 1024, min: [-4, -14], span: [26, 35] });
 
 export const groundMeshBatching = Object.freeze({ minTriangles: 8192, cellWidth: 128, compactCellWidth: 48 });
+
+// Grow owned staging stores in small increments on engines that can extend
+// them in place. This is a reservation limit, not a limit on map geometry.
+export const sceneStorage = Object.freeze({ blockVertices: 8192, reserveVertices: 393216 });
 export const visibilityBlockSize = 16;
 
 export const szuStreetRenewal = Object.freeze({

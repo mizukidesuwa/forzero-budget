@@ -1,0 +1,211 @@
+import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { openTestBrowser } from './browser-runner.mjs';
+import { openCampusBuild } from './lib/campus-browser.mjs';
+
+// Track requested storage only. Neither browser swap chains, in-flight
+// commands, allocator padding nor driver copies are visible to JavaScript.
+function instrument() {
+  const { HTMLCanvasElement, WebGL2RenderingContext, addEventListener } = globalThis;
+  const stats = globalThis.audit = { issues: [], losses: 0, restores: 0, sizes: [], draws: 0,
+    live: 0, peak: 0, requested: 0, samples: 0, uploadsAt: [], hidden: [] };
+  let storage = new WeakMap(), textures = [], slot = 0, rb;
+  addEventListener('error', e => stats.issues.push(e.message));
+  addEventListener('unhandledrejection', e => stats.issues.push(String(e.reason)));
+  addEventListener('webglcontextlost', e => {
+    if (e.target.id !== 'world') return;
+    stats.losses++;
+    storage = new WeakMap();
+    textures = [];
+    slot = stats.live = stats.samples = 0;
+  }, true);
+  addEventListener('webglcontextrestored', e => { if (e.target.id === 'world') stats.restores++; }, true);
+  for (const key of ['width','height']) {
+    const proto = HTMLCanvasElement.prototype, property = Object.getOwnPropertyDescriptor(proto, key);
+    Object.defineProperty(proto, key, { ...property, set(value) {
+      property.set.call(this, value);
+      if (this.id === 'world') stats.sizes.push([this.width, this.height]);
+    } });
+  }
+  function hook(method, observe) {
+    const proto = WebGL2RenderingContext.prototype, original = proto[method];
+    proto[method] = function(...args) {
+      const result = original.apply(this, args);
+      if (this.canvas.id === 'world') observe(this, ...args);
+      return result;
+    };
+  }
+  const account = (handle, bytes, samples = false) => {
+    if (!handle) return;
+    const old = storage.get(handle);
+    stats.live += bytes - (old?.bytes ?? 0);
+    stats.samples += (samples ? bytes : 0) - (old?.samples ?? 0);
+    stats.requested += bytes;
+    stats.peak = Math.max(stats.peak, stats.live);
+    if (bytes) storage.set(handle, { bytes, samples: samples ? bytes : 0 });
+    else storage.delete(handle);
+  };
+  const pixel = (gl, format) => format === gl.R8 ? 1 : format === gl.DEPTH_COMPONENT16 ? 2 : format === gl.RGBA16F ? 8 : 4;
+  hook('activeTexture', (gl, n) => { slot = n - gl.TEXTURE0; });
+  hook('bindTexture', (gl, target, texture) => { if (target === gl.TEXTURE_2D) textures[slot] = texture; });
+  hook('bindRenderbuffer', (_, target, buffer) => { rb = buffer; });
+  hook('texImage2D', (gl, ...args) => {
+    if (args.length === 9 && args[8] === null) account(textures[slot], args[3]*args[4]*pixel(gl,args[2]));
+  });
+  hook('renderbufferStorage', (gl, target, format, w, h) => account(rb, w*h*pixel(gl,format)));
+  hook('renderbufferStorageMultisample', (gl, target, n, format, w, h) => account(rb, w*h*pixel(gl,format)*n, true));
+  for (const type of ['Texture','Renderbuffer']) hook('delete'+type, (_, handle) => account(handle, 0));
+  hook('bufferData', (gl, target, data, usage) => {
+    if (usage === gl.STATIC_DRAW && data?.byteLength >= 1048576) stats.uploadsAt.push(stats.live);
+  });
+  hook('drawArrays', (gl, mode, first, count) => {
+    if (mode === gl.TRIANGLES && count === 3) stats.draws++;
+  });
+}
+
+const option = name => process.argv.find(arg => arg.startsWith('--'+name+'='))?.split('=')[1];
+const root = resolve(option('build') ?? 'dist-v2');
+const rounds = Number(option('rounds') ?? 2);
+assert.ok(Number.isSafeInteger(rounds) && rounds > 0);
+const baseline = process.argv.includes('--measure-only');
+const build = await openCampusBuild('mobile', root);
+const { rpc, close } = await openTestBrowser({ hardwarePreferred: true, timeoutMs: 60000 });
+try {
+  const other = await rpc('Target.createTarget', {url:'about:blank'});
+  const {targetId} = await rpc('Target.createTarget', {url:'about:blank'});
+  const {sessionId} = await rpc('Target.attachToTarget', {targetId, flatten:true});
+  const call = (method, params = {}) => rpc(method, params, sessionId);
+  async function evaluate(expression) {
+    const {result, exceptionDetails} = await call('Runtime.evaluate', {expression, returnByValue:true, awaitPromise:true});
+    if (exceptionDetails) throw Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
+    return result.value;
+  }
+  async function wait(test) {
+    const until = Date.now()+30000;
+    while (!await evaluate(test)) {
+      assert.ok(Date.now()<until, test+' '+JSON.stringify(await evaluate('[globalThis.audit?.issues,globalThis.__FORZERO__?.activeCampus]')));
+      await delay(40);
+    }
+  }
+  const frames = n => evaluate(`(async()=>{for(let i=0;i<${n};i++) await new Promise(requestAnimationFrame)})()`);
+  const resize = (width,height) => call('Emulation.setDeviceMetricsOverride', { width,height,deviceScaleFactor:3,mobile:true });
+  await call('Page.enable');
+  await call('Page.addScriptToEvaluateOnNewDocument', {source:'('+instrument.toString()+')()'});
+  await call('Emulation.setTouchEmulationEnabled', {enabled:true, maxTouchPoints:5});
+  await resize(390,844);
+  await call('Page.navigate', {url:build.url});
+  await wait('globalThis.__FORZERO__?.ready');
+  await evaluate(`window.f=__FORZERO__; window.gl=f.canvas.getContext('webgl2');
+    f.race.freeRide();Object.assign(f.preferences,{aa:'msaa',resolution:'native',weather:'rain'});void 0`);
+  const renderer = await evaluate("gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info').UNMASKED_RENDERER_WEBGL)");
+  console.log(renderer);
+  async function sample() {
+    const row = await evaluate(`(async()=>{
+      const before=audit.draws;
+      for(let i=0;i<4;i++) await new Promise(requestAnimationFrame);
+      const p=new Uint8Array(4), w=gl.drawingBufferWidth, h=gl.drawingBufferHeight;
+      gl.readPixels(w>>1,h>>1,1,1,gl.RGBA,gl.UNSIGNED_BYTE,p);
+      return {id:f.activeCampus,w,h,live:audit.live,samples:audit.samples,draws:audit.draws-before,
+        pixel:[...p],error:gl.getError(),origin:performance.timeOrigin,issues:audit.issues};
+    })()`);
+    assert.equal(row.error,0);
+    assert.deepEqual(row.issues,[]);
+    assert.ok(row.draws>0 && row.pixel.slice(0,3).some(v=>v>0 && v<255), JSON.stringify(row));
+    return row;
+  }
+  const portrait = await sample();
+  await evaluate('audit.sizes=[];audit.requested=0');
+  await resize(844,390);
+  const landscape = await sample();
+  const firstTurn = await evaluate('({sizes:audit.sizes,requested:audit.requested})');
+  const maxArea = Math.max(portrait.w*portrait.h,landscape.w*landscape.h);
+  if (!baseline) assert.ok(firstTurn.sizes.every(([w,h])=>w*h<=maxArea), JSON.stringify(firstTurn));
+  assert.ok(landscape.w>landscape.h && portrait.h>portrait.w);
+  await evaluate("f.preferences.aa='fxaa'");
+  const fxaa = await sample();
+  if (!baseline) assert.equal(fxaa.samples,0);
+  console.log({portrait,landscape,firstTurn,fxaa});
+  if (!baseline) {
+    // A driver may refuse just the multisample attachments. Keep presenting
+    // the resolved scene, then recover MSAA on the next explicit change.
+    await evaluate("gl.createRenderbuffer=()=>null;f.preferences.aa='msaa'");
+    assert.equal((await sample()).samples,0);
+    await evaluate("delete gl.createRenderbuffer;f.preferences.aa='off'");
+    const off=await sample();
+    assert.ok(off.live<fxaa.live);
+    await evaluate("f.preferences.aa='msaa'");
+    assert.equal((await sample()).samples,landscape.samples);
+  }
+  async function forceRecovery(i) {
+    if (i===3) await evaluate('f.ui.startTrial.click()');
+    const identity=await evaluate(`window.sameRider=f.race.rider;window.sameRace=f.race;window.eventBefore=f.race.event;
+      window.lose=gl.getExtension('WEBGL_lose_context'); lose.loseContext();f.activeCampus`);
+    await wait('!f.ready && audit.losses==='+i);
+    await resize(...(i%2?[390,844]:[844,390]));
+    if (i===2) await evaluate("dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}))");
+    await evaluate('lose.restoreContext()');
+    if (i===2) {
+      await wait('audit.restores===2');
+      await frames(3);
+      assert.ok(await evaluate('!f.ready'),'Restoring while the page is suspended');
+      await evaluate("dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}))");
+    }
+    await wait('f.ready && audit.restores==='+i);
+    const restored=await sample();
+    assert.equal(restored.origin,portrait.origin);
+    assert.equal(restored.id,identity);
+    assert.ok(await evaluate('sameRider===f.race.rider && sameRace===f.race && f.race.event===eventBefore'));
+    if (i===3) assert.ok(await evaluate("f.race.paused && ['race','count'].includes(f.race.phase)"));
+  }
+  const travels=[];
+  const maps=['whut','gdut','shunde2','zzu','ucl','shunde','szu'];
+  for(let i=0;i<rounds*maps.length;i++) {
+    const id=maps[i%maps.length];
+    await evaluate(`f.preferences.weather=['day','rain','sunset','night'][${i%4}];
+      f.preferences.resolution=${i%3===0?"'native'":"'auto'"};
+      f.preferences.aa=${i%3===0?"'msaa'":"'fxaa'"};
+      f.arriveAtStation(); f.ui.travel.click();audit.uploadsAt=[];
+      f.ui.travelChoices.querySelector('[data-destination="${id}"]').click()`);
+    await resize(...(i%2?[844,390]:[390,844]));
+    await wait(`f.activeCampus==='${id}'&&!f.pendingCampus`);
+    const row=await sample();
+    const uploads=await evaluate('audit.uploadsAt');
+    assert.ok(uploads.length);
+    row.uploadPeak=Math.max(...uploads);
+    if (!baseline) assert.equal(row.uploadPeak,0,'screen buffers overlap destination upload');
+    if (i%2===0) {
+      await evaluate("document.querySelector('#phoneToggle').click();document.querySelector('[data-app=map]').click()");
+      await wait('!f.ui.mapScreen.hidden');
+      await resize(844,390);
+      await frames(3);
+      await evaluate("document.querySelector('#mapIn').click();f.ui.mapReturn.click();document.querySelector('#phoneClose').click()");
+      await wait('f.ui.mapScreen.hidden');
+      if (!baseline) assert.equal(await evaluate('f.ui.bigMap.width*f.ui.bigMap.height'),1);
+    }
+    await rpc('Target.activateTarget',other);
+    await wait('document.hidden');
+    await evaluate('audit.hidden.push(audit.live)');
+    await call('Page.setWebLifecycleState',{state:'frozen'});
+    await call('Page.setWebLifecycleState',{state:'active'});
+    await call('Page.bringToFront');
+    await wait('!document.hidden');
+    assert.equal((await sample()).origin,portrait.origin);
+    if (!baseline && i===0) await forceRecovery(1);
+    if (!baseline && i===2) await forceRecovery(2);
+    travels.push(row);
+  }
+  if (!baseline) await forceRecovery(3);
+  const audit=await evaluate('audit');
+  assert.deepEqual(audit.issues,[]);
+  if (!baseline) {
+    assert.ok(audit.hidden.length>=travels.length && audit.hidden.every(n=>!n), JSON.stringify(audit.hidden));
+    assert.equal(audit.losses,3);
+  }
+  await writeFile(resolve(root,'mobile-lifecycle.json'),JSON.stringify({renderer,portrait,landscape,firstTurn,fxaa,travels,audit},null,2));
+  console.log('Trips',travels.length,'peak live target bytes',audit.peak,'hidden bytes',audit.hidden,'restores',audit.restores);
+} finally {
+  await close();
+  build.close();
+}

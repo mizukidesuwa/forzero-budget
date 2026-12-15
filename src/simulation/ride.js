@@ -32,7 +32,7 @@ export function createRideSimulation({ world, event, vehicle, parts, environment
   const actors = makeTrafficFormation(world.actors, trafficMode, trafficSeed, rider.position,
     COUNTDOWN_TICKS * PHYSICS_STEP, rider.heading,event.gates);
   const context = {
-    now: 0, weather: rideWeather[knownWeather(environment.weather)], collision,
+    now: 0, advancedRide: frozen.advancedRide === true, weather: rideWeather[knownWeather(environment.weather)], collision,
     onlinePoses: null, sendOnlineRiderContact: undefined, playSound: null,
   };
   let ticks = 0;

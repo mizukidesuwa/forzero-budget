@@ -4,7 +4,7 @@ import { deferCourseBenchmarks } from '../race/records.js';
 import { indexRidingObstacles, resetStreetIndex } from './collision-index.js';
 import { getCampusProvider } from './registry.js';
 import { buildCommute } from './commute.js';
-import { clearWorldShapes, commuters, sceneLists, worldShapes } from './geometry.js';
+import { clearWorldShapes, commuters, masonry, scenery, urban, sceneLists, worldShapes } from './geometry.js';
 import { SceneShape } from '../core/shape.js';
 import { mapDefinition, mapDefinitions } from '../data/maps.js';
 import './maps/shunde.js';
@@ -54,7 +54,7 @@ export const courses = coursesByCampus.szu;
 const stagedLayers = worldShapes.filter(shape => shape instanceof SceneShape);
 const layerSizes = new WeakMap();
 
-export function buildRidingScene(campus, { legacyUclFence = false } = {}) {
+export function buildRidingScene(campus, { legacyUclFence = false, geometryOnly = false, upload = false } = {}) {
   const definition = mapDefinition(campus);
   const provider = getCampusProvider(campus, definition?.mapRevision);
   if (!provider?.buildScene) throw new Error('Missing map provider: ' + campus);
@@ -65,10 +65,15 @@ export function buildRidingScene(campus, { legacyUclFence = false } = {}) {
   resetStreetIndex();
   clearWorldShapes();
   const sizes = !legacyUclFence && layerSizes.get(provider);
-  if (sizes) stagedLayers.forEach((shape, i) => shape.resizeVertices(0, sizes[i]));
+  stagedLayers.forEach((shape, i) => {
+    if (upload) shape.beginUpload(sizes?.[i] ?? 0,
+      provider.visualSolids === true && (shape === masonry || shape === scenery || shape === urban));
+    else if (sizes) shape.resizeVertices(0, sizes[i]);
+  });
   for (const items of sceneLists) items.length = 0;
   withRandom(definition?.sceneSeed ?? 30986, () => {
     provider.buildScene({ legacyUclFence });
+    if (geometryOnly) return;
     provider?.buildTraffic?.();
     commuters.push(...buildCommute(campus,provider));
     worldState.ridingObstacles = indexRidingObstacles(campus, definition?.mapRevision ?? null);

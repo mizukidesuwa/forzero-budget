@@ -66,7 +66,7 @@ const tuning190=(()=>{
   /** @param {Parameters<typeof roomBudgetSelection>[0] & {allowIllegalParts?: boolean}} state */
   const roomAllowsIllegal=state=>state.allowIllegalParts??normalizeBudget(state.budget)==='party';
 
-  /** @param {Parameters<typeof roomBudgetSelection>[0] & {phase?:string,tuning?:{budget:number|null},round?:{budget:number|null}}} state */
+  /** @param {Parameters<typeof roomBudgetSelection>[0] & {phase?:string,tuning?:{budget:number|null}|null,round?:{budget:number|null}|null}} state */
   function currentRoomBudget(state) {
     if (state.tuning) return state.tuning.budget;
     if (state.phase==='race'&&state.round) return state.round.budget;
@@ -102,7 +102,7 @@ const tuning190=(()=>{
   function violation(vehicle,parts,policy,limit=budgetLimit(policy)) {
     return roomBuildViolation(vehicle,parts,limit,normalizeBudget(policy)==='party');
   }
-  return {protocol:6,prices,illegalParts,blindBudgetTiers,maxRoomBudget,defaultRandomTuningSeconds,
+  return {protocol:7,prices,illegalParts,blindBudgetTiers,maxRoomBudget,defaultRandomTuningSeconds,
     normalizeBudget,budgetLimit,roomBudgetRule,roomBudgetSelection,roomAllowsIllegal,currentRoomBudget,
     sanitize,summarize,violation,roomBuildViolation};
 })();

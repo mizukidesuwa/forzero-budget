@@ -47,6 +47,8 @@ import {
   graftonForecourt, royalNationalHotel, russellEastBlock, tavistockHotel, terraceBlock,
 } from './ucl/streetscape.js';
 
+const pedestrianPaths = new Set(uclWays.filter(way => londonPaths.has(way.id)).map(way => way.path));
+
 function uclStreetAt(x,z,extra=0) {
   const segments=uclStreetIndex.get(streetCell(x,z))??[];
   let nearest=null,best=Infinity;
@@ -2029,6 +2031,7 @@ function londonLantern(x, z) {
 }
 
 registerCampus('ucl', {
+  visualSolids: true,
   buildScene: ({ legacyUclFence }) => buildUclWorld(legacyUclFence),
   refineCourses: () => londonCourses.forEach(refineLondonRace),
   getCourses: () => londonCourses,
@@ -2039,6 +2042,18 @@ registerCampus('ucl', {
   timingSpan: (frame, _c, fallback) => londonGateSpan(frame, fallback),
   safeToRide: (x, z, _exploring, _skip, scene) => canRideUcl(x, z, scene),
   surfaceAt: (x, z, _exploring, scene) => uclSurfaceAt(x, z, scene),
+  detailAt(x,z,kind) {
+    if (kind !== 'paved') return;
+    const segments = uclStreetIndex.get(streetCell(x,z)) ?? [];
+    let edge = Infinity;
+    for (const segment of segments) {
+      if (pedestrianPaths.has(segment.path)) continue;
+      edge = Math.min(edge, Math.sqrt(streetGapSquared(segment,x,z)) - segment.path.width);
+    }
+    if (edge < -.064) return;
+    if (edge <= .064 && !londonCrossings.some(([,p]) => Math.hypot(p[0]-x,p[1]-z) < 5)) return 'curb';
+    return 'tiles';
+  },
   buildingAt: uclBuildingAt,
   rideElevation: concourseHeight,
   riderGrade: ([x,,z], heading) => {

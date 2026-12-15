@@ -40,7 +40,7 @@ assert.ok(tireContactPoint({ root: identity(), query, event: {} }, [.65, 0]).poi
 function installProbe() {
   const stats = globalThis.presentationStats = {
     feedback: 0, particles: 0, tracks: 0, lenses: 0, streetPasses: 0, closestLightCount: 0, errors: [], riderSample: null,
-    cameraTangent: null, puddleDraws: 0, lastRipples: null,
+    controlDraws: 0, controlPass: false, cameraTangent: null, puddleDraws: 0, lastRipples: null,
   };
   addEventListener('error', event => stats.errors.push(event.message));
   addEventListener('unhandledrejection', event => stats.errors.push(String(event.reason)));
@@ -106,7 +106,13 @@ function installProbe() {
     if (kind) stats[kind] += count;
     return drawArraysInstanced.call(this, mode, first, size, count);
   };
+  const depthRange = proto.depthRange;
+  proto.depthRange = function (near, far) {
+    stats.controlPass = near === 0 && far === .025;
+    return depthRange.call(this, near, far);
+  };
   proto.drawElements = function (mode, count, type, offset) {
+    if (stats.controlPass && count > 0) stats.controlDraws++;
     if (types.get(programs.get(this)) === 'puddle') stats.puddleDraws++;
     return drawElements.call(this, mode, count, type, offset);
   };
@@ -135,6 +141,30 @@ async function sampleBicycleStart() {
     delete race.advance;
     delete race.interpolatedRiderPose;
   }
+}
+
+async function sampleRiderView(vehicle) {
+  const { race, ui, preferences } = globalThis.__FORZERO__;
+  const stats = globalThis.presentationStats;
+  const next = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  ui.vehiclePicker.value = vehicle;
+  ui.vehiclePicker.dispatchEvent(new Event('change'));
+  race.freeRide();
+  preferences.cameraView = 'third';
+  const start = { position: race.rider.position.slice(), heading:race.rider.heading };
+  for (let i=0;i<72;i++) race.step({ right:true });
+  const pivot = race.rider.footStep;
+  await next();
+  // Restore the original departure pose after exercising the pivot.
+  race.freeRide();
+  Object.assign(race.rider, start, { steering:0, yawRate:0, speed:0 });
+  race.previousRiderPose = null;
+  const before = stats.controlDraws;
+  ui.cameraToggle.click();
+  for (let i=0;i<75;i++) race.step({gas:true,sprint:true});
+  await next();
+  return { draws: stats.controlDraws-before, active: stats.controlPass, vehicle:race.rider.vehicle,
+    pivot, errors: stats.errors, skill:race.rider.skill, hint:ui.sprintKeys.textContent, view:ui.cameraModeTag.textContent };
 }
 
 async function sampleRaceCameras() {
@@ -254,6 +284,7 @@ try {
     await call('Page.enable');
     await call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
     await call('Page.addScriptToEvaluateOnNewDocument', { source: '(' + installProbe.toString() + ')()' });
+    if (entry.mobile) await call('Emulation.setTouchEmulationEnabled', {enabled:true, maxTouchPoints:5});
     await call('Emulation.setDeviceMetricsOverride', {
       width: entry.width, height: entry.height, mobile: entry.mobile, deviceScaleFactor: entry.mobile ? 2 : 1,
     });
@@ -270,6 +301,23 @@ try {
     assert.ok(Math.max(firstPedal.roll, secondPedal.roll) < .0001,
       entry.layout + ' straight starts must have no pedal-driven roll ' + JSON.stringify([firstPedal, secondPedal]));
     assert.ok(Math.abs(corner.roll - Math.sin(.2)) < .0001, entry.layout + ' lean when turning');
+    for (const kind of ['ebike','chair','trail','bike']) {
+      const view = await evaluate('(' + sampleRiderView.toString() + ')(' + JSON.stringify(kind) + ')');
+      assert.deepEqual(view.errors, []);
+      assert.equal(view.vehicle, kind);
+      assert.equal(view.view,'1P');
+      assert.ok(view.draws >= 6 && !view.active, entry.layout + ' 3D first-person controls ' + JSON.stringify(view));
+      if (kind !== 'chair') assert.ok(view.pivot > 0);
+      if (kind === 'ebike') {
+        assert.notEqual(view.skill,'超频');
+        assert.ok(!view.hint.includes('超频'));
+      }
+      if (out) {
+        const { data } = await call('Page.captureScreenshot', { format: 'png' });
+        await writeFile(join(out, entry.layout + '-first-' + kind + '.png'), Buffer.from(data,'base64'));
+      }
+    }
+    await evaluate('__FORZERO__.ui.cameraToggle.click(); __FORZERO__.ui.cameraToggle.click(); __FORZERO__.race.freeRide()');
     const { lineup, startingPhase, lenses } = await evaluate('(' + sampleRaceCameras.toString() + ')()');
     assert.equal(startingPhase, 'count');
     assert.equal(lineup.length, 4);

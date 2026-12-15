@@ -5,6 +5,20 @@ export const MEDAL_RANKS = { author: 4, gold: 3, silver: 2, bronze: 1, '': 0 };
 
 export const courseVariantRules = { laps: [1, 2, 3], loopTolerance: .6 };
 
+/** @typedef {'free'|'count'|'race'|'done'} TrialPhase */
+/** @typedef {'reset'|'start'|'go'|'finish'} TrialEvent */
+/** @type {Record<TrialPhase, Partial<Record<TrialEvent, TrialPhase>>>} */
+const trialTransitions = {
+  free: { start: 'count' }, count: { go: 'race', finish: 'done' }, race: { finish: 'done' }, done: {},
+};
+
+/** @param {TrialPhase|undefined} phase @param {TrialEvent} event @returns {TrialPhase|null} */
+export function nextTrialPhase(phase, event) {
+  if (event === 'reset') return 'free';
+  const edges = phase && Object.hasOwn(trialTransitions, phase) && trialTransitions[phase];
+  return edges && Object.hasOwn(edges, event) ? edges[event] ?? null : null;
+}
+
 export const rivalDrivers = [
   { name: '王牌', paint: 'red', lane: 0, target: 1, style: 'aggressive', apexBias: .85, defendGain: .75, skillAffinity: 1.0 },
   { name: '直道尾流', paint: 'shared', lane: 1.26, target: 1.03, style: 'drafter', apexBias: .58, defendGain: .42, skillAffinity: 1.08 },
@@ -82,7 +96,7 @@ export const rivalRules = {
   skillPeriod: 90, straightWindow: 23, climbWindow: 17,
   skill: {
     bike: { name: '冲刺', rate: 1.15 }, ebike: { name: '电控助力', rate: 1.10 },
-    chair: { name: '超频', rate: 1.13 }, trail: { name: '降档增压', rate: 1.11 },
+    chair: { name: '双电机爆发', rate: 1.13 }, trail: { name: '降档增压', rate: 1.11 },
   },
   maxHeight: 1.5, headingDot: .8, minFollowGap: -.15, maxFollowGap: 3.5, maxFollowSide: 1.18,
   yieldGap: .12, followGap: 1.1, followGain: 1.7,

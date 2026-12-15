@@ -1,6 +1,7 @@
 import { ROAD_Y, TAU, randomSource } from '../core/math.js';
 import { Shape } from '../core/shape.js';
-import { getActiveCampus, worldState } from '../core/state.js';
+import { getActiveCampus } from '../core/state.js';
+import { canRideFreely, courseIndex, courierRider, liveEventSeed, playRideSound, scheduleSave } from '../core/ride-services.js';
 import { bindGameplayProfile, getGameplayProfileId } from '../core/gameplay-profiles.js';
 import { COURIER_SITE_SPECS, courierMultiOrderRules, courierProgressId } from '../data/courier-sites.js';
 import { mapDefinitions } from '../data/maps.js';
@@ -34,7 +35,7 @@ function landmarkSpecs(campus, provider = getCampusProvider(campus)) {
 }
 
 /** @returns {readonly {id:string,name:string,district:string,courseId:string,p:readonly number[]}[]} */
-export function courierLandmarks(campus, coursesMap = worldState.coursesByCampus, mapRevision) {
+export function courierLandmarks(campus, coursesMap = courseIndex(), mapRevision) {
   const provider = getCampusProvider(campus, mapRevision);
   const events = mapRevision ? provider?.getCourses?.() : coursesMap?.[campus];
   if (!events || !provider?.rideElevation) return [];
@@ -156,7 +157,7 @@ export const CampusCourier = {
 
   saveProgress(profile) {
     try { profile.storage?.setItem(COURIER_KEY, JSON.stringify(explorerProgressFor(profile))); } catch {}
-    worldState.hooks.scheduleSave?.();
+    scheduleSave();
   },
 
   discoveredCount(campus) {
@@ -191,11 +192,10 @@ export const CampusCourier = {
    * record?: (elapsedMs: number, position: readonly number[], terminal?: boolean) => void,
    * report?: ((status: import('./gameplay-session.js').GameplayStatus, facts: import('./gameplay-session.js').GameplayFields) => void) | null }} [context]
    */
-  start(campus = getActiveCampus(), pos = worldState.race.rider.position, rider = worldState.race?.rider ?? null,
+  start(campus = getActiveCampus(), pos = courierRider()?.position, rider = courierRider(),
     { target = null, profile = bindGameplayProfile(), report = null, record, storyOnly = false } = {}) {
-    if (worldState.race && worldState.race.phase !== 'free') return false;
-    if (worldState.onlineRoom) return false;
-    const eventSeed = worldState.race?.event?.seed ?? worldState.race?.event?.id ?? campus;
+    if (!pos || !canRideFreely()) return false;
+    const eventSeed = liveEventSeed() ?? campus;
     this.sessionSeed = `${eventSeed}:${Math.round(pos[0] * 10)}:${Math.round(pos[2] * 10)}`;
     this.randomFn = randomSource(courierSeedFor(campus, this.sessionSeed));
     this.profile = profile;
@@ -220,7 +220,7 @@ export const CampusCourier = {
     this.summaryText = '';
     this.summaryUntil = 0;
     this.record?.(0,pos);
-    worldState.hooks.playSound?.('go');
+    playRideSound('go');
     return true;
   },
 
@@ -230,7 +230,7 @@ export const CampusCourier = {
       const progress = explorerProgressFor(this.profile);
       this.summaryText = `闪送结束 · 完成 ${this.deliveries} 单 · 最高连单 ${progress.bestStreak}（探索 ${progress.discovered[this.campus]?.length ?? 0}/${courierLandmarks(this.campus).length || 10}）`;
       this.summaryUntil = now + 4200;
-      worldState.hooks.playSound?.('rejoin');
+      playRideSound('rejoin');
     }
     this.active = false;
     this.target = null;
@@ -249,8 +249,7 @@ export const CampusCourier = {
 
   tick(dt, rider, campus, now) {
     if (!this.active || !this.target) return;
-    const roomActive = Boolean(worldState.onlineRoom);
-    if (roomActive || (worldState.race && worldState.race.phase !== 'free') || campus !== this.campus) {
+    if (!canRideFreely() || campus !== this.campus) {
       this.stop(false, now);
       return;
     }
@@ -268,7 +267,7 @@ export const CampusCourier = {
         this.penaltyCooldownUntil = this.elapsedMs + courierMultiOrderRules.penaltyCooldownMs;
         this.summaryText = collided ? `碰撞损耗 −${penalty}s` : `重颠簸损耗 −${penalty}s`;
         this.summaryUntil = now + 2000;
-        worldState.hooks.playSound?.('hazard');
+        playRideSound('hazard');
       }
     }
 
@@ -289,7 +288,7 @@ export const CampusCourier = {
       }
       this.summaryText = `已送达 ${delivered.name}`;
       this.summaryUntil = now + 2200;
-      worldState.hooks.playSound?.('checkpoint');
+      playRideSound('checkpoint');
       if (this.fixedTarget) {
         this.record?.(this.elapsedMs,rider.position,true);
         const facts = { landmarkId: delivered.id, timeMs: this.elapsedMs, mapId: campus };

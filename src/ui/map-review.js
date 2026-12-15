@@ -1,4 +1,5 @@
 import { replayAt } from '../replay/ghost.js';
+import { sizeCanvas } from '../core/canvas-size.js';
 import { advanceMapReplay, mapReplay, replayGapAt } from '../replay/map-replay.js';
 import { open } from '../replay/replay-player.js';
 import { mapView,mapProjection } from './map-viewport.js';
@@ -189,8 +190,9 @@ const replayColors = ['#ff8a50', '#80dadd', '#ead172', '#cdafff'];
 
 export function drawArchivedReplay(canvas, width, height, dpr, { player }, frame) {
   const pixels = [Math.round(width * dpr), Math.round(height * dpr)];
-  if (canvas.width !== pixels[0] || canvas.height !== pixels[1]) [canvas.width, canvas.height] = pixels;
+  sizeCanvas(canvas, pixels[0], pixels[1]);
   const ctx = canvas.getContext('2d');
+  if (!ctx) return;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.fillStyle = '#203f37';
   ctx.fillRect(0, 0, width, height);

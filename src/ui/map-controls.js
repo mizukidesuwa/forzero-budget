@@ -6,7 +6,7 @@ import { getActiveCampus, worldState } from '../core/state.js';
 import { districtChaseRules } from '../data/modes.js';
 import { ShadowChase } from '../race/chase.js';
 import { getOnlineChaseView, getOnlineRoom } from '../online/client.js';
-import { getShowMapComparison, mapCache, renderCampusMap, setShowMapComparison } from './minimap.js';
+import { getShowMapComparison, mapCache, releaseMap, renderCampusMap, setShowMapComparison } from './minimap.js';
 import { mapReplay } from '../replay/map-replay.js';
 import { londonPlaces } from '../world/maps/ucl.js';
 import { mapDefinition } from '../data/maps.js';
@@ -185,6 +185,7 @@ export function createMapControls({
       if (!ui.stationList.hidden) renderMapStationExtras();
       redrawBigMap();
     } else {
+      releaseMap(ui.bigMap);
       ui.mapPlace.hidden = true;
       ui.mapReplay.hidden = true;
       mapReplay.playing = false;

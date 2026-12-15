@@ -3,7 +3,7 @@ import tuning190 from './tuning-190.cjs';
 
 // Use the finished build's paved limit, including gearing and motor restrictions.
 export const glueGrassRatio = .88;
-const glueNote = '全地形高抓地，湿地和积水影响小。草地极速为铺装的 88%。';
+const glueNote = '高抓地、高滚阻，遇水仍会打滑。草地极速为铺装的 88%。';
 const offroadTyre = {
   note: '碎石极速达标称铺装的 94%，雨天抓地更稳，压草恢复更快。铺装极速低 1%，干地抓地低 3%。',
   gravelRatio: .94, wetMitigate: .55, puddleMitigate: .55, landingStability: .12, offroadRecoveryScale: 1.25,
@@ -53,7 +53,7 @@ export const frameChoices = {
   aero: { name: '气动车架', note: '平路极速高 2%、冲刺极速高 5%，急弯转向与极限抓地略降。', top: 1.02, sprintTop: 1.05, force: .97, grip: .95, steer: .88, drag: .91 },
   agile: { name: '轻量爬坡架', note: '低速推力高 9%，转向敏捷，上坡更能保速，平路极速低 1%。', top: .99, sprintTop: .99, uphillLossScale: .67, force: 1.09, grip: 1.03, steer: 1.15, drag: 1.04 },
   usedFrame: { name: '二手改装轻框', note: '低速推力高 6%，铺装抓地低 4%，侧风下更容易滑。', top: .99, sprintTop: 1, force: 1.06, grip: .96, steer: 1.06, drag: 1.05 },
-  gravity: { name: '反重力碳纤架', note: '上坡几乎忽略重力，低速推力大幅提高。', top: 1.15, sprintTop: 1.21, force: 1.36, grip: 1, steer: 1.06, drag: .84 },
+  gravity: { name: '反重力碳纤架', note: '爬坡阻力大幅降低，起步更快，轮胎附着力降低。', top: 1.15, sprintTop: 1.21, force: 1.36, grip: 1, steer: 1.06, drag: .84 },
 };
 
 export const sprintChoices = {
@@ -61,7 +61,7 @@ export const sprintChoices = {
   burst: { name: '爆发冲刺', note: '冲刺推力高 20%、冲刺极速高 7%，耐力消耗快 15%、恢复慢 4%。', force: 1.20, top: 1.07, drain: 1.15, recover: .96 },
   endurance: { name: '耐力巡航', note: '冲刺耗能降 28%、回复快 22%，瞬间爆发与冲刺极速略低。', force: .90, top: .975, drain: .72, recover: 1.22 },
   rocket: { name: '火箭助推', note: '短时冲刺推力高 65%、极速高 24%，耐力消耗加倍。', force: 1.65, top: 1.24, drain: 2, recover: 1 },
-  capacitor: { name: '无限电容', note: '技能储备持续回复，长时间冲刺。', force: 1.12, top: 1.08, drain: .18, recover: 3 },
+  capacitor: { name: '无限电容', note: '技能储备持续回复，长时间冲刺。', force: 1.12, top: 1.08, drain: .82, recover: 3 },
 };
 
 const ebikeGrassSpeed = 26 / 28;
@@ -72,7 +72,7 @@ export const extraPoweredParts = {
   usedFrame: { name: '二手改装轻框', note: '低速推力高 8%，铺装抓地低 4%，侧风下更容易滑。', force: 1.08, roadGrip: .96, steerScale: 1.05 },
   glue: { name: '超级胶水胎', note: glueNote, roadGrip: 2.8, grassGrip: 3.4, gravelGrip: 1.8 },
   rocket: { name: '暴力解限控制器', note: '按下技能键短时提高推力与极速，随后冷却。' },
-  gravity: { name: '反重力车架', note: '上坡几乎忽略重力。', force: 1.27 },
+  gravity: { name: '反重力车架', note: '爬坡阻力大幅降低，轮胎附着力降低。', force: 1.27 },
   capacitor: { name: '无限电容', note: '技能储备持续回复，高负载时保持输出。' },
 };
 
@@ -111,7 +111,7 @@ export const vehicleTuningChoices = {
       grip: { name: '宽齿防滑胎', ...poweredOffroadTyre, grassSpeed: 1.12, grassGrip: 1.18 },
     } },
     { key: 'motor', label: '电控输出', options: {
-      stock: { name: '原厂配件', note: '铺装限速 25 km/h，碎石和草地输出低于标准电控。', roadSpeed: 25 / 48, gravelRatio: .87, grassSpeed: .72 },
+      stock: { name: '原厂配件', note: '平路驱动限速 25 km/h，原厂电控不支持超频。碎石和草地输出较低。', roadSpeed: 25 / 48, gravelRatio: .87, grassSpeed: .72 },
       standard: { name: '标准输出', note: '铺装基础限速 45 km/h，低速推力降 5%。', ...ebikeCruiseSpeeds, force: .95 },
       torque: { name: '强扭爬坡', note: '铺装基础限速 44 km/h，低速推力高 22%，上坡和碎石更能保速，干地抓地低 6%。', roadSpeed: 44 / 48, gravelRatio: .88, force: 1.22, highForce: 1.08, uphillLossScale: .30, roadGrip: .94, brakeTurnLoss: 1.14 },
       smooth: { name: '平顺控弯', note: '铺装基础限速 44.5 km/h，低速推力低 5%，湿地和带刹过弯更稳。', roadSpeed: 44.5 / 48, grassSpeed: ebikeGrassSpeed, force: .95, roadGrip: 1.10, wetMitigate: .32, wetBrakeMitigate: .24, brakeTurnLoss: .60, steerScale: 1.08 },

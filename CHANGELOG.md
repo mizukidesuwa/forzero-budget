@@ -1,5 +1,47 @@
 # 更新日志（CHANGELOG）
 
+## 5.8.0 — 四车驾驶物理与第一人称重做
+
+- **四种车，四种手感**　自行车更讲究保速，新国标电动车原厂平路驱动限速 25 km/h 且不支持超频，越野小摩托可以在碎石弯道利用增压甩尾，电动轮椅可以原地差速掉头。两轮车停稳后长按方向即可用脚挪车。
+- **压弯与救车**　车轮分别感受路面。重刹会让重心前移，湿地和碎石上更容易侧滑。松油门、回正或反打方向可以帮助恢复抓地。想减少辅助，可以在「设置 → 操作与声效」开启「进阶驾驶」。正式比赛和联机统一使用标准辅助。
+- **第一人称与飞坡**　按 V 或点视角按钮切至 1P，可看到双手、车把或轮椅摇杆。腾空后用加速、刹车和方向调整姿态，落到下层道路可继续驾驶。摔车后自动扶正，比赛仍须依次通过检查点。
+- **手机与大地图**　减少横竖屏切换和场景加载时的内存占用，改善切回游戏和 WebGL 恢复后的场景重建。
+- **存档与联机**　桌面版可接续 5.7.2 存档。旧成绩和影子保留，驾驶规则 v7 的成绩单独记录。联机协议升至 v7，房主与玩家请一起更新到 5.8.0。
+
+## 5.8.0 开发与验收记录
+
+- **定版**　`npm version 5.8.0 --no-git-tag-version` 通过 `scripts/sync-release-version.mjs` 更新下载链接和 `server/server.mjs` 的 5.7.2 存档迁移。通过 `npm run lint`、`npm run typecheck`、`npm run build:release -- --bundle-node`、`npm run release:stage -- --skip-build --require-windows`。核对五个附件的 SHA-256，两种桌面 ZIP 解压后分别通过 `node scripts/verify-desktop-start.mjs` 与 `--portable` 启动检查。存档、移动端生命周期和桌面及手机启动检查通过，定版未修改物理基线。
+
+### 驾驶规则 v7、逐轮接触与第一人称
+
+- **动力与操控**　`src/data/dynamics.js`、`src/ride/{physics,dynamics,wheel-contact,vehicle-skills}.js` 在现有 120 Hz 公共步进中加入载荷转移、前后轮附着余量、横向运动、低速挪车、差速转向、腾空调姿和事故恢复。新国标电动车原厂电控平路驱动限速 25 km/h，不支持超频。调整胶水胎、无限电容和反重力件。保留键盘与触屏布局，非竞赛时可在「操作与声效」开启进阶驾驶。
+- **地面与视角**　`src/world/query.js`、`map-package-scene.js` 及地图提供者区分基础路面、接触细类和地图边界。越过崖边时允许飞行并在下层道路着陆，落水、出界及无法恢复的落点触发复位。`src/render/rider-view.js` 和 `ride-models.js` 在本机第一人称绘制四车控件与双手，跟随转向和制动。竖屏留出触屏和仪表空间，缓存随 WebGL 上下文重建。
+- **兼容性**　`src/data/ride-controls.js` 以 v7 分组新成绩，保留 v6 的历史记录、影子和夹具。影子追捕分组升至 v3。`src/data/tuning-190.cjs` 和 `server/server.mjs` 使用联机协议 v7，拒绝 v6 客户端混赛。地图包、车库槽位和存档 ID 沿用原格式。更新 README.md、FORZERO-WORK-GUIDE.md 及地图、渲染和联机说明。
+- **轨迹核对**　改动前通过 `node scripts/verify-esm-parity.mjs`、`node scripts/verify-ride-controls.mjs` 和 `node scripts/verify-data.mjs`。用 `node scripts/verify-esm-parity.mjs --capture-current-physics` 审阅四车双图检查点和九条赛道差异。原厂电控取消超频、摩托换挡及车辆横移改变轨迹，单独新增 `scripts/fixtures/ride-controls-runtime-v7.json`。v6 和正式版基线未改。九条自动完赛路线的检查门、奖牌不变，用时增加 0.1% 至 4.2%。保留发布版自行车和轮椅制动前直线断言，增加 v6 全部奖牌和 5% 用时偏差上限检查。
+- **验收**　通过 `npm run lint`、`npm run typecheck`、`npm run build`、`npm test -- --skip-build`（33 项）、`node scripts/verify-ci-scope.mjs`、`npm run verify:map-assets-perf -- --uploads`、`node scripts/verify-four-player.mjs --shunde2`。通过 `node scripts/verify-all.mjs --skip-build --checks=dynamic-campus,campus-rivals,drafting-ai,deterministic-race,map-assets-perf,render-visibility,tai-tam-tuk,maps-shunde2,rider-skins`。同入口分批通过 touch-travel、mobile-lifecycle、whut-browser、campus-browser、phone-browser、ui、budget-browser、harbor-browser、career-browser、map-package-browser、map-author-editor、map-published-browser、pages-pwa、ride-audio、player-performance、performance、browser-startup 和 runtime-architecture。另通过 `node scripts/verify-browser.mjs` 和 `node scripts/verify-ride-presentation.mjs --hardware --out=dist-v2/ride-v7-preview` 的桌面及离线触屏模拟。
+- **本地试玩**　`npm run build:release:win -- --out=dist-v2/ride-v7` 输出带运行时和普通桌面 ZIP、手机离线版及地图附件。检查 SHA-256 并分别用 `scripts/verify-desktop-start.mjs` 验证解压启动。对打包版运行 `node scripts/verify-player-performance.mjs --hardware --desktop-only --require-target`。Chrome 159、RTX 5070 Ti Laptop、1280×720 视口、920×389 画布、标准画质、快渲染、FXAA、雨天栖霭湖、360 帧与 8 次键盘输入，帧间隔 P95 为 3.5 ms，输入到油门响应 P95 为 6.6 ms，到首帧提交 P95 为 7.0 ms。未做手机真机和手柄实测。以上数据来自 5.8.0 定版前的试玩构建。
+
+### 移动端旋转、场景内存与 WebGL 恢复
+
+- **横竖屏与前后台**　`src/core/canvas-size.js` 与 `src/render/viewport.js` 先缩后扩并合并触屏过渡尺寸。`src/ui/render-loop.js` 统一管理暂停与恢复。WebGL 恢复后在原页面重建场景和骑手，保留当前赛道、车流与碰撞索引。触屏隐藏时归还屏幕附件、阴影和地图画布。关闭大地图释放底图。
+- **渲染**　`src/render/post-process.js` 和 `webgl-renderer.js` 释放停用的 MSAA 与色调缓存，跳过无用的深度解析。旅行前归还可重建的附件，目的地上传检查通过后再释放旧网格。`src/core/shape.js` 与 `src/render/bounds.js` 按层选择暂存格式。`foliage-sculpt.js` 原地置换树冠。`src/core/mesh-channels.js` 让栖霭湖 Worker 复用四组属性的工作区。
+- **同机实测**　一次原生分辨率竖转横的最大画布请求面积减少 50.7%，MSAA 切回 FXAA 后记录的离屏附件减少 62.5%。八图两轮切图 JS 采样峰值降低 27.5%，浏览器工作集采样峰值降低 10.1%。栖霭湖固定机位切入时间增加，晴天单骑和雨天四骑六对画面像素一致。测试范围、代价和复测命令见[移动端稳定性实测](src/render/mobile-stability.md)。未取得 iPhone 真机退出日志。
+- **验收**　以修改前工作树和本次补丁隔离构建。通过 `npm run lint`、`npm run typecheck`、`npm run build`、`node scripts/verify-mobile-lifecycle.mjs --rounds=10` 及 Windows WebKit 两轮触屏模拟。另验 scripts 下的 verify-ci-scope、verify-runtime-architecture、verify-assets、verify-map-assets-perf --uploads --harbor、verify-shunde2、verify-render-visibility、verify-deterministic-race、verify-esm-parity、verify-browser-startup、verify-ride-presentation、verify-budget-browser、verify-whut-browser --platform=mobile --memory、verify-four-player --shunde2、compare-scene-queries、compare-ride-rendering、verify-performance --hardware --gpu-memory 和 verify-player-performance --hardware。新增 mobile-lifecycle 选测，完整发行浏览器检查由 13 项增至 14 项。未重采基线。
+
+### 运行时边界与规则回归
+
+- **依赖与类型**　`src/core/ride-services.js` 隔离实时数据和操作。竞赛、骑行、回放不再直接引用 worldState。`eslint.config.mjs` 和 `scripts/lib/source-contracts.mjs` 检查依赖方向、纯规则的间接依赖和阶段写入。拆出 `src/ride/vehicle-skills.js`、`src/race/course-rules.js`、`record-keys.js`。服务端房规、路线和地图包接入类型检查，`@types/node` 仅供开发。
+- **状态与协议**　`src/race/gameplay-session.js` 在替换前准备快照，防止结束回调启动的新活动被覆盖。`src/data/race.js` 集中计时赛阶段转换。`src/data/shared-rules.cjs`、`server/room-rules.cjs` 和 `src/online/client.js` 共用 R1 字段校验、房间阶段和轮次身份，区分无效快照与协议不匹配。定版时联机协议随驾驶规则升级至 v7。
+- **选测**　`scripts/verify-properties.mjs` 和 `scripts/verify-mutations.mjs` 已接入快速检查和 CI 选测。用 `node scripts/verify-all.mjs --module=rule-contracts` 单独复验。固定种子样本通过，11 处内存变异均由指定断言检出。精简 AGENTS.md，更新 FORZERO-WORK-GUIDE.md。
+- **验收**　通过 `npm run lint`、`npm run typecheck`、`npm run build`、`npm test -- --skip-build`（33 项）、`node scripts/verify-ci-scope.mjs`、`node scripts/verify-browser.mjs` 和 `node scripts/verify-four-player.mjs --shunde2`。另用 `node scripts/verify-all.mjs --skip-build --checks=deterministic-race,drafting-ai,maps-shunde2,dynamic-campus,map-assets-perf,render-visibility,campus-rivals,tai-tam-tuk,browser-startup,ride-presentation` 分批通过。运行轨迹和地图回归符合现有基线，本次未刷新基线。
+
+### 按文件选测与开发规则检查
+
+- **选测**　`node scripts/verify-all.mjs --file=src/ride/drafting.js --dry-run` 按 CI 映射列出计划，去掉 `--dry-run` 执行。可重复传入文件，合并共享检查。精简 AGENTS.md、贡献指南和工程索引。
+- **规则**　`eslint.config.mjs` 检查运行时依赖、模拟与资产隔离、手机 App 的数据访问和剧情纯文本渲染。`scripts/verify-lint.mjs` 用正反例验规则。15 个模块补上 JSDoc 类型检查。补测路网修订与长度、旧设置、房间预算、尾流、模拟余量、资产导出与随机流隔离。
+- **界面**　`scripts/verify-hygiene.mjs` 核对实际翻译键、无障碍名称和占位符。`src/data/english-text.js` 补齐手机、剧情与预算挑战词条，手机静态控件共用语言切换逻辑。
+- **验收**　通过 `npm run lint`、`npm run typecheck`、`npm run build`、`npm test -- --skip-build`（31 项）、`node scripts/verify-ci-scope.mjs`、`npm run verify:map-assets-perf -- --uploads` 及按文件选测。另通过 drafting-ai、deterministic-race、maps-shunde2、dynamic-campus、ui、browser-startup、ride-audio、multiplayer-network 和 verify-phone-browser 的桌面与离线触屏外部剧情用例。未更新基线。
+
 ## 5.7.2 — 降低场景内存占用，加快栖霭湖加载
 
 - **骑行与旅行**　在原有画质设置下减少路牌、地形和沿街景物的内存占用。桌面同机对照中，切入栖霭湖的用时中位数在晴天单骑时从 509 毫秒降至 399 毫秒，雨天四骑时从 572 毫秒降至 417 毫秒。实际收益随设备和地图变化。桌面版可接续 5.7.1 存档。

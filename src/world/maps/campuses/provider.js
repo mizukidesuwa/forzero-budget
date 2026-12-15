@@ -31,6 +31,7 @@ export function installCampus(id,survey) {
       (skipHazard || !waterHazardAt(x,z)) && !buildingAt(x,z,.38,0,scene) && !treeBlocks(x,z,.28,scene);
   }
   registerCampus(id,{
+    visualSolids: true,
     buildScene() { solids=buildCampusScene(layout,bounds); },
     buildNetwork:()=>({...layout.graph}),
     timingSpan:(_frame,_cityAccess,fallback,minimum)=>({half:Math.max(minimum,Math.min(campusGeometry.gateHalf,fallback))}),
@@ -61,6 +62,11 @@ export function installCampus(id,survey) {
     buildTraffic:()=>buildCampusTraffic(layout,id),
     buildingAt,safeToRide,waterHazardAt,
     surfaceAt:firm,
+    detailAt(x,z,kind) {
+      if (kind !== 'paved' || paved(x,z)) return;
+      if (layout.plaza(x,z)) return 'tiles';
+      return paved(x,z,.16) ? 'curb' : 'tiles';
+    },
     surfaceKindAt:(x,z)=>firm(x,z)?'paved':layout.gravel(x,z)?'gravel':'grass',
     flyoverAt:deckAt,deckAligned:layout.graph.deckAligned,nearestSafeRoad:nearest,
     riderGrade([x,y,z],heading) {

@@ -270,6 +270,14 @@ function digest(shape) {
     { start: 0, lon: 8, lat: 5 }, { start: 57, lon: 7, lat: 4 }, { start: 97, lon: 6, lat: 3 },
   ]);
   assert.equal(digest(sculpted), 'e2ac3a5b1fbb99106c4235ce9dc2055e5fc2b24713a07dedc9ff818650d2bd90');
+  const exclusive = new SceneShape();
+  exclusive.vertices = source.vertices;
+  exclusive.indices = source.indices.slice();
+  exclusive.lodEllipsoids = source.lodEllipsoids.slice();
+  assert.equal(sculptFoliageShape(exclusive, true), exclusive);
+  assert.deepEqual(exclusive.vertices, sculpted.vertices);
+  assert.deepEqual(exclusive.indices, sculpted.indices);
+  assert.deepEqual(exclusive.lodEllipsoids, sculpted.lodEllipsoids);
 }
 
 // Front and back signs share a texture. Reusing a canvas after the last mesh is

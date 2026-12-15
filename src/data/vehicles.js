@@ -1,4 +1,10 @@
+// @ts-check
 import sharedRules from './shared-rules.cjs';
+
+/** @typedef {keyof typeof vehicleChoices} VehicleId */
+
+export const TYRE_RADIUS = .347;
+export const WHEEL_TEETH_RATIO = 2.14;
 
 export const bicycleBase = {
   roadSpeed: 11.85, sprintSpeed: 15.35, grassSpeed: 7.15,
@@ -10,6 +16,7 @@ export const MAX_SPRINT_SPEED = bicycleBase.sprintSpeed;
 export const MAX_GRASS_SPEED = bicycleBase.grassSpeed;
 
 export const RIDER_SKIN_HIP = sharedRules.SKIN_CONSTANTS.riderHip;
+/** @satisfies {Record<VehicleId, {hip: readonly number[], scale: number}>} */
 export const vehicleSkinMounts = Object.freeze({
   bike: Object.freeze({ hip: RIDER_SKIN_HIP, scale: 1 }),
   ebike: Object.freeze({ hip: Object.freeze([-.240, .871, 0]), scale: 1 }),
@@ -31,7 +38,7 @@ export const poweredDefaults = {
 export const vehicleChoices = {
   bike: { name: '自行车', race: true },
   ebike: {
-    name: '电动自行车 · 新国标', race: true, roadSpeed: 48 / 3.6, grassSpeed: 29 / 3.6,
+    name: '新国标电动车', race: true, roadSpeed: 48 / 3.6, grassSpeed: 29 / 3.6,
     force: 1.10, roadGrip: 11.4, grassGrip: 7.8, rolling: 1.04, recordLimit: 12 * 60000, recordInterval: 95,
   },
   chair: {
@@ -44,6 +51,7 @@ export const vehicleChoices = {
   },
 };
 
+/** @satisfies {Record<Exclude<VehicleId, 'bike'>, {ratio:number, grip:number, rolling:number, force:number, slowdown:number, brake:number}>} */
 export const poweredGravel = {
   trail: { ratio: .87, grip: .42, rolling: .24, force: 5.05, slowdown: 1.55, brake: .92 },
   ebike: { ratio: .85, grip: .42, rolling: .36, force: 4.55, slowdown: 1.95, brake: .84 },

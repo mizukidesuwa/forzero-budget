@@ -23,6 +23,9 @@ function check(file, group = 'fast', options = {}) {
 /** @type {Readonly<Record<string, Check>>} */
 export const checks = Object.freeze({
   hygiene: check('scripts/verify-hygiene.mjs'),
+  'lint-rules': check('scripts/verify-lint.mjs', 'fast', { tools: true }),
+  properties: check('scripts/verify-properties.mjs'),
+  mutations: check('scripts/verify-mutations.mjs'),
   data: check('scripts/verify-data.mjs'),
   'budget-challenge': check('scripts/verify-budget-challenge.mjs'),
   'personal-results': check('scripts/verify-personal-results.mjs'),
@@ -37,6 +40,7 @@ export const checks = Object.freeze({
   whut: check('scripts/verify-campuses.mjs','fast',{args:['--whut']}),
   'whut-day': check('scripts/verify-whut.mjs'),
   'touch-travel': check('scripts/verify-whut-browser.mjs','activities',{args:['--build=dist-v2','--platform=mobile','--memory','--out=dist-v2/touch-travel']}),
+  'mobile-lifecycle': check('scripts/verify-mobile-lifecycle.mjs','activities',{args:['--rounds=1']}),
   'whut-browser': check('scripts/verify-whut-browser.mjs','activities',{args:['--build=dist-v2','--skip','--day']}),
   'campus-activities': check('scripts/verify-campuses.mjs','fast',{args:['--activities']}),
   'campus-routes': check('scripts/verify-campuses.mjs','fast',{args:['--generated']}),

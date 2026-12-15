@@ -1,6 +1,7 @@
 import { desktopInstallId } from '../core/browser-storage.js';
 import { clamp, mix } from '../core/math.js';
-import { getActiveCampus, worldState } from '../core/state.js';
+import { getActiveCampus } from '../core/state.js';
+import { campusIndex, courseIndex, replaySeedCourse, scheduleSave } from '../core/ride-services.js';
 import { mapDefinition } from '../data/maps.js';
 import { recordRules } from '../data/race.js';
 import { RIDE_RULES_REVISION, isLegacyRideRulesRevision } from '../data/ride-controls.js';
@@ -100,7 +101,7 @@ export function parseGhostEnvelope(text) {
 /** @param {string} text @param {Record<string,readonly {id:string}[]> | null} [coursesMap]
  * @param {Record<string,{bounds?: import('../data/maps.cjs').MapBounds}> | null} [campusesMap]
  */
-export function readGhostFile(text, coursesMap = worldState.coursesByCampus, campusesMap = worldState.campuses) {
+export function readGhostFile(text, coursesMap = courseIndex(), campusesMap = campusIndex()) {
   const file = parseGhostEnvelope(text);
 
   const { course, rider, run } = file;
@@ -158,9 +159,8 @@ export function resolveFriendGhostCourse(course, gateCount) {
     event = route?.source === 'network' && route.campus === campus &&
       resolveRouteRef(route, { networkFor: networkForCampus, makeNetworkCourse })?.event;
   } else {
-    const current = worldState.seedCourses?.[campus];
-    const base = seed === null ? worldState.coursesByCampus?.[campus]?.find(item => item.id === id) :
-      current?.seed === seed ? current : worldState.hooks.makeSeedCourse?.(seed, campus);
+    const base = seed === null ? courseIndex()?.[campus]?.find(item => item.id === id) :
+      replaySeedCourse(campus, seed);
     event = base && course.variant ? getCourseVariant(base, course.variant) : base;
   }
   return event && event.id === id && event.campus === campus && ghostCourseKey(event) === layout && event.gates.length === gateCount ? event : null;
@@ -277,7 +277,7 @@ export async function saveFriendGhost(ghost) {
     };
   });
   bumpFriendArchiveRevision();
-  worldState.hooks.scheduleSave?.();
+  scheduleSave();
   return result;
 }
 
@@ -295,6 +295,6 @@ export async function removeSavedFriendGhost(id) {
     transaction.objectStore('replays').delete(id);
   });
   bumpFriendArchiveRevision();
-  worldState.hooks.scheduleSave?.();
+  scheduleSave();
   return result;
 }

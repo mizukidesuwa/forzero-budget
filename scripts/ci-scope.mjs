@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
+import { checkTypeDirectives } from './lib/source-contracts.mjs';
 import { allChecks, checks, legacyBrowserChecks, localPerformanceChecks, staticChecks } from './verification-catalog.mjs';
 import { verificationModules } from './verification-modules.mjs';
 
@@ -9,14 +10,14 @@ const git = (...args) => execFileSync('git', args, { encoding: 'utf8' });
 const version = /^\d+\.\d+\.\d+$/;
 const commitHash = /^[a-f0-9]{40}$/;
 const releaseTag = /^v\d+\.\d+\.\d+$/;
-const docsOrConfig = /^(?:[^/]+\.md|\.github\/.*|\.editorconfig|\.gitignore|LICENSE|server\/README\.md|server\/sound-readme\.txt|src\/(?:world\/maps|render)\/[^/]+\.md)$/;
+const docsOrConfig = /^(?:[^/]+\.md|\.github\/.*|\.editorconfig|\.gitignore|LICENSE|server\/README\.md|server\/sound-readme\.txt|src\/.*\.md)$/;
 const activeCode = /^(?:src\/.*\.(?:js|cjs|css|html)|server\/(?!verify\.mjs$).*\.(?:mjs|cjs))$/;
 const planFiles = new Set([
   'scripts/ci-scope.mjs', 'scripts/verification-catalog.mjs', 'scripts/verification-modules.mjs',
   'scripts/verify-ci-scope.mjs', 'scripts/verify-hygiene.mjs', 'scripts/verify-reviewed-source.mjs',
   'scripts/verify-all.mjs', 'scripts/verify-runtime-parity.mjs', 'scripts/serve-phone.mjs',
 ]);
-const lintSettings = /^(?:eslint\.config\.mjs|jsconfig\.json)$/;
+const lintSettings = /^(?:eslint\.config\.mjs|jsconfig\.json|scripts\/lib\/source-contracts\.mjs)$/;
 const packList = /^export const releaseMapPacks = Object\.freeze\(\[(?:'(?:[\w.-]+\.json)'(?:, )?)*\]\);$/m;
 const saveHistory = "const desktopSaveVersions = [";
 
@@ -28,6 +29,7 @@ for (const id of allChecks) {
   testFiles.set(file, entries);
 }
 for (const [file, ids] of Object.entries({
+  'scripts/verify-properties.mjs': ['properties', 'mutations'],
   'scripts/verify-data.mjs': ['data'],
   'scripts/verify-maps.mjs': ['maps'],
   'scripts/verify-map-packages.mjs': ['map-packages', 'map-contract-browser', 'map-handoff-browser', 'map-lock-browser', 'map-published-browser'],
@@ -105,6 +107,7 @@ export function planVerification(files, read = () => [null, null], { release = f
     if (docsOrConfig.test(file) || planFiles.has(file) || versionOnly(file, files, read)) continue;
     if (lintSettings.test(file)) {
       lint = true;
+      if (!release) selected.add('lint-rules');
       continue;
     }
     const test = testFiles.get(file) ??
@@ -221,6 +224,11 @@ async function main() {
   if (base) {
     if (!commitHash.test(base)) throw Error('Invalid comparison commit');
     files = git('diff', '--no-renames', '--name-only', '-z', base, ...(target ? [target] : []), '--').split('\0').filter(Boolean);
+    if (!tag) {
+      const directives = git('diff', '--name-only', '-z', '--diff-filter=M', '-G@ts-check', base, ...(target ? [target] : []),
+        '--', 'src/*.js', 'src/*.cjs', 'server/*.cjs', 'server/*.mjs', 'scripts/*.mjs').split('\0').filter(Boolean);
+      checkTypeDirectives(directives, file => [readAt(base, file), readAt(target, file)]);
+    }
     if (!target) files.push(...git('ls-files', '--others', '--exclude-standard', '-z').split('\0').filter(Boolean));
   }
   const plan = planVerification(files, file => [readAt(base, file), readAt(target, file)], {

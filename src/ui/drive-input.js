@@ -26,20 +26,29 @@ export function createDriveInput(touchPad, { enabled, touchSize }) {
     const axis = Number(keyboard.has('right')) - Number(keyboard.has('left'));
     if (axis !== keyboardAxis) { keyboardAxis = axis; steerSince = time; }
     let steering = pad.steering;
-    for (const [id, action] of touches) steering += steeringTouches.get(id)?.value ?? steerValue(action);
+    for (const [id, action] of touches) {
+      const touch = steeringTouches.get(id);
+      if (touch && !touch.dragged) continue;
+      steering += touch?.value ?? steerValue(action);
+    }
+    const taps = [...steeringTouches.values()].filter(touch => !touch.dragged);
     const sprint = actions.has('sprint') || pad.sprint;
     const gasPressure = actions.has('gas') || sprint ? 1 : pad.gas;
     const brakePressure = actions.has('brake') ? 1 : pad.brake;
     return {
       gas: gasPressure > 0, gasPressure,
       brake: brakePressure > 0, brakePressure,
-      steering, keyboardAxis, steerSince, sprint,
+      steering, keyboardAxis, steerSince, sprint, taps: taps.map(({ value, startTime }) => ({ value, startTime })),
       brakePress,
     };
   }
 
   function steeringAt(input, time) {
-    const steering = clamp((input.steering ?? 0) + rampKeyboardSteering(input.keyboardAxis ?? 0, time - (input.steerSince ?? time)), -1, 1);
+    let touchSteer = 0;
+    for (const tap of input.taps ?? []) {
+      touchSteer += tap.value * Math.min(1, .14 + .86 * Math.max(0, time - tap.startTime) / touchSteering.fullMs);
+    }
+    const steering = clamp((input.steering ?? 0) + touchSteer + rampKeyboardSteering(input.keyboardAxis ?? 0, time - (input.steerSince ?? time)), -1, 1);
     return { ...input, steering, left: steering < 0, right: steering > 0 };
   }
 
@@ -129,7 +138,7 @@ export function createDriveInput(touchPad, { enabled, touchSize }) {
       touches.set(id, act);
       if (steerValue(act) && point && steerPad) {
         const width = steerPad.getBoundingClientRect().width;
-        steeringTouches.set(id, { start: clientX, width, value: steerValue(act), dragged: false });
+        steeringTouches.set(id, { start: clientX, startTime: performance.now(), width, value: steerValue(act), dragged: false });
       }
       syncTouchButtons();
       queue(event);
