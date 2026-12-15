@@ -8,6 +8,7 @@ import { daySummary,schoolActions,scheduleDay,schoolMigration,schoolDay as rules
 import { campusEvents,newDiary,outing,recordEvent,sprintLimit } from '../data/whut-events.js';
 import { schoolPhone } from './whut-phone.js';
 import { schoolTime,rollSeconds,schoolClock as clock,meetingPlace } from '../data/whut-agenda.js';
+import {library,courseFor,studyOptions,canStudy,usefulStop} from '../data/whut-schedule.js';
 import { checkMessages } from '../data/whut-messages.js';
 import { reply,ruleText } from './whut-board.js';
 import { openArcade } from './whut-arcade.js';
@@ -28,18 +29,18 @@ const daySeed=()=>crypto.getRandomValues(new Uint32Array(1))[0];
 
 function message(id,day,choices,variables) {
   if(en())return englishSchoolMessage(id,day,choices,variables);
-  const {regular,meeting,label}=day;
-  if(id==='lunch')return ['11:48　室友的语音','我在鉴湖站等校车，帮我从楼下带一份热干面？酱另放，别等我到站了，你的面也到站了。'];
-  if(id==='notice')return ['14:35　项目群 · '+(regular?'本周例会':'临时补会'),
+  const {regular,meeting}=day;
+  if(id==='lunch')return ['11:48　室友的语音','帮我带份热干面到鉴湖站行不\n酱另放 上次到手已经能拿筷子整个挑起来了'];
+  if(id==='notice')return ['14:35　项目群　'+(regular?'本周例会':'临时补会'),
     meeting==='online'?'会议室已经满了，临时改线上。发起人把会议链接发到了上周的会议群里。':
     meeting==='move'?'临时换楼！下午在东院教四楼见。鉴湖站有去东院的校车。':
     '下午在飞马广场集合。议题是“怎样少开一点会”。\n靠近鉴湖站点「上车」，在西院站下车后向西骑。'];
   if(id==='library')return ['19:10　晚自习搭子',
-    (choices.lunch==='yes'?'室友给你留了个靠窗的位子。':'室友已经去图书馆了。')+
-    '校车可以坐到南湖，图书馆正门朝博学广场。\n另一条消息：佰港城集合？从卓越门或体育场出校，沿文治街向西。'];
-  if(id==='game')return ['佰港城 · 滴蜡DX','朋友拿着两杯柠檬茶从商场里跑出来。“就一把。上次也这么说？上次不算。”'];
-  if(id==='again')return ['20:28　群消息又响了','室友：上次你说的最后一把，食堂都从晚饭开到夜宵了。'];
-  return [label+'　今日小结',daySummary(day,choices,variables)+'\n23:00，宿舍的窗子一起暗了。'];
+    (variables.diary?.done?.favour===day.day?'给你留了个靠窗的位子。':'来图书馆吗？')+
+    '\n今晚真得学了\n\n佰港城现在几个人你知道吗'];
+  if(id==='game')return ['滴蜡DX','“你不是说今天不打吗？”\n“对啊，我在等你打。”'];
+  if(id==='again')return ['20:28　群消息又响了','阿哲：回来吗\n阿哲：我准备锁门了\n阿哲：你回个字也行'];
+  return ['今日小结',daySummary(day,choices,variables)+'\n23:00，宿舍的窗子一起暗了。'];
 }
 
 export function installSchoolDay({career,race,clearInput,focusStage,closeSettings,resetView,pauseTrial,available,getSkin}) {
@@ -55,9 +56,10 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
   const distance=id=>gap(id,race.rider.position);
   const destination=task=>{
     if(task==='food')return 'jh';
+    if(task==='lesson')return day.course.node;
     if(task!=='roam')return rules.tasks[task];
     const event=mission();
-    if(!event)return morning()?'main':'';
+    if(!event)return morning()?day.course.node:'';
     return event.mode==='shuttle'&&!diary.boarded?event.origin:event.via&&!diary.via?event.via:event.target;
   };
   const enabled=()=>getActiveCampus()==='whut' && !worldState.onlineRoom && race.phase==='free' &&
@@ -78,7 +80,7 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
     if(ui.Entry.hidden)return;
     const saved=store.read().runs[runId];
     const busy=!runner&&(!enabled()||Boolean(race.gameplay.active));
-    setText(ui.Start,t(runner?'关闭彩蛋':busy?'请先结束活动':saved&&!saved.finished?'继续彩蛋':'开启彩蛋'));
+    setText(ui.Start,t(runner?'退出剧情':busy?'请先结束活动':saved&&!saved.finished?'继续剧情':'开启剧情'));
     ui.Start.disabled=busy;
     ui.Restart.hidden=!saved||busy;
   }
@@ -111,21 +113,33 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
     entry();
     resetView();
   }
-  function panel(title,text,buttons,scene=false) {
+  function panel(title,text,buttons,scene=false,stations=false) {
     clearInput();
-    ui.Close.hidden=!runner;
-    ui.Dialog.querySelector('small').hidden=!runner;
+    ui.Close.hidden=!runner||view?.node.id==='summary';
+    const meta=ui.Dialog.querySelector('.school-head');
+    meta.hidden=!runner;
+    if(runner)meta.querySelector('small').textContent=(en()?'Day '+(day.day+1):day.label)+'　'+clock(minute);
+    ui.Dialog.classList.toggle('stations',stations);
     ui.Dialog.classList.toggle('scene',scene);
-    ui.Title.textContent=t(title);
+    ui.Title.textContent=t(title).replace(/^\d\d:\d\d　/,'');
+    ui.Text.hidden=!text;
     ui.Text.textContent=t(text);
-    ui.Actions.replaceChildren(...buttons.map(([label,click])=>{
+    ui.Actions.replaceChildren(...buttons.map(([label,click,highlight,detail])=>{
       const b=document.createElement('button');
       b.type='button'; b.textContent=t(label);
+      b.className='action';
+      if(highlight)b.classList.add('route-stop');
+      if(detail){
+        const info=document.createElement('span');
+        info.textContent=detail;
+        b.append(info);
+      }
       b.onclick=()=>{if(ui.Dialog.open&&b.isConnected){ui.Dialog.close();click();}};
       return b;
     }));
     ui.Dialog.showModal();
-    if(scene)ui.Title.focus();
+    ui.Title.focus({preventScroll:true});
+    ui.Dialog.scrollTop=0;
   }
   function route(task) {
     const target=destination(task);
@@ -170,11 +184,15 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
         return;
       }
       let [title,text]=message(node.id,day,choices,variables);
-      if(node.id==='again')title=title.replace('20:28',clock(minute));
+      if(node.id==='again'){
+        title=title.replace('20:28',clock(minute));
+        if(minute<library.early)text=en()?'Zhe: Thought you were going to class?':'阿哲：你说的就一把是指从开门打到关门吗';
+      }
       if(node.id==='game'&&diary.done.game===day.day-1)text=en()?'It’s you again! One more game?':'朋友一眼就认出那顶头盔。“昨天说的最后一把，今天还算数吗？”';
-      panel(title,text,node.options.map(o=>{
+      const options=node.options.filter(o=>!['learn','study'].includes(o.optionId)||canStudy(minute,diary.studied));
+      panel(title,text,options.map(o=>{
         const cost=o.optionId==='one'?outing.gameMinutes[0]:o.optionId==='last'?outing.gameMinutes[1]:0;
-        return [t(o.text)+(cost?' · '+cost+(en()?' min':' 分钟'):''),()=>{
+        return [t(o.text)+(cost?(en()?' (':'（')+cost+(en()?' min)':' 分钟）'):''),()=>{
         if(!runner?.choose(viewId,o.optionId))return;
         if(node.id==='summary'&&o.optionId==='next')open(false,profileId);
         else present();
@@ -186,8 +204,9 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
         return;
       }
       const event=node.id==='report'&&lookup(diary.last);
-      const title=event?(en()?event.en:event.title):t(node.speaker).replace(/^(20:28|22:46|21:15)/,clock(minute));
-      panel(title,event?reply(event,diary.miss,en()):node.text,[['知道了',()=>{if(runner.advance(viewId))present();}]],true);
+      const title=event?(en()?event.en:event.title):t(node.speaker);
+      const body=node.id==='quiet'&&diary.studyMinutes?(en()?'Studied for '+diary.studyMinutes+' minutes.':'学了 '+diary.studyMinutes+' 分钟。')+'\n'+t(node.text):node.text;
+      panel(title,event?reply(event,diary.miss,en()):body,[['知道了',()=>{if(runner.advance(viewId))present();}]],true);
     } else if(node.type==='activity') {
       opening=true;
       let result;
@@ -366,9 +385,16 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
     const old=saved?.variables??{};
     const next=saved?.finished&&!restart;
     const index=Number.isSafeInteger(old.day)&&old.day>=0?old.day:0;
-    day=scheduleDay(index+(next?1:0),Number.isInteger(old.seed)?old.seed:daySeed());
+    const legacyRoom=!!(saved&&!next&&(saved.packageVersion!=='4'||old.legacyRoom));
+    const pinned=saved&&!next?(old.course??'math'):undefined;
+    day=scheduleDay(index+(next?1:0),Number.isInteger(old.seed)?old.seed:daySeed(),pinned,old.diary?.decisions);
+    if(legacyRoom){
+      day.course={...courseFor(0,day.seed)};
+      day.moved=false;
+    }
     diary=newDiary(old.diary,!(restart||next));
-    if(restart)for(const ledger of [diary.done,diary.skipped])for(const key of Object.keys(ledger))
+    if(restart)for(const [id,decision] of Object.entries(diary.decisions))if(decision.day===day.day)delete diary.decisions[id];
+    if(restart)for(const ledger of [diary.done,diary.skipped,diary.history])for(const key of Object.keys(ledger))
       if(ledger[key]===day.day)delete ledger[key];
     if(saved&&(restart||next))store.transact(draft=>{
       const run=draft.runs[runId];
@@ -380,18 +406,18 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
       return true;
     });
     const story=whutStory(day);
-    const migration=schoolMigration(story,saved?.packageVersion==='2'?'2':'1');
+    const migration=schoolMigration(story,['3','2'].includes(saved?.packageVersion)?saved.packageVersion:'1');
     runner=career.open(story,{runId,migration,profileId,localActions:schoolActions});
     unlisten=race.gameplay.subscribe(onResult);
     store.transact(draft=>{
       const run=draft.runs[runId];
-      Object.assign(run.variables,{seed:day.seed,day:day.day,meeting:day.meeting,cancelled:day.cancelled,diary:structuredClone(diary)});
+      Object.assign(run.variables,{seed:day.seed,day:day.day,course:day.course.id,legacyRoom,meeting:day.meeting,cancelled:day.cancelled,diary:structuredClone(diary)});
       run.viewRevision++;
       return true;
     });
     const {variables:v}=runner.readView();
     previousSave=elapsed=Number(v.elapsed)||0;
-    minute=Number(v.minute)||rules.morning;
+    minute=Number(v.minute)||day.course.start;
     notice=v.notice===true;
     if(saved&&['1','2'].includes(saved.packageVersion)&&!next&&!restart){
       if(['walk','lesson'].includes(saved.nodeId))minute=rules.morning+elapsed*(rules.deadline-rules.morning)/rules.limit;
@@ -399,7 +425,7 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
       minute=Math.max(minute,legacy[saved.nodeId]??0);
     }
     const owner=runner;
-    phone=schoolPhone({day,diary,story,en,t,copy:message,checkpoint,depart,
+    phone=schoolPhone({day,diary,story,en,t,copy:message,checkpoint,depart,point,
       state:()=>({valid:runner===owner&&canStep(),owner:job?.id,task:job?.task,minute,elapsed,
         choices:view.choices,variables:view.variables,aboard:!!bus})});
     if(Array.isArray(v.position)&&v.position.length===3&&v.position.every(Number.isFinite)&&Number.isFinite(v.heading)&&
@@ -412,7 +438,8 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
   }
   ui.Start.onclick=()=>runner?exit():open(false);
   ui.Restart.onclick=()=>open(true);
-  ui.Exit.onclick=ui.Close.onclick=exit;
+  ui.Exit.onclick=exit;
+  ui.Close.onclick=()=>{if(!ui.Close.hidden&&ui.Dialog.open)exit();};
   ui.Dialog.oncancel=e=>{
     e.preventDefault();
     if(!runner||job){ui.Dialog.close();focusStage();return;}
@@ -442,7 +469,7 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
   function updateMessage(task,range){
     const moved=Math.max(0,race.rider.travel-job.travel);
     job.travel=race.rider.travel;
-    if(!['roam','mall','study'].includes(task)||diary.active)return;
+    if(!['roam','mall','study','browse'].includes(task)||diary.active)return;
     if(checkMessages(day,diary,minute,elapsed,range>rules.nearTurn?moved:0,distance)){
       phone.update();
       checkpoint();
@@ -453,11 +480,22 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
     const station=nearbyStop(race.rider.position);
     if(!station)return;
     const owner=job?.id;
-    const options=shuttleStops.filter(s=>s!==station).map(s=>[rules.stops[s],()=>{
+    const event=runner?mission():null;
+    const required=event?.mode==='shuttle'&&!diary.boarded?event.target:'';
+    const goal=required||(runner?destination(job.task):'');
+    const chosen=runner&&(event||job.task!=='roam'&&job.task!=='walk'&&
+      !(job.task==='home'&&view.choices.again==='last'));
+    const blocked=event&&['slow','sprint'].includes(event.mode);
+    const meters=(stop,target)=>gap(target,point(stop));
+    const marked=chosen&&!blocked?usefulStop(station,goal,shuttleStops,meters,required):'';
+    const options=shuttleStops.filter(s=>s!==station).map(s=>[t(rules.stops[s]),()=>{
       if(owner){if(job?.id===owner)board(station,s);}
       else race.gameplay.request('campus-shuttle',{start:station,end:s});
-    }]);
-    panel(rules.stops[station],'选择目的地。下车后继续骑自己的车。',[...options,['继续骑行',focusStage]]);
+    },s===marked,goal?Math.round(meters(s,goal))+(en()?' m':' 米'):'']);
+    const name=!goal?'':required?t(rules.stops[required]):job.task==='food'?t('鉴湖站'):event?(en()?event.en:event.title):
+      goal===day?.course.node&&morning()?t(day.course.name):t(rules.names[job?.task]??'');
+    const note=blocked?ruleText(event,en()):goal?(en()?'Distance to '+name:'下车后到'+name+'的直线距离'):'';
+    panel(t(rules.stops[station]),note,[...options,['继续骑行',focusStage]],false,true);
   };
   // A station shortcut belongs to ordinary travel. Release the story before
   // travel moves the rider, so the next shuttle frame cannot undo the move.
@@ -467,6 +505,28 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
   },true);
   addEventListener('pagehide',checkpoint);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)checkpoint();});
+  function libraryVisit(){
+    const owner=job.id;
+    const leave=()=>{if(canStep()&&job.id===owner)depart('free',minute);};
+    const start=Math.max(library.opens,Math.ceil(minute));
+    const options=diary.studied?[]:studyOptions(minute);
+    const lines=options.map(end=>{
+      const length=end-start;
+      const label=en()?'Study '+length+' min':'学 '+length+' 分钟';
+      return [label,()=>{
+        if(!canStep()||job.id!==owner||diary.studied||!studyOptions(minute).includes(end))return;
+        minute=end;
+        diary.studyMinutes=length;
+        settle('completed','study');
+      },false,clock(end)+(en()?' end':' 结束')];
+    });
+    const text=diary.studied?(en()?'Already studied today.':'今天已经自习过了。'):
+      minute<library.early?(en()?'Evening study starts at 19:10.':'晚自习 19:10 开始，18:30 可以进来找座。'):
+      !lines.length?(en()?'Closing time.':'快闭馆了，明天再来吧。'):
+      minute<library.opens?(en()?'Wait for a seat until 19:10, then study?':'先找个座位，等到 19:10 再学？'):
+      (en()?'How long? Closing at 22:30.':'学多久？今晚 22:30 闭馆。');
+    panel(t('南湖图书馆'),text,[...lines,['继续骑行',leave]],true);
+  }
   function navigate(dt) {
     const {position,heading,speed}=race.rider;
     const {task}=job;
@@ -496,7 +556,7 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
       if(recordEvent(diary,event,day.day,ok))return settle('completed','outing');
     }
     if(!food&&!event&&task!=='walk'&&reached&&job.hold>=rules.hold) {
-      if(goal==='main'&&morning()){
+      if((task==='roam'||task==='lesson')&&goal===day.course.node&&morning()){
         return settle(minute>rules.deadline+Number.EPSILON*rules.deadline?'failed':'completed','lesson');
       }
       if(task==='meet'&&meetingPlace(day,minute)==='east'){
@@ -507,6 +567,8 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
         if(status)status.hint=en()?'Meeting at 14:35':'14:35 开会，可以先逛逛';
         return;
       }
+      if(task==='browse'&&canStudy(minute,diary.studied))return settle('completed','goStudy');
+      if(task==='study'||task==='browse')return libraryVisit();
       if(task==='home'&&minute<rules.lightsOut){
         const owner=job.id;
         return panel(t('智园宿舍'),en()?'Rest until 23:00?':'要休息到 23:00 吗？',[
@@ -523,26 +585,26 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
     const nav=job.directions?.update?.(position);
     job.line=nav?.line;
     const remain=rollSeconds(minute);
-    const time=morning()&&!event&&goal==='main'?(remain>0?clock(Math.ceil(remain)):t('已迟到')):clock(minute);
-    const name=task==='roam'&&goal==='main'?rules.names.lesson:food?'帮带午饭 · 鉴湖站':event?(en()?event.en:event.title):rules.names[task];
-    const lesson=goal==='main'&&morning();
-    const label=lesson?'08:00　':'';
-    const title=label+t(name)+(goal?(event?'　':' · ')+Math.ceil(range)+(en()?' m　':' 米　'):'　')+
-      (lesson?(en()?'Roll call 08:05 · ':'08:05 点名 · '):'')+time;
+    const lesson=(task==='roam'||task==='lesson')&&!event&&goal===day.course.node&&morning();
+    const time=lesson?(remain>0?clock(Math.ceil(remain)):t('已迟到')):clock(minute);
+    const name=lesson?day.course.name:food?'送午饭到鉴湖站':event?(en()?event.en:event.title):rules.names[task];
+    const label=lesson?'08:00　'+(en()?day.course.en:day.course.subject)+'　':'';
+    const title=label+t(name)+(goal?'　'+Math.ceil(range)+(en()?' m　':' 米　'):'　')+
+      (lesson?(en()?'Roll call 08:05　':'08:05 点名　'):'')+time;
     const turn=nav&&nav.distance<rules.nearTurn&&Math.abs(nav.turn)>.38?(nav.turn>0?'右转':'左转'):'前行';
-    let hint=nav?t(turn)+' · '+t(nav.street):'';
+    let hint=nav?t(turn)+'　'+t(nav.street):'';
     if(event)hint=(diary.over?(en()?'Oops　':'翻车了　'):'')+ruleText(event,en())+(limit?' '+clock(Math.max(0,seconds)):'');
-    if(morning()&&elapsed>=rules.reminderAt&&remain>rules.noticeCooldown&&!notice) {
+    if(lesson&&elapsed>=rules.reminderAt&&remain>rules.noticeCooldown&&!notice) {
       notice=true;
       job.until=elapsed+rules.noticeCooldown;
       checkpoint();
     }
-    if(elapsed<job.until)hint=day.notice;
+    if(elapsed<job.until)hint=day.moved?(en()?'Room change: ':'临时换地点，去')+t(day.course.name):day.notice;
     if(event?.mode==='stay'&&reached)hint=ruleText(event,en())+'　'+Math.ceil(outing.wait-job.hold);
-    else if(job.station)hint=t(rules.stops[job.station])+(en()?' · Board here':' · 可上车');
+    else if(job.station)hint=t(rules.stops[job.station])+(en()?'　Board here':'　可上车');
     else if(range<rules.nearTurn||atMall)hint=slow?'已到达，稍候…':'按 S 或刹车键停稳';
     else if(task==='home'&&minute>=rules.lightsOut)hint='宿舍已断电';
-    const place=({main:'hall',horse:'pegasus',teach4:'east',mall:'mall',dorm:'dorm',library:'library',jh:'jianhu'})[goal];
+    const place=lesson?day.course.place:({main:'hall',horse:'pegasus',teach4:'east',mall:'mall',dorm:'dorm',library:'library',jh:'jianhu'})[goal];
     status=goal&&view.node.status?{id:job.id+':'+goal,title,hint:t(hint),angle:nav?nav.heading-heading:undefined,place}:undefined;
   }
   function tick(dt) {
@@ -565,7 +627,7 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
       locate([p[0],ROAD_Y+race.worldQuery.rideElevation(p[0],p[2]),p[2]],heading);
       const title=(en()?'Shuttle → ':'校车　→　')+t(rules.stops[bus.end]);
       const speed=(bus.sample(Math.max(0,bus.time-.1)).remaining-remaining)*36;
-      status={id:bus.attemptId??job.id+':bus',title,hint:Math.round(speed)+' km/h · '+Math.ceil(remaining)+(en()?' m · ETA ':' 米 · ')+clock(Math.ceil(bus.duration-bus.time))+(en()?'':' 后到站')};
+      status={id:bus.attemptId??job.id+':bus',title,hint:Math.round(speed)+' km/h　'+Math.ceil(remaining)+(en()?' m　ETA ':' 米　')+clock(Math.ceil(bus.duration-bus.time))+(en()?'':' 后到站')};
       ui.Board.hidden=true;
       ui.Skip.hidden=false;
     } else navigate(dt);

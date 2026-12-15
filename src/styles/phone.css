@@ -1,28 +1,28 @@
 #rideLocation strong,#rideHint {display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2;max-width:min(480px,52vw)}
 #phoneAlert:not([hidden]),#phonePlace:not([hidden]) {
-  position:absolute;z-index:14;max-width:min(300px,54vw);padding:10px 15px;border-radius:15px;
-  background:#0e3039f2;color:#f4fcf8;border:1px solid #93edcf7a;cursor:pointer;
+  position:absolute;z-index:14;max-width:min(300px,54vw);padding:10px 15px;border-radius:var(--radius);
+  background:var(--surface);color:var(--ink);border:1px solid var(--edge);border-left:3px solid var(--accent);cursor:pointer;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:600 14px/1.45 system-ui;min-height:42px;
 }
 #phoneAlert:not([hidden]) {top:24%;right:14px}
-#phonePlace:not([hidden]) {bottom:8px;left:50%;transform:translateX(-50%);background:#ffda8c;color:#172a30;white-space:normal}
-#phoneBody .phone-thread,#phoneBody .phone-event {height:auto;line-height:1.55;text-align:left;white-space:pre-line;padding:14px}
+#phonePlace:not([hidden]) {bottom:8px;left:50%;transform:translateX(-50%);background:var(--surface);color:var(--ink);white-space:normal}
+#phoneBody .phone-thread,#phoneBody .phone-event {background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);height:auto;line-height:1.55;text-align:left;white-space:pre-line;padding:14px}
 #phoneBody .phone-thread small {display:block;margin-top:5px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-#phoneBody small {color:#a2e4df;font:500 13px/1.4 system-ui}
-#phoneBody .bubble {border-radius:3px 16px 16px 16px;background:#ecf6ef;color:#14343a;justify-self:start;max-width:95%;font-weight:500}
-#phoneBody .mine {justify-self:end;background:#98efc4;border-radius:16px 3px 16px 16px}
-#phoneBody .phone-location {color:#ffdf95}
-#phoneBody .phone-reply {border:1px solid #aafadc61;color:#aafadc}
-#phoneBody .phone-primary {background:#ffda8c;color:#142e35}
+#phoneBody small {color:var(--muted);font:500 13px/1.4 system-ui}
+#phoneBody .bubble {border-radius:3px 16px 16px 16px;background:var(--control);color:var(--ink);justify-self:start;max-width:95%;font-weight:500}
+#phoneBody .mine {justify-self:end;background:var(--signal);color:#102522;border-radius:16px 3px 16px 16px}
+#phoneBody .phone-location {color:var(--accent-ink)}
+#phoneBody .phone-reply {border:1px solid var(--edge);color:var(--ink);background:var(--control)}
+#phoneBody .phone-primary {background:var(--accent);color:#170f08}
 #storyScene[open],#schoolDialog.scene[open] {
-  position:fixed;inset:auto 0 max(4dvh,env(safe-area-inset-bottom));margin:auto;max-height:74dvh;
-  width:min(580px,92vw);padding:18px 22px;border:1px solid #9ae1d84d;border-radius:18px;
-  background:#0c292ff2;color:#fff;font:500 16px/1.5 system-ui;overflow-wrap:anywhere;
+  position:fixed;inset:auto 0 max(4dvh,env(safe-area-inset-bottom));margin:auto;
+  max-height:88dvh;width:min(610px,calc(100% - 24px));padding:var(--inset);
+  overflow-wrap:anywhere;
 }
-#storyScene::backdrop,#schoolDialog.scene::backdrop {background:linear-gradient(transparent 30%,#00161b7d)}
-#storyScene strong {color:#a3f3d5}
-#storyScene button {padding:10px 15px;border-radius:10px;background:#ffffff16;border:0;color:inherit;font:inherit;margin:3px;cursor:pointer}
-#storyScene button:first-of-type {background:#ffda8c;color:#142e35}
+#storyScene::backdrop,#schoolDialog.scene::backdrop {background:linear-gradient(#06090e22,#06090e99)}
+#storyScene strong {color:var(--ink);display:block;font-size:1.3rem;outline:none}
+#storyScene p {white-space:pre-line;line-height:1.65;margin:10px 0 12px;padding-bottom:15px;border-bottom:1px solid var(--line)}
+#storyScene .action {margin:4px 6px 0 0;max-width:100%}
 @media(max-height:500px) and (orientation:landscape){
   #phoneAlert:not([hidden]) {top:26%;right:18%;max-width:45vw;padding:6px 12px;min-height:35px}
 }
@@ -31,15 +31,15 @@
 }
 #phoneToggle,#phone {
   font:600 15px/1.45 system-ui,sans-serif;
-  background:#103438f7;color:#f6fffa;border:1px solid #a8ebe18a;
+  background:var(--surface);color:var(--ink);border:1px solid var(--edge);
   box-shadow:0 10px 36px #06181750;
 }
 #phoneToggle:not([hidden]) {
   position:absolute;z-index:14;right:max(14px,env(safe-area-inset-right));top:46%;
   display:flex;gap:3px;align-items:center;justify-content:center;
-  cursor:pointer;border-radius:16px;width:56px;height:48px;
+  cursor:pointer;border-radius:var(--radius);width:56px;height:48px;
 }
-#phoneToggle span {font-size:11px;color:#a4ead4}
+#phoneToggle span {font-size:11px;color:var(--accent-ink)}
 body:has(#phone[open],.phone-map) #callout {visibility:hidden}
 #phone[open] {
   position:fixed;inset:max(8px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) auto;
@@ -47,7 +47,7 @@ body:has(#phone[open],.phone-map) #callout {visibility:hidden}
   border-radius:40px;width:min(350px,92vw);padding:0;height:min(668px,92dvh);
   border:6px solid #091317;box-shadow:0 0 0 1px #a5b6b7,0 0 0 3px #28383c,0 22px 60px #04243288;
   max-height:calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 16px);
-  background:linear-gradient(160deg,#17484c,#0e232b 78%);overflow-wrap:anywhere;
+  background:var(--bg);overflow-wrap:anywhere;
 }
 .phone-status {position:relative;display:flex;justify-content:space-between;align-items:center;padding:11px 22px 6px;font:700 14px/18px system-ui}
 .phone-status i {position:absolute;left:50%;transform:translateX(-50%);width:27%;height:23px;background:#081116;border-radius:20px}
@@ -67,9 +67,9 @@ body:has(#phone[open],.phone-map) #callout {visibility:hidden}
 #phone::backdrop {background:#061c253b}
 #phone header {display:flex;align-items:center;gap:8px;padding:9px;border-bottom:1px solid #cffcf028}
 #phone h2 {flex:1;text-align:center;font:700 18px/1.35 system-ui;margin:0;outline:none;color:inherit}
-#phone button {height:auto;max-height:none;color:inherit;background:#d2fff014;min-height:44px;border:0;border-radius:12px;font:inherit;cursor:pointer;padding:9px 12px;white-space:normal}
-#phone header button {color:#a3f6d6}
-#phone button:is(:hover,:focus-visible),#phoneToggle:focus-visible {outline:2px solid #8df0ce;outline-offset:-2px}
+#phone button {height:auto;max-height:none;color:inherit;background:#d2fff014;min-height:44px;border:0;border-radius:var(--radius);font:inherit;cursor:pointer;padding:9px 12px;white-space:normal}
+#phone header button {color:var(--accent-ink)}
+#phone button:is(:hover,:focus-visible),#phoneToggle:focus-visible {outline:2px solid var(--accent-ink);outline-offset:-2px}
 #phoneBody {padding:16px;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;min-height:0;display:grid;grid-auto-rows:max-content;align-content:start;gap:12px;grid-template-columns:minmax(0,1fr)}
 #phoneBody[data-page=home] {grid-template-columns:repeat(4,minmax(0,1fr));gap:18px 2px;padding:12px}
 #phone .phone-tile {position:relative;display:grid;justify-items:center;align-content:start;gap:8px;padding:4px;background:none;font-size:13px;text-shadow:0 1px 4px #072328,0 0 10px #09292f}
@@ -79,7 +79,7 @@ body:has(#phone[open],.phone-map) #callout {visibility:hidden}
 .phone-tile[data-app=schedule] span {background:#d5c8ff}
 #phoneToggle b,.phone-tile b {position:absolute;right:-4px;top:-6px;background:#ff815f;color:#281716;font:bold 12px/21px system-ui;min-width:21px;padding:0 4px;border-radius:20px}
 .phone-tile b {right:12%;top:0}
-#phoneBody p {margin:0;padding:14px;background:#e7fff30f;border-radius:13px;color:#a3e7db;white-space:pre-line}
+#phoneBody p {margin:0;padding:14px;background:var(--surface);border-radius:var(--radius);color:var(--muted);white-space:pre-line}
 #phoneBody strong {display:block;font-size:26px;color:#fff}
 .phone-map :is(#mapRouteBuild,#stationList,#mapReplay,#mapCompare){display:none!important}
 @media(pointer:coarse){#phoneToggle span {display:none}#phoneToggle:not([hidden]){width:46px}}

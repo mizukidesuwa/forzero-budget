@@ -48,7 +48,7 @@ export function messagesApp(source,en){
       chat.read(key);
       for(const row of rows.filter(m=>m.thread===key)){
         const heading=document.createElement('small');
-        heading.textContent=[row.title,row.time,row.status].filter(Boolean).join('  ·  ');
+        heading.textContent=[row.title,row.time,row.status].filter(Boolean).join('　');
         root.append(heading);
         line(root,row.text,'bubble');
         if(row.place)root.append(button(en()?'View location':'查看地点',()=>open({id:'map',key:row.place}),'phone-location'));

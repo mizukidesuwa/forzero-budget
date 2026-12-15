@@ -17,7 +17,7 @@ export const messageRules=Object.freeze({
   leaveRadius:380,chance:.61,chainChance:.89,chatShare:.34,
 });
 /** @type {Record<string,Copy>} */
-const people={
+export const people={
   room:['室友阿哲','Zhe, roommate'],desk:['同桌小林','Lin, classmate'],
   class:['同学小满','Man, classmate'],photo:['摄影社阿禾','He, photo club'],
   group:['组长小周','Zhou, project team'],sport:['球友大齐','Qi, teammate'],
@@ -110,7 +110,8 @@ export function checkMessages(day,diary,minute,elapsed,moved,distance) {
   const rng=drawSource(day,box.draw++,minute);
   box.meters=0;
   box.next=r.retry+rng()*r.retrySpread;
-  const events=nearbyEvents(day,diary,minute,distance).filter(e=>!box.seen.includes(e.id)&&
+  const count=box.seen.filter(id=>{const item=all.get(id);return item&&"mode" in item;}).length;
+  const events=count>=(diary.roadLimit??Infinity)?[]:nearbyEvents(day,diary,minute,distance).filter(e=>!box.seen.includes(e.id)&&
     (e.mode==='stay'||distance(e.target)>schoolDay.arrive));
   const casual=chats.filter(c=>!box.seen.includes(c.id)&&minute>=c.from&&minute<c.to&&distance(c.origin)<=outing.radius);
   const special=events.filter(e=>e.mode==='rare'||e.prev||e.mode==='friend');

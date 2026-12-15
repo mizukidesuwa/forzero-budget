@@ -14,7 +14,7 @@
 
 第二轮的 `campuses/whut-grounds.js` 通过 `transitSites` 分发标准原型。`emitCampusStreetLife({mode,index},{scenery})` 支持 plane、tower、shelter、rack、notice、locker、seat、parterre。坐标、高程、旋转和缩放由实例提供。远景与街旁组分开剔除。架棚按每组六车布置，装饰不增加逐车碰撞。建筑及棚柱保留实际足迹。宅前便道在 `campusEdges.whut.walks` 用调查坐标配置，与车行道共用铺面裁切。通道的标线和墙带分割同一横截面，禁止共面叠画。
 
-街机专用的 `emitDilaCorner({sign},{scenery})` 和 `emitDilaLights({t,pose},{scenery})` 共用 `src/data/whut-arcade.js` 的触点数据。仅在单人过场内按需上传，退出后释放。上述发射器均为内部模型。
+街机专用的 `emitDilaCorner({sign},{scenery})` 和 `emitDilaLights({t,pose},{scenery})` 共用 `src/data/whut-arcade.js` 的八个环形触点。机身在同一静态场景中成对布置，左右灯效分别跟随两名角色的动作，手部、按键和屏幕使用同一个局部坐标系。仅在单人过场内按需上传，退出后释放。上述发射器均为内部模型。
 
 ## 香港随附地图包
 

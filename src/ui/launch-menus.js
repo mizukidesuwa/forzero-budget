@@ -14,6 +14,7 @@ const navLabels = [
   ['garage', '车库', 'Garage'],
   ['explore', '地图与旅行', 'Maps & travel'],
   ['challenges', '挑战与联机', 'Challenges & online'],
+  ['story', '剧情', 'Story'],
 ];
 const drawerItems = [
   ['rcMap', '看地标、赛线和海拔', 'Landmarks, courses and elevation'],
@@ -55,12 +56,18 @@ export function installMenus(race, getActiveCampus) {
     if (!build.hidden && build.getAttribute('aria-pressed') !== 'true') build.click();
   };
   $('rcCourier').onclick = () => $('courierButton').click();
+  $('rcStoryTravel').onclick = () => {
+    // Away from a station, the first travel action only brings the rider to it.
+    $('travel').click();
+    if (!$('travelDialog').open) $('travel').click();
+    if ($('travelDialog').open) $('travelChoices').querySelector('[data-destination="whut"]')?.focus();
+  };
   $('rcMedals').onclick = () => $('medalButton').click();
 
   function choose(key) {
     pane = key;
     drawer.hidden = pane === 'run';
-    for (const id of ['explore', 'challenges']) {
+    for (const id of ['explore', 'challenges', 'story']) {
       const active = pane === id;
       $(buttons[id].getAttribute('aria-controls')).hidden = !active;
       buttons[id].setAttribute('aria-expanded', String(active));
@@ -71,6 +78,8 @@ export function installMenus(race, getActiveCampus) {
   function refresh() {
     nav.setAttribute('aria-label', lang('主菜单', 'Main menu'));
     for (const b of [buttons.garage, setup]) b.disabled = $('bikeButton').disabled;
+    $('rcStoryTravel').hidden = getActiveCampus() === 'whut';
+    $('rcStoryTravel').disabled = $('travel').disabled;
     const workshop = $('rcRoute'), supported = supportsRouteSource(getActiveCampus(), 'network');
     workshop.disabled = !supported || stage.dataset.phase !== 'free';
     setText(workshop.nextElementSibling, supported ? lang('在地图上点选道路', 'Build a route from roads') :
@@ -113,7 +122,7 @@ export function installMenus(race, getActiveCampus) {
     if (event.key !== 'ArrowDown' || !button) return;
     event.preventDefault();
     if (button.getAttribute('aria-expanded') !== 'true') button.click();
-    drawer.querySelector('.rcPane:not([hidden]) button:not(:disabled,[hidden])')?.focus();
+    [...drawer.querySelectorAll('.rcPane button:enabled')].find(item => !item.closest('[hidden]'))?.focus();
   });
   document.addEventListener('keydown', event => {
     if (pane === 'run' || event.defaultPrevented || event.repeat || document.querySelector('dialog[open]')) return;
@@ -129,7 +138,7 @@ export function installMenus(race, getActiveCampus) {
   drawer.addEventListener('click', event => {
     if (!event.target.closest('button')) return;
     if (document.querySelector('dialog[open]') || !$('mapScreen').hidden ||
-        event.target.closest('#rcCourier, #courierLaunchTarget')) choose('run');
+        event.target.closest('#rcCourier, #courierLaunchTarget, #schoolStart, #schoolRestart')) choose('run');
     else refresh();
   });
 

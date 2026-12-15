@@ -13,7 +13,7 @@ export function openArcade({skin,replay,en,finish,exit}) {
   };
   const canvas=make('canvas');
   const title=make('h2',en?'DILA DX':'滴蜡DX');
-  title.append(Object.assign(document.createElement('small'),{textContent:replay?'02   /   ENCORE':'01   /   BAIGANG CITY'}));
+  if(replay)title.textContent=en?'One more':'再来一把';
   const note=make('p'),progress=make('progress');
   progress.max=arcade.duration;
   const pause=make('button',en?'Pause':'暂停'),skip=make('button',en?'Skip':'跳过');
@@ -41,8 +41,8 @@ export function openArcade({skin,replay,en,finish,exit}) {
     progress.value=t;
     for(const {key} of pose.hits)if(!played.has(key)){played.add(key);campusClick();}
     if(t>=arcade.phone&&!played.has('msg')){played.add('msg');campusClick(true);}
-    const sub=t>=arcade.phone?(en?'Dorm chat · New messages':replay?'宿舍群　23 条未读　　电量 6%':'宿舍群　7 条未读　　你到哪儿了？'):
-      t>8&&t<9.42?(en?'Missed by one spoke':'差了半根辐条'):
+    const sub=t>=arcade.phone?(en?'Dorm chat':replay?'宿舍群　23 条未读　　电量 6%':'宿舍群　7 条未读　　你到哪儿了？'):
+      t>14.08&&t<15.27?(en?'I hit that!':'我按了啊'):
       t<2?(en?replay?'One last game. Really.':'Just one game.':replay?'真是最后一把。':'就打一把。'):'';
     note.hidden=!sub;
     if(note.textContent!==sub)note.textContent=sub;

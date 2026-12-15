@@ -2,6 +2,10 @@
 import {schoolDay as rules} from './whut-day.js';
 import {outing} from './whut-events.js';
 import {incoming,roadMessage,messageRules} from './whut-messages.js';
+import {advanceClock,dailyRandom,planEvents} from './story-calendar.js';
+import {lifeEvents,lifeEvent} from './whut-life.js';
+import {smallTalk,casualMessage} from './whut-chats.js';
+import {library} from './whut-schedule.js';
 import {deliver} from '../race/story-mail.js';
 
 /** @typedef {import('./whut-events.js').Diary} Diary */
@@ -18,15 +22,10 @@ export function rollSeconds(minute){
 /** Integrate each segment separately, including a skipped bus trip across a boundary.
  * @param {number} minute @param {number} dt @param {boolean} attended */
 export function schoolTime(minute,dt,attended){
-  for(const [end,rate] of [[rules.deadline,(rules.deadline-rules.morning)/rules.limit],
-    [rules.nightStart,outing.clockRate],[rules.lightsOut+30,outing.lateRate]]){
-    if(minute>=end||end===rules.deadline&&attended)continue;
-    const step=Math.min(dt,(end-minute)/rate);
-    minute+=step*rate;
-    dt-=step;
-    if(dt<=0)break;
-  }
-  return minute;
+  return advanceClock(minute,dt,[
+    [attended?minute:rules.deadline,(rules.deadline-rules.morning)/rules.limit],
+    [rules.nightStart,outing.clockRate],[rules.lightsOut+30,outing.lateRate],
+  ]);
 }
 
 /** @param {Day} day @param {number} minute */
@@ -57,10 +56,10 @@ export function updateAgenda(day,diary,minute,elapsed,choices){
     if(deliver(book,{id,thread,at,read,reply:answered?'yes':old==='open'?undefined:old,
       status:declined?'declined':replied?'accepted':expires?'pending':'info',expires}))changed=true;
   }
-  post('attendance','class',rules.morning);
-  post('seat','room',rules.morning,rules.classEnd);
+  post('attendance','class',day.course.start);
+  post('seat','room',day.course.start,rules.classEnd);
   if(day.day>0&&diary.done.favour===day.day-1&&diary.inbox.id!=='friend0'){
-    post('friend0','room',rules.morning,690);
+    post('friend0','room',day.course.start,690);
     if(!diary.inbox.seen.includes('friend0'))diary.inbox.seen.push('friend0');
   }
   if(diary.done.class!==day.day&&minute>=rules.classEnd&&diary.inbox.id!=='missed0'){
@@ -69,9 +68,24 @@ export function updateAgenda(day,diary,minute,elapsed,choices){
   }
   post('lunch','room',rules.times.lunch,rules.lunchEnd);
   if(day.meeting!=='none')post('notice','project',rules.changeAt,rules.meetingEnd);
-  post('library','room',rules.times.evening,rules.dormTime);
+  if(!diary.studied&&minute<library.closes)post('library','room',rules.times.evening,library.closes);
   if(diary.done.game===day.day)post('arcade','room',minute);
   if(choices.again==='last')post('encore','room',minute);
+  if(!diary.plan)prepareDay(day,diary);
+  if(minute>=rules.classEnd){
+    for(const [id,decision] of Object.entries(diary.decisions)){
+      if(decision.day!==day.day-1||book.seen.includes('next-'+id))continue;
+      const e=lifeEvent(id);
+      if(e)post('next-'+id,e.sender==='room'?'room':'chat-'+e.sender,rules.classEnd);
+    }
+    for(const {id,at,until} of diary.plan??[]){
+      if(at>minute||minute>=until||book.seen.includes(id)||diary.active||diary.inbox.id)continue;
+      const e=lifeEvent(id)??casualMessage(id);
+      if(!e)continue;
+      post(id,e.sender==='room'?'room':'chat-'+e.sender,at,until);
+      diary.history[id]=day.day;
+    }
+  }
   const box=diary.inbox;
   const local=incoming(diary);
   if(local)post(local.id,'road-'+local.id,box.minute,box.minute+messageRules.window,box.answered);
@@ -79,6 +93,7 @@ export function updateAgenda(day,diary,minute,elapsed,choices){
     if(row.status!=='pending')continue;
     const roadside=row.thread.startsWith('road-');
     if(minute>=(row.expires??rules.lightsOut)||minute>=rules.lightsOut||
+        row.id==='library'&&diary.studied||
         row.id==='seat'&&diary.done.class===day.day||
         roadside&&(row.id!==box.id||elapsed-box.at>=messageRules.lifetime)){
       row.status='expired';changed=true;
@@ -88,4 +103,20 @@ export function updateAgenda(day,diary,minute,elapsed,choices){
     }
   }
   return changed;
+}
+
+/** @param {Day} day @param {Diary} diary */
+export function prepareDay(day,diary){
+  const rng=dailyRandom(day.seed,day.day,1701),roll=rng();
+  const special=roll>=.95;
+  const total=day.day===0?3:roll<.2?Math.floor(rng()*2):roll<.75?2+Math.floor(rng()*2):special?2:4+Math.floor(rng()*2);
+  diary.roadLimit=Math.ceil(total/2);
+  const slots=total-diary.roadLimit;
+  const hours=slots===1?[[600],[930],[1200]][Math.floor(rng()*3)]:[600,rng()<.5?930:1200].slice(0,slots);
+  const times=hours.map(t=>t+Math.floor(rng()*45));
+  diary.plan=planEvents(lifeEvents.filter(e=>e.rare===special),times,diary.history,day.day,rng)
+    .map(e=>({...e,until:Math.min(e.at+130,e.until)}));
+  const quiet=hours.includes(930)?1180:905;
+  const talk=planEvents(smallTalk,[quiet+Math.floor(rng()*40)],diary.history,day.day,rng);
+  diary.plan.push(...talk.map(e=>({...e,until:e.at+80})));
 }

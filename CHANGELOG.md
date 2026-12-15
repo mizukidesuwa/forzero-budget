@@ -1,5 +1,24 @@
 # 更新日志（CHANGELOG）
 
+## 5.10.0 — 武理的一天与剧情菜单
+
+### 武理的一天
+
+- 顶部新增「剧情」。通过「开启剧情」「继续剧情」进入武理，其他地图可打开旅行站选择武理。今日小结的「继续骑行」留在当晚，「进入明天」才会跨日。小结没有退出按钮，回到路面可点「退出剧情」。
+- 首日仍去鉴湖主楼。此后有八种早八课程安排，远校区提前出发。掌上吾理可以看明早的课，当天临时换楼会同步班群、课表、地图和签到点。
+- 增加 40 个日常事件、10 个稀有事件和 43 条闲聊。不同回复会带来不同的次日消息。保留原有 18 条路上支线，不增加现场拦停。
+- 校车仍然直达。没有主动选择行程时，车站同色。玩家确认导航或接受任务后才高亮对应车站，显示各站到目标的直线距离。剧情框、行程条和手机消息沿用现有深灰和橙色界面，删除多余的模拟字样。
+- 白天到图书馆只算到访。18:30 起可等座，19:10 开始，21:15 后可补自习，22:30 闭馆。自行选择学习时长，打机和自习可以同时记进小结。
+- 佰港城滴蜡DX改为 21 秒双人演出。两台圆屏机各有八个环形按键，保留角色皮肤、暂停、跳过和续玩。
+
+### 开发与验收
+
+- `src/data/story-calendar.js` 抽出通用抽取、时间窗、分段时钟和选择记忆。`src/data/whut-{schedule,day,agenda,events,messages,life,chats,english}.js` 与 `src/ui/whut-{day,phone}.js` 接入内置作品修订 4，迁移 1 至 3 的进度。外部作品格式不变。
+- `src/index.html`、`src/ui/launch-menus.js`、`src/styles/launch.css`、`src/data/english-text.js`、`src/styles/{whut,phone}.css`、`src/ui/{map-controls,story-workshop,story-presentation}.js`、`src/ui/phone/` 同步剧情界面和地图入口。`src/{data,render,ui,world/assets}/whut-arcade.js` 共用按键几何和演出时间。`scripts/verification-modules.mjs`、`README.md`、`FORZERO-WORK-GUIDE.md`、`src/world/maps/README.md` 同步选测及使用说明。
+- 验收通过 `npm run lint`、`npm run typecheck`、`npm run build`、`node scripts/verify-runtime-architecture.mjs`。界面阶段 `node scripts/verify-all.mjs --skip-build --file=…` 22 项覆盖资产、几何、地图性能、浏览器、存档和四人联机。一级菜单接入后按文件复验武理、手机、工坊、运行时、触屏切图及 UI，`scripts/verify-browser-startup.mjs` 新增双语菜单和退出文案核对，`--check=browser-startup` 通过。未重采基线。
+- `scripts/verify-whut.mjs` 验 2000 个日程、八种课程、双语回复及跨日记录。`node scripts/verify-whut-browser.mjs --build=dist-v2` 分别加 `--calendar`、`--evening`、`--branches`、`--paths`、`--moving`、`--changed`、`--arcade`、`--open`、`--free-shuttle`、`--english`、`--parcel`、`--chat`，桌面和离线触屏模拟通过。桌面另验 `--skip --day`。交付目录 `dist-v2/whut-day-preview` 与 `whut-final` 构建逐文件一致，复验顶栏进图、夜骑续档、跨日和 `node scripts/verify-desktop-start.mjs`。ZIP 完整性通过。
+- `node scripts/verify-player-performance.mjs --map=whut --traffic=rush --hardware --section=morning,924 --desktop-only --require-target` 通过。Chrome 159、RTX 5070 Ti Laptop、武理雨天高峰 360 帧，帧间隔 P95 为 3.5 ms，输入响应 P95 为 9.2 ms。
+
 ## 5.9.0 — 校园赛道出弯检查点与独立游戏窗口
 
 - 武理、广工和郑大的 18 条固定赛道有 62 个检查点移到出弯段，正反向都能先切弯再回线过门。原分享码仍可用，成绩和影子按赛道布局区分。
