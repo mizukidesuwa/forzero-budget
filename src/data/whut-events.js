@@ -1,4 +1,5 @@
 // @ts-check
+import {lessonHours,lessonPhase} from './whut-schedule.js';
 import {journal} from '../race/story-mail.js';
 /** @typedef {'ride'|'sprint'|'slow'|'shuttle'|'stay'|'via'|'rain'|'night'|'rare'|'friend'|'missed'} Mode */
 /** @typedef {[string,string,string,string,string,string,string,string,Mode?,string?]} Scene */
@@ -6,7 +7,7 @@ import {journal} from '../race/story-mail.js';
 /** @typedef {{id:string,at:number,minute:number,draw:number,meters:number,next:number,ready:number,seen:string[],answered:boolean}} Inbox */
 /** @typedef {{mail:import('../race/story-mail.js').Journal,inbox:Inbox,done:Record<string,number>,skipped:Record<string,number>,active:string,started:number,via:boolean,over:boolean,boarded:boolean,last:string,miss:boolean,studied:boolean,studyMinutes:number,decisions:import('./story-calendar.js').Decisions,history:Record<string,number>,plan?:{id:string,at:number,until:number}[],roadLimit?:number}} Diary */
 export const outing={radius:190,period:2,chainDays:5,rare:.075,clockRate:.47,lateRate:.12,speed:6.5,wait:4,
-  pace:6.2,grace:14,advance:[540,708,720,875,1030,1150,1260,1377,1380],sunset:1020,
+  pace:6.2,grace:14,advance:[lessonHours.end,708,720,875,1030,1150,1260,1377,1380],sunset:1020,
   rainChance:.32,gameMinutes:[39,74]};
 /** Episodes are played on existing network nodes. Entries supply
  * a short invitation, a request and a separate reply only shown on arrival. A chain can span several days.
@@ -88,7 +89,7 @@ const threads={
     ['boW','dorm','衣服收了吗？','宿舍群有人问阳台上还有谁的衣服，快回去看看。','抢救成功。室友的袜子成了唯一的漏网之鱼。','Laundry still out?','Get back to the dorm and check the balcony before it rains.','Only one sock was left behind.','sprint'],
   ],
   missed:[
-    ['dorm','zhiyuan','早上怎么没来？','点完名了。我在理工北路，过来聊两句？','你给同桌发誓，闹钟真的响过。唯一的证人是你的枕头，拒绝开口。','Missed you in class','Roll call is over. Meet your classmate on Ligong North.','Your pillow refuses to testify.','missed'],
+    ['dorm','zhiyuan','早上怎么没来？','点完名了。我在理工北路，要来拍下笔记吗？','同桌把笔记发来了。最后一页写着“此处没听懂，等你来了问你”。','Missed you in class','Want the notes? Meet me on Ligong North.','Lin sent the notes. The last page says “Ask you about this part.”','missed'],
     ['zhiyuan','boW','上课拍照了吗？','去博学西楼拿课堂照片，补一下笔记。','照片十分清晰。能看见同桌后脑勺上有两个旋。','Any lecture photos?','Pick up the lecture photos at Boxue West.','An excellent picture of the back of a head.'],
     ['boW','boE','课件发你了','穿过博学楼前路，把课件带到东楼。','解压以后只有一个快捷方式。','Here are the slides','Take the slides to Boxue East.','The archive contained a shortcut.'],
   ],
@@ -126,8 +127,8 @@ export function availableEvent(e,date,diary,time) {
   if(e.mode==='rain')return date.rain;
   if(e.mode==='friend')return time<690&&done.favour!=null&&day>done.favour&&day-done.favour<=outing.chainDays;
   if(e.mode==='night')return time>=1140;
-  if(e.mode==='missed')return time>=480&&done.class!==day;
-  if(e.id==='roll0')return time<540;
+  if(e.mode==='missed')return lessonPhase(date,diary,time)==='absent';
+  if(e.id==='roll0')return time<lessonHours.deadline&&done.class!==day&&!(date.cancelled&&time>=lessonHours.start);
   if(e.id==='bus0')return time<1130;
   if(e.id==='sport0'||e.id==='peak0')return time<1170;
   if(e.id==='paper0')return time<1080;

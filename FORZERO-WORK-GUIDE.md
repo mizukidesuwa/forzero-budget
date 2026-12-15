@@ -38,7 +38,7 @@ node scripts/verify-all.mjs --module=rule-contracts
 
 - 顶部「剧情」见 `src/index.html` 的 `rcNav-story`、`rcStory` 和 `src/ui/launch-menus.js`。`src/ui/whut-day.js` 管开启、续玩和退出，`src/ui/story-workshop.js` 复用工坊入口。`summary` 的 `ride` 回到同晚 `roam`，只有 `next` 走 `finish` 并跨日。`--branches` 验退出后继续夜骑，`--evening` 验重新打开小结跨日。
 - 内置剧情修订 4 通过 `src/data/story-calendar.js` 的独立随机流、加权抽取、分时钟、候选结束时间和选择记录组织日程。其他内置作品可传入自己的事件池、时间窗与历史记录，外部 JSON 权限不变。课程、站点距离和自习见 `src/data/whut-schedule.js`。选择及次日回复见 `whut-life.js`，闲聊见 `whut-chats.js`，旧档保留在玩日原教室。
-- `node scripts/verify-whut-browser.mjs --build=dist-v2 --calendar` 检查白天到馆、跨日选择、东院课表、主动导航前后的选站高亮和实骑签到。追加 `--platform=mobile` 验离线触屏。单独用 `--branches` 验到馆选时和结算，`--evening` 验修订 3 迁移、等座和打机后补自习，`--arcade` 验双人演出与恢复。`node scripts/verify-whut.mjs` 还核对 2000 个日程、双语对话分支、已读续档、过期回复与上课入口坐标。
+- `node scripts/verify-whut-browser.mjs --build=dist-v2 --calendar` 检查白天到馆、跨日选择、东院课表、主动导航前后的选站高亮和实骑签到。追加 `--platform=mobile` 验离线触屏。单独用 `--branches` 验到馆选时和结算，`--evening` 验修订 3 迁移、等座和打机后补自习，`--attendance` 验点名截止、主动迟到导航、下课清理和缺勤续档，`--open` 覆盖跨日停课和补笔记，`--mall` 验佰港城常驻标记、自由骑行连玩、存档隔离和深夜重玩，`--arcade` 验双人演出与恢复。`node scripts/verify-whut.mjs` 还核对 2000 个日程、双语对话分支、已读续档、过期回复与上课入口坐标。
 
 - [勘图、取景和上下层](src/world/maps/campus-plan/WHUT.md) 对应 `src/data/whut.js`、`src/world/maps/whut.js`、`src/world/maps/campuses/underpass.js` 及 `src/world/assets/{whut-landmarks,underpass}.js`。常规多人、挑战和工坊共用 `src/data/maps.cjs`。车群与临时事件沿用 `commute.js` 和 `traffic-sites.js`。
 - `src/data/whut-day.js` 维护剧情包、游戏周、站点与作息，`whut-english.js` 维护英文消息。`src/ui/whut-day.js` 和 `src/styles/whut.css` 负责入口、到点、暂停与续玩。`src/world/school-shuttle.js` 采样运营线路，`school-directions.js` 从工坊路网计算引导。

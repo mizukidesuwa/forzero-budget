@@ -1,5 +1,12 @@
 // @ts-check
-import {dailyRandom,drawWeighted,sessionEnds} from './story-calendar.js';
+import {attendancePhase,dailyRandom,drawWeighted,sessionEnds} from './story-calendar.js';
+
+export const lessonHours=Object.freeze({start:480,deadline:485,end:540});
+/** @param {import('./whut-day.js').SchoolSchedule} day
+ * @param {import('./whut-events.js').Diary} diary @param {number} minute */
+export function lessonPhase(day,diary,minute){
+  return attendancePhase(minute,lessonHours,diary.done.class===day.day,day.cancelled);
+}
 
 /** @typedef {{id:string,subject:string,en:string,place:string,node:string,name:string,station:string,start:number,weight:number}} Course */
 // Place is a registered map landmark. Node is the actual place to stop on the road.

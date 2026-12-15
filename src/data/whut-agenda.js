@@ -1,11 +1,11 @@
 // @ts-check
 import {schoolDay as rules} from './whut-day.js';
-import {outing} from './whut-events.js';
+import {availableEvent,outing} from './whut-events.js';
 import {incoming,roadMessage,messageRules} from './whut-messages.js';
 import {advanceClock,dailyRandom,planEvents} from './story-calendar.js';
 import {lifeEvents,lifeEvent} from './whut-life.js';
 import {smallTalk,casualMessage} from './whut-chats.js';
-import {library} from './whut-schedule.js';
+import {lessonPhase,library} from './whut-schedule.js';
 import {deliver} from '../race/story-mail.js';
 
 /** @typedef {import('./whut-events.js').Diary} Diary */
@@ -62,8 +62,23 @@ export function updateAgenda(day,diary,minute,elapsed,choices){
     post('friend0','room',day.course.start,690);
     if(!diary.inbox.seen.includes('friend0'))diary.inbox.seen.push('friend0');
   }
-  if(diary.done.class!==day.day&&minute>=rules.classEnd&&diary.inbox.id!=='missed0'){
-    post('missed0','class',rules.classEnd,rules.dormTime);
+  const phase=lessonPhase(day,diary,minute);
+  const closed=phase==='absent'||phase==='cancelled'||phase==='attended';
+  if(phase==='cancelled')post('cancelled','class',rules.classStart);
+  if(phase==='absent'&&diary.skipped.class!==day.day){
+    diary.skipped.class=day.day;
+    changed=true;
+  }
+  if(closed&&diary.active==='roll0'){
+    diary.skipped.roll0=day.day;
+    diary.active='';
+    conclude(diary,'roll0','failed');
+    changed=true;
+  }
+  if(phase==='absent'&&!book.seen.includes('absence')&&!book.seen.includes('missed0')&&diary.inbox.id!=='missed0'){
+    const notes=roadMessage('missed0');
+    if(notes&&'mode' in notes&&availableEvent(notes,day,diary,minute))post('missed0','class',rules.classEnd,rules.dormTime);
+    else if(!diary.active)post('absence','class',rules.classEnd);
     if(!diary.inbox.seen.includes('missed0'))diary.inbox.seen.push('missed0');
   }
   post('lunch','room',rules.times.lunch,rules.lunchEnd);
@@ -94,7 +109,8 @@ export function updateAgenda(day,diary,minute,elapsed,choices){
     const roadside=row.thread.startsWith('road-');
     if(minute>=(row.expires??rules.lightsOut)||minute>=rules.lightsOut||
         row.id==='library'&&diary.studied||
-        row.id==='seat'&&diary.done.class===day.day||
+        row.id==='seat'&&closed||row.id==='roll0'&&(closed||phase==='late')||
+        row.id==='missed0'&&phase!=='absent'||
         roadside&&(row.id!==box.id||elapsed-box.at>=messageRules.lifetime)){
       row.status='expired';changed=true;
     }

@@ -7,7 +7,7 @@ import {resolvePlace} from './story-visit.js';
 import {casualMessage} from '../data/whut-chats.js';
 import {lifeEvent} from '../data/whut-life.js';
 import {rememberChoice} from '../data/story-calendar.js';
-import {canStudy,library,courseFor} from '../data/whut-schedule.js';
+import {lessonPhase,canStudy,library,courseFor} from '../data/whut-schedule.js';
 import {ruleText} from './whut-board.js';
 
 const statuses={
@@ -38,14 +38,18 @@ export function schoolPhone({day,diary,story,state,checkpoint,depart,copy,en,t,p
     else if(diary.active||task!=='roam')lines.push(text('改道将放下当前行程。','This replaces the current route.'));
     return lines.join(' ');
   }
+  const phase=minute=>lessonPhase(day,diary,minute);
+  const canAttend=minute=>['upcoming','roll','late'].includes(phase(minute));
   function schedule(){
-    const {minute,choices}=state(),remaining=rollSeconds(minute);
+    const {minute}=state(),remaining=rollSeconds(minute);
     const nextClass=courseFor(day.day+1,day.seed);
     const project=meetingPlace(day,minute);
-    const attended=diary.done.class===day.day;
-    const line=attended?text('已到课','Attended'):minute>=rules.classEnd?text('已错过','Missed'):
-      remaining>0?text('还剩 ','Left ')+clock(remaining):text('已迟到','Late');
-    const items=[{label:'08:00　'+text(course.subject,course.en)+'　'+t(course.name)+'  ›\n'+text('08:05 点名截止','Roll call by 08:05')+'　'+line,place:course.place}];
+    const open=canAttend(minute),current=phase(minute);
+    const line=current==='cancelled'?text('停课','Cancelled'):current==='absent'?text('缺勤','Absent'):
+      current==='attended'?(state().variables.late?text('迟到签到','Arrived late'):text('已到课','Attended')):
+      current==='late'?text('已迟到，09:00 下课','Late, ends 09:00'):
+      text('08:05 点名截止，还剩 ','Roll call by 08:05, ')+clock(Math.max(0,remaining));
+    const items=[{label:'08:00–09:00　'+text(course.subject,course.en)+'　'+t(course.name)+(open?'  ›':'')+'\n'+line,place:open?course.place:undefined}];
     if(day.meeting!=='none'){
       const online=day.meeting==='online';
       items.push({label:'14:35　'+(online?text('线上周会','Online meeting'):project==='east'?
@@ -53,7 +57,7 @@ export function schoolPhone({day,diary,story,state,checkpoint,depart,copy,en,t,p
         place:online?undefined:project,thread:online&&minute>=rules.changeAt?'project':undefined});
     }
     items.push({label:'19:10　'+t('南湖图书馆')+(diary.studied?text('　已自习','　Done'):minute>=library.closes?text('　已结束','　Closed'):'')+'  ›',place:'library'});
-    if(!choices.game&&minute<rules.lightsOut)items.push({label:t('佰港城入口')+'  ›',place:'mall'});
+    items.push({label:t('佰港城入口')+'  ›',place:'mall'});
     items.push({label:'23:00　'+text('智园宿舍断电','Zhiyuan lights out')+'  ›',place:'dorm'});
     items.push({label:text('校车','Shuttle')+'\n'+Object.values(rules.stops).map(t).join(' → ')});
     items.push({label:text('明早 ','Tomorrow ')+text(nextClass.subject,nextClass.en)+'　'+t(nextClass.name)});
@@ -66,18 +70,18 @@ export function schoolPhone({day,diary,story,state,checkpoint,depart,copy,en,t,p
     if(next&&next<rules.lightsOut)add('rest',text('休息到 ','Rest until ')+clock(next),text('时间将推进到 ','Advance to ')+clock(next));
     if(minute>=rules.lightsOut)add('sleep',text('查看今日小结','View today’s recap'));
     else add('sleep',text('休息到 23:00','Rest until 23:00'),text('休息到 23:00 并查看今日小结','Rest until 23:00 and view today’s recap'));
-    return {title:text('掌上吾理','WHUT Pocket'),subtitle:(en()?'Day '+(day.day+1):day.label)+'　'+clock(minute),items,badge:Number(!attended&&minute<rules.classEnd)};
+    return {title:text('掌上吾理','WHUT Pocket'),subtitle:(en()?'Day '+(day.day+1):day.label)+'　'+clock(minute),items,badge:Number(current==='upcoming'||current==='roll')};
   }
   function location(id){
     const {minute,task,valid,owner}=state();
     const place={mapId:'whut',mapRevision:'whut-1',landmarkId:id};
     const target=resolvePlace(place);
     if(!target||!valid)return;
-    const lesson=id===course.place&&diary.done.class!==day.day&&minute<rules.classEnd;
+    const lesson=id===course.place&&canAttend(minute);
     const route=lesson?'goLesson':{east:meetingPlace(day,minute)==='east'?'goMove':'',pegasus:'goMeet',mall:'goMall',library:minute<library.early?'goLibrary':'goStudy',dorm:'goHome'}[id];
     const changed=!lesson&&id==='pegasus'&&meetingPlace(day,minute)==='east';
-    const allowed=route&&!changed&&!(id==='hall'&&(diary.done.class===day.day||minute>=rules.classEnd))&&
-      !(id==='mall'&&minute>=rules.lightsOut)&&!(id==='library'&&(diary.studied||minute>=library.closes));
+    const allowed=route&&!changed&&
+      !(id==='library'&&(diary.studied||minute>=library.closes));
     const node=id===course.place?course.node:({east:'teach4',pegasus:'horse',mall:'mall',library:'library',
       dorm:'dorm',jianhu:'jh',canteen:'canteen',stadium:'trackE'})[id];
     return {place,arrival:node?point(node):undefined,label:t(target.name),action:allowed?text('导航','Navigate'):'',warning:warning(),
@@ -119,16 +123,20 @@ export function schoolPhone({day,diary,story,state,checkpoint,depart,copy,en,t,p
       if(!msg.follow)buttons.push({id:'no',text:text('今天走不开','Can’t make it today')});
       if(reply==='yes')follow=msg.follow;
       if(id==='friend0')place='canteen';
+    }else if(id==='absence'){
+      body=text('课代表：刚下课，今天没到的同学记得看群文件，作业在最后一页。','Class rep: If you missed class, check the last page of the slides for the homework.');
+    }else if(id==='cancelled'){
+      body=text('课代表：刚收到通知，今天早八停课。到教室的同学可以回去了。','Class rep: This morning’s class is cancelled. Everyone can head back.');
     }else if(id==='attendance'){
-      body=text('早八在'+course.name+'上'+course.subject+'，08:05 截止点名。到了门口记得停车。',course.en+' at '+t(course.name)+' at 08:00. Roll call by 08:05. Stop outside.');
+      body=text('早八在'+course.name+'上'+course.subject+'，08:05 截止点名，09:00 下课。到了门口记得停车。',course.en+' at '+t(course.name)+' at 08:00. Roll call by 08:05. Class ends at 09:00. Stop outside.');
       if(day.moved)body=text('临时换地点，不去'+day.previousRoom+'了。\n','Room changed from '+t(day.previousRoom)+'.\n')+body;
-      place=course.place;
+      if(canAttend(minute))place=course.place;
     }else if(id==='seat'){
       body=text('你到哪了？我给你留了个靠过道的位置。\n老师也站过道上。','Where are you? Saved you an aisle seat. The teacher is in the aisle too.');
       buttons=[{id:'ok',text:text('在路上了','On my way')},{id:'no',text:text('不用留了','Don’t wait for me')}];
       if(['track','badminton'].includes(course.id))body=text('你到哪了？老师在整队了。','Where are you? We’re lining up.');
       if(day.early)body=text('起来敲我床板啊，说好今天提前三分钟的。','You promised to wake me three minutes early!');
-      place=course.place;
+      if(canAttend(minute))place=course.place;
     }else if(id==='arcade'||id==='encore'){
       body=t(nodes.get(id==='arcade'?'unread':'last').text);
     }else{

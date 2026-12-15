@@ -732,6 +732,20 @@ function registeredMapChart(width,height,dpr,compact,event,focus,exploring,cityV
     ctx.stroke();
   }
   travelPin(ctx, project, event.campus, compact);
+  if(event.campus==='whut'&&plan?.nodes.mall){
+    const [x,z]=plan.nodes.mall,[px,py]=project([x,0,z]);
+    const r=compact?4:8;
+    ctx.save();
+    ctx.fillStyle='#16202b';ctx.strokeStyle='#ff824f';ctx.lineWidth=compact?2:3;
+    ctx.beginPath();ctx.arc(px,py,r,0,TAU);ctx.fill();ctx.stroke();
+    ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(px,py,r*.35,0,TAU);ctx.fill();
+    if(!compact){
+      const label=getLanguage()==='en'?'Dila DX':'滴蜡DX';
+      ctx.font='bold 13px system-ui';ctx.textAlign='center';ctx.lineWidth=4;ctx.strokeStyle='#16202b';
+      ctx.strokeText(label,px,py-13);ctx.fillText(label,px,py-13);
+    }
+    ctx.restore();
+  }
   return { canvas, width, height, dpr, event, focus, exploring, cityView, project, unproject };
 }
 

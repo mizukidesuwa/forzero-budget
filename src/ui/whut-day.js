@@ -8,7 +8,7 @@ import { daySummary,schoolActions,scheduleDay,schoolMigration,schoolDay as rules
 import { campusEvents,newDiary,outing,recordEvent,sprintLimit } from '../data/whut-events.js';
 import { schoolPhone } from './whut-phone.js';
 import { schoolTime,rollSeconds,schoolClock as clock,meetingPlace } from '../data/whut-agenda.js';
-import {library,courseFor,studyOptions,canStudy,usefulStop} from '../data/whut-schedule.js';
+import {lessonPhase,library,courseFor,studyOptions,canStudy,usefulStop} from '../data/whut-schedule.js';
 import { checkMessages } from '../data/whut-messages.js';
 import { reply,ruleText } from './whut-board.js';
 import { openArcade } from './whut-arcade.js';
@@ -56,10 +56,10 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
   const distance=id=>gap(id,race.rider.position);
   const destination=task=>{
     if(task==='food')return 'jh';
-    if(task==='lesson')return day.course.node;
+    if(task==='lesson')return morning()?day.course.node:'';
     if(task!=='roam')return rules.tasks[task];
     const event=mission();
-    if(!event)return morning()?day.course.node:'';
+    if(!event)return beforeRollEnds()?day.course.node:'';
     return event.mode==='shuttle'&&!diary.boarded?event.origin:event.via&&!diary.via?event.via:event.target;
   };
   const enabled=()=>getActiveCampus()==='whut' && !worldState.onlineRoom && race.phase==='free' &&
@@ -67,7 +67,9 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
   const graph=()=>getCampusProvider('whut','whut-1').buildNetwork();
   const canStep=()=>job&&runner&&enabled()&&race.gameplay.active?.attemptId===job.id;
   const freeRide=()=>!runner&&!bus&&!race.paused&&!race.gameplay.active&&enabled();
-  const morning=()=>minute<rules.classEnd&&diary.done.class!==day.day;
+  const phase=()=>lessonPhase(day,diary,minute);
+  const beforeRollEnds=()=>phase()==='upcoming'||phase()==='roll';
+  const morning=()=>beforeRollEnds()||phase()==='late';
   function locate(position,heading) {
     Object.assign(race.rider,{position,heading,speed:0,steering:0,throttle:0,brake:0,yawRate:0,lean:0,slip:0,
       sprinting:false,stationaryBrake:0,trafficKick:null,terrainContact:undefined,terrainPitch:undefined});
@@ -153,7 +155,7 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
       performanceScene?.dispose();
       performanceScene=null;
       const cost=outing.gameMinutes[replay?1:0];
-      minute=Math.min(rules.lightsOut,minute+cost);
+      minute=Math.max(minute,Math.min(rules.lightsOut,minute+cost));
       diary.done.game=day.day;
       store.transact(draft=>{
         const run=draft.runs[runId];
@@ -290,13 +292,34 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
     race.paused=paused;
     setText(ui.Pause,t(paused?'继续':'暂停'));
   }
+  const atArcade=()=>distance('mall')<=rules.arrive&&Math.abs(race.rider.speed)<=rules.stop;
+  let arcadeId='',secondTake=false;
+  race.gameplay.register('campus-arcade',()=>{
+    if(!freeRide()||!atArcade()||performanceScene||race.paused)return null;
+    return {
+      profileId:getGameplayProfileId(),snapshot:{mapId:'whut',mapRevision:'whut-1'},
+      start({attemptId}){
+        arcadeId=attemptId;
+        clearInput();
+        performanceScene=openArcade({skin:getSkin(),replay:secondTake,en:en(),
+          finish:()=>race.gameplay.finish(attemptId,'completed',{}),
+          exit:()=>race.gameplay.cancel(attemptId,'exit')});
+      },
+      release(result){
+        if(result.attemptId!==arcadeId)return;
+        if(result.status==='completed')secondTake=!secondTake;
+        performanceScene?.dispose();performanceScene=null;arcadeId='';
+        resetView();focusStage();
+      },
+    };
+  });
   function updateBoardButton(station) {
     const hidden=!station;
     if(ui.Board.hidden!==hidden)ui.Board.hidden=hidden;
     if(!station)return;
     // A single button docks in the story HUD, or stands alone during free riding.
     if(!runner&&ui.Board.parentElement===ui.Trip)ui.Trip.parentElement.before(ui.Board);
-    setText(ui.Board,runner?t('上车'):t(rules.stops[station])+'　'+t('上车'));
+    setText(ui.Board,station==='mall'?(en()?'Play Dila DX':'打滴蜡DX'):runner?t('上车'):t(rules.stops[station])+'　'+t('上车'));
   }
   function leaveBus(stop) {
     bus=null;
@@ -452,6 +475,7 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
     const owner=job.id;
     if(bus)alight(true,true);
     if(!canStep()||job.id!==owner)return;
+    if(id==='goLesson'&&!morning())return;
     if(!keepEvent&&diary.active){
       diary.skipped[diary.active]=day.day;
       phone.conclude(diary.active,'cancelled');
@@ -477,6 +501,11 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
   }
   ui.Board.onclick=()=>{
     if(bus||race.paused||ui.Dialog.open||!(runner?canStep():freeRide()))return;
+    if(atArcade()){
+      if(!runner)race.gameplay.request('campus-arcade',{});
+      else if(!mission()&&job.task!=='food')depart('mall',minute);
+      return;
+    }
     const station=nearbyStop(race.rider.position);
     if(!station)return;
     const owner=job?.id;
@@ -538,12 +567,14 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
       diary.via=true;job.directions=route(task);checkpoint();
     }
     const goal=destination(task),range=goal?distance(goal):Infinity;
+    // The automatic route ends with roll call. Riding to class still works until dismissal.
+    const lateArrival=task==='roam'&&!event&&!goal&&phase()==='late'&&distance(day.course.node)<=rules.arrive;
     updateMessage(task,range);
     if(task==='lesson'&&!morning())return settle('completed','free');
     if(task==='roam'&&!event&&job.goal!==goal){job.goal=goal;job.directions=route(task);job.hold=0;}
-    const atMall=!food&&!job.visitedMall&&minute<rules.lightsOut&&distance('mall')<=rules.arrive&&slow;
+    const atMall=!food&&!event&&(task==='mall'||!job.visitedMall&&minute<rules.lightsOut)&&atArcade();
     const waiting=event?.mode==='shuttle'&&!diary.boarded||event?.via&&!diary.via;
-    const reached=!waiting&&slow&&range<=rules.arrive;
+    const reached=!waiting&&slow&&(range<=rules.arrive||lateArrival);
     const limit=event?sprintLimit(event,gap(event.target,point(event.origin))):0;
     const seconds=(limit||0)-elapsed+diary.started;
     job.hold=atMall||reached?job.hold+dt:0;
@@ -556,8 +587,8 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
       if(recordEvent(diary,event,day.day,ok))return settle('completed','outing');
     }
     if(!food&&!event&&task!=='walk'&&reached&&job.hold>=rules.hold) {
-      if((task==='roam'||task==='lesson')&&goal===day.course.node&&morning()){
-        return settle(minute>rules.deadline+Number.EPSILON*rules.deadline?'failed':'completed','lesson');
+      if(lateArrival||((task==='roam'||task==='lesson')&&goal===day.course.node&&morning())){
+        return settle(phase()==='late'?'failed':'completed','lesson');
       }
       if(task==='meet'&&meetingPlace(day,minute)==='east'){
         settle('completed','free');
@@ -580,30 +611,38 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
       return settle('completed',task);
     }
     job.station=nearbyStop(position);
-    updateBoardButton(job.station);
+    updateBoardButton(!food&&!event&&atArcade()?'mall':job.station);
     ui.Skip.hidden=true;
-    const nav=job.directions?.update?.(position);
+    const nav=job.directions?.update?.(position,speed);
     job.line=nav?.line;
     const remain=rollSeconds(minute);
     const lesson=(task==='roam'||task==='lesson')&&!event&&goal===day.course.node&&morning();
-    const time=lesson?(remain>0?clock(Math.ceil(remain)):t('已迟到')):clock(minute);
+    const late=lesson&&phase()==='late';
+    const time=lesson&&!late?clock(Math.max(0,remain)):clock(minute);
     const name=lesson?day.course.name:food?'送午饭到鉴湖站':event?(en()?event.en:event.title):rules.names[task];
-    const label=lesson?'08:00　'+(en()?day.course.en:day.course.subject)+'　':'';
+    const label=lesson?(late?'':'08:00　')+(en()?day.course.en:day.course.subject)+'　':'';
     const title=label+t(name)+(goal?'　'+Math.ceil(range)+(en()?' m　':' 米　'):'　')+
-      (lesson?(en()?'Roll call 08:05　':'08:05 点名　'):'')+time;
-    const turn=nav&&nav.distance<rules.nearTurn&&Math.abs(nav.turn)>.38?(nav.turn>0?'右转':'左转'):'前行';
-    let hint=nav?t(turn)+'　'+t(nav.street):'';
+      (late?(en()?'Late, ends 09:00　':'已迟到，09:00 下课　'):lesson?(en()?'Roll call 08:05　':'08:05 点名　'):'')+time;
+    const cue=nav?.cue;
+    let hint=nav?t('前行')+'　'+t(nav.street):'';
     if(event)hint=(diary.over?(en()?'Oops　':'翻车了　'):'')+ruleText(event,en())+(limit?' '+clock(Math.max(0,seconds)):'');
     if(lesson&&elapsed>=rules.reminderAt&&remain>rules.noticeCooldown&&!notice) {
       notice=true;
       job.until=elapsed+rules.noticeCooldown;
       checkpoint();
     }
-    if(elapsed<job.until)hint=day.moved?(en()?'Room change: ':'临时换地点，去')+t(day.course.name):day.notice;
+    if(lesson&&!late&&elapsed<job.until)hint=day.moved?(en()?'Room change: ':'临时换地点，去')+t(day.course.name):day.notice;
     if(event?.mode==='stay'&&reached)hint=ruleText(event,en())+'　'+Math.ceil(outing.wait-job.hold);
     else if(job.station)hint=t(rules.stops[job.station])+(en()?'　Board here':'　可上车');
     else if(range<rules.nearTurn||atMall)hint=slow?'已到达，稍候…':'按 S 或刹车键停稳';
     else if(task==='home'&&minute>=rules.lightsOut)hint='宿舍已断电';
+    if(cue&&range>rules.nearTurn&&!atMall){
+      const turn=t(cue.turn>0?'右转':'左转');
+      const meters=Math.ceil(cue.distance/5)*5;
+      const prompt=cue.now?(en()?turn+' now':'现在'+turn):
+        (en()?turn+' in '+meters+' m':'前方 '+meters+' 米'+turn);
+      hint=prompt+(event?'　'+hint:'');
+    }
     const place=lesson?day.course.place:({main:'hall',horse:'pegasus',teach4:'east',mall:'mall',dorm:'dorm',library:'library',jh:'jianhu'})[goal];
     status=goal&&view.node.status?{id:job.id+':'+goal,title,hint:t(hint),angle:nav?nav.heading-heading:undefined,place}:undefined;
   }
@@ -612,7 +651,8 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
     const state=[getActiveCampus(),!!worldState.onlineRoom,race.phase,!!race.gameplay.active,available(),getGameplayProfileId(),getLanguage()].join();
     if(previousCampus!==state){previousCampus=state;entry();}
     if(!runner&&!bus){
-      updateBoardButton(freeRide()&&nearbyStop(race.rider.position));
+      if(arcadeId&&!enabled())race.gameplay.cancel(arcadeId,'unavailable');
+      updateBoardButton(freeRide()&&(atArcade()?'mall':nearbyStop(race.rider.position)));
       return;
     }
     if(!enabled())return bus?.attemptId?race.gameplay.cancel(bus.attemptId,'unavailable'):exit();

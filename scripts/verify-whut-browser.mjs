@@ -314,6 +314,42 @@ async function changed(){
   await shot('changed-route');
   console.log('Schedule, old location, project chat, target and ride updated together.');
 }
+async function attendance(){
+  // Advance only the isolated profile, then let real riding frames cross each boundary.
+  async function resumeAt(minute){
+    await click('#schoolExit');
+    await evaluate(`(()=>{
+      const key='${careerSaveKey}',save=JSON.parse(localStorage.getItem(key));
+      save.runs['whut-day'].variables.minute=${minute};
+      localStorage.setItem(key,JSON.stringify(save));
+    })()`);
+    await click('#rcNav-story');await click('#schoolStart');await wait('!schoolTrip.hidden');
+  }
+  await resumeAt(484.92);
+  await wait('f.race.storyMinute>485&&rideStatus.hidden');
+  await today();
+  assert.match(await evaluate('phoneBody.innerText'),/已迟到，09:00 下课/);
+  await click('#phoneClose');
+  await navigate('hall');
+  await wait('!rideStatus.hidden&&rideTarget.innerText.includes("09:00")');
+  await resumeAt(539);
+  await wait('f.race.storyMinute>=540&&rideStatus.hidden');
+  const missed=await run();
+  assert.equal(missed.nodeId,'roam');
+  assert.equal(missed.variables.diary.skipped.class,0);
+  assert.equal(missed.variables.diary.done.class,undefined);
+  await today();
+  assert.match(await evaluate('phoneBody.innerText'),/缺勤/);
+  assert.ok(await evaluate('!phoneBody.querySelector("[data-place=hall]")'));
+  await shot('attendance-closed');await click('#phoneClose');
+  await resumeAt(708);
+  const later=await run();
+  assert.equal(later.variables.diary.mail.letters.filter(m=>m.id==='missed0').length,1);
+  assert.ok(later.variables.diary.mail.letters.some(m=>m.id==='lunch'&&m.status==='pending'));
+  await navigate('mall');await wait('rideTarget.innerText.includes("佰港城")');
+  assert.deepEqual(await evaluate('issues'),[]);
+  console.log('Automatic roll call, voluntary late route, dismissal, restored absence and afternoon travel passed',platform);
+}
 async function paths(){
   assert.ok(await evaluate('!phone.open&&!schoolDialog.open&&rideTarget.textContent.includes("08:00")&&rideTarget.textContent.includes("08:05")'));
   const first=await run();
@@ -1085,7 +1121,7 @@ async function openDay() {
   await wait('schoolDialog.open');
   assert.equal((await run()).variables.diary.done.keys1,1);
   await shot('tomorrow');await choose();
-  for(let day=2;day<=8;day++){
+  for(let day=2;day<=10;day++){
     await next();
     const r=await run();
     assert.equal(r.variables.day,day);
@@ -1098,16 +1134,22 @@ async function openDay() {
     }else{
       await rest(708);
       assert.ok(await evaluate('f.race.storyMinute>=708'));
+      if(day===8||day===9){
+        assert.equal(r.variables.cancelled,true);
+        const log=(await run()).variables.diary;
+        assert.ok(log.mail.seen.includes('cancelled')&&!log.mail.seen.includes('missed0'));
+        assert.notEqual(log.skipped.class,day);
+      }
     }
   }
   await cycle('nh');await readMessage('missed0');await shot('week-two');await phoneAction('yes');
   await cycle('dorm zhiyuan');await wait('schoolDialog.open');
-  assert.equal((await run()).variables.diary.done.missed0,8);
+  assert.equal((await run()).variables.diary.done.missed0,10);
   await choose();await click('#schoolExit');
   assert.ok(await evaluate('!f.race.gameplay.active&&f.race.storyMinute==null'));
   assert.deepEqual(await evaluate('issues'),[]);
   await writeFile(resolve(out,platform+'-open.json'),JSON.stringify({turns,diary:(await run()).variables.diary},null,2));
-  console.log('Open day passed. Accept, stop, restore, abort, next-day reply, eight day changes and missed roll call.');
+  console.log('Open day passed. Accept, stop, restore, abort, next-day reply, ten day changes and missed roll call.');
 }
 async function arcade() {
   const scene='document.querySelector("#schoolArcade[open]")';
@@ -1362,7 +1404,32 @@ try {
     await wait("f.activeCampus==='whut'&&!f.pendingCampus");
   }else await travel();
   assert.ok(await evaluate('schoolTrip.hidden&&!schoolDialog.open'));
-  if(process.argv.includes('--free-shuttle'))await freeShuttle();
+  if(process.argv.includes('--mall')){
+    const before=await evaluate(`localStorage.getItem('${careerSaveKey}')`);
+    await click('#miniButton');await shot('mall-map');await click('#mapReturn');
+    await cycle('dormS canteen sports arena culture ding junction corner mallGate mall');
+    for(let i=0;i<2;i++){
+      await wait('!schoolBoard.hidden&&schoolBoard.innerText.includes("DX")');
+      await shot('mall-entry');
+      await click('#schoolBoard');await wait('document.querySelector("#arcadeSkip")');
+      await click('#arcadeSkip');await wait('!f.race.gameplay.active');
+    }
+    assert.equal(await evaluate(`localStorage.getItem('${careerSaveKey}')`),before);
+    assert.deepEqual(await evaluate('issues'),[]);
+    await click('#rcNav-story');await click('#schoolStart');await wait('!schoolTrip.hidden');
+    await today();await phoneAction('sleep');await continueNight();
+    await navigate('mall');
+    await cycle('dormS canteen sports arena culture ding junction corner mallGate mall');
+    await wait('schoolDialog.open');
+    await choose();await wait('document.querySelector("#arcadeSkip")');await click('#arcadeSkip');
+    await pick('先去别处逛逛');
+    await wait('!schoolBoard.hidden&&schoolBoard.innerText.includes("DX")');
+    await click('#schoolBoard');await wait('schoolDialog.open');
+    assert.equal((await run()).nodeId,'game');
+    assert.equal((await run()).variables.day,0);
+    assert.ok(await evaluate('f.race.storyMinute>=1380'));
+    console.log('Repeatable mall passed');
+  }else if(process.argv.includes('--free-shuttle'))await freeShuttle();
   else if(memoryCheck)await measureTravel(before);
   else {
     await click('#rcNav-story');
@@ -1375,6 +1442,7 @@ try {
     if(process.argv.includes('--evening'))await evening();
     else if(process.argv.includes('--calendar'))await calendar();
     else if(process.argv.includes('--changed'))await changed();
+    else if(process.argv.includes('--attendance'))await attendance();
     else if(process.argv.includes('--paths'))await paths();
     else if(process.argv.includes('--play')){
       assert.match(await evaluate('rideTarget.textContent'),/08:00.*鉴湖主楼/);
