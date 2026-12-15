@@ -61,17 +61,24 @@ function endFlight(b) {
 export function recoverImpact(b, retained) {
   b.speed = Math.max(0, b.speed) * retained;
   if (b.crashTime) return;
-  clearMotion(b);
+  // An impact interrupts the slide, not the bank. The normal lean filter
+  // follows the remaining speed and steering back to balance.
+  releaseGrip(b);
   b.crashTime = rules.recovery;
 }
 
 /** @param {Body} b */
-export function clearMotion(b) {
+function releaseGrip(b) {
   b.lateralSpeed = b.lateralForce = b.slideAngle = b.frontSlip = b.rearSlip = b.brakeLock = 0;
   endFlight(b);
-  b.tipTimer = b.chairRoll = b.crashTime = b.pivotTime = 0;
-  b.frontLift = b.rearLift = b.footStep = b.accel = b.slip = b.yawRate = b.lean = b.gripLoad = 0;
+  b.tipTimer = b.pivotTime = b.footStep = b.accel = b.slip = b.yawRate = b.gripLoad = 0;
   b.frontLoad = chassis[b.vehicle].front;
+}
+
+/** A relocation discards the old pose immediately. @param {Body} b */
+export function clearMotion(b) {
+  releaseGrip(b);
+  b.frontLift = b.rearLift = b.chairRoll = b.crashTime = b.lean = 0;
 }
 
 // A driven rear wheel on loose ground can break away even when the governor
@@ -106,7 +113,14 @@ export function wheelDynamics(b, s) {
   if (b.crashTime) {
     b.crashTime = b.crashTime <= dt + 1e-9 ? 0 : b.crashTime - dt;
     b.speed = s.previousSpeed * Math.exp(-rules.recoveryDrag * dt);
-    b.steering = b.lean = b.slip = b.yawRate = 0;
+    const t = clamp((rules.recovery - b.crashTime) / rules.steeringRecovery, 0, 1);
+    const rolling = s.grounded ? clamp(b.speed / rules.walkSpeed, 0, 1) : 0;
+    const yaw = s.yaw * rolling * t * t * (3 - 2 * t);
+    b.yawRate = rolling ? mix(b.yawRate, yaw, blend(car.response, dt)) : 0;
+    b.slip = 0;
+    b.frontLift = (b.frontLift ?? 0) * Math.exp(-10 * dt);
+    b.rearLift = (b.rearLift ?? 0) * Math.exp(-12 * dt);
+    if (chair) b.chairRoll = (b.chairRoll ?? 0) * Math.exp(-7 * dt);
     return;
   }
   if (!s.grounded) {

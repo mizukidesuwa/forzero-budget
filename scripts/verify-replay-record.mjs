@@ -118,4 +118,16 @@ assert.ok(Math.abs(clip.sample(.05).terrainPitch - .05) < 1e-9, 'A roadside repl
 clip.due(.1,6); clip.push({ ...pose, position:[200,0,0] });
 assert.equal(clip.duration(),0,'Recovery must start a new clip');
 assert.deepEqual(clip.sample(0).position,[200,0,0]);
+for (const axis of ['lean','chairRoll']) {
+  clip.clear();
+  clip.due(.1,6);
+  clip.push({...pose,[axis]:.5});
+  for(let i=1;i<=120;i++) {
+    if (clip.due(1/120,0,i<=60)) clip.push({...pose,speed:0,[axis]:.5*Math.exp(-7*i/120)});
+  }
+  assert.ok(clip.duration()>.5 && clip.duration()<1);
+  assert.ok(clip.sample(.12)[axis]>.15 && clip.sample(.12)[axis]<.36);
+  assert.ok(clip.sample(clip.duration())[axis]<.005);
+  assert.equal(clip.due(.25,0),false,'a settled pose stops recording');
+}
 console.log('Roadside clips bound memory and time, interpolate angle wraps, preserve idle stops and split at recovery.');
