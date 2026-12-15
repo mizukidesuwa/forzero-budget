@@ -15,6 +15,7 @@ import { openArcade } from './whut-arcade.js';
 import { createCareerStore } from '../race/career-store.js';
 import { CampusCourier } from '../race/courier.js';
 import { boardShuttle,nearbyStop,shuttleStops,validShuttleTrip } from '../world/school-shuttle.js';
+import { turnPrompt } from './ride-status.js';
 import { schoolDirections } from '../world/school-directions.js';
 import { getCampusProvider } from '../world/registry.js';
 
@@ -32,15 +33,15 @@ function message(id,day,choices,variables) {
   const {regular,meeting}=day;
   if(id==='lunch')return ['11:48　室友的语音','帮我带份热干面到鉴湖站行不\n酱另放 上次到手已经能拿筷子整个挑起来了'];
   if(id==='notice')return ['14:35　项目群　'+(regular?'本周例会':'临时补会'),
-    meeting==='online'?'会议室已经满了，临时改线上。发起人把会议链接发到了上周的会议群里。':
-    meeting==='move'?'临时换楼！下午在东院教四楼见。鉴湖站有去东院的校车。':
-    '下午在飞马广场集合。议题是“怎样少开一点会”。\n靠近鉴湖站点「上车」，在西院站下车后向西骑。'];
+    meeting==='online'?'会议室满了，今天线上开。链接在上周那个群里。':
+    meeting==='move'?'下午改到东院教四楼了，鉴湖站能坐校车过去。':
+    '下午飞马广场见，聊聊以后怎么少开点会。'];
   if(id==='library')return ['19:10　晚自习搭子',
     (variables.diary?.done?.favour===day.day?'给你留了个靠窗的位子。':'来图书馆吗？')+
     '\n今晚真得学了\n\n佰港城现在几个人你知道吗'];
   if(id==='game')return ['滴蜡DX','“你不是说今天不打吗？”\n“对啊，我在等你打。”'];
   if(id==='again')return ['20:28　群消息又响了','阿哲：回来吗\n阿哲：我准备锁门了\n阿哲：你回个字也行'];
-  return ['今日小结',daySummary(day,choices,variables)+'\n23:00，宿舍的窗子一起暗了。'];
+  return ['今日小结',daySummary(day,choices,variables)+'\n23:00 宿舍断电'];
 }
 
 export function installSchoolDay({career,race,clearInput,focusStage,closeSettings,resetView,pauseTrial,available,getSkin}) {
@@ -188,7 +189,7 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
       let [title,text]=message(node.id,day,choices,variables);
       if(node.id==='again'){
         title=title.replace('20:28',clock(minute));
-        if(minute<library.early)text=en()?'Zhe: Thought you were going to class?':'阿哲：你说的就一把是指从开门打到关门吗';
+        if(minute<library.early)text=en()?'Zhe: By “one game” did you mean all day, from open to close?':'阿哲：你说的就一把是指从开门打到关门吗';
       }
       if(node.id==='game'&&diary.done.game===day.day-1)text=en()?'It’s you again! One more game?':'朋友一眼就认出那顶头盔。“昨天说的最后一把，今天还算数吗？”';
       const options=node.options.filter(o=>!['learn','study'].includes(o.optionId)||canStudy(minute,diary.studied));
@@ -550,7 +551,7 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
       },false,clock(end)+(en()?' end':' 结束')];
     });
     const text=diary.studied?(en()?'Already studied today.':'今天已经自习过了。'):
-      minute<library.early?(en()?'Evening study starts at 19:10.':'晚自习 19:10 开始，18:30 可以进来找座。'):
+      minute<library.early?(en()?'Seats open at 18:30. Study starts at 19:10.':'18:30 可入座，19:10 开始自习。'):
       !lines.length?(en()?'Closing time.':'快闭馆了，明天再来吧。'):
       minute<library.opens?(en()?'Wait for a seat until 19:10, then study?':'先找个座位，等到 19:10 再学？'):
       (en()?'How long? Closing at 22:30.':'学多久？今晚 22:30 闭馆。');
@@ -592,10 +593,10 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
       }
       if(task==='meet'&&meetingPlace(day,minute)==='east'){
         settle('completed','free');
-        return panel(en()?'Venue change':'地点变更',en()?'Meet at East Teaching 4.':'周会改到东院教四楼，请看项目群。',[['知道了',focusStage]],true);
+        return panel(en()?'Venue change':'地点变更',en()?'Meet at East Teaching 4.':'周会改到东院教四楼。',[['知道了',focusStage]],true);
       }
       if((task==='meet'||task==='move')&&minute<rules.times.meeting){
-        if(status)status.hint=en()?'Meeting at 14:35':'14:35 开会，可以先逛逛';
+        if(status)status.hint=en()?'Meeting at 14:35':'14:35 开会';
         return;
       }
       if(task==='browse'&&canStudy(minute,diary.studied))return settle('completed','goStudy');
@@ -625,7 +626,7 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
       (late?(en()?'Late, ends 09:00　':'已迟到，09:00 下课　'):lesson?(en()?'Roll call 08:05　':'08:05 点名　'):'')+time;
     const cue=nav?.cue;
     let hint=nav?t('前行')+'　'+t(nav.street):'';
-    if(event)hint=(diary.over?(en()?'Oops　':'翻车了　'):'')+ruleText(event,en())+(limit?' '+clock(Math.max(0,seconds)):'');
+    if(event)hint=(diary.over?(en()?'Missed　':'未达标　'):'')+ruleText(event,en())+(limit?' '+clock(Math.max(0,seconds)):'');
     if(lesson&&elapsed>=rules.reminderAt&&remain>rules.noticeCooldown&&!notice) {
       notice=true;
       job.until=elapsed+rules.noticeCooldown;
@@ -634,14 +635,10 @@ export function installSchoolDay({career,race,clearInput,focusStage,closeSetting
     if(lesson&&!late&&elapsed<job.until)hint=day.moved?(en()?'Room change: ':'临时换地点，去')+t(day.course.name):day.notice;
     if(event?.mode==='stay'&&reached)hint=ruleText(event,en())+'　'+Math.ceil(outing.wait-job.hold);
     else if(job.station)hint=t(rules.stops[job.station])+(en()?'　Board here':'　可上车');
-    else if(range<rules.nearTurn||atMall)hint=slow?'已到达，稍候…':'按 S 或刹车键停稳';
+    else if(range<rules.nearTurn||atMall)hint=slow?'停稳稍等':'按 S 或刹车键停稳';
     else if(task==='home'&&minute>=rules.lightsOut)hint='宿舍已断电';
     if(cue&&range>rules.nearTurn&&!atMall){
-      const turn=t(cue.turn>0?'右转':'左转');
-      const meters=Math.ceil(cue.distance/5)*5;
-      const prompt=cue.now?(en()?turn+' now':'现在'+turn):
-        (en()?turn+' in '+meters+' m':'前方 '+meters+' 米'+turn);
-      hint=prompt+(event?'　'+hint:'');
+      hint=turnPrompt(cue,en())+(event?'　'+hint:'');
     }
     const place=lesson?day.course.place:({main:'hall',horse:'pegasus',teach4:'east',mall:'mall',dorm:'dorm',library:'library',jh:'jianhu'})[goal];
     status=goal&&view.node.status?{id:job.id+':'+goal,title,hint:t(hint),angle:nav?nav.heading-heading:undefined,place}:undefined;

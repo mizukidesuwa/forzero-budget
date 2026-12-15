@@ -34,9 +34,14 @@ node scripts/verify-all.mjs --module=rule-contracts
 - src/race/story-package.js、story-mail.js、career-runner.js、career-store.js 校验内容、投递消息和结算。src/ui/story-workshop.js、story-presentation.js、story-visit.js 接入内置作品、外部文件、双界面与到达任务。武理时间与来信见 src/data/whut-agenda.js，手机投影和回复见 src/ui/whut-phone.js。
 - 执行 node scripts/verify-phone.mjs 和 node scripts/verify-phone-browser.mjs --build=dist-v2，后者追加 --story 验实际导入或 --ucl 验更换地图。--platform=mobile 使用触屏模拟。node scripts/verify-whut-browser.mjs --build=dist-v2 --paths 验不看手机骑到、错过、改道、跨日和工坊隔离，--changed 验原地点、群消息和课表同时变更。
 
+### 闪送导航与屏幕安全区
+
+- `src/ui/courier-activity.js` 按当前活动、地图修订与目标更新路线。`src/world/courier-directions.js` 匹配道路和投递点，复用剧情转向预告、`src/ui/ride-status.js` 横条和地图引导线。没有路网时显示直线方向。剧情专用订单沿用剧情导航。
+- `node scripts/verify-route-builder-chase.mjs` 验六图连通、途中投递点与转向。`node scripts/verify-ui.mjs --screenshots` 验模拟安全区、触屏按键和菜单返回。`node scripts/verify-browser.mjs` 验全屏功能可达。
+
 ### 武汉理工大学 · 武理的一天
 
-- 顶部「剧情」见 `src/index.html` 的 `rcNav-story`、`rcStory` 和 `src/ui/launch-menus.js`。`src/ui/whut-day.js` 管开启、续玩和退出，`src/ui/story-workshop.js` 复用工坊入口。`summary` 的 `ride` 回到同晚 `roam`，只有 `next` 走 `finish` 并跨日。`--branches` 验退出后继续夜骑，`--evening` 验重新打开小结跨日。
+- 「菜单 → 剧情」见 `src/index.html` 的 `rcNav-story`、`rcStory` 和 `src/ui/launch-menus.js`。`src/ui/whut-day.js` 管开启、续玩和退出，`src/ui/story-workshop.js` 复用工坊入口。`summary` 的 `ride` 回到同晚 `roam`，只有 `next` 走 `finish` 并跨日。`--branches` 验退出后继续夜骑，`--evening` 验重新打开小结跨日。
 - 内置剧情修订 4 通过 `src/data/story-calendar.js` 的独立随机流、加权抽取、分时钟、候选结束时间和选择记录组织日程。其他内置作品可传入自己的事件池、时间窗与历史记录，外部 JSON 权限不变。课程、站点距离和自习见 `src/data/whut-schedule.js`。选择及次日回复见 `whut-life.js`，闲聊见 `whut-chats.js`，旧档保留在玩日原教室。
 - `node scripts/verify-whut-browser.mjs --build=dist-v2 --calendar` 检查白天到馆、跨日选择、东院课表、主动导航前后的选站高亮和实骑签到。追加 `--platform=mobile` 验离线触屏。单独用 `--branches` 验到馆选时和结算，`--evening` 验修订 3 迁移、等座和打机后补自习，`--attendance` 验点名截止、主动迟到导航、下课清理和缺勤续档，`--open` 覆盖跨日停课和补笔记，`--mall` 验佰港城常驻标记、自由骑行连玩、存档隔离和深夜重玩，`--arcade` 验双人演出与恢复。`node scripts/verify-whut.mjs` 还核对 2000 个日程、双语对话分支、已读续档、过期回复与上课入口坐标。
 
@@ -190,7 +195,7 @@ node scripts/verify-all.mjs --module=rule-contracts
 
 ## 1. 当前构建产物与本地版
 
-发车主菜单位于 `src/ui/launch-menus.js`，四种载具的整车部件图位于 `src/ui/workshop-vehicle-view.js`，共用配件对比与安装界面位于 `src/ui/workshop-layout.js`。默认山地骑手沿用 `src/data/everyday-rider.cjs` 的公开身份。服装、比例与四肢挂点位于 `src/data/rider-skin-trail.js`，头盔、脸与上衣网格位于 `src/ride/everyday-rider-mesh.js`，装配入口为 `src/ride/models.js`。界面走 `node scripts/verify-browser.mjs`，模型走 `node scripts/verify-rider-skins.mjs`。
+游戏菜单与分层返回位于 `src/ui/launch-menus.js`，赛事暂选和预览见 `src/ui/course-preview.js`，四种载具的整车部件图位于 `src/ui/workshop-vehicle-view.js`，共用配件对比与安装界面位于 `src/ui/workshop-layout.js`。默认山地骑手沿用 `src/data/everyday-rider.cjs` 的公开身份。服装、比例与四肢挂点位于 `src/data/rider-skin-trail.js`，头盔、脸与上衣网格位于 `src/ride/everyday-rider-mesh.js`，装配入口为 `src/ride/models.js`。界面走 `node scripts/verify-browser.mjs`，模型走 `node scripts/verify-rider-skins.mjs`。
 
 - 分辨率模式、短边档位、旧档预算和自动画质采样位于 `src/data/display-resolution.js`。选项联动在 `src/ui/settings-dialog.js`，实际尺寸取自 WebGL 绘制结果。`scripts/lib/display-resolution-check.mjs` 随浏览器专项覆盖桌面与手机离线版、旧设置、旋转和设备尺寸限制。
 - 慢帧统计由 `src/runtime/frame-diagnostics.js` 按同一地图连续前台骑行的 rAF 时间戳计算。阈值见 `src/data/frame-timing.js`。在「设置 → 常规与画面 → 慢帧诊断」重新统计后返回骑行，复现后再打开该面板。记录设备、浏览器、地图、天气和画质。最长间隔对应前一次回调，模拟与场景绘制耗时属于该回调的子项，不能据此推算 GPU 耗时。切图、重载或手动重置会清空统计。
@@ -223,7 +228,7 @@ node scripts/verify-all.mjs --module=rule-contracts
 1. 在独立检出固定目标上游标签和提交，先运行目标版构建与 `node scripts/verify-maps.mjs shunde`。在地图提供者中登记 `buildScene`，由 `emitTerrain()` 输出山体和路基，并用专项验收核对共享地形查询和切图。
 2. 固定赛道 `shunde2-lake`、`shunde2-climb`、`shunde2-descent`、`shunde2-grand` 通过两端的 `R1` 路线校验。接入点在 `src/data/shared-rules.cjs`、`src/race/route-code.js`、`server/route-rules.cjs` 与 `src/online/client.js`。
 3. 将 4 条新图快照与目标版的课程快照一起验证。赛线路面一致时保留 `shunde2-loop-3:`。运行 `node scripts/verify-shunde2.mjs` 与 `node scripts/verify-esm-parity.mjs`，并核对原版 `shunde` 地图及成绩键。
-4. 验证桌面与手机的旅行、导览和发车，运行 `node scripts/verify-four-player.mjs --shunde2` 检查联机选图与发车。原版和新图的固定赛线都可以从各自的发车区进入。
+4. 验证桌面与手机的旅行、导览和发车，运行 `node scripts/verify-four-player.mjs --shunde2` 检查联机选图与发车。原版和新图的固定赛线都可以从各自的赛事中心进入。
 5. 半山碎石位于参考里程 2459 至 2599 m。西岸 U 形旧步道与北岸苇园径也使用碎石。道路网格与 `surfaceKindAt` 共用覆盖数据。鳞影戏潮雕塑的 `x`、`z` 取底座中心，`y` 取水面基准，`yaw` 为弧度，`size` 为统一缩放。
 6. 外围支路的节点在 `src/data/shunde2-road.js`，街区导览标注和民居尺寸在 `src/world/maps/shunde2/details.js`。合并后沿两端接入点来回试骑西岸枫埠里、南侧檐汀村和东侧松弦里，核对碎石支路、民居碰撞和切图后地形恢复。
 7. 从雾楹门驶入枫埠街，沿枫埠外堤路、枫檐联络道进入檐汀村，由村东口回到环线。经南桥头穿过松弦里，沿苇汐桥和苇汐回湾骑回雾楹门。晴雨两种天气各走一遍，检查路牌能否在入弯前辨认，以及松弦里南口和雾楹门返程弯的铺装。

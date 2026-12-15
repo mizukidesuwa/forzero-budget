@@ -91,21 +91,21 @@ export function whutStory({meeting,cancelled,course}) {
       ride('walk','lesson'),ride('lesson',cancelled?'closed':'here'),
       say('here','同桌','你到得正好！老师刚念到你前面那个名字。','roam'),
       say('closed','课代表','今天停课。消息发早了怕你没醒，特地等你到教室再发。','roam'),
-      say('late','同桌','点名结束了，靠窗那把椅子还给你留着。下次咱俩都把闹钟放在床下吧。','roam'),
+      say('late','同桌','点完名了，靠窗那儿还给你留着。明天咱俩把闹钟搁床底下算了','roam'),
       ride('roam','roam',cancelled),say('report','校园消息','收到新回复。','roam'),
-      chat('lunch','room','帮我带份午饭？',[['yes','帮带一份热干面','food'],['no','先顾好自己的午饭','pass'],['open','先去别处逛逛','roam']]),
+      chat('lunch','room','帮我带份午饭？',[['yes','帮带一份热干面','food'],['no','今天带不了啊','pass'],['open','先去别处逛逛','roam']]),
       {type:'activity',id:'food',status:'food',action:'courier',parameters:{mapId:'whut',mapRevision:'whut-1',landmarkId:'jianhu'},
         branches:[{status:'completed',next:'thanks'},{status:'failed',next:'cold'},
           {status:'cancelled',fact:'landmarkId',equals:'jianhu',next:'roam'}],fallback:'food'},
       say('thanks','室友','拿到了！你连筷子都带了，今天我帮你收衣服。','roam'),
       say('cold','室友','面已经坨成饼了。没事，我本来也在纠结吃面还是吃饼。','roam'),
-      say('pass','室友','行，我自己下楼。顺便帮你给洗衣机里的衣服排个号。','roam'),
+      say('pass','室友','行，我下楼买。顺便帮你排上洗衣机。','roam'),
       chat('notice','project','周会的时间定了。',[['join',meeting==='online'?'点开会议链接':meeting==='move'?'改去东院教四楼':'赶去飞马广场',join],['decline','发请假消息','leave'],['open','先不回群消息','roam']]),
       ride('meet',meeting==='cancel'?'cancel':'minutes'),ride('move','minutes'),
       say('minutes','会议纪要','第一项，减少周会。第二项，下次开会聊聊怎么减少周会。','roam'),
-      say('cancel','项目群','周会取消！可以在飞马广场原地拍一张合照，证明我们本来打算开会。','roam'),
+      say('cancel','项目群','会不开了。来都来了，在飞马广场合个影吧','roam'),
       say('online','项目群','“听得到吗？”\n“听得到。”\n“好，那今天就到这里。”','roam'),
-      say('leave','项目群','收到。纪要只有一行，发给你比念给你慢。','roam'),
+      say('leave','项目群','行。纪要就一行，我直接念给你听吧','roam'),
       chat('library','room','晚上一起去自习？',[['study','去图书馆自习','study'],['mall','绕去维佳佰港城','mall'],['open','今天没有安排','roam'],['back','现在就回去','home']]),
       ride('browse','roam'),ride('study','quiet'),ride('mall','roam'),
       say('quiet','自习室','合上电脑，拔掉充电器。旁边趴着睡觉的同学抬头看了一眼，又趴下了。','roam'),
@@ -134,12 +134,11 @@ export function schoolMigration(story,fromVersion='1') {
 /** @param {SchoolSchedule} schedule @param {Record<string,string>} choices @param {Record<string,unknown>} facts */
 export function daySummary(schedule,choices,facts) {
   const log=/** @type {import('./whut-events.js').Diary|undefined} */(facts.diary);
-  const count=Object.entries(log?.done??{}).filter(([id,d])=>/\d$/.test(id)&&d===schedule.day).length;
   const morning=schedule.cancelled?'早八停课了。':log&&log.done.class!==schedule.day?
     (log.done.missed0===schedule.day?'早八缺勤，同桌把笔记发来了。':'早八缺勤。'):facts.late?'早八迟到了，进门时全班都抬了头。':'早八点名，答了声“到”。';
-  const meeting=schedule.meeting==='none'||!choices.notice?'群里难得安静。':choices.notice==='decline'?'周会请了假。':
+  const meeting=schedule.meeting==='none'||!choices.notice?'':choices.notice==='decline'?'周会请了假。':
     schedule.meeting==='online'?'线上周会只说了三个字。':schedule.meeting==='cancel'?'白跑了一趟飞马广场。':'开了一次关于减少周会的周会。';
-  const fun=choices.again==='last'?'打了三次“最后一把”。':choices.game==='one'?'这次真的只打了一把。':log?.studied?'':'今天把时间留给了自己。';
-  return morning+meeting+'\n'+fun+(log?.studied?(log.studyMinutes?'在图书馆学了 '+log.studyMinutes+' 分钟。':'上了晚自习。'):'')+(log?.done.favour===schedule.day?'室友把你的衣服收好了。':choices.lunch==='no'?'下楼的室友给你留了杯豆浆。':'')+
-    (count?'\n今日路上多了 '+count+' 件谈资。':'');
+  const fun=choices.again==='last'?'打了三次“最后一把”。':choices.game==='one'?'这次真的只打了一把。':'';
+  const evening=fun+(log?.studied?(log.studyMinutes?'在图书馆学了 '+log.studyMinutes+' 分钟。':'上了晚自习。'):'')+(log?.done.favour===schedule.day?'室友把你的衣服收好了。':choices.lunch==='no'?'下楼的室友给你留了杯豆浆。':'');
+  return [morning+meeting,evening].filter(Boolean).join('\n');
 }

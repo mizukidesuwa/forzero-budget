@@ -744,7 +744,7 @@ if (captureFrom) {
     historicalBest: { run: { time: 42990 }, reason: '规则未核实' },
   }, { clock: '00:46.48', online: false, blindNote: '', timeLabel: ms => (ms / 1000).toFixed(2), friendResult: () => '' });
   assert.ok(!playerWinCallout.detail.includes('规则未核实') && !playerWinCallout.detail.includes('历史最佳'), 'Finish screen omits legacy rule-unverified text');
-  assert.ok(playerWinCallout.detail.includes('战胜 AI · 累计 3 胜') && !playerWinCallout.detail.includes('AI 夺冠'), 'Player beating AI reports player win');
+  assert.ok(playerWinCallout.detail.includes('战胜 AI 累计 3 胜') && !playerWinCallout.detail.includes('AI 夺冠'), 'Player beating AI reports player win');
 
   // v4 chassis differentiation, wet friction circle, and grass-shoulder dual limits.
   assert.ok(matrix['chair/day'].brake.distance < matrix['ebike/day'].brake.distance &&

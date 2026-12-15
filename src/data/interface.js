@@ -1,4 +1,48 @@
 // @ts-check
+// Preserve registered map names as translation keys.
+/** @type {ReadonlyMap<string,string>} */
+export const displayNames = new Map([
+  ['从田径场东路上碎石坡，穿过文化活动中心南侧树林，滑降至环教路。', '从田径场东路上碎石坡，穿过文化活动中心南侧树林，下到环教路。'],
+  ['香港 · 大潭笃水塘 & 柏架山道', '香港大潭笃水塘与柏架山道'],
+  ['大潭笃水塘 · 百年抽水站', '大潭笃水塘百年抽水站'],
+  ['深圳 · 粤海校区', '深圳粤海校区'],
+  ['软件基地 · 白石路', '软件基地 白石路'],
+  ['IOE · 西侧步道', 'IOE 西侧步道'],
+  ['Heel’s · 商业街', 'Heel’s 商业街'],
+  ['Root · 商业街北', 'Root 商业街北'],
+  ['大英博物馆 · Montague', '大英博物馆 Montague'],
+  ['粤剧大观园 · 游廊', '粤剧大观园游廊'],
+  ['华润大厦 · 春笋', '华润大厦 春笋'],
+  ['地铁 · Circle / Hammersmith & City / Metropolitan', '地铁 Circle / Hammersmith & City / Metropolitan'],
+  ['碎石连弯 · 提前刹车', '碎石连弯 提前刹车'],
+  ['深圳大学 · 粤海校区', '深圳大学粤海校区'],
+  ['伦敦 · Bloomsbury', '伦敦 Bloomsbury'],
+  ['佛山顺德 · 顺峰山公园', '顺峰山公园'],
+  ['华南 · 栖霭湖山道', '栖霭湖山道'],
+  ['广东工业大学 · 大学城校区', '广东工业大学大学城校区'],
+  ['郑州大学 · 主校区', '郑州大学主校区'],
+  ['汇典楼 · 北馆', '汇典楼北馆'],
+  ['荔香公园 · 南山明珠', '荔香公园'],
+  ['UCL · Main Quad', 'UCL Main Quad'],
+  ['汇智楼 · 南馆', '汇智楼南馆'],
+  ['科技南楼 · 立德 A', '科技南楼 立德 A'],
+  ['Southizzahut 大厦 · 深南大道', 'Southizzahut 大厦 深南大道'],
+  ['IOE · Bedford Way', 'IOE Bedford Way'],
+  ['British Museum · Montague', 'British Museum Montague'],
+  ['UCLH · Euston Road', 'UCLH Euston Road'],
+  ['UCL 医学区 · Huntley St', 'UCL 医学区 Huntley St'],
+  ['SOAS · Brunei Gallery', 'SOAS Brunei Gallery'],
+  ['大英博物馆 · Montague Pl', '大英博物馆 Montague Pl'],
+]);
+
+/** @type {ReadonlyMap<string,readonly [string,string]>} */
+export const menuMapNames = new Map([
+  ['tai-tam-tuk', ['香港', 'Hong Kong']],
+  ['szu', ['深圳大学', 'Shenzhen University']], ['ucl', ['伦敦', 'London']],
+  ['gdut', ['广东工业大学', 'GDUT']], ['zzu', ['郑州大学', 'ZZU']],
+  ['whut', ['武汉理工大学', 'WHUT']], ['shunde2', ['栖霭湖山道', 'Mistperch Lake']],
+]);
+
 export const interfaceScale = Object.freeze({ min: 50, max: 150, step: 5, normal: 100 });
 export const soundVolumeRange = Object.freeze({ min: 0, max: 100, step: 1, defaultValue: 100 });
 export const preferredAudioSampleRate = 48000;

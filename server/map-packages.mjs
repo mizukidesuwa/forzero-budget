@@ -46,7 +46,7 @@ export async function loadHostedMaps(directory, builtInMaps) {
       identities.add(key);
       maps.push(map);
     } catch (error) {
-      throw new Error(name + ' · ' + (error instanceof Error ? error.message : String(error)), { cause: error });
+      throw new Error(name + ' ' + (error instanceof Error ? error.message : String(error)), { cause: error });
     }
   }
   return maps;

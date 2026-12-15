@@ -46,7 +46,7 @@ import { scoreGroupKey } from './score-group.js';
 export class BudgetChallengeError extends Error {
   /** @param {string} field @param {string} detail */
   constructor(field, detail) {
-    super(`${field} · ${detail}`);
+    super(`${field} ${detail}`);
     this.name = 'BudgetChallengeError';
     this.field = field;
   }

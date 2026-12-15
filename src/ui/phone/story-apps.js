@@ -3,7 +3,7 @@ import {button} from './shell.js';
 
 /** @typedef {import('./shell.js').PhoneApp} PhoneApp */
 /** @typedef {{id:string,text:string,warning?:string}} Action */
-/** @typedef {{id:string,thread:string,title:string,text:string,read:boolean,status:string,time?:string,reply?:string,follow?:string,place?:string,actions?:Action[]}} Message */
+/** @typedef {{id:string,thread:string,title:string,text:string,tip?:string,read:boolean,status:string,time?:string,reply?:string,follow?:string,place?:string,actions?:Action[]}} Message */
 /** @typedef {{title:string,subtitle:string,items:{label:string,place?:string,thread?:string,action?:Action}[],badge?:number}} Schedule */
 /** @typedef {{messages:()=>Message[],read:(id:string)=>void,respond:(id:string,option:string)=>void}} Chat */
 /** @param {HTMLElement} root @param {string} text @param {string} [style] */
@@ -51,6 +51,7 @@ export function messagesApp(source,en){
         heading.textContent=[row.title,row.time,row.status].filter(Boolean).join('　');
         root.append(heading);
         line(root,row.text,'bubble');
+        if(row.tip)line(root,row.tip);
         if(row.place)root.append(button(en()?'View location':'查看地点',()=>open({id:'map',key:row.place}),'phone-location'));
         if(row.reply)line(root,row.reply,'bubble mine');
         if(row.follow)line(root,row.follow,'bubble');

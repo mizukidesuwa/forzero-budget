@@ -80,7 +80,7 @@ export function installBudgetChallenges({ ui, race, selectCourse, startChallenge
       const option = document.createElement('option');
       option.value = challenge.challengeId;
       const { routeRef, vehicle, budgetLimit } = challenge;
-      option.textContent = `${routeRef.id ?? routeRef.seed ?? routeRef.campus} · ${translate(vehicleChoices[vehicle]?.name ?? vehicle)} · ¥${budgetLimit}`;
+      option.textContent = `${routeRef.id ?? routeRef.seed ?? routeRef.campus} ${translate(vehicleChoices[vehicle]?.name ?? vehicle)} ¥${budgetLimit}`;
       return option;
     }));
     if (saved.some(({ challenge }) => challenge.challengeId === preference)) select.value = preference;
@@ -95,17 +95,17 @@ export function installBudgetChallenges({ ui, race, selectCourse, startChallenge
       begin.disabled = review.verified.challenge.rulesRevision !== RIDE_RULES_REVISION;
       const { route, environment, challenge } = review.verified;
       const weatherLabel = [...weather.options].find(option => option.value === environment.weather)?.textContent ?? environment.weather;
-      const heading = `${courseTitle(route.event)} · ${weatherLabel} · ¥${challenge.budgetLimit}`;
-      summary.textContent = begin.disabled ? `${heading} · ${translate('所需规则与当前版本不同。')}`
-        : `${heading} · ${translate('发车前请在车库选好配件。')}`;
+      const heading = `${courseTitle(route.event)} ${weatherLabel} ¥${challenge.budgetLimit}`;
+      summary.textContent = begin.disabled ? `${heading} ${translate('所需规则与当前版本不同。')}`
+        : `${heading} ${translate('发车前请在车库选好配件。')}`;
     } else summary.textContent = review.reason;
     for (const row of [...review.ranked, ...review.unverified]) {
       const item = document.createElement('li');
       const { snapshot, timeMs } = row.result;
       const rider = snapshot.participantId.slice(0, 8);
       item.textContent = row.place
-        ? `${row.place}. ${rider} · ${timeLabel(timeMs)} · ¥${row.cost}`
-        : `${rider} · ${timeLabel(timeMs)} · ${row.reason}`;
+        ? `${row.place}. ${rider} ${timeLabel(timeMs)} ¥${row.cost}`
+        : `${rider} ${timeLabel(timeMs)} ${row.reason}`;
       board.append(item);
     }
     return { entry, ...review };
@@ -120,7 +120,7 @@ export function installBudgetChallenges({ ui, race, selectCourse, startChallenge
   document.getElementById('budgetChallengeIssue').addEventListener('click', () => {
     try {
       const selected = routeRefForCourse(race.event);
-      if (!selected) throw Error(translate('路线代码无效，或路线不属于当前地图。'));
+      if (!selected) throw Error(translate('路线码无效或地图不符。'));
       const environmentKey = raceEnvironmentKey(race.event, race.captureStartEnvironment({ weather: weather.value }));
       const { challenge } = issueBudgetChallenge({
         challengeId: newId(), routeRef: selected.route, mapRevision: selected.route.mapRevision,
@@ -174,7 +174,7 @@ export function installBudgetChallenges({ ui, race, selectCourse, startChallenge
       const { verified } = selection;
       const { challenge, route, environment } = verified;
       if (challenge.rulesRevision !== RIDE_RULES_REVISION) throw Error(translate('所需规则与当前版本不同。'));
-      if (route.route.campus !== getActiveCampus()) throw Error(message`请先旅行至挑战地图 ${route.route.campus}。`);
+      if (route.route.campus !== getActiveCampus()) throw Error(message`先前往 ${route.route.campus} 参加挑战。`);
       const selected = selectedParts(race, challenge.vehicle);
       // The bicycle build stores derived performance values alongside its part IDs.
       const partIds = challenge.vehicle === 'bike' && selected

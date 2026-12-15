@@ -184,7 +184,7 @@ try {
   await click('storyRehearsal');
   await choose('下一句');
   await choose('用 ¥400 配装跑桥下计时');
-  await choose('开始剧情任务');
+  await choose('开始任务');
   await wait("__FORZERO__.activeCampus==='fixture-deck' && !document.getElementById('storyContinue').hidden",'Story travel to the authored map');
   async function tyres(value,frame) {
     await evaluate(`(() => {
@@ -197,13 +197,13 @@ try {
     await click('storyContinue');
   }
   await tyres('race','aero');
-  await choose('开始剧情任务');
+  await choose('开始任务');
   await wait("document.getElementById('storyStatus').textContent.includes('超过剧情任务预算')",'Budget gate blocks an over-budget authored start');
   await tyres('glue','stock');
-  await choose('开始剧情任务');
-  await wait("document.getElementById('storyStatus').textContent.includes('禁止的配件')",'Budget gate blocks illegal parts under the cap');
+  await choose('开始任务');
+  await wait("document.getElementById('storyStatus').textContent==='配装含任务禁用配件。'",'Budget gate blocks illegal parts under the cap');
   await tyres('stock','stock');
-  await choose('开始剧情任务');
+  await choose('开始任务');
   const finish = await evaluate(`(() => {
     const f=__FORZERO__, attempt=f.race.gameplay.active;
     const run=(${driveFixedCourse.toString()})(f.race,f);
@@ -221,7 +221,7 @@ try {
   await click('storyContinue');
   assert.match(await evaluate("document.getElementById('storyDialogue').textContent"),/十九秒以内/);
   await choose('下一句');
-  await choose('开始剧情任务');
+  await choose('开始任务');
   await evaluate(`__FORZERO__.race.rider.position=${JSON.stringify(authoredTarget)}`);
   await wait("!document.getElementById('storyContinue').hidden",'Authored landmark completes the delivery');
   await click('storyContinue');
@@ -251,14 +251,14 @@ try {
       await new Promise(r => setTimeout(r, 20));
     }
   })()`);
-  assert.match(await evaluate("document.getElementById('storyStatus').textContent"), /career-backup-refresh · 修订 1\.0\.1/);
+  assert.match(await evaluate("document.getElementById('storyStatus').textContent"), /career-backup-refresh 版本 1\.0\.1/);
   await click('storyRehearsal');
   assert.match(await evaluate("document.getElementById('storyDialogue').textContent"), /备份导入后的新对白/);
   await choose('下一句');
   await choose('下一句');
   await choose('A');
   await choose('下一句');
-  await choose('开始剧情任务');
+  await choose('开始任务');
   await wait('Boolean(__FORZERO__.race.gameplay.active)', 'Story task did not become active for deferral check');
   await evaluate(`(async () => {
     await __FORZERO__.applySaveSnapshot({

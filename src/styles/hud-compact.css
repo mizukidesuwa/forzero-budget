@@ -9,24 +9,22 @@
 .friend-tag { color:#e0f6f3; background:#193939e8; border-color:#98d5d6; }
 .friend-tag::before { background:#98d5d6; }
 
-.courier-tag { color:#e9fff6; background:#153b2ee8; border-color:#74e9bd; }
-.courier-tag::before { background:#74e9bd; }
 
 .stage {
   --hud-scale:1;
   --hud-inset:20px;
   --hud-info-top:calc(26px + var(--stage-controls-height,42px));
-  --hud-info-right:var(--hud-inset);
+  --hud-info-right:calc(var(--hud-inset) + var(--safe-right));
   --hud-panel-surface:#0e141dde;
   --hud-panel-border:#ffffff30;
   --hud-panel-radius:var(--radius);
   --hud-subtle:#d9e0e6;
 }
-.stage-controls { display:flex; position:absolute; z-index:6; top:var(--hud-inset); right:var(--hud-inset); gap:6px; max-width:calc(100% - 40px); flex-wrap:wrap; justify-content:flex-end; }
+.stage-controls { display:flex; position:absolute; z-index:6; top:calc(var(--hud-inset) + var(--safe-top)); right:calc(var(--hud-inset) + var(--safe-right)); gap:6px; max-width:calc(100% - 40px); flex-wrap:wrap; justify-content:flex-end; }
 .stage :is(.hud-activity,.speedometer,.mini,.route-hud) { scale:var(--hud-scale); }
 .hud-panel { border:1px solid var(--hud-panel-border); border-radius:var(--hud-panel-radius); background:var(--hud-panel-surface); }
 .hud-activity {
-  position:absolute; left:var(--hud-inset); top:var(--hud-inset); transform-origin:top left;
+  position:absolute; left:calc(var(--hud-inset) + var(--safe-left)); top:calc(var(--hud-inset) + var(--safe-top)); transform-origin:top left;
   width:min(222px,calc((100% - 2 * var(--hud-inset)) * .46 / var(--hud-scale))); pointer-events:none;
 }
 .hud-activity .hud-panel { padding:10px 12px; border-top:3px solid var(--accent); }
@@ -53,7 +51,7 @@
 .timing.gate-pop { border-color:var(--signal);  }
 
 .speedometer {
-  --drive-inset-left:var(--hud-inset);
+  --drive-inset-left:calc(var(--hud-inset) + var(--safe-left));
   --drive-warning:#f3c387;
   position:absolute; bottom:var(--hud-inset); left:var(--drive-inset-left); width:175px; border-left:3px solid var(--accent);
   padding:8px 12px 9px; transform-origin:bottom left; pointer-events:none;
@@ -114,7 +112,7 @@
 }
 .gate-flash { font-weight:650; }
 .mini {
-  position:absolute; right:var(--hud-inset); bottom:var(--hud-inset); width:198px;
+  position:absolute; right:calc(var(--hud-inset) + var(--safe-right)); bottom:calc(var(--hud-inset) + var(--safe-bottom)); width:198px;
   padding:5px; text-align:left; transform-origin:bottom right;
 }
 .mini:hover { background:var(--hover); }
@@ -157,11 +155,11 @@
   .stage {
     --hud-inset:8px;
 
-    --hud-info-top:calc(12px + var(--stage-controls-height,34px));
+    --hud-info-top:calc(12px + var(--safe-top) + var(--stage-controls-height,34px));
     --hud-activity-width:124px;
   }
   .stage[data-hud-scale="auto"] { --hud-scale:.86; }
-  .stage-controls { top:6px; right:6px; max-width:calc(100% - 12px); gap:4px; }
+  .stage-controls { top:calc(6px + var(--safe-top)); right:calc(6px + var(--safe-right)); max-width:calc(100% - 12px); gap:4px; }
   .stage-controls .float-button { min-height:34px; height:34px; padding-inline:7px; font-size:.72rem; }
   .stage-controls .float-button.icon { width:34px; }
   .stage-controls kbd { display:none; }
@@ -241,10 +239,10 @@
      wrap inside the remaining strip, including with wide fallback fonts. */
   .stage {
     --mini-width:63px;
-    --controls-space:min(49%,calc(100% - 2 * var(--hud-inset) - (var(--hud-activity-width) + var(--mini-width)) * var(--hud-scale)));
+    --controls-space:min(49%,calc(100% - var(--safe-left) - var(--safe-right) - 2 * var(--hud-inset) - (var(--hud-activity-width) + var(--mini-width)) * var(--hud-scale)));
   }
   .stage-controls { max-width:calc(var(--controls-space) - 12px); }
-  .mini { top:7px; bottom:auto; right:var(--controls-space); width:var(--mini-width); padding:3px; transform-origin:top right; }
+  .mini { top:7px; bottom:auto; right:calc(var(--controls-space) + var(--safe-right)); width:var(--mini-width); padding:3px; transform-origin:top right; }
   .mini span { display:none; }
   .mini canvas { height:34px; }
 }
@@ -262,7 +260,7 @@
 @media (max-width:640px) and (max-height:380px) and (orientation:landscape) and (pointer:coarse) {
   /* A second row of controls pushes route guidance down beside Sprint. */
   .route-hud {
-    --pedal-clearance:calc(var(--touch-inset) + var(--touch-gas-w) + var(--touch-hit) + 6px);
+    --pedal-clearance:calc(var(--safe-right) + var(--touch-inset) + var(--touch-gas-w) + var(--touch-hit) + 6px);
     top:max(var(--hud-info-top),calc(12px + 42px * var(--hud-scale)));
     right:var(--pedal-clearance);
     max-width:calc((100% - var(--pedal-clearance) - 2 * var(--hud-inset)) / var(--hud-scale) - 144px);
@@ -305,12 +303,12 @@
   .touch { display:flex; }
 }
 .stage {
-  --touch-scale:1; --touch-inset:10px; --touch-bottom:10px;
+  --touch-scale:1; --touch-inset:10px; --touch-bottom:calc(10px + var(--safe-bottom));
   --touch-steer-base:62px; --touch-brake-base:58px;
   --touch-gas-base:64px; --touch-sprint-base:46px;
   --touch-gap:clamp(6px,calc(10px * var(--touch-scale)),14px);
   --touch-hit:calc(6px * var(--touch-scale));
-  --touch-room:calc(100cqw - 2 * var(--touch-inset) - 2 * var(--touch-gap) - 2 * var(--touch-hit) - 4px);
+  --touch-room:calc(100cqw - var(--safe-left) - var(--safe-right) - 2 * var(--touch-inset) - 2 * var(--touch-gap) - 2 * var(--touch-hit) - 4px);
   --touch-steer-w:min(calc(68px * var(--touch-scale)),calc(var(--touch-room) / 4.1));
   --touch-brake-w:calc(var(--touch-steer-w) * .94);
   --touch-gas-w:calc(var(--touch-steer-w) * 1.15);
@@ -321,7 +319,7 @@
   --touch-hud-bottom:calc(var(--touch-bottom) + var(--touch-sprint-h) + var(--touch-gap) + var(--touch-gas-h) + var(--touch-hit) + 5px);
   --touch-side-clear:calc(var(--touch-inset) + var(--touch-brake-w) + var(--touch-gas-w) + var(--touch-gap) + var(--touch-hit) + 8px);
 }
-.touch { align-items:flex-end; left:var(--touch-inset); right:var(--touch-inset); bottom:var(--touch-bottom); touch-action:none; }
+.touch { align-items:flex-end; left:calc(var(--safe-left) + var(--touch-inset)); right:calc(var(--safe-right) + var(--touch-inset)); bottom:var(--touch-bottom); touch-action:none; }
 .touch .touch-steer { display:flex; align-items:flex-end; gap:var(--touch-gap); touch-action:none; }
 .touch .touch-steer button { width:var(--touch-steer-w); height:var(--touch-steer-h); min-width:0; min-height:0; }
 .touch .touch-pedals { display:grid; grid-template-columns:var(--touch-brake-w) var(--touch-gas-w); grid-template-rows:var(--touch-sprint-h) var(--touch-gas-h); grid-template-areas:". sprint" "brake gas"; align-items:end; gap:var(--touch-gap); touch-action:none; }
@@ -338,6 +336,6 @@
   .stage {
     --touch-steer-base:56px; --touch-brake-base:52px;
     --touch-gas-base:58px; --touch-sprint-base:42px;
-    --touch-inset:8px; --touch-bottom:7px;
+    --touch-inset:8px; --touch-bottom:calc(7px + var(--safe-bottom));
   }
 }

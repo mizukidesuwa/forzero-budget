@@ -11,16 +11,16 @@ export const schoolEnglish=Object.freeze({
   '同桌':'Classmate','课代表':'Class rep',
   '你到得正好！老师刚念到你前面那个名字。':'Right on time! They just called the name before yours.',
   '今天停课。消息发早了怕你没醒，特地等你到教室再发。':'Class cancelled. I waited until you got to the classroom in case you slept through my text.',
-  '点名结束了，靠窗那把椅子还给你留着。下次咱俩都把闹钟放在床下吧。':'You missed roll call. I saved you the window seat anyway. Next time let’s keep our alarms under the bed.',
-  '帮带一份热干面':'Bring hot dry noodles','先顾好自己的午饭':'Just get my own lunch','室友':'Roommate',
+  '点完名了，靠窗那儿还给你留着。明天咱俩把闹钟搁床底下算了':'You missed roll call. I saved you the window seat anyway. Next time let’s keep our alarms under the bed.',
+  '帮带一份热干面':'Bring hot dry noodles','今天带不了啊':'Can’t today, sorry','室友':'Roommate',
   '拿到了！你连筷子都带了，今天我帮你收衣服。':'Thanks, you even brought chopsticks! I’ll bring in your laundry.',
   '面已经坨成饼了。没事，我本来也在纠结吃面还是吃饼。':'The noodles turned into a pancake. Good thing I wanted both.',
-  '行，我自己下楼。顺便帮你给洗衣机里的衣服排个号。':'I’ll go downstairs and put you in the queue for the washer.',
+  '行，我下楼买。顺便帮你排上洗衣机。':'I’ll go downstairs and put you in the queue for the washer.',
   '点开会议链接':'Join online','改去东院教四楼':'Ride to East Teaching 4','赶去飞马广场':'Ride to Pegasus Plaza','发请假消息':'Send my apologies',
   '会议纪要':'Minutes','第一项，减少周会。第二项，下次开会聊聊怎么减少周会。':'First, hold fewer meetings. Second, set up a meeting to discuss how.',
-  '周会取消！可以在飞马广场原地拍一张合照，证明我们本来打算开会。':'Cancelled! Take a group photo by Pegasus to prove we meant to meet.',
+  '会不开了。来都来了，在飞马广场合个影吧':'Meeting’s off. Since we’re here, how about a photo at Pegasus Plaza?',
   '“听得到吗？”\n“听得到。”\n“好，那今天就到这里。”':'“Can you hear me?”\n“Yes.”\n“Great. That’s it for today.”',
-  '项目群':'Project chat','收到。纪要只有一行，发给你比念给你慢。':'Understood. The minutes are one line. Reading them out would be faster.',
+  '项目群':'Project chat','行。纪要就一行，我直接念给你听吧':'Sure. It’s one line, I’ll just read it to you.',
   '去图书馆自习':'Study at the library','绕去维佳佰港城':'Visit Baigang City','自习室':'Reading room',
   '合上电脑，拔掉充电器。旁边趴着睡觉的同学抬头看了一眼，又趴下了。':'You pack up. Your neighbour wakes up, looks over, then goes back to sleep.',
   '就打一把':'Just one game','今天要学习':'I need to study','宿舍群　7 条未读':'Dorm chat　7 unread',
@@ -31,27 +31,27 @@ export const schoolEnglish=Object.freeze({
   '进入明天':'Next day','已迟到':'Late','前行':'Ahead','左转':'Left','右转':'Right',
   '临时点名改成了按座位点。别坐到隔壁班！':'Roll call by seat. Make sure it’s our class!',
   '同桌发来定位，教室在台阶上面，车停楼下。':'Class upstairs. Park at the steps.',
-  '已到达，稍候…':'Arrived, hold still…','按 S 或刹车键停稳':'Brake to a stop','宿舍已断电':'Dorm lights out',
+  '停稳稍等':'Hold still…','按 S 或刹车键停稳':'Brake to a stop','宿舍已断电':'Dorm lights out',
 });
 
 /** @param {string} id @param {import('./whut-day.js').SchoolSchedule} day
  * @param {Record<string,string>} choices @param {Record<string,unknown>} facts */
 export function englishSchoolMessage(id,day,choices,facts) {
-  const {regular,meeting}=day;
-  if(id==='lunch')return ['11:48　Roommate','Waiting at Jianhu stop. Could you bring hot dry noodles from downstairs? Sauce on the side, please!'];
-  if(id==='notice')return ['14:35　'+(regular?'Weekly meeting':'Extra meeting'),
-    meeting==='online'?'Room full. We’re meeting online. Look for the link in last week’s chat.':
-    meeting==='move'?'Venue change! Take the shuttle to East Campus and meet at Teaching 4.':
-    'Meet at Pegasus Plaza to discuss having fewer meetings. Take the shuttle from Jianhu to West Campus and ride west.'];
-  if(id==='library')return ['19:10　Study buddy',(choices.lunch==='yes'?'Saved you a window seat. ':'Already at the library. ')+
-    'Take the shuttle to Nanhu and ride to Boxue Square.\nAnother message just came in. “Meet at Baigang? Take Wenzhi Street west.”'];
-  if(id==='game')return ['Dila DX','Your friend appears with two lemon teas. “Just one game. I said that last time? Last time doesn’t count.”'];
-  if(id==='again')return ['20:28　Roommate','Your last “last game” lasted from dinner until midnight snacks.'];
   const log=/** @type {import('./whut-events.js').Diary|undefined} */(facts.diary);
+  const {regular,meeting}=day;
+  if(id==='lunch')return ['11:48　Roommate','Can you bring me hot dry noodles at Jianhu? Sauce on the side. Last time the whole bowl came up in one go.'];
+  if(id==='notice')return ['14:35　'+(regular?'Weekly meeting':'Extra meeting'),
+    meeting==='online'?'No rooms left. Let’s meet online. Link’s in last week’s chat.':
+    meeting==='move'?'We’re meeting at East Teaching 4 instead. There’s a shuttle from Jianhu.':
+    'Meet at Pegasus Plaza this afternoon. Let’s talk about having fewer meetings.'];
+  if(id==='library')return ['19:10　Study buddy',(log?.done.favour===day.day?'Saved you a window seat.\n':'Coming to the library?\n')+
+    'I really have to study tonight.\n\nAny idea how busy Baigang is right now?'];
+  if(id==='game')return ['Dila DX','“Didn’t you say you weren’t playing today?”\n“Yeah. I’m waiting for you to play.”'];
+  if(id==='again')return ['20:28　Roommate','You coming back?\nI’m about to lock up.\nAt least text me back.'];
   const morning=day.cancelled?'Class was cancelled. ':log&&log.done.class!==day.day?
     (log.done.missed0===day.day?'Missed class. Lin sent the notes. ':'Missed class. '):facts.late?'Arrived late for class. ':'Present at roll call. ';
-  const afternoon=meeting==='none'||!choices.notice?'Quiet group chat.':choices.notice==='decline'?'Excused from the meeting.':meeting==='cancel'?'A trip to Pegasus for nothing.':
+  const afternoon=meeting==='none'||!choices.notice?'':choices.notice==='decline'?'Excused from the meeting.':meeting==='cancel'?'A trip to Pegasus for nothing.':
     meeting==='online'?'One very short call.':'One meeting about having fewer meetings.';
-  const night=choices.again==='last'?'Three last games.':choices.game==='one'?'Just one game, for real.':log?.studied?'':'A day of my own.';
-  return ['Today’s recap',morning+afternoon+'\n'+night+(log?.studied?' Studied '+(log.studyMinutes?log.studyMinutes+' minutes.':'at the library.'):'')+' Dorm lights out at 23:00.'];
+  const night=choices.again==='last'?'Three last games.':choices.game==='one'?'Just one game this time.':'';
+  return ['Today’s recap',morning+afternoon+(night?'\n'+night:'')+(log?.studied?' Studied '+(log.studyMinutes?log.studyMinutes+' minutes.':'at the library.'):'')+'\nLights out at 23:00.'];
 }

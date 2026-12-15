@@ -144,16 +144,16 @@ export function installGarage(race, getOnlineRoom) {
     closeTop.hidden = false;
     closeTop.setAttribute('aria-label', tr('关闭车库', 'Close garage'));
     if (race.phase === 'free' && !getOnlineRoom())
-      $('settingsContinue').textContent = tr('返回发车区', 'Return to start');
-    speedTitle.textContent = tr('已安装配装 · 整车速度', 'Installed build · Top speeds');
+      $('settingsContinue').textContent = tr('返回', 'Back');
+    speedTitle.textContent = tr('当前配装的极速', 'Current top speeds');
     summary.textContent = tr('我的配装槽', 'My loadout slots');
     performanceTitle.textContent = tr(
-      '完整性能 · 抓地、推力与制动',
-      'Full performance · Grip, power and braking'
+      '抓地、推力与制动',
+      'Grip, power and braking'
     );
-    currentCaption.textContent = tr('当前配装读数', 'Installed build readings');
+    currentCaption.textContent = tr('当前配装', 'Current build');
     baselineCaption.textContent = tr('相对原厂能力', 'Compared with the stock build');
-    (isBike ? raw : poweredRaw).querySelector('summary').textContent = tr('五槽调校与配件说明', 'Five tuning slots and part notes');
+    (isBike ? raw : poweredRaw).querySelector('summary').textContent = tr('配件与调校', 'Parts and tuning');
     speeds.hidden = readings.hidden = currentCaption.hidden = $('bikeAbility').hidden = !isBike;
     poweredSpeeds.hidden = $('vehAbility').hidden = isBike;
     const installed = isBike ? race.bike : race.rider.tuning;
@@ -169,9 +169,9 @@ export function installGarage(race, getOnlineRoom) {
     const totalAfter = total - prices[active] + prices[candidate];
     const labels = Object.fromEntries(slots.map(({ key, label }) => [key, translate(label)]));
     $('rcBikeHeading').textContent = tr('整车配装', 'Vehicle setup');
-    $('rcBikeHint').textContent = tr('点车上部件或下方部件名', 'Select a part on the vehicle or below');
+    $('rcBikeHint').textContent = tr('点部件或下方名称', 'Select a part on the vehicle or below');
     $('rcSlotName').textContent = labels[slot];
-    $('rcCurrent').textContent = tr('已装 · ', 'Fitted · ') + translate(options[active].name);
+    $('rcCurrent').textContent = tr('已装 ', 'Fitted ') + translate(options[active].name);
     for (const [i, { key, options: choices }] of slots.entries()) {
       const b = $('rcSlots').children[i];
       b.replaceChildren(node('span', '', labels[key]), node('small', '', translate(choices[parts[key]].name)));

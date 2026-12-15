@@ -29,7 +29,7 @@ export function installWorkshopSkinPreview({ ui, race, driverProfile, apply, can
     if (!pending) return '';
     const parts = pending.model.parts;
     const chains = fittedSkinChains(analyzeSkinLimbs(pending));
-    return message`图元 ${parts.length}/${riderSkinRules.maxModelParts} · 三角面 ${sharedRules.skinTriangleCount(parts)}/${pending.triangleBudget} · 精确绑定 ${chains}/4`;
+    return message`图元 ${parts.length}/${riderSkinRules.maxModelParts} 三角面 ${sharedRules.skinTriangleCount(parts)}/${pending.triangleBudget} 精确绑定 ${chains}/4`;
   }
   bindText(cost, modelSummary);
 
@@ -77,7 +77,7 @@ export function installWorkshopSkinPreview({ ui, race, driverProfile, apply, can
   function renderIssues(diagnostics) {
     const items = diagnostics.map(({path,reason,start,end}) => {
       const item = document.createElement('li');
-      const content = (path ? path+' · ' : '')+translate(reason);
+      const content = (path ? path+' ' : '')+translate(reason);
       if (start === undefined) {
         item.textContent = content;
       } else {
@@ -119,7 +119,7 @@ export function installWorkshopSkinPreview({ ui, race, driverProfile, apply, can
     panel.hidden = false;
     setLabel(cost, modelSummary());
     save.disabled = !canApply();
-    setLabel(ui.riderSkinStatus,message`已通过校验：${pending.label}。保存后应用。`);
+    setLabel(ui.riderSkinStatus,message`${pending.label} 校验通过，保存后生效。`);
     refresh();
   }
 
@@ -152,7 +152,7 @@ export function installWorkshopSkinPreview({ ui, race, driverProfile, apply, can
     try {
       const result = apply(pending);
       save.disabled = true;
-      setLabel(ui.riderSkinStatus,message`已导入并应用 ${result.spec.label} · ${result.hash}`);
+      setLabel(ui.riderSkinStatus,message`已导入并应用 ${result.spec.label} ${result.hash}`);
     } catch (error) { setLabel(ui.riderSkinStatus,error.message); }
   });
   vehicle.addEventListener('change',refresh);

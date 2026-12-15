@@ -64,7 +64,7 @@ export function createRaceReviewController({
     if (!ui.exitFeedback.hidden) {
       const target = race.reference.corners[exit.index];
       const delta = target ? Math.round((exit.speed - target.speed) * 3.6) : 0;
-      const compare = delta === 0 ? '' : ' · ' + (delta > 0 ? '+' : '−') + Math.abs(delta);
+      const compare = delta === 0 ? '' : ' ' + (delta > 0 ? '+' : '−') + Math.abs(delta);
       setRawText(ui.exitFeedback, message`出弯 ${Math.round(exit.speed * 3.6)} km/h${compare}`);
     }
   }
@@ -109,24 +109,24 @@ export function createRaceReviewController({
     const focus = biggestLoss ?? slowest;
     ui.cornerReview.hidden = !focus;
     if (focus) {
-      const title = message`${translate(biggestLoss ? '失时最多' : '最慢出弯')} · 第 ${focus.corner.index + 1} 弯`;
-      const comparison = focus.target ? message` · 影子 ${Math.round(focus.target.speed * 3.6)} km/h` : '';
+      const title = message`${translate(biggestLoss ? '失时最多' : '最慢出弯')} 第 ${focus.corner.index + 1} 弯`;
+      const comparison = focus.target ? message` 影子 ${Math.round(focus.target.speed * 3.6)} km/h` : '';
       const speeds = message`出弯 ${Math.round(focus.speed * 3.6)} km/h${comparison}`;
       setText(ui.reviewCornerName, title);
-      const loss = biggestLoss ? message` · 慢 ${(focus.delta / 1000).toFixed(2)} 秒` : '';
+      const loss = biggestLoss ? message` 慢 ${(focus.delta / 1000).toFixed(2)} 秒` : '';
       setRawText(ui.reviewCornerDetail, message`通往${checkpointLabel(focus.corner.station)}${loss}`);
       setText(ui.reviewCornerSpeed, speeds);
     }
     const highlights = race.lastRun?.feedback?.highlights ?? [];
     ui.reviewFeedback.hidden = !highlights.length;
-    setRawText(ui.reviewFeedbackText, highlights.map(feedbackLabel).join(' · '));
+    setRawText(ui.reviewFeedbackText, highlights.map(feedbackLabel).join(' '));
     const advice = race.lastRun?.advice;
     ui.reviewAdvice.hidden = !advice || Boolean(getOnlineRoom());
     if (advice && !ui.reviewAdvice.hidden) {
       const { reason, name, share, total, cap, excess } = advice;
-      const terrain = reason === 'gravel' ? message`碎石占用时 ${share}%` : message`上坡占用时 ${share}%`;
+      const terrain = reason === 'gravel' ? message`碎石路用时占 ${share}%` : message`上坡用时占 ${share}%`;
       setRawText(ui.reviewAdviceText, excess
-        ? message`${terrain}，可换「${translate(name)}」；要控制在 ¥${cap}，还需省 ¥${excess}。`
+        ? message`${terrain}，可换「${translate(name)}」。预算 ¥${cap}，超出 ¥${excess}。`
         : message`${terrain}，可换「${translate(name)}」，换后配装 ¥${total} / ¥${cap}。`);
     }
   }

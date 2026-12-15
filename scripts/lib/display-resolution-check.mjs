@@ -152,7 +152,7 @@ export async function verifyDisplaySettings(rpc, desktopFile, mobileFile) {
         assert.equal(result.visible, true);
         assert.equal(result.showSizes, mode === 'fixed');
         assert.equal(result.error, 0);
-        assert.ok(result.status.startsWith(result.actual.join(' × ') + ' · '), result.status);
+        assert.ok(result.status.startsWith(result.actual.join(' × ') + ' '), result.status);
         const legacy = mode === 'sharp' || mode === 'fast';
         assert.deepEqual(result.modes, ['auto', 'native', 'fixed', ...(legacy ? [mode] : [])]);
         if (mode !== 'auto') {

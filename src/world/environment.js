@@ -181,9 +181,9 @@ export function windEffectLabel(raceObj, label = text => text) {
   const rel = along > 0.35 ? '顺风' : along < -0.35 ? '逆风' : '侧风';
   const exposure = raceObj.rider.windExposure ?? 1;
   const speed = (wind.speed * exposure).toFixed(1);
-  const shelter = exposure < .70 ? ' · ' + label('背风') : '';
-  const direction = `${label(wind.label)} ${speed}m/s · ${label(rel)}${shelter}`;
+  const shelter = exposure < .70 ? ' ' + label('背风') : '';
+  const direction = `${label(wind.label)} ${speed}m/s ${label(rel)}${shelter}`;
   if (wind.custom) return direction;
   const weatherName = label(rideWeather[wind.weather]?.name ?? wind.weather);
-  return `${weatherName} · ${direction}`;
+  return `${weatherName} ${direction}`;
 }

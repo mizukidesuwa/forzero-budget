@@ -7,7 +7,7 @@ export const vehicleSkills = {
   chair: { action: '爆发', meter: '扭矩储备' },
 };
 
-export const factoryController = Object.freeze({ action: '加速', meter: '原厂电控 · 无超频', limit: 25 / 3.6 });
+export const factoryController = Object.freeze({ action: '加速', meter: '原厂电控 无超频', limit: 25 / 3.6 });
 
 /** @param {{vehicle:string, tuning?:{parts?:Record<string,string>}|null}} rider */
 export function factoryMotor(rider) {

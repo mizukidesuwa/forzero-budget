@@ -1,6 +1,14 @@
 // @ts-check
 import {setText} from './language.js';
 
+/** @param {{turn:number,now:boolean,distance:number}} cue @param {boolean} english */
+export function turnPrompt(cue,english) {
+  const turn=english?(cue.turn>0?'Turn right':'Turn left'):(cue.turn>0?'右转':'左转');
+  const meters=Math.ceil(cue.distance/5)*5;
+  if(cue.now)return english?turn+' now':'现在'+turn;
+  return english?turn+' in '+meters+' m':'前方 '+meters+' 米'+turn;
+}
+
 /** @typedef {{id:string,title:string,hint?:string,angle?:number,place?:string}} RideStatus */
 /** @param {(place:string)=>void} showPlace */
 export function createRideStatus(showPlace){
@@ -19,6 +27,9 @@ export function createRideStatus(showPlace){
   /** @param {RideStatus|undefined} status @param {boolean} controls @param {boolean} visible */
   return (status,controls,visible)=>{
     current=status?.id??'';
+    const delivery=current.startsWith('courier:');
+    if (banner.classList.contains('courier-navigation')!==delivery) banner.classList.toggle('courier-navigation',delivery);
+    if (dismiss.hidden!==delivery) dismiss.hidden=delivery;
     if(!current)dismissed='';
     const hidden=!status||dismissed===current;
     if(row.hidden!==hidden)row.hidden=hidden;

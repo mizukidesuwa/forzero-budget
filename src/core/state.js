@@ -1,3 +1,4 @@
+import { trafficRules } from '../data/traffic.js';
 import { browserPlayerStorage } from './browser-storage.js';
 
 export const worldState = {
@@ -14,7 +15,7 @@ export const worldState = {
   preferences: {
     weather: 'day',
     traffic: 'sparse',
-    collision: false,
+    collision: trafficRules.collision.enabledByDefault,
     windSpeed: 0,
     windDir: 0,
     windMode: 'gust',

@@ -11,8 +11,8 @@ import { gapTone, signedSeconds } from './presentation-text.js';
 /** @typedef {import('./scene-hud.js').HudCheckpoint} HudCheckpoint */
 /** @typedef {import('./scene-hud.js').HudCallout} HudCallout */
 
-/** @param {TimeTrial} race @param {{timed: boolean, freeRiding: boolean, now: number, touch: boolean}} context */
-export function describeRaceNavigation(race, { timed, freeRiding, now, touch }) {
+/** @param {TimeTrial} race @param {{timed: boolean, freeRiding: boolean, now: number, touch: boolean, online: boolean}} context */
+export function describeRaceNavigation(race, { timed, freeRiding, now, touch, online }) {
   let route = '', mapHint = '', warning = '';
   if (timed) {
     const event = race.event;
@@ -20,20 +20,20 @@ export function describeRaceNavigation(race, { timed, freeRiding, now, touch }) 
     if (gate) {
       const leg = activeStage(event, race.nextGate);
       const label = gate.index === 0 ? '起点' : gate.index === event.gates.length - 1 ? '终点' : '下一站';
-      mapHint = checkpointLabel(leg?.name ?? label) + ' · ' + checkpointLabel(gate.name);
+      mapHint = checkpointLabel(leg?.name ?? label) + ' ' + checkpointLabel(gate.name);
       if (race.phase !== 'count') {
         const [x, , z] = race.rider.position;
         const distance = leg && race.onGuide ? Math.max(0, Math.round(gate.distance - race.progressEstimate)) :
           Math.round(Math.hypot(gate.p[0] - x, gate.p[2] - z));
-        route = mapHint + ' · ' + message`${distance} 米`;
+        route = mapHint + ' ' + message`${distance} 米`;
       }
     }
     if (race.phase === 'race' && race.elapsed - race.lastRejoin < 1250) {
-      warning = race.rejoinReason ? message`${translate(race.rejoinReason)}，已强制遣返赛道 · 加 2 秒` : translate('已回到赛道 · 加 2 秒');
+      warning = race.rejoinReason ? message`${translate(race.rejoinReason)}，已回赛道，罚时 2 秒` : translate('罚时 2 秒');
     } else if (race.phase === 'race' && gate && race.missedGate) {
       const number = translate(gate.number);
-      warning = touch ? message`漏过检查点 ${number} · 在设置中返回赛道` :
-        message`漏过检查点 ${number}（${checkpointLabel(gate.name)}）· 按 F 回到赛道`;
+      warning = touch ? (online ? message`漏过检查点 ${number}，从设置回赛道` : message`漏过检查点 ${number}，从菜单回赛道`) :
+        message`漏过检查点 ${number}（${checkpointLabel(gate.name)}） 按 F 回赛道`;
     }
   } else if (freeRiding && race.freeHazardNotice && now < race.freeHazardNotice.until) {
     warning = translate(race.freeHazardNotice.text);
@@ -54,7 +54,7 @@ export function describeBrakeAdvice(race, enabled) {
   const advised = Math.min(drive.roadSpeed, plannedSpeed(event, progressEstimate + 4.7) * (drive.cornerPace ?? 1));
   if (rider.speed < advised + .45) return '';
   const action = progressEstimate < corner.entry.distance ? '收力' : '刹车';
-  return message`${translate(action)} · 建议 ${Math.round(advised * 3.6)} km/h`;
+  return message`${translate(action)} 建议 ${Math.round(advised * 3.6)} km/h`;
 }
 
 /** @param {TimeTrial} race @param {boolean} timed @returns {{checkpoint: HudCheckpoint | null, checkpointPulse: boolean}} */
@@ -64,11 +64,11 @@ export function describeCheckpoint(race, timed) {
     return { checkpoint: null, checkpointPulse: false };
   }
   const checkpointPulse = race.elapsed - gatePass.at < 520;
-  if (gatePass.index === 0) return { checkpoint: { text: translate('已过起点 · 计时开始'), tone: 'even' }, checkpointPulse };
+  if (gatePass.index === 0) return { checkpoint: null, checkpointPulse };
   const gap = gatePass.sectorDelta ?? gatePass.delta;
-  const gapText = gap == null ? '' : ' · ' + message`${signedSeconds(gap)} 秒`;
+  const gapText = gap == null ? '' : ' ' + message`${signedSeconds(gap)} 秒`;
   return {
-    checkpoint: { text: message`通过检查点 ${translate(gatePass.number)} · ${checkpointLabel(gatePass.name)}${gapText}`, tone: gapTone(gap) },
+    checkpoint: { text: message`检查点 ${translate(gatePass.number)} ${checkpointLabel(gatePass.name)}${gapText}`, tone: gapTone(gap) },
     checkpointPulse,
   };
 }
@@ -85,29 +85,29 @@ export function describeRaceCallout(race, { clock, online, timeLabel, friendResu
     const rank = ai ? message`第 ${ai.rank} / ${ai.total} 名` : translate(trialMedal(race));
     const practiceBest = race.practice ? race.practiceBest.get(race.practice.key) : null;
     const record = race.practice ? (race.record ? translate('刷新本段最佳') : message`本段最佳 ${timeLabel(practiceBest)}`) :
-      race.saveError === 'quota' ? translate('存储空间已满 · 成绩未保存，可导出备份') :
-      online || race.record || race.best === null ?
-        translate(online ? '房间成绩' : race.record ? '刷新当前规则最佳' : '挑战完成') : message`当前规则最佳 ${timeLabel(race.best)}`;
+      race.saveError === 'quota' ? translate('空间已满，成绩未保存。可导出备份。') :
+      online ? translate('房间成绩') : race.record ? translate('刷新当前规则最佳') :
+      race.best === null ? '' : message`当前规则最佳 ${timeLabel(race.best)}`;
     let duel = race.opponent ? friendResult(race.opponent, race.elapsed) : '';
     if (race.opponent && race.extraOpponents?.length) {
       const beats = [race.opponent, ...race.extraOpponents].filter(opponent => race.elapsed < opponent.time).length;
       duel = message`${duel}（击败 ${beats}/${1 + race.extraOpponents.length}）`;
     }
-    const result = race.unranked ? translate('娱乐改装 · 不计榜') : ai ?
-      (race.aiWinCount !== null ? message`战胜 AI · 累计 ${race.aiWinCount} 胜` :
+    const result = race.unranked ? translate('娱乐改装不计榜') : ai ?
+      (race.aiWinCount !== null ? message`战胜 AI 累计 ${race.aiWinCount} 胜` :
         ai.rank === 1 ? translate('战胜 AI') : translate('AI 赛独立成绩')) : record;
     return {
       mode: 'done', title: translate('完赛'), value: clock, detail: [
         duel, rank, result,
-      ].filter(Boolean).join(' · '),
+      ].filter(Boolean).join(' '),
       action: online ? '' : translate(race.practice ? '再练本段' : '再跑一次'), review: !race.practice,
     };
   }
   if (race.phase === 'count') {
     const count = Math.ceil(race.countdown ?? 0);
     if (count > 0) {
-      return { mode: 'count', title: translate('计时赛即将开始'), value: String(count), large: true,
-        detail: race.unranked ? translate('娱乐改装 · 本场不计榜') : '' };
+      return { mode: 'count', title: '', value: String(count), large: true,
+        detail: race.unranked ? translate('娱乐改装不计榜') : '' };
     }
     return { mode: 'count', title: '', value: translate('出发'), large: true };
   }

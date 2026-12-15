@@ -169,7 +169,7 @@ export function resolveFriendGhostCourse(course, gateCount) {
 export function loadFriendGhost({ course, rider, run }, activeCampus = getActiveCampus()) {
   const event = course.campus === activeCampus ? resolveFriendGhostCourse(course, run.splits.length) : null;
   if (!event) {
-    throw new GhostFileError('这个影子使用的赛道布局与当前游戏版本不同。');
+    throw new GhostFileError('影子的赛道布局与当前版本不同。');
   }
   const name = riderName(rider.name), vehicle = rider.vehicle;
   const corners = validCornerScores(run.corners, event.corners.length, run.time)

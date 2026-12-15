@@ -11,7 +11,7 @@ const lines=[
   ['wake','room','你醒了吗','没','行 那我小点声','Awake?','No','I’ll be quiet.'],
   ['sock','room','你有只袜子在我这','黑的？','那不确定了 有六只','Got your sock.','Black?','That leaves six options.'],
   ['sheet','room','晒被子去不','要下雨了吧','我已经铺开了 你再查查','Air bedding?','Rain soon','It’s outside. Check again.'],
-  ['exam','desk','复习资料你看完没','下载完了','我也到这步了','Done revising?','Done downloading','Same.'],
+  ['exam','desk','复习资料你看完没','下载完了','我也到这步了','Done with the revision notes?','Finished downloading them','Same.'],
   ['chalk','desk','刚才最后那行写的啥','下课','这个我听懂了','Last line?','Class dismissed','Got that one.'],
   ['seat','desk','帮我拿一下最后一排的书','哪本','垫桌脚那本','Grab my book in back?','Which one?','Under the table leg.'],
   ['date','desk','上周那张卷子你还有吗','有','翻过来 后面也要写','Still have the quiz?','Yep','There’s a back page.'],

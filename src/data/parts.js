@@ -38,19 +38,19 @@ export const tyreChoices = {
 
 export const gearChoices = {
   stock: { name: '标准齿比', note: '起步与巡航均衡。', force: 1, highForce: 1, top: 1 },
-  short: { name: '短链 · 低齿比', note: '低速推力高 29%，上坡更能保速，平路极速低 0.5%。', force: 1.29, highForce: 1.05, top: .995, uphillLossScale: .22 },
+  short: { name: '短链低齿比', note: '低速推力高 29%，上坡更能保速，平路极速低 0.5%。', force: 1.29, highForce: 1.05, top: .995, uphillLossScale: .22 },
   long: { name: '长齿比', note: '平路极速高 5.5%，低速重新起步更慢。', force: .83, highForce: .98, top: 1.055 },
 };
 
 export const brakeChoices = {
   stock: { name: '均衡刹车', note: '制动力和带刹转向均衡。', power: 1, turnLoss: .145 },
-  control: { name: '渐进刹车', note: '带刹入弯和湿地制动更从容，直线停车距离更长。', power: .88, turnLoss: .073, wetBrakeMitigate: .55 },
-  power: { name: '强力刹车', note: '直线减速更快，重刹时更需要先摆正车身。', power: 1.13, turnLoss: .228 },
+  control: { name: '渐进刹车', note: '带刹入弯和湿地刹车更稳，直线刹车距离更长。', power: .88, turnLoss: .073, wetBrakeMitigate: .55 },
+  power: { name: '强力刹车', note: '直线减速快，重刹前先摆正车身。', power: 1.13, turnLoss: .228 },
 };
 
 export const frameChoices = {
   stock: { name: '综合车架', note: '直线、弯道与爬坡均衡。', top: 1, sprintTop: 1, force: 1, grip: 1, steer: 1, drag: 1 },
-  aero: { name: '气动车架', note: '平路极速高 2%、冲刺极速高 5%，急弯转向与极限抓地略降。', top: 1.02, sprintTop: 1.05, force: .97, grip: .95, steer: .88, drag: .91 },
+  aero: { name: '气动车架', note: '平路极速 +2%，冲刺极速 +5%，急弯转向和极限抓地略降。', top: 1.02, sprintTop: 1.05, force: .97, grip: .95, steer: .88, drag: .91 },
   agile: { name: '轻量爬坡架', note: '低速推力高 9%，转向敏捷，上坡更能保速，平路极速低 1%。', top: .99, sprintTop: .99, uphillLossScale: .67, force: 1.09, grip: 1.03, steer: 1.15, drag: 1.04 },
   usedFrame: { name: '二手改装轻框', note: '低速推力高 6%，铺装抓地低 4%，侧风下更容易滑。', top: .99, sprintTop: 1, force: 1.06, grip: .96, steer: 1.06, drag: 1.05 },
   gravity: { name: '反重力碳纤架', note: '爬坡阻力大幅降低，起步更快，轮胎附着力降低。', top: 1.15, sprintTop: 1.21, force: 1.36, grip: 1, steer: 1.06, drag: .84 },

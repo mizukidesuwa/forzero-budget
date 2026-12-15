@@ -143,8 +143,8 @@ try {
     await wait(setupPage,`__FORZERO__.activeCampus==='${campus}'&&!__FORZERO__.pendingCampus`,'host arrival');
     await setupPage.evalPage(`(()=>{
       const u=__FORZERO__.ui;
-      document.getElementById('rcNav-challenges').click();
-      u.routeCodeButton.click();u.seedInput.value=${JSON.stringify(expected.code)};u.seedForm.requestSubmit();
+      u.menuButton.click();document.getElementById('raceCenter').click();
+      u.routeCodeButton.click();u.seedInput.value=${JSON.stringify(expected.code)};u.seedForm.requestSubmit();document.getElementById('menuClose').click();
     })()`);
     await wait(setupPage,`!__FORZERO__.ui.seedDialog.open && __FORZERO__.race.event.id===${JSON.stringify(expected.eventId)}`,'host route import');
   }
@@ -630,8 +630,13 @@ try {
       !ui.activityHud.hidden && ui.activityHud.dataset.mode==='online-chase' &&
       ui.timing.hidden && ui.next.hidden && ui.routeWarning.hidden;
   })()`,'online chase activity replaces the timing panel',20_000)));
-  assert.match(await host.evalPage('__FORZERO__.ui.activityTitle.textContent'),/^联机捉人/);
-  assert.match(await guest.evalPage('__FORZERO__.ui.activityTitle.textContent'),/^Online Chase/);
+  for (const [page, hunter, runner] of [[host, '捉人者', '逃跑者'], [guest, 'Hunter', 'Runner']]) {
+    const [isHunter, title] = await page.evalPage(`(() => {
+      const {onlineRoom, ui} = __FORZERO__;
+      return [onlineRoom.state.round.chase.hunterId === onlineRoom.id, ui.activityTitle.textContent];
+    })()`);
+    assert.equal(title, isHunter ? hunter : runner, 'Countdown shows the assigned role in the selected language');
+  }
   const chaseMatchId = await host.evalPage('__FORZERO__.onlineRoom.state.matchId');
   for (let number=1;number<=3;number++) {
     if (number>1) {

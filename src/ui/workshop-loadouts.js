@@ -45,7 +45,7 @@ export function createWorkshopLoadouts({
   function formatSlotCost(vehicle, slot) {
     const { total, illegal } = loadoutBudgetSummary(vehicle, slot);
     const base = total === 0 && !illegal ? `${translate('原厂')} ¥0` : `¥${total}`;
-    return illegal ? `${base} · ${translate('违禁')}` : base;
+    return illegal ? `${base} ${translate('违禁')}` : base;
   }
 
   function render(vehicle, locked) {
@@ -74,7 +74,7 @@ export function createWorkshopLoadouts({
       button.disabled = locked;
       button.setAttribute('aria-pressed', String(index === matched));
       const title = document.createElement('strong');
-      title.textContent = `${index + 1} · ${displaySlotName(slot)}`;
+      title.textContent = `${index + 1} ${displaySlotName(slot)}`;
       const cost = document.createElement('small');
       cost.textContent = formatSlotCost(vehicle, slot);
       button.append(title, cost);
@@ -97,9 +97,9 @@ export function createWorkshopLoadouts({
       if (statusNotice) {
         setRawText(ui.loadoutStatus, statusNotice);
       } else if (matched >= 0) {
-        setRawText(ui.loadoutStatus, message`当前配装：槽位 ${matched + 1} · ${displaySlotName(slots[matched])}`);
+        setRawText(ui.loadoutStatus, message`当前配装 槽位 ${matched + 1}`);
       } else {
-        setRawText(ui.loadoutStatus, message`自定义构筑 · 可存入槽位 ${selected + 1}`);
+        setRawText(ui.loadoutStatus, message`可存入槽位 ${selected + 1}`);
       }
     }
     clearNoticeOnRender = true;
@@ -144,7 +144,7 @@ export function createWorkshopLoadouts({
     namedVehicle = vehicle;
     namedSlot = selected;
     if (ui.loadoutName) ui.loadoutName.value = displaySlotName(saved);
-    statusNotice = message`已存入槽位 ${selected + 1} · ${displaySlotName(saved)}`;
+    statusNotice = message`已存入槽位 ${selected + 1}`;
     clearNoticeOnRender = false;
     render(vehicle, locked);
   }

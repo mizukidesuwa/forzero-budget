@@ -44,7 +44,7 @@ export function loadStoryPackage(input, content) {
   /** @param {string} message @param {StoryChapter} [chapter] @param {StoryNode} [node] @returns {never} */
   function invalid(message, chapter, node) {
     const path = [story?.id ?? '?', chapter?.id, node?.id].filter(Boolean).join('/');
-    throw new Error(`${path} · ${message}`);
+    throw new Error(`${path} ${message}`);
   }
   if (!story || (story.format !== undefined && story.format !== rules.format) || ![1,2].includes(story.schemaVersion) ||
       !validId(story.id) || !validRevision(story.version) || !Array.isArray(story.chapters) ||

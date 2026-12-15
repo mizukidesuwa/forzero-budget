@@ -14,11 +14,11 @@ const startErrors = {
   'online-room-active':'请先退出联机房间。',
   'activity-active':'请先结束当前活动。',
   'map-revision-unavailable':'指定地图修订尚未启用。',
-  'wrong-map':'请先从旅行站前往任务指定地图。',
+  'wrong-map':'先去旅行站换到任务地图。',
   'route-unavailable':'任务赛线不可用。',
   'landmark-unavailable':'投递目标不可用。',
   'budget-exceeded':'配装超过剧情任务预算。',
-  'story-illegal-parts':'配装使用了剧情任务禁止的配件。',
+  'story-illegal-parts':'配装含任务禁用配件。',
 };
 
 export function installStoryWorkshop({ career, race, openSettings, closeSettings,clearInput,focusStage,builtins=[] }) {
@@ -49,7 +49,7 @@ export function installStoryWorkshop({ career, race, openSettings, closeSettings
     const result=runner.start(view.viewId);
     if('reason' in result)showWorkshop();
     else if(view.node.action==='visit')visit.restore(runner);
-    render('reason' in result?translate(startErrors[result.reason]??'当前无法开始剧情任务。'):'');
+    render('reason' in result?translate(startErrors[result.reason]??'当前无法开始任务。'):'');
   }
   function present(){
     if(!runner)return;
@@ -68,7 +68,7 @@ export function installStoryWorkshop({ career, race, openSettings, closeSettings
       b.type='button';b.className='action';b.dataset.work=item.id;b.dataset.mode=profile;
       bindText(b,()=>item.title()+'　'+translate(profile===personalProfileId?'正式游玩':'试演'));
       b.onclick=()=>{
-        if(!item.available(profile)){render(translate('请先从旅行站前往任务指定地图。'));return;}
+        if(!item.available(profile)){render(translate('先去旅行站换到任务地图。'));return;}
         release();
         item.activate(profile);
         render();
@@ -106,7 +106,7 @@ export function installStoryWorkshop({ career, race, openSettings, closeSettings
     dialogue.hidden = !view;
     dialogue.textContent = '';
     actions.replaceChildren();
-    setText(status, problem || (story ? message`已载入 ${story.id} · 修订 ${story.version}` : ''));
+    setText(status, problem || (story ? message`已载入 ${story.id} 版本 ${story.version}` : ''));
     if (!view) return;
     const listen = handler => () => { if(owner===runner&&handler())present(); };
     if(node?.presentation){
@@ -114,7 +114,7 @@ export function installStoryWorkshop({ career, race, openSettings, closeSettings
       if(node.presentation==='dialogue')action(translate('继续剧情'),present);
     }else if (view.finished) dialogue.textContent = translate('剧情已完成。');
     else if (node?.type === 'dialogue') {
-      dialogue.textContent = node.speaker ? node.speaker + ' · ' + node.text : node.text;
+      dialogue.textContent = node.speaker ? node.speaker + '\n' + node.text : node.text;
       action(translate('下一句'), listen(() => runner.advance(view.viewId)));
     } else if (node?.type === 'choice') {
       dialogue.hidden = true;
@@ -122,10 +122,10 @@ export function installStoryWorkshop({ career, race, openSettings, closeSettings
     } else if (node?.type === 'activity') {
       const { mapId, mapRevision, budget } = node.parameters;
       const map = mapDefinition(mapId,mapRevision)?.display.name ?? mapId;
-      const title = message`${translate(activityNames[node.action])} · ${translate(map)}`;
-      dialogue.textContent = budget ? message`${title} · 预算 ¥${budget}` : title;
+      const title = `${translate(activityNames[node.action])} ${translate(map)}`;
+      dialogue.textContent = budget ? message`${title} 预算 ¥${budget}` : title;
       if (!view.task) {
-        action(translate('开始剧情任务'), () => {
+        action(translate('开始任务'), () => {
           if(runner===owner)start(view);
         });
         if (budget) action(translate('车库改装'), () => { closeSettings(); openSettings('bike'); });
@@ -189,7 +189,7 @@ export function installStoryWorkshop({ career, race, openSettings, closeSettings
       if(before!==revision||runner?.readView().task)return;
       const content = JSON.stringify(imported);
       if (story?.id === imported.id && story.version === imported.version && JSON.stringify(story) !== content) {
-        throw new Error(translate('此剧情修订已有不同内容，请更新版本号。'));
+        throw new Error(translate('同版本内容不同，请换版本号。'));
       }
       getStorage()?.setItem(storyFileKey,content);
       worldState.hooks.scheduleSave?.();
@@ -198,7 +198,7 @@ export function installStoryWorkshop({ career, race, openSettings, closeSettings
       pendingSaveReload = false;
       story = imported;
       render();
-    } catch (error) { render(message`剧情导入失败 · ${error.message}`); }
+    } catch (error) { render(message`剧情导入失败，${error.message}`); }
   });
   const previousSaveHook = worldState.hooks.onSaveRestored;
   worldState.hooks.onSaveRestored = info => {

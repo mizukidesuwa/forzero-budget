@@ -45,7 +45,7 @@
 }
 .skin-preview { min-width:0; padding-top:8px; }
 .skin-preview #riderSkinCost { margin:12px 0 0; color:var(--signal); }
-.skin-preview canvas { display:block; width:100%; height:clamp(160px,27vh,270px); border-radius:var(--radius); background:var(--surface); touch-action:none; cursor:grab; }
+.skin-preview canvas { display:block; width:100%; height:clamp(160px,27vh,270px); border-radius:3px; background:var(--surface); touch-action:none; cursor:grab; }
 .skin-preview canvas:active { cursor:grabbing; }
 .skin-preview canvas[hidden] { display:none; }
 .skin-preview .setting-line { gap:.45rem; margin-top:.6rem; }

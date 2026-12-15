@@ -11,6 +11,7 @@ export const trafficRules = {
     landingLoss:.24,recoveryMs:1100,slideDelayMs:1700,slideIntervalMs:220,slidePerStep:.046,probeSeconds:.015,clearance:1.9,
   },
   collision: {
+    enabledByDefault: true,
     sameVehicleImmunityMs: 780,
     globalRecoveryMs: 160,
     unstuckWindowMs: 960,

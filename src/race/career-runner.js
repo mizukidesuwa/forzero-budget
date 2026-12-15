@@ -34,7 +34,7 @@ export function createCareerRunner({ story, store, startActivity, runId, newId =
   /** @param {Pick<CareerProgress, 'receipts'>} draft @param {CareerRun} run @param {string} nodeId */
   function enter(draft, run, nodeId) {
     const entry = nodes.get(nodeId);
-    if (!entry) throw new Error(`${story.id} · 找不到节点 ${nodeId}`);
+    if (!entry) throw new Error(`${story.id} 找不到节点 ${nodeId}`);
     run.chapterId = entry.chapter.id;
     run.nodeId = nodeId;
     run.viewRevision++;

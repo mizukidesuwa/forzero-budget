@@ -92,13 +92,13 @@ export function createWorkshopController({
   function renderWorkshopBudget() {
     const { total, limit, over, illegal } = workshopBudget(race);
     const budget = limit === null ? translate('不限预算') : message`预算 ¥${limit}`;
-    const detail = over ? message` · 超额 ¥${over}` : '';
+    const detail = over ? message` 超额 ¥${over}` : '';
     setRawText(ui.budgetReadout, message`已用 ¥${total} / ${budget}${detail}`);
     ui.budgetReadout.dataset.over = String(over > 0);
     ui.budgetHighlight.hidden = over === 0;
     ui.budgetNotice.hidden = !illegal;
     const room = getOnlineRoom()?.state;
-    setText(ui.budgetNotice, room && !tuning190.roomAllowsIllegal(room) ? '此房间禁止违禁魔改件' : '违禁魔改 · 娱乐不计榜');
+    setText(ui.budgetNotice, room && !tuning190.roomAllowsIllegal(room) ? '此房间禁止违禁魔改件' : '违禁改装不计榜');
     ui.budgetPicker.disabled = Boolean(getOnlineRoom()) || race.phase === 'count' || race.phase === 'race';
     ui.budgetPicker.value = tuning190.normalizeBudget(preferences.soloBudget);
     for (const select of ui.bikeSettings.querySelectorAll('[data-over-budget]')) delete select.dataset.overBudget;
@@ -223,7 +223,7 @@ export function createWorkshopController({
     for (const [value, label] of Object.entries(riderSkinChoices())) {
       const option = document.createElement('option');
       option.value = value;
-      option.textContent = value === 'default' ? translate('默认 · 山地骑手') : label;
+      option.textContent = value === 'default' ? translate('默认 山地骑手') : label;
       ui.riderSkin.append(option);
     }
     ui.riderSkin.value = selectedSkin;
@@ -288,7 +288,7 @@ export function createWorkshopController({
 
   function applyImportedRiderSkin(spec) {
     const registered = registerSkinSpec(spec);
-    if (!registered) throw new Error(translate('模型文件未通过 SkinSpec 白名单校验，或无法保存。'));
+    if (!registered) throw new Error(translate('模型校验或保存失败。'));
     driverProfile.skinId = registered.spec.id;
     driverProfile.skinVersion = registered.spec.schemaVersion;
     driverProfile.skinSpec = registered.spec;
