@@ -3,6 +3,7 @@ import { clamp, mix } from '../../../core/math.js';
 import { campusGeometry as style } from '../../../data/campus-survey.js';
 import { along, makeCourse, pointDistance, street, streetGapSquared, travelTable } from '../../geometry.js';
 import { indexStreets, streetCell } from '../../spatial-grid.js';
+import { campusGateStations } from './checkpoints.js';
 
 /** @typedef {import('../../../data/campus-survey.js').Survey} Survey */
 /** @typedef {import('../../../data/campus-survey.js').CampusTrail} CampusTrail */
@@ -46,7 +47,8 @@ export function trailCourse(campus,{id,name,description,points,gates,path},eleva
     loss+=Math.max(-change,0);
     profile.push([distance,y]);
   }
-  return Object.assign(makeCourse(id,name,description,track,spec,track.length,{campus,absolute:true}),
+  return Object.assign(makeCourse(id,name,description,track,spec,track.length,
+    {campus,absolute:true,gateStations:campusGateStations}),
     {elevation:{profile,gain,loss}});
 }
 

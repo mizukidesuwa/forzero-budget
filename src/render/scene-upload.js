@@ -9,12 +9,13 @@ import {
 } from '../world/geometry.js';
 import { getCampusProvider } from '../world/registry.js';
 import { courseDeckRiseAt } from '../world/query.js';
-import { shunde2Road } from '../data/shunde2-road.js';
 import { releaseStaging } from './mesh-resources.js';
 import { meshCells } from './bounds.js';
 import { sculptFoliageShape } from './foliage-sculpt.js';
 import { emitTrafficChevron } from '../world/assets/index.js';
 import { buildRoadsideProps } from './roadside-props.js';
+import { ridgelines } from './ridgelines.js';
+import { collectWalls } from './wall-visibility.js';
 
 export function courseDecor(gpu, event, stage) {
   const paint = new Shape(), arches = new Shape(), decals = [];
@@ -95,6 +96,12 @@ export function uploadRidingScene(gpu, campus) {
   };
   const staging = {
     Mesh: function (...args) { return retain(new gpu.Mesh(...args)); },
+    labels: gpu.labels && (sources => gpu.labels(sources,retain)),
+    rigMeshes: gpu.rigMeshes && (shapes => {
+      const parts=gpu.rigMeshes(shapes);
+      for(const part of parts) retain(part);
+      return parts;
+    }),
     bake: casters => gpu.bake(casters),
     groundCover: (...args) => retain(gpu.groundCover?.(...args)),
     instanceMeshes: entries => retain(gpu.instanceMeshes(entries)),
@@ -111,14 +118,24 @@ export function uploadRidingScene(gpu, campus) {
 }
 
 function buildSceneResources(gpu, campus) {
-  const solid = meshCells(gpu, [masonry, scenery, urban], 0, undefined, { model: IDENTITY }, true).map(mesh => [mesh, IDENTITY]);
+  const walls = collectWalls([masonry,urban]);
+  // One continuous topology across the entire ride. Preserve silhouette, cut
+  // edges and normals in the main camera, reflection and both shadow views.
+  const mountains = ridgelines(campus);
+  const layers = [masonry, scenery, urban];
+  if (mountains) layers.push(mountains);
+  const solid = meshCells(gpu, layers, 0, undefined, null, true,mountains).map(mesh => [mesh, IDENTITY]);
   releaseShapes(masonry, scenery, urban);
+  foliage.expand();
   const sculptedFoliage = sculptFoliageShape(foliage, true);
-  const foliageMeshes = meshCells(gpu, [sculptedFoliage], 6, undefined, { model: IDENTITY }, true).map(mesh => [mesh, IDENTITY]);
+  const foliageMeshes = meshCells(gpu, [sculptedFoliage], 6, undefined, null, true).map(mesh => [mesh, IDENTITY]);
   releaseShapes(sculptedFoliage);
-  const shadowCasters = solid.concat(foliageMeshes);
+  // The panorama occupies the final range in the solid VAO. It can be
+  // submitted alongside nearby buildings, but never casts a local shadow.
+  const horizon = mountains && solid.at(-1);
+  const shadowCasters = (horizon ? solid.slice(0,-1) : solid).concat(foliageMeshes);
   gpu.bake(shadowCasters);
-  const labels = signs.map(({ shape, canvas }) => [new gpu.Mesh(shape, 5, canvas), IDENTITY]);
+  const labels = gpu.labels?.(signs) ?? signs.map(({ shape, canvas }) => [new gpu.Mesh(shape, 5, canvas), IDENTITY]);
   signs.length = 0;
   const provider = getCampusProvider(campus);
   // A compact mountain grid still has thousands of triangles behind the rider.
@@ -126,24 +143,22 @@ function buildSceneResources(gpu, campus) {
   const groundCellWidth = provider?.groundCover?.size === coverLayout.compactSize
     ? groundMeshBatching.compactCellWidth : groundMeshBatching.cellWidth;
   const ground = (readShapeGeometry(terrain).indices.length >= groundMeshBatching.minTriangles * 3
-    ? meshCells(gpu, [terrain], 1, groundCellWidth,
-      campus === 'shunde2' ? { model: IDENTITY, terrainStep: shunde2Road.terrain.step } : null)
+    ? meshCells(gpu, [terrain], 1, groundCellWidth, null, true)
     : [new gpu.Mesh(terrain, 1)]).map(mesh => [mesh, IDENTITY]);
   releaseShapes(terrain);
   const layoutKey = worldState.seededLayout === provider ? provider : null;
   const roadsideProps = buildRoadsideProps(gpu, campus, treeSites, layoutKey);
   const groundCover = provider?.groundCover && gpu.groundCover?.(
     provider.groundCover, provider.groundCoverTrees?.() ?? treeSites, readShapeGeometry(road));
-  const surfaces = [];
-  for (const [shape, material] of [[road, 2], [pavement, 4], [water, 3]]) {
-    for (const mesh of meshCells(gpu, [shape], material, undefined, null, true)) surfaces.push([mesh, IDENTITY]);
-    releaseShapes(shape);
-  }
+  const surfaces = meshCells(gpu,[road,pavement,water],8,undefined,null,true).map(mesh=>[mesh,IDENTITY]);
+  releaseShapes(road,pavement,water);
   const world = {
+    walls,
     labels,
     solid,
     foliage: foliageMeshes,
     surfaces,
+    horizon,
     mirrored: shadowCasters.concat(labels),
     shadowCasters,
     ground,
@@ -159,14 +174,18 @@ function buildSceneResources(gpu, campus) {
   for(const lateral of [true,false]) {
     const shape=new Shape();
     emitTrafficChevron({lateral},{shape});
-    cars.set(lateral?'crossing':'closing',new gpu.Mesh(shape));
+    cars.set(lateral?'crossing':'closing',shape);
   }
   for (const actor of trafficSources()) {
-    for(const mesh of actor.district?.meshes??[]) if(!cars.has(mesh)) cars.set(mesh,new gpu.Mesh(mesh));
-    if (!cars.has(actor.model)) cars.set(actor.model, new gpu.Mesh(actor.model));
-    if (actor.pedalModel && !cars.has(actor.pedalModel)) cars.set(actor.pedalModel,new gpu.Mesh(actor.pedalModel));
-    if (actor.lodModel && !cars.has(actor.lodModel)) cars.set(actor.lodModel, new gpu.Mesh(actor.lodModel));
+    for(const mesh of actor.district?.meshes??[]) cars.set(mesh,mesh);
+    cars.set(actor.model, actor.model);
+    if (actor.pedalModel) cars.set(actor.pedalModel,actor.pedalModel);
+    if (actor.lodModel) cars.set(actor.lodModel,actor.lodModel);
   }
+  const models=Array.from(cars.values());
+  const ranges=gpu.rigMeshes?.(models) ?? models.map(shape=>new gpu.Mesh(shape));
+  let part=0;
+  for (const key of cars.keys()) cars.set(key,ranges[part++]);
   return { world, cars };
 }
 

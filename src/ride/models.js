@@ -210,15 +210,21 @@ export function vehicleSkinTransform(kind) {
   ]);
 }
 
+// The workshop preview also consumes the same model poses and has its own
+// renderer. Only the riding device provides a shared range allocation.
+function uploadRig(gpu,shapes) {
+  return gpu.rigMeshes ? gpu.rigMeshes(shapes) : shapes.map(shape=>shape ? new gpu.Mesh(shape) : null);
+}
+
 export function uploadPoweredRig(gpu, kind) {
   const model = kind === 'ebike' ? makeEbike() : kind === 'chair' ? makeWheelchair() : makeTrailBike();
+  const [frame,body,wheels,casters,steering]=uploadRig(gpu,
+    [model.frame,model.body,model.wheels,model.casters,model.steering]);
   return {
     ...model,
     kind,
     skinTransform: vehicleSkinTransform(kind),
-    frame: new gpu.Mesh(model.frame), body: new gpu.Mesh(model.body), wheels: new gpu.Mesh(model.wheels),
-    casters: model.casters ? new gpu.Mesh(model.casters) : null,
-    steering: model.steering ? new gpu.Mesh(model.steering) : null,
+    frame, body, wheels, casters, steering,
   };
 }
 
@@ -364,11 +370,16 @@ export function riderSkinBodyCache(gpu, capacity = 8) {
           }
           return meshes.get(variant);
         };
-        const precise = !isEverydayRider(skin) && fittedSkinChains(info);
+        const standard=isEverydayRider(skin);
+        const precise = !standard && fittedSkinChains(info);
         entry = {
           skin, hash, hasArms:info.hasArms, hasLegs:info.hasLegs, fitted:Boolean(precise),
           get mesh() { return meshFor('none'); },
-          get bikeBodyMesh() { return meshFor(info.hasArms || info.hasLegs ? 'all' : 'none'); },
+          // The default torso is already part of the packed bicycle. A null
+          // override selects rig.body without uploading a second copy.
+          get bikeBodyMesh() {
+            return standard && gpu.rigMeshes ? null : meshFor(info.hasArms || info.hasLegs ? 'all' : 'none');
+          },
           get poweredBodyMesh() { return meshFor(info.hasArms ? 'arms' : 'none'); },
           mounted(vehicle, foot = 0) {
             if (foot && (precise || isEverydayRider(skin))) return meshFor(null,vehicle,foot);
@@ -403,12 +414,12 @@ export function bicycleRigCache(gpu, capacity = 8) {
         const lowerOffset = shapes.steering.vertices.length / 11;
         shapes.steering.vertices.push(...shapes.forkLower.vertices);
         for (const index of shapes.forkLower.indices) shapes.steering.indices.push(lowerOffset + index);
-        const fork = new gpu.Mesh(shapes.steering);
+        const [chassis,wheel,fork,body] = uploadRig(gpu,[shapes.frame,shapes.wheels,shapes.steering,shapes.body]);
         rig = {
-          frame: new gpu.Mesh(shapes.frame), fork, wheel: new gpu.Mesh(shapes.wheels),
-          forkUpper: { ...fork, count: upperCount, offset: 0 },
-          forkLower: { ...fork, count: fork.count - upperCount, offset: upperCount * Uint32Array.BYTES_PER_ELEMENT },
-          body: new gpu.Mesh(shapes.body), pivot: shapes.pivot, grip: bicycleBars[look.category], look, paint,
+          frame: chassis, fork, wheel,
+          forkUpper: { ...fork, count: upperCount, offset: fork.offset ?? 0 },
+          forkLower: { ...fork, count: fork.count - upperCount, offset: (fork.offset ?? 0) + upperCount * Uint32Array.BYTES_PER_ELEMENT },
+          body, pivot: shapes.pivot, grip: bicycleBars[look.category], look, paint,
         };
       }
       rigs.set(key, rig);
@@ -639,10 +650,20 @@ function fitEverydayArm(parts, side, grip, bodyPose) {
   return fitArm(shoulder, elbow, wrist, side, grip, bodyPose);
 }
 
+// Preserve the original order of interpolation, subtraction and addition,
+// with only the final joint position surviving the solve.
+function moveJoint(p, a, b, start, end, t) {
+  return [
+    mix(start[0],end[0],t)+(p[0]-mix(a[0],b[0],t)),
+    mix(start[1],end[1],t)+(p[1]-mix(a[1],b[1],t)),
+    mix(start[2],end[2],t)+(p[2]-mix(a[2],b[2],t)),
+  ];
+}
+
 // Pin the hand to the selected bar. Flex both segments around the elbow as the torso moves.
 function fitArm(shoulder, elbow, wrist, side, grip, bodyPose) {
   const upper = bodyPose ? transform(bodyPose, shoulder).slice(0,3) : shoulder;
-  const d = subtract(grip, upper), length = Math.max(.001, Math.hypot(...d));
+  const d = subtract(grip, upper), length = Math.max(.001, Math.hypot(d[0],d[1],d[2]));
   const upperLength = .30, lowerLength = .32;
   const reach = Math.min(length, upperLength + lowerLength);
   const mid = (upperLength ** 2 - lowerLength ** 2 + reach ** 2) / (2 * Math.max(.001, reach));
@@ -654,8 +675,7 @@ function fitArm(shoulder, elbow, wrist, side, grip, bodyPose) {
     const lower = p[0] >= elbow[0];
     const a = lower ? elbow : shoulder, b = lower ? wrist : elbow;
     const t = clamp((p[0] - a[0]) / (b[0] - a[0]), 0, 1);
-    const target = lower ? lerpPoint(joint, grip, t) : lerpPoint(upper, joint, t);
-    return add(target, subtract(p, lerpPoint(a,b,t)));
+    return moveJoint(p,a,b,lower ? joint : upper,lower ? grip : joint,t);
   };
 }
 
@@ -693,9 +713,7 @@ function fitLeg(hip, knee, ankle, shoe, roll, center, bodyPose) {
     const upper = p[1] >= knee[1];
     const a = upper ? hip : knee, b = upper ? knee : ankle;
     const t = clamp((a[1] - p[1]) / (a[1] - b[1]), 0, 1);
-    const source = lerpPoint(a, b, t);
-    const target = upper ? lerpPoint(posedHip, posedKnee, t) : lerpPoint(posedKnee, posedAnkle, t);
-    return add(target, subtract(p, source));
+    return moveJoint(p,a,b,upper ? posedHip : posedKnee,upper ? posedKnee : posedAnkle,t);
   };
   return { point, shoe, roll };
 }
@@ -831,7 +849,7 @@ export function movingPoweredSkinArms(skinSpec, rig, steering = 0, shape = new S
   const angle = -.25 * steering;
   const turn = placement(rig.pivot, 0, angle, 0);
   const steer = multiply(turn, placement(scale(rig.pivot, -1)));
-  const tubes = standard ? createTrailTubes() : null;
+  const tubes = standard ? shape.trailTubes ?? createTrailTubes() : null;
   emitAnimatedSkinLimbs(shape, standard ? trailRiderLimbs : skinSpec, {
     drawTube: tubes?.append,
     fitArm: standard ? fitEverydayArm : fitImportedArm,
@@ -854,12 +872,13 @@ export function movingParts(distance, steerTransform, grip = grips, rider, shape
   const standard = !rider?.skin || isEverydayRider(rider.skin);
   if (standard || rider.skin.model?.parts?.length) {
     emitBicycleCranks(shape, spin);
-    const tubes = standard ? createTrailTubes() : null;
+    const tubes = standard ? shape.trailTubes ?? createTrailTubes() : null;
     emitAnimatedSkinLimbs(shape, standard ? trailRiderLimbs : rider.skin, {
       drawTube: tubes?.append,
       bodyPose, steerTransform, grip, spin, mode: 'bike', crankRadius: CRANK_RADIUS,
       fitArm: standard ? fitEverydayArm : fitImportedArm,
-      fitLeg: (...args) => (standard ? fitEverydayBicycleLeg : fitImportedBicycleLeg)(...args, rider?.footStep ?? 0),
+      fitLeg: (parts,side,angle,body) => (standard ? fitEverydayBicycleLeg : fitImportedBicycleLeg)(
+        parts,side,angle,body,rider?.footStep ?? 0),
     });
     tubes?.draw(shape);
     return { shape, bodyPose };

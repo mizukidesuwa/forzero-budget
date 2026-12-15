@@ -176,9 +176,14 @@ export function stepTerrainContact({ previous, position, x, z, heading, speed, v
     const move = prevSample ? Math.hypot(x - prevSample.x, z - prevSample.z) : 0;
     if (!prevSample || move >= .04) {
       const nextDist = prevSample ? prevSample.dist + move : 0;
-      const trimmed = baseHistory.filter(s => nextDist - s.dist <= 1.85);
-      trimmed.push({ x, z, height: center, dist: nextDist });
-      if (trimmed.length > 24) trimmed.shift();
+      // Cumulative distances are monotone. Allocate only the retained suffix
+      // and the new sample. Previous contacts may belong to a saved step.
+      let first=Math.max(0,baseHistory.length-23);
+      while (first<baseHistory.length && nextDist-baseHistory[first].dist>1.85) first++;
+      const count=baseHistory.length-first;
+      const trimmed=new Array(count+1);
+      for(let i=0;i<count;i++) trimmed[i]=baseHistory[first+i];
+      trimmed[count]={x,z,height:center,dist:nextDist};
       supportHistory = trimmed;
     }
   }

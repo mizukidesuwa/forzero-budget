@@ -1,15 +1,30 @@
-import { TAU, UP, add, cross, dot, length, normalize, placement, rgb, scale, subtract, transform } from './math.js';
+import { TAU, UP, cross, dot, length, normalize, placement, rgb, scale, subtract, transform } from './math.js';
 import { sceneStorage } from '../data/map-assets.js';
 
 const ellipsoidAngles = new Map();
+const tubeAngles = new Map();
+const faces = [
+  [4, 5, 6, 7, [0, 0, 1]], [1, 0, 3, 2, [0, 0, -1]],
+  [0, 4, 7, 3, [-1, 0, 0]], [5, 1, 2, 6, [1, 0, 0]],
+  [3, 7, 6, 2, UP], [0, 1, 5, 4, [0, -1, 0]]
+];
+
+function circle(sides) {
+  let angles = tubeAngles.get(sides);
+  if (!angles) {
+    angles = Array.from({ length: sides + 1 }, (_, i) => {
+      const angle = TAU * i / sides;
+      return [Math.cos(angle), Math.sin(angle)];
+    });
+    tubeAngles.set(sides, angles);
+  }
+  return angles;
+}
 
 function sphereAngles(longitudes, latitudes) {
   const key = longitudes + '/' + latitudes;
   if (!ellipsoidAngles.has(key)) {
-    const azimuths = Array.from({ length: longitudes + 1 }, (_, i) => {
-      const angle = TAU * i / longitudes;
-      return [Math.cos(angle), Math.sin(angle)];
-    });
+    const azimuths = circle(longitudes);
     const rings = Array.from({ length: latitudes + 1 }, (_, i) => {
       const angle = Math.PI * i / latitudes;
       return [Math.cos(angle), Math.sin(angle)];
@@ -17,6 +32,16 @@ function sphereAngles(longitudes, latitudes) {
     ellipsoidAngles.set(key, { azimuths, rings });
   }
   return ellipsoidAngles.get(key);
+}
+
+// Only the scene writer consumes these vectors synchronously and never
+// retains them. Editable shapes and user-defined sinks still get fresh points.
+function placeVertex(m, x, y, z, w, out = []) {
+  out[0] = m[0]*x + m[4]*y + m[8]*z + m[12]*w;
+  out[1] = m[1]*x + m[5]*y + m[9]*z + m[13]*w;
+  out[2] = m[2]*x + m[6]*y + m[10]*z + m[14]*w;
+  out[3] = w;
+  return out;
 }
 
 /**
@@ -97,7 +122,7 @@ export class Shape {
       this.vertex(b, normal, tint);
       this.vertex(c, normal, tint);
     }
-    this.indices.push(start, start + 1, start + 2);
+    (this.indexWriter ?? this.indices).push(start, start + 1, start + 2);
   }
 
   quad(a, b, c, d, color, normal = UP) {
@@ -106,21 +131,19 @@ export class Shape {
     this.vertex(b, normal, tint, 1, 0);
     this.vertex(c, normal, tint, 1, 1);
     this.vertex(d, normal, tint, 0, 1);
-    this.indices.push(start, start + 1, start + 2, start, start + 2, start + 3);
+    (this.indexWriter ?? this.indices).push(start, start + 1, start + 2, start, start + 2, start + 3);
   }
 
   box(center, dimensions, color, yaw = 0, roll = 0) {
-    const [x, y, z] = scale(dimensions, 0.5);
-    const m = placement(center, 0, yaw, roll);
-    const coords = [[-x, -y, -z], [x, -y, -z], [x, y, -z], [-x, y, -z], [-x, -y, z], [x, -y, z], [x, y, z], [-x, y, z]];
-    const p = coords.map(point => transform(m, point));
-    const faces = [
-      [4, 5, 6, 7, [0, 0, 1]], [1, 0, 3, 2, [0, 0, -1]],
-      [0, 4, 7, 3, [-1, 0, 0]], [5, 1, 2, 6, [1, 0, 0]],
-      [3, 7, 6, 2, UP], [0, 1, 5, 4, [0, -1, 0]]
-    ];
-    for (const [a, b, c, d, normal] of faces) {
-      this.quad(p[a], p[b], p[c], p[d], color, transform(m, normal, 0));
+    const x = dimensions[0]*.5, y = dimensions[1]*.5, z = dimensions[2]*.5;
+    const scratch = this.scratch, m = placement(center, 0, yaw, roll, scratch?.matrix);
+    const p = scratch?.corners ?? [];
+    for (let i=0; i<8; i++) {
+      const corner = i & 3;
+      p[i] = placeVertex(m, corner===1 || corner===2 ? x : -x, corner<2 ? -y : y, i<4 ? -z : z, 1, p[i]);
+    }
+    for (const [a, b, c, d, n] of faces) {
+      this.quad(p[a], p[b], p[c], p[d], color, placeVertex(m, n[0], n[1], n[2], 0, scratch?.normal));
     }
   }
 
@@ -135,52 +158,61 @@ export class Shape {
   }
 
   ellipsoid(p, radii, color, lon = 10, lat = 6, roll = 0, yaw = 0) {
-    const m = placement(p, 0, yaw, roll);
-    const start = this.vertices.length / 11;
+    const scratch = this.scratch, m = placement(p, 0, yaw, roll, scratch?.matrix);
+    const start = (scratch ? this.used : this.vertices.length) / 11;
     if (this.lodEllipsoids) this.lodEllipsoids.push({ start, lon, lat });
     const c = rgb(color);
     const [rx, ry, rz] = radii, { azimuths, rings } = sphereAngles(lon, lat);
+    const indices = this.indexWriter ?? this.indices;
     for (let j = 0; j <= lat; j++) {
       const [y, ring] = rings[j];
       for (let i = 0; i <= lon; i++) {
         const [cos, sin] = azimuths[i], x = cos * ring, z = sin * ring;
-        const point = [x * rx, y * ry, z * rz];
-        const normal = normalize([x / rx, y / ry, z / rz]);
-        this.vertex(transform(m, point), transform(m, normal, 0), c);
+        const nx = x/rx, ny = y/ry, nz = z/rz;
+        const inv = 1 / Math.max(Math.hypot(nx, ny, nz), 1e-8);
+        this.vertex(placeVertex(m, x*rx, y*ry, z*rz, 1, scratch?.point),
+          placeVertex(m, nx*inv, ny*inv, nz*inv, 0, scratch?.normal), c);
         if (j && i) {
           const d = start + j * (lon + 1) + i;
           const a = d - lon - 2;
-          if (j > 1) this.indices.push(a, a + 1, d);
-          if (j < lat) this.indices.push(a, d, d - 1);
+          if (j > 1) indices.push(a, a + 1, d);
+          if (j < lat) indices.push(a, d, d - 1);
         }
       }
     }
   }
 
   tube(a, b, r1, r2, color, sides = 9, capped = true) {
-    const axis = normalize(subtract(b, a));
+    const delta = subtract(b,a), axis = normalize(delta);
     const u = normalize(cross(axis, Math.abs(axis[1]) > .85 ? [0, 0, 1] : UP));
     const v = cross(axis, u);
     const c = rgb(color);
-    const start = this.vertices.length / 11;
-    const taper = (r1 - r2) / Math.max(length(subtract(b, a)), 0.001);
-    const bottom = [], top = [];
+    const scratch = this.scratch;
+    const start = (scratch ? this.used : this.vertices.length) / 11;
+    const taper = (r1 - r2) / Math.max(length(delta), 0.001);
+    const bottom = scratch?.bottom ?? [], top = scratch?.top ?? [], ring = circle(sides);
+    const indices = this.indexWriter ?? this.indices;
     for (let i = 0; i <= sides; i++) {
-      const angle = TAU * i / sides;
-      const n = add(scale(u, Math.cos(angle)), scale(v, Math.sin(angle)));
-      const normal = normalize(add(n, scale(axis, taper)));
-      bottom.push(add(a, scale(n, r1)));
-      top.push(add(b, scale(n, r2)));
-      this.vertex(bottom[i], normal, c);
-      this.vertex(top[i], normal, c);
+      const cos = ring[i][0], sin = ring[i][1];
+      const x=u[0]*cos+v[0]*sin, y=u[1]*cos+v[1]*sin, z=u[2]*cos+v[2]*sin;
+      const nx=x+axis[0]*taper, ny=y+axis[1]*taper, nz=z+axis[2]*taper;
+      const inv = 1 / Math.max(Math.hypot(nx, ny, nz), 1e-8);
+      const normal = scratch?.sideNormal ?? [];
+      normal[0]=nx*inv; normal[1]=ny*inv; normal[2]=nz*inv;
+      const lower = bottom[i] ??= [], upper = top[i] ??= [];
+      lower[0]=a[0]+x*r1; lower[1]=a[1]+y*r1; lower[2]=a[2]+z*r1;
+      upper[0]=b[0]+x*r2; upper[1]=b[1]+y*r2; upper[2]=b[2]+z*r2;
+      this.vertex(lower, normal, c);
+      this.vertex(upper, normal, c);
       if (i > 0) {
         const current = start + i * 2;
-        this.indices.push(current - 2, current, current + 1, current - 2, current + 1, current - 1);
+        indices.push(current - 2, current, current + 1, current - 2, current + 1, current - 1);
       }
     }
     if (capped) {
+      const down = scale(axis, -1);
       for (let i = 1; i <= sides; i++) {
-        this.triangle(a, bottom[i], bottom[i - 1], c, scale(axis, -1));
+        this.triangle(a, bottom[i], bottom[i - 1], c, down);
         this.triangle(b, top[i - 1], top[i], c, axis);
       }
     }
@@ -212,18 +244,63 @@ export class Shape {
 
 /**
  * Read an immutable layer without expanding it into the editable Shape arrays.
- * @template {{vertices: ArrayLike<number>, indices: ArrayLike<number>, borrowedGeometry?: PreparedGeometry | null}} T
+ * @template {{vertices: ArrayLike<number>, indices: ArrayLike<number>, borrowedGeometry?: PreparedGeometry | null, uploadLayer?: SceneShape | null}} T
  * @param {T} shape
- * @returns {T | PreparedGeometry}
+ * @returns {T | PreparedGeometry | SceneShape}
  */
 export function readShapeGeometry(shape) {
-  return shape.borrowedGeometry ?? shape;
+  return shape.borrowedGeometry ?? shape.uploadLayer ?? shape;
+}
+
+// Private upload layers append triangles into uint32 storage. Like vertices,
+// a borrowed index prefix must be read again after extending a layer.
+class UploadIndices {
+  /** @param {number} count */
+  constructor(count) {
+    this.used = 0;
+    this.storage = new Uint32Array(count);
+    this.append = this.push.bind(this);
+  }
+
+  /** @param {number} end */
+  grow(end) {
+    const old = this.storage;
+    const length = Math.max(end, sceneStorage.blockVertices * 3, Math.ceil(old.length * 1.5));
+    const next = old.buffer.transfer
+      ? new Uint32Array(old.buffer.transfer(length * Uint32Array.BYTES_PER_ELEMENT))
+      : new Uint32Array(length);
+    if (!old.buffer.transfer) next.set(old);
+    this.storage = next;
+    return next;
+  }
+
+  push(a, b, c, d, e, f) {
+    const at = this.used, n = arguments.length, end = at + n;
+    const data = end <= this.storage.length ? this.storage : this.grow(end);
+    if (n === 3 || n === 6) {
+      data[at] = a; data[at+1] = b; data[at+2] = c;
+      if (n === 6) { data[at+3] = d; data[at+4] = e; data[at+5] = f; }
+    } else {
+      for (let i = 0; i < n; i++) data[at+i] = arguments[i];
+    }
+    this.used = end;
+    return end;
+  }
+
+  read() {
+    if (this.view?.length !== this.used) {
+      this.view = Object.assign(this.storage.subarray(0, this.used), { push: this.append });
+    }
+    return this.view;
+  }
 }
 
 // Large world layers stream directly into double-precision staging buffers.
 // Only the live prefix is visible. Re-read it after extending a layer, as a
 // growth step may have replaced the backing allocation.
 export class SceneShape extends Shape {
+  scratch = { matrix: new Float32Array(16), point: [], normal: [], sideNormal: [], corners: [], bottom: [], top: [] };
+
   /** @param {ArrayLike<number>} values */
   set vertices(values) {
     this.exclusive = false;
@@ -235,17 +312,19 @@ export class SceneShape extends Shape {
   /** Only for exclusive, short-lived scene layers. Providers can opt in
    * to final float precision for write-only solids. Collision, editing and
    * procedural work always retain double precision.
-   * @param {number} count @param {boolean} visualOnly */
-  beginUpload(count, visualOnly) {
+   * @param {number} count @param {boolean} visualOnly @param {number} [indices] @param {boolean} [fixed] */
+  beginUpload(count, visualOnly, indices = 0, fixed = false) {
     const Type = visualOnly ? Float32Array : Float64Array;
     const limit = sceneStorage.reserveVertices * 11 * Type.BYTES_PER_ELEMENT;
     this.exclusive = true;
-    this.storage = new Type(count * 11);
-    if (!count && ArrayBuffer.prototype.resize && ArrayBuffer.prototype.transferToFixedLength) {
+    this.indexWriter = new UploadIndices(indices);
+    let storage;
+    if (!count && !fixed && ArrayBuffer.prototype.resize && ArrayBuffer.prototype.transferToFixedLength) {
       // A browser may refuse the virtual reservation before any pages are used.
-      try { this.storage = new Type(new ArrayBuffer(0, { maxByteLength: limit })); }
+      try { storage = new Type(new ArrayBuffer(0, { maxByteLength: limit })); }
       catch (error) { if (!(error instanceof RangeError)) throw error; }
     }
+    this.storage = storage ?? new Type(count * 11);
     this.used = 0;
     this.view = this.storage.subarray(0, 0);
   }
@@ -256,8 +335,28 @@ export class SceneShape extends Shape {
     return this.view;
   }
 
+  get indices() { return this.indexWriter?.read() ?? this.editableIndices; }
+  set indices(value) {
+    this.indexWriter = null;
+    this.editableIndices = value;
+  }
+
+  /** Truncate the live index prefix after an in-place foliage remap.
+   * @param {number} length */
+  truncateIndices(length) {
+    if (this.indexWriter) this.indexWriter.used = length;
+    else this.indices.length = length;
+  }
+
+  releaseIndices() {
+    this.indexWriter?.storage.buffer.transfer?.(0);
+    this.indexWriter = null;
+  }
+
   clearGeometry() {
-    this.indices.length = 0;
+    this.releaseIndices();
+    this.editableIndices.length = 0;
+    if (this.exclusive && this.storage.byteLength) this.storage.buffer.transfer?.(0);
     this.vertices = [];
   }
 
@@ -267,10 +366,16 @@ export class SceneShape extends Shape {
     const used = count * 11;
     if (capacity < count) throw new RangeError('Insufficient vertex capacity');
     if (capacity * 11 > this.storage.length) {
-      const next = new Float64Array(capacity * 11);
-      next.set(this.vertices);
-      if (this.exclusive) this.storage.buffer.transfer?.(0);
-      this.storage = next;
+      const buffer = this.storage.buffer;
+      if (this.exclusive && buffer.transferToFixedLength && this.storage instanceof Float64Array) {
+        this.storage = new Float64Array(buffer.transferToFixedLength(capacity * 11 * Float64Array.BYTES_PER_ELEMENT));
+        if (used > this.used) this.storage.fill(0, this.used, used);
+      } else {
+        const next = new Float64Array(capacity * 11);
+        next.set(this.vertices);
+        if (this.exclusive) buffer.transfer?.(0);
+        this.storage = next;
+      }
     } else if (used > this.used) this.storage.fill(0, this.used, used);
     this.used = used;
     this.view = this.storage.subarray(0, used);
@@ -288,9 +393,9 @@ export class SceneShape extends Shape {
     }
     const Type = data instanceof Float32Array ? Float32Array : Float64Array;
     const length = Math.max(step, Math.ceil(this.used * 1.5 / 11) * 11);
-    const next = new Type(length);
-    next.set(data);
-    if (this.exclusive) buffer.transfer?.(0);
+    const transfer = this.exclusive && buffer.transferToFixedLength;
+    const next = transfer ? new Type(buffer.transferToFixedLength(length * data.BYTES_PER_ELEMENT)) : new Type(length);
+    if (!transfer) next.set(data);
     this.storage = next;
     return next;
   }
@@ -316,24 +421,52 @@ export class PreparedShape extends Shape {
     super();
     /** @type {PreparedGeometry | null} */
     this.borrowedGeometry = null;
+    /** @type {SceneShape | null} */
+    this.uploadLayer = null;
   }
 
-  get vertices() { this.makeWritable(); return this.editableVertices; }
+  // Generated roads can use the same private binary64 writer as scene
+  // solids. A complete prepared layer still takes priority and is never
+  // consumed as staging. Inspection and editing retain the plain arrays.
+  /** @param {number} count @param {number} [indices] @param {boolean} [visualOnly] */
+  beginUpload(count, indices = 0, visualOnly = false) {
+    this.uploadLayer = new SceneShape();
+    this.uploadLayer.beginUpload(count, visualOnly, indices);
+  }
+
+  get indexWriter() { return this.uploadLayer?.indexWriter; }
+
+  vertex(p,n,c,u=0,v=0) {
+    if (this.uploadLayer) return this.uploadLayer.vertex(p,n,c,u,v);
+    return super.vertex(p,n,c,u,v);
+  }
+
+  get vertices() {
+    if (this.uploadLayer) return this.uploadLayer.vertices;
+    this.makeWritable();
+    return this.editableVertices;
+  }
   set vertices(value) { this.makeWritable(); this.editableVertices = value; }
-  get indices() { this.makeWritable(); return this.editableIndices; }
+  get indices() {
+    if (this.uploadLayer) return this.uploadLayer.indices;
+    this.makeWritable();
+    return this.editableIndices;
+  }
   set indices(value) { this.makeWritable(); this.editableIndices = value; }
 
   makeWritable() {
-    const source = this.borrowedGeometry;
+    const source = this.borrowedGeometry ?? this.uploadLayer;
     if (!source) return;
     this.editableVertices = Array.from(source.vertices);
     this.editableIndices = Array.from(source.indices);
     this.borrowedGeometry = null;
+    this.uploadLayer = null;
   }
 
   /** Append an immutable source. Populated layers keep their existing vertex offsets.
    * @param {PreparedGeometry} source */
   appendPrepared(source) {
+    if (this.uploadLayer) this.makeWritable();
     if (!this.borrowedGeometry && !this.editableVertices.length && !this.editableIndices.length) {
       this.borrowedGeometry = source;
       return;
@@ -346,6 +479,8 @@ export class PreparedShape extends Shape {
 
   clearGeometry() {
     this.borrowedGeometry = null;
+    this.uploadLayer?.clearGeometry();
+    this.uploadLayer = null;
     super.clearGeometry();
   }
 }

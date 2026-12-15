@@ -13,6 +13,7 @@ import { stepRivals } from '../src/race/rivals.js';
 import { driveFixedCourse } from './lib/drive-fixed-course.mjs';
 import { rideStreetWaypoints } from './lib/verify-cycle-crossing.mjs';
 import { campusLayout, itinerary } from '../src/world/maps/campuses/layout.js';
+import { campusGateStations } from '../src/world/maps/campuses/checkpoints.js';
 import { openTestBrowser } from './browser-runner.mjs';
 
 import { searchSeedTrack } from '../src/world/seed-courses.js';
@@ -466,6 +467,64 @@ function checkTours(id) {
   return journeys;
 }
 
+// Ride a chord that misses the old gate, touches grass and rejoins the exit.
+// The same junction must work in both directions and in a workshop race.
+function checkCornerCuts(id) {
+  const survey=game.getCampusProvider(id).getCampusPlan();
+  const query=game.createWorldQuery(id);
+  const cuts={
+    whut:[['morning','east',28],['campus-link','ballN',26]],
+    gdut:[['dorm-express','eastTwo',24]],
+    zzu:[['meihu','lingW',24]],
+  };
+  for(const [course,node,reach] of cuts[id]) {
+    const route=survey.routes.find(r=>r.id===course);
+    const fixed=game.coursesByCampus[id].find(c=>c.id===course);
+    const draft=game.buildCustomNetworkRoute(id,route.nodes);
+    const workshop=game.resolveRouteRef(draft.code,resolvers).event;
+    for(const base of [fixed,workshop]) {
+      const index=base===fixed?route.stops.findIndex(([at])=>at===node):route.nodes.indexOf(node);
+      const junction=game.pointDistance(base.path,survey.nodes[node]);
+      for(const direction of ['forward','reverse']) {
+        const event=getCourseVariant(base,{direction}),reverse=direction==='reverse';
+        const gate=event.gates.at(reverse?-1-index:index);
+        const d=reverse?event.length-junction:junction;
+        const old={...game.courseFrame(event.path,d),half:gate.half,rise:0};
+        assert.ok(gate.distance>d+18,course+' '+direction+' needs room to rejoin');
+        const from=game.along(event.path,d-reach),to=game.along(event.path,d+reach);
+        const trial=new game.TimeTrial(event,game.stockBike,'bike',query);
+        assert.notEqual(trial.start(),false);
+        while(trial.phase==='count') trial.step();
+        trial.nextGate=gate.index;
+        trial.routeAnchor=d-reach;
+        Object.assign(trial.rider,{position:from,heading:Math.atan2(to[2]-from[2],to[0]-from[0]),speed:10});
+        let grass=0;
+        for(let tick=0;tick<8/game.PHYSICS_STEP && trial.nextGate===gate.index;tick++) {
+          const previous=trial.rider.position.slice();
+          trial.step({gas:true});
+          const [x,,z]=trial.rider.position;
+          if(query.surfaceKindAt(x,z)==='grass') grass++;
+          assert.equal(crossesRaceLine(old,previous,trial.rider.position,event,query),null);
+        }
+        assert.ok(grass>0,course+' should cross grass');
+        assert.equal(trial.nextGate,gate.index+1);
+        assert.equal(trial.lastRejoin,-Infinity);
+        trial.freeRide();
+      }
+    }
+  }
+  // The first bend is only 12 degrees and the next gate is 14 m away.
+  const path=game.travelTable([[0,0,0],[40,0,0],[54,0,3],[68,0,6],[120,0,17.14]]);
+  const anchors=path.rows.map(r=>r.distance);
+  const {forward,reverse}=campusGateStations(path,anchors);
+  assert.ok(forward[1]>anchors[1] && forward[1] <= (anchors[1]+anchors[2])/2);
+  assert.ok(reverse[1]>path.length-anchors[1]);
+  for(const i of [0,2,3,4]) {
+    assert.equal(forward[i],anchors[i]);
+    assert.equal(reverse[i],path.length-anchors[i]);
+  }
+}
+
 function timed(id,event,vehicle='bike',opponents=0,difficulty='standard') {
   const ref=game.routeRefForCourse(event,event.variant);
   const roundTrip=game.resolveRouteRef(ref.code,resolvers);
@@ -611,6 +670,7 @@ if (process.argv.includes('--activities')) {
 } else if(!process.argv.includes('--browser')) {
   for(const id of targets) {
     results[id]=checkGround(id);
+    checkCornerCuts(id);
     results[id].trail=checkTrail(id);
     if(id==='whut') results[id].tours=checkWuhan();
     else {

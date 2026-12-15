@@ -12,10 +12,16 @@ export function courseLayoutFingerprint(event) {
   const addNumber = (/** @type {number} */ value) => { hash = Math.imul(hash ^ Math.round(value * 100), 16777619); };
   addNumber(event.length);
   addNumber(event.path.rows.length);
-  for (const { p: [x, , z] } of event.path.rows) { addNumber(x); addNumber(z); }
-  for (const gate of event.gates) {
-    for (const field of [gate.distance, gate.p[0], gate.p[2], gate.f[0], gate.f[2], gate.rise,
-      gate.minCross ?? -gate.half, gate.maxCross ?? gate.half]) addNumber(field);
+  const rows=event.path.rows;
+  for (let i=0;i<rows.length;i++) {
+    const p=rows[i].p;
+    addNumber(p[0]); addNumber(p[2]);
+  }
+  for (let i=0;i<event.gates.length;i++) {
+    const gate=event.gates[i];
+    addNumber(gate.distance); addNumber(gate.p[0]); addNumber(gate.p[2]);
+    addNumber(gate.f[0]); addNumber(gate.f[2]); addNumber(gate.rise);
+    addNumber(gate.minCross ?? -gate.half); addNumber(gate.maxCross ?? gate.half);
   }
   return (hash >>> 0).toString(16).padStart(8, '0');
 }

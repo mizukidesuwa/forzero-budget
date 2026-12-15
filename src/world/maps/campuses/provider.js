@@ -19,11 +19,17 @@ export function installCampus(id,survey) {
   const firm=(x,z)=>(paved(x,z,campusGeometry.walk) || layout.plaza(x,z)) && !waterHazardAt(x,z);
   const plan={...survey,trails:layout.trails,stream:layout.stream};
   function buildingAt(x,z,margin=.38,y=0,scene=worldState) {
-    const test=part=>y<(part.height??Infinity) && closeToBlock(x,z,part,margin);
     const obs=scene.ridingObstacles;
-    if (obs?.region===id && obs.mapRevision===mapRevision && margin<=OBSTACLE_MARGIN)
-      return obs.buildings.get(streetCell(x,z))?.find(entry=>test(entry.part))?.lot;
-    return solids.find(test);
+    if (obs?.region===id && obs.mapRevision===mapRevision && margin<=OBSTACLE_MARGIN) {
+      const bucket=obs.buildings.get(streetCell(x,z));
+      if (!bucket) return;
+      for (let i=0;i<bucket.length;i++) {
+        const {part,lot}=bucket[i];
+        if (y<(part.height??Infinity) && closeToBlock(x,z,part,margin)) return lot;
+      }
+      return;
+    }
+    for (const part of solids) if (y<(part.height??Infinity) && closeToBlock(x,z,part,margin)) return part;
   }
   function safeToRide(x,z,exploring=false,skipHazard=false,scene=worldState) {
     return x>=bounds.minX && x<=bounds.maxX && z>=bounds.minZ && z<=bounds.maxZ &&
@@ -31,7 +37,7 @@ export function installCampus(id,survey) {
       (skipHazard || !waterHazardAt(x,z)) && !buildingAt(x,z,.38,0,scene) && !treeBlocks(x,z,.28,scene);
   }
   registerCampus(id,{
-    visualSolids: true,
+    visualSolids: true, visualRoads: true,
     buildScene() { solids=buildCampusScene(layout,bounds); },
     buildNetwork:()=>({...layout.graph}),
     timingSpan:(_frame,_cityAccess,fallback,minimum)=>({half:Math.max(minimum,Math.min(campusGeometry.gateHalf,fallback))}),

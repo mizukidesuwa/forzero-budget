@@ -51,8 +51,9 @@ export function compactStaticVertices(staging) {
  * must agree bit-for-bit on all attributes read by that material. Apply the
  * same remap to both LODs without changing any draw ranges or triangle order.
  * @param {Float32Array} staging @param {Uint32Array} indices @param {number} material
+ * @param {number[]|null} [layers] Layer boundaries, remapped in place for gl_VertexID.
  */
-export function packStaticMesh(staging, indices, material) {
+export function packStaticMesh(staging, indices, material, layers=null) {
   const bytes = compactStaticVertices(staging);
   if (!bytes) return null;
   const count = bytes.length / staticStride;
@@ -70,24 +71,43 @@ export function packStaticMesh(staging, indices, material) {
   const remap = words.subarray(count*7, count*8);
   const table = words.subarray(count*8, count*8 + 2**Math.ceil(Math.log2(count)));
   table.fill(0);
-  let used = 0;
+  let used = 0, layer=0, first=0;
+  // The packed prefix and source share one buffer. Read all words once,
+  // before writing the destination. Keep the original FNV order so even
+  // collisions in this one-slot table produce identical vertex indices.
   for (let i = 0, at = 0; i < count; i++, at += 7) {
-    let hash = 0;
-    for (let j = 0; j < width; j++) hash = Math.imul(hash ^ words[at+j], 16777619);
-    const slot = (hash ^ (hash >>> 16)) & (table.length-1);
-    const prior = table[slot]-1;
-    if (prior >= 0) {
-      let j = 0;
-      while (j < width && words[prior*width+j] === words[at+j]) j++;
-      if (j === width) {
-        remap[i] = prior;
-        continue;
-      }
+    while(layers && i===layers[layer]) {
+      layers[layer++]=first=used;
     }
-    for (let j = 0; j < width; j++) words[used*width+j] = words[at+j];
+    const x = words[at], y = words[at+1], z = words[at+2];
+    const normal = words[at+3], color = words[at+4], u = words[at+5], v = words[at+6];
+    let hash = Math.imul(x, 16777619);
+    hash = Math.imul(hash ^ y, 16777619);
+    hash = Math.imul(hash ^ z, 16777619);
+    hash = Math.imul(hash ^ normal, 16777619);
+    hash = Math.imul(hash ^ color, 16777619);
+    if (uv) hash = Math.imul(Math.imul(hash ^ u, 16777619) ^ v, 16777619);
+    const slot = (hash ^ (hash >>> 16)) & (table.length-1);
+    const prior = table[slot]-1, offset = prior * width;
+    if (prior >= first && words[offset] === x && words[offset+1] === y && words[offset+2] === z &&
+        words[offset+3] === normal && words[offset+4] === color &&
+        (!uv || (words[offset+5] === u && words[offset+6] === v))) {
+      remap[i] = prior;
+      continue;
+    }
+    const dest = used * width;
+    if (dest !== at) {
+      words[dest] = x;
+      words[dest+1] = y;
+      words[dest+2] = z;
+      words[dest+3] = normal;
+      words[dest+4] = color;
+      if (uv) { words[dest+5] = u; words[dest+6] = v; }
+    }
     remap[i] = used++;
     table[slot] = used;
   }
+  if (layers) while(layer<layers.length) layers[layer++]=used;
   for (let i = 0; i < indices.length; i++) indices[i] = remap[indices[i]];
   return { data: bytes.subarray(0, used*width*4), stride: width*4 };
 }

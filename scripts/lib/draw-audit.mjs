@@ -18,6 +18,16 @@ export function auditMultiDraw(record, disable=false) {
         record(gl,ranges,indices/3);
         return draw.call(this,mode,counts,first,type,offsets,base,ranges);
       };
+      const instanced=ext.multiDrawElementsInstancedWEBGL;
+      if (instanced) ext.multiDrawElementsInstancedWEBGL=function(mode,counts,first,type,offsets,base,copies,start,ranges) {
+        let indices=0, instances=0;
+        for(let i=0;i<ranges;i++) {
+          indices+=counts[first+i]*copies[start+i];
+          instances+=copies[start+i];
+        }
+        record(gl,instances,indices/3);
+        return instanced.call(this,mode,counts,first,type,offsets,base,copies,start,ranges);
+      };
     }
     return ext;
   };

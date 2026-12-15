@@ -1,11 +1,13 @@
 import { clamp, placement } from '../core/math.js';
 import { commuteRules } from '../data/commute.js';
 import { londonTraffic,trafficRules } from '../data/traffic.js';
-import { trafficPosition,cachedTrafficPosition,trafficCandidates } from '../world/traffic.js';
+import { createTrafficProbe,cachedTrafficPosition,trafficCandidates } from '../world/traffic.js';
 import { frustumPlanes, seesBounds } from './bounds.js';
 
 const queryDistance = Math.max(londonTraffic.render.drawDistance,
   commuteRules.cycleRender.drawDistance, commuteRules.motorRender.drawDistance);
+const predict = createTrafficProbe();
+const trafficPlanes = [];
 
 // A projected near miss is presentation only. The mark is depth tested by
 // the scene (walls and crests still occlude it) and fades on both approaches.
@@ -18,13 +20,17 @@ function cue(camera,rider,actor,pose,p,time,distance,opacity,meshes,batches) {
   const across=(pose.frame.f[2]*fx-pose.frame.f[0]*fz)*actor.direction;
   const side=Math.abs(across)>.55;
   if(Math.abs(dz*fx-dx*fz)>rules.lateral+actor.halfW+Math.abs(across)*actor.speed*rules.horizon+4) return;
-  let best=Infinity,at=0;
+  // A miss outside either axis of the fade envelope has zero opacity.
+  // Preserve the exact Euclidean minimum and earliest time inside it.
+  let best=rules.lateral+actor.halfW,at=0;
   for(let t=rules.step;t<=rules.horizon;t+=rules.step) {
-    const next=trafficPosition(actor,time+t);
+    const next=predict(actor,time+t);
     if(!next || next.entering || next.opacity<actor.collisionOpacity) continue;
     const x=next.point[0]-rider.position[0],z=next.point[2]-rider.position[2];
     const along=Math.max(0,Math.abs(x*fx+z*fz-rider.speed*t)-actor.halfL-(rider.speed+actor.speed)*rules.step*.5);
-    const miss=Math.hypot(along,z*fx-x*fz);
+    const lateral=z*fx-x*fz;
+    if (along>best || Math.abs(lateral)>best) continue;
+    const miss=Math.hypot(along,lateral);
     if(miss<best) { best=miss;at=t; }
   }
   const alpha=opacity*clamp((rules.horizon-at)/rules.fade,0,1)*
@@ -42,7 +48,8 @@ function cue(camera,rider,actor,pose,p,time,distance,opacity,meshes,batches) {
 export function prepareTraffic(camera, time, actors, meshes, elevation, grade = null, rider = null) {
   const [ex, , ez] = camera.eye;
   const models = [], batches = new Map();
-  const planes=camera.vp?frustumPlanes(camera.vp):null;
+  const planes=camera.vp?frustumPlanes(camera.vp,trafficPlanes):null;
+  const bounds={low:[0,0,0],high:[0,0,0]};
   for (const actor of trafficCandidates(actors,time,ex,ez,queryDistance)) {
     const {detailDistance,fadeDistance,drawDistance}=actor.pedalModel?commuteRules.cycleRender:
       actor.timetable?commuteRules.motorRender:londonTraffic.render;
@@ -51,55 +58,86 @@ export function prepareTraffic(camera, time, actors, meshes, elevation, grade = 
     const { frame, point } = pose;
     const dx = point[0] - ex, dz = point[2] - ez, distanceSq = dx * dx + dz * dz;
     if (distanceSq >= drawDistance * drawDistance) continue;
-    const renderPoint = [point[0], point[1] + elevation(point[0],point[2],frame.f), point[2]];
+    const x=point[0], z=point[2], y=point[1]+elevation(x,z,frame.f);
     if (planes) {
-      const [x, y, z] = renderPoint;
       const radius = Math.hypot(actor.halfL, actor.halfW);
-      if (!seesBounds(planes, {
-        low: [x - radius, y - .1, z - radius], high: [x + radius, y + (actor.height??3.8), z + radius],
-      })) continue;
+      const {low,high}=bounds;
+      low[0]=x-radius; low[1]=y-.1; low[2]=z-radius;
+      high[0]=x+radius; high[1]=y+(actor.height??3.8); high[2]=z+radius;
+      if (!seesBounds(planes,bounds)) continue;
     }
+    const renderPoint = [x,y,z];
     const heading = Math.atan2(frame.f[2] * actor.direction, frame.f[0] * actor.direction);
     const transform = placement(renderPoint, 0, -heading, grade ? Math.atan(grade(renderPoint, heading)) : 0);
     const close=pose.pedal?actor.pedalModel:actor.model;
-    const mesh = meshes.get(pose.signal ? actor.signal : distanceSq < detailDistance * detailDistance ? close : actor.lodModel ?? close);
-    const rangeOpacity = clamp((drawDistance - Math.sqrt(distanceSq)) / (drawDistance - fadeDistance), 0, 1);
+    const distance=Math.sqrt(distanceSq);
+    const lod=pose.signal ? null : actor.lodModel;
+    const detail=lod && lod!==close ? clamp((distance-detailDistance)/(detailDistance*.35),0,1) : 0;
+    const mesh = meshes.get(pose.signal ? actor.signal : detail===1 ? lod : close);
+    const rangeOpacity = clamp((drawDistance - distance) / (drawDistance - fadeDistance), 0, 1);
     if (!batches.has(mesh)) batches.set(mesh, []);
     const opacity=Math.min(pose.opacity,rangeOpacity);
-    batches.get(mesh).push([transform,opacity]);
-    if(rider) cue(camera,rider,actor,pose,renderPoint,time,Math.sqrt(distanceSq),opacity,meshes,batches);
+    const blend=detail*detail*(3-2*detail);
+    batches.get(mesh).push([transform,opacity,detail===1 ? 1 : 1-blend]);
+    if(detail>0 && detail<1) {
+      const far=meshes.get(lod);
+      if (!batches.has(far)) batches.set(far,[]);
+      batches.get(far).push([transform,opacity,-blend]);
+    }
+    if(rider) cue(camera,rider,actor,pose,renderPoint,time,distance,opacity,meshes,batches);
   }
   return { models, batches };
 }
 
+// Submit the original ordered meshes and their independent opacity envelopes
+// from one scene VAO. The affine last row is restored in the vertex stage.
 export function createTrafficBatchDrawer(gl) {
-  const buffer = gl.createBuffer();
-  const configured = new WeakSet();
-  const stride = 17;
-  let data = new Float32Array(0);
-  return (batches, setUniforms) => {
-    for (const [mesh, instances] of batches) {
-      gl.bindVertexArray(mesh.vao);
-      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-      if (!configured.has(mesh)) {
-        for (let column = 0; column < 5; column++) {
-          const location = 4 + column;
-          gl.enableVertexAttribArray(location);
-          gl.vertexAttribPointer(location, column === 4 ? 1 : 4, gl.FLOAT, false, stride * 4, column * 16);
-          gl.vertexAttribDivisor(location, 1);
+  const extension=gl.getExtension('WEBGL_multi_draw');
+  const capacity=32, matrices=new Float32Array(16*capacity);
+  const counts=new Int32Array(capacity), offsets=new Int32Array(capacity);
+  const starts=new Int32Array(capacity), copies=new Int32Array(capacity);
+  return {
+    vertex(source) {
+      const enable=extension ? '#extension GL_ANGLE_multi_draw : require\n#define MULTI_TRAFFIC\n' : '';
+      return source.replace('precision highp float;',enable+'#define TRAFFIC_INSTANCES\nprecision highp float;');
+    },
+    draw(batches,u) {
+      let vao, used=0, n=0;
+      function flush() {
+        gl.uniformMatrix4fv(u.uVehicles,false,matrices,0,used*16);
+        if(extension) {
+          gl.uniform1iv(u.uFirst,starts,0,n);
+          if(n===1) gl.drawElementsInstanced(gl.TRIANGLES,counts[0],gl.UNSIGNED_INT,offsets[0],copies[0]);
+          else extension.multiDrawElementsInstancedWEBGL(gl.TRIANGLES,counts,0,gl.UNSIGNED_INT,offsets,0,copies,0,n);
+        } else {
+          for(let i=0;i<n;i++) {
+            gl.uniform1i(u.uFirst,starts[i]);
+            gl.drawElementsInstanced(gl.TRIANGLES,counts[i],gl.UNSIGNED_INT,offsets[i],copies[i]);
+          }
         }
-        configured.add(mesh);
+        n=used=0;
       }
-      const count = instances.length, size = count * stride;
-      if (data.length < size) data = new Float32Array(size);
-      for (let index = 0; index < count; index++) {
-        const [matrix, opacity] = instances[index], offset = index * stride;
-        data.set(matrix, offset);
-        data[offset + 16] = opacity;
+      for(const [mesh,instances] of batches) {
+        if(vao!==mesh.vao) {
+          if(n) flush();
+          vao=mesh.vao;
+          gl.bindVertexArray(vao);
+        }
+        let i=0;
+        while(i<instances.length) {
+          if(used===capacity) flush();
+          const count=Math.min(instances.length-i,capacity-used);
+          counts[n]=mesh.count; offsets[n]=mesh.offset;
+          starts[n]=used; copies[n++]=count;
+          for(let end=i+count;i<end;i++) {
+            const item=instances[i], at=16*used++;
+            matrices.set(item[0],at);
+            matrices[at+3]=item[1];
+            matrices[at+7]=item[2]??1;
+          }
+        }
       }
-      gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW, 0, size);
-      setUniforms(mesh, null, null, null);
-      gl.drawElementsInstanced(gl.TRIANGLES, mesh.count, gl.UNSIGNED_INT, mesh.offset, count);
-    }
+      if(n) flush();
+    },
   };
 }

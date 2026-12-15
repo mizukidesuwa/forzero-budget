@@ -1,5 +1,46 @@
 # 更新日志（CHANGELOG）
 
+## 5.9.0 — 校园赛道出弯检查点与独立游戏窗口
+
+- 武理、广工和郑大的 18 条固定赛道有 62 个检查点移到出弯段，正反向都能先切弯再回线过门。原分享码仍可用，成绩和影子按赛道布局区分。
+- Windows 安装 Chrome 后可运行 `.\启动游戏.bat --window` 打开独立游戏窗口。双击启动方式和存档位置保持不变。
+- 优化远景绘制、树冠渲染和切图时的植被装配，减少重复提交。
+
+## 5.9.0 开发与验收记录
+
+- **发行**　通过 package.json 的 npm version 钩子同步版本，更新 README.md。npm run lint、npm run typecheck、npm run build:release 和 node scripts/verify-desktop-start.mjs 通过。发行环节未更改基线。
+
+### 独立游戏窗口、植被装配与树冠绘制
+
+- **桌面启动**　`server/server.mjs`、`server/start-game.bat` 增加 Windows 可选入口 `.\启动游戏.bat --window`，用已安装的 Chrome 和独立配置启动，沿用原本地服务、安装标识与存档。默认双击保持原行为。使用方法见 `README.md`、`server/README.md` 和 `FORZERO-WORK-GUIDE.md`。
+- **场景与切图**　`src/world/{foliage-layer,geometry,scene-builder}.js`、`src/render/{scene-upload,prop-stream,roadside-props,static-visibility,webgl-renderer}.js` 在建筑上传后重放只写植被参数，直接写入原型上传数组，复用独占地形暂存，释放镜面列表。行道树仅对近裁面之外的闭合树冠剔除背面，枝干、阴影和远景保留双面。`src/ui/medal-travel.js` 在提示有机会显示后开始装配。`src/render/README.md` 与 `scripts/verification-modules.mjs` 同步入口。
+- **同机实骑**　Chrome 159、RTX 5070 Ti Laptop。最初重构前工作树与本轮压缩版执行 `node scripts/compare-ride-rendering.mjs --gate`，武理晴天高峰和栖霭湖四人雨骑均通过，GPU 查询分别为 2.624 → 0.465、2.016 → 0.417 ms。不限帧武理 0.437 → 0.386 ms。对上轮，武理常规 GPU 查询缩短 12.0%，主线程回调增加 0.2%，不限帧回调增加 9.1%，每帧多约一次提交。两版 69 对图像逐字节一致。
+- **工作集**　同机八图两轮密集采样，最初版本至本轮常规 Chrome 峰值 1.5024 → 1.4629 GB，独立窗口含本地服务 1.0243 → 0.9631 GB，离线触屏模拟 1.5081 → 1.4003 GB。独立窗口四轮峰值 0.9847 GB，Windows 原生窗口全进程树四轮另测 0.9646 GB。常规两轮切图中位数 273.6 → 167.6 ms。`node scripts/verify-performance.mjs --hardware --route --gpu-memory --cycles=2 --travel-input` 的 GPU 已提交峰值 245.33 → 293.61 MB，上轮同机复测 344.88 MB。抽样不能保证全平台硬上限。详见工作区「性能优化记录」同名报告与原始证据。
+- **验收**　`npm run lint`、`npm run typecheck`、`npm run build`、`npm run build -- --minify`、`node scripts/verify-runtime-architecture.mjs`、`node scripts/verify-all.mjs --skip-build --file=…` 选定的 22 项均已通过。桌面启动首轮超时，单独复验与交付构建复验通过。补验五项地图检查、`verify-four-player.mjs --shunde2 --drive`、`verify-player-performance.mjs --hardware --desktop-only --require-target`、批处理实际启动及旧式缓冲回退通过。未重采基线。
+
+### GPU 提交与跨图内存
+
+- **提交与光照**　`src/render/{webgl-renderer,prop-stream,post-process}.js` 让主相机和两级阴影分别复用可见实例页，按真实眼位计算过渡。每帧画完进行一次非阻塞提交。后处理按配置链接所需程序，缩小画布时先归还可替换的色调和深度附件。保留远景、材质、特效、分辨率和缺少多绘制扩展时的路径。
+- **装配与释放**　`src/core/{shape,mesh-channels}.js`、`src/render/{bounds,foliage-sculpt}.js`、`src/world/{scene-builder,ground-paving,geometry,map-package-scene,maps/campuses/provider}.js` 以二进制索引写入独占层，打包后归还暂存，复用裁剪和道路横截面。`src/world/maps/shunde2.js`、`src/world/maps/shunde2/surface-worker.js` 让地形直接写入无损通道字典，专用地表线程按需初始化赛道。编辑层、旧场景回滚、成绩与存档协议不变。
+- **同机实骑**　Chrome 159、RTX 5070 Ti Laptop。最初改动前的工作树与本轮压缩版执行 `node scripts/compare-ride-rendering.mjs`，武理晴天高峰、栖霭湖四人雨骑的 `--gate` 均通过。GPU 计时分别为 2.721 → 0.588、1.972 → 0.385 ms。晴天单人湖道和深大分别下降 85.2% 和 33.0%。帧间隔均约 3.33 ms。主要变化来自排队等待缩短。武理不限帧辅助测试收齐查询后 GPU 0.427 → 0.445 ms，帧间隔 0.502 → 0.458 ms。`node scripts/verify-player-performance.mjs --hardware --desktop-only --require-target` 通过。
+- **内存**　`node scripts/verify-performance.mjs --hardware --route --gpu-memory --cycles=2 --travel-input` 完整复测各 34 个样本，切图中位数 303.7 → 245.7 ms，切图 JS 堆峰值 275.00 → 214.71 MiB，GPU 已提交峰值 268.88 → 284.38 MiB。另验八图四轮 sharp 档，进程组工作集峰值 1,501,880,320 → 1,454,338,048 字节。离线触屏模拟两轮峰值 1,522,110,464 → 1,413,398,528 字节。均为采样值，未在实体手机上验证。
+- **兼容与回归**　`npm run lint`、`npm run typecheck`、`npm run build`、`node scripts/verify-all.mjs --skip-build --file=…`、runtime-architecture、`verify-map-assets-perf.mjs --uploads --harbor`、`verify-map-packages.mjs --browser`、`verify-shunde2.mjs`、`verify-four-player.mjs --shunde2 --drive` 通过。按 `node scripts/verify-all.mjs --release-all --skip-build --dry-run` 核对整版清单，复用相同输入下的通过项，分组补齐 59 项检查。八图打包、包围盒和地表摘要在原生与旧引擎回退中均与上轮一致。对照上轮留存的 9 张原尺寸图和 60 帧湖道画面，PNG 字节一致。重新抓取上轮画面时有一帧一个颜色通道相差一级。未重采正式基线，未新增固定性能门槛。
+
+### 远景连续性与渲染批处理
+
+- **景深与光影**　`src/data/map-assets.js` 和 `src/render/{ridgelines,ride-camera,scene-upload,shaders,atmosphere,roadside-props}.js` 将远裁面从 1,200 米扩至 12,800 米。六张内置地图在实景边界外增加两层固定山脊，伦敦及外部地图保留自身天际线。实骑地形与静态树冠不再在 130 米处更换网格。武理塔楼、商铺与行道树延伸至远景，树冠在旧可见范围之外过渡，街景进入两级阴影。小物件与车流仍有渐隐范围。
+- **绘制与装配**　`src/render/{webgl-renderer,static-visibility,wall-visibility,bounds,static-vertices,range-drawer,prop-stream,label-layers,rig-batches,post-process}.js` 分开主视图、镜面与光源筛选，按材质边界压缩顶点和索引。合批提交路牌、骑手刚性部件和沿街实例，合并同尺寸的环境遮蔽与泛光滤波，保留扩展缺失时的回退。`src/core/{math,shape}.js`、`src/world/{scene-builder,mesh-surface,traffic,maps/shunde2}.js`、`src/render/{pose-stream,traffic}.js` 与 `src/ride/` 复用几何、采样及姿态存储。
+- **剧情兼容**　`src/data/courier-sites.js`、`src/race/courier.js` 将武理剧情的鉴湖站收件点固定到站点，避免出弯检查点移位后人在站内仍无法交午饭。普通配送、回放、计分与存档键沿用原规则。
+- **验收**　`npm run lint`、`npm run typecheck`、`npm run build`、`node scripts/verify-all.mjs --skip-build --file=…` 的选项分批验证，另验 runtime-architecture、存档、联机与回放。通过 `verify-map-assets-perf.mjs --uploads --harbor`、`verify-render-visibility.mjs --benchmark`、`verify-shunde2.mjs`、`verify-four-player.mjs --shunde2 --drive`、`verify-map-packages.mjs --browser`、`verify-whut-browser.mjs --day` 和桌面及离线触屏的 `verify-phone-browser.mjs --story`。更新 `scripts/lib/{draw-audit,display-resolution-check}.mjs` 和浏览器、资产探针，核算实例多绘制、纹理数组、上传与释放。未重采几何基线，未改性能门槛。
+- **同机对照**　Windows、Chrome 159、RTX 5070 Ti Laptop，以本次改动前的工作树对比同配置压缩构建。`node scripts/compare-ride-rendering.mjs --gate` 武理晴天高峰和栖霭湖四人雨骑通过，主线程回调分别减少 7.2% 和 14.3%，GPU 计时分别增加 0.6% 和 2.5%，绘制调用减少 80.5% 和 51.9%。单人晴天湖道 GPU 计时增加 5.6%。`node scripts/verify-player-performance.mjs --hardware --desktop-only --require-target` 通过。`node scripts/verify-performance.mjs --hardware --route --gpu-memory --cycles=2 --travel-input` 八图两轮每帧调用均值 52.71 → 21.17，索引段和实例计数 198.53 → 309.46，切图中位数 273.7 → 247.2 ms，GPU 已提交峰值 260.97 → 237.46 MiB，Chrome 进程组工作集采样峰值 1,361.83 → 1,389.29 MiB。进程内存和 GPU 帧耗时未降低。另用相同进程工作集口径密集采样 sharp 档，八图两轮峰值 1,479,741,440 → 1,495,695,360 字节，无法保证跨设备峰值。
+
+### 校园赛道出弯检查点
+
+- **弯内切草**　武汉理工、广工和郑大的 18 条固定赛道有 62 个编号检查点移向出弯段。正跑和反跑都可以先切过弯内草地再回线过门。三校路线工坊也采用这套布置。起终点、门宽、过门判定、种子赛和周赛保持原样。门位变动的路线沿用原分享码，成绩和影子按布局区分。
+- **布置与基线**　`src/data/campus-survey.js`、`src/world/maps/campuses/{checkpoints,layout,upland}.js`、`src/world/{geometry,seed-courses}.js` 和 `src/race/course-variants.js` 按行驶方向选择门位，多圈复用对应方向的里程。以干净的 v5.8.1（18350dd）运行 `node scripts/verify-esm-parity.mjs --capture-from=<检出目录>`，逐门核对后更新 `scripts/fixtures/{campus-courses,whut-courses,map-registered-regression}.json` 中的门位、对应标高、摘要、影子布局及分段。原路网、地图修订、赛道长度、基准总用时和奖牌门槛不变。
+- **实骑与回归**　`npm run build`、`node scripts/verify-all.mjs --skip-build --file=…` 选出的 18 项检查（含 lint、typecheck、地图、资产上传及浏览器）通过。三校固定赛正反向和多圈共 52 次完赛，无漏门或复位。`scripts/verify-campuses.mjs` 另验四个弯道在固定赛和工坊中的双向切草。武理追加 `--whut` 配合 `--generated`、`--opponents`、`--activities`、`--browser` 及 `--browser --platform=mobile` 分别通过。`node scripts/verify-four-player.mjs --campus=whut --course=morning --drive --rush --network-only` 四人通过全部八门并结算。
+- **共享契约与硬件**　`node scripts/verify-all.mjs --skip-build --checks=runtime-architecture,personal-results,route-builder-chase,map-registration,map-packages,deterministic-race,career,whut-day,maps-shunde2` 及 `--checks=data,assets,save,online,properties,replay-record,ride-controls,district-chase` 通过。`node scripts/verify-player-performance.mjs --map=whut --section=morning,640 --desktop-only --hardware --require-target` 和 `node scripts/verify-performance.mjs --hardware --route --memory` 通过。
+
 ## 5.8.2 — 压弯碰撞与第一人称皮肤
 
 - **压弯撞击后自然回正**　四种车在重撞、侧滑失控或落地失误时保留原来的倾角，随后逐渐回稳。车把继续跟手，停住时不会自动掉头。还在向前滑时，转向会在约 0.3 秒内逐渐恢复，重撞后最迟约半秒可继续驾驶。

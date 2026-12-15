@@ -8,23 +8,38 @@ void main() {
   gl_Position = vec4(vUv * 2.0 - 1.0, 0.0, 1.0);
 }`;
 
-const SSAO_FRAGMENT = `#version 300 es
+// SSAO and the first/last Bloom filters have the same sample grid. Each
+// filter keeps its own texture format even when both run in one invocation.
+/** @param {string} bloom @param {string} [ao] */
+function filterFragment(bloom, ao = '') {
+  return `#version 300 es
 precision highp float;
 in vec2 vUv;
-uniform sampler2D uDepth;
-uniform vec2 uTexel;
-uniform vec2 uTangent;
-uniform vec2 uClip;
-out vec4 pixel;
-
-float ign(vec2 xy) {
-  return fract(52.9829189 * fract(dot(xy, vec2(0.06711056, 0.00583715))));
+${bloom}
+${ao}
+layout(location=0) out vec4 pixel;
+${bloom && ao ? 'layout(location=1) out vec4 highlight;' : ''}
+void main() {
+  pixel = ${ao ? 'occlusion' : 'glow'}();
+  ${bloom && ao ? 'highlight = glow();' : ''}
+}`;
 }
 
+const DEPTH = `
+uniform highp sampler2D uDepth;
+uniform vec2 uStep;
+uniform vec2 uClip;
 float linearize(float d) {
   float n = uClip.x, f = uClip.y;
   float ndc = d * 2.0 - 1.0;
   return (2.0 * n * f) / max(f + n - ndc * (f - n), 1e-4);
+}`;
+
+const SSAO_FRAGMENT = `${DEPTH}
+uniform vec2 uTangent;
+
+float ign(vec2 xy) {
+  return fract(52.9829189 * fract(dot(xy, vec2(0.06711056, 0.00583715))));
 }
 
 vec3 viewPosAt(vec2 uv, float z) {
@@ -32,30 +47,28 @@ vec3 viewPosAt(vec2 uv, float z) {
   return vec3(ndc.x * uTangent.x * z, ndc.y * uTangent.y * z, -z);
 }
 
-void main() {
+vec4 occlusion() {
   float dC = texture(uDepth, vUv).r;
   if (dC >= 0.9999) {
-    pixel = vec4(1.0);
-    return;
+    return vec4(1.0);
   }
   float zC = linearize(dC);
   if (zC > 92.0) {
-    pixel = vec4(1.0);
-    return;
+    return vec4(1.0);
   }
   vec3 pC = viewPosAt(vUv, zC);
 
-  float zL = linearize(texture(uDepth, vUv - vec2(uTexel.x, 0.0)).r);
-  float zR = linearize(texture(uDepth, vUv + vec2(uTexel.x, 0.0)).r);
-  float zD = linearize(texture(uDepth, vUv - vec2(0.0, uTexel.y)).r);
-  float zU = linearize(texture(uDepth, vUv + vec2(0.0, uTexel.y)).r);
+  float zL = linearize(texture(uDepth, vUv - vec2(uStep.x, 0.0)).r);
+  float zR = linearize(texture(uDepth, vUv + vec2(uStep.x, 0.0)).r);
+  float zD = linearize(texture(uDepth, vUv - vec2(0.0, uStep.y)).r);
+  float zU = linearize(texture(uDepth, vUv + vec2(0.0, uStep.y)).r);
 
   vec3 dX = abs(zR - zC) < abs(zC - zL)
-    ? viewPosAt(vUv + vec2(uTexel.x, 0.0), zR) - pC
-    : pC - viewPosAt(vUv - vec2(uTexel.x, 0.0), zL);
+    ? viewPosAt(vUv + vec2(uStep.x, 0.0), zR) - pC
+    : pC - viewPosAt(vUv - vec2(uStep.x, 0.0), zL);
   vec3 dY = abs(zU - zC) < abs(zC - zD)
-    ? viewPosAt(vUv + vec2(0.0, uTexel.y), zU) - pC
-    : pC - viewPosAt(vUv - vec2(0.0, uTexel.y), zD);
+    ? viewPosAt(vUv + vec2(0.0, uStep.y), zU) - pC
+    : pC - viewPosAt(vUv - vec2(0.0, uStep.y), zD);
   vec3 n = normalize(cross(dX, dY));
 
   vec3 upVec = abs(n.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
@@ -93,36 +106,23 @@ void main() {
   float ao = 1.0 - (occ / 8.0) * 0.82;
   float distFade = smoothstep(52.0, 92.0, zC);
   ao = mix(clamp(ao, 0.22, 1.0), 1.0, distFade);
-  pixel = vec4(ao, 0.0, 0.0, 1.0);
+  return vec4(ao, 0.0, 0.0, 1.0);
 }`;
 
-const SSAO_BLUR_FRAGMENT = `#version 300 es
-precision highp float;
-in vec2 vUv;
+const SSAO_BLUR_FRAGMENT = `${DEPTH}
 uniform sampler2D uAo;
-uniform sampler2D uDepth;
-uniform vec2 uTexel;
-uniform vec2 uClip;
-out vec4 pixel;
 
-float linearize(float d) {
-  float n = uClip.x, f = uClip.y;
-  float ndc = d * 2.0 - 1.0;
-  return (2.0 * n * f) / max(f + n - ndc * (f - n), 1e-4);
-}
-
-void main() {
+vec4 occlusion() {
   float dC = texture(uDepth, vUv).r;
   if (dC >= 0.9999) {
-    pixel = vec4(1.0);
-    return;
+    return vec4(1.0);
   }
   float zC = linearize(dC);
   float sum = 0.0;
   float weightSum = 0.0;
   for (int y = -1; y <= 1; y++) {
     for (int x = -1; x <= 1; x++) {
-      vec2 uv = vUv + vec2(float(x), float(y)) * uTexel * 1.5;
+      vec2 uv = vUv + vec2(float(x), float(y)) * uStep * 1.5;
       float ao = texture(uAo, uv).r;
       float zS = linearize(texture(uDepth, uv).r);
       float w = exp(-abs(zS - zC) * 1.4) * (x == 0 && y == 0 ? 2.0 : 1.0);
@@ -130,20 +130,17 @@ void main() {
       weightSum += w;
     }
   }
-  pixel = vec4(sum / max(weightSum, 1e-4), 0.0, 0.0, 1.0);
+  return vec4(sum / max(weightSum, 1e-4), 0.0, 0.0, 1.0);
 }`;
 
-const BLOOM_PREFILTER_FRAGMENT = `#version 300 es
-precision highp float;
-in vec2 vUv;
+const BLOOM_PREFILTER_FRAGMENT = `
 uniform sampler2D uSource;
 uniform vec2 uTexel;
 uniform vec3 uParams;
-out vec4 pixel;
 vec3 safeSample(vec2 uv) {
   return min(texture(uSource, clamp(uv, uTexel * 0.5, 1.0 - uTexel * 0.5)).rgb, vec3(10.0));
 }
-void main() {
+vec4 glow() {
   vec3 c = safeSample(vUv) * 0.5
     + (safeSample(vUv + vec2(-1.0, -1.0) * uTexel)
      + safeSample(vUv + vec2( 1.0, -1.0) * uTexel)
@@ -155,7 +152,7 @@ void main() {
   float soft = clamp(br - threshold + knee, 0.0, 2.0 * knee);
   soft = (soft * soft) / (4.0 * knee + 1e-4);
   float contrib = max(soft, br - threshold) / max(br, 1e-4);
-  pixel = vec4(c * max(contrib, 0.0), 1.0);
+  return vec4(c * max(contrib, 0.0), 1.0);
 }`;
 
 const BLOOM_DOWN_FRAGMENT = `#version 300 es
@@ -173,15 +170,12 @@ void main() {
   pixel = vec4(sum * 0.125, 1.0);
 }`;
 
-const BLOOM_UP_FRAGMENT = `#version 300 es
-precision highp float;
-in vec2 vUv;
+const BLOOM_UP_FRAGMENT = `
 uniform sampler2D uSource;
 uniform sampler2D uDetail;
 uniform vec2 uTexel;
 uniform float uBlend;
-out vec4 pixel;
-void main() {
+vec4 glow() {
   vec3 sum = texture(uSource, vUv + vec2(-uTexel.x * 2.0, 0.0)).rgb;
   sum += texture(uSource, vUv + vec2( uTexel.x * 2.0, 0.0)).rgb;
   sum += texture(uSource, vUv + vec2(0.0, -uTexel.y * 2.0)).rgb;
@@ -191,28 +185,25 @@ void main() {
   sum += texture(uSource, vUv + vec2(-uTexel.x,  uTexel.y)).rgb * 2.0;
   sum += texture(uSource, vUv + vec2( uTexel.x,  uTexel.y)).rgb * 2.0;
   vec3 base = texture(uDetail, vUv).rgb;
-  pixel = vec4(mix(base, sum / 12.0, uBlend), 1.0);
+  return vec4(mix(base, sum / 12.0, uBlend), 1.0);
 }`;
 
 // The FXAA tone cache uses the same RGB10_A2 scale when writing and reading samples.
 const toneCacheScale = 15 / 16;
 
-const PRESENT_FRAGMENT = `#version 300 es
+const PRESENT_HEADER = `#version 300 es
 precision highp float;
 in vec2 vUv;
+out vec4 pixel;
+`;
+
+const AGX = `
 uniform sampler2D uSource;
 uniform sampler2D uBloom;
 uniform sampler2D uAo;
-uniform vec2 uTexel;
 uniform float uExposure;
 uniform float uBloomStrength;
 uniform float uAoStrength;
-uniform float uOutputScale;
-uniform int uFxaa;
-#ifdef FXAA_TONE_CACHE
-uniform highp sampler2D uToneCache;
-#endif
-out vec4 pixel;
 
 const mat3 agxMat = mat3(
   0.842479062253094,  0.0423282422610123, 0.0423756549057051,
@@ -232,8 +223,7 @@ vec3 agxContrast(vec3 x) {
     - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232;
 }
 
-vec3 toneAgx(vec2 uv) {
-  vec3 hdr = texture(uSource, uv).rgb;
+vec3 toneAgx(vec2 uv, vec3 hdr) {
   float ao = texture(uAo, uv).r;
   float lumaHdr = dot(hdr, vec3(0.2126, 0.7152, 0.0722));
   float aoMix = mix(1.0, ao, uAoStrength * (1.0 - 0.35 * clamp(lumaHdr, 0.0, 1.0)));
@@ -242,40 +232,48 @@ vec3 toneAgx(vec2 uv) {
   vec3 val = agxMat * max(hdr, vec3(1e-6));
   val = clamp(log2(val), -12.47393, 4.026069);
   val = (val + 12.47393) / 16.5;
-  return clamp(agxMatInv * agxContrast(val), 0.0, 1.0);
-}
+  vec3 display = clamp(agxMatInv * agxContrast(val), 0.0, 1.0);
+  // Anchor black and diffuse white, keeping a little more colour in the
+  // sunlit midtones. Leave the toe open in rain and under street lamps.
+  float luma = dot(display,vec3(0.2126,0.7152,0.0722));
+  vec3 grade = (display-0.48)*0.38 + (display-luma)*0.24;
+  return display + display*(1.0-display)*grade;
+}`;
 
+// Keep the nine-probe fallback out of the full-screen tone program. Even
+// with a reduced scissor the viewport and the HDR texture have equal sizes.
+const TONE_FRAGMENT = `${PRESENT_HEADER}${AGX}
+uniform float uOutputScale;
+void main() {
+  vec3 hdr = texelFetch(uSource, ivec2(gl_FragCoord.xy), 0).rgb;
+  pixel = vec4(toneAgx(vUv, hdr) * uOutputScale, 1.0);
+}`;
+
+const CACHED_PROBES = `
+uniform highp sampler2D uToneCache;
+vec3 probe(ivec2 offset) {
+  ivec2 last = textureSize(uToneCache, 0) - ivec2(1);
+  ivec2 coord = clamp(ivec2(gl_FragCoord.xy) + offset, ivec2(0), last);
+  return texelFetch(uToneCache, coord, 0).rgb / ${toneCacheScale};
+}
+vec3 edgeColor(vec2 uv) {
+  return texture(uToneCache, uv).rgb / ${toneCacheScale};
+}`;
+
+const DIRECT_PROBES = `${AGX}
+vec3 edgeColor(vec2 uv) { return toneAgx(uv, texture(uSource, uv).rgb); }
+vec3 probe(ivec2 offset) { return edgeColor(vUv + vec2(offset) * uTexel); }`;
+
+const FXAA = `
 float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 
-vec3 fxaaProbe(vec2 offset) {
-#ifdef FXAA_TONE_CACHE
-  ivec2 last = textureSize(uToneCache, 0) - ivec2(1);
-  ivec2 coord = clamp(ivec2(gl_FragCoord.xy) + ivec2(offset), ivec2(0), last);
-  return texelFetch(uToneCache, coord, 0).rgb / ${toneCacheScale};
-#else
-  return toneAgx(vUv + offset * uTexel);
-#endif
-}
-
-vec3 edgeColor(vec2 p) {
-#ifdef FXAA_TONE_CACHE
-  return texture(uToneCache,p).rgb / ${toneCacheScale};
-#else
-  return toneAgx(p);
-#endif
-}
-
 void main() {
-  if (uFxaa == 0) {
-    pixel = vec4(toneAgx(vUv) * uOutputScale, 1.0);
-    return;
-  }
-  vec3 center = fxaaProbe(vec2(0.0));
+  vec3 center = probe(ivec2(0));
   float m = luma(center);
-  float nw = luma(fxaaProbe(vec2(-1.0,  1.0)));
-  float ne = luma(fxaaProbe(vec2( 1.0,  1.0)));
-  float sw = luma(fxaaProbe(vec2(-1.0, -1.0)));
-  float se = luma(fxaaProbe(vec2( 1.0, -1.0)));
+  float nw = luma(probe(ivec2(-1,  1)));
+  float ne = luma(probe(ivec2( 1,  1)));
+  float sw = luma(probe(ivec2(-1, -1)));
+  float se = luma(probe(ivec2( 1, -1)));
   float lo = min(m, min(min(nw, ne), min(sw, se)));
   float hi = max(m, max(max(nw, ne), max(sw, se)));
   if (hi - lo < max(0.024, hi * 0.115)) {
@@ -329,25 +327,78 @@ export function createPostProcess(gl, program) {
     } catch { return []; }
   })();
 
-  const ssaoProg = program(FULLSCREEN_VERTEX, SSAO_FRAGMENT, ['uDepth', 'uTexel', 'uTangent', 'uClip']);
-  const ssaoBlurProg = program(FULLSCREEN_VERTEX, SSAO_BLUR_FRAGMENT, ['uAo', 'uDepth', 'uTexel', 'uClip']);
-  const prefilterProg = program(FULLSCREEN_VERTEX, BLOOM_PREFILTER_FRAGMENT, ['uSource', 'uTexel', 'uParams']);
-  const downProg = program(FULLSCREEN_VERTEX, BLOOM_DOWN_FRAGMENT, ['uSource', 'uTexel']);
-  const upProg = program(FULLSCREEN_VERTEX, BLOOM_UP_FRAGMENT, ['uSource', 'uDetail', 'uTexel', 'uBlend']);
-  const presentUniforms = [
-    'uSource', 'uBloom', 'uAo', 'uTexel', 'uExposure', 'uBloomStrength', 'uAoStrength', 'uOutputScale', 'uFxaa',
-  ];
-  const presentProg = program(FULLSCREEN_VERTEX, PRESENT_FRAGMENT, presentUniforms);
-  const cachedFxaaProg = program(FULLSCREEN_VERTEX,
-    PRESENT_FRAGMENT.replace('precision highp float;', '#define FXAA_TONE_CACHE\nprecision highp float;'),
-    [...presentUniforms, 'uToneCache']);
-  for (const { p, u } of [presentProg, cachedFxaaProg]) {
-    gl.useProgram(p);
+  /** @typedef {ReturnType<typeof program>['u']} Uniforms */
+
+  // A compact viewport never needs the AO or multilevel Bloom programs.
+  // Keep each linked program across later size, AA and quality transitions.
+  /** @param {string} fragment @param {string[]} names @param {(u:Uniforms)=>void} configure */
+  function pass(fragment, names, configure) {
+    /** @type {ReturnType<typeof program> | undefined} */
+    let linked;
+    return () => {
+      const first = !linked;
+      linked ??= program(FULLSCREEN_VERTEX, fragment, names);
+      gl.useProgram(linked.p);
+      if (first) configure(linked.u);
+      return linked.u;
+    };
+  }
+
+  /** @param {boolean} paired */
+  function occlusionPrograms(paired) {
+    const first = program(FULLSCREEN_VERTEX, filterFragment(paired ? BLOOM_PREFILTER_FRAGMENT : '', SSAO_FRAGMENT),
+      ['uDepth', 'uStep', 'uTangent', 'uClip', 'uSource', 'uTexel', 'uParams']);
+    let last;
+    try {
+      last = program(FULLSCREEN_VERTEX, filterFragment(paired ? BLOOM_UP_FRAGMENT : '', SSAO_BLUR_FRAGMENT),
+        ['uAo', 'uDepth', 'uStep', 'uClip', 'uSource', 'uDetail', 'uTexel', 'uBlend']);
+    } catch (error) {
+      gl.deleteProgram(first.p);
+      throw error;
+    }
+    gl.useProgram(first.p);
+    gl.uniform1i(first.u.uDepth, 2);
+    if (paired) {
+      gl.uniform1i(first.u.uSource, 0);
+      gl.uniform3f(first.u.uParams, 1.35, 0.35, 0.0);
+    }
+    gl.useProgram(last.p);
+    gl.uniform1i(last.u.uDepth, 2);
+    gl.uniform1i(last.u.uAo, 3);
+    if (paired) {
+      gl.uniform1i(last.u.uSource, 0);
+      gl.uniform1i(last.u.uDetail, 1);
+      gl.uniform1f(last.u.uBlend, 0.52);
+    }
+    return { first, last, paired };
+  }
+
+  /** @type {ReturnType<typeof occlusionPrograms> | undefined} */
+  let separate;
+  /** @type {ReturnType<typeof occlusionPrograms> | undefined} */
+  let filters;
+  let pairUnsupported = false;
+  const prefilter = pass(filterFragment(BLOOM_PREFILTER_FRAGMENT), ['uSource', 'uTexel', 'uParams'], u => {
+    gl.uniform1i(u.uSource, 0);
+    gl.uniform3f(u.uParams, 1.35, 0.35, 0.0);
+  });
+  const down = pass(BLOOM_DOWN_FRAGMENT, ['uSource', 'uTexel'], u => gl.uniform1i(u.uSource, 0));
+  const up = pass(filterFragment(BLOOM_UP_FRAGMENT), ['uSource', 'uDetail', 'uTexel', 'uBlend'], u => {
+    gl.uniform1i(u.uSource, 0);
+    gl.uniform1i(u.uDetail, 1);
+  });
+  const hdrUniforms = ['uSource', 'uBloom', 'uAo', 'uExposure', 'uBloomStrength', 'uAoStrength'];
+  /** @param {Uniforms} u */
+  function hdrSamplers(u) {
     gl.uniform1i(u.uSource, 0);
     gl.uniform1i(u.uBloom, 1);
     gl.uniform1i(u.uAo, 2);
-    if (u.uToneCache) gl.uniform1i(u.uToneCache, 3);
   }
+  const tone = pass(TONE_FRAGMENT, [...hdrUniforms, 'uOutputScale'], hdrSamplers);
+  const fxaaHeader = PRESENT_HEADER + 'uniform vec2 uTexel;\n';
+  const cachedFxaa = pass(fxaaHeader + CACHED_PROBES + FXAA, ['uTexel', 'uToneCache'], u => gl.uniform1i(u.uToneCache, 3));
+  const directFxaa = pass(fxaaHeader + DIRECT_PROBES + FXAA, [...hdrUniforms, 'uTexel'], hdrSamplers);
+  tone();
 
   const whiteTex = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, whiteTex);
@@ -365,11 +416,14 @@ export function createPostProcess(gl, program) {
     ready: false,
   };
   const ssao = {
+    pair: false,
     raw: createMip(),
     blur: createMip(),
     ready: false,
   };
   const toneCache = createMip();
+  const sampleAttachments = [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT];
+  const depthAttachment = [gl.DEPTH_ATTACHMENT];
 
   /** @returns {{resolve:WebGLFramebuffer|null, color:WebGLTexture|null, depthTex:WebGLTexture|null,
    * msaa:WebGLFramebuffer|null, sampleColor:WebGLRenderbuffer|null, sampleDepth:WebGLRenderbuffer|null}} */
@@ -442,7 +496,7 @@ export function createPostProcess(gl, program) {
     Object.assign(scene, emptyTargets(), { valid: false, width: 0, height: 0, mode: '' });
     for (const mip of [bloom.nearMip, bloom.middleMip, bloom.farMip, bloom.upMiddle, bloom.upNear,
       ssao.raw, ssao.blur, toneCache]) releaseMip(mip);
-    ssao.ready = bloom.ready = false;
+    ssao.pair = ssao.ready = bloom.ready = false;
   }
 
   // The default framebuffer includes depth and can still display the
@@ -454,8 +508,23 @@ export function createPostProcess(gl, program) {
     return null;
   }
 
+  /** @param {Mip} target @param {WebGLTexture|null} tex */
+  function pairTarget(target, tex) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target.fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, tex, 0);
+    gl.drawBuffers(tex ? [gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1] : [gl.COLOR_ATTACHMENT0]);
+    return !tex || gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+  }
+
   /** @param {number} width @param {number} height @param {boolean} compact @param {boolean} effects */
   function configureEffects(width, height, compact, effects) {
+    // Detach before resizing either texture: a half-resized framebuffer
+    // isn't necessarily complete. Keep the two independent paths as fallback.
+    if (ssao.pair) {
+      pairTarget(ssao.raw, null);
+      pairTarget(ssao.blur, null);
+      ssao.pair = false;
+    }
     const w4 = Math.max(2, width >> 2), h4 = Math.max(2, height >> 2);
     const w8 = Math.max(2, width >> 3), h8 = Math.max(2, height >> 3);
     bloom.ready = effects && ensureMip(bloom.nearMip, w4, h4);
@@ -467,6 +536,17 @@ export function createPostProcess(gl, program) {
         ensureMip(bloom.upMiddle, w8, h8) && ensureMip(bloom.upNear, w4, h4) && bloom.ready;
       ssao.ready = ensureMip(ssao.raw, w4, h4, gl.R8, gl.RED, gl.UNSIGNED_BYTE) &&
         ensureMip(ssao.blur, w4, h4, gl.R8, gl.RED, gl.UNSIGNED_BYTE);
+      if (!filters && !pairUnsupported && ssao.ready && bloom.ready) {
+        try { filters = occlusionPrograms(true); }
+        catch { pairUnsupported = true; }
+      }
+      if (filters && ssao.ready && bloom.ready) {
+        ssao.pair = pairTarget(ssao.raw, bloom.nearMip.tex) && pairTarget(ssao.blur, bloom.upNear.tex);
+        if (!ssao.pair) {
+          pairTarget(ssao.raw, null);
+          pairTarget(ssao.blur, null);
+        }
+      }
     } else {
       for (const mip of [bloom.middleMip, bloom.farMip, bloom.upMiddle, bloom.upNear, ssao.raw, ssao.blur]) releaseMip(mip);
     }
@@ -497,25 +577,27 @@ export function createPostProcess(gl, program) {
     const effectsChanged = scene.compact !== compact || scene.effects !== effects;
     if (sizeChanged || scene.mode !== mode || effectsChanged) {
       if (sizeChanged || scene.mode !== mode) releaseSamples();
-      if (mode === 'off') releaseMip(toneCache);
+      // On a downsize, discard the larger old targets before allocating the
+      // next multisample pair. Neither attachment carries data across frames.
+      const shrinking = sizeChanged && scene.width * scene.height > width * height;
+      if (mode === 'off' || shrinking) releaseMip(toneCache);
+      if (shrinking && scene.depthTex) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, scene.resolve);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, null, 0);
+        gl.deleteTexture(scene.depthTex);
+        scene.depthTex = null;
+      }
       scene.compact = compact;
       scene.effects = effects;
       scene.width = width; scene.height = height; scene.mode = mode;
       if (sizeChanged) {
         scene.resolve ??= gl.createFramebuffer();
         scene.color ??= gl.createTexture();
-        scene.depthTex ??= gl.createTexture();
-        if (!scene.resolve || !scene.color || !scene.depthTex) return rejectScene();
+        if (!scene.resolve || !scene.color) return rejectScene();
         configureTex(scene.color, width, height, hdrSpec.internalFormat, hdrSpec.format, hdrSpec.type, gl.LINEAR);
-        configureTex(scene.depthTex, width, height, gl.DEPTH_COMPONENT24, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, gl.NEAREST);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.NONE);
         gl.bindFramebuffer(gl.FRAMEBUFFER, scene.resolve);
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, scene.color, 0);
-        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, scene.depthTex, 0);
-        scene.valid = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
-        if (!scene.valid) return rejectScene();
-      }
-      if (!scene.valid) return null;
+      } else if (!scene.valid) return null;
       if (sizeChanged || effectsChanged) configureEffects(width, height, compact, effects);
       if (!scene.samples && (mode === 'msaa' || mode === 'msaa2')) {
         scene.msaa = gl.createFramebuffer();
@@ -534,6 +616,35 @@ export function createPostProcess(gl, program) {
         }
         if (!scene.samples) releaseSamples();
       }
+      // MSAA already supplies per-sample depth. The resolve target only
+      // needs a full-sized depth texture for SSAO or single-sample drawing.
+      const needsDepth = !scene.samples || ssao.ready;
+      if (sizeChanged || needsDepth !== Boolean(scene.depthTex)) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, scene.resolve);
+        if (needsDepth) {
+          scene.depthTex ??= gl.createTexture();
+          if (!scene.depthTex) return rejectScene();
+          configureTex(scene.depthTex, width, height, gl.DEPTH_COMPONENT24, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, gl.NEAREST);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.NONE);
+        } else if (scene.depthTex) {
+          gl.deleteTexture(scene.depthTex);
+          scene.depthTex = null;
+        }
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, scene.depthTex, 0);
+        scene.valid = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+        if (!scene.valid) return rejectScene();
+      }
+      // Link while configuring the targets, before submitting any scene
+      // draws. Subsequent visits and automatic scale changes reuse the links.
+      if (bloom.ready) {
+        if (!ssao.pair) prefilter();
+        if (!compact) { down(); up(); }
+      }
+      if (ssao.ready && !ssao.pair) separate ??= occlusionPrograms(false);
+      if (mode !== 'off') {
+        if (ensureMip(toneCache, width, height, gl.RGB10_A2, gl.RGBA, gl.UNSIGNED_INT_2_10_10_10_REV)) cachedFxaa();
+        else directFxaa();
+      }
     }
     if (!scene.valid) return null;
     scene.reduced = scale < 1;
@@ -545,19 +656,17 @@ export function createPostProcess(gl, program) {
   }
 
   /**
-   * @param {ReturnType<typeof program>} pipeline
    * @param {number} width @param {number} height
    * @param {number} exposure @param {number} bloomStrength @param {number} aoStrength
-   * @param {boolean} fxaa
+   * @param {boolean} direct
    */
-  function drawPresent({ p, u }, width, height, exposure, bloomStrength, aoStrength, fxaa, outputScale = 1) {
-    gl.useProgram(p);
-    gl.uniform2f(u.uTexel, 1 / width, 1 / height);
+  function drawPresent(width, height, exposure, bloomStrength, aoStrength, direct, outputScale = 1) {
+    const u = direct ? directFxaa() : tone();
+    if (direct) gl.uniform2f(u.uTexel, 1 / width, 1 / height);
+    else gl.uniform1f(u.uOutputScale, outputScale);
     gl.uniform1f(u.uExposure, exposure);
     gl.uniform1f(u.uBloomStrength, bloomStrength);
     gl.uniform1f(u.uAoStrength, aoStrength);
-    gl.uniform1f(u.uOutputScale, outputScale);
-    gl.uniform1i(u.uFxaa, fxaa ? 1 : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
@@ -575,9 +684,9 @@ export function createPostProcess(gl, program) {
       gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height,
         gl.COLOR_BUFFER_BIT | (runSsao ? gl.DEPTH_BUFFER_BIT : 0), gl.NEAREST);
       // Neither per-sample attachment is read again. Tile GPUs can discard both.
-      gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT]);
+      gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, sampleAttachments);
     } else if (!runSsao) {
-      gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH_ATTACHMENT]);
+      gl.invalidateFramebuffer(gl.FRAMEBUFFER, depthAttachment);
     }
 
     gl.disable(gl.DEPTH_TEST);
@@ -594,7 +703,7 @@ export function createPostProcess(gl, program) {
       bindTex(0, scene.color);
       bindTex(1, whiteTex);
       bindTex(2, whiteTex);
-      drawPresent(presentProg, width, height, exposure, 0, 0, false);
+      drawPresent(width, height, exposure, 0, 0, false);
       gl.disable(gl.SCISSOR_TEST);
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
       gl.blitFramebuffer(0, 0, viewWidth, viewHeight, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.LINEAR);
@@ -606,33 +715,40 @@ export function createPostProcess(gl, program) {
     if (runSsao) {
       const tangent = /** @type {number[]} */ (camera.tangent);
       const near = camera.near ?? 0.56, far = camera.far ?? 1200;
+      const { first, last, paired } = ssao.pair && filters ? filters : (separate ??= occlusionPrograms(false));
       gl.bindFramebuffer(gl.FRAMEBUFFER, ssao.raw.fbo);
       gl.viewport(0, 0, ssao.raw.w, ssao.raw.h);
-      gl.useProgram(ssaoProg.p);
-      bindTex(0, scene.depthTex);
-      gl.uniform1i(ssaoProg.u.uDepth, 0);
-      gl.uniform2f(ssaoProg.u.uTexel, 1 / ssao.raw.w, 1 / ssao.raw.h);
-      gl.uniform2f(ssaoProg.u.uTangent, tangent[0], tangent[1]);
-      gl.uniform2f(ssaoProg.u.uClip, near, far);
+      gl.useProgram(first.p);
+      bindTex(2, scene.depthTex);
+      gl.uniform2f(first.u.uStep, 1 / ssao.raw.w, 1 / ssao.raw.h);
+      gl.uniform2f(first.u.uTangent, tangent[0], tangent[1]);
+      gl.uniform2f(first.u.uClip, near, far);
+      if (paired) {
+        bindTex(0, scene.color);
+        gl.uniform2f(first.u.uTexel, 1 / width, 1 / height);
+      }
       gl.drawArrays(gl.TRIANGLES, 0, 3);
 
+      if (paired) drawMiddle();
       gl.bindFramebuffer(gl.FRAMEBUFFER, ssao.blur.fbo);
-      gl.viewport(0, 0, ssao.blur.w, ssao.blur.h);
-      gl.useProgram(ssaoBlurProg.p);
-      bindTex(0, ssao.raw.tex);
-      bindTex(1, scene.depthTex);
-      gl.uniform1i(ssaoBlurProg.u.uAo, 0);
-      gl.uniform1i(ssaoBlurProg.u.uDepth, 1);
-      gl.uniform2f(ssaoBlurProg.u.uTexel, 1 / ssao.blur.w, 1 / ssao.blur.h);
-      gl.uniform2f(ssaoBlurProg.u.uClip, near, far);
+      gl.useProgram(last.p);
+      bindTex(3, ssao.raw.tex);
+      gl.uniform2f(last.u.uStep, 1 / ssao.blur.w, 1 / ssao.blur.h);
+      gl.uniform2f(last.u.uClip, near, far);
+      if (paired) {
+        gl.viewport(0, 0, ssao.blur.w, ssao.blur.h);
+        bindTex(0, bloom.upMiddle.tex);
+        bindTex(1, bloom.nearMip.tex);
+        gl.uniform2f(last.u.uTexel, 1 / bloom.upMiddle.w, 1 / bloom.upMiddle.h);
+      }
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
 
-    drawBloom(width, height);
+    if (!runSsao || !ssao.pair) drawBloom(width, height);
 
     // Reuse tone-mapped pixel centers for the five FXAA edge probes.
     const fxaa = aa !== 'off';
-    const useToneCache = fxaa && ensureMip(toneCache, width, height, gl.RGB10_A2, gl.RGBA, gl.UNSIGNED_INT_2_10_10_10_REV);
+    const useToneCache = fxaa && toneCache.valid;
     const presentAoStrength = runSsao ? aoStrength : 0;
     const presentBloomStrength = bloom.ready ? bloomStrength : 0;
     gl.viewport(0, 0, width, height);
@@ -641,11 +757,16 @@ export function createPostProcess(gl, program) {
     bindTex(2, runSsao ? ssao.blur.tex : whiteTex);
     if (useToneCache) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, toneCache.fbo);
-      drawPresent(presentProg, width, height, exposure, presentBloomStrength, presentAoStrength, false, toneCacheScale);
+      drawPresent(width, height, exposure, presentBloomStrength, presentAoStrength, false, toneCacheScale);
       bindTex(3, toneCache.tex);
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    drawPresent(useToneCache ? cachedFxaaProg : presentProg, width, height, exposure, presentBloomStrength, presentAoStrength, fxaa);
+    if (useToneCache) {
+      gl.uniform2f(cachedFxaa().uTexel, 1 / width, 1 / height);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    } else {
+      drawPresent(width, height, exposure, presentBloomStrength, presentAoStrength, fxaa);
+    }
     gl.enable(gl.DEPTH_TEST);
     return true;
   }
@@ -655,46 +776,45 @@ export function createPostProcess(gl, program) {
     if (!bloom.ready) return;
     gl.bindFramebuffer(gl.FRAMEBUFFER, bloom.nearMip.fbo);
     gl.viewport(0, 0, bloom.nearMip.w, bloom.nearMip.h);
-    gl.useProgram(prefilterProg.p);
+    const u = prefilter();
     bindTex(0, scene.color);
-    gl.uniform1i(prefilterProg.u.uSource, 0);
-    gl.uniform2f(prefilterProg.u.uTexel, 1 / width, 1 / height);
-    gl.uniform3f(prefilterProg.u.uParams, 1.35, 0.35, 0.0);
+    gl.uniform2f(u.uTexel, 1 / width, 1 / height);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     // At small display sizes the quarter-size highlight prefilter already spans several output pixels.
     if (!scene.compact) {
-      // 2. Downsample -> bloom.middleMip -> bloom.farMip
-      gl.useProgram(downProg.p);
-      for (const [src, dst] of [[bloom.nearMip, bloom.middleMip], [bloom.middleMip, bloom.farMip]]) {
-        gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo);
-        gl.viewport(0, 0, dst.w, dst.h);
-        bindTex(0, src.tex);
-        gl.uniform1i(downProg.u.uSource, 0);
-        gl.uniform2f(downProg.u.uTexel, 1 / src.w, 1 / src.h);
-        gl.drawArrays(gl.TRIANGLES, 0, 3);
-      }
-
-      // 3. Upsample -> bloom.upMiddle -> bloom.upNear
-      gl.useProgram(upProg.p);
-      /** @type {Array<[ReturnType<typeof createMip>, ReturnType<typeof createMip>, ReturnType<typeof createMip>, number]>} */
-      const ups = [
-        [bloom.farMip, bloom.middleMip, bloom.upMiddle, 0.55],
-        [bloom.upMiddle, bloom.nearMip, bloom.upNear, 0.52],
-      ];
-      for (const [src, detail, dst, blend] of ups) {
-        gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo);
-        gl.viewport(0, 0, dst.w, dst.h);
-        bindTex(0, src.tex);
-        bindTex(1, detail.tex);
-        gl.uniform1i(upProg.u.uSource, 0);
-        gl.uniform1i(upProg.u.uDetail, 1);
-        gl.uniform2f(upProg.u.uTexel, 1 / src.w, 1 / src.h);
-        gl.uniform1f(upProg.u.uBlend, blend);
-        gl.drawArrays(gl.TRIANGLES, 0, 3);
-      }
+      const last = drawMiddle();
+      upsample(last, bloom.upMiddle, bloom.nearMip, bloom.upNear, 0.52);
     }
+  }
 
+  function drawMiddle() {
+    const reduce = down();
+    downsample(reduce, bloom.nearMip, bloom.middleMip);
+    downsample(reduce, bloom.middleMip, bloom.farMip);
+    const expand = up();
+    upsample(expand, bloom.farMip, bloom.middleMip, bloom.upMiddle, 0.55);
+    return expand;
+  }
+
+  /** @param {Uniforms} u @param {Mip} src @param {Mip} dst */
+  function downsample(u, src, dst) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo);
+    gl.viewport(0, 0, dst.w, dst.h);
+    bindTex(0, src.tex);
+    gl.uniform2f(u.uTexel, 1 / src.w, 1 / src.h);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  /** @param {Uniforms} u @param {Mip} src @param {Mip} detail @param {Mip} dst @param {number} blend */
+  function upsample(u, src, detail, dst, blend) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo);
+    gl.viewport(0, 0, dst.w, dst.h);
+    bindTex(0, src.tex);
+    bindTex(1, detail.tex);
+    gl.uniform2f(u.uTexel, 1 / src.w, 1 / src.h);
+    gl.uniform1f(u.uBlend, blend);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
   return {

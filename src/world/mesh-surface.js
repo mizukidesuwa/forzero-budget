@@ -8,7 +8,9 @@ import { ROAD_CELL, streetCell } from './spatial-grid.js';
  * @typedef {{ cells: Map<number, SurfaceTriangle[]>, largeFaces: SurfaceTriangle[] }} SurfaceIndex
  * @typedef {import('../core/mesh-channels.js').Channel} Channel
  * @typedef {{vertices: Float64Array, indices: Uint32Array, channels?: Channel[]}} PreparedGeometry
- * @typedef {{positions: Float64Array, offsets: Uint32Array, cells: Map<number, number[]>, largeFaces: number[]}} PreparedIndex
+ * @typedef {{positions: Float64Array, offsets: Uint32Array | null, hardEnd: number, cells: Map<number, number[]>, largeFaces: number[]}} PreparedIndex
+ * @typedef {{mesh:{vertices:ArrayLike<number>,indices:ArrayLike<number>},from:number,to:number}} SurfaceSpan
+ * @typedef {{height:number,hard:boolean}} SurfaceHit
  */
 
 /** @type {readonly SurfaceTriangle[]} */
@@ -30,11 +32,42 @@ function indexOffsets(geometry, limit) {
   const channel = geometry.channels?.[0];
   const v = channel?.values ?? geometry.vertices;
   const ix = geometry.indices.map(i => channel ? channel.ids[i]*3 : i*11);
+  return indexPacked(v,ix,limit,0);
+}
+
+/** Paving layers disappear immediately after upload. Copy only upward-facing
+ * XYZ triples in draw order, retaining the binary64 coordinates and the
+ * exact boundary between hard patches and overlaid lawns.
+ * @param {SurfaceSpan[]} asphalt @param {SurfaceSpan[]} lawns @returns {PreparedIndex}
+ */
+export function indexPaving(asphalt,lawns) {
+  const spans = asphalt.concat(lawns);
+  const capacity = spans.reduce((n,span)=>n+span.to-span.from,0)*3;
+  const positions = new Float64Array(capacity);
+  let end = 0, hardEnd = 0;
+  for (let k=0; k<spans.length; k++) {
+    const {mesh:{vertices:v,indices:ix},from,to} = spans[k];
+    for (let i=from; i<to; i+=3) {
+      const a=ix[i]*11, b=ix[i+1]*11, c=ix[i+2]*11;
+      if (v[a+4]+v[b+4]+v[c+4] < .6) continue;
+      positions[end++]=v[a]; positions[end++]=v[a+1]; positions[end++]=v[a+2];
+      positions[end++]=v[b]; positions[end++]=v[b+1]; positions[end++]=v[b+2];
+      positions[end++]=v[c]; positions[end++]=v[c+1]; positions[end++]=v[c+2];
+    }
+    if (k<asphalt.length) hardEnd=end;
+  }
+  return indexPacked(positions.subarray(0,end),null,Infinity,hardEnd);
+}
+
+/** @param {Float64Array} v @param {Uint32Array | null} ix
+ * @param {number} limit @param {number} hardEnd @returns {PreparedIndex} */
+function indexPacked(v,ix,limit,hardEnd) {
   /** @type {Map<number, number[]>} */
   const cells = new Map();
   const largeFaces = [];
-  for (let i = 0; i < ix.length; i += 3) {
-    const a = ix[i], b = ix[i+1], c = ix[i+2];
+  const end = ix ? ix.length : v.length;
+  for (let i = 0; i < end; i += ix ? 3 : 9) {
+    const a = ix ? ix[i] : i, b = ix ? ix[i+1] : i+3, c = ix ? ix[i+2] : i+6;
     const det = (v[b]-v[a])*(v[c+2]-v[a+2]) - (v[b+2]-v[a+2])*(v[c]-v[a]);
     if (Math.abs(det) < .000001) continue;
     const left = Math.floor(Math.min(v[a], v[b], v[c]) / ROAD_CELL);
@@ -52,7 +85,7 @@ function indexOffsets(geometry, limit) {
       else cells.set(key, [i]);
     }
   }
-  return {positions: v, offsets: ix, cells, largeFaces};
+  return {positions: v, offsets: ix, hardEnd, cells, largeFaces};
 }
 
 /**
@@ -130,11 +163,12 @@ export function indexSurfaceTriangles(mesh, from, to, {
  * @param {SurfaceIndex | PreparedIndex | null | undefined} index
  * @param {number} x
  * @param {number} z
- * @returns {{ height: number, hard: boolean } | null}
+ * @param {SurfaceHit} [out] Caller-owned storage. Untouched on a miss.
+ * @returns {SurfaceHit | null}
  */
-export function sampleMeshSurface(index, x, z) {
+export function sampleMeshSurface(index, x, z, out) {
   if (!index) return null;
-  if ('offsets' in index) return samplePrepared(index, x, z);
+  if ('offsets' in index) return samplePrepared(index, x, z, out);
   const local = index.cells.get(streetCell(x, z)) ?? noFaces;
   const { largeFaces } = index, count = largeFaces.length + local.length;
   let top = -Infinity, hard = false;
@@ -151,20 +185,30 @@ export function sampleMeshSurface(index, x, z) {
       hard = face.hard;
     }
   }
-  return top === -Infinity ? null : { height: top, hard };
+  return surfaceResult(top,hard,out);
+}
+
+/** @param {number} height @param {boolean} hard @param {SurfaceHit} [out] */
+function surfaceResult(height,hard,out) {
+  if (height===-Infinity) return null;
+  if (!out) return {height,hard};
+  out.height=height;
+  out.hard=hard;
+  return out;
 }
 
 /** Match the editable path's bounds, determinant cut, arithmetic order and
- * last-hit tie rule. Prepared terrain has no hard-paving overlays.
- * @param {PreparedIndex} index @param {number} x @param {number} z
+ * last-hit tie rule. Immutable terrain references its original indexed
+ * vertices. Paving uses a consecutive stream of nine values per face.
+ * @param {PreparedIndex} index @param {number} x @param {number} z @param {SurfaceHit} [out]
  */
-function samplePrepared({positions: p, offsets: ix, cells, largeFaces}, x, z) {
+function samplePrepared({positions: p, offsets: ix, cells, largeFaces, hardEnd}, x, z, out) {
   const local = cells.get(streetCell(x, z)) ?? noOffsets;
   const count = largeFaces.length + local.length;
-  let top = -Infinity;
+  let top = -Infinity, hard = false;
   for (let j = 0; j < count; j++) {
     const i = j < largeFaces.length ? largeFaces[j] : local[j-largeFaces.length];
-    const a = ix[i], b = ix[i+1], c = ix[i+2];
+    const a = ix ? ix[i] : i, b = ix ? ix[i+1] : i+3, c = ix ? ix[i+2] : i+6;
     const ax = p[a], bx = p[b], cx = p[c];
     if (x < Math.min(ax,bx,cx) || x > Math.max(ax,bx,cx)) continue;
     const az = p[a+2], bz = p[b+2], cz = p[c+2];
@@ -176,7 +220,10 @@ function samplePrepared({positions: p, offsets: ix, cells, largeFaces}, x, z) {
     const v = (dx*(z-az) - dz*(x-ax))*inverse;
     if (u < -.00001 || v < -.00001 || u+v > 1.00001) continue;
     const y = p[a+1], height = y + u*(p[b+1]-y) + v*(p[c+1]-y);
-    if (height >= top - .00001) top = height;
+    if (height >= top - .00001) {
+      top = height;
+      hard = i < hardEnd;
+    }
   }
-  return top === -Infinity ? null : {height: top, hard: false};
+  return surfaceResult(top,hard,out);
 }

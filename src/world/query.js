@@ -72,6 +72,10 @@ export function terrainMeshHeight(x, z, campus = getActiveCampus()) {
   return revisionMeshHeight(campus, revision, x, z, getCampusProvider(campus, revision));
 }
 
+// Consumed immediately by revisionMeshHeight. No reference escapes into a
+// camera, physics step or another map revision.
+const heightSample={height:0,hard:false};
+
 /**
  * @param {string} campus @param {string | null} revision @param {number} x @param {number} z
  * @param {ReturnType<typeof getCampusProvider>} provider @param {SceneQueries} [scene]
@@ -80,7 +84,7 @@ export function terrainMeshHeight(x, z, campus = getActiveCampus()) {
 function revisionMeshHeight(campus, revision, x, z, provider, scene = worldState) {
   const obstacles = /** @type {ReturnType<typeof import('./collision-index.js').indexRidingObstacles> | null} */ (scene.ridingObstacles);
   if (obstacles && obstacles.region === campus && obstacles.mapRevision === revision) {
-    return sampleMeshSurface(obstacles.ground, x, z)?.height ?? null;
+    return sampleMeshSurface(obstacles.ground, x, z, heightSample)?.height ?? null;
   }
   return provider?.terrainMeshHeight?.(x, z) ?? null;
 }

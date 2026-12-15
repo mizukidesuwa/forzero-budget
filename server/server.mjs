@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
-import { mkdir, readdir, readFile, realpath, rename, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, realpath, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { networkInterfaces } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
@@ -875,6 +875,37 @@ export function createRideServer({page,assets,soundDir,iceServers=[{urls:'stun:s
   return server;
 }
 
+// Only the opt-in game window has its own Chrome profile. A user's normal
+// browser can already be running and must never inherit these launch options.
+async function openGameWindow(target) {
+  const local = process.env.LOCALAPPDATA;
+  if (process.platform !== 'win32' || !local) return openBrowser(target);
+  const profile = join(local,'FORZERO','GameWindow');
+  const roots = [process.env.ProgramW6432,process.env.ProgramFiles,process.env['ProgramFiles(x86)'],local];
+  for (const root of new Set(roots)) {
+    if (!root) continue;
+    const chrome = join(root,'Google','Chrome','Application','chrome.exe');
+    try {
+      if (!(await stat(chrome)).isFile()) continue;
+      await mkdir(profile,{recursive:true});
+      const child = spawn(chrome,[
+        '--user-data-dir='+profile, '--app='+target, '--no-first-run', '--no-default-browser-check',
+        '--disable-extensions', '--disable-component-extensions-with-background-pages',
+        '--disable-features=SpareRendererForSitePerProcess', '--js-flags=--optimize-for-size',
+      ],{detached:true,stdio:'ignore',windowsHide:true});
+      await new Promise((resolve,reject) => {
+        child.once('error',reject);
+        child.once('spawn',resolve);
+      });
+      child.unref();
+      return;
+    } catch (error) {
+      if (error.code!=='ENOENT') console.warn('Game window unavailable:',error.message);
+    }
+  }
+  openBrowser(target);
+}
+
 function openBrowser(target) {
   const command = process.platform==='win32' ? ['cmd',['/c','start','',target]] :
     process.platform==='darwin' ? ['open',[target]] : ['xdg-open',[target]];
@@ -899,7 +930,7 @@ async function listenWithFallback(server,host,requestedPort,allowFallback) {
 const gameVersion = (page, assets) => /(?:FORZERO:\s*BUDGET[^<]*?|荔园环骑)\s+([0-9.]+)<\/title>/
   .exec(String(assets?.['/index.html']?.body ?? page))?.[1] ?? null;
 
-const desktopSaveVersions = ['5.8.1','5.8.0','5.7.2','5.7.1','5.7.0','5.6.2','5.6.1','5.6.0','5.5.0','5.4.1','5.4.0','5.3.0','5.2.2','5.2.1','5.2.0','5.1.1','5.1.0','5.0.3','5.0.2','5.0.1','5.0.0','4.1.0','4.0.5','4.0.4','4.0.3','4.0.2','4.0.1','4.0.0','3.1.19','3.1.18','3.1.17','3.1.16','3.1.15','3.1.14','3.1.13','3.1.12','3.1.11','3.1.10','3.1.9','3.1.8','3.1.7','3.1.6','3.1.5','3.1.4','3.1.3','3.1.2','3.1.1','3.1.0','3.0.2','3.0.1','3.0.0','2.6.6fork-b7','2.6.6fork-b6','2.6.6fork-b5','2.6.6','2.6.5','2.6.4','2.6.3','2.6.2','2.6.1','2.6.0','2.5.7','2.5.6','2.5.5','2.5.4','2.5.3','2.5.2','2.5.1.1','2.5.1','2.5.0','2.4.0','2.3.4','2.3.3.1','2.3.3','2.3.2','2.3.1',
+const desktopSaveVersions = ['5.8.2','5.8.1','5.8.0','5.7.2','5.7.1','5.7.0','5.6.2','5.6.1','5.6.0','5.5.0','5.4.1','5.4.0','5.3.0','5.2.2','5.2.1','5.2.0','5.1.1','5.1.0','5.0.3','5.0.2','5.0.1','5.0.0','4.1.0','4.0.5','4.0.4','4.0.3','4.0.2','4.0.1','4.0.0','3.1.19','3.1.18','3.1.17','3.1.16','3.1.15','3.1.14','3.1.13','3.1.12','3.1.11','3.1.10','3.1.9','3.1.8','3.1.7','3.1.6','3.1.5','3.1.4','3.1.3','3.1.2','3.1.1','3.1.0','3.0.2','3.0.1','3.0.0','2.6.6fork-b7','2.6.6fork-b6','2.6.6fork-b5','2.6.6','2.6.5','2.6.4','2.6.3','2.6.2','2.6.1','2.6.0','2.5.7','2.5.6','2.5.5','2.5.4','2.5.3','2.5.2','2.5.1.1','2.5.1','2.5.0','2.4.0','2.3.4','2.3.3.1','2.3.3','2.3.2','2.3.1',
   '2.1.0','2.0.0','1.9.1.1','1.9.1','1.9.0','1.8.8','1.8.7','1.8.6','1.8.5','1.8.1'];
 const legacySaveVersions = ['1.8.0','1.7.0','1.6.6','1.6.5','1.6.4','1.6.3','1.6.2','1.6.1','1.6.0','1.5.0'];
 
@@ -1277,11 +1308,13 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
   const version = gameVersion(page, assets);
 
   if (process.argv.includes('--app')) {
+    const launch = process.argv.includes('--window') ? openGameWindow :
+      process.argv.includes('--open') || process.env.RIDE_OPEN==='1' ? openBrowser : null;
     const appStartPort = Number(process.env.APP_PORT ?? 18787);
     const instanceId = await appInstanceId(saveDir,process.env.RIDE_HTML);
     const existing = await findRunningApp(appStartPort,instanceId);
     if (existing) {
-      if (process.argv.includes('--open') || process.env.RIDE_OPEN==='1') openBrowser(existing);
+      await launch?.(existing);
       process.exit(0);
     }
     const idleMs = Number(process.env.RIDE_IDLE_MS ?? 8000);
@@ -1291,7 +1324,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
     });
     const appPort = await listenWithFallback(shell.server,'127.0.0.1',appStartPort,!process.env.APP_PORT);
     const localUrl = `http://127.0.0.1:${appPort}/`;
-    if (process.argv.includes('--open') || process.env.RIDE_OPEN==='1') openBrowser(localUrl);
+    await launch?.(localUrl);
   } else {
     const maps = sharedRules.mapDefinitions();
     const hostedMaps = await loadHostedMaps(mapPackageDir, maps);

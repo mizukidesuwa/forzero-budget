@@ -1,6 +1,8 @@
 // @ts-check
 import { TAU, cross, lerpPoint, normalize, randomSource, scale, subtract } from '../core/math.js';
 import { SceneShape } from '../core/shape.js';
+import { ROAD_CELL, streetCell } from '../world/spatial-grid.js';
+import { releaseStaging } from './mesh-resources.js';
 
 const CANOPY_TIERS = [
   [0.44, 0.56, 0.27], // Warm sunlit olive
@@ -190,6 +192,26 @@ function emitSolidPalmFrond(out, segs, frondIdx) {
   }
 }
 
+/** Each retained vertex has one destination. Swap it into place and
+ * continue with the displaced vertex until the cycle closes or hits
+ * a discarded slot. No second canopy or inverse permutation is needed.
+ * @param {Float64Array | Float32Array} prefix @param {Uint32Array} remap
+ */
+function permuteFoliage(prefix,remap) {
+  for (let i = 0; i < remap.length; i++) {
+    while (remap[i] && remap[i] !== i + 1) {
+      const target = remap[i] - 1;
+      for (let a = i*11, b = target*11, end = a+11; a < end; a++, b++) {
+        const value = prefix[a];
+        prefix[a] = prefix[b];
+        prefix[b] = value;
+      }
+      remap[i] = remap[target];
+      remap[target] = 0;
+    }
+  }
+}
+
 /**
  * Replace lone spherical mountain/lollipop crowns with multi-hue sculpted cloud clusters
  * and reconstruct floating palm triangles into solid arched fronds.
@@ -203,23 +225,41 @@ export function sculptFoliageShape(source, consume = false) {
   const indices = source.indices;
   const rings = source.lodEllipsoids ?? [];
 
-  /** @type {Array<[number, number, number]>} */
-  const deciduousCores = [];
+  // Only centres in this cell or one of its eight neighbours can be
+  // within the original 3.8 m exclusion radius. Keep the exact final test.
+  /** @type {Map<number, number[]>} */
+  const deciduousCores = new Map();
   for (const ring of rings) {
     if ((ring.lon === 8 && ring.lat === 5) || (ring.lon === 11 && ring.lat === 7)) {
       const count = (ring.lon + 1) * (ring.lat + 1);
-      const { cx, cy, cz } = measureRange(verts, ring.start, ring.start + count);
-      deciduousCores.push([cx, cy, cz]);
+      const { cx, cz } = measureRange(verts, ring.start, ring.start + count);
+      const key = streetCell(cx,cz);
+      const bucket = deciduousCores.get(key);
+      if (bucket) bucket.push(cx,cz);
+      else deciduousCores.set(key,[cx,cz]);
     }
+  }
+  /** @param {number} cx @param {number} cz */
+  function nearDeciduous(cx,cz) {
+    const left = Math.floor((cx-3.8)/ROAD_CELL), right = Math.floor((cx+3.8)/ROAD_CELL);
+    const top = Math.floor((cz-3.8)/ROAD_CELL), bottom = Math.floor((cz+3.8)/ROAD_CELL);
+    for (let x=left;x<=right;x++) for (let z=top;z<=bottom;z++) {
+      const points = deciduousCores.get(streetCell(x*ROAD_CELL,z*ROAD_CELL));
+      if (!points) continue;
+      for (let i=0;i<points.length;i+=2) {
+        const ox = cx-points[i], oz = cz-points[i+1];
+        if (ox*ox + oz*oz < 14.44) return true;
+      }
+    }
+    return false;
   }
 
   /** @type {Map<number, { start: number, end: number, lon: number, lat: number, cx: number, cy: number, cz: number, rx: number, ry: number, rz: number, color: number[] }>} */
   const targetsByStart = new Map();
   const vertexCount = verts.length / 11;
   const replacedVertex = new Uint8Array(vertexCount);
-  const keptRingsByStart = new Map();
-  /** @type {Array<{ minY: number, spanY: number } | undefined>} */
-  const keptRingShadeByVertex = new Array(vertexCount);
+  /** @type {Array<{start: number, lon: number, lat: number, minY: number, spanY: number}>} */
+  const kept = [];
 
   for (const ring of rings) {
     const count = (ring.lon + 1) * (ring.lat + 1);
@@ -228,15 +268,12 @@ export function sculptFoliageShape(source, consume = false) {
     const rCol = verts[p0 + 6], gCol = verts[p0 + 7], bCol = verts[p0 + 8];
     const isStandaloneShape = (ring.lon === 7 && ring.lat === 4) || (ring.lon === 6 && ring.lat === 3);
 
-    if (isStandaloneShape && gCol > rCol + 0.025) {
+    let minY = 0, spanY = 0;
+    if (gCol > rCol + 0.025) {
       const { cx, cy, cz, rx, ry, rz } = measureRange(verts, ring.start, end);
       const minExt = Math.max(0.001, Math.min(rx, ry, rz));
       const maxExt = Math.max(rx, ry, rz);
-      const nearDeciduous = deciduousCores.some(([dx, , dz]) => {
-        const ox = cx - dx, oz = cz - dz;
-        return ox * ox + oz * oz < 14.44;
-      });
-      if (!nearDeciduous && rx >= 0.42 && maxExt / minExt < 1.48) {
+      if (isStandaloneShape && rx >= 0.42 && maxExt / minExt < 1.48 && !nearDeciduous(cx,cz)) {
         const info = {
           start: ring.start, end, lon: ring.lon, lat: ring.lat,
           cx, cy, cz, rx, ry, rz, color: [rCol, gCol, bCol],
@@ -245,20 +282,16 @@ export function sculptFoliageShape(source, consume = false) {
         replacedVertex.fill(1, ring.start, end);
         continue;
       }
-    }
-    if (gCol > rCol + 0.025) {
-      const { cy, ry } = measureRange(verts, ring.start, end);
       if (ry >= 0.38 && ry < 8.0) {
-        const shade = { minY: cy - ry, spanY: Math.max(0.25, ry * 2) };
-        keptRingShadeByVertex.fill(shade, ring.start, end);
+        minY = cy - ry;
+        spanY = Math.max(0.25, ry * 2);
       }
     }
-    keptRingsByStart.set(ring.start, ring);
+    kept.push({ start:ring.start, lon:ring.lon, lat:ring.lat, minY, spanY });
   }
 
   // Detect and extract palm frond segment pairs for solid arched reconstruction.
-  /** @type {Set<number>} */
-  const skipTriangleIndices = new Set();
+  const skipTriangle = new Uint8Array(indices.length / 3);
   /** @type {Array<{ a: number[], b: number[], wR: number[], wL: number[] }>} */
   const palmSegs = [];
 
@@ -282,8 +315,7 @@ export function sculptFoliageShape(source, consume = false) {
         wR: isEmitPalmPair ? w0 : w1,
         wL: isEmitPalmPair ? w1 : w0,
       });
-      skipTriangleIndices.add(i);
-      skipTriangleIndices.add(i + 3);
+      skipTriangle[i/3] = skipTriangle[i/3 + 1] = 1;
       i += 3;
     }
   }
@@ -302,53 +334,48 @@ export function sculptFoliageShape(source, consume = false) {
     const base = oldIdx * 11;
     const dest = out === source ? base : next * 11;
     if (out !== source) for (let k = 0; k < 11; k++) prefix[dest + k] = verts[base + k];
-    const grad = keptRingShadeByVertex[oldIdx];
-    if (grad) {
-      const vy = prefix[dest + 1];
-      const t = Math.max(0, Math.min(1, (vy - grad.minY) / grad.spanY));
-      prefix[dest + 6] = Math.min(1, prefix[dest + 6] * (0.76 + 0.34 * t));
-      prefix[dest + 7] = Math.min(1, prefix[dest + 7] * (0.82 + 0.26 * t));
-      prefix[dest + 8] = Math.min(1, prefix[dest + 8] * (0.88 + 0.06 * t));
-    }
     remap[oldIdx] = next + 1;
     return next;
   };
 
-  for (const ring of keptRingsByStart.values()) {
+  for (const ring of kept) {
     const newStart = copiedVertices;
     const count = (ring.lon + 1) * (ring.lat + 1);
-    for (let v = 0; v < count; v++) copyVertex(ring.start + v);
+    // A ring occupies a contiguous vertex range. Map and shade it as a
+    // run, without allocating a reference to its gradient at every vertex.
+    if (out !== source) {
+      for (let v = 0; v < count; v++) copyVertex(ring.start + v);
+    } else {
+      for (let v = 0; v < count; v++) remap[ring.start+v] = ++copiedVertices;
+    }
+    if (ring.spanY) {
+      const first = (out === source ? ring.start : newStart) * 11;
+      for (let p=first,end=first+count*11; p<end; p+=11) {
+        const t = Math.max(0, Math.min(1, (prefix[p+1] - ring.minY) / ring.spanY));
+        prefix[p+6] = Math.min(1, prefix[p+6] * (0.76 + 0.34 * t));
+        prefix[p+7] = Math.min(1, prefix[p+7] * (0.82 + 0.26 * t));
+        prefix[p+8] = Math.min(1, prefix[p+8] * (0.88 + 0.06 * t));
+      }
+    }
     keptLods.push({ start: newStart, lon: ring.lon, lat: ring.lat });
   }
 
+  const written = out.indices;
   let cursor = 0;
   for (let i = 0; i < indices.length; i += 3) {
-    if (skipTriangleIndices.has(i)) continue;
+    if (skipTriangle[i/3]) continue;
     const i0 = indices[i], i1 = indices[i + 1], i2 = indices[i + 2];
     if (replacedVertex[i0] && replacedVertex[i1] && replacedVertex[i2]) continue;
     // The prefix never overtakes the triangle being read.
-    out.indices[cursor++] = copyVertex(i0);
-    out.indices[cursor++] = copyVertex(i1);
-    out.indices[cursor++] = copyVertex(i2);
+    written[cursor++] = copyVertex(i0);
+    written[cursor++] = copyVertex(i1);
+    written[cursor++] = copyVertex(i2);
   }
-  out.indices.length = cursor;
-  if (out === source) {
-    // Each retained vertex has one destination. Swap it into place and
-    // continue with the displaced vertex until the cycle closes or hits
-    // a discarded slot. No second canopy or inverse permutation is needed.
-    for (let i = 0; i < vertexCount; i++) {
-      while (remap[i] && remap[i] !== i + 1) {
-        const target = remap[i] - 1;
-        for (let a = i*11, b = target*11, end = a+11; a < end; a++, b++) {
-          const value = prefix[a];
-          prefix[a] = prefix[b];
-          prefix[b] = value;
-        }
-        remap[i] = remap[target];
-        remap[target] = 0;
-      }
-    }
-  }
+  out.truncateIndices(cursor);
+  releaseStaging(skipTriangle);
+  releaseStaging(replacedVertex);
+  if (out === source) permuteFoliage(prefix,remap);
+  releaseStaging(remap);
   const growable = 'resizable' in prefix.buffer && prefix.buffer.resizable;
   out.resizeVertices(copiedVertices, growable ? copiedVertices : copiedVertices + extra);
 

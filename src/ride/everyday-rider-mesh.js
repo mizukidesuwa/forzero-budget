@@ -1,5 +1,5 @@
 // @ts-check
-import { add, cross, normalize, scale, subtract } from '../core/math.js';
+import { add, cross, normalize, subtract } from '../core/math.js';
 import { trailKit as kit, trailRiderArt } from '../data/rider-skin-trail.js';
 
 /** @typedef {import('../core/shape.js').Shape} Shape */
@@ -139,57 +139,110 @@ const corners = Array.from({ length: sides }, (_,i) => {
 /**
  * Build seven-sided limbs with one shared cross-section at every elbow and knee.
  * Different radii at the same joint form an exposed cuff around the smaller limb.
- * @returns {{ append: import('./skin-animation.js').SkinTube, draw: (mesh: Shape) => void }}
+ * A pose stream may reset the same workspace when the next pose begins.
+ * @param {boolean} [stream] Use the bounded face-normal path for Float32 pose vertices.
+ * @returns {{ append: import('./skin-animation.js').SkinTube, draw: (mesh: Shape) => void, reset: () => void }}
  */
-export function createTrailTubes() {
+export function createTrailTubes(stream=false) {
   /** @typedef {{ from: Vec, to: Vec, axis: Vec, startRadius: number, endRadius: number, color: string }} Link */
-  /** @type {Map<string, Link[]>} */
+  /** @type {Map<string, {links:Link[], count:number}>} */
   const chains = new Map();
-
-  /** @param {Vec} axis */
-  const ringDirections = axis => {
-    const u = normalize(cross(axis, Math.abs(axis[2]) > .9 ? [0,1,0] : [0,0,1]));
-    const v = cross(axis,u);
-    return corners.map(([c,s]) => add(scale(u,c),scale(v,s)));
+  // A panel only needs two rings at a time. Keep all arithmetic in
+  // binary64 until the receiving mesh copies the vertices.
+  const points = () => Array.from({length:sides}, () => [0,0,0]);
+  const directions = points(), first = points(), second = points();
+  const backwards = first.slice().reverse();
+  const u = [0,0,0], v = [0,0,0], axis = [0,0,0], normal = [0,0,0];
+  const up = [0,1,0], front = [0,0,1];
+  /** @param {Vec} link @param {Vec} [next] */
+  const ringDirections = (link,next) => {
+    const direction = next ? unit(axis, link[0]+next[0], link[1]+next[1], link[2]+next[2]) : link;
+    crossInto(u,direction,Math.abs(direction[2]) > .9 ? up : front);
+    unit(u,u[0],u[1],u[2]);
+    crossInto(v,direction,u);
+    for (let i=0; i<sides; i++) {
+      const dir=directions[i], c=corners[i][0], s=corners[i][1];
+      dir[0]=u[0]*c+v[0]*s;
+      dir[1]=u[1]*c+v[1]*s;
+      dir[2]=u[2]*c+v[2]*s;
+    }
   };
-  /** @param {Vec} p @param {Vec[]} dirs @param {number} radius */
-  const ring = (p,dirs,radius) => dirs.map(d => add(p,scale(d,radius)));
+  /** @param {Vec[]} out @param {Vec} p @param {number} radius */
+  const ring = (out,p,radius) => {
+    for (let i=0; i<sides; i++) {
+      const q=out[i], d=directions[i];
+      q[0]=p[0]+d[0]*radius;
+      q[1]=p[1]+d[1]*radius;
+      q[2]=p[2]+d[2]*radius;
+    }
+  };
   /** @param {Shape} mesh @param {Vec[]} a @param {Vec[]} b @param {string} color */
   const join = (mesh,a,b,color) => {
     for (let i=0; i<sides; i++) {
       const k = (i+1) % sides;
-      panel(mesh,a[i],a[k],b[k],b[i],color);
+      const p=a[i], q=a[k], r=b[i];
+      const x=q[0]-p[0], y=q[1]-p[1], z=q[2]-p[2];
+      const dx=r[0]-p[0], dy=r[1]-p[1], dz=r[2]-p[2];
+      const nx=y*dz-z*dy, ny=z*dx-x*dz, nz=x*dy-y*dx;
+      if (stream) {
+        const inv=1/Math.max(Math.sqrt(nx*nx+ny*ny+nz*nz),1e-8);
+        normal[0]=nx*inv; normal[1]=ny*inv; normal[2]=nz*inv;
+      } else unit(normal,nx,ny,nz);
+      mesh.quad(p,q,b[k],r,color,normal);
     }
   };
 
   return {
+    reset() {
+      for (const chain of chains.values()) chain.count = 0;
+    },
     append(_mesh, from, to, startRadius, endRadius, color, part) {
       const key = part.role;
       if (!key) return;
       let chain = chains.get(key);
-      if (!chain) { chain = []; chains.set(key,chain); }
-      chain.push({ from, to, axis: normalize(subtract(to,from)), startRadius, endRadius, color });
+      if (!chain) { chain = { links:[],count:0 }; chains.set(key,chain); }
+      const link=chain.links[chain.count++] ??= { from, to, axis:[0,0,0], startRadius, endRadius, color };
+      link.from=from; link.to=to;
+      link.startRadius=startRadius; link.endRadius=endRadius; link.color=color;
+      unit(link.axis,to[0]-from[0],to[1]-from[1],to[2]-from[2]);
     },
     draw(mesh) {
-      for (const chain of chains.values()) {
-        let directions = ringDirections(chain[0].axis);
-        let start = ring(chain[0].from,directions,chain[0].startRadius);
-        lid(mesh,[...start].reverse(),chain[0].color);
-        for (let i=0; i<chain.length; i++) {
-          const link = chain[i], next = chain[i+1];
-          directions = ringDirections(next ? normalize(add(link.axis,next.axis)) : link.axis);
-          const end = ring(link.to,directions,link.endRadius);
+      for (const {links,count} of chains.values()) {
+        if (!count) continue;
+        let start = first;
+        ringDirections(links[0].axis);
+        ring(start,links[0].from,links[0].startRadius);
+        lid(mesh,backwards,links[0].color);
+        for (let i=0; i<count; i++) {
+          const link = links[i], next = i+1<count ? links[i+1] : null;
+          ringDirections(link.axis,next?.axis);
+          const end = start===first ? second : first;
+          ring(end,link.to,link.endRadius);
           join(mesh,start,end,link.color);
           if (!next) {
             lid(mesh,end,link.color);
           } else if (next.startRadius === link.endRadius) {
             start = end;
           } else {
-            start = ring(link.to,directions,next.startRadius);
+            ring(start,link.to,next.startRadius);
             join(mesh,end,start,link.endRadius > next.startRadius ? link.color : next.color);
           }
         }
       }
     },
   };
+}
+
+/** @param {Vec} out @param {number} x @param {number} y @param {number} z */
+function unit(out,x,y,z) {
+  const s=1/Math.max(Math.hypot(x,y,z),1e-8);
+  out[0]=x*s; out[1]=y*s; out[2]=z*s;
+  return out;
+}
+
+/** @param {Vec} out @param {Vec} a @param {Vec} b */
+function crossInto(out,a,b) {
+  out[0]=a[1]*b[2]-a[2]*b[1];
+  out[1]=a[2]*b[0]-a[0]*b[2];
+  out[2]=a[0]*b[1]-a[1]*b[0];
 }

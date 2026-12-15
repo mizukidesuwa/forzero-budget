@@ -1,5 +1,5 @@
 import {
-  CITY_ASPHALT, clamp, headingVector, mix, scale,
+  CITY_ASPHALT, clamp, mix,
 } from '../core/math.js';
 import { flyoverClearance, trafficRules } from '../data/traffic.js';
 import { draftingRules } from '../data/race.js';
@@ -458,9 +458,8 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
   rider.lean = mix(rider.lean, bank, 1 - Math.exp(-leanRateGain * dt));
 
   const motionHeading = rider.heading - (grounded ? rider.yawRate * dt * .5 : 0);
-  const step = scale(headingVector(motionHeading), rider.speed * dt);
-  step[0] -= Math.sin(motionHeading) * rider.lateralSpeed * dt;
-  step[2] += Math.cos(motionHeading) * rider.lateralSpeed * dt;
+  const cosine=Math.cos(motionHeading), sine=Math.sin(motionHeading), travel=rider.speed*dt;
+  const step=[cosine*travel - sine*rider.lateralSpeed*dt, 0*travel, sine*travel + cosine*rider.lateralSpeed*dt];
   advanceRiderContactDrift(rider,step,dt);
   advanceTrafficImpact(rider,step,dt,grounded);
   const targetX = p[0] + step[0], targetZ = p[2] + step[2];
@@ -590,7 +589,7 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
     rider.dropOrigin = null;
     x = p[0]; z = p[2];
   }
-  if (!rider.hazard) {
+  if (!rider.hazard && stepContext.collision!==false) {
     [x, z] = resolveVehicleCollisions(rider, x, z, p[1], trafficClock,
       (px, pz) => movementAt(px, pz) === 'clear', actors, query, stepContext.collision, onlinePoses, stepContext.now,
       rider.onRivalContact, sendOnlineRiderContact);
@@ -605,9 +604,9 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
     vehicle, center: heightAfter, initialOffset: p[1] - heightBefore, overDeck: nextSupport.useDeck,
     centerSurface: rider.surfaceKind, held, dt, lift:Math.max(kick?.lift ?? 0, rider.liftVelocity ?? 0),
     bump:!nextSupport.useDeck&&!rider.hazard&&rider.paved?query.speedBumpAt?.(x,z):undefined,
-    supportAt: (px, pz) => {
+    supportAt: !needsDeck ? supportAt : (px, pz) => {
       const support = supportAt(px, pz);
-      return needsDeck && !support.useDeck ? nextSupport : support;
+      return support.useDeck ? support : nextSupport;
     },
     materialAt: (px, pz, useDeck) => query.surfaceKindAt(px, pz, exploring, useDeck),
   });

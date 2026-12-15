@@ -2,7 +2,7 @@
 import { groundCover } from '../data/map-assets.js';
 
 /** @typedef {{x:number,z:number,shoulders:boolean,size?:number}} Domain */
-/** @typedef {{vertices:ArrayLike<number>,indices:ArrayLike<number>}} Road */
+/** @typedef {{vertices:ArrayLike<number>,indices:ArrayLike<number>,channels?:import('../core/mesh-channels.js').Channel[]}} Road */
 /** @typedef {{x:number,z:number,r:number}} Tree */
 
 /**
@@ -31,11 +31,18 @@ export function groundCoverPixels(domain, trees, road) {
   if (!domain.shoulders) return pixels;
   // Use only authored outer rails of clipped strips. Interior diagonals,
   // ordinary mesh UVs, cross-lane edges and junction cuts do not form verges.
-  const { vertices: v, indices } = road;
+  // The mountain worker already supplies indexed position and UV channels.
+  // Reading the editable vertices getter here would expand all eleven
+  // attributes into a temporary double-precision copy of the road.
+  const { channels, indices } = road;
+  const position = channels?.[0], uv = channels?.[3];
+  const v = position?.values ?? road.vertices, t = uv?.values ?? v;
   for (let i = 0; i < indices.length; i++) {
-    const a = indices[i] * 11, b = indices[i%3 === 2 ? i-2 : i+1] * 11;
-    if (Math.abs(v[a+9]) < .99999 || v[a+9] * v[b+9] < .99998 ||
-        (v[a+10] >= 0 && v[a+10] <= 1 && v[b+10] >= 0 && v[b+10] <= 1)) continue;
+    const j = indices[i], k = indices[i%3 === 2 ? i-2 : i+1];
+    const u = uv ? uv.ids[j]*2 : j*11+9, w = uv ? uv.ids[k]*2 : k*11+9;
+    if (Math.abs(t[u]) < .99999 || t[u] * t[w] < .99998 ||
+        (t[u+1] >= 0 && t[u+1] <= 1 && t[w+1] >= 0 && t[w+1] <= 1)) continue;
+    const a = position ? position.ids[j]*3 : j*11, b = position ? position.ids[k]*3 : k*11;
     const ax = v[a] - domain.x - .5, az = v[a+2] - domain.z - .5;
     const dx = v[b] - v[a], dz = v[b+2] - v[a+2];
     const scale = 1 / (dx*dx + dz*dz);

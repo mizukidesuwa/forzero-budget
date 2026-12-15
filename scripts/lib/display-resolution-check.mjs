@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 function traceQualityEffects() {
   const gl = globalThis.WebGL2RenderingContext.prototype;
   const shaders = new WeakMap(), programs = new WeakMap(), attachments = new WeakMap(), targets = new Set();
+  const drawBuffers = new WeakMap();
   const counts = { ssao: 0, bloom: 0 };
   let current, framebuffer, shadowSize, farSize;
   const hook = (method, inspect) => {
@@ -15,10 +16,13 @@ function traceQualityEffects() {
     };
   };
   hook('shaderSource', (_, shader, source) => {
-    if (source.includes('sampler2D uDepth;') && source.includes('vec2 uClip;')) shaders.set(shader, 'ssao');
+    // One fullscreen invocation may output both filters, each to its own attachment.
+    const outputs = [];
+    if (source.includes('sampler2D uDepth;') && source.includes('vec2 uClip;')) outputs.push('ssao');
     if (source.includes('sampler2D uSource;') && (source.includes('vec3 uParams;') || source.includes('sampler2D uDetail;'))) {
-      shaders.set(shader, 'bloom');
+      outputs.push('bloom');
     }
+    if (outputs.length) shaders.set(shader, outputs);
   });
   hook('attachShader', (_, program, shader) => {
     if (shaders.has(shader)) programs.set(program, shaders.get(shader));
@@ -28,12 +32,22 @@ function traceQualityEffects() {
     if (target !== context.READ_FRAMEBUFFER) framebuffer = value;
   });
   hook('framebufferTexture2D', (context, _, attachment, _textureTarget, texture) => {
-    if (framebuffer && attachment === context.COLOR_ATTACHMENT0) attachments.set(framebuffer, texture);
+    if (!framebuffer || (attachment !== context.COLOR_ATTACHMENT0 && attachment !== context.COLOR_ATTACHMENT1)) return;
+    if (!attachments.has(framebuffer)) attachments.set(framebuffer, []);
+    attachments.get(framebuffer)[attachment - context.COLOR_ATTACHMENT0] = texture;
   });
-  hook('drawArrays', () => {
+  hook('drawBuffers', (_, buffers) => {
+    if (framebuffer) drawBuffers.set(framebuffer, Array.from(buffers));
+  });
+  hook('drawArrays', context => {
     if (!current) return;
-    counts[current]++;
-    targets.add(attachments.get(framebuffer));
+    const enabled = drawBuffers.get(framebuffer) ?? [context.COLOR_ATTACHMENT0];
+    const textures = attachments.get(framebuffer);
+    for (let i = 0; i < current.length; i++) {
+      if (enabled[i] !== context.COLOR_ATTACHMENT0 + i || !textures?.[i]) continue;
+      counts[current[i]]++;
+      targets.add(textures[i]);
+    }
   });
   hook('deleteTexture', (_, texture) => { targets.delete(texture); });
   hook('texImage2D', (context, _target, _level, format, width, height) => {

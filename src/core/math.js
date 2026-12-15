@@ -73,16 +73,18 @@ export function multiply(a, b) {
   return result;
 }
 
-export function placement(p, rx = 0, ry = 0, rz = 0) {
+/** Write directly to the optional caller-owned matrix. Fresh results remain the default.
+ * @param {ArrayLike<number>} p @param {number} [rx] @param {number} [ry] @param {number} [rz]
+ * @param {Float32Array} [out] */
+export function placement(p, rx = 0, ry = 0, rz = 0, out = new Float32Array(16)) {
   const sx = Math.sin(rx), cx = Math.cos(rx);
   const sy = Math.sin(ry), cy = Math.cos(ry);
   const sz = Math.sin(rz), cz = Math.cos(rz);
-  return new Float32Array([
-    cy * cz + sy * sx * sz, cx * sz, -sy * cz + cy * sx * sz, 0,
-    -cy * sz + sy * sx * cz, cx * cz, sy * sz + cy * sx * cz, 0,
-    sy * cx, -sx, cy * cx, 0,
-    p[0], p[1], p[2], 1
-  ]);
+  out[0] = cy * cz + sy * sx * sz; out[1] = cx * sz; out[2] = -sy * cz + cy * sx * sz; out[3] = 0;
+  out[4] = -cy * sz + sy * sx * cz; out[5] = cx * cz; out[6] = sy * sz + cy * sx * cz; out[7] = 0;
+  out[8] = sy * cx; out[9] = -sx; out[10] = cy * cx; out[11] = 0;
+  out[12] = p[0]; out[13] = p[1]; out[14] = p[2]; out[15] = 1;
+  return out;
 }
 
 export function transform(m, p, w = 1) {

@@ -10,18 +10,36 @@ import { trafficSources, courseFrame, offsetVertex } from './geometry.js';
 import { getCampusProvider } from './registry.js';
 
 export function trafficPosition(actor, time) {
+  return locateTraffic(actor,time);
+}
+
+/** One synchronous prediction chain per consumer. A result is valid only
+ * until the next sample. Never put these probes into the physics cache.
+ * @returns {typeof trafficPosition} */
+export function createTrafficProbe() {
+  const out=trafficOutput();
+  const motion={offset:0,state:'',signal:false,opacity:1,entering:false,slope:0};
+  return (actor,time)=>locateTraffic(actor,time,out,motion);
+}
+
+function trafficOutput() {
+  return {frame:{p:[0,0,0],f:[0,0,0],side:[0,0,0]},point:[0,0,0],
+    opacity:0,entering:false,signal:undefined,behavior:undefined,pedal:false};
+}
+
+function locateTraffic(actor,time,out,action) {
   const { path, start, speed, direction, offset, reentryDistance = 0, terminalFade } = actor;
   const cycle = path.length + reentryDistance;
   const distance=actor.timetable?commuteDistance(actor,time):wrapDistance(start+direction*speed*time,cycle);
   if(distance===null || distance>=path.length) return null;
-  const frame = courseFrame(path, distance, actor.loop);
+  const frame = courseFrame(path, distance, actor.loop, out?.frame);
   const entryAge=time-(actor.revealAt??-Infinity);
-  const motion=actor.action?eventMotion(actor,time,distance):null;
-  const point=offsetVertex(frame,motion?.offset??offset,.042);
+  const motion=actor.action?eventMotion(actor,time,distance,action):null;
+  const point=offsetVertex(frame,motion?.offset??offset,.042,out?.point);
   if(motion?.slope) {
     const angle=Math.atan2(frame.f[2],frame.f[0])+Math.atan(motion.slope);
-    frame.f=[Math.cos(angle),0,Math.sin(angle)];
-    frame.side=[-frame.f[2],0,frame.f[0]];
+    frame.f[0]=Math.cos(angle); frame.f[1]=0; frame.f[2]=Math.sin(angle);
+    frame.side[0]=-frame.f[2]; frame.side[2]=frame.f[0];
   }
   // Use world time/distance only. Even at full speed the entry is readable
   // for four seconds before it can impart an impulse.
@@ -31,30 +49,38 @@ export function trafficPosition(actor, time) {
     ? clamp(Math.min(sinceEntry / commuteRules.entryFade,
         (direction > 0 ? path.length-distance : distance) / terminalFade), 0, 1)
     : terminalFade ? clamp(Math.min(distance, path.length - distance) / terminalFade, 0, 1) : 1;
-  return { frame, point, opacity:Math.min(motion?.opacity??1,opacity,clamp(entryAge/commuteRules.entryFade,0,1)),
-    entering: motion?.entering || Math.min(sinceEntry,entryAge) < commuteRules.entryGrace,
-    signal:motion?.signal,behavior:motion?.state,
-    pedal:actor.pedalModel && Math.floor(distance/commuteRules.pedalMeters)%2===1 };
+  const pose=out??{frame,point,opacity:0,entering:false,signal:undefined,behavior:undefined,pedal:false};
+  pose.opacity=Math.min(motion?.opacity??1,opacity,clamp(entryAge/commuteRules.entryFade,0,1));
+  pose.entering=motion?.entering || Math.min(sinceEntry,entryAge) < commuteRules.entryGrace;
+  pose.signal=motion?.signal;
+  pose.behavior=motion?.state;
+  pose.pedal=actor.pedalModel && Math.floor(distance/commuteRules.pedalMeters)%2===1;
+  return pose;
 }
 
-// Physics advances traffic on a fixed clock. Keep the last pose for each actor
-// so rendering the same clock value does not repeat the path-frame calculation.
-// The uncached function above remains the public pure calculation used when a
-// caller needs an independent pose object.
+// One reusable pose per actor. The fixed clock allows rendering and collision
+// to share that result until the same actor is sampled at another instant.
 const trafficPoseCache = new WeakMap();
 
+/** Borrow until this actor is sampled again. Retained snapshots and
+ * predictions use trafficPosition and createTrafficProbe respectively. */
 export function cachedTrafficPosition(actor, time) {
   const { path, start, speed, direction, offset, reentryDistance = 0, terminalFade, loop } = actor;
-  const cached = trafficPoseCache.get(actor);
-  if (cached && cached.time === time && cached.path === path && cached.start === start &&
-      cached.speed === speed && cached.direction === direction && cached.offset === offset &&
-      cached.reentryDistance === reentryDistance && cached.terminalFade === terminalFade &&
-      cached.loop === loop) return cached.pose;
-  const pose = trafficPosition(actor, time);
-  trafficPoseCache.set(actor, {
-    time, path, start, speed, direction, offset, reentryDistance, terminalFade, loop, pose,
-  });
-  return pose;
+  let cached = trafficPoseCache.get(actor);
+  if (!cached) {
+    cached={time,path,start,speed,direction,offset,reentryDistance,terminalFade,loop,
+      output:trafficOutput(),motion:{offset:0,state:'',signal:false,opacity:1,entering:false,slope:0},pose:null};
+    trafficPoseCache.set(actor,cached);
+  } else {
+    if (cached.time===time && cached.path===path && cached.start===start && cached.speed===speed &&
+        cached.direction===direction && cached.offset===offset && cached.reentryDistance===reentryDistance &&
+        cached.terminalFade===terminalFade && cached.loop===loop) return cached.pose;
+    cached.time=time; cached.path=path; cached.start=start;
+    cached.speed=speed; cached.direction=direction; cached.offset=offset;
+    cached.reentryDistance=reentryDistance; cached.terminalFade=terminalFade; cached.loop=loop;
+  }
+  cached.pose=locateTraffic(actor,time,cached.output,cached.motion);
+  return cached.pose;
 }
 
 // Index each formation on a fixed half-second boundary. Expand each

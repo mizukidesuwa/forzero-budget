@@ -195,6 +195,17 @@ export const CampusCourier = {
   start(campus = getActiveCampus(), pos = courierRider()?.position, rider = courierRider(),
     { target = null, profile = bindGameplayProfile(), report = null, record, storyOnly = false } = {}) {
     if (!pos || !canRideFreely()) return false;
+    // A story may meet the player at a surveyed stop. The race gate can
+    // be beyond the junction. Keep the ordinary courier and replay target.
+    if (storyOnly && target) {
+      const provider = getCampusProvider(campus);
+      const node = landmarkSpecs(campus,provider).find(site=>site.id===target.id)?.storyNode;
+      const stop = node && provider?.getCampusPlan?.().nodes[node];
+      if (stop) {
+        const [x,z]=stop;
+        target={...target,p:[x,provider.rideElevation(x,z)+ROAD_Y,z]};
+      }
+    }
     const eventSeed = liveEventSeed() ?? campus;
     this.sessionSeed = `${eventSeed}:${Math.round(pos[0] * 10)}:${Math.round(pos[2] * 10)}`;
     this.randomFn = randomSource(courierSeedFor(campus, this.sessionSeed));

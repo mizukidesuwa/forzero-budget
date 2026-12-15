@@ -1,6 +1,6 @@
 // @ts-check
 import { frontageMaterial as finish, groundCover, londonBoundaryRail } from '../data/map-assets.js';
-import { add, clamp, cross, mix, normalize, ROAD_Y, scale, subtract, WATER_Y } from '../core/math.js';
+import { add, clamp, mix, ROAD_Y, scale, WATER_Y } from '../core/math.js';
 import { flyoverClearance } from '../data/traffic.js';
 import { terrainStepRules } from '../data/surfaces.js';
 import { facadeMaterials, mapAuthoringLimits as limits, mapColliderMargin, mapTerrainAppearance } from '../data/map-authoring.js';
@@ -307,6 +307,19 @@ export function createMapPackageScene(pack) {
   const flyoverRoadIds = new Set(courses.filter(course => course.flyover).flatMap(course => course.sections.map(part => part.road)));
 
   function buildScene() {
+    // Terrain and road triangle writers synchronously copy every channel.
+    // Reuse one normal in precisely the same cross / normalize order.
+    const n = [0, 0, 0];
+    /** @param {number[]} a @param {number[]} b @param {number[]} c */
+    function triangleNormal(a, b, c, up = false) {
+      const bx = b[0]-a[0], by = b[1]-a[1], bz = b[2]-a[2];
+      const cx = c[0]-a[0], cy = c[1]-a[1], cz = c[2]-a[2];
+      const x = by*cz-bz*cy, y = bz*cx-bx*cz, z = bx*cy-by*cx;
+      const inv = 1 / Math.max(Math.hypot(x,y,z), 1e-8);
+      const scale = up && y*inv < 0 ? -inv : inv;
+      n[0] = x*scale; n[1] = y*scale; n[2] = z*scale;
+      return n;
+    }
     for (const pond of ponds) {
       const { minX, minZ, maxX, maxZ, level } = pond;
       if (isReflectivePond(pond)) {
@@ -351,8 +364,8 @@ export function createMapPackageScene(pack) {
         const x = minX + column * dx, z = minZ + row * dz;
         const a = [x, height(column, row), z], b = [x + dx, height(column + 1, row), z];
         const c = [x + dx, height(column + 1, row + 1), z + dz], d = [x, height(column, row + 1), z + dz];
-        mesh.triangle(a, d, c, color, normalize(cross(subtract(d, a), subtract(c, a))));
-        mesh.triangle(a, c, b, color, normalize(cross(subtract(c, a), subtract(b, a))));
+        mesh.triangle(a, d, c, color, triangleNormal(a, d, c));
+        mesh.triangle(a, c, b, color, triangleNormal(a, c, b));
       }
     });
     const roadSurface = {
@@ -363,11 +376,17 @@ export function createMapPackageScene(pack) {
       },
     };
     if (useMarkedRoadUvs) {
-      const liftRoad = (/** @type {number[]} */ [x, y, z]) => [x, y + rideElevation(x, z), z];
-      const upNormal = (/** @type {number[]} */ p0, /** @type {number[]} */ p1, /** @type {number[]} */ p2) => {
-        const n = normalize(cross(subtract(p1, p0), subtract(p2, p0)));
-        return n[1] < 0 ? scale(n, -1) : n;
+      /** @param {ReturnType<typeof courseFrame>} frame @param {number} offset
+       * @param {number} lift @param {number[]} point */
+      const liftRoad = (frame, offset, lift, point) => {
+        offsetVertex(frame, offset, lift, point);
+        point[1] += rideElevation(point[0], point[2]);
       };
+      let p00 = [0,0,0], p10 = [0,0,0], p11 = [0,0,0], p01 = [0,0,0];
+      /** @type {[number, number][]} */
+      const first = [[0,0], [0,0], [0,0]];
+      /** @type {[number, number][]} */
+      const second = [first[0], first[2], [0,0]];
       const gravelEndpoints = lanes
         .filter(item => item.surface === 'gravel')
         .flatMap(item => {
@@ -422,14 +441,22 @@ export function createMapPackageScene(pack) {
           const inApron = (startGravelHalf !== null && dMid < 3.5) || (endGravelHalf !== null && len - dMid < 3.5);
           const va = vAt(da, inApron), vb = vAt(db, inApron);
           const wa = halfWidthAt(da), wb = halfWidthAt(db);
+          liftRoad(a, -wa, roadOffsetY, p00);
+          liftRoad(b, -wb, roadOffsetY, p10);
+          first[0][1] = second[2][1] = va;
+          first[1][1] = first[2][1] = vb;
           for (let s = 0; s < strips; s++) {
             const u0 = -1 + (2 * s) / strips, u1 = -1 + (2 * (s + 1)) / strips;
-            const p00 = liftRoad(offsetVertex(a, u0 * wa, roadOffsetY));
-            const p10 = liftRoad(offsetVertex(b, u0 * wb, roadOffsetY));
-            const p11 = liftRoad(offsetVertex(b, u1 * wb, roadOffsetY));
-            const p01 = liftRoad(offsetVertex(a, u1 * wa, roadOffsetY));
-            road.triangle(p00, p10, p11, surfaceColor, upNormal(p00, p10, p11), [[u0, va], [u0, vb], [u1, vb]]);
-            road.triangle(p00, p11, p01, surfaceColor, upNormal(p00, p11, p01), [[u0, va], [u1, vb], [u1, va]]);
+            liftRoad(b, u1 * wb, roadOffsetY, p11);
+            liftRoad(a, u1 * wa, roadOffsetY, p01);
+            first[0][0] = first[1][0] = u0;
+            first[2][0] = second[2][0] = u1;
+            road.triangle(p00, p10, p11, surfaceColor, triangleNormal(p00, p10, p11, true), first);
+            road.triangle(p00, p11, p01, surfaceColor, triangleNormal(p00, p11, p01, true), second);
+            // Adjacent strips share their elevated edge.
+            const prevA = p00, prevB = p10;
+            p00 = p01; p10 = p11;
+            p01 = prevA; p11 = prevB;
           }
           a = b;
           da = db;
@@ -506,6 +533,8 @@ export function createMapPackageScene(pack) {
     events,
     authoring: { lanes, footprints, bridges, drawAsset },
     provider: {
+      // Verge masks need the authored road coordinates before GPU narrowing.
+      visualSolids: true, visualRoads: !cover?.shoulders,
       groundCover: cover,
       buildScene, getCourses: () => events, getReplayPaths: () => paths, getBuildings: () => footprints,
       getSpawnPoints: () => recovery.map(({ p, heading }, i) => ({ position: p, heading, name: i ? '复位点 ' + i : pack.station })),
