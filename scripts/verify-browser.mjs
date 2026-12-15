@@ -150,19 +150,23 @@ try {
   const nav = await rpc('Page.navigate', { url: pathToFileURL(join(desktop, 'index.html')).href }, sessionId);
   assert.ok(!nav.errorText, nav.errorText);
 
-  async function evaluate(expression, targetSession = sessionId) {
-    const result = await rpc('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, targetSession);
-    if (result.exceptionDetails) throw Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
-    return result.result.value;
-  }
-
-  async function wait(expression, label, targetSession = sessionId) {
-    const until = Date.now() + 35_000;
-    while (!await evaluate(expression, targetSession)) {
-      if (Date.now() >= until) throw Error(label);
-      await delay(100);
+  function pageTools(send, defaultSession) {
+    async function evaluate(expression, targetSession = defaultSession) {
+      const result = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, targetSession);
+      if (result.exceptionDetails) throw Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
+      return result.result.value;
     }
+
+    async function wait(expression, label, targetSession = defaultSession) {
+      const until = Date.now() + 35_000;
+      while (!await evaluate(expression, targetSession)) {
+        if (Date.now() >= until) throw Error(label);
+        await delay(100);
+      }
+    }
+    return { evaluate, wait };
   }
+  const { evaluate, wait } = pageTools(rpc, sessionId);
 
   async function verifyRestoredEntertainment() {
     const result = await evaluate(`(() => {
@@ -1826,7 +1830,9 @@ try {
       const install = await makeInstall(name, { [explorerKey]: explorerProgress(1) });
       const tabs = new Set();
       const shells = new Set([install.shell]);
-      let browserContextId;
+      let freshBrowser;
+      let send = rpc;
+      let { evaluate, wait } = pageTools(send);
       const diskDeliveries = async () => JSON.parse((await loadSave(install)).storage[explorerKey]).totalDeliveries;
       const browserDeliveries = `(async()=>JSON.parse((await __FORZERO__.buildSaveSnapshot()).storage[${JSON.stringify(explorerKey)}]).totalDeliveries)()`;
       const pendingFile = join(install.saveDir,'player-data.pending.json');
@@ -1842,16 +1848,18 @@ try {
         return saved;
       };
       async function closeTab(targetId) {
-        const result = await rpc('Target.closeTarget',{targetId});
+        const result = await send('Target.closeTarget',{targetId});
         assert.equal(result.success,true);
         tabs.delete(targetId);
       }
       async function openTab(url, expectedStatus) {
-        const { targetId } = await rpc('Target.createTarget',{url:'about:blank', ...(browserContextId && {browserContextId})});
+        const { targetId } = await send('Target.createTarget',{url:'about:blank'});
         tabs.add(targetId);
-        const { sessionId: tabSession } = await rpc('Target.attachToTarget',{targetId,flatten:true});
-        await rpc('Page.enable',{},tabSession);
-        await rpc('Page.addScriptToEvaluateOnNewDocument',{source:`
+        const { sessionId: tabSession } = await send('Target.attachToTarget',{targetId,flatten:true});
+        await send('Page.enable',{},tabSession);
+        await send('Page.bringToFront',{},tabSession);
+        await send('Emulation.setDeviceMetricsOverride',{width:640,height:360,deviceScaleFactor:1,mobile:false},tabSession);
+        await send('Page.addScriptToEvaluateOnNewDocument',{source:`
           globalThis.qaSaveStatuses = [];
           globalThis.qaExplorerAtDocumentStart = localStorage.getItem(${JSON.stringify(`forzero-install:${install.instanceId}:${explorerKey}`)});
           const requestSave = fetch.bind(globalThis);
@@ -1861,10 +1869,19 @@ try {
             return response;
           };
         `},tabSession);
-        const nav = await rpc('Page.navigate',{url},tabSession);
+        const nav = await send('Page.navigate',{url},tabSession);
         assert.ok(!nav.errorText,nav.errorText);
-        await wait(`globalThis.__FORZERO__?.ready && qaSaveStatuses.includes(${expectedStatus})`,
-          `${name}: browser did not hydrate and attempt a save`,tabSession);
+        try {
+          await wait(`globalThis.__FORZERO__?.ready && qaSaveStatuses.includes(${expectedStatus})`,
+            `${name}: browser did not hydrate and attempt a save`,tabSession);
+        } catch (error) {
+          console.error(name, await evaluate(`({
+            ready: globalThis.__FORZERO__?.ready, state: document.readyState,
+            visibility: document.visibilityState, saves: globalThis.qaSaveStatuses,
+            expected: ${expectedStatus}
+          })`, tabSession));
+          throw error;
+        }
         return { targetId, tabSession };
       }
       async function importDeliveries(tab, count, status = '存档已导入') {
@@ -1921,7 +1938,11 @@ try {
           } else {
             await original.shutdown();
             await start(replacement,port);
-            ({ browserContextId } = await rpc('Target.createBrowserContext',{disposeOnDetach:true}));
+            // Reopen the same URL with an independent, empty Chrome profile.
+            // No incognito window, shared renderer or previous installation storage.
+            freshBrowser = await openTestBrowser();
+            send = freshBrowser.rpc;
+            ({ evaluate, wait } = pageTools(send));
           }
           install.shell = replacement;
           recovered = await launcherSave(url);
@@ -1975,7 +1996,7 @@ try {
       } finally {
         install.heldSave?.release();
         await Promise.allSettled([...tabs].map(closeTab));
-        if (browserContextId) await rpc('Target.disposeBrowserContext',{browserContextId});
+        await freshBrowser?.close();
         await Promise.all([...shells].map(shell => shell.shutdown()));
       }
     }
@@ -2031,6 +2052,9 @@ try {
         await rpc('Page.removeScriptToEvaluateOnNewDocument', { identifier: holdRestore }, sessionId);
       }
       console.log('The desktop launcher blocks the first race during disk restore and uses the restored parts when starting.');
+      // Release the previous WebGL scene while testing the launcher in other tabs.
+      await rpc('Page.navigate', {url:'about:blank'}, sessionId);
+      await wait("location.href==='about:blank'", 'Previous installation did not close');
       await verifySaveHandoff(true);
       await verifySaveHandoff(false);
       await verifySaveHandoff(true,'Different port');
