@@ -45,7 +45,7 @@ function makeRig(vehicle, weather, grade = 0, parts = {}) {
 }
 
 
-function verifyV7Dynamics() {
+async function verifyV7Dynamics() {
   const full = { ...neutral, gas: true, sprint: true };
   const run = (rig, input, steps) => { for (let i=0;i<steps;i++) rig.tick(input); };
   const stock = makeRig('ebike','day'), held = makeRig('ebike','day');
@@ -149,6 +149,7 @@ function verifyV7Dynamics() {
     failed ||= tricks.rider.crashTime>0;
   }
   assert.ok(yaw>1 && pitch>1 && failed,'Large rotations can spoil the landing');
+  await verifyImpactAndFlight(rig,drop);
   const boundary=rig('trail','day',false,{...drop,inBounds:x=>x<0});
   Object.assign(boundary.rider,{speed:10,position:[-.03,5+game.ROAD_Y,0]});
   boundary.tick(neutral);
@@ -161,9 +162,81 @@ function verifyV7Dynamics() {
   run(wall,neutral,180);
   assert.equal(wall.rider.crashTime,0);
   assert.equal(wall.rider.speed,0);
-  console.log('V7 stock controller, powered swap, coasting, pivot, load transfer, split contact, slide recovery, flight and tumble passed.');
+  console.log('V7 stock controller, powered swap, coasting, pivot, load transfer, split contact, slide recovery, controlled flight and impact recovery passed.');
 }
-if (!captureFrom) verifyV7Dynamics();
+if (!captureFrom) await verifyV7Dynamics();
+
+async function verifyImpactAndFlight(rig, drop) {
+  const { rideTransform } = await import('../src/render/rider-view.js');
+  const { createRideFeedback, rideAudioTargets } = await import('../src/ride/ride-feedback.js');
+  const { clearMotion } = await import('../src/ride/dynamics.js');
+  const wall = { ...drop, rideElevation:()=>0, cliffHazardAt:()=>false, safeToRide:x=>x<1 };
+  const ledge = { ...wall, rideElevation:x=>x<1?0:1, safeToRide:()=>true };
+  for (const vehicle of vehicles) {
+    for (const obstacle of [wall, ledge]) {
+      const { rider, tick } = rig(vehicle, 'day', false, obstacle);
+      rider.speed = 18;
+      const feedback = createRideFeedback();
+      for (let i=0; i<20 && !rider.crashTime; i++) tick(neutral);
+      assert.ok(rider.crashTime>0 && rider.crashTime<=.5, vehicle+' hard contact');
+      assert.equal(rider.speed, 0);
+      assert.ok(rideAudioTargets(rider).thump>0);
+      assert.equal(feedback(rider,0,step,true).vibration, 0);
+      let peak=0, ticks=0;
+      while (rider.crashTime && ticks<61) {
+        const motion = feedback(rider,0,step,false);
+        peak=Math.max(peak,Math.abs(motion.vibration));
+        const root = rideTransform(rider,rider.position,rider.heading,rider.lean,0,motion,false);
+        assert.ok(root[5]>.99 && Math.abs(root[9])<.01, vehicle+' stays upright throughout recovery');
+        assert.equal(rider.heading,0);
+        tick(braking);
+        ticks++;
+      }
+      assert.ok(ticks<=60 && peak>0 && peak<.01, vehicle+' mild vibration and quick recovery');
+      for(let i=0;i<48;i++) tick(braking);
+      assert.equal(rider.speed,0, 'continuous braking after contact must not reverse');
+      tick(neutral);
+      for(let i=0;i<48;i++) tick(braking);
+      assert.ok(rider.speed<0, 'release and reapply still reverses');
+    }
+  }
+
+  const jump = (advanced, controls, height=5) => {
+    const { rider, tick } = rig('trail','day',advanced,{...drop,rideElevation:x=>x<0?height:0});
+    Object.assign(rider,{speed:18,position:[-.1,height+game.ROAD_Y,0]});
+    let yaw=0,pitch=0,air=0;
+    for(let i=0;i<480;i++) {
+      tick(controls(air));
+      if (rider.airtime) {
+        air++;
+        yaw=Math.max(yaw,Math.abs(rider.airYaw));
+        pitch=Math.max(pitch,Math.abs(rider.airPitch));
+      } else if (air) break;
+    }
+    assert.ok(air>75 && !rider.airtime && !rider.heldTurn && !rider.heldGas && !rider.heldBrake);
+    return {rider, yaw, pitch, tick};
+  };
+  for (const advanced of [false,true]) {
+    for (const pressed of [{gas:true}, {brake:true}, {gas:true, steering:-1}, {brake:true, steering:1}]) {
+      const {rider,yaw,pitch}=jump(advanced,()=>pressed,18);
+      assert.ok(pitch>0 && pitch<.2 && yaw<.12 && !rider.crashTime && rider.speed>0,
+        'held take-off controls stay bounded, even over a long drop');
+    }
+    const turn=jump(advanced,air=>({gas:true,steering:air>2?1:0}));
+    assert.ok(turn.yaw>1 && turn.pitch<.2 && turn.rider.crashTime>0);
+    assert.ok(Math.abs(turn.rider.heading)<.1 && turn.rider.speed>0, 'missed turn keeps forward momentum');
+    for(let i=0;i<60;i++) turn.tick({gas:true});
+    assert.ok(!turn.rider.crashTime && turn.rider.speed>0);
+    const flip=jump(advanced,air=>({gas:air<2||air>7, steering:Math.min(1,.15+air*.05)}));
+    assert.ok(flip.pitch>1 && flip.yaw<.12 && flip.rider.crashTime>0, 'only the re-pressed axis unlocks');
+    const spin=jump(advanced, air=>({steering:air<5?-1:1}),18);
+    assert.ok(spin.yaw>3 && spin.pitch===0, 'an intentional reversal can still rotate through pi');
+    const reset=jump(advanced,()=>({gas:true})).rider;
+    Object.assign(reset,{heldGas:true,heldBrake:true,heldTurn:1,airPitch:1,airYaw:2,airtime:1});
+    clearMotion(reset);
+    assert.ok(!reset.heldGas && !reset.heldBrake && !reset.heldTurn && !reset.airPitch && !reset.airYaw && !reset.airtime);
+  }
+}
 
 function checkHeldTrail() {
   for (const traction of ['stock','quickEngage','longDrive']) {

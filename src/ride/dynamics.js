@@ -9,8 +9,8 @@ import { terrainContactRules } from '../data/surfaces.js';
  *  frontLoad?:number, lateralSpeed?:number, lateralForce?:number, rearSlip?:number, frontSlip?:number,
  *  rearGrip?:number, frontGrip?:number, pivotTime?:number, gear?:number, shift?:number, rpm?:number,
  *  frontLift?:number, rearLift?:number, tip?:number, chairRoll?:number, tipTimer?:number, brakeLock?:number,
- *  crashTime?:number, crashSide?:number, crashSpeed?:number, airtime?:number, airPitch?:number, airYaw?:number,
- *  flightHeading?:number, footStep?:number, accel?:number, slideAngle?:number, liftVelocity?:number,
+ *  crashTime?:number, airtime?:number, airPitch?:number, airYaw?:number,
+ *  heldGas?:boolean, heldBrake?:boolean, heldTurn?:number, footStep?:number, accel?:number, slideAngle?:number, liftVelocity?:number,
  *  frontSlipAngle?:number, rearSlipAngle?:number, leftWheelSpeed?:number, rightWheelSpeed?:number, wheelTurn?:number}} Body
  * @typedef {{yaw:number, steer:number, dt:number, velocity:number, grounded:boolean, advanced:boolean,
  *   front:number, rear:number, previousSpeed:number, asymmetry:number, brake:boolean, gas:boolean,
@@ -42,20 +42,34 @@ export function transmission(b, dt) {
   return (1 - .12 * (1 - revs) ** 2) * (b.shift > 0 ? .6 : 1);
 }
 
-/** @param {Body} b @param {number} speed @param {number} side */
-export function tumble(b, speed, side) {
+/** Capture the inputs on the actual take-off step, before the next input sample.
+ * @param {Body} b @param {boolean} gas @param {boolean} brake @param {number} steer */
+export function beginFlight(b, gas, brake, steer) {
+  b.heldGas = Boolean(gas);
+  b.heldBrake = Boolean(brake);
+  b.heldTurn = Math.sign(steer);
+}
+
+/** @param {Body} b */
+function endFlight(b) {
+  b.airtime = b.airPitch = b.airYaw = b.heldTurn = 0;
+  b.heldGas = b.heldBrake = false;
+}
+
+/** A frontal stop cancels forward motion. A slide or missed trick can roll out.
+ * @param {Body} b @param {number} retained */
+export function recoverImpact(b, retained) {
+  b.speed = Math.max(0, b.speed) * retained;
   if (b.crashTime) return;
+  clearMotion(b);
   b.crashTime = rules.recovery;
-  b.crashSide = Math.sign(side) || 1;
-  b.crashSpeed = speed;
-  b.speed = Math.min(4, Math.max(0, b.speed) * .45);
-  b.yawRate = b.lateralSpeed = b.lateralForce = b.tipTimer = 0;
 }
 
 /** @param {Body} b */
 export function clearMotion(b) {
   b.lateralSpeed = b.lateralForce = b.slideAngle = b.frontSlip = b.rearSlip = b.brakeLock = 0;
-  b.airtime = b.airPitch = b.airYaw = b.tipTimer = b.chairRoll = b.crashTime = b.pivotTime = 0;
+  endFlight(b);
+  b.tipTimer = b.chairRoll = b.crashTime = b.pivotTime = 0;
   b.frontLift = b.rearLift = b.footStep = b.accel = b.slip = b.yawRate = b.lean = b.gripLoad = 0;
   b.frontLoad = chassis[b.vehicle].front;
 }
@@ -70,6 +84,17 @@ function trailPower(b, loose, power) {
   return throttle * clamp(boost + excess, 0, 1) * (loose ? 1 : .48);
 }
 
+/** Preserve the initial response over small bumps. A take-off input saturates
+ * at the trim limit, while a fresh input can turn through a complete rotation.
+ * @param {number} angle @param {number} active @param {number} held @param {number} step
+ * @param {number} limit @param {number} assist @param {number} dt */
+function airAngle(angle, active, held, step, limit, assist, dt) {
+  if (active) return wrap(angle + active * step);
+  if (!held) return wrap(angle * Math.exp(-assist * dt));
+  const trim = clamp(angle + held * step, -limit, limit);
+  return Math.abs(angle) <= limit ? trim : mix(angle, trim, blend(rules.trimResponse, dt));
+}
+
 /** Resolve velocities in the body frame, in metres per second. Flight carries the launch
  * direction independently of the visual attitude and the landing direction.
  * @param {Body} b @param {Step} s */
@@ -79,21 +104,25 @@ export function wheelDynamics(b, s) {
   const [back, front] = terrainContactRules.axles[b.vehicle];
   const wheelbase = front - back;
   if (b.crashTime) {
-    b.crashTime = Math.max(0, b.crashTime - dt);
-    b.speed = Math.min(Math.max(0, s.previousSpeed), 4) * Math.exp(-4 * dt);
+    b.crashTime = b.crashTime <= dt + 1e-9 ? 0 : b.crashTime - dt;
+    b.speed = s.previousSpeed * Math.exp(-rules.recoveryDrag * dt);
     b.steering = b.lean = b.slip = b.yawRate = 0;
-    if (!b.crashTime) { clearMotion(b); b.speed = 0; }
     return;
   }
   if (!s.grounded) {
-    if (!b.airtime) b.flightHeading = b.heading;
     b.airtime = (b.airtime ?? 0) + dt;
-    const authority = clamp((b.airtime - rules.trickDelay) * 4, 0, 1);
-    const pitch = Number(s.gas) - Number(s.brake);
-    const yaw = s.steer;
+    const authority = clamp((b.airtime - rules.trickDelay) * rules.trickRamp, 0, 1);
+    // Ramping up a held key or a touch axis is not a second press. Release
+    // each action independently so a turn cannot unlock a held throttle.
+    if (!s.gas) b.heldGas = false;
+    if (!s.brake) b.heldBrake = false;
+    if (Math.sign(s.steer) !== b.heldTurn) b.heldTurn = 0;
+    const pitch = Number(Boolean(s.gas && !b.heldGas)) - Number(Boolean(s.brake && !b.heldBrake));
+    const trim = Number(Boolean(b.heldGas)) - Number(Boolean(b.heldBrake));
     const assist = advanced ? .7 : 3.4;
-    b.airPitch = wrap((b.airPitch ?? 0) * (pitch ? 1 : Math.exp(-assist * dt)) + pitch * authority * rules.airPitch * dt);
-    b.airYaw = wrap((b.airYaw ?? 0) * (yaw ? 1 : Math.exp(-assist * dt)) + yaw * authority * rules.airYaw * dt);
+    b.airPitch = airAngle(b.airPitch ?? 0, pitch, trim, authority * rules.airPitch * dt, rules.trimPitch, assist, dt);
+    b.airYaw = airAngle(b.airYaw ?? 0, b.heldTurn ? 0 : s.steer, b.heldTurn ? s.steer : 0,
+      authority * rules.airYaw * dt, rules.trimYaw, assist, dt);
     b.lateralSpeed = (b.lateralSpeed ?? 0) * Math.exp(-terrainContactRules.airDrag * dt);
     b.yawRate *= Math.exp(-16 * dt);
     b.gripLoad = 0;
@@ -176,7 +205,7 @@ export function wheelDynamics(b, s) {
   const tipping = v > 5 && (Math.abs(b.slideAngle) > (advanced ? .60 : .76) ||
     (chair && Math.abs(b.chairRoll) > .45 && Math.abs(b.steering) > .9));
   b.tipTimer = tipping ? (b.tipTimer ?? 0) + dt : Math.max(0, (b.tipTimer ?? 0) - dt * 3);
-  if (b.tipTimer >= rules.tipTime) tumble(b, v, b.yawRate);
+  if (b.tipTimer >= rules.tipTime) recoverImpact(b, rules.slideRetention);
 }
 
 /** @param {Body} b @param {number} stability @param {number} impact */
@@ -185,14 +214,18 @@ export function settleFlight(b, stability, impact) {
   const yaw = b.airYaw ?? 0, pitch = b.airPitch ?? 0;
   if (b.airtime > rules.trickDelay && b.speed > 2) {
     const side = b.lateralSpeed ?? 0;
-    b.heading = wrap(b.heading + yaw);
-    if (Math.max(Math.abs(yaw), Math.abs(pitch)) > rules.crashAngle + stability) {
-      tumble(b, b.speed, yaw || pitch);
+    const error = Math.max(Math.abs(yaw), Math.abs(pitch)) - rules.crashAngle - stability;
+    if (error > 0) {
+      // The flight path still points forward. A bad landing scrubs speed
+      // without steering the camera through the failed trick.
+      b.heading = wrap(b.heading + Math.atan2(side, b.speed));
+      recoverImpact(b, mix(rules.landingRetention, rules.landingMinRetention, clamp(error / 2, 0, 1)));
     } else {
+      b.heading = wrap(b.heading + yaw);
       b.lateralSpeed = side * Math.cos(yaw) - b.speed * Math.sin(yaw);
       b.speed = b.speed * Math.cos(yaw) + side * Math.sin(yaw);
       if (impact > rules.landingSpeed) b.liftVelocity = Math.min(2.4, impact * rules.rebound * (1 - stability));
     }
   }
-  b.airtime = b.airPitch = b.airYaw = 0;
+  endFlight(b);
 }

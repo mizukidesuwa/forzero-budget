@@ -3,11 +3,10 @@ import { Shape } from '../core/shape.js';
 import { clamp, multiply, placement, scale } from '../core/math.js';
 import { bicyclePaints } from '../ride/vehicles.js';
 import { bicycleTrim } from '../ride/models.js';
-import { traction } from '../data/dynamics.js';
 
 /** @typedef {{vehicle:string, heading:number, speed:number, lean:number, travel:number, brake:number, throttle:number,
  * airPitch?:number, airYaw?:number, chairRoll?:number, edgeRoll?:number, frontLift?:number, rearLift?:number,
- * footStep?:number, crashTime?:number, crashSpeed?:number, crashSide?:number, tuck?:number, stand?:number,
+ * tuck?:number, stand?:number,
  * pedalPhase?:number, slideAngle?:number, accel?:number}} Rider
  * @typedef {{steering:number,vibration:number,brakePitch:number,compression:number}} Motion
  * @typedef {{eye:number[],back:number[],up:number[],right:number[],tangent:number[]}} Camera
@@ -17,7 +16,7 @@ import { traction } from '../data/dynamics.js';
  * @typedef {{Mesh:new(shape:Shape)=>Mesh}} Device
  */
 
-/** Vehicle and rider have distinct transforms during a fall. Stay level for reduced motion.
+/** Keep the rider on the vehicle. Only deliberate airborne controls can rotate the rig.
  * @param {Rider} rider @param {number[]} p @param {number} heading @param {number} lean
  * @param {number} pitch @param {Motion} visual @param {boolean} reduced */
 export function rideTransform(rider,p,heading,lean,pitch,visual,reduced) {
@@ -25,29 +24,11 @@ export function rideTransform(rider,p,heading,lean,pitch,visual,reduced) {
   const lift = reduced ? 0 : (rider.frontLift ?? 0) - (rider.rearLift ?? 0);
   const pedal = bike && !reduced && rider.speed > 3 ? (rider.stand ?? 0) * Math.sin(rider.pedalPhase ?? 0) * .048 : 0;
   const roll = reduced ? 0 : (rider.edgeRoll ?? 0) + (rider.chairRoll ?? 0);
-  const time = rider.crashTime ?? 0;
-  const phase = time ? 1 - time / traction.recovery : 0;
-  const fall = Math.sin(Math.PI * phase);
-  const spin = reduced ? 0 : (rider.crashSide ?? 1) * ((rider.crashSpeed ?? 0) > 13 ? phase * Math.PI * 2 : fall * 1.44);
-  const heave = Math.abs(lift) * .53 + Math.abs(roll) * .24 + Math.abs(Math.sin(spin)) * .29;
+  const heave = Math.abs(lift) * .53 + Math.abs(roll) * .24;
   const pos = [p[0],p[1] + .004 + heave - (bike ? 0 : visual.compression),p[2]];
   const dive = bike || reduced ? 0 : -.9 * visual.brakePitch + clamp((rider.accel ?? 0) * .002,-.01,.02);
-  return placement(pos, lean + visual.vibration + roll + pedal + spin, -heading - (reduced ? 0 : rider.airYaw ?? 0),
+  return placement(pos, lean + visual.vibration + roll + pedal, -heading - (reduced ? 0 : rider.airYaw ?? 0),
     pitch + lift + dive + (reduced ? 0 : rider.airPitch ?? 0));
-}
-
-/** Move the mounted body and the matching limb stream together.
- * @param {Rider} rider @param {[Mesh,Float32Array][]} items @param {boolean} reduced */
-export function dismount(rider,items,reduced) {
-  const time = rider.crashTime ?? 0;
-  if (!time || reduced || (rider.crashSpeed ?? 0) < 10) return;
-  const t = 1 - time / traction.recovery, amount = Math.sin(Math.PI * t);
-  const offset = (rider.crashSide ?? 1) * amount * .88;
-  const transform = placement([amount * .44, .8 * amount, offset], -offset * 1.18,0,-.47 * amount);
-  const start = rider.vehicle === 'bike' ? items.length - 2 : 1;
-  const bodyTransform = items[start][1];
-  const withArms = rider.vehicle === 'bike' || items[start+1]?.[1] === bodyTransform;
-  for (let i=start; i<start+(withArms ? 2 : 1); i++) items[i][1] = multiply(items[i][1],transform);
 }
 
 /** @param {Device} gpu @param {string} vehicle @param {Rig} rig @param {Skin} skin */

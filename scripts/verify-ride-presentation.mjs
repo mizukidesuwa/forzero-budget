@@ -163,7 +163,18 @@ async function sampleRiderView(vehicle) {
   ui.cameraToggle.click();
   for (let i=0;i<75;i++) race.step({gas:true,sprint:true});
   await next();
-  return { draws: stats.controlDraws-before, active: stats.controlPass, vehicle:race.rider.vehicle,
+  const draws = stats.controlDraws - before;
+  race.advance = () => {};
+  const beforeImpact = stats.controlDraws;
+  try {
+    Object.assign(race.rider, {speed:0, crashTime:.4, contactImpulse:1});
+    await next();
+    if (stats.controlDraws <= beforeImpact) throw Error(vehicle + ' lost first-person controls on impact');
+  } finally {
+    Object.assign(race.rider, {crashTime:0, contactImpulse:0});
+    delete race.advance;
+  }
+  return { draws, active: stats.controlPass, vehicle:race.rider.vehicle,
     pivot, errors: stats.errors, skill:race.rider.skill, hint:ui.sprintKeys.textContent, view:ui.cameraModeTag.textContent };
 }
 

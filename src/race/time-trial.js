@@ -8,6 +8,7 @@ import { driverAppearance, hasOnlineRoom, onlineRoundBuild, playRideSound, refre
 import { bindGameplayProfile, getGameplayProfileId } from '../core/gameplay-profiles.js';
 import { MAX_REPLAY_SAMPLES, crossesGate, packPose, recordingRules, replayAt } from '../replay/ghost.js';
 import { replayFromTimedAttempt } from '../replay/timed-replay.js';
+import { clearMotion } from '../ride/dynamics.js';
 import { soloBudget } from '../ride/budget.js';
 import { capturePhysicsStep } from '../ride/live-physics-context.js';
 import { makeCyclist } from '../ride/physics.js';
@@ -398,8 +399,9 @@ export class TimeTrial {
       const origin = this.rider.dropOrigin ?? this.rider.position;
       const spot = this.worldQuery.nearestSafeRoad(origin[0], origin[2], origin[1]);
       if (!spot) return false;
-      Object.assign(this.rider, { position: [...spot.p], heading: spot.heading, speed: 0, crashTime: 0,
-        airtime: 0, dropOrigin: null, recoveryOrigin: null, hazard: null });
+      clearMotion(this.rider);
+      Object.assign(this.rider, { position: [...spot.p], heading: spot.heading, speed: 0,
+        dropOrigin: null, recoveryOrigin: null, hazard: null });
       this.previousRiderPose = null;
       return true;
     }
@@ -650,9 +652,7 @@ export class TimeTrial {
           this.previousRiderPose = null;
           this.rider.heading = spot.heading;
           this.rider.speed = 0;
-          this.rider.yawRate = 0;
-          this.rider.lean = 0;
-          this.rider.slip = 0;
+          clearMotion(this.rider);
           this.rider.surfaceKind = query.surfaceKindAt(spot.p[0], spot.p[2], exploring);
           this.rider.paved = this.rider.surfaceKind === 'paved';
           const now = typeof performance !== 'undefined' ? performance.now() : Date.now();

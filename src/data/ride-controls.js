@@ -91,7 +91,6 @@ export const wallSlidePhysics = Object.freeze({
   scrapeDrag: 1.65,
   frontalMinScale: .36,
   frontalMaxScale: .68,
-  deadStopScale: .38,
   impactCooldownMs: 180,
 });
 
@@ -153,7 +152,7 @@ export const rideFeedback = Object.freeze({
   gripWarningFrequency: 305,
   gripWarningGain: .034,
   terrainImpact: Object.freeze({
-    decayRate: 16, compressionMax: .037,
+    decayRate: 16, compressionMax: .037, vibrationMax: .008,
     edgeImpulse: .33, minimumSpeed: 3,
     edgeCompressionScale: .58, edgeGain: .043, edgeFrequency: 104,
     landingGain: .15, lightFrequency: 92, heavyFrequency: 61, landingNoiseGain: .12,
