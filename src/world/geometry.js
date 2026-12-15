@@ -2,7 +2,7 @@ import { signSource } from '../core/sign-source.js';
 import { signCanvas } from '../core/canvas.js';
 import {
   ROAD_Y, add, clamp, dot, length, lerpPoint, mix,
-  normalize, placement, range, scale, subtract, transform, unitRight,
+  normalize, placement, range, rgb, scale, subtract, transform, unitRight,
 } from '../core/math.js';
 import { PreparedShape, SceneShape, Shape, readShapeGeometry } from '../core/shape.js';
 import { getActiveCampus } from '../core/state.js';
@@ -297,16 +297,18 @@ export function fitsBetweenBuildings(a, b) {
 }
 
 export function namedSign(title, subtitle, background, ink) {
-  return signSource(1050, 205, (ctx, w, h) => {
-    ctx.fillStyle = background; ctx.fillRect(0, 0, w, h);
-    ctx.textAlign = 'center'; ctx.fillStyle = ink;
+  const opaque = /^#[0-9a-f]{6}$/i;
+  const palette = opaque.test(background) && opaque.test(ink) ? new Float32Array([...rgb(background), ...rgb(ink)]) : undefined;
+  return signSource(1050, 205, (ctx, w, h, mask) => {
+    ctx.fillStyle = mask ? '#000' : background; ctx.fillRect(0, 0, w, h);
+    ctx.textAlign = 'center'; ctx.fillStyle = mask ? '#fff' : ink;
     ctx.font = '700 104px "Microsoft YaHei","PingFang SC",sans-serif';
     ctx.fillText(title, w * .5, 113);
     if (subtitle) {
       ctx.font = '600 34px "Microsoft YaHei","PingFang SC",sans-serif';
       ctx.fillText(subtitle, w * .5, 165);
     }
-  });
+  }, palette);
 }
 
 export function lotBox(block, u, y, v, w, h, d, color, mesh = masonry) {

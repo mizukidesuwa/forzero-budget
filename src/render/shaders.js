@@ -91,9 +91,10 @@ uniform float uDormBlackout;
 uniform highp sampler2DShadow uDepth, uNearDepth;
 uniform bool uFarOnly;
 uniform sampler2D uReflection, uDecal, uGroundNoise;
+uniform vec3 uSignColors[2];
 uniform vec2 uSize;
 uniform float uTime;
-#ifdef STATIC_SCENE
+#if defined(STATIC_SCENE) || defined(PROP_INSTANCES)
 const int uMaterial = 0, uMirror = 0, uGhost = 0, uReflect = 0;
 #elif defined(TERRAIN_PASS)
 const int uMaterial = 1, uMirror = 0, uGhost = 0, uReflect = 0;
@@ -442,7 +443,9 @@ void main() {
   } else if (uMaterial == 5) {
     vec4 texel = texture(uDecal, vUv);
     if (texel.a < 0.24) discard;
-    color = toLinear(texel.rgb);
+    // Bilinear, trilinear and anisotropic filtering blend coverage in
+    // display space, just like filtering the pre-coloured label.
+    color = toLinear(uSignColors[0].r < 0.0 ? texel.rgb : mix(uSignColors[0], uSignColors[1], texel.r));
 #endif
   } else if (!isFoliageMat) {
     rough = isFrontage ? 0.48 : 0.44;

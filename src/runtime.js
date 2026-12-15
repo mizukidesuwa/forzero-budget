@@ -8,9 +8,11 @@ export function startRuntime(bundle) {
   } else {
     self.onmessage = async () => {
       try {
-        const { generatePark2SurfaceMeshes } = await import('./world/maps/shunde2.js');
-        const meshes = generatePark2SurfaceMeshes();
-        self.postMessage(meshes, meshes.flatMap(mesh => [mesh.vertices.buffer, mesh.indices.buffer]));
+        const { preparePark2Layers } = await import('./world/maps/shunde2.js');
+        const meshes = preparePark2Layers();
+        const buffers = meshes.flatMap(mesh => [mesh.indices.buffer,
+          ...mesh.channels.flatMap(channel => [channel.values.buffer, channel.ids.buffer])]);
+        self.postMessage(meshes, [...buffers, meshes[0].materials.buffer]);
       } catch (error) {
         self.postMessage({ error: String(error) });
       }

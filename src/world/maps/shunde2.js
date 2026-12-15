@@ -1,6 +1,7 @@
 // shunde2 · 栖霭湖山道
 import { ROAD_Y, TAU, WATER_Y, clamp, mix, normalize, random, randomSource, range, rgb, tint } from '../../core/math.js';
-import { Shape } from '../../core/shape.js';
+import { SceneShape } from '../../core/shape.js';
+import { borrowChannels, packChannels } from '../../core/mesh-channels.js';
 import { requestSurfaceMeshes } from './shunde2/surface-worker.js';
 import { emitShallows, shoreline } from './shunde2/shore.js';
 import { worldState } from '../../core/state.js';
@@ -19,7 +20,7 @@ import {
 } from '../geometry.js';
 import { createShunde2Courses } from './shunde2/courses.js';
 import { shunde2Backdrop, shunde2Detail, shunde2LakeSculpture, shunde2Neighborhoods } from './shunde2/details.js';
-import { buildRoadCoverage, dryVergeEdges, emitRoadVerge } from './shunde2/road-mesh.js';
+import { buildRoadCoverage, dryVergeEdges, emitRoadVerge, materialLookup } from './shunde2/road-mesh.js';
 import { groundCover } from '../../data/map-assets.js';
 import { registerCampus } from '../registry.js';
 import { cacheLastElevation } from '../query.js';
@@ -361,14 +362,48 @@ const mainCorridor = roadCorridor(park2Path, park2RouteHeightAt, d => park2Width
 const bridgeCorridor = roadCorridor(park2BridgePath, park2BridgeHeightAt, park2BridgeHalfWidthAt,
   bridgeCorridorHalfWidthCeiling, 2, 18);
 
+// A point within one road core takes that profile verbatim, however many
+// distant slopes contribute outside the core. Certify this per cell: all
+// possible core segments belong to one chainage cluster, and no bridge
+// segment can be inside. A wider bend can contain a more distant segment
+// without containing the nearest one, so a failed width test falls through.
+const isolatedCore = (() => {
+  const cells = indexStreets([park2Path], mainCorridorHalfWidthCeiling + mainCorridor.shoulder);
+  const bridge = indexStreets([park2BridgePath], bridgeCorridorHalfWidthCeiling + bridgeCorridor.shoulder);
+  const rows = park2Path.rows;
+  for (const [key, entries] of cells) {
+    const span = rows[entries.at(-1).row].distance - rows[entries[0].row-1].distance;
+    if (bridge.has(key) || span >= shunde2Road.branchSpacing) cells.delete(key);
+  }
+  return cells;
+})();
+
+function coreHeight(x, z) {
+  const candidates = isolatedCore.get(streetCell(x,z));
+  if (!candidates) return null;
+  let gap = Infinity, distance = Infinity;
+  for (const seg of candidates) {
+    const sx = x - seg.x, sz = z - seg.z;
+    const t = clamp((sx*seg.dx + sz*seg.dz)*seg.ratio, 0, 1);
+    const dx = sx - seg.dx*t, dz = sz - seg.dz*t;
+    if (Math.abs(dx) > gap || Math.abs(dz) > gap) continue;
+    const d = Math.hypot(dx,dz);
+    if (d >= gap) continue; // Row order breaks ties by increasing distance.
+    gap = d;
+    const rows = park2Path.rows;
+    distance = mix(rows[seg.row-1].distance, rows[seg.row].distance, t);
+  }
+  return gap <= mainCorridor.widthAt(distance) + mainCorridor.shoulder ? park2RouteHeightAt(distance) : null;
+}
+
 // Reuse candidate storage across synchronous height queries. The callbacks read fixed road profiles.
-const corridorCandidates = { gaps: [], edges: [], distances: [] };
+const corridorCandidates = { gaps: [], distances: [] };
 
 function addCorridorBranches(branches, corridor, x, z) {
   const { path, heightAt, widthAt, shoulder, blend, maxGap, segments } = corridor;
   const found = segments.get(streetCell(x, z));
   if (!found) return;
-  const { gaps, edges, distances } = corridorCandidates;
+  const { gaps, distances } = corridorCandidates;
   const rows = path.rows;
   let hits = 0;
   for (const seg of found) {
@@ -380,12 +415,8 @@ function addCorridorBranches(branches, corridor, x, z) {
     if (gap >= maxGap) continue;
     const d0 = rows[seg.row - 1].distance, d1 = rows[seg.row].distance;
     const distance = d0 + (d1 - d0) * t;
-    const edge = widthAt(distance) + shoulder;
-    if (gap < edge + blend) {
-      gaps[hits] = gap;
-      edges[hits] = edge;
-      distances[hits++] = distance;
-    }
+    gaps[hits] = gap;
+    distances[hits++] = distance;
   }
   // Match the previous gap-first sort and chainage tie break without allocating a record per hit.
   while (hits) {
@@ -398,9 +429,16 @@ function addCorridorBranches(branches, corridor, x, z) {
       }
     }
     if (closest < 0) break;
-    branches.push({ gap, edge: edges[closest], blend, distance, height: heightAt(distance) });
+    // Width depends on surveyed chainage. Evaluate it only for winners.
+    // An ineligible winner cannot suppress its neighbours on a wider bend.
+    const edge = widthAt(distance) + shoulder;
+    if (gap >= edge + blend) {
+      gaps[closest] = Infinity;
+      continue;
+    }
+    branches.push({ gap, edge, blend, distance, height: heightAt(distance) });
     for (let i = 0; i < hits; i++) {
-      if (Math.abs(distances[i] - distance) < 45) gaps[i] = Infinity;
+      if (Math.abs(distances[i] - distance) < shunde2Road.branchSpacing) gaps[i] = Infinity;
     }
   }
 }
@@ -422,6 +460,8 @@ export function park2FootSide(x, z) {
 }
 
 function park2GroundHeight(x, z) {
+  const core = coreHeight(x, z);
+  if (core !== null) return core;
   const list = [];
   addCorridorBranches(list, mainCorridor, x, z);
   addCorridorBranches(list, bridgeCorridor, x, z);
@@ -482,6 +522,8 @@ export function park2BridgeNear(x, z) { return nearestOnPath(park2BridgePath, pa
 
 // ---- 水面与路面 ----
 export function park2InWater(x, z) {
+  const bounds = park2WaterBBox;
+  if (x < bounds.minX || x > bounds.maxX || z < bounds.minZ || z > bounds.maxZ) return false;
   if (pointInPoly2D(x, z, park2LakePoly)) return true;
   return pointInPoly2D(x, z, park2CanalPoly) && park2SurfaceKind(x, z) === 'grass';
 }
@@ -527,7 +569,7 @@ const gravelEnd = park2RoadDistance(shunde2Road.mountainGravel.to);
 const asphalt = { kind: 'paved', color: shunde2Road.asphalt };
 const gravel = { kind: 'gravel', color: shunde2Road.gravel, shoulder: shunde2Road.gravelShoulder };
 const walkGravel = { kind: 'gravel', color: shunde2Road.footpath };
-let roadCoverage;
+let roadCoverage, ridingMaterial;
 function park2RoadCoverage() {
   return roadCoverage ??= buildRoadCoverage([
     { path: park2Path, halfWidthAt: d => park2WidthAt(d) / 2, breaks: [gravelStart, gravelEnd],
@@ -540,7 +582,9 @@ function park2RoadCoverage() {
   ], { heightAt: park2Height, step: shunde2Road.meshStep });
 }
 
-export function park2SurfaceKind(x, z) { return park2RoadCoverage().materialAt(x, z); }
+export function park2SurfaceKind(x, z) {
+  return ridingMaterial ? ridingMaterial(x, z) : park2RoadCoverage().materialAt(x, z);
+}
 export function park2FirmSurface(x, z) { return park2SurfaceKind(x, z) === 'paved'; }
 
 // Includes gravel. A nonzero margin is used for scenery setbacks.
@@ -791,7 +835,7 @@ function emitPark2Terrain(terrain, coverage, perimeter) {
 let park2SurfaceMeshes, preparingSurfaces, workerFailed = false;
 
 export function generatePark2SurfaceMeshes() {
-  const surface = new Shape(), ground = new Shape();
+  const surface = new SceneShape(), ground = new SceneShape();
   const { minX, maxX, minZ, maxZ } = shunde2Backdrop.bounds;
   ground.quad([minX, -.2, minZ], [maxX, -.2, minZ], [maxX, -.2, maxZ], [minX, -.2, maxZ], '#96aa73');
   const coverage = park2RoadCoverage();
@@ -807,9 +851,18 @@ export function generatePark2SurfaceMeshes() {
     for (let k = 0; k < 3; k++) v[i+6+k] = mix(v[i+6+k], stoneColor[k], t);
   }
   emitPark2Terrain(ground, coverage, perimeter);
-  return [surface, ground].map(mesh => ({
-    vertices: new Float64Array(mesh.vertices), indices: new Uint32Array(mesh.indices),
-  }));
+  return [surface, ground].map(mesh => ({ vertices: mesh.vertices, indices: new Uint32Array(mesh.indices) }));
+}
+
+export function preparePark2Layers() {
+  const [surface, ground] = generatePark2SurfaceMeshes().map(packChannels);
+  return [{ ...surface, materials: park2RoadCoverage().materials() }, ground];
+}
+
+function installPark2Layers(layers) {
+  ridingMaterial = materialLookup(layers[0].materials);
+  park2SurfaceMeshes = layers.map(borrowChannels);
+  roadCoverage = null;
 }
 
 function preparePark2Surfaces() {
@@ -818,7 +871,7 @@ function preparePark2Surfaces() {
     try {
       const request = requestSurfaceMeshes();
       if (!request) return null;
-      preparingSurfaces = request.then(meshes => { park2SurfaceMeshes = meshes; })
+      preparingSurfaces = request.then(installPark2Layers)
         .catch(() => { workerFailed = true; })
         .finally(() => { preparingSurfaces = null; });
     } catch { workerFailed = true; return null; }
@@ -827,7 +880,7 @@ function preparePark2Surfaces() {
 }
 
 function emitPark2Surfaces(ground) {
-  park2SurfaceMeshes ??= generatePark2SurfaceMeshes();
+  if (!park2SurfaceMeshes) installPark2Layers(preparePark2Layers());
   road.appendPrepared(park2SurfaceMeshes[0]);
   ground.appendPrepared(park2SurfaceMeshes[1]);
 }

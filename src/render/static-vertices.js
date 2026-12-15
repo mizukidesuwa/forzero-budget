@@ -45,11 +45,61 @@ export function compactStaticVertices(staging) {
   return bytes;
 }
 
-/** @param {WebGL2RenderingContext} gl */
-export function enableStaticAttributes(gl) {
-  for (let index = 0; index < 4; index++) gl.enableVertexAttribArray(index);
-  gl.vertexAttribPointer(0, 3, gl.FLOAT, false, staticStride, 0);
-  gl.vertexAttribPointer(1, 4, gl.BYTE, true, staticStride, 12);
-  gl.vertexAttribPointer(2, 4, gl.UNSIGNED_BYTE, true, staticStride, 16);
-  gl.vertexAttribPointer(3, 2, gl.FLOAT, false, staticStride, 20);
+/**
+ * Reuse the 16 bytes per vertex freed by packing for a remap and a bounded
+ * hash table. A collision can only miss a reuse opportunity. Every match
+ * must agree bit-for-bit on all attributes read by that material. Apply the
+ * same remap to both LODs without changing any draw ranges or triangle order.
+ * @param {Float32Array} staging @param {Uint32Array} indices @param {number} material
+ */
+export function packStaticMesh(staging, indices, material) {
+  const bytes = compactStaticVertices(staging);
+  if (!bytes) return null;
+  const count = bytes.length / staticStride;
+  // Ground and paving use world coordinates. Foliage uses the solid shader
+  // in the main view, so keep any special facade or rock codes there.
+  let uv = material !== 1 && material !== 4 && material !== 6;
+  if (material === 6) {
+    for (let i = 5; i < count*7; i += 7) {
+      if (staging[i] < 0 || staging[i] > 1 || staging[i+1] < 0 || staging[i+1] > 1) { uv = true; break; }
+    }
+  }
+  const width = uv ? 7 : 5;
+  if (!count) return { data: bytes, stride: width*4 };
+  const words = new Uint32Array(staging.buffer, staging.byteOffset, staging.length);
+  const remap = words.subarray(count*7, count*8);
+  const table = words.subarray(count*8, count*8 + 2**Math.ceil(Math.log2(count)));
+  table.fill(0);
+  let used = 0;
+  for (let i = 0, at = 0; i < count; i++, at += 7) {
+    let hash = 0;
+    for (let j = 0; j < width; j++) hash = Math.imul(hash ^ words[at+j], 16777619);
+    const slot = (hash ^ (hash >>> 16)) & (table.length-1);
+    const prior = table[slot]-1;
+    if (prior >= 0) {
+      let j = 0;
+      while (j < width && words[prior*width+j] === words[at+j]) j++;
+      if (j === width) {
+        remap[i] = prior;
+        continue;
+      }
+    }
+    for (let j = 0; j < width; j++) words[used*width+j] = words[at+j];
+    remap[i] = used++;
+    table[slot] = used;
+  }
+  for (let i = 0; i < indices.length; i++) indices[i] = remap[indices[i]];
+  return { data: bytes.subarray(0, used*width*4), stride: width*4 };
+}
+
+/** @param {WebGL2RenderingContext} gl @param {number} [stride] */
+export function enableStaticAttributes(gl, stride = staticStride) {
+  for (let index = 0; index < 3; index++) gl.enableVertexAttribArray(index);
+  gl.vertexAttribPointer(0, 3, gl.FLOAT, false, stride, 0);
+  gl.vertexAttribPointer(1, 4, gl.BYTE, true, stride, 12);
+  gl.vertexAttribPointer(2, 4, gl.UNSIGNED_BYTE, true, stride, 16);
+  if (stride === staticStride) {
+    gl.enableVertexAttribArray(3);
+    gl.vertexAttribPointer(3, 2, gl.FLOAT, false, stride, 20);
+  }
 }

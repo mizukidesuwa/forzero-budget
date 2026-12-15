@@ -28,6 +28,12 @@ import { readRiderContact } from '../src/online/rider-contact-channel.js';
   assert.equal(candidates.has(streetCell(0, -60)), false);
   assert.equal(indexStreets([path]).has(streetCell(0, -38)), false, 'Default collision reach stays narrower');
 
+  const cross = {width: 2, rows: [{p:[0,0,-42]}, {p:[0,0,47]}]};
+  const junction = indexStreets([path,cross], 25, true);
+  assert.deepEqual(junction, indexStreets([path,cross], 25), 'Shared lists preserve exact coverage and segment order');
+  assert.equal(junction.get(streetCell(0,-13)),junction.get(streetCell(12,-13)));
+  assert.notEqual(junction.get(streetCell(-37,-13)),junction.get(streetCell(12,-13)));
+
   let samples = 0;
   const elevation = cacheLastElevation((x, z) => { samples++; return x + z; });
   assert.equal(elevation(1, -2), -1);

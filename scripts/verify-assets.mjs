@@ -13,6 +13,7 @@ import { createLabelTextures, releaseStaging, uploadStaticInstances } from '../s
 import assert from 'node:assert/strict';
 import { createTerrainField } from '../src/render/terrain-field.js';
 import { sculptFoliageShape } from '../src/render/foliage-sculpt.js';
+import { createPropSelector } from '../src/render/roadside-props.js';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import * as game from '../src/test-exports.js';
@@ -112,6 +113,24 @@ verifyLakeArchitecture();
   const legacy = { buffer: {byteLength: 1024} };
   releaseStaging(legacy);
   assert.equal(legacy.buffer.byteLength, 1024);
+}
+
+// A scene may narrow into its own backing store. Put that owner in the
+// middle and check both neighbours, winding and bounds against a read-only pack.
+{
+  const layers = [new SceneShape(), new SceneShape(), new SceneShape()];
+  for (const [i, layer] of layers.entries()) {
+    layer.resizeVertices(0, i === 1 ? 1024 : 3);
+    layer.triangle([i*40,1,0],[i*40,0,1],[i*40+1,0,0], '#94b133');
+  }
+  const storage = layers[1].vertices.buffer, uploads = [];
+  const gpu = {Mesh:class { constructor(shape) { uploads.push(shape); } }};
+  const expected = game.meshCells(gpu, layers);
+  const actual = game.meshCells(gpu, layers, 0, 32, null, true);
+  assert.equal(uploads[1].vertices.buffer, storage);
+  assert.deepEqual(uploads[1], uploads[0]);
+  assert.deepEqual(actual.map(m=>m.bounds), expected.map(m=>m.bounds));
+  assert.ok(layers.every(layer => layer.vertices.length === 0));
 }
 
 // Cross-lane edges must not paint a dirt stripe through the centre of the road.
@@ -346,6 +365,26 @@ function digest(shape) {
   assert.throws(() => uploadStaticInstances({ ...gl, createVertexArray: () => null }, entries,
     shape => ({ dispose: () => freed.push(shape) })), /allocate the instance vertex array/);
   assert.deepEqual(freed, [buffer, a]);
+}
+
+// Preserve the original density prefix, include hidden near-shadow casters
+// and restore the correct instance bytes after repeated changes of view.
+{
+  const instances = Float32Array.from([-8, 2, 4, 6, 22].flatMap(x=>[x,0,0,1,0,0,1,0]));
+  const before = instances.slice(), writes = [];
+  const batch = {instances, count:5, castsShadow:true, extent:{radius:1, bottom:0, top:1}};
+  const select = createPropSelector((_mesh, data, count) => writes.push([...data.slice(0,8*count)].filter((_,i)=>i%8===0)));
+  const front = [[1,0,0,0]], back = [[-1,0,0,0]], eye = [0,0,0];
+  assert.equal(select(batch,1,front,null,eye,10),3);
+  assert.deepEqual(writes.at(-1), [2,4,6]);
+  assert.equal(select(batch,.5,front,null,eye,10),2);
+  assert.equal(writes.length,1, 'A shorter matching prefix does not require a new upload');
+  assert.equal(select(batch,1,front,back,eye,10),4);
+  assert.deepEqual(writes.at(-1),[-8,2,4,6]);
+  assert.equal(select(batch,1,front,null,eye,21.01),4);
+  assert.deepEqual(writes.at(-1),[2,4,6,22]);
+  assert.equal(select(batch,1,front,null,eye,0),0);
+  assert.deepEqual(instances,before);
 }
 
 const railShape = new game.Shape();

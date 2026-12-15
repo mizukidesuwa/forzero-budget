@@ -1,5 +1,5 @@
 // @ts-check
-/** @typedef {{vertices:Float64Array,indices:Uint32Array}} SurfaceMesh */
+/** @typedef {import('../../../core/mesh-channels.js').ChannelMesh & {materials?: Float64Array}} SurfaceMesh */
 /** @typedef {Pick<Worker, 'onmessage' | 'onerror' | 'onmessageerror' | 'postMessage' | 'terminate'>} SurfaceWorkerLike */
 /** @typedef {new (url: string) => SurfaceWorkerLike} SurfaceWorkerConstructor */
 /**

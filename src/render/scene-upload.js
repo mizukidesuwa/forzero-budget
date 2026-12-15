@@ -108,11 +108,11 @@ export function uploadRidingScene(gpu, campus) {
 }
 
 function buildSceneResources(gpu, campus) {
-  const solid = meshCells(gpu, [masonry, scenery, urban], 0, undefined, { model: IDENTITY }).map(mesh => [mesh, IDENTITY]);
+  const solid = meshCells(gpu, [masonry, scenery, urban], 0, undefined, { model: IDENTITY }, true).map(mesh => [mesh, IDENTITY]);
   releaseShapes(masonry, scenery, urban);
   const sculptedFoliage = sculptFoliageShape(foliage);
   releaseShapes(foliage);
-  const foliageMeshes = meshCells(gpu, [sculptedFoliage], 6, undefined, { model: IDENTITY }).map(mesh => [mesh, IDENTITY]);
+  const foliageMeshes = meshCells(gpu, [sculptedFoliage], 6, undefined, { model: IDENTITY }, true).map(mesh => [mesh, IDENTITY]);
   releaseShapes(sculptedFoliage);
   const shadowCasters = solid.concat(foliageMeshes);
   gpu.bake(shadowCasters);
@@ -134,7 +134,7 @@ function buildSceneResources(gpu, campus) {
     provider.groundCover, provider.groundCoverTrees?.() ?? treeSites, readShapeGeometry(road));
   const surfaces = [];
   for (const [shape, material] of [[road, 2], [pavement, 4], [water, 3]]) {
-    for (const mesh of meshCells(gpu, [shape], material)) surfaces.push([mesh, IDENTITY]);
+    for (const mesh of meshCells(gpu, [shape], material, undefined, null, true)) surfaces.push([mesh, IDENTITY]);
     releaseShapes(shape);
   }
   const world = {

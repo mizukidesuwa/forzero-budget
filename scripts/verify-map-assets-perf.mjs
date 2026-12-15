@@ -8,7 +8,7 @@ import { installHarbor } from './fixtures/harbor-map.mjs';
 import { uploadRidingScene, disposeRidingScene } from '../src/render/scene-upload.js';
 import { uploadStaticInstances } from '../src/render/mesh-resources.js';
 import { uploadGroundCover } from '../src/render/ground-cover.js';
-import { compactStaticVertices, staticStride } from '../src/render/static-vertices.js';
+import { compactStaticVertices, packStaticMesh, staticStride } from '../src/render/static-vertices.js';
 import { buildRoadsideProps } from '../src/render/roadside-props.js';
 
 if (process.argv.includes('--harbor')) installHarbor();
@@ -26,7 +26,7 @@ function inspectUploads(campus) {
   const sources = new Set(game.signs.map(sign => sign.canvas));
   const labelSourcePixels = [...sources].reduce((sum, image) => sum + image.width * image.height, 0);
   let prototypeBytes = 0, instanceBytes = 0, allocated = 0, released = 0, prototypes = 0;
-  let vertexBytes = 0, indexBytes = 0;
+  let vertexBytes = 0, uploadedVertexBytes = 0, indexBytes = 0;
   let coverBytes = 0;
   const textures = new Set();
   const gl = {
@@ -55,10 +55,26 @@ function inspectUploads(campus) {
   };
   const gpu = {
     Mesh: class {
-      constructor(shape) {
+      constructor(shape, material) {
         if (!shape.cellBuffer) return;
+        const indices = shape.indices.slice();
+        const packed = packStaticMesh(shape.vertices.slice(), indices, material);
         const bytes = compactStaticVertices(shape.vertices);
         assert.ok(bytes && bytes.byteLength === shape.vertices.length / 11 * staticStride, campus + ' compressed cell layout');
+        assert.ok(packed && packed.data.byteLength <= bytes.byteLength);
+        // Reconstruct every referenced attribute, including the far LOD,
+        // against the original 28-byte layout. No index-order assumptions.
+        const oldWords = new Uint32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength/4);
+        const words = new Uint32Array(packed.data.buffer, packed.data.byteOffset, packed.data.byteLength/4);
+        const width = packed.stride/4;
+        assert.ok(width === 7 || width === 5 && [1,4,6].includes(material));
+        for (let i = 0; i < indices.length; i++) {
+          const src = shape.indices[i]*7, dest = indices[i]*width;
+          for (let j = 0; j < width; j++) {
+            if (words[dest+j] !== oldWords[src+j]) assert.fail(campus + ' changed packed vertex at index ' + i);
+          }
+        }
+        uploadedVertexBytes += packed.data.byteLength;
         vertexBytes += bytes.byteLength;
         indexBytes += shape.indices.byteLength;
       }
@@ -106,7 +122,7 @@ function inspectUploads(campus) {
   assert.equal(separateContext.batches.length, batches);
   separateContext.dispose();
   fresh.dispose();
-  console.log(JSON.stringify({ campus, coverBytes, vertexBytes, indexBytes, labelSources: sources.size, labelSourcePixels, batches, instances, prototypes,
+  console.log(JSON.stringify({ campus, coverBytes, vertexBytes, uploadedVertexBytes, indexBytes, labelSources: sources.size, labelSourcePixels, batches, instances, prototypes,
     prototypeBytes, instanceBytes, propBuffers: allocated, releasedPropBuffers: released }));
 }
 

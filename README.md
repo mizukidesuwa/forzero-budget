@@ -2,7 +2,7 @@
 
 纯代码驱动的 WebGL 2 三维自行车与多载具竞速游戏——零外部美术资源包、零 npm 运行时依赖，全部场景、建筑、植被、3D 车辆与动态骑行音效均由程序化代码生成。
 
-玩家可在 **深圳大学 · 粤海校区（荔园环骑）**、**伦敦 Bloomsbury（UCL）**、**顺峰山公园**、**华南 · 栖霭湖山道**、**香港 · 大潭笃水塘 & 柏架山道**、**广东工业大学 · 大学城校区**、**郑州大学 · 主校区**与**武汉理工大学**八张地图间自由骑行与站台旅行，挑战固定赛道、种子赛道与每周挑战。5.7.1 共 46 条固定赛道。
+玩家可在 **深圳大学 · 粤海校区（荔园环骑）**、**伦敦 Bloomsbury（UCL）**、**顺峰山公园**、**华南 · 栖霭湖山道**、**香港 · 大潭笃水塘 & 柏架山道**、**广东工业大学 · 大学城校区**、**郑州大学 · 主校区**与**武汉理工大学**八张地图间自由骑行与站台旅行，挑战固定赛道、种子赛道与每周挑战。5.7.2 共 46 条固定赛道。
 
 发车区可选单人计时、AI 车队赛（1–3 名对手）与**影子追捕**。固定赛道可反向，闭环赛道可选 1–3 圈。深大、UCL、广工、郑大、武理和栖霭湖山道均可在全屏俯视地图的 **「地图点选路线工坊」** 串联最长 6 公里、最多 96 段的道路，再用 `R1...` 分享。深大、UCL、广工、郑大和武理的工坊路线也可以建房。AI 提供标准、强劲、紫牌与个人最佳四档，完赛俯视地图支持双车回放。联机双方请使用同一正式版（协议 v6）。
 
@@ -12,16 +12,20 @@
 
 ## 直接下载游玩（玩家入口）
 
-**[下载 FORZERO 5.7.1 · 武汉理工大学特别篇《武理的一天》](https://github.com/mizukidesuwa/forzero-budget/releases/tag/v5.7.1)** · [在线游玩](https://mizukidesuwa.github.io/forzero-budget/) · [版本变更](CHANGELOG.md)
+**[下载 FORZERO 5.7.2 · 降低场景内存占用，加快栖霭湖加载](https://github.com/mizukidesuwa/forzero-budget/releases/tag/v5.7.2)** · [在线游玩](https://mizukidesuwa.github.io/forzero-budget/) · [版本变更](CHANGELOG.md)
 
-- **Windows 免安装完整版（强烈推荐，开箱即联机）**：下载 `forzero-budget-windows-x64-5.7.1.zip`（内置便携 `runtime\node.exe`），完整解压后双击 **`启动游戏.bat`** 即可直接本地自动存档与建房联机，**无需电脑提前安装 Node.js**。
-- **轻量跨平台版（需自备 Node.js 22+）**：下载 `forzero-budget-5.7.1.zip`，适合已安装 Node.js 22+ 或自行部署常驻服的用户。
-- **手机离线单文件版**：下载 `forzero-budget-mobile-5.7.1.html`，直接用手机浏览器打开即可离线游玩。
-- **香港 · 大潭笃水塘 & 柏架山道已内置**。打开「地图与旅行」，到站后在「选择目的地」中选择香港即可前往百年抽水站，无需下载或导入。创作者仍可[单独下载地图源文件](https://github.com/mizukidesuwa/forzero-budget/releases/download/v5.7.1/tai-tam-tuk.json)。
-- **地图作者套件**下载 `forzero-map-author-kit-5.7.1.zip`。其中有格式指南、可导入的剧情示例 `phone-story.json`、离线摆放器、资产目录和同版本建模源码。
+- **Windows 免安装完整版（强烈推荐，开箱即联机）**：下载 `forzero-budget-windows-x64-5.7.2.zip`（内置便携 `runtime\node.exe`），完整解压后双击 **`启动游戏.bat`** 即可直接本地自动存档与建房联机，**无需电脑提前安装 Node.js**。
+- **轻量跨平台版（需自备 Node.js 22+）**：下载 `forzero-budget-5.7.2.zip`，适合已安装 Node.js 22+ 或自行部署常驻服的用户。
+- **手机离线单文件版**：下载 `forzero-budget-mobile-5.7.2.html`，直接用手机浏览器打开即可离线游玩。
+- **香港 · 大潭笃水塘 & 柏架山道已内置**。打开「地图与旅行」，到站后在「选择目的地」中选择香港即可前往百年抽水站，无需下载或导入。创作者仍可[单独下载地图源文件](https://github.com/mizukidesuwa/forzero-budget/releases/download/v5.7.2/tai-tam-tuk.json)。
+- **地图作者套件**下载 `forzero-map-author-kit-5.7.2.zip`。其中有格式指南、可导入的剧情示例 `phone-story.json`、离线摆放器、资产目录和同版本建模源码。
 - **源码与自行构建**　在仓库根目录依次运行 `npm ci` 和 `npm run build:release`。构建产物和校验方法见[构建与迁移指南](FORZERO-WORK-GUIDE.md)。
 
-### 5.7.1 游戏手机与《武理的一天》
+### 5.7.2 场景性能优化
+
+在原有画质设置下，路牌、地形和沿街景物占用更少的内存。桌面同机对照中，栖霭湖晴天单骑切图用时从 509 毫秒降至 399 毫秒。桌面版可接续 5.7.1 存档，赛线和成绩规则不变。[查看测试条件和画面对照结果](src/render/scene-performance.md)
+
+### 游戏手机与《武理的一天》
 
 触屏设备在进入地图时共用一张临时画布绘制路牌，降低从深大切到武汉理工等地图时的内存需求。
 
@@ -151,18 +155,18 @@
 ## 本地运行方式
 
 ### 1. 桌面完整版（推荐，支持本地自动存档与好友联机）
-- 从 GitHub Releases 下载并完整解压 **`forzero-budget-windows-x64-5.7.1.zip`**（免装 Node.js）或轻量版 `forzero-budget-5.7.1.zip`：
+- 从 GitHub Releases 下载并完整解压 **`forzero-budget-windows-x64-5.7.2.zip`**（免装 Node.js）或轻量版 `forzero-budget-5.7.2.zip`：
   - **Windows 一键启动**：双击 **`启动游戏.bat`**（优先调用包内 `runtime\node.exe`，自动启动本地应用壳并将存档同步至 `save/player-data.json`，关闭网页约 8 秒后后台自动退出；若轻量版未检测到 Node.js 会降级打开 `index.html`）。
   - **直接浏览器游玩**：直接用现代浏览器打开 `index.html`（支持 `file://` 离线单人游玩与导入/导出 JSON 备份）。
   - **常驻服务部署**（需要 Node.js 22+）：
     ```sh
-    cd forzero-budget-5.7.1
+    cd forzero-budget-5.7.2
     HOST=127.0.0.1 PORT=8787 node server.mjs
     ```
 
 ### 2. 手机单文件离线版
 - 在「设置 → 显示」可选择自动、原生或指定短边尺寸（540、720、900、1080、1440 像素）。选项下方显示实际渲染尺寸。旧版清晰和性能设置会继续生效，直到手动改选。若手机浏览器把新版离线文件作为独立存储空间，可在旧文件中导出存档，再到新版设置中导入。
-- 下载 `forzero-budget-mobile-5.7.1.html`。手机浏览器可直接打开，支持竖屏与横屏触屏。
+- 下载 `forzero-budget-mobile-5.7.2.html`。手机浏览器可直接打开，支持竖屏与横屏触屏。
 
 ### 3. 本地构建与自动化测试
 

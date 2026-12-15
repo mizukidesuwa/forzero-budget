@@ -1,5 +1,14 @@
 # 更新日志（CHANGELOG）
 
+## 5.7.2 — 降低场景内存占用，加快栖霭湖加载
+
+- **骑行与旅行**　在原有画质设置下减少路牌、地形和沿街景物的内存占用。桌面同机对照中，切入栖霭湖的用时中位数在晴天单骑时从 509 毫秒降至 399 毫秒，雨天四骑时从 572 毫秒降至 417 毫秒。实际收益随设备和地图变化。桌面版可接续 5.7.1 存档。
+
+- **场景**　栖霭湖在 `src/core/mesh-channels.js` 按属性无损共享双精度数据，地形查询按索引读取原顶点，路面材质沿用裁切结果。校园路网共享候选列表，深大跟车镜头与栖霭湖高程查询提前排除无关路段。保留地图修订、赛线、计时与成绩规则。
+- **渲染**　`src/render/bounds.js` 与 `static-vertices.js` 复用场景暂存区，在上传前合并着色属性相同的顶点。双色路牌改用单通道覆盖率，保留分辨率与缩小纹理。路边实例按镜头和投影范围筛选，保留原顺序、密度与风摆范围。
+- **实测**　同机八图两轮，浏览器进程工作集采样峰值降低 5.9%，GPU 已提交峰值降低 33.4%，切图期间 JS 峰值降低 26.4%。跟车查询快 3.13 至 4.65 倍，限帧骑行约 200 FPS，武理不限帧压力测试整帧略慢。详见[对照条件、图像误差和复测命令](https://github.com/mizukidesuwa/forzero-budget/blob/v5.7.2/src/render/scene-performance.md)。
+- **验收**　通过 `npm run lint`、`npm run typecheck`、`npm run build`、`npm run verify:all -- --daily --skip-build`（30 项）、`npm run verify:map-assets-perf -- --uploads --harbor`，以及 scripts 下的 verify-assets、verify-terrain-transition、verify-shunde2、verify-render-visibility --benchmark、verify-runtime-architecture、verify-deterministic-race、verify-esm-parity、verify-browser-startup、verify-whut-browser --memory（桌面与触屏模拟）、verify-ride-presentation、verify-four-player --shunde2、verify-browser 和 verify-player-performance --hardware --desktop-only --require-target。compare-scene-queries 对拍镜头、网格、24 万处高程与材质，compare-ride-rendering 对比骑行与画面。未重采基线。
+
 ## 5.7.1 — 降低触屏启动与切换大地图时的内存需求
 
 - **旅行**　触屏设备只在选定目的地后准备场景，启动或打开旅行列表时不提前生成其他地图。横竖屏共用同一策略。沿用原切图回滚和存档逻辑，桌面续接 5.7.0 存档。

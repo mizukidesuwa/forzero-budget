@@ -11,7 +11,8 @@ import { buildingAt, cityWallAt, rideElevation, surfaceKindAt, terrainMeshHeight
  * @typedef {'boulder' | 'fernShrub' | 'meadowGrass' | 'wildflowers' | 'roadPebbles' | 'trailBollard'} PropKind
  * @typedef {{ x: number, z: number, r: number }} TreeSite
  * @typedef {{ low: [number, number, number], high: [number, number, number] }} PropBounds
- * @typedef {{ kind: PropKind|'street'|'tower', mesh: any, count: number, bounds: PropBounds, castsShadow: boolean, isFoliage: boolean }} PropBatch
+ * @typedef {{ kind: PropKind|'street'|'tower', mesh: any, count: number, bounds: PropBounds, castsShadow: boolean, isFoliage: boolean,
+ *   instances:Float32Array, extent: ReturnType<typeof propExtent>, selected?:Uint32Array, visible:number }} PropBatch
  */
 
 const CELL_SIZE = 96;
@@ -471,6 +472,75 @@ function createPropPrototypes() {
 let propPrototypes;
 /** @type {WeakMap<object, ReturnType<typeof placeRoadsideProps>>} */
 const placements = new WeakMap();
+/** @type {WeakMap<Shape, ReturnType<typeof propExtent>>} */
+const extents = new WeakMap();
+
+/** The shader rotates around Y, sways foliage and shrinks toward the pivot.
+ * Include the pivot and the entire sweep, even for asymmetric prototypes.
+ * @param {Shape} shape */
+function propExtent({vertices}) {
+  let radius = 0, bottom = 0, top = 0;
+  for (let i = 0; i < vertices.length; i += 11) {
+    radius = Math.max(radius, Math.hypot(vertices[i], vertices[i+2]));
+    bottom = Math.min(bottom, vertices[i+1]);
+    top = Math.max(top, vertices[i+1]);
+  }
+  // Maximum gust is 1.4 times the (0.030, 0.018) horizontal offset.
+  return { radius: radius + .05, bottom, top };
+}
+
+/** @param {number[][]} planes @param {number} x @param {number} z @param {number} r
+ * @param {number} bottom @param {number} top */
+function intersects(planes, x, z, r, bottom, top) {
+  for (let i = 0; i < planes.length; i++) {
+    const p = planes[i], a = p[0], b = p[1], c = p[2];
+    if (a*x + c*z + b*(b > 0 ? top : bottom) + p[3] + (Math.abs(a)+Math.abs(c))*r < -.001) return false;
+  }
+  return true;
+}
+
+/** Fixed placement order, one shared prefix for both passes. A prop behind
+ * the camera may still cast a shadow into the view. Never use density to
+ * replace a culled instance with one outside the original prefix.
+ * @param {(mesh:any, values:Float32Array, count:number)=>void} upload */
+export function createPropSelector(upload) {
+  let staging = new Float32Array(0);
+  /** @param {PropBatch} batch @param {number} density @param {number[][]} planes
+   * @param {number[][] | null} shadow @param {number[]} eye @param {number} fadeEnd */
+  return function select(batch, density, planes, shadow, eye, fadeEnd) {
+    const {instances, extent, castsShadow, count} = batch;
+    const limit = Math.ceil(count*density);
+    let selected = batch.selected;
+    let kept = 0, changed = false;
+    for (let i = 0; i < limit; i++) {
+      const p = i*8, x = instances[p], y = instances[p+1], z = instances[p+2], scale = instances[p+3];
+      const r = extent.radius*scale + .001;
+      const bottom = y + extent.bottom*scale - .001, top = y + extent.top*scale + .001;
+      const dx = eye[0]-x, dz = eye[2]-z;
+      if ((dx*dx + dz*dz > (fadeEnd+r)**2 || !intersects(planes,x,z,r,bottom,top)) &&
+          !(castsShadow && shadow && intersects(shadow,x,z,r,bottom,top))) continue;
+      if ((selected ? selected[kept] : kept) !== i) {
+        if (!selected) {
+          selected = batch.selected = new Uint32Array(count);
+          for (let j = 0; j < count; j++) selected[j] = j;
+        }
+        selected[kept] = i;
+        changed = true;
+      }
+      kept++;
+    }
+    if (changed && selected) {
+      if (staging.length < instances.length) staging = new Float32Array(instances.length);
+      for (let i = 0; i < kept; i++) {
+        const source = selected[i]*8;
+        for (let j = 0; j < 8; j++) staging[i*8+j] = instances[source+j];
+      }
+      upload(batch.mesh, staging, kept);
+    }
+    batch.visible = kept;
+    return kept;
+  };
+}
 
 /** Upload an independently disposable set of meshes for this renderer.
  * @param {any} gpu
@@ -487,16 +557,17 @@ export function buildRoadsideProps(gpu, campus, treeSites = [], layoutKey = null
   }
   const resources = gpu.instanceMeshes(entries);
   /** @type {PropBatch[]} */
-  const batches = entries.map(({ kind, castsShadow, isFoliage, instances, bounds }, i) => ({
-    kind, castsShadow, isFoliage, count: instances.length / 8, bounds, mesh: resources.meshes[i],
-  }));
-  const details=batches.filter(b=>b.kind!=='street'&&b.kind!=='tower'),streets=batches.filter(b=>b.kind==='street');
-  const towers=batches.filter(b=>b.kind==='tower');
+  const batches = entries.map(({ kind, castsShadow, isFoliage, instances, bounds, shape }, i) => {
+    let extent = extents.get(shape);
+    if (!extent) extents.set(shape, extent = propExtent(shape));
+    return { kind, castsShadow, isFoliage, count: instances.length / 8, bounds, mesh: resources.meshes[i],
+      instances, extent, visible: instances.length / 8 };
+  });
   return {
-    batches, details, streets, towers,
+    batches, hasTowers: batches.some(batch => batch.kind === 'tower'), select: createPropSelector(resources.updateInstances),
     dispose() {
       resources.dispose();
-      batches.length = details.length = streets.length = towers.length = 0;
+      batches.length = 0;
     },
   };
 }

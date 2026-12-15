@@ -4,7 +4,8 @@ import { deferCourseBenchmarks } from '../race/records.js';
 import { indexRidingObstacles, resetStreetIndex } from './collision-index.js';
 import { getCampusProvider } from './registry.js';
 import { buildCommute } from './commute.js';
-import { clearWorldShapes, commuters, sceneLists } from './geometry.js';
+import { clearWorldShapes, commuters, sceneLists, worldShapes } from './geometry.js';
+import { SceneShape } from '../core/shape.js';
 import { mapDefinition, mapDefinitions } from '../data/maps.js';
 import './maps/shunde.js';
 import './maps/shunde2.js';
@@ -48,6 +49,11 @@ export function refreshPlayableMaps() {
 refreshPlayableMaps();
 export const courses = coursesByCampus.szu;
 
+// A seeded revision usually emits exactly the same number of vertices on
+// the return trip. Cache lengths only. A different count still grows normally.
+const stagedLayers = worldShapes.filter(shape => shape instanceof SceneShape);
+const layerSizes = new WeakMap();
+
 export function buildRidingScene(campus, { legacyUclFence = false } = {}) {
   const definition = mapDefinition(campus);
   const provider = getCampusProvider(campus, definition?.mapRevision);
@@ -58,6 +64,8 @@ export function buildRidingScene(campus, { legacyUclFence = false } = {}) {
   worldState.groundSurfaces = null;
   resetStreetIndex();
   clearWorldShapes();
+  const sizes = !legacyUclFence && layerSizes.get(provider);
+  if (sizes) stagedLayers.forEach((shape, i) => shape.resizeVertices(0, sizes[i]));
   for (const items of sceneLists) items.length = 0;
   withRandom(definition?.sceneSeed ?? 30986, () => {
     provider.buildScene({ legacyUclFence });
@@ -68,4 +76,5 @@ export function buildRidingScene(campus, { legacyUclFence = false } = {}) {
   });
   // The standard seed and provider revision determine immutable static placements.
   worldState.seededLayout = legacyUclFence ? null : provider;
+  if (!legacyUclFence) layerSizes.set(provider, stagedLayers.map(shape => shape.vertices.length / 11));
 }

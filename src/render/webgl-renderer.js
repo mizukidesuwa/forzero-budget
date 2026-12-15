@@ -1,6 +1,6 @@
 import { campusEdges } from '../data/campus-survey.js';
 import { createRangeDrawer } from './range-drawer.js';
-import { compactStaticVertices, enableStaticAttributes } from './static-vertices.js';
+import { packStaticMesh, enableStaticAttributes } from './static-vertices.js';
 import { bakeCloudDensity } from './cloud-texture.js';
 import { uploadGroundCover } from './ground-cover.js';
 import { createTerrainField } from './terrain-field.js';
@@ -72,7 +72,7 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
 
   const surfaceUniforms = ['uVp', 'uModel', 'uLight', 'uNearLight', 'uFarOnly', 'uEye', 'uSun', 'uDepth', 'uNearDepth',
     'uReflection', 'uDecal', 'uGroundNoise', 'uTerrainField', 'uTerrainDomain', 'uCover', 'uCoverDomain', 'uPropFade', 'uSize', 'uTime', 'uMaterial', 'uMirror', 'uGhost', 'uReflect',
-    'uFogColor', 'uFillLow', 'uFillHigh', 'uSunColor', 'uHeadPos', 'uHeadDir', 'uRiderPos', 'uAtmosphere', 'uFogParams', 'uDormBlackout'];
+    'uFogColor', 'uFillLow', 'uFillHigh', 'uSunColor', 'uHeadPos', 'uHeadDir', 'uRiderPos', 'uAtmosphere', 'uFogParams', 'uDormBlackout', 'uSignColors'];
   const localLights = createLocalLights(gl, program);
   function surfaceProgram(vertex, fragment) {
     function link(source, uniforms) {
@@ -134,14 +134,16 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
   const drawTireEffects = createTireEffects(gl, program);
 
   const rasterize = createSignRasterizer(touch ? touchSignWidth : Infinity);
+  const fullColor = new Float32Array([-1, 0, 0, 0, 0, 0]);
   function canvasTexture(source) {
-    const pixels = rasterize(source);
+    const mask = !!source.palette;
+    const pixels = rasterize(source, mask);
     const tex = gl.createTexture();
     if (!tex) throw new Error('Cannot allocate map texture');
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
     try {
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      gl.texImage2D(gl.TEXTURE_2D, 0, mask ? gl.R8 : gl.RGBA, mask ? gl.RED : gl.RGBA, gl.UNSIGNED_BYTE, pixels);
     } catch (error) {
       gl.deleteTexture(tex);
       throw error;
@@ -163,6 +165,7 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
     constructor(shape, material = 0, image = null, dynamic = false) {
       this.material = material;
       this.label = image ? labelTextures.acquire(image) : null;
+      this.palette = image?.palette;
       this.texture = this.label?.texture ?? flatTexture;
       this.usage = dynamic ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW;
       this.dynamic = dynamic;
@@ -174,7 +177,7 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
       this.vbo = gl.createBuffer();
       this.index = gl.createBuffer();
       this.update(source);
-      if (this.compact) enableStaticAttributes(gl);
+      if (this.staticStride) enableStaticAttributes(gl, this.staticStride);
       else enableShapeAttributes(gl);
       gl.bindVertexArray(null);
     }
@@ -230,9 +233,9 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
         vertices = shape.vertices instanceof Float32Array ? shape.vertices : new Float32Array(shape.vertices);
       }
       if (!this.dynamic) {
-        const packed = shape.cellBuffer ? compactStaticVertices(vertices) : null;
-        this.compact = !!packed;
-        gl.bufferData(gl.ARRAY_BUFFER, packed ?? vertices, this.usage);
+        const packed = shape.cellBuffer ? packStaticMesh(vertices, shape.indices, this.material) : null;
+        this.staticStride = packed?.stride;
+        gl.bufferData(gl.ARRAY_BUFFER, packed?.data ?? vertices, this.usage);
       }
       // The animated rider keeps the same mesh topology between poses.
       if (newTopology || this.count !== shape.indices.length) {
@@ -372,32 +375,43 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
 
   const drawBatches = createRangeDrawer(gl);
 
-  function visiblePropBatches(batches, planes, eye, maxDist) {
-    if (!batches?.length) return [];
-    const maxDistSq = maxDist * maxDist;
+  function visiblePropBatches(props, planes, shadow, eye, graphics) {
+    const result = { details: [], streets: [], towers: [], casters: [] };
+    if (!props) return result;
     const [ex, , ez] = eye;
-    const result = [];
-    for (const batch of batches) {
+    const towerFade = campusEdges.whut.towerFade;
+    const streetFade = props.hasTowers && graphics.propDensity < 1 ? campusEdges.whut.economyFade : campusEdges.fade;
+    result.streetFade = streetFade;
+    for (const batch of props.batches) {
       const { low, high } = batch.bounds;
       const dx = ex < low[0] ? low[0] - ex : ex > high[0] ? ex - high[0] : 0;
       const dz = ez < low[2] ? low[2] - ez : ez > high[2] ? ez - high[2] : 0;
-      if (dx * dx + dz * dz <= maxDistSq && seesBounds(planes, batch.bounds)) result.push(batch);
+      const distance = dx*dx + dz*dz;
+      const street = batch.kind === 'street', tower = batch.kind === 'tower';
+      const limit = street ? streetFade[1] : tower ? towerFade[1] : graphics.propDistance;
+      const inView = distance <= limit*limit && seesBounds(planes, batch.bounds);
+      const caster = batch.castsShadow && shadow && distance <= graphics.propShadowDistance**2 && seesBounds(shadow, batch.bounds);
+      if (!inView && !caster) continue;
+      const fadeEnd = street || tower ? limit : graphics.propFade[1];
+      if (!props.select(batch, street || tower ? 1 : graphics.propDensity, planes, caster ? shadow : null, eye, fadeEnd)) continue;
+      if (inView) (street ? result.streets : tower ? result.towers : result.details).push(batch);
+      if (caster) result.casters.push(batch);
     }
     return result;
   }
 
-  function drawPropBatches(batches, setUniforms, density) {
+  function drawPropBatches(batches, setUniforms) {
     let previous;
     for (const batch of batches) {
       gl.bindVertexArray(batch.mesh.vao);
       setUniforms(batch.mesh, null, previous, null);
-      gl.drawElementsInstanced(gl.TRIANGLES, batch.mesh.count, gl.UNSIGNED_INT, batch.mesh.offset, Math.ceil(batch.count * density));
+      gl.drawElementsInstanced(gl.TRIANGLES, batch.mesh.count, gl.UNSIGNED_INT, batch.mesh.offset, batch.visible);
       previous = batch.mesh;
     }
     gl.bindVertexArray(null);
   }
 
-  function shadowPass(destination, projection, objects, propBatches = null, density = 1) {
+  function shadowPass(destination, projection, objects, propBatches = null) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, destination.target);
     gl.viewport(0, 0, destination.size, destination.size);
     gl.clear(gl.DEPTH_BUFFER_BIT);
@@ -412,9 +426,8 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
       gl.useProgram(propDepth.p);
       gl.uniformMatrix4fv(propDepth.u.uVp, false, projection);
       for (const batch of propBatches) {
-        if (!batch.castsShadow) continue;
         gl.bindVertexArray(batch.mesh.vao);
-        gl.drawElementsInstanced(gl.TRIANGLES, batch.mesh.count, gl.UNSIGNED_INT, batch.mesh.offset, Math.ceil(batch.count * (batch.kind==='street'?1:density)));
+        gl.drawElementsInstanced(gl.TRIANGLES, batch.mesh.count, gl.UNSIGNED_INT, batch.mesh.offset, batch.visible);
       }
       gl.bindVertexArray(null);
     }
@@ -504,6 +517,10 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
         pipeline.material = mesh.material;
       }
       if (u.uDecal && mesh.texture !== previous?.texture) bindTexture(3, mesh.texture);
+      if (u.uSignColors && mesh.material === 5 && pipeline.palette !== (mesh.palette ?? fullColor)) {
+        pipeline.palette = mesh.palette ?? fullColor;
+        gl.uniform3fv(u.uSignColors, pipeline.palette);
+      }
     });
   }
 
@@ -579,12 +596,12 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
       csm.dirty = false;
     }
 
+    const nearLightPlanes = nearLight && frustumPlanes(nearLight);
+    const props = visiblePropBatches(world.roadsideProps, frustum, nearLightPlanes, camera.eye, graphics);
     if (nearLight) {
-      const nearLightPlanes = frustumPlanes(nearLight);
-      const nearShadowProps = visiblePropBatches(world.roadsideProps?.batches, nearLightPlanes, camera.eye, graphics.propShadowDistance);
       const nearWorldCasters = visibleStatic(world.shadowCasters ?? world.solid, nearLightPlanes);
       const nearCasters = riderObjects.concat(traffic, nearWorldCasters);
-      shadowPass(nearDepth, nearLight, nearCasters, nearShadowProps, graphics.propDensity);
+      shadowPass(nearDepth, nearLight, nearCasters, props.casters);
     }
 
     if (reflection.lastWorld && reflection.lastWorld !== world) {
@@ -647,20 +664,15 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
     if (foliageList.length) {
       surfacePass(foliageSurface, camera.vp, camera.eye, csm.farLight, nearLight, size, time, foliageList, lighting);
     }
-    const visibleProps = visiblePropBatches(world.roadsideProps?.details, frustum, camera.eye, graphics.propDistance);
-    const farFade=campusEdges.whut.towerFade;
-    const towers=visiblePropBatches(world.roadsideProps?.towers,frustum,camera.eye,farFade[1]);
+    const { towers, streets, streetFade, details } = props;
     if(towers.length)surfacePass(propSurface,camera.vp,camera.eye,csm.farLight,nearLight,size,time,towers,
-      {...lighting,propFade:farFade},(batches,uniforms)=>drawPropBatches(batches,uniforms,1));
-    const streetFade=world.roadsideProps?.towers?.length && graphics.propDensity<1 ? campusEdges.whut.economyFade:campusEdges.fade;
-    const streets = visiblePropBatches(world.roadsideProps?.streets, frustum, camera.eye, streetFade[1]);
+      {...lighting,propFade:campusEdges.whut.towerFade},drawPropBatches);
     if (streets.length) {
       surfacePass(propSurface, camera.vp, camera.eye, csm.farLight, nearLight, size, time, streets,
-        { ...lighting, propFade:streetFade }, (batches, uniforms) => drawPropBatches(batches, uniforms, 1));
+        { ...lighting, propFade:streetFade }, drawPropBatches);
     }
-    if (visibleProps.length) {
-      surfacePass(propSurface, camera.vp, camera.eye, csm.farLight, nearLight, size, time, visibleProps, lighting,
-        (batches, uniforms) => drawPropBatches(batches, uniforms, graphics.propDensity));
+    if (details.length) {
+      surfacePass(propSurface, camera.vp, camera.eye, csm.farLight, nearLight, size, time, details, lighting, drawPropBatches);
     }
     surfacePass(opaqueSurface, camera.vp, camera.eye, csm.farLight, nearLight, size, time, surfaces.concat(course), lighting);
     if (ground.length) surfacePass(terrainSurface, camera.vp, camera.eye, csm.farLight, nearLight, size, time, ground, lighting);
