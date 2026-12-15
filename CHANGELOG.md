@@ -1,6 +1,22 @@
 # 更新日志（CHANGELOG）
 
+## 5.10.1 — 早八考勤、武理导航与佰港城滴蜡DX
+
+- 08:05 点名结束后收起默认赶课提醒。可以主动导航或自行到教室迟到签到。09:00 下课后清除课程导航，未到课记缺勤，可以找同桌补笔记。停课不算缺勤，其他行程照常进行。
+- 武理导航提前 52 至 135 米提示转向，车速越快，提示越早。距路口 12 米内再次提醒，连续转弯时会接着显示下一处转向。
+- 佰港城的滴蜡DX标记常驻地图。在入口停稳就能打，打完还能再来一局。剧情里深夜也能去，自由骑行不改剧情进度。
+
+### 工程与验证
+
+- `src/data/story-calendar.js` 提供通用出勤时段判断，`src/data/whut-schedule.js`、`whut-agenda.js`、`whut-events.js` 和武理手机、骑行界面共用课表。`node scripts/verify-whut.mjs`、`verify-phone.mjs` 及 `verify-whut-browser.mjs` 的 --attendance（桌面和触屏）、--branches、--calendar、--paths、--open 通过，覆盖点名截止、迟到、连续停课、缺勤补笔记和读档，无基线变更。
+- `npm run build:release`、`node scripts/verify-desktop-start.mjs`、`npm run build:release:win` 通过。5.10.1 正式构建已复验武理规则、桌面和触屏的佰港城连玩与深夜重玩。`server/server.mjs` 保留 5.10.0 存档兼容。
+- `src/world/school-directions.js`、`src/data/whut-day.js` 和 `src/ui/whut-day.js` 按车速和沿路距离预告转向，跳过直行节点，临近路口再次提示。
+- `src/ui/minimap.js`、`src/ui/whut-phone.js` 和 `src/ui/whut-day.js` 保留佰港城滴蜡DX标记，支持自由骑行反复开局及剧情深夜重玩。
+- lint、typecheck、build、runtime-architecture、`node scripts/verify-whut.mjs`、`node scripts/verify-whut-browser.mjs` 的 --mall（桌面和触屏）、--calendar、--skip --day、--arcade 通过。verify-all 按导航、小地图及剧情入口选测 10 项通过。verify-player-performance 武理 morning,924 高峰桌面硬件检查通过，未更新基线。
+
 ## 5.10.0 — 武理的一天与剧情菜单
+
+- build:release、verify-desktop-start、build:release:win 和 release:github -- --skip-build 通过。核对 34 项隔离检查、压缩包与 SHA-256，PR #74 合入后发布 Pages。
 
 ### 武理的一天
 

@@ -10,7 +10,7 @@ import { answerMessage,chats,checkMessages,incoming,letter } from '../src/data/w
 import {schoolPhone} from '../src/ui/whut-phone.js';
 import {smallTalk} from '../src/data/whut-chats.js';
 import {lifeEvents} from '../src/data/whut-life.js';
-import {courseFor,courses,studyOptions,canStudy,usefulStop} from '../src/data/whut-schedule.js';
+import {lessonPhase,courseFor,courses,studyOptions,canStudy,usefulStop} from '../src/data/whut-schedule.js';
 import {schoolClock,schoolTime,rollSeconds,prepareDay,updateAgenda} from '../src/data/whut-agenda.js';
 import { reply } from '../src/ui/whut-board.js';
 import { whut } from '../src/data/whut.js';
@@ -32,6 +32,15 @@ const q=game.createWorldQuery(id),graph=provider.buildNetwork();
 const content={localActions:schoolActions,apps:['schedule','map','messages'],map:(map,revision)=>map===id&&revision==='whut-1',
   landmark:spec=>game.courierLandmarks(id).find(l=>l.id===spec.landmarkId)};
 const days=[];
+const {upcomingTurn}=await import('../src/world/school-directions.js');
+const junctions={a:[20,0],b:[65,0],c:[65,40],d:[120,40]};
+const turns=(x,speed)=>upcomingTurn(junctions,['a','b','c','d'],[x,0,0],speed);
+assert.equal(turns(0,5),null);
+assert.deepEqual(turns(0,15),{turn:Math.PI/2,distance:65,now:false});
+assert.equal(turns(15,5).distance,50);
+assert.deepEqual(upcomingTurn(junctions,['b','c','d'],[58,0,0],7),{turn:Math.PI/2,distance:7,now:true});
+assert.deepEqual(upcomingTurn(junctions,['c','d'],[65,0,5],7),{turn:-Math.PI/2,distance:35,now:false});
+assert.equal(upcomingTurn(junctions,['d'],[100,0,40],15),null);
 assert.equal(rollSeconds(schoolDay.morning),210);
 assert.equal(schoolTime(schoolDay.morning,210,false),schoolDay.deadline);
 for(const n of [0,48,209,210,290,391]){
@@ -56,6 +65,39 @@ for(let day=0;day<28;day++) {
 for(let i=0;i<28;i+=7)assert.equal(days.slice(i,i+7).filter(d=>d.regular).length,1);
 assert.equal(new Set(days.map(d=>d.meeting)).size,5);
 assert.ok(days.some(d=>d.cancelled)&&!days[0].cancelled);
+{
+  const day=days[0],log=newDiary();
+  const phase=t=>lessonPhase(day,log,t);
+  assert.deepEqual([479,480,485,485.01,539.99,540,1200].map(phase),
+    ['upcoming','roll','roll','late','late','absent','absent']);
+  for(const minute of [480,485,539.99]){
+    updateAgenda(day,log,minute,1,{});
+    assert.ok(!nearbyEvents(day,log,minute,()=>0).some(e=>e.id==='missed0'));
+    assert.ok(!log.mail.seen.includes('missed0'));
+  }
+  const attended=newDiary(log,true);
+  attended.done.class=day.day;
+  updateAgenda(day,attended,540,2,{});
+  assert.equal(lessonPhase(day,attended,540),'attended');
+  assert.ok(!attended.mail.seen.includes('missed0'));
+  const cancelled={...day,cancelled:true},off=newDiary();
+  updateAgenda(cancelled,off,480,1,{});
+  assert.equal(lessonPhase(cancelled,off,480),'cancelled');
+  updateAgenda(cancelled,off,708,2,{});
+  assert.ok(off.mail.seen.includes('cancelled')&&!off.mail.seen.includes('missed0'));
+  assert.equal(off.skipped.class,undefined);
+  log.active='roll0';
+  updateAgenda(day,log,540,2,{});
+  assert.equal(log.active,'');
+  assert.equal(log.skipped.class,0);
+  assert.equal(log.mail.letters.find(m=>m.id==='seat').status,'expired');
+  const resumed=newDiary(log,true);
+  updateAgenda(day,resumed,721,3,{});
+  assert.equal(resumed.mail.letters.filter(m=>m.id==='missed0').length,1);
+  assert.ok(resumed.mail.seen.includes('lunch'));
+  assert.match(daySummary(day,{},{diary:resumed}),/缺勤/);
+  assert.equal(lessonPhase(days[1],newDiary(resumed),475),'upcoming');
+}
 assert.equal(courses.length,8);
 assert.equal(new Set(courses.map(c=>c.id)).size,8);
 assert.equal(lifeEvents.length,50);

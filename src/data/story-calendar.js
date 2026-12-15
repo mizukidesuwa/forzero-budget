@@ -65,3 +65,14 @@ export function rememberChoice(memory,day,id,choice){
   memory[id]={day,choice};
   return true;
 }
+
+/** A scheduled session accepts late arrivals until its exclusive end.
+ * @param {number} minute @param {{start:number,deadline:number,end:number}} slot
+ * @param {boolean} attended @param {boolean} cancelled */
+export function attendancePhase(minute,slot,attended,cancelled){
+  if(cancelled&&(attended||minute>=slot.start))return 'cancelled';
+  if(attended)return 'attended';
+  if(minute>=slot.end)return 'absent';
+  if(minute>slot.deadline+Number.EPSILON*slot.deadline)return 'late';
+  return minute<slot.start?'upcoming':'roll';
+}

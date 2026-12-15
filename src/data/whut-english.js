@@ -48,7 +48,8 @@ export function englishSchoolMessage(id,day,choices,facts) {
   if(id==='game')return ['Dila DX','Your friend appears with two lemon teas. “Just one game. I said that last time? Last time doesn’t count.”'];
   if(id==='again')return ['20:28　Roommate','Your last “last game” lasted from dinner until midnight snacks.'];
   const log=/** @type {import('./whut-events.js').Diary|undefined} */(facts.diary);
-  const morning=log&&log.done.class!==day.day?'Missed roll call. ':facts.late?'Roll call beat you there. ':day.cancelled?'Right on time for a cancelled class. ':'Present at roll call. ';
+  const morning=day.cancelled?'Class was cancelled. ':log&&log.done.class!==day.day?
+    (log.done.missed0===day.day?'Missed class. Lin sent the notes. ':'Missed class. '):facts.late?'Arrived late for class. ':'Present at roll call. ';
   const afternoon=meeting==='none'||!choices.notice?'Quiet group chat.':choices.notice==='decline'?'Excused from the meeting.':meeting==='cancel'?'A trip to Pegasus for nothing.':
     meeting==='online'?'One very short call.':'One meeting about having fewer meetings.';
   const night=choices.again==='last'?'Three last games.':choices.game==='one'?'Just one game, for real.':log?.studied?'':'A day of my own.';
