@@ -154,7 +154,7 @@ lot('W06','维佳佰港城','mall',-11,944,113,82,6,-.28);
 lot('W06','文治街商铺','shops',92,782,72,21,2,-.31);
 lot('W06','南湖街坊','city',123,966,102,149,9,-.25);
 lot('W06','建安街商业楼','office',104,1080,72,39,6,-.12);
-court(-32,1027,82,75);
+court(-32,1018,82,93);
 court(1181,297,78,48);
 // Secondary wings and services. Small service clusters are approximations
 // between the road axes, not a directory of current tenants.

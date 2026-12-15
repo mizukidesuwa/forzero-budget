@@ -1,5 +1,66 @@
 # 更新日志（CHANGELOG）
 
+## 未发布 — 触屏自动分辨率验证
+
+- `scripts/lib/display-resolution-check.mjs` 通过 WebGL 的屏幕输出核对设置中显示的渲染尺寸。只允许触屏双自动模式将半宽半高的场景放大至完整画布。全尺寸绘制时清除上次的放大记录，保留原生、固定和设备上限检查。同步 `AGENTS.md`。
+- 通过 `npm run lint`、`npm run typecheck`、`npm run build`、`node scripts/verify-ci-scope.mjs`。Chrome 159 下用 `node scripts/verify-all.mjs --skip-build --check=<id>` 通过 `browser` 和 `multiplayer-network`，当前工作树全量源码计划的 39 项 Node、8 项浏览器及 1 项 Windows 检查均通过。未改渲染代码与基线。
+
+## 未发布 — AI 尾流对照验证
+
+- `scripts/verify-drafting-ai.mjs` 将精英组起步与改装对拍也放到空路，保持骑手碰撞。固定前车纵向距离、速度和朝向，横向移出尾流时要求零蓄力和正常配速，进入尾流后要求蓄力且加速。更新 `AGENTS.md`。
+- `node scripts/verify-all.mjs --file=scripts/verify-drafting-ai.mjs` 与固定随机输入 `dc1-0-34` 复验通过。独立副本的内存变异让首步在尾流外也加速，新增对照正确检出。未改驾驶规则与基线。
+
+## 未发布 — 补齐源码全量检查
+
+- `scripts/ci-scope.mjs` 的按文件与全量计划共用模块的源码和 Windows 检查。未登记路径与无基线均补齐栖霭湖、车流视距、触屏生命周期、界面、骑行音效、骑行表现及已发布地图。`scripts/verify-ci-scope.mjs` 按模块核对源码、Windows 和发行覆盖范围，更新 `AGENTS.md`。
+- 通过 `npm run lint`、`npm run typecheck`、`npm run build`、`node scripts/verify-ci-scope.mjs` 和 `node scripts/ci-scope.mjs --full`。按当前工作树计划用 `node scripts/verify-all.mjs --skip-build --checks=<清单>` 通过 39 项 Node 检查、Windows 桌面启动和新增的 6 项浏览器检查。未改基线。
+
+## 未发布 — 隔离 AI 战术验证的车流条件
+
+- `scripts/verify-drafting-ai.mjs` 用 `startTactics` 为尾流、主动侧撞与窄路防守统一准备空路和骑手碰撞，发车后恢复偏好并检查实际环境。保留原加速、碰撞和配速断言。`AGENTS.md` 登记测试入口。
+- 原失败种子 `dc1-0-34` 复验通过。通过 `node scripts/verify-all.mjs --file=scripts/verify-drafting-ai.mjs`、`node scripts/verify-all.mjs --skip-build --checks=drafting-ai,deterministic-race`、`npm run lint`、`npm run typecheck`、`npm run build` 和 `npm test -- --skip-build`（当前工作树 33 项）。未改运行时和基线。
+
+## 未发布 — 全量发行验收
+
+- `scripts/{verification-catalog,ci-scope}.mjs` 共用模块声明的发行浏览器检查。无基线和未登记路径均覆盖已发布地图、Pages 离线更新和骑行表现，保留托管环境只跑四人房主视角、硬件性能单验的分工。`scripts/verify-ci-scope.mjs` 按检查名称对照两端计划，`AGENTS.md` 同步执行机制。
+- 通过 `node scripts/verify-ci-scope.mjs`、`npm run lint`、`npm run typecheck`、`npm run build`。Chrome 159 下用 `node scripts/verify-all.mjs --skip-build --check=<id>` 分别通过 `ride-presentation`、`map-published-browser`、`pages-pwa`。未改基线。
+
+## 未发布 — 按文件合并验证范围
+
+- `scripts/ci-scope.mjs` 合并验证入口与所属模块的检查，保留 Pages 工作流和地图生成脚本登记的发行验收。`scripts/verify-ci-scope.mjs` 覆盖跟骑、校园、Pages 和地图生成路径，`AGENTS.md` 记录执行机制。
+- 通过 `node scripts/verify-ci-scope.mjs`、`npm run lint`、`npm run typecheck`、`npm run build` 和 `node scripts/verify-all.mjs --skip-build --check=deterministic-race`。未改基线。
+
+## 未发布 — 手机地图热键与旅行选线
+
+- 修复游戏手机查看地图时按 `Shift+R` 误发车、`Shift+P` 解除暂停和 `Shift+M` 退出手机的问题。普通 `M` 和 `Esc` 仍返回手机，正常骑行保留 Shift 冲刺。修改 `src/ui/{stage-modal-router,app}.js`。
+- `src/runtime/travel-activity.js` 与 `src/ui/app.js` 统一同图和跨图旅行的选线与结算。指定赛道时实际选线、选线器与回执一致。跨图预加载后复核修订及目标，上传成功才选线，取消后的旧回调不能改动新活动。
+- `scripts/{verification-modules,verify-ci-scope,verify-runtime-architecture,verify-ui}.mjs` 补齐舞台热键按文件选测、同图与跨图选线、取消重试、组合键、车库重开及地图返回焦点的回归验证。同步 `FORZERO-WORK-GUIDE.md`。
+- 通过 `npm run lint`、`npm run typecheck`、`npm run build`、`node scripts/verify-ci-scope.mjs` 和 `node scripts/verify-all.mjs --skip-build --checks=budget-challenge,personal-results,map-packages,runtime-architecture,chase-blind,career,save,online,runtime-parity,deterministic-race,phone`。单改热键路由的 `--file=src/ui/stage-modal-router.js --dry-run` 已包含运行时架构、界面和启动验证。
+- 通过 `node scripts/verify-ui.mjs`、`node scripts/verify-browser-startup.mjs`、`node scripts/verify-browser.mjs`、`node scripts/verify-career-browser.mjs`、`node scripts/verify-mobile-lifecycle.mjs --rounds=1`、`node scripts/verify-four-player.mjs --network-only` 和 `node scripts/verify-phone-browser.mjs --build=dist-v2`（桌面与离线触屏分别运行默认路径及 `--story`）。Chrome 159 另验全屏手机地图组合键、深大与 UCL 指定赛道及往返记忆。未修改版本号或基线。
+
+## 5.10.3 — 地图路边交互点、消费账单与佰港城外场碰撞
+
+- 新增**地图级标准可交互地点玩法**，在**武汉理工大学**试点落地 **15 处路边交互点**（佰港城滴蜡DX、智苑/慧苑/越苑/韵苑/恬苑/莘子苑六座食堂、佰港城商业街、智园服务站、东院生活服务点、南湖/西院/东院三座图书馆、智园宿舍、飞马广场）与 **4 座校车站地图标点**。
+- 建筑模型原地保留，所有进入标识、分类配色 **3D 路边低浮标地环**与触发圈均位于道路外侧，不影响正常骑行与固定赛道；计时赛、车队赛、追捕和联机模式自动隐藏 3D 标记。
+- 自由骑行和《武理的一天》均可在路边停稳后点击按钮或按 **E** 进入地点并购买餐食饮品（选项 A 轻量账单，不引入体力或车速加成）；游戏手机新增「地点与消费」应用查看账单与地图预览，全屏地图支持点选地点一键开启转向导航；《武理的一天》内消费汇总到今日小结，在地点或滴蜡DX 内按 **Esc** 回到路面或继续选项、不再误退整个剧情。
+- 维佳佰港城北侧外广场补齐花坛、樱花树、悬铃木、长椅、自行车架、快递柜、花池与底层檐口的碰撞箱，修补台阶与亭子脚下的石砖地坪断层，并新增带碰撞箱的阻车石柱、花箱、户外桌椅、垃圾桶与非机动车架。
+
+### 工程与验证
+
+- 新增 `src/data/map-venues.js`（首行 `// @ts-check`）、`src/render/venue-markers.js`（首行 `// @ts-check`）、`src/ui/map-venues.js`（首行 `// @ts-check`）与 `src/ui/phone/venue-apps.js`（首行 `// @ts-check`），并接入 `src/index.html`、`src/styles/whut.css`、`src/ui/{app,minimap,map-controls,whut-day,whut-phone,phone/install}.js`、`src/data/{whut,whut-day,whut-events,whut-english}.js`、`src/world/assets/whut-landmarks.js`、`src/world/maps/campuses/{avenues,whut-grounds}.js` 与 `scripts/{verification-modules,verify-whut,verify-whut-browser}.mjs`；通过 `npm version 5.10.3 --no-git-tag-version` 同步 `package.json`、`package-lock.json`、`README.md` 与 `server/server.mjs`（保留 `5.10.2` 存档兼容），并更新 `FORZERO-WORK-GUIDE.md`。
+- 静态与规则校验：`npm run lint`（含 `verify-hygiene.mjs`，`app.js` 1467 行、0 环形依赖、0 漏译标签）、`npm run typecheck`、`node scripts/verify-ci-scope.mjs`、`node scripts/verify-runtime-architecture.mjs` 全部通过。
+- 地图、资产与玩法校验：`node scripts/verify-maps.mjs whut`（6 条固定赛道、58 条道路、32,165 处地形与碰撞采样完全一致）、`node scripts/verify-map-assets-perf.mjs --uploads`（武理 194,138 三角形 / 1,764 网格单元，未超预算）、`node scripts/verify-campuses.mjs --whut`、`node scripts/verify-whut.mjs`、`node scripts/verify-phone.mjs` 全部通过。未修改任何地图、性能或成绩基线。
+- 浏览器与性能实测：`node scripts/verify-whut-browser.mjs --build=dist-v2` 的 `--mall`（桌面与 `--platform=mobile` 均已对 `5.10.3` 正式包复验，覆盖路中不触发、路边 `E` 键与触屏进入、食堂消费、手机导航与剧情 `Esc` 返回）、`--arcade`、`--branches`、`--moving`、`--open`、`--memory`（97 块场景标牌一致）及 `verify-phone-browser.mjs`、`verify-ui.mjs --screenshots`、`verify-browser-startup.mjs` 通过；`node scripts/verify-player-performance.mjs --map=whut --traffic=rush --hardware --section=morning,924 --desktop-only --require-target` 通过（Chrome 159 / RTX 5070 Ti Laptop，360 帧，P95 帧间隔 3.4 ms、输入响应 P95 为 9.2 ms、慢帧 0）。
+- 本地发行构建与桌面启动：`npm run build:release`、`node scripts/verify-desktop-start.mjs` 与 `npm run build:release:win`（使用 `dist-v2/node-v22.23.5-win-x64` 官方便携 Node 运行时）通过，生成 `forzero-budget-5.10.3.zip`（944,726 B）、`forzero-budget-windows-x64-5.10.3.zip`（35,334,023 B）、`forzero-budget-mobile-5.10.3.html`（2,272,785 B）与 `forzero-map-author-kit-5.10.3.zip`（239,439 B）。
+- 架构解耦重构（零玩家行为与基线变更）：
+  - 统一路网规划与四源引导仲裁：新增 `src/data/navigation.js`（首行 `// @ts-check`）与 `src/world/road-guidance.js`（首行 `// @ts-check`，修复路名街道同步并合并 `upcomingTurn`），简化 `src/world/{school-directions,courier-directions}.js` 并收口 `src/ui/{ride-status,phone/install,app}.js`。
+  - 解耦路边交互点与武理剧情循环桥接：新增 `src/ui/venue-controller.js`（首行 `// @ts-check`、无 DOM，校验 `session.mapId !== mapId`），将 `#schoolBoard` 收归一元至 `src/ui/map-venues.js`，经 `src/ui/whut-day.js` 与 `src/ui/app.js` 解环接入。
+  - 抽取无 DOM 武理剧情状态机：新增 `src/ui/whut-session.js`（首行 `// @ts-check`、零 `store.transact`），将事件回复规则并入 `src/data/whut-events.js` 并删除 `src/ui/whut-board.js`，补充 `src/race/career-runner.js`（`commitVariables`/`rewind`）、`src/ui/career-runtime.js`（`storeFor`/`peekRun`/`resetRun`）与 `src/ui/whut-phone.js`（`minute`）。
+  - 收拢桌面两阶段存档同步引擎：新增 `src/ui/save-sync-engine.js`（首行 `// @ts-check`、合并原 `src/core/desktop-save-journal.js` 并删除该文件），在 `src/core/browser-storage.js` 提供 `installStoragePrefix`/`createPrefixedStorage`，简化 `src/ui/save-sync.js` 并改由 `subscribeSaveRestored` 通知 `src/ui/{map-package-controls,story-workshop}.js`。
+  - 分离联机房间会话与弹窗视图：新增 `src/online/room-session.js`（首行 `// @ts-check`、无 DOM，保留 `__FORZERO__.onlineRoom` 契约）与 `src/online/room-dialog.js`，瘦身 `src/online/client.js`，消除 `server/verify.mjs` 中的源码 `registerHooks` 注入。
+  - 显式化舞台锁矩阵与热键/弹窗路由：新增 `src/ui/stage-modal-router.js`（首行 `// @ts-check`，提供 `evaluateStageLocks`、`routeHotkey`、`createModalStack`），移除 `src/ui/launch-menus.js` 内部 `.click()` 代理与 `MutationObserver`，统一 `src/ui/{control-groups,settings-dialog,medal-travel,map-controls,story-workshop,whut-day,map-venues,phone/install,app}.js` 的跳转与按键分发。
+- 重构后回归验收：同步更新 `scripts/verification-modules.mjs`、`FORZERO-WORK-GUIDE.md` 与 `scripts/verify-*.mjs` 单测；`npm run lint`（`app.js` 1566 行、377 运行时文件、0 环形依赖、0 漏译标签）、`npm run typecheck`、`npm run build`、`npm test`（`verify-all.mjs --fast` 共 34 项）、`node scripts/verify-ci-scope.mjs`、`node scripts/verify-runtime-architecture.mjs`、`node server/verify.mjs`、`node scripts/verify-save.mjs`、`node scripts/verify-whut.mjs`、`node scripts/verify-phone.mjs`、`node scripts/verify-route-builder-chase.mjs`、`node scripts/verify-browser-startup.mjs`、`node scripts/verify-ui.mjs --screenshots`、`node scripts/verify-browser.mjs`、`node scripts/verify-phone-browser.mjs --build=dist-v2 --story`、`node scripts/verify-whut-browser.mjs --build=dist-v2` 的 `--mall`（桌面与 `--platform=mobile`）、`--branches` 与 `--free-shuttle`，以及 `node scripts/verify-four-player.mjs --network-only` 全部通过；未修改版本号与任何地图、性能或成绩基线。
+
 ## 5.10.2 — 全屏菜单与闪送导航
 
 - 菜单、车库和比赛提示更短了。发车只看倒计时，漏过检查点时会提示怎么回赛道。罚时、改装超支和存档失败仍会明确提醒。

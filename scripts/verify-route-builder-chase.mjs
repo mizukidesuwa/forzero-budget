@@ -8,6 +8,7 @@ import { districtChaseContact, evaluateDistrictChase } from '../src/race/distric
 import { advanceOnlineChaseLock } from '../src/race/online-chase.js';
 import { encodeRouteCode, parseRouteCode } from '../src/race/route-code.js';
 import { courierDirections } from '../src/world/courier-directions.js';
+import { resolveGuidance } from '../src/world/road-guidance.js';
 import { courierLandmarks, seedRoadNetwork, travelTable } from '../src/test-exports.js';
 import { validateRouteRef } from '../src/race/route-validation.js';
 import { mapDefinition } from '../src/data/maps.js';
@@ -148,6 +149,48 @@ setStorage({
     assert.ok(route.line?.length>1 && Number.isFinite(route.distance), id+' delivery path');
     assert.deepEqual(route.line.at(-1),orders.at(-1).p);
   }
+  // Point planner preserves undefined street on synthetic graphs without roadNames, and returns street when present.
+  assert.equal(slow.street, undefined);
+  const namedGraph = Object.assign({}, graph, { roadNames: { a: '测试路', b: '测试路', c: '支路' } });
+  const namedRoute = courierDirections(namedGraph, end, flat).update([0, 0, 0], 4);
+  assert.equal(namedRoute.street, '测试路');
+  // Unified 4-source guidance arbitration (school -> courier -> story -> venue).
+  const gSchoolSuppressed = resolveGuidance({
+    school: { controls: true, status: undefined, line: [[0,0,0]], target: null },
+    courier: { status: { id: 'courier:1', title: 'c' }, line: [[1,0,1]], target: [9,0,9] },
+    story: { status: { id: 'story:1', title: 's' }, line: [[2,0,2]], target: [8,0,8] },
+    venue: { status: { id: 'venue-nav:1', title: 'v' }, line: [[3,0,3]], target: [7,0,7] },
+  });
+  assert.equal(gSchoolSuppressed.source, 'school');
+  assert.equal(gSchoolSuppressed.status, undefined);
+  assert.equal(gSchoolSuppressed.controls, true);
+  assert.deepEqual(gSchoolSuppressed.target, [9,0,9]);
+  assert.deepEqual(gSchoolSuppressed.line, [[0,0,0]]);
+  const gCourierFirst = resolveGuidance({
+    school: { controls: false, status: undefined, line: null, target: null },
+    courier: { status: { id: 'courier:2', title: 'c' }, line: [[1,0,1]], target: [9,0,9] },
+    story: { status: { id: 'story:2', title: 's' }, line: [[2,0,2]], target: [8,0,8] },
+    venue: { status: { id: 'venue-nav:2', title: 'v' }, line: [[3,0,3]], target: [7,0,7] },
+  });
+  assert.equal(gCourierFirst.source, 'courier');
+  assert.equal(gCourierFirst.tone, 'courier');
+  assert.equal(gCourierFirst.dismissible, false);
+  assert.deepEqual(gCourierFirst.target, [9,0,9]);
+  const gStory = resolveGuidance({
+    school: { controls: false },
+    story: { status: { id: 'story:3', title: 's' }, line: [[2,0,2]], target: [8,0,8] },
+    venue: { status: { id: 'venue-nav:3', title: 'v' }, line: [[3,0,3]], target: [7,0,7] },
+  });
+  assert.equal(gStory.source, 'story');
+  assert.equal(gStory.dismissible, true);
+  assert.equal(gStory.tone, 'default');
+  assert.deepEqual(gStory.target, [8,0,8]);
+  const gVenue = resolveGuidance({
+    venue: { status: { id: 'venue-nav:4', title: 'v' }, line: [[3,0,3]], target: [7,0,7] },
+  });
+  assert.equal(gVenue.source, 'venue');
+  assert.equal(gVenue.status?.id, 'venue-nav:4');
+  assert.equal(gVenue.dismissible, true);
 }
 
 // 2. Plan B: Visual Map Route Builder on szu & ucl + rejection on shunde

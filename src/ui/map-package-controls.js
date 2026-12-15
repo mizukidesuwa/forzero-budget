@@ -1,5 +1,5 @@
 import { mapContentKey } from '../core/content-identity.js';
-import { worldState } from '../core/state.js';
+import { subscribeSaveRestored } from './save-sync.js';
 import { mapWorkshopTiming } from '../data/interface.js';
 import { mapAuthoringLimits } from '../data/map-authoring.js';
 import { exportMapPackage, installMapPackage, listInstalledMapPackages, uninstallMapPackage } from '../world/map-packages.js';
@@ -158,10 +158,8 @@ export function installMapPackageControls() {
     }
   });
 
-  const previousSaveHook = worldState.hooks.onSaveRestored;
-  worldState.hooks.onSaveRestored = info => {
-    previousSaveHook?.(info);
+  subscribeSaveRestored(() => {
     refresh();
-  };
+  });
   refresh();
 }

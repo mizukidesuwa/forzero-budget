@@ -8,6 +8,7 @@ function traceQualityEffects() {
   const drawBuffers = new WeakMap();
   const counts = { ssao: 0, bloom: 0 };
   let current, framebuffer, shadowSize, farSize;
+  let upscale = null;
   const hook = (method, inspect) => {
     const original = gl[method];
     gl[method] = function (...args) {
@@ -31,6 +32,12 @@ function traceQualityEffects() {
   hook('bindFramebuffer', (context, target, value) => {
     if (target !== context.READ_FRAMEBUFFER) framebuffer = value;
   });
+  // Automatic touch relief can present a smaller scene into the same canvas allocation.
+  hook('blitFramebuffer', (context, x, y, right, bottom, dx, dy, endX, endY, mask, filter) => {
+    if (!framebuffer && filter === context.LINEAR && (mask & context.COLOR_BUFFER_BIT)) {
+      upscale = [x, y, right, bottom, dx, dy, endX, endY];
+    }
+  });
   hook('framebufferTexture2D', (context, _, attachment, _textureTarget, texture) => {
     if (!framebuffer || (attachment !== context.COLOR_ATTACHMENT0 && attachment !== context.COLOR_ATTACHMENT1)) return;
     if (!attachments.has(framebuffer)) attachments.set(framebuffer, []);
@@ -40,6 +47,7 @@ function traceQualityEffects() {
     if (framebuffer) drawBuffers.set(framebuffer, Array.from(buffers));
   });
   hook('drawArrays', context => {
+    if (!framebuffer) upscale = null;
     if (!current) return;
     const enabled = drawBuffers.get(framebuffer) ?? [context.COLOR_ATTACHMENT0];
     const textures = attachments.get(framebuffer);
@@ -55,6 +63,7 @@ function traceQualityEffects() {
     if (width === height && format === context.DEPTH_COMPONENT24 && [896, 1536, 2048].includes(width)) farSize = width;
   });
   globalThis.qualityTrace = {
+    upscale: () => upscale,
     reset() { counts.ssao = counts.bloom = 0; },
     read() { return { ...counts, targets: targets.size, shadowSize, farSize }; },
   };
@@ -141,7 +150,7 @@ export async function verifyDisplaySettings(rpc, desktopFile, mobileFile) {
           for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
           const gl = canvas.getContext('webgl2'), w = stage.clientWidth, h = stage.clientHeight;
           const option = ui.fixedResolution.selectedOptions[0];
-          return { stage: [w,h], actual: [gl.drawingBufferWidth,gl.drawingBufferHeight], dpr: devicePixelRatio,
+          return { stage: [w,h], upscale: qualityTrace.upscale(), actual: [gl.drawingBufferWidth,gl.drawingBufferHeight], dpr: devicePixelRatio,
             mode: preferences.resolution, edge: preferences.fixedShortEdge, status: ui.settingsStatus.textContent,
             label: option?.textContent, showSizes: !ui.fixedResolutionRow.hidden, limited: !ui.resolutionLimit.hidden,
             modes: [...ui.settingsResolution.options].filter(o => !o.disabled && !o.hidden).map(o => o.value),
@@ -152,7 +161,13 @@ export async function verifyDisplaySettings(rpc, desktopFile, mobileFile) {
         assert.equal(result.visible, true);
         assert.equal(result.showSizes, mode === 'fixed');
         assert.equal(result.error, 0);
-        assert.ok(result.status.startsWith(result.actual.join(' × ') + ' '), result.status);
+        let presented = result.actual;
+        if (result.upscale) {
+          assert.ok(mobile && mode === 'auto' && result.aa === 'auto', 'Only touch auto mode may upscale');
+          presented = result.actual.map(side => Math.round(side / 2));
+          assert.deepEqual(result.upscale, [0, 0, ...presented, 0, 0, ...result.actual]);
+        }
+        assert.ok(result.status.startsWith(presented.join(' × ') + ' '), result.status);
         const legacy = mode === 'sharp' || mode === 'fast';
         assert.deepEqual(result.modes, ['auto', 'native', 'fixed', ...(legacy ? [mode] : [])]);
         if (mode !== 'auto') {

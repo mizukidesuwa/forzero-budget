@@ -1,6 +1,7 @@
 import { resolvePlace } from './story-visit.js';
 import { bindMapNavigation } from './map-navigation.js';
 import { mapNavigation } from '../data/map-navigation.js';
+import { mapVenuesFor, VENUE_CATEGORY_META } from '../data/map-venues.js';
 import { routeRules } from '../data/routes.js';
 import { getActiveCampus, worldState } from '../core/state.js';
 import { districtChaseRules } from '../data/modes.js';
@@ -15,7 +16,7 @@ import { buildCustomNetworkRoute, nearestNetworkNode } from '../world/route-buil
 import { resolveRouteRef } from '../world/route-resolver.js';
 import { coursesByCampus } from '../world/scene-builder.js';
 import { makeNetworkCourse, makeSeedCourse, networkForCampus } from '../world/seed-courses.js';
-import { courseTitle, message, setLabel as setText, setText as setRawText, translate } from './language.js';
+import { courseTitle, getLanguage, message, setLabel as setText, setText as setRawText, translate } from './language.js';
 
 export function createMapControls({
   ui,
@@ -30,9 +31,12 @@ export function createMapControls({
   getZoomMap,
   setZoomMap,
   getReady,
+  canNavigateVenue,
+  onNavigateVenue,
 }) {
-  let navigation,preview;
+  let navigation,preview,selectedVenue=null;
   const get=id=>ui.mapScreen.querySelector('#'+id);
+  const venueAction=get('mapVenueAction');
   const builder = {
     active: false,
     campus: null,
@@ -166,10 +170,22 @@ export function createMapControls({
     refreshBuilderUi();
   }
 
+  function showVenueAction(venue) {
+    selectedVenue = venue;
+    if (!venueAction) return;
+    const allow = Boolean(venue && canNavigateVenue?.() && !ui.mapScreen.classList.contains('phone-map'));
+    venueAction.hidden = !allow;
+    if (!allow || !venue) return;
+    const isEn = getLanguage() === 'en';
+    venueAction.style.setProperty('--venue-accent', VENUE_CATEGORY_META[venue.kind].color);
+    setRawText(venueAction, `${isEn ? venue.enName : venue.name}　${isEn ? 'Navigate' : '导航'}`);
+  }
+
   function openMap(show) {
     if(!show || !getMapOpen()) navigation?.reset();
     if (!show) {
       preview=null;
+      showVenueAction(null);
       mapReplay.external = null;
       if (builder.active) resetBuilder(false);
       setText(ui.mapTitle,mapDefinition(getActiveCampus()).labels.title);
@@ -202,6 +218,20 @@ export function createMapControls({
     return nearestNetworkNode(builder.network,x,z,radius/Math.hypot(c-a,d-b));
   }
 
+  function pickVenue(layout, event) {
+    const venues = mapVenuesFor(getActiveCampus());
+    if (!venues.length) return null;
+    const box = ui.bigMap.getBoundingClientRect();
+    const cx = event.clientX - box.left, cy = event.clientY - box.top;
+    let hit = null, best = 256;
+    for (const venue of venues) {
+      const [px, py] = layout.project([venue.entry[0], 0, venue.entry[1]]);
+      const d2 = (px - cx) ** 2 + (py - cy) ** 2;
+      if (d2 <= best) { best = d2; hit = venue; }
+    }
+    return hit;
+  }
+
   function updateMapPlace(event) {
     if (mapReplay.external) return;
     const layout = mapCache.get(ui.bigMap);
@@ -213,6 +243,14 @@ export function createMapControls({
       builder.hover=hit?.id;
       ui.mapPlace.hidden = !hit;
       if (hit) setRawText(ui.mapPlace, message`路口 ${translate(hit.label)}`);
+      return;
+    }
+    const venue = pickVenue(layout, event);
+    if (venue) {
+      const isEn = getLanguage() === 'en';
+      const meta = VENUE_CATEGORY_META[venue.kind];
+      ui.mapPlace.hidden = false;
+      setRawText(ui.mapPlace, `${isEn ? venue.enName : venue.name} · ${isEn ? meta.en : meta.zh}`);
       return;
     }
     if (getActiveCampus() === 'ucl') {
@@ -237,8 +275,11 @@ export function createMapControls({
   function handleMapClick(event) {
     if (mapReplay.external) return;
     if (!builder.active || !builder.network) {
+      const layout = mapCache.get(ui.bigMap);
+      const venue = layout && getMapOpen() ? pickVenue(layout, event) : null;
+      showVenueAction(venue);
       updateMapPlace(event);
-      return;
+      return Boolean(venue);
     }
     const layout = mapCache.get(ui.bigMap);
     if (!layout || !getMapOpen()) return;
@@ -260,6 +301,21 @@ export function createMapControls({
     return true;
   }
 
+  function setRouteBuilderActive(active) {
+    if (!active) resetBuilder(false);
+    else {
+      setZoomMap(false);
+      resetBuilder(true);
+    }
+    updateMapZoom();
+    redrawBigMap();
+  }
+
+  function openRouteBuilder() {
+    const supported = !mapReplay.external && !getOnlineRoom() && race.phase === 'free' && Boolean(networkForCampus(getActiveCampus()));
+    if (supported && !builder.active) setRouteBuilderActive(true);
+  }
+
   function initMapControls() {
     const clearHover=()=>{builder.hover=null;ui.mapPlace.hidden=true;};
     navigation=bindMapNavigation(ui.bigMap,{
@@ -277,6 +333,15 @@ export function createMapControls({
         return points.map(([x,z])=>layout.project([x,0,z]));
       },
     });
+    if (venueAction) {
+      venueAction.addEventListener('click', () => {
+        if (!selectedVenue) return;
+        const id = selectedVenue.id;
+        openMap(false);
+        onNavigateVenue?.(id);
+        focusStage();
+      });
+    }
     get('mapFold').onclick=()=>{
       ui.mapScreen.classList.toggle('fold-map');refreshBuilderUi();redrawBigMap();
     };
@@ -297,16 +362,7 @@ export function createMapControls({
       if (!navigation.dragging() && (event.pointerType === 'mouse'||builder.active)) updateMapPlace(event);
     });
     ui.bigMap.addEventListener('pointerleave', clearHover);
-
-    ui.mapRouteBuild?.addEventListener('click', () => {
-      if (builder.active) resetBuilder(false);
-      else {
-        setZoomMap(false);
-        resetBuilder(true);
-      }
-      updateMapZoom();
-      redrawBigMap();
-    });
+    ui.mapRouteBuild?.addEventListener('click', () => setRouteBuilderActive(!builder.active));
     ui.routeBuildUndo?.addEventListener('click', () => {
       if (!builder.active || !builder.waypoints.length) return;
       builder.waypoints.pop();
@@ -360,7 +416,7 @@ export function createMapControls({
     openMap,
     initMapControls,
     preview(place,arrival){
-      const target=resolvePlace(place);
+      const target=place?.venueId && place.mapId===getActiveCampus() ? { p: arrival ?? place.p } : resolvePlace(place);
       if(!target||!getMapOpen())return false;
       // A built-in activity can stop at a different entrance from the race gate.
       preview=arrival?{...target,p:arrival}:target;
@@ -374,6 +430,7 @@ export function createMapControls({
       return true;
     },
     currentOverlay,
+    openRouteBuilder,
     resetBuilder,
     refreshBuilderUi,
   };

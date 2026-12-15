@@ -1,4 +1,5 @@
 // @ts-check
+import { verificationModules } from './verification-modules.mjs';
 
 /**
  * @typedef {'fast'|'extra'|'browser'|'activities'|'multiplayer'|'performance'|'focused'} CheckGroup
@@ -107,4 +108,29 @@ export const fastChecks = allChecks.filter(id => checks[id].group === 'fast');
 export const staticChecks = allChecks.filter(id => ['fast', 'extra'].includes(checks[id].group));
 export const legacyBrowserChecks = allChecks.filter(id => checks[id].browser && checks[id].group !== 'focused');
 export const localPerformanceChecks = new Set(['player-performance', 'performance']);
-export const releaseAllChecks = [...new Set([...staticChecks, 'maps-shunde2', ...legacyBrowserChecks, 'map-published-browser', 'pages-pwa'])];
+
+/** @type {Readonly<Record<string, string>>} */
+const coveredBy = {
+  'data-rules': 'data',
+  'rider-skins': 'data',
+  'maps-szu': 'maps',
+  'maps-ucl': 'maps',
+  'maps-shunde': 'maps',
+  'browser-startup': 'browser',
+  'map-contract-browser': 'map-package-browser',
+  'map-handoff-browser': 'map-package-browser',
+  'map-lock-browser': 'map-package-browser',
+  'multiplayer-host': 'four-player',
+};
+
+/** Preserve execution order and omit probes already run by a broader check.
+ * @param {Iterable<string>} ids @returns {string[]} */
+export function distinctChecks(ids) {
+  const selected = new Set(ids);
+  return [...selected].filter(id => !selected.has(coveredBy[id]));
+}
+
+export const releaseBrowserChecks = distinctChecks([
+  ...legacyBrowserChecks, ...verificationModules.flatMap(entry => entry.release),
+]);
+export const releaseAllChecks = [...staticChecks, 'maps-shunde2', ...releaseBrowserChecks];

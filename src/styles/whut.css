@@ -105,3 +105,51 @@
     top:calc(var(--hud-info-top) + 66px);
   }
 }
+
+#mapVenueAction:not([hidden]) {
+  position:absolute;z-index:14;bottom:8px;left:50%;transform:translateX(-50%);
+  max-width:min(320px,62vw);padding:10px 16px;border-radius:var(--radius);
+  background:var(--surface);color:var(--ink);border:1px solid var(--edge);
+  border-left:3px solid var(--venue-accent, var(--accent));cursor:pointer;
+  font:600 14px/1.4 system-ui;min-height:42px;white-space:nowrap;
+}
+#venueDialog {
+  width:min(540px,calc(100% - 24px));padding:var(--inset);
+  border-left:3px solid var(--venue-accent, var(--accent));
+}
+#venueDialog:not([open]) {display:none}
+#venueDialog .venue-head {display:flex;align-items:center;gap:8px;margin-bottom:10px}
+#venueKind {
+  font-size:.76rem;font-weight:700;padding:3px 8px;border-radius:999px;
+  color:#11161c;background:var(--venue-accent, var(--accent));white-space:nowrap;
+}
+#venueDistrict {font-weight:650;font-size:.83rem;color:var(--muted);flex:1;min-width:0}
+#venueClose {border:0;color:var(--muted);min-height:32px;background:transparent;padding:4px 0 4px 10px}
+#venueClose:hover {color:var(--ink)}
+#venueTitle {font-size:1.4rem;font-weight:800;line-height:1.25;margin:0;outline:none}
+#venueText {white-space:pre-line;font-size:.96rem;line-height:1.58;margin:8px 0 0;color:var(--muted);overflow-wrap:anywhere}
+#venueReceipt {
+  margin-top:12px;padding:10px 12px;border-radius:var(--radius);
+  background:#222830;border:1px solid var(--line);border-left:3px solid var(--venue-accent, var(--accent));
+  font-size:.9rem;line-height:1.5;white-space:pre-line;color:var(--ink);
+}
+#venueItems {
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--gap);
+  border-top:1px solid var(--line);margin-top:14px;padding-top:14px;
+}
+#venueItems .action {
+  min-height:46px;display:flex;align-items:center;justify-content:space-between;text-align:left;gap:8px;padding:10px 12px;
+}
+#venueItems .action.venue-extra {grid-column:1/-1;border-color:var(--accent);background:#382a24}
+#venueItems .action span {font-size:.82rem;color:var(--venue-accent, var(--accent-ink));font-weight:700;white-space:nowrap}
+.venue-foot {display:flex;justify-content:flex-end;margin-top:14px}
+.venue-foot .action {min-height:40px;padding:8px 18px}
+@media(max-width:540px){
+  #venueItems {grid-template-columns:1fr}
+}
+@media(max-height:500px){
+  #venueDialog {padding:14px;max-height:90dvh;overflow:auto}
+  #venueDialog .venue-head {margin-bottom:4px}
+  #venueItems {margin-top:8px;padding-top:8px}
+  #venueItems .action {padding:7px 10px;min-height:38px}
+}

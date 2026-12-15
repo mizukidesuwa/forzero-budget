@@ -84,6 +84,31 @@ try {
     await send('Input.dispatchKeyEvent', { type:'keyDown', key, code:key, text:key==='Enter'?'\r':undefined, windowsVirtualKeyCode:({Escape:27,Enter:13,ArrowRight:39})[key] });
     await send('Input.dispatchKeyEvent', { type:'keyUp', key, code:key, windowsVirtualKeyCode:({Escape:27,Enter:13,ArrowRight:39})[key] });
   }
+  async function checkPhoneMapKeys() {
+    await evaluate("click('phoneToggle');document.querySelector('[data-app=map]').click()");
+    await wait("q('mapScreen').classList.contains('phone-map') && !q('phone').open", 'Phone map did not open');
+    const state = "[f.race.phase,f.race.paused,f.race.freeClock,q('mapScreen').hidden,document.activeElement.id]";
+    const frozen = await evaluate(state);
+    assert.deepEqual(frozen, ['free',true,frozen[2],false,'mapReturn']);
+    const shift = {key:'Shift',code:'ShiftLeft',windowsVirtualKeyCode:16};
+    await send('Input.dispatchKeyEvent', {...shift,type:'rawKeyDown',modifiers:8});
+    try {
+      for (const letter of ['R','P','M']) {
+        for (const type of ['rawKeyDown','keyUp']) {
+          await send('Input.dispatchKeyEvent', {type,key:letter,code:'Key'+letter,modifiers:8,windowsVirtualKeyCode:letter.charCodeAt(0)});
+        }
+        assert.deepEqual(await evaluate(state), frozen, 'Phone map must keep focus and pause on Shift+' + letter);
+      }
+    } finally {
+      await send('Input.dispatchKeyEvent', {...shift,type:'keyUp'});
+    }
+    for (const type of ['rawKeyDown','keyUp']) {
+      await send('Input.dispatchKeyEvent', {type,key:'m',code:'KeyM',windowsVirtualKeyCode:77});
+    }
+    assert.ok(await evaluate("q('phone').open && q('phone').contains(document.activeElement) && f.race.paused"));
+    await evaluate("click('phoneClose')");
+    await wait("!q('phone').open && !f.race.paused", 'Closing phone did not resume riding');
+  }
   await send('Page.enable');
   await send('Page.addScriptToEvaluateOnNewDocument', { source:`
     globalThis.uiErrors=[];
@@ -94,6 +119,7 @@ try {
   await open(desktop);
   assert.ok(await evaluate("fits() && visible('#menuButton') && !visible('#startTrial') && box('#stage').height===innerHeight"));
   await capture('ride-zh');
+  await checkPhoneMapKeys();
   await key('Escape');
   assert.ok(await evaluate("u.gameMenu.open && ['raceCenter','bikeButton','medalButton','settingsButton','rcNav-story','onlineButton'].every(id=>visible('#'+id))"));
   await capture('menu-zh');
@@ -126,6 +152,10 @@ try {
   assert.notEqual(await evaluate('trace()'), initial, 'Reverse course must start at the other end');
   await evaluate("q('rcCurrentBuild').focus();click('rcCurrentBuild')");
   assert.ok(await evaluate("u.settingsDialog.open && !u.bikeSettings.hidden"));
+  await evaluate("click('settingsContinue');q('rcCurrentBuild').focus();click('rcCurrentBuild')");
+  await evaluate("new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))))");
+  assert.ok(await evaluate("u.settingsDialog.open && !u.bikeSettings.hidden && u.travel.disabled"),
+    'A delayed close must not unlock a reopened garage');
   await key('Escape');
   assert.deepEqual(await evaluate("[u.settingsDialog.open,u.gameMenu.open,visible('#startTrial'),document.activeElement.id,uiErrors]"),[false,true,true,'rcCurrentBuild',[]],'Garage must return to event preview');
   assert.ok(await evaluate("u.courseDirection.value==='reverse'"));
@@ -153,7 +183,10 @@ try {
   await evaluate("click('rcNav-explore','rcRoute')");
   assert.ok(await evaluate("visible('#routeBuilderStatus') && visible('#routeBuildApply') && fits()"));
   await capture('route-workshop');
-  await evaluate("click('mapReturn','menuBack','bikeButton')");
+  await evaluate("click('mapReturn')");
+  assert.ok(await evaluate("u.gameMenu.open && visible('#rcRoute') && document.activeElement.id==='rcRoute'"),
+    'Map return restores the launcher in the exploration menu');
+  await evaluate("click('menuBack','bikeButton')");
   await wait("q('rcChoices').children.length>1", 'Garage did not populate');
   await evaluate("q('rcChoices').children[1].click()");
   assert.ok(await evaluate("fits() && !q('rcInstall').disabled && document.querySelector('#rcCompare .changed') && document.querySelector('.rcBudget .rcDelta')?.textContent.includes('¥')"));
@@ -181,9 +214,17 @@ try {
   await checkDestinations('Desktop');
   await capture('travel');
   assert.deepEqual(await evaluate('uiErrors'), []);
+  await evaluate("click('travelClose','menuBack','menuClose')");
+  assert.deepEqual(await evaluate(`(() => {
+    const target = [...u.coursePicker.options].find(o => o.value !== f.race.event.id).value;
+    const attempt = f.race.gameplay.request('travel', {destination:f.activeCampus,targetCourseId:target});
+    const result = f.race.gameplay.getResult(attempt.attemptId);
+    return [result.status, result.facts.courseId === target, f.race.event.id === target, u.coursePicker.value === target];
+  })()`), ['completed',true,true,true], 'Same-map travel updates the rider, receipt and picker together');
 
   await size(390, 844, true);
   await open(mobile);
+  await checkPhoneMapKeys();
   await evaluate("click('menuButton','settingsButton');change('settingsLanguage','zh-CN');q('frameDiagnostics').open=true;click('resetFrameReport')");
   assert.equal(await evaluate("q('frameReport').textContent"), '返回骑行后开始统计。');
   await evaluate("click('settingsContinue','menuClose')");

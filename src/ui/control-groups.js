@@ -55,4 +55,11 @@ export function installSettingsIndex() {
   });
   bindGroupKeys(index, 'button');
   select(buttons[0]);
+  return {
+    /** @param {string} sectionId */
+    selectBySection(sectionId) {
+      const target = buttons.find(button => button.getAttribute('aria-controls') === sectionId);
+      if (target) select(target);
+    },
+  };
 }

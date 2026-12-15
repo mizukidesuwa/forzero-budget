@@ -5,7 +5,7 @@ import {journal} from '../race/story-mail.js';
 /** @typedef {[string,string,string,string,string,string,string,string,Mode?,string?]} Scene */
 /** @typedef {{id:string,prev:string,origin:string,target:string,title:string,text:string,end:string,en:string,enText:string,finish:string,mode:Mode,via:string}} CampusEvent */
 /** @typedef {{id:string,at:number,minute:number,draw:number,meters:number,next:number,ready:number,seen:string[],answered:boolean}} Inbox */
-/** @typedef {{mail:import('../race/story-mail.js').Journal,inbox:Inbox,done:Record<string,number>,skipped:Record<string,number>,active:string,started:number,via:boolean,over:boolean,boarded:boolean,last:string,miss:boolean,studied:boolean,studyMinutes:number,decisions:import('./story-calendar.js').Decisions,history:Record<string,number>,plan?:{id:string,at:number,until:number}[],roadLimit?:number}} Diary */
+/** @typedef {{mail:import('../race/story-mail.js').Journal,inbox:Inbox,done:Record<string,number>,skipped:Record<string,number>,active:string,started:number,via:boolean,over:boolean,boarded:boolean,last:string,miss:boolean,studied:boolean,studyMinutes:number,decisions:import('./story-calendar.js').Decisions,history:Record<string,number>,purchases?:import('./map-venues.js').VenuePurchase[],plan?:{id:string,at:number,until:number}[],roadLimit?:number}} Diary */
 export const outing={radius:190,period:2,chainDays:5,rare:.075,clockRate:.47,lateRate:.12,speed:6.5,wait:4,
   pace:6.2,grace:14,advance:[lessonHours.end,708,720,875,1030,1150,1260,1377,1380],sunset:1020,
   rainChance:.32,gameMinutes:[39,74]};
@@ -113,7 +113,7 @@ export const campusEvents=Object.entries(threads).flatMap(([key,rows])=>rows.map
 export function newDiary(old={},resume=false) {
   const inbox={id:'',at:0,minute:0,draw:0,meters:0,next:0,ready:0,seen:[],answered:false};
   return {mail:journal(),done:{...old.done},skipped:{...old.skipped},active:'',started:0,via:false,over:false,boarded:false,last:'',miss:false,studied:false,studyMinutes:0,decisions:structuredClone(old.decisions??{}),history:{...old.history},
-    ...(resume?structuredClone(old):{}),inbox:resume&&old.inbox?structuredClone(old.inbox):inbox};
+    ...(resume?structuredClone(old):{}),purchases:resume&&Array.isArray(old.purchases)?structuredClone(old.purchases):[],inbox:resume&&old.inbox?structuredClone(old.inbox):inbox};
 }
 /** @param {CampusEvent} e @param {import('./whut-day.js').SchoolSchedule} date
  * @param {Diary} diary @param {number} time */
@@ -145,6 +145,24 @@ export function nearbyEvents(date,diary,time,distance) {
 }
 /** @param {CampusEvent} event @param {number} distance */
 export const sprintLimit=(event,distance)=>event.mode==='sprint'?Math.ceil(distance/outing.pace+outing.grace):0;
+/** @param {CampusEvent} event @param {boolean} en */
+export function ruleText(event,en) {
+  /** @type {Record<string, readonly [string, string]>} */
+  const conditions={
+    slow:['全程不超过 '+outing.speed*3.6+' km/h，不能坐校车','Limit '+outing.speed*3.6+' km/h. No shuttle.'],
+    sprint:['倒计时结束前停稳，不能坐校车','Stop before time runs out. No shuttle.'],
+    via:['经过中途标记，再到终点','Pass the waypoint first'],
+    stay:['停稳 '+outing.wait+' 秒','Hold still for '+outing.wait+' seconds'],
+    shuttle:['必须搭校车到站','Arrive by shuttle'],
+  };
+  return (conditions[event.mode]??['到标记处停稳','Stop at the marker'])[en?1:0];
+}
+/** @param {CampusEvent} event @param {boolean} miss @param {boolean} en */
+export function reply(event,miss,en) {
+  if(!miss)return en?event.finish:event.end;
+  return (en?'Missed. ':'未完成。')+ruleText(event,en);
+}
+
 /** @param {Diary} diary @param {CampusEvent} event @param {number} day @param {boolean} success */
 export function recordEvent(diary,event,day,success) {
   if(diary.active!==event.id||diary.done[event.id]===day||diary.skipped[event.id]===day)return false;

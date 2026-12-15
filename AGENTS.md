@@ -24,6 +24,15 @@
 - 地图资产验 map-assets-perf 和几何、硬件基线。独立地图包验导入、资产与约定赛线完赛。栖霭湖同步跑 verify-shunde2，大改跑整版与 verify-four-player --shunde2。性能用同机同场景、优化前工作树和骑行 rAF 对照，分记主线程、GPU、切图和进程内存。托管浏览器只验功能。
 - 刷新基线用最近正式标签的干净检出，审阅合法差异。验后在 CHANGELOG.md 顶部记路径、命令、结果和基线变化原因，不写调试过程。新增目录、玩法或验证脚本同步工程索引。
 
+## 回归规则与执行机制
+
+| 规则 | 执行机制 |
+| --- | --- |
+| 按文件选测时，验证入口和工作流也可能属于业务模块 | 在 `scripts/verification-modules.mjs` 声明归属，`planVerification` 合并检查，`node scripts/verify-ci-scope.mjs` 验源码与发行计划 |
+| 无可比基线或路径未登记时，扩大检查范围 | `scripts/ci-scope.mjs` 汇总模块的 `source` 与 `windows`，`scripts/verification-catalog.mjs` 汇总 `release`，`node scripts/verify-ci-scope.mjs` 核对覆盖范围和执行平台 |
+| 区分 AI 战术和车流干扰的测试条件 | `scripts/verify-drafting-ai.mjs` 的 `startTactics` 固定空路与碰撞，`measureWakeStep` 对照尾流内外，`node scripts/verify-all.mjs --skip-build --check=drafting-ai` 验证 |
+| 触屏自动降档时区分渲染区域与画布尺寸 | `scripts/lib/display-resolution-check.mjs` 记录 WebGL 放大区域，`node scripts/verify-all.mjs --skip-build --check=browser` 核对实际分辨率及恢复 |
+
 ## 发行和存档
 
 用 package.json 和 version 钩子同步下载与存档兼容。正式版保留 build:release、归档和桌面启动验收，可复用同源码 PR 静态检查。`npm run release:github` 按白名单导出 repo/ 与 release-assets/，核对隔离测试、SHA-256、附件与压缩包。不得覆盖或上传 save/、player-data.json、旧链归档、调试和临时构建。仅明确复现 1.x 时用旧链，保留 rounds/drive-path.js，验后清理阶段产物。公开同步前核对 remote 和暂存清单。

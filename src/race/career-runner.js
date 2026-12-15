@@ -306,6 +306,31 @@ export function createCareerRunner({ story, store, startActivity, runId, newId =
       if (stageResult(result)) return applyPendingResult();
       return false;
     },
+    /** @param {GameplayFields} facts @param {{ lastAttemptId?: string }} [options] */
+    commitVariables(facts, { lastAttemptId } = {}) {
+      return store.transact(draft => {
+        const run = draft.runs[id];
+        if (!run) return false;
+        if (lastAttemptId !== undefined && run.lastAttemptId !== lastAttemptId) return false;
+        run.variables = { ...run.variables, ...facts };
+        run.viewRevision++;
+        return true;
+      });
+    },
+    /** @param {string} nodeId @param {GameplayFields | null} [facts] */
+    rewind(nodeId, facts = null) {
+      return store.transact(draft => {
+        const run = draft.runs[id];
+        const entry = nodes.get(nodeId);
+        if (!run || !entry || run.packageId !== story.id) return false;
+        run.chapterId = entry.chapter.id;
+        run.nodeId = nodeId;
+        run.nextTask = null;
+        if (facts) run.variables = { ...run.variables, ...facts };
+        run.viewRevision++;
+        return true;
+      });
+    },
     /** @param {string} attemptId @param {GameplayStatus} status @param {GameplayFields} facts */
     simulate(attemptId, status, facts) {
       const run = store.read().runs[id];

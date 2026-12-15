@@ -17,6 +17,7 @@ import { guihaiWalk, orchidIsland, orchidIslandRim } from '../world/maps/shunde/
 import { summitCenter } from '../world/maps/shunde/overlook.js';
 import { createMapProjection, getCampusProvider, resolveMap } from '../world/registry.js';
 import { mapDefinition } from '../data/maps.js';
+import { mapVenuesFor, VENUE_CATEGORY_META } from '../data/map-venues.js';
 import {
   athleticsField, bank, basins, campus, campusBoundary, campusGates, campusLanes,
   campusOutlines, canghaiGates, cityExtent, cityRoads, clay, courts, dujuanHill,
@@ -732,21 +733,73 @@ function registeredMapChart(width,height,dpr,compact,event,focus,exploring,cityV
     ctx.stroke();
   }
   travelPin(ctx, project, event.campus, compact);
-  if(event.campus==='whut'&&plan?.nodes.mall){
-    const [x,z]=plan.nodes.mall,[px,py]=project([x,0,z]);
-    const r=compact?4:8;
-    ctx.save();
-    ctx.fillStyle='#16202b';ctx.strokeStyle='#ff824f';ctx.lineWidth=compact?2:3;
-    ctx.beginPath();ctx.arc(px,py,r,0,TAU);ctx.fill();ctx.stroke();
-    ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(px,py,r*.35,0,TAU);ctx.fill();
-    if(!compact){
-      const label=getLanguage()==='en'?'Dila DX':'滴蜡DX';
-      ctx.font='bold 13px system-ui';ctx.textAlign='center';ctx.lineWidth=4;ctx.strokeStyle='#16202b';
-      ctx.strokeText(label,px,py-13);ctx.fillText(label,px,py-13);
-    }
-    ctx.restore();
-  }
+  drawMapVenues(ctx, project, event.campus, plan, compact, width, height);
   return { canvas, width, height, dpr, event, focus, exploring, cityView, project, unproject };
+}
+
+function drawMapVenues(ctx, project, campus, plan, compact, width, height) {
+  const isEn = getLanguage() === 'en';
+  const taken = [];
+  ctx.save();
+  if (campus === 'whut' && plan?.lots) {
+    for (const lot of plan.lots) {
+      if (lot.form !== 'station') continue;
+      const [px, py] = project([lot.x, 0, lot.z]);
+      const half = compact ? 3 : 5.5;
+      ctx.fillStyle = '#16202b';
+      ctx.strokeStyle = '#57d9b8';
+      ctx.lineWidth = compact ? 1.5 : 2.2;
+      ctx.fillRect(px - half, py - half, half * 2, half * 2);
+      ctx.strokeRect(px - half, py - half, half * 2, half * 2);
+      ctx.fillStyle = '#d8fff4';
+      ctx.fillRect(px - half * 0.35, py - half * 0.35, half * 0.7, half * 0.7);
+      if (!compact) {
+        const label = translate(lot.name);
+        ctx.font = '700 11px "Microsoft YaHei",system-ui,sans-serif';
+        ctx.textAlign = 'center';
+        const hw = ctx.measureText(label).width / 2 + 5;
+        const cx = Math.max(hw, Math.min(width - hw, px));
+        for (const dy of [15, -10]) {
+          if (py + dy < 12 || py + dy > height - 4 || taken.some(p => Math.abs(p.y - py - dy) < 14 && Math.abs(p.x - cx) < hw + p.half)) continue;
+          taken.push({ x: cx, y: py + dy, half: hw });
+          ctx.lineWidth = 3; ctx.strokeStyle = '#16202b';
+          ctx.strokeText(label, cx, py + dy);
+          ctx.fillStyle = '#9ef5dd';
+          ctx.fillText(label, cx, py + dy);
+          break;
+        }
+      }
+    }
+  }
+  const venues = [...mapVenuesFor(campus)].sort((a, b) => Number(b.id === 'dila-dx') - Number(a.id === 'dila-dx'));
+  for (const venue of venues) {
+    const [px, py] = project([venue.entry[0], 0, venue.entry[1]]);
+    const meta = VENUE_CATEGORY_META[venue.kind];
+    const r = compact ? (venue.id === 'dila-dx' ? 4 : 3.1) : (venue.id === 'dila-dx' ? 8 : 6.6);
+    ctx.fillStyle = '#16202b';
+    ctx.strokeStyle = meta.color;
+    ctx.lineWidth = compact ? 1.8 : 2.6;
+    ctx.beginPath(); ctx.arc(px, py, r, 0, TAU); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#fff';
+    ctx.beginPath(); ctx.arc(px, py, r * 0.35, 0, TAU); ctx.fill();
+    if (!compact) {
+      const label = venue.id === 'dila-dx' ? (isEn ? 'Dila DX' : '滴蜡DX') : (isEn ? venue.enName : venue.name);
+      ctx.font = venue.id === 'dila-dx' ? 'bold 13px system-ui' : '600 11px "Microsoft YaHei",system-ui,sans-serif';
+      ctx.textAlign = 'center';
+      const hw = ctx.measureText(label).width / 2 + 5;
+      const cx = Math.max(hw, Math.min(width - hw, px));
+      for (const dy of [-12, 16, -24]) {
+        if (py + dy < 12 || py + dy > height - 4 || taken.some(p => Math.abs(p.y - py - dy) < 14 && Math.abs(p.x - cx) < hw + p.half)) continue;
+        taken.push({ x: cx, y: py + dy, half: hw });
+        ctx.lineWidth = 3.5; ctx.strokeStyle = '#16202b';
+        ctx.strokeText(label, cx, py + dy);
+        ctx.fillStyle = meta.color;
+        ctx.fillText(label, cx, py + dy);
+        break;
+      }
+    }
+  }
+  ctx.restore();
 }
 
 export function renderCampusMap(element,race,compact,focused=false,overlay=null,guidance=null) {

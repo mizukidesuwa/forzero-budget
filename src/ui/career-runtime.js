@@ -18,8 +18,19 @@ import { loadStoryPackage } from '../race/story-package.js';
 export function createCareerRuntime({ race, ready, resetProfile, scheduleSave, selectRoute, launchTrial }) {
   /** @type {Set<string>} */
   const apps=new Set();
+  /** @type {Map<string, ReturnType<typeof createCareerStore>>} */
+  const stores = new Map();
   /** @type {string | null} */
   let profileRunId = null;
+  /** @param {string} profileId */
+  function storeFor(profileId = personalProfileId) {
+    let store = stores.get(profileId);
+    if (!store) {
+      store = createCareerStore(bindGameplayProfile(profileId), scheduleSave);
+      stores.set(profileId, store);
+    }
+    return store;
+  }
   /** @param {string} profileId */
   function chooseProfile(profileId) {
     if (getGameplayProfileId() === profileId) return;
@@ -65,13 +76,43 @@ export function createCareerRuntime({ race, ready, resetProfile, scheduleSave, s
     /** @param {string} id */
     registerApp(id){apps.add(id);},
     /**
+     * Read a saved career run without opening a runner.
+     * @param {string} runId @param {string} [profileId]
+     */
+    peekRun(runId, profileId = personalProfileId) {
+      return storeFor(profileId).read().runs[runId] ?? null;
+    },
+    /**
+     * Reset an existing saved run while preserving monotonic `viewRevision`.
+     * @param {string} runId @param {string} [profileId] @param {Partial<import('../race/career-store.js').CareerRun>} [resetState]
+     */
+    resetRun(runId, profileId = personalProfileId, resetState = {}) {
+      return storeFor(profileId).transact(draft => {
+        const run = draft.runs[runId];
+        if (!run || run.packageId !== runId) return false;
+        run.nextTask = null;
+        delete run.mail;
+        Object.assign(run, {
+          chapterId: 'morning',
+          nodeId: 'roam',
+          choices: {},
+          completedChapters: [],
+          lastAttemptId: null,
+          finished: false,
+          ...resetState,
+          viewRevision: run.viewRevision + 1,
+        });
+        return true;
+      });
+    },
+    /**
      * @param {unknown} input
      * @param {{ profileId?: string, runId?: string, external?: boolean, localActions?:import('../race/story-package.js').StoryContent['localActions'], migration?: Readonly<{fromVersion: string, nodes: Readonly<Record<string,string>>}> }} [options]
      */
     open(input, { profileId = personalProfileId, runId, external = false, migration, localActions } = {}) {
       const story = external ? validate(input) : loadStoryPackage(input,{...storyContent,apps:[...apps],localActions});
       if (external) story.id = 'ugc:' + story.id;
-      const store = createCareerStore(bindGameplayProfile(profileId), scheduleSave);
+      const store = storeFor(profileId);
       const runner = createCareerRunner({ story, store, runId, migration,
         startActivity:(node,context,bind)=>startActivity(node,context,bind,Boolean(localActions)),
         activeAttempt: attemptId => race.gameplay.active?.attemptId === attemptId });

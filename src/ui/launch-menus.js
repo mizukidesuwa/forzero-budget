@@ -20,7 +20,11 @@ const lang = (/** @type {string} */ zh, /** @type {string} */ en) => getLanguage
  * One menu for the stage. Native child dialogs keep their own focus and cancel behavior.
  * @param {import('../race/time-trial.js').TimeTrial} race
  * @param {{campus:()=>string, online:()=>boolean, ready:()=>boolean, resetInput:()=>void,
- * preview:()=>void, discard:()=>void, timeLabel:(ms:number)=>string}} actions
+ * preview:()=>void, discard:()=>void, timeLabel:(ms:number)=>string,
+ * openGarage:()=>void, openGuide:()=>void, openContentFiles:()=>void,
+ * restartTrial:()=>void, recoverTrial:()=>void, openTravel:()=>void,
+ * openStoryTravel:()=>void, openStoryWorkshop:()=>void,
+ * openMapView:()=>void, openRouteBuilder:()=>void}} actions
  */
 export function installMenus(race, actions) {
   const menu = /** @type {HTMLDialogElement} */ (el('gameMenu'));
@@ -28,63 +32,69 @@ export function installMenus(race, actions) {
   const panes = [...menu.querySelectorAll('.menu-body > section')];
   const launchers = [...home.querySelectorAll('button[aria-controls]')].filter(
     node => panes.includes(el(node.getAttribute('aria-controls') ?? '')));
-  let pane = home, origin = button('raceCenter'), mapOrigin = '', wasOnline = false;
+  let pane = home, origin = button('raceCenter'), mapOrigin = '', wasOnline = false, refreshing = false;
   const busy = () => ['race', 'count'].includes(stage.dataset.phase ?? '');
 
   function refresh() {
-    if (!menu.open) return;
-    const online = actions.online(), active = busy(), campus = actions.campus();
-    const locked = online || active;
-    menu.dataset.session = locked ? 'active' : 'free';
-    const hasRoutes = supportsRouteSource(campus, 'network');
-    const vehicle = translate(vehicleChoices[/** @type {keyof typeof vehicleChoices} */ (race.rider.vehicle)].name);
-    const { total, limit } = workshopBudget(race);
-    const budget = limit === null ? lang('已用 ', 'Spent ') + '¥' + total :
-      lang('剩余 ', 'Left ') + '¥' + (limit - total);
-    el('roomWarning').hidden = !online;
-    button('raceCenter').disabled = locked;
-    button('bikeButton').disabled = active;
-    button('settingsButton').disabled = button('menuGuide').disabled = online;
-    button('rcNav-story').disabled = button('workshopMenu').disabled = locked;
-    button('deliveryMenu').disabled = Boolean(button('courierButton').hidden) || !el('courierDestination').childElementCount;
-    button('rcNav-explore').disabled = locked;
-    button('rcCurrentBuild').disabled = button('bikeButton').disabled;
-    button('rcStoryTravel').hidden = campus === 'whut';
-    button('rcStoryTravel').disabled = button('travel').disabled;
-    button('rcRoute').disabled = button('createRoute').disabled = !hasRoutes || stage.dataset.phase !== 'free';
-    el('routeAvailability').hidden = hasRoutes;
-    setText(el('routeAvailability'), lang('本图有固定赛道，可在赛事中心导入路线码。',
-      'Fixed courses available. Import route codes in Race center.'));
-    const courier = button('courierButton');
-    setLabel(courier, courier.getAttribute('aria-pressed') === 'true' ? '结束闪送' : '开始闪送');
-    const exit = button('exitActivity');
-    button('menuRestart').hidden = online || exit.hidden;
-    button('menuRecover').hidden = online || race.phase !== 'race';
-    setText(el('menuRestart'), el('startTrial').textContent);
-    setLabel(close.querySelector('span'), active && !online && !race.paused ? '继续比赛' : '返回骑行');
-    setLabel(el('menuTitle'), pane === home ? active && !online ? '比赛已暂停' : '主菜单' :
-      origin.querySelector('span')?.textContent ?? '');
-    setText(el('homeVehicle'), vehicle);
-    const shortName = menuMapNames.get(campus);
-    setText(el('homePlace'), shortName ? lang(...shortName) : el('campusName').textContent);
-    setText(el('homeRoom'), online ? lang('房间内', 'In room') : '');
-    setText(el('homeStory'), campus === 'whut' ? el('schoolStart').textContent : translate('武理的一天'));
-    setText(el('homeCourse'), courseTitle(race.event));
-    setText(el('homeBest'), translate('个人最佳') + '  ' + (race.best == null ? '—' : actions.timeLabel(race.best)));
-    setText(el('rcCurrentBuild').querySelector('b'), vehicle);
-    setText(el('rcCurrentBuild').querySelector('small'), budget);
-    if (pane === home) {
-      const stats = courseMedalSummary();
-      setText(el('homeMedals'), lang('金牌及以上 ', 'Gold+ ') + stats.goldPlus + ' / ' + stats.total);
-      drawTrace(el('homeTrace'), race.event);
+    if (!menu.open || refreshing) return;
+    refreshing = true;
+    try {
+      const online = actions.online(), active = busy(), campus = actions.campus();
+      const locked = online || active;
+      menu.dataset.session = locked ? 'active' : 'free';
+      const hasRoutes = supportsRouteSource(campus, 'network');
+      const vehicle = translate(vehicleChoices[/** @type {keyof typeof vehicleChoices} */ (race.rider.vehicle)].name);
+      const { total, limit } = workshopBudget(race);
+      const budget = limit === null ? lang('已用 ', 'Spent ') + '¥' + total :
+        lang('剩余 ', 'Left ') + '¥' + (limit - total);
+      el('roomWarning').hidden = !online;
+      button('raceCenter').disabled = locked;
+      button('bikeButton').disabled = active;
+      button('settingsButton').disabled = button('menuGuide').disabled = online;
+      button('rcNav-story').disabled = button('workshopMenu').disabled = locked;
+      button('deliveryMenu').disabled = Boolean(button('courierButton').hidden) || !el('courierDestination').childElementCount;
+      button('rcNav-explore').disabled = locked;
+      button('rcCurrentBuild').disabled = button('bikeButton').disabled;
+      button('rcStoryTravel').hidden = campus === 'whut';
+      button('rcStoryTravel').disabled = button('travel').disabled;
+      button('rcRoute').disabled = button('createRoute').disabled = !hasRoutes || stage.dataset.phase !== 'free';
+      el('routeAvailability').hidden = hasRoutes;
+      setText(el('routeAvailability'), lang('本图有固定赛道，可在赛事中心导入路线码。',
+        'Fixed courses available. Import route codes in Race center.'));
+      const courier = button('courierButton');
+      setLabel(courier, courier.getAttribute('aria-pressed') === 'true' ? '结束闪送' : '开始闪送');
+      const exit = button('exitActivity');
+      button('menuRestart').hidden = online || exit.hidden;
+      button('menuRecover').hidden = online || race.phase !== 'race';
+      setText(el('menuRestart'), el('startTrial').textContent);
+      setLabel(close.querySelector('span'), active && !online && !race.paused ? '继续比赛' : '返回骑行');
+      setLabel(el('menuTitle'), pane === home ? active && !online ? '比赛已暂停' : '主菜单' :
+        origin.querySelector('span')?.textContent ?? '');
+      setText(el('homeVehicle'), vehicle);
+      const shortName = menuMapNames.get(campus);
+      setText(el('homePlace'), shortName ? lang(...shortName) : el('campusName').textContent);
+      setText(el('homeRoom'), online ? lang('房间内', 'In room') : '');
+      setText(el('homeStory'), campus === 'whut' ? el('schoolStart').textContent : translate('武理的一天'));
+      setText(el('homeCourse'), courseTitle(race.event));
+      setText(el('homeBest'), translate('个人最佳') + '  ' + (race.best == null ? '—' : actions.timeLabel(race.best)));
+      setText(el('rcCurrentBuild').querySelector('b'), vehicle);
+      setText(el('rcCurrentBuild').querySelector('small'), budget);
+      if (pane === home) {
+        const stats = courseMedalSummary();
+        setText(el('homeMedals'), lang('金牌及以上 ', 'Gold+ ') + stats.goldPlus + ' / ' + stats.total);
+        drawTrace(el('homeTrace'), race.event);
+      }
+      if (pane === el('raceSetup')) actions.preview();
+    } finally {
+      refreshing = false;
     }
-    if (pane === el('raceSetup')) actions.preview();
   }
 
   /** @param {HTMLElement} next @param {HTMLElement} [returnTo] */
   function show(next, returnTo) {
-    if (pane === el('raceSetup') && next !== pane) actions.discard();
+    const leavingSetup = pane === el('raceSetup') && next !== pane;
     pane = next;
+    if (leavingSetup) actions.discard();
     for (const node of panes) if (node instanceof HTMLElement) node.hidden = node !== pane;
     el('menuBack').hidden = pane === home;
     menu.dataset.page = pane.id;
@@ -95,9 +105,10 @@ export function installMenus(race, actions) {
   }
   function dismiss() {
     if (!menu.open) return;
-    if (pane === el('raceSetup')) actions.discard();
+    const leavingSetup = pane === el('raceSetup');
     pane = home;
     menu.close();
+    if (leavingSetup) actions.discard();
     actions.resetInput();
     stage.focus({preventScroll:true});
   }
@@ -141,29 +152,19 @@ export function installMenus(race, actions) {
     });
   }
   for (const group of [home, ...menu.querySelectorAll('.menu-list')]) bindGroupKeys(group, 'button', 'both');
-  button('rcCurrentBuild').onclick = () => button('bikeButton').click();
-  button('menuGuide').onclick = () => { button('settingsButton').click(); button('settingsGuideBtn').click(); };
-  button('manageContent').onclick = () => {
-    button('settingsButton').click();
-    const tab = document.querySelector('[aria-controls="settingsFiles"]');
-    if (tab instanceof HTMLButtonElement) tab.click();
-  };
-  button('menuRestart').onclick = () => button('startTrial').click();
-  button('menuRecover').onclick = () => { dismiss(); button('recover').click(); };
-  button('stationShortcut').onclick = () => button('travel').click();
-  button('createStory').onclick = () => button('rcStoryWorkshop').click();
-  button('rcStoryTravel').onclick = () => {
-    button('travel').click();
-    if (!el('travelDialog').matches('[open]')) button('travel').click();
-    const whut = el('travelChoices').querySelector('[data-destination="whut"]');
-    if (whut instanceof HTMLElement) whut.focus();
-  };
+  button('rcCurrentBuild').onclick = () => actions.openGarage();
+  button('menuGuide').onclick = () => actions.openGuide();
+  button('manageContent').onclick = () => actions.openContentFiles();
+  button('menuRestart').onclick = () => actions.restartTrial();
+  button('menuRecover').onclick = () => { dismiss(); actions.recoverTrial(); };
+  button('stationShortcut').onclick = () => actions.openTravel();
+  button('createStory').onclick = () => actions.openStoryWorkshop();
+  button('rcStoryTravel').onclick = () => actions.openStoryTravel();
   for (const id of ['rcMap','rcRoute','createRoute']) button(id).onclick = () => {
     mapOrigin = menu.open ? id : '';
     dismiss();
-    button('miniButton').click();
-    const build = button('mapRouteBuild');
-    if (id !== 'rcMap' && !build.hidden && build.getAttribute('aria-pressed') !== 'true') build.click();
+    actions.openMapView();
+    if (id !== 'rcMap') actions.openRouteBuilder();
     if (mapOrigin) setLabel(el('mapReturn'), '返回');
   };
   function returnFromMap() {
@@ -188,13 +189,10 @@ export function installMenus(race, actions) {
     if (!actions.ready() || !el('mapScreen').hidden || wasOnline !== actions.online()) dismiss();
     else refresh();
   }, true);
-  const observe = new MutationObserver(() => {
+  function sync() {
     if (!menu.open) return;
     if (wasOnline !== actions.online() || (actions.online() && busy())) dismiss();
     else refresh();
-  });
-  observe.observe(stage, { attributes:true, attributeFilter:['data-phase','data-campus'] });
-  observe.observe(document.documentElement, { attributes:true, attributeFilter:['lang'] });
-  observe.observe(el('stationList'), { childList:true });
-  return { open, dismiss, returnFromMap };
+  }
+  return { open, dismiss, returnFromMap, sync };
 }

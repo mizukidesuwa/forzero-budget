@@ -25,33 +25,34 @@ node scripts/verify-all.mjs --module=rule-contracts
 - 构建后用 `node scripts/verify-mobile-lifecycle.mjs --rounds=10` 在离线触屏包上执行七图十轮、四天气、分辨率和抗锯齿切换、页面冻结与 WebGL 丢失恢复。报告写入构建目录下的 `mobile-lifecycle.json`。选测 `node scripts/verify-all.mjs --skip-build --check=mobile-lifecycle` 跑一轮。旧构建加 `--build=<目录> --measure-only` 只采集共同指标。
 - `node scripts/compare-scene-queries.mjs --baseline=<修改前含 src 的目录> --uploads` 对比七图首次和再次建图的独占顶点容量，核对打包后顶点及近远景索引摘要。去掉 `--uploads` 验高程、地表及跟车相机。
 
-- `src/core/sign-source.js` 保存路牌绘制参数，`src/render/mesh-resources.js` 按来源管理纹理。触屏宽度上限在 `src/data/display-resolution.js`。旅行目的地预加载见 `src/ui/medal-travel.js`。切图顺序和失败回滚见 `src/runtime/world-lifecycle.js`。
+- `src/core/sign-source.js` 保存路牌绘制参数，`src/render/mesh-resources.js` 按来源管理纹理。触屏宽度上限在 `src/data/display-resolution.js`。旅行目的地预加载见 `src/ui/medal-travel.js`。同图和跨图旅行在 `src/runtime/travel-activity.js` 统一选线和结算，跨图预加载后按本次活动快照复核修订和目标赛道，上传成功后再选线。切图顺序和失败回滚见 `src/runtime/world-lifecycle.js`。
 - 运行 `node scripts/verify-whut-browser.mjs --build=dist-v2 --platform=mobile --memory` 或 `npm run verify:all -- --check=touch-travel`，覆盖三倍像素密度的竖屏出发、深大与武理往返、横竖屏切入广工和郑大、大地图缩放定位和栖霭湖按需加载。检查画布复用、纹理释放和 WebGL 错误。浏览器报告的堆和缓冲区采样不能代替 iPhone 真机进程测量。
 
 ### 游戏手机与剧情工坊
 
-- [剧情包作者指南](src/world/maps/UGC.md#制作配套剧情) 与 [深大示例](scripts/fixtures/phone-story.json)。src/ui/phone/shell.js 管页面和清理，install.js 装配受限接口，ride-apps.js、story-apps.js 实现仪表、地图、消息及日程。src/ui/ride-status.js 显示节点声明的提示。样式见 src/styles/phone.css。
+- [剧情包作者指南](src/world/maps/UGC.md#制作配套剧情) 与 [深大示例](scripts/fixtures/phone-story.json)。src/ui/phone/shell.js 管页面和清理，install.js 装配受限接口，ride-apps.js、story-apps.js、venue-apps.js 实现仪表、地图、消息、日程及地点与消费。src/ui/ride-status.js 显示节点声明的提示。样式见 src/styles/phone.css。
+- 地图级路边可交互地点契约在 `src/data/map-venues.js`（首行 `// @ts-check`，含选项 A 消费账本与武理 15 处试点），3D 路边地环浮标在 `src/render/venue-markers.js`，交互与自由骑行转向导航控制器在 `src/ui/map-venues.js`。
 - src/race/story-package.js、story-mail.js、career-runner.js、career-store.js 校验内容、投递消息和结算。src/ui/story-workshop.js、story-presentation.js、story-visit.js 接入内置作品、外部文件、双界面与到达任务。武理时间与来信见 src/data/whut-agenda.js，手机投影和回复见 src/ui/whut-phone.js。
 - 执行 node scripts/verify-phone.mjs 和 node scripts/verify-phone-browser.mjs --build=dist-v2，后者追加 --story 验实际导入或 --ucl 验更换地图。--platform=mobile 使用触屏模拟。node scripts/verify-whut-browser.mjs --build=dist-v2 --paths 验不看手机骑到、错过、改道、跨日和工坊隔离，--changed 验原地点、群消息和课表同时变更。
 
 ### 闪送导航与屏幕安全区
 
-- `src/ui/courier-activity.js` 按当前活动、地图修订与目标更新路线。`src/world/courier-directions.js` 匹配道路和投递点，复用剧情转向预告、`src/ui/ride-status.js` 横条和地图引导线。没有路网时显示直线方向。剧情专用订单沿用剧情导航。
+- `src/ui/courier-activity.js` 按当前活动、地图修订与目标更新路线。`src/world/road-guidance.js` 与 `src/data/navigation.js` 提供统一道路规划与多源引导仲裁，`src/world/courier-directions.js`、`school-directions.js` 复用其转向预告、`src/ui/ride-status.js` 横条和地图引导线。没有路网时显示直线方向。剧情专用订单沿用剧情导航。
 - `node scripts/verify-route-builder-chase.mjs` 验六图连通、途中投递点与转向。`node scripts/verify-ui.mjs --screenshots` 验模拟安全区、触屏按键和菜单返回。`node scripts/verify-browser.mjs` 验全屏功能可达。
 
 ### 武汉理工大学 · 武理的一天
 
-- 「菜单 → 剧情」见 `src/index.html` 的 `rcNav-story`、`rcStory` 和 `src/ui/launch-menus.js`。`src/ui/whut-day.js` 管开启、续玩和退出，`src/ui/story-workshop.js` 复用工坊入口。`summary` 的 `ride` 回到同晚 `roam`，只有 `next` 走 `finish` 并跨日。`--branches` 验退出后继续夜骑，`--evening` 验重新打开小结跨日。
+- 「菜单 → 剧情」见 `src/index.html` 的 `rcNav-story`、`rcStory` 和 `src/ui/launch-menus.js`。`src/ui/whut-session.js` 维护无 DOM 的剧情日程状态机，`src/ui/whut-day.js` 管入口、对话框绑定、续玩和退出，`src/ui/venue-controller.js` 解耦路边交互点状态，`src/ui/story-workshop.js` 复用工坊入口。`summary` 的 `ride` 回到同晚 `roam`，只有 `next` 走 `finish` 并跨日。`--branches` 验退出后继续夜骑，`--evening` 验重新打开小结跨日。
 - 内置剧情修订 4 通过 `src/data/story-calendar.js` 的独立随机流、加权抽取、分时钟、候选结束时间和选择记录组织日程。其他内置作品可传入自己的事件池、时间窗与历史记录，外部 JSON 权限不变。课程、站点距离和自习见 `src/data/whut-schedule.js`。选择及次日回复见 `whut-life.js`，闲聊见 `whut-chats.js`，旧档保留在玩日原教室。
 - `node scripts/verify-whut-browser.mjs --build=dist-v2 --calendar` 检查白天到馆、跨日选择、东院课表、主动导航前后的选站高亮和实骑签到。追加 `--platform=mobile` 验离线触屏。单独用 `--branches` 验到馆选时和结算，`--evening` 验修订 3 迁移、等座和打机后补自习，`--attendance` 验点名截止、主动迟到导航、下课清理和缺勤续档，`--open` 覆盖跨日停课和补笔记，`--mall` 验佰港城常驻标记、自由骑行连玩、存档隔离和深夜重玩，`--arcade` 验双人演出与恢复。`node scripts/verify-whut.mjs` 还核对 2000 个日程、双语对话分支、已读续档、过期回复与上课入口坐标。
 
 - [勘图、取景和上下层](src/world/maps/campus-plan/WHUT.md) 对应 `src/data/whut.js`、`src/world/maps/whut.js`、`src/world/maps/campuses/underpass.js` 及 `src/world/assets/{whut-landmarks,underpass}.js`。常规多人、挑战和工坊共用 `src/data/maps.cjs`。车群与临时事件沿用 `commute.js` 和 `traffic-sites.js`。
-- `src/data/whut-day.js` 维护剧情包、游戏周、站点与作息，`whut-english.js` 维护英文消息。`src/ui/whut-day.js` 和 `src/styles/whut.css` 负责入口、到点、暂停与续玩。`src/world/school-shuttle.js` 采样运营线路，`school-directions.js` 从工坊路网计算引导。
+- `src/data/whut-day.js` 维护剧情包、游戏周、站点与作息，`whut-english.js` 维护英文消息。`src/ui/whut-session.js`、`src/ui/whut-day.js` 和 `src/styles/whut.css` 负责入口、到点、暂停与续玩。`src/world/school-shuttle.js` 采样运营线路，`school-directions.js` 与 `src/world/road-guidance.js` 从工坊路网计算引导。
 - `node scripts/verify-whut.mjs` 验四周排程、12 对有向站点以及 25 处减速带的网格、双向与四车型响应。`node scripts/verify-campuses.mjs --whut` 验双层实骑、全校往返与六赛，可分开追加 `--activities`、`--generated`、`--opponents`。浏览器另加 `--browser --build=dist-v2/whut2-preview`，按目的选 `--exchange`、`--views`、`--transfer` 或 `--platform=mobile`。
 - `node scripts/verify-whut-browser.mjs` 默认读取隔离预览。可选 `--platform=mobile` 测触屏，`--day` 跑至次日，`--skip` 跳过首程校车，`--branches` 验取消、读档、迟到、自习、换图与替换活动，`--english` 验英文，`--memory` 验连续换图。用 `--build` 与 `--out` 指定构建和证据目录。
 - `FORZERO_RELEASE_DIR` 指向预览内 desktop，运行 `node scripts/verify-four-player.mjs --campus=whut --course=morning --drive --rush --network-only`。性能入口 `node scripts/verify-player-performance.mjs --map=whut --traffic=rush --hardware --section=morning,924`，用 `FORZERO_BUILD_DIR` 指向预览。
 
-- 第二轮用 `npm run build -- --pages --out=dist-v2/whut2-preview` 隔离出包。`whut-grounds.js` 布置停车、街具、林荫和城市远景，发射器在 `src/world/assets/whut-street.js`。剧情的定向车流用 `src/data/commute.js` 的 schoolRush 和 schoolFlow。事件前置条件与日记在 `src/data/whut-events.js`。`src/data/whut-messages.js` 负责按里程、时段和地点投递，保存本日已见消息，处理闲聊和邀约。`src/ui/whut-board.js` 提供路上事件的规则提示和现场回复。街机对应 `src/{data,render,ui,world/assets}/whut-arcade.js`，站姿在 `src/ride/models.js` 的 standingRider。
+- 第二轮用 `npm run build -- --pages --out=dist-v2/whut2-preview` 隔离出包。`whut-grounds.js` 布置停车、街具、林荫和城市远景，发射器在 `src/world/assets/whut-street.js`。剧情的定向车流用 `src/data/commute.js` 的 schoolRush 和 schoolFlow。事件前置条件、日记、规则提示与现场回复均在 `src/data/whut-events.js`。`src/data/whut-messages.js` 负责按里程、时段和地点投递，保存本日已见消息，处理闲聊和邀约。街机对应 `src/{data,render,ui,world/assets}/whut-arcade.js`，站姿在 `src/ride/models.js` 的 standingRider。
 - `verify-whut-browser.mjs` 追加 `--moving` 实测行驶中打开课表、近站上车和变更行程，`--bump` 实测博学楼前路低速起伏与高速落地，`--chat` 实测骑行中收到闲聊、直接回复及消退，`--parcel` 核对邀请、未读续玩、拒绝、直接骑远及到站揭晓，`--open` 实测跨日及跨周，`--arcade` 测过场和恢复，`--public` 验公共照明。指定测试用 `WHUT_ENCODER` 为本地 FFmpeg 路径后，`--arcade` 同步输出画面，`--film` 录南湖到西院两段校车。运行游戏不依赖编码器。`node scripts/verify-whut-motion.mjs` 采集双洞运动，`--before` 指向旧试玩，`--matrix` 加双向、晴雨夜和镜头，另加 `--mobile` 验触屏视口。
 - 5.6.2 的自由骑行和剧情共用 `src/world/school-shuttle.js` 的站亭、停靠点判定与线路采样，以及 `src/ui/whut-day.js` 的上车按钮和乘车流程。自由乘车由 `campus-shuttle` 管理暂停、退出和切换活动。剧情乘车沿用原任务。
 - 运行 `node scripts/verify-whut-browser.mjs --free-shuttle --build=dist-v2/whut-5.6.2 --out=dist-v2/whut-5.6.2-checks` 验证未开启剧情时的四站换乘、站亭侧上车、暂停、退出及存档隔离。加 `--platform=mobile` 验触屏。
@@ -166,12 +167,12 @@ node scripts/verify-all.mjs --module=rule-contracts
 | `src/replay/ghost-replay.js`、`src/ui/friend-duel.js`、`src/ui/map-review.js` | 友人档案按原地图修订回放。旧格式按发布版布局复核，缺少地图修订时展示原始用时和分段。 |
 | `src/ui/courier-activity.js`、`src/race/courier.js`、`src/replay/courier-replay.js` | 定点投递与生涯共用玩法会话，完成时按当前档案提供带送达标记的复盘。 |
 | `scripts/build.mjs`、`scripts/stage-release.mjs` | esbuild 构建与体积报告、Windows 发行暂存、GitHub 源码和附件分包 |
-| `src/data/shared-rules.cjs`、`server/server.mjs`、`server/room-rules.cjs`、`server/route-rules.cjs`、`src/online/client.js`、`src/online/desktop-host.js` | 桌面实例和存档迁移、桌面主机启停顺序、参赛者与轮次身份、房间状态迁移、快照校验和 R1 路线契约。运行 `node server/verify.mjs` |
+| `src/data/shared-rules.cjs`、`server/server.mjs`、`server/room-rules.cjs`、`server/route-rules.cjs`、`src/online/room-session.js`、`src/online/room-dialog.js`、`src/online/client.js`、`src/online/desktop-host.js` | 桌面实例和存档迁移、桌面主机启停顺序、无 DOM 联机房间状态机（`room-session.js`）、房间界面绑定（`room-dialog.js`）、参赛者与轮次身份、房间状态迁移、快照校验和 R1 路线契约。运行 `node server/verify.mjs` |
 | `src/online/room-rules-ui.js`、`src/data/tuning-190.cjs`、`server/room-rules.cjs` | 建房和大厅共用房规面板，服务端每轮抽预算、锁定配装，超时为未确认或不合规的玩家选用原厂件 |
 | `src/ride/rider-contact.js`、`src/data/traffic.js`、`src/online/rider-contact-channel.js` | 分车型的联机碰撞轮廓、重叠后驶离与双向冲量，冲量消息绑定当轮 |
 | `server/start-game.bat`、`server/server.mjs` | Windows 桌面包可运行 `.\启动游戏.bat --window`。专用 Chrome 配置和默认浏览器均使用原有应用服务。验桌面启动、存档和联机时分别覆盖两种入口 |
 | `src/world/foliage-layer.js`、`src/render/prop-stream.js` | 只写植被的延迟展开与行道树双面边界。用 map-assets-perf 检查完整顶点和索引，实骑另查近裁面靠近树冠与无多绘制扩展的路径 |
-| `src/core/browser-storage.js`、`src/core/desktop-save-journal.js`、`src/ui/save-sync.js`、`server/server.mjs`、`src/race/time-trial.js`、`src/replay/ghost.js` | 桌面安装的存档隔离、启动器在 `save/player-data.pending.json` 持久化待写个人进度、跨端口与浏览器恢复、磁盘修订核对、个人最佳与影子布局校验 |
+| `src/core/browser-storage.js`、`src/ui/save-sync-engine.js`、`src/ui/save-sync.js`、`server/server.mjs`、`src/race/time-trial.js`、`src/replay/ghost.js` | 桌面安装的存档隔离、两阶段桌面存档引擎与待写日记（`save-sync-engine.js` 在 `save/player-data.pending.json` 持久化待写个人进度）、跨端口与浏览器恢复、磁盘修订核对、个人最佳与影子布局校验 |
 | `src/race/launch-options.js`、`src/race/race-review.js`、`src/ui/race-review-ui.js`、`src/ui/app.js` | 单机与房间发车选项、完赛复盘赛段和单练结果 |
 | `src/race/workshop-advice.js`、`src/ui/race-review-ui.js` | 从完赛碎石和上坡用时选择配件，按共享价格计算换件预算并定位车库槽位 |
 | `src/race/budget-challenge.js`、`src/race/score-group.js`、`src/race/environment-key.js` | 好友预算挑战文件、冻结环境复原、五槽准入、完赛文件及成绩分组契约 |
@@ -195,7 +196,7 @@ node scripts/verify-all.mjs --module=rule-contracts
 
 ## 1. 当前构建产物与本地版
 
-游戏菜单与分层返回位于 `src/ui/launch-menus.js`，赛事暂选和预览见 `src/ui/course-preview.js`，四种载具的整车部件图位于 `src/ui/workshop-vehicle-view.js`，共用配件对比与安装界面位于 `src/ui/workshop-layout.js`。默认山地骑手沿用 `src/data/everyday-rider.cjs` 的公开身份。服装、比例与四肢挂点位于 `src/data/rider-skin-trail.js`，头盔、脸与上衣网格位于 `src/ride/everyday-rider-mesh.js`，装配入口为 `src/ride/models.js`。界面走 `node scripts/verify-browser.mjs`，模型走 `node scripts/verify-rider-skins.mjs`。
+游戏菜单与分层返回位于 `src/ui/launch-menus.js`，设置重开时对旧关闭事件的处理见 `src/ui/settings-dialog.js`。`src/ui/stage-modal-router.js` 负责舞台锁与热键优先级，其中 `createModalStack` 仅由测试调用。游戏手机显示地图时仍持有热键，按 `M` 或 `Esc` 返回，组合键不得触发骑行操作。运行 `node scripts/verify-runtime-architecture.mjs` 验规则，`node scripts/verify-ui.mjs` 验桌面和离线触屏的焦点、暂停与选线。赛事暂选和预览见 `src/ui/course-preview.js`，四种载具的整车部件图位于 `src/ui/workshop-vehicle-view.js`，共用配件对比与安装界面位于 `src/ui/workshop-layout.js`。默认山地骑手沿用 `src/data/everyday-rider.cjs` 的公开身份。服装、比例与四肢挂点位于 `src/data/rider-skin-trail.js`，头盔、脸与上衣网格位于 `src/ride/everyday-rider-mesh.js`，装配入口为 `src/ride/models.js`。界面走 `node scripts/verify-browser.mjs`，模型走 `node scripts/verify-rider-skins.mjs`。
 
 - 分辨率模式、短边档位、旧档预算和自动画质采样位于 `src/data/display-resolution.js`。选项联动在 `src/ui/settings-dialog.js`，实际尺寸取自 WebGL 绘制结果。`scripts/lib/display-resolution-check.mjs` 随浏览器专项覆盖桌面与手机离线版、旧设置、旋转和设备尺寸限制。
 - 慢帧统计由 `src/runtime/frame-diagnostics.js` 按同一地图连续前台骑行的 rAF 时间戳计算。阈值见 `src/data/frame-timing.js`。在「设置 → 常规与画面 → 慢帧诊断」重新统计后返回骑行，复现后再打开该面板。记录设备、浏览器、地图、天气和画质。最长间隔对应前一次回调，模拟与场景绘制耗时属于该回调的子项，不能据此推算 GPU 耗时。切图、重载或手动重置会清空统计。

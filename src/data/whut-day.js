@@ -2,13 +2,15 @@
 import {dailyRandom} from './story-calendar.js';
 import {courseFor,library,lessonHours} from './whut-schedule.js';
 import { outing } from './whut-events.js';
+import { venueLedgerSummary } from './map-venues.js';
+import { navigationRules } from './navigation.js';
 import { randomSource } from '../core/math.js';
 
 /** Times are game minutes. Motion, waiting and arrival use simulated seconds. */
 export const schoolDay=Object.freeze({
   lightsOut:23*60, morning:7*60+56, classStart:lessonHours.start, deadline:lessonHours.deadline, classEnd:lessonHours.end, limit:210,
   lunchEnd:810,meetingEnd:1020,changeAt:12*60, arrive:10, stop:1.15, stationRadius:22, cruise:16, accel:2.5, layover:1.6, saveEvery:4,
-  nightStart:19*60,dayLength:7,reroute:28,nearTurn:17,advance:3,turnNow:12,turnLead:6,turnMin:52,turnMax:135,turnAngle:.38,hold:.65,reminderAt:27,noticeCooldown:18,
+  nightStart:19*60,dayLength:7,...navigationRules,hold:.65,reminderAt:27,noticeCooldown:18,
   homePace:.25,dormTime:22*60+57,regular:0,extraChance:.42,closedChance:.18,
   times:{lunch:11*60+48,meeting:14*60+35,evening:library.opens,one:20*60+28,again:22*60+46,library:library.end},
   stops:{nh:'南湖智园站',jh:'鉴湖站',westBus:'西院站',eastBus:'东院站'},
@@ -139,6 +141,7 @@ export function daySummary(schedule,choices,facts) {
   const meeting=schedule.meeting==='none'||!choices.notice?'':choices.notice==='decline'?'周会请了假。':
     schedule.meeting==='online'?'线上周会只说了三个字。':schedule.meeting==='cancel'?'白跑了一趟飞马广场。':'开了一次关于减少周会的周会。';
   const fun=choices.again==='last'?'打了三次“最后一把”。':choices.game==='one'?'这次真的只打了一把。':'';
-  const evening=fun+(log?.studied?(log.studyMinutes?'在图书馆学了 '+log.studyMinutes+' 分钟。':'上了晚自习。'):'')+(log?.done.favour===schedule.day?'室友把你的衣服收好了。':choices.lunch==='no'?'下楼的室友给你留了杯豆浆。':'');
+  const spent=log?.purchases?.length?venueLedgerSummary({purchases:log.purchases},false).text:'';
+  const evening=fun+(log?.studied?(log.studyMinutes?'在图书馆学了 '+log.studyMinutes+' 分钟。':'上了晚自习。'):'')+(log?.done.favour===schedule.day?'室友把你的衣服收好了。':choices.lunch==='no'?'下楼的室友给你留了杯豆浆。':'')+spent;
   return [morning+meeting,evening].filter(Boolean).join('\n');
 }

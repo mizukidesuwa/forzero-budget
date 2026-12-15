@@ -7,8 +7,9 @@ import { getLanguage } from '../language.js';
 import { createPhone } from './shell.js';
 import { messagesApp,scheduleApp } from './story-apps.js';
 import { instruments,mapApp } from './ride-apps.js';
+import { venuesApp } from './venue-apps.js';
 
-export function installPhone({race,career,source,status,controls,available,resetInput,focusStage,setPaused,mapControls,mapOpen}) {
+export function installPhone({race,career,source,status,controls,available,resetInput,focusStage,setPaused,mapControls,mapOpen,venues,onDismiss}) {
   const el=id=>document.getElementById(id);
   const dialog=el('phone'),trigger=el('phoneToggle'),map=el('mapScreen');
   const en=()=>getLanguage()==='en';
@@ -45,7 +46,7 @@ export function installPhone({race,career,source,status,controls,available,reset
       owner={source:source(),rider:race.rider,attempt:race.gameplay.active,profile:getGameplayProfileId(),
         map:getActiveCampus(),revision:revision(),resume:!race.paused};
       const date=new Date();
-      const time=race.storyMinute??(date.getHours()*60+date.getMinutes());
+      const time=source()?.minute??race.storyMinute??(date.getHours()*60+date.getMinutes());
       el('phoneTime').textContent=[Math.floor(time/60),Math.floor(time%60)].map(n=>String(n).padStart(2,'0')).join(':');
       resetInput();
       if(owner.resume)setPaused(true);
@@ -64,9 +65,11 @@ export function installPhone({race,career,source,status,controls,available,reset
   register(instruments(()=>Object.freeze({speed:Math.abs(race.rider.speed)*3.6,meters:race.rider.travel}),en));
   register(messagesApp(()=>source()?.chat,en));
   register(scheduleApp(()=>source()?.schedule?.(),id=>source()?.act?.(id),en));
+  register(venuesApp(()=>venues?.snapshot(),en));
   register(mapApp(()=>!!revision(),key=>{
     const content=source();
-    const location=key&&content?.location(key);
+    const resolveLoc=()=>key?.startsWith('venue:')?venues?.location(key.slice(6)):key&&content?.location(key);
+    const location=resolveLoc();
     if(key&&!location){phone.back();return;}
     phone.suspend();
     showingMap=true;
@@ -81,7 +84,7 @@ export function installPhone({race,career,source,status,controls,available,reset
       place.disabled=!location.action;
       place.textContent=[location.label,location.action].filter(Boolean).join('　');
       place.onclick=()=>{
-        if(!valid()||!showingMap||source()!==content||!content.location(key))return;
+        if(!valid()||!showingMap||source()!==content||!resolveLoc())return;
         if(location.warning&&place.dataset.confirm!=='yes'){
           place.textContent=location.warning+(en()?'　Confirm':'　确认');
           place.dataset.confirm='yes';return;
@@ -102,27 +105,13 @@ export function installPhone({race,career,source,status,controls,available,reset
     e.stopImmediatePropagation();
     back();
   }
-  function keydown(e){
-    if(e.defaultPrevented||e.isComposing||e.altKey||e.metaKey||e.ctrlKey||e.shiftKey||
-      (e.target.isContentEditable||e.target.closest?.('input,select,textarea')))return;
-    if(phone.active&&e.code==='Escape'||showingMap&&e.code==='KeyM'){
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      if(!e.repeat)back();
-    }else if(e.code==='KeyT'&&(phone.active||mayOpen())){
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      if(!e.repeat){if(phone.active)phone.close();else phone.open();}
-    }else if(showingMap)e.stopImmediatePropagation();
-  }
   el('mapReturn').addEventListener('click',returned,true);
-  window.addEventListener('keydown',keydown,true);
   el('phoneHome').onclick=phone.home;
   el('phoneClose').onclick=phone.close;
   el('phoneBack').onclick=back;
   trigger.onclick=()=>phone.open();
   alert.onclick=()=>{if(notice)phone.open({id:'messages',key:notice.thread});};
-  const banner=createRideStatus(key=>phone.open({id:'map',key}));
+  const banner=createRideStatus(key=>phone.open({id:'map',key}),onDismiss);
   function sync(){
     const content=source();
     if(content!==priorSource||priorVersion!==content?.version||language!==getLanguage()){
@@ -143,10 +132,13 @@ export function installPhone({race,career,source,status,controls,available,reset
     banner(status(),controls(),!hidden);
     if(trigger.hidden!==hidden)trigger.hidden=hidden;
   }
-  return {sync,dispose(){
-    phone.dispose();
-    window.removeEventListener('keydown',keydown,true);
-    el('mapReturn').removeEventListener('click',returned,true);
-    trigger.onclick=alert.onclick=el('phoneHome').onclick=el('phoneClose').onclick=el('phoneBack').onclick=null;
-  }};
+  return {sync,back,mayOpen,
+    toggle(){if(phone.active)phone.close();else phone.open();},
+    get open(){return phone.active;},
+    get showingMap(){return showingMap;},
+    dispose(){
+      phone.dispose();
+      el('mapReturn').removeEventListener('click',returned,true);
+      trigger.onclick=alert.onclick=el('phoneHome').onclick=el('phoneClose').onclick=el('phoneBack').onclick=null;
+    }};
 }

@@ -1,10 +1,14 @@
 import { campusEdges } from '../../../data/campus-survey.js';
+import { mapVenuesFor } from '../../../data/map-venues.js';
 import { emitCampusArcade } from '../../assets/index.js';
 import { campusFootprint,courseFrame,lotPoint,namedSign,offsetVertex,plate,scenery,transitSites,treeSites } from '../../geometry.js';
 
 const rules=campusEdges.whut;
 const protectedSites=['whutGate','station','ball','stadium','track','courts','pool','pegasus'];
 const accent=rules.accent;
+const mallArea=(x,z)=>Math.hypot(x+1265,z-1135)<130;
+const venueEntries=mapVenuesFor('whut').map(v=>v.entry);
+const clearOfVenues=(x,z,pad=4.2)=>!venueEntries.some(([vx,vz])=>Math.hypot(vx-x,vz-z)<pad);
 
 // View corridors across the two squares, along the south gate axis and in
 // front of the arcades. Leave the central walk and its approaches unobstructed.
@@ -25,7 +29,7 @@ export function whutGrounds(layout,{clear,indexSolid,put}) {
   }
   const reserve=(x,z,w,d,yaw)=>indexSolid(campusFootprint(x,z,w,d,yaw));
   function park(x,z,yaw,i) {
-    if(racks>=rules.parkingLimit)return;
+    if(racks>=rules.parkingLimit||!clearOfVenues(x,z,5.2))return;
     for(const d of [-2.58,0,2.58])if(!ok(x+Math.cos(yaw)*d,z-Math.sin(yaw)*d,1.85))return;
     const canopy=i%4===1;
     prop(canopy?'shelter':'rack',x,z,yaw,i);
@@ -50,9 +54,11 @@ export function whutGrounds(layout,{clear,indexSolid,put}) {
     }
     const civic=['shops','dining','hall','office'].includes(lot.form);
     const [a,,b]=lotPoint(rect,0,0,face*(depth*.5+7.8));
-    if(ok(a,b,2.7)) {
-      prop(civic?'locker':j%2?'notice':'seat',a,b,yaw+(face>0?0:Math.PI),0);
-      reserve(a,b,5,1.6,yaw);
+    if(ok(a,b,2.7)&&clearOfVenues(a,b,4.8)) {
+      const mode=civic?'locker':j%2?'notice':'seat';
+      prop(mode,a,b,yaw+(face>0?0:Math.PI),0);
+      if(mallArea(a,b)&&mode==='locker')put(a,b,4.71,.7,yaw,2.2);
+      else reserve(a,b,5,1.6,yaw);
     }
     if(civic||lot.form==='dorm'&&j%3===0) {
       const [u,,v]=lotPoint(rect,0,0,depth*.5+1.82);
@@ -68,9 +74,10 @@ export function whutGrounds(layout,{clear,indexSolid,put}) {
     const [x,z]=survey.point(u,v);
     for(let j=-1;j<=1;j++){
       const a=x+Math.cos(angle)*j*rules.cycleBay,b=z-Math.sin(angle)*j*rules.cycleBay;
-      if(!clear(a,b,3.8))continue;
+      if(!clear(a,b,3.8)||!clearOfVenues(a,b,4.5))continue;
       prop(j?'rack':'shelter',a,b,angle,j+1);
-      reserve(a,b,6.74,2.83,angle);
+      if(mallArea(a,b))put(a,b,6.4,2.12,angle,j?1.15:2.4);
+      else reserve(a,b,6.74,2.83,angle);
     }
   }
   for(const {kind,path,name} of lines) {
@@ -81,7 +88,7 @@ export function whutGrounds(layout,{clear,indexSolid,put}) {
       for(const s of [-1,1]){
         const yaw=-Math.atan2(frame.f[2],frame.f[0])+(s>0?Math.PI:0);
         const [x,,z]=offsetVertex(frame,s*(path.width+6.1),0);
-        if(ok(x,z,3.5)&&(major||i%3===1)){
+        if(ok(x,z,3.5)&&clearOfVenues(x,z,4.8)&&(major||i%3===1)){
           prop(i%13===1?'seat':'parterre',x,z,yaw,i);
           reserve(x,z,6.7,1.5,yaw);
         }
@@ -91,7 +98,7 @@ export function whutGrounds(layout,{clear,indexSolid,put}) {
         }
         // A second row of taller trees frames the old courtyards.
         const [u,,v]=offsetVertex(frame,s*(path.width+14.8+Math.sin(i)*2.4),0);
-        if((i%3===0||v<-380)&&ok(u,v,4.6)){
+        if((i%3===0||v<-380)&&ok(u,v,4.6)&&clearOfVenues(u,v,4.8)){
           prop('plane',u,v,i*.8,i,.83+Math.cos(i)*.14);
           treeSites.push({x:u,z:v,r:4,color:i%3});reserve(u,v,.66,.66,0);
         }
@@ -109,12 +116,17 @@ export function whutGrounds(layout,{clear,indexSolid,put}) {
   }
   for(const {x,z,rx,rz,form} of survey.courts) {
     if(form==='ring')continue;
+    const mall=mallArea(x,z);
     for(const s of [-1,1])for(let j=-2;j<=2;j++){
       const a=x+s*(rx-12),b=z+j*rz*.365;
-      if(rx<25||!clear(a,b,3.5))continue;
+      if(rx<25||!clear(a,b,3.5)||!clearOfVenues(a,b,4.2))continue;
       prop('parterre',a,b,Math.PI/2,0);
-      if(j%2===0)prop('plane',a,b,j,2,.64);
-      reserve(a,b,2,7,0);
+      if(j%2===0){
+        prop('plane',a,b,j,2,.64);
+        if(mall)treeSites.push({x:a,z:b,r:3.4,color:2});
+      }
+      if(mall)put(a,b,1.6,6.4,0,.9);
+      else reserve(a,b,2,7,0);
     }
   }
 }

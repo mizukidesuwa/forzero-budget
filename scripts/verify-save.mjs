@@ -8,6 +8,8 @@ import { join, resolve } from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import { pathToFileURL } from 'node:url';
 import { collectFriendArchiveSave, encodeSaveSnapshot } from '../src/ui/save-sync.js';
+import { createPrefixedStorage } from '../src/core/browser-storage.js';
+import { SAVE_FORMAT, SAVE_VERSION, createSaveSyncEngine, pendingDesktopSaveKey } from '../src/ui/save-sync-engine.js';
 import { readGhostFile } from '../src/replay/ghost.js';
 import saveRules from '../src/data/shared-rules.cjs';
 import { campuses, coursesByCampus } from '../src/world/scene-builder.js';
@@ -459,6 +461,119 @@ try {
   await writeFile(current, '{damaged current');
   assert.equal((await requestSave(createAppShell, saveDir, previous, 'POST', expected)).status, 409);
   assert.equal(await readFile(current, 'utf8'), '{damaged current');
+  {
+    // Node tests for save-sync-engine: 412 conflict retry, 413 archive overflow fallback, rollback latch, subscribers.
+    const rawMap = new Map();
+    const rawStorage = {
+      get length() { return rawMap.size; },
+      key: i => [...rawMap.keys()][i] ?? null,
+      getItem: k => (rawMap.has(k) ? rawMap.get(k) : null),
+      setItem: (k, v) => rawMap.set(k, String(v)),
+      removeItem: k => rawMap.delete(k),
+    };
+    const installId = 'a'.repeat(64);
+    const storage = createPrefixedStorage(rawStorage, installId);
+    let diskTag = 'etag-1';
+    let diskData = { format: SAVE_FORMAT, version: SAVE_VERSION, updatedAt: '2026-12-15T00:00:00.000Z', storage: { 'szu-litchi-driver': JSON.stringify({ name: 'Disk' }) }, friends: [] };
+    let pendingCalls = 0, saveCalls = 0, force412Pending = true, force412Save = true, force413Save = true;
+    const statuses = [];
+    const engine = createSaveSyncEngine({
+      getStorage: () => storage,
+      getInstallId: () => installId,
+      isOnlineAppMode: () => true,
+      getActiveProfileId: () => 'personal',
+      friendArchive: {
+        getRevision: () => 1,
+        bumpRevision: () => {},
+        readScores: async () => [{ id: 1, campus: 'szu', courseId: 'lakes', seed: null, layout: 'fixed', name: 'A', vehicle: 'bike', time: 10000 }],
+        readGhost: async () => replay,
+        writeEntries: async (_items, write) => write(),
+      },
+      desktopHost: {
+        async readSave() {
+          return { ok: true, status: 200, etag: diskTag, data: { instanceId: installId, exists: true, data: diskData, pendingKeys: [] } };
+        },
+        async postPending({ baseTag }) {
+          pendingCalls++;
+          if (force412Pending || baseTag !== diskTag) {
+            force412Pending = false;
+            diskTag = 'etag-2';
+            return { ok: false, status: 412, etag: null };
+          }
+          diskTag = 'etag-3';
+          return { ok: true, status: 200, etag: diskTag };
+        },
+        async postSave({ baseTag, body }) {
+          saveCalls++;
+          const parsed = JSON.parse(body);
+          if (force413Save && Array.isArray(parsed.friends)) {
+            force413Save = false;
+            return { ok: false, status: 413, etag: null };
+          }
+          if (force412Save || (baseTag && baseTag !== diskTag)) {
+            force412Save = false;
+            diskTag = 'etag-4';
+            return { ok: false, status: 412, etag: null };
+          }
+          diskTag = 'etag-5';
+          diskData = parsed;
+          return { ok: true, status: 200, etag: diskTag };
+        },
+      },
+      timers: { setTimeout: fn => { return 1; }, clearTimeout: () => {} },
+      onStatus: text => statuses.push(text),
+      getStatusText: () => statuses.at(-1) ?? '',
+    });
+    const listenerOrder = [];
+    const unsub1 = engine.subscribeSaveRestored(() => listenerOrder.push('first'));
+    engine.subscribeSaveRestored(() => listenerOrder.push('second'));
+    await engine.hydrateLocalSave();
+    assert.equal(engine.hydrated, true);
+    assert.deepEqual(listenerOrder, ['first', 'second']);
+    unsub1();
+    listenerOrder.length = 0;
+    storage.setItem('szu-litchi-driver', JSON.stringify({ name: 'Local' }));
+    await engine.flushLocalSave(false);
+    assert.equal(engine.viewTag, 'etag-4');
+    await engine.flushLocalSave(false);
+    assert.ok(pendingCalls >= 2, '412 on /app/save/pending must re-read disk save and retry');
+    assert.ok(saveCalls >= 3, '413 overflow and 412 on /app/save must retry cleanly');
+    assert.equal(engine.viewTag, 'etag-5');
+    assert.equal(storage.getItem(pendingDesktopSaveKey), null);
+    assert.deepEqual(listenerOrder, ['second', 'second']);
+    // Rollback failure latches saveRollbackFailed and halts desktop sync.
+    let failWrites = false;
+    const flakyStorage = {
+      get length() { return storage.length; },
+      key: i => storage.key(i),
+      getItem: k => storage.getItem(k),
+      setItem(k, v) { if (failWrites) throw new Error('quota'); storage.setItem(k, v); },
+      removeItem(k) { if (failWrites) throw new Error('quota'); storage.removeItem(k); },
+    };
+    const failingWriteStorage = {
+      ...flakyStorage,
+      setItem(k, v) {
+        if (k === 'szu-litchi-second') { failWrites = true; throw new Error('disk full'); }
+        flakyStorage.setItem(k, v);
+      },
+      removeItem(k) {
+        if (failWrites) throw new Error('disk full');
+        flakyStorage.removeItem(k);
+      },
+    };
+    const eng = createSaveSyncEngine({
+      getStorage: () => failingWriteStorage,
+      getInstallId: () => installId,
+      isOnlineAppMode: () => true,
+      getActiveProfileId: () => 'personal',
+      friendArchive: { getRevision: () => 1, bumpRevision: () => {}, readScores: async () => [], readGhost: async () => null, writeEntries: async (_i, w) => w() },
+    });
+    await assert.rejects(() => eng.applySaveSnapshot({
+      format: SAVE_FORMAT, version: SAVE_VERSION, updatedAt: '2026-12-15T00:00:00.000Z',
+      storage: { 'szu-litchi-first': '1', 'szu-litchi-second': '2' }, friends: [],
+    }, { preferIncoming: true }), /拒绝还原旧存档/);
+    assert.equal(eng.rollbackFailed, true);
+  }
   console.log('Save migration through 5.0.1, package form preference, earlier fallbacks and damaged save protection passed.');
 } finally {
   await rm(temp, { recursive: true, force: true });

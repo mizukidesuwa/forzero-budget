@@ -56,6 +56,7 @@ export function createSettingsController({
   const skinControlsLocked = () => race.phase === 'race' || race.phase === 'count' || getOnlineRoom()?.state.phase === 'race';
   let skinPreview;
   let managedSkin = null, skinDeleteTimer = null;
+  let selectDisplaySection = null;
 
   function resetSkinDelete() {
     if (skinDeleteTimer === null) return;
@@ -292,23 +293,24 @@ export function createSettingsController({
     updateHud();
   }
 
-  function setSettingsPanel(panel = 'display') {
+  function setSettingsPanel(panel = 'display', section = '') {
     if (panel !== 'display') resetMapPackageDelete();
     if (panel !== 'display' && !ui.displaySettings.hidden) commitDriverName();
     const garage = panel === 'bike', guide = panel === 'guide';
     ui.displaySettings.hidden = garage || guide;
     ui.bikeSettings.hidden = !garage;
     if (ui.guideSettings) ui.guideSettings.hidden = !guide;
+    if (!garage && !guide && section) selectDisplaySection?.(section);
     ui.settingsDialog.scrollTop = 0;
     updateSettingsLabels();
     if (garage) workshop.showBikeSetup();
     else if (!guide) ui.driverName.value = driverProfile.name;
   }
 
-  function openSettings(panel = 'display') {
+  function openSettings(panel = 'display', section = '') {
     if (getSettingsOpen() || getPendingCampus() || (getOnlineRoom() && (panel !== 'bike' || getOnlineRoom().state.phase === 'race'))) return;
     clearInput(); setPriorTimestamp(undefined); setSettingsOpen(true);
-    setSettingsPanel(panel);
+    setSettingsPanel(panel, section);
     refreshMapPackageControls();
     updateSettingsActions();
     ui.settingsDialog.showModal();
@@ -364,7 +366,7 @@ export function createSettingsController({
   }
 
   function initSettings(initMapReplay) {
-    installSettingsIndex();
+    selectDisplaySection = installSettingsIndex()?.selectBySection ?? null;
     document.getElementById('resetFrameReport').addEventListener('click', () => {
       frameDiagnostics.reset();
       showFrameReport();

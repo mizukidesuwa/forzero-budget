@@ -11,7 +11,6 @@ import { desktopInstallId } from '../core/browser-storage.js';
 import { add, clamp, length, normalize, placement, subtract, transform } from '../core/math.js';
 import { getActiveCampus, getStorage, setPreferences, worldState } from '../core/state.js';
 import { registerTravelActivity } from '../runtime/travel-activity.js';
-import { mapContent } from '../runtime/content-catalog.js';
 import { CampusCourier, makeCourierBeaconShape, nearestCourierLandmark } from '../race/courier.js';
 import { ShadowChase } from '../race/chase.js';
 import { knownLaunchMode } from '../data/modes.js';
@@ -51,8 +50,9 @@ import { releaseRoomMapPackages } from '../world/map-packages.js';
 import { getCampusProvider } from '../world/registry.js';
 import { courseGround, riderGrade } from '../world/query.js';
 import { getRideLocation } from './ride-location.js';
-import { buildRidingScene, courseByCampus, courses, coursesByCampus } from '../world/scene-builder.js';
+import { buildRidingScene, courseByCampus, courses } from '../world/scene-builder.js';
 import { availableCourses, networkForCampus } from '../world/seed-courses.js';
+import { resolveGuidance } from '../world/road-guidance.js';
 import { knownTrafficPreference, raceTrafficTime, trialTraffic } from '../world/traffic.js';
 import { prepareTraffic } from '../render/traffic.js';
 import {
@@ -77,9 +77,13 @@ import { createMedalTravelController } from './medal-travel.js';
 import { createWorkshopController } from './workshop-ui.js';
 import { createCoursePreview } from './course-preview.js';
 import { installMenus } from './launch-menus.js';
+import { evaluateStageLocks, routeHotkey } from './stage-modal-router.js';
 import { createSettingsController } from './settings-dialog.js';
 import { createRideSession } from './ride-session.js';
 import { installSchoolDay } from './whut-day.js';
+import { installMapVenues } from './map-venues.js';
+import { MAP_VENUE_RULES, mapVenuesFor, VENUE_CATEGORY_META } from '../data/map-venues.js';
+import { makeVenueMarkerShape } from '../render/venue-markers.js';
 import { shuttleShape } from '../world/school-shuttle.js';
 import { createCareerRuntime } from './career-runtime.js';
 import { installPhone } from './phone/install.js';
@@ -193,18 +197,27 @@ subscribeWeather(weather => {
   if (ui.weatherOverlay) ui.weatherOverlay.hidden = !rideWeather[weather].rain;
 });
 let refreshBicycleModels = () => {};
-let menus, previousLaunchEvent;
+let menus, previousLaunchEvent, school, venues, stories, phone;
+function currentGuidance() {
+  const dropoff = !getOnlineRoom() && race.phase === 'free' && CampusCourier.active &&
+    CampusCourier.campus === getActiveCampus() ? CampusCourier.target?.p : null;
+  return resolveGuidance({
+    school: school ? { controls: school.controls, status: school.status, line: school.line, target: school.target } : null,
+    courier: { status: courierControls.status(), line: courierControls.line, target: dropoff },
+    story: stories ? { status: stories.phone?.status(), line: stories.line, target: stories.target } : null,
+    venue: venues ? { status: venues.status, line: venues.line, target: venues.target } : null,
+  });
+}
 const preview = createCoursePreview(race,timeLabel,updateHud);
 const driveInput = createDriveInput(document.querySelector('.touch'), {
-  enabled: () => ready && !ui.gameMenu.open && !settingsOpen && !pendingCampus && !rideClips.playing,
+  enabled: () => currentLocks().driveEnabled,
   touchSize: () => preferences.touchSize,
 });
 export const updateDrive = driveInput.current;
 const clearInput = driveInput.clear;
 const rideClips = createRideClipControls({
   stage, clearInput, closeMenus: () => { menus?.dismiss(); if (settingsOpen) closeSettings(); },
-  allowed: () => ready && !mapOpen && !pendingCampus && !getOnlineRoom() && !ShadowChase.active && !CampusCourier.active &&
-    (race.phase === 'free' || race.phase === 'done'),
+  allowed: () => currentLocks().clipAllowed,
 });
 const rideSession = createRideSession({ race, clearInput });
 registerChaseActivity(race, ShadowChase, networkForCampus);
@@ -216,8 +229,50 @@ const mapRows = [], dotLights = [];
 let mapOpen=false, zoomMap=false, ready=false, priorTimestamp, cameraRevision=0;
 let pendingCampus=null;
 let previousPhase = null, previousPaused = null, previousGate = -1, previousLaunchMode = null, previousChasePhase = null;
-let previousOnlineChasing = false;
+let previousOnlineChasing = false, previousOnlineMenu = false, previousCampusMenu = '';
 let fpsTime = 0, fpsFrames = 0;
+
+function stageLockSnapshot(now = performance.now()) {
+  const onlineRoom = getOnlineRoom();
+  const chaseSnap = onlineRoom ? getOnlineChaseSnapshot(now) : null;
+  const roomRacing = Boolean(
+    onlineRoom?.state.phase === 'race' &&
+    !onlineRoom.retired &&
+    (race.phase !== 'free' || Boolean(chaseSnap?.active)),
+  );
+  const chaseLocked = Boolean(
+    (!onlineRoom && ShadowChase.phase === 'headstart') ||
+    (chaseSnap && (chaseSnap.phase === 'count' || chaseSnap.hunterLocked || chaseSnap.isCaught)),
+  );
+  return {
+    ready,
+    online: Boolean(onlineRoom),
+    pendingCampus: Boolean(pendingCampus),
+    settingsOpen,
+    menuOpen: Boolean(ui.gameMenu.open),
+    mapOpen,
+    clipPlaying: Boolean(rideClips.playing),
+    schoolDialogue: Boolean(school?.dialogue),
+    storyDialogue: Boolean(stories?.dialogue),
+    venueDialogue: Boolean(venues?.dialogue),
+    chaseActive: Boolean(ShadowChase.active),
+    chaseLocked,
+    courierActive: Boolean(CampusCourier.active),
+    dialogOpen: Boolean(
+      ui.seedDialog.open || ui.friendDialog.open || ui.onlineDialog.open ||
+      ui.medalDialog?.open || ui.travelDialog.open,
+    ),
+    paused: Boolean(race.paused),
+    documentHidden: Boolean(document.hidden),
+    phase: race.phase,
+    roomRacing,
+    chaseSnap,
+  };
+}
+
+function currentLocks(now = performance.now()) {
+  return evaluateStageLocks(stageLockSnapshot(now));
+}
 
 function updateFps(now) {
   if (!ui.fpsCounter) return;
@@ -281,6 +336,7 @@ function rebuildCourseHud() {
   }
   previousPhase=null;previousGate=-1;
   raceReview?.renderMapStationExtras();
+  menus?.sync();
 }
 
 export function updateHud() {
@@ -346,7 +402,8 @@ export function updateHud() {
     const gap = liveRank.gapMeters ? message` 落后 ${liveRank.gapMeters} 米` : liveRank.rank===1 ? translate(' 领跑') : '';
     setRawText(ui.onlineRank,message`第 ${liveRank.rank} / ${liveRank.total} 名`+gap);
   }
-  if (previousPhase !== race.phase || previousPaused !== race.paused || previousChasePhase !== ShadowChase.phase || previousLaunchMode !== launchMode || previousLaunchEvent !== preview.event || onlineChasing !== previousOnlineChasing) {
+  const phaseChanged = previousPhase !== race.phase || previousPaused !== race.paused || previousChasePhase !== ShadowChase.phase || previousLaunchMode !== launchMode || previousLaunchEvent !== preview.event || onlineChasing !== previousOnlineChasing;
+  if (phaseChanged) {
     stage.dataset.phase = chasing ? (ShadowChase.isRunning() ? 'race' : 'done') : onlineChasing ? 'race' : race.phase;
     ui.stationList.hidden = !timed && !mapOpen;
     if (mapOpen && !district) raceReview.renderMapStationExtras();
@@ -362,6 +419,11 @@ export function updateHud() {
     previousLaunchMode = launchMode;
     previousLaunchEvent = preview.event;
     previousOnlineChasing = onlineChasing;
+  }
+  if (phaseChanged || online !== previousOnlineMenu || campus !== previousCampusMenu) {
+    previousOnlineMenu = online;
+    previousCampusMenu = campus;
+    menus?.sync();
   }
   if (previousGate !== race.nextGate) {
     const passed = clamp(race.nextGate - 1,0,checkpointCount);
@@ -440,6 +502,8 @@ const mapControls = createMapControls({
   getZoomMap: () => zoomMap,
   setZoomMap: v => { zoomMap = Boolean(v); },
   getReady: () => ready,
+  canNavigateVenue: () => !school?.storyActive && !worldState.onlineRoom && race.phase === 'free' && !race.gameplay.active,
+  onNavigateVenue: id => venues?.navigateTo(id),
 });
 
 const { updateMapZoom, openMap, initMapControls } = mapControls;
@@ -593,7 +657,7 @@ function recoverTrial() {
   clearInput();cameraRevision++;priorTimestamp=performance.now();focusStage();updateHud();
 }
 
-const seedAvailable=()=>ready&&!getOnlineRoom()&&!pendingCampus&&!settingsOpen&&!['race','count'].includes(race.phase);
+const seedAvailable = () => currentLocks().seedAvailable;
 const { initSeedDialog } = createSeedDialogController({
   ui,
   race,
@@ -682,9 +746,10 @@ const medalTravel = createMedalTravelController({
   setPriorTimestamp: v => { priorTimestamp = v; },
   setCameraRevision: () => { cameraRevision++; },
   getZoomMap: () => zoomMap,
+  onBeforeTravel: () => school?.cancelForTravel(),
 });
 
-export function openSettings(panel = 'display') { return settings.openSettings(panel); }
+export function openSettings(panel = 'display', section = '') { return settings.openSettings(panel, section); }
 export function closeSettings() { return settings.closeSettings(); }
 export function applyTouchSize() { return settings.applyTouchSize(); }
 export function atTravelPoint() { return medalTravel.atTravelPoint(); }
@@ -715,9 +780,19 @@ const raceReview = createRaceReviewController({
   syncWeather: rideSession.syncWeather,
 });
 
-registerTravelActivity(race, {
+function arriveFromTravel(course) {
+  if (course) {
+    courseByCampus[getActiveCampus()] = course;
+    zoomMap = false;
+    initHud();
+  }
+  arriveAtStation();
+  if (course) rideSession.syncWeather();
+}
+
+const prepareTravelArrival = registerTravelActivity(race, {
   ready: () => ready, inRoom: () => Boolean(getOnlineRoom()), prepare: rideSession.prepareTravel,
-  arrive: arriveAtStation, getPending: () => pendingCampus, setPending: travel => { pendingCampus = travel; },
+  arrive: arriveFromTravel, getPending: () => pendingCampus, setPending: travel => { pendingCampus = travel; },
 });
 
 const career = createCareerRuntime({
@@ -792,40 +867,69 @@ function initInput() {
     playCustomSound('bell');
     if (getOnlineRoom()) void triggerOnlineChaseCloak();
   };
+  const closeMapView = () => { openMap(false); focusStage(); menus?.returnFromMap(); };
   ui.touchBell?.addEventListener('click', () => { ringBell(); focusStage(); });
-  ui.mapReturn.addEventListener('click',() => { openMap(false); focusStage(); menus.returnFromMap(); });
+  ui.mapReturn.addEventListener('click', closeMapView);
   ui.cameraToggle.addEventListener('click',() => { settings.cycleCamera(); focusStage(); });
   ui.miniButton.addEventListener('click',() => { openMap(true); focusStage(); });
   const isNativeFormControl = target => target instanceof Element &&
     Boolean(target.closest('input, select, textarea, [contenteditable]:not([contenteditable="false"])'));
-  window.addEventListener('keydown',event => {
-    if (rideClips.playing) {
-      if (event.code === 'Escape') { event.preventDefault(); rideClips.stop(); }
-      return;
+  const buildHotkeyInput = event => {
+    const target = event.target;
+    return {
+      code: event.code,
+      defaultPrevented: event.defaultPrevented,
+      repeat: event.repeat,
+      isComposing: event.isComposing,
+      altKey: event.altKey,
+      ctrlKey: event.ctrlKey,
+      metaKey: event.metaKey,
+      shiftKey: event.shiftKey,
+      isFormControl: isNativeFormControl(target),
+      isInteractiveButton: target instanceof Element && Boolean(target.closest('button, summary, a[href]')),
+      isDriveKey: driveInput.hasKey(event.code),
+    };
+  };
+  const buildHotkeyState = () => ({
+    ready,
+    clipPlaying: Boolean(rideClips.playing),
+    anyDialogOpen: Boolean(
+      ui.travelDialog.open || ui.seedDialog.open || ui.friendDialog.open ||
+      ui.onlineDialog.open || ui.medalDialog?.open || document.querySelector('dialog[open]'),
+    ),
+    settingsOpen,
+    pendingCampus: Boolean(pendingCampus),
+    mapOpen,
+    phoneOpen: Boolean(phone?.open),
+    phoneShowingMap: Boolean(phone?.showingMap),
+    phoneMayOpen: Boolean(phone?.mayOpen()),
+    venuePromptAvailable: Boolean(venues && currentLocks().venueAvailable && !mapOpen),
+  });
+  window.addEventListener('keydown', event => {
+    const decision = routeHotkey(buildHotkeyInput(event), buildHotkeyState());
+    if (!decision.stopPropagation) return;
+    if (decision.preventDefault) event.preventDefault();
+    event.stopImmediatePropagation();
+    if (decision.action === 'phone-back') phone?.back();
+    else if (decision.action === 'phone-toggle') phone?.toggle();
+  }, true);
+  window.addEventListener('keydown', event => {
+    const decision = routeHotkey(buildHotkeyInput(event), buildHotkeyState());
+    if (decision.stopPropagation || decision.action === 'none') return;
+    if (decision.preventDefault && decision.action !== 'venue-prompt') event.preventDefault();
+    switch (decision.action) {
+      case 'clip-stop': rideClips.stop(); break;
+      case 'close-map': closeMapView(); break;
+      case 'open-menu': menus.open(); break;
+      case 'venue-prompt': if (venues?.triggerBoardPrompt()) event.preventDefault(); break;
+      case 'drive-press': if (ready) driveInput.press(event); break;
+      case 'cycle-camera': settings.cycleCamera(); break;
+      case 'open-map': openMap(true); break;
+      case 'start-trial': startTrial(); break;
+      case 'pause-trial': pauseTrial(); break;
+      case 'recover-trial': recoverTrial(); break;
+      case 'ring-bell': ringBell(); break;
     }
-    if(ui.travelDialog.open||ui.seedDialog.open||ui.friendDialog.open||ui.onlineDialog.open||ui.medalDialog?.open||document.querySelector('dialog[open]')) return;
-    if(event.code==='Escape'&&!event.repeat) {
-      if (event.defaultPrevented) return;
-      event.preventDefault();
-      if (mapOpen) ui.mapReturn.click(); else menus.open();
-      return;
-    }
-    if(settingsOpen||pendingCampus||event.defaultPrevented||isNativeFormControl(event.target)) return;
-    if(event.code==='Space'&&event.target instanceof Element&&event.target.closest('button, summary, a[href]')) return;
-    if(driveInput.hasKey(event.code)) {
-      if (event.altKey || event.ctrlKey || event.metaKey) return;
-      event.preventDefault();
-      if (ready) driveInput.press(event);
-      return;
-    }
-    if (event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
-    if (event.code === 'KeyV') { event.preventDefault(); settings.cycleCamera(); }
-    else if (event.code === 'KeyM') { if (mapOpen) ui.mapReturn.click(); else openMap(true); }
-    else if (event.code === 'KeyR') startTrial();
-    else if (event.code === 'KeyP') pauseTrial();
-    else if (event.code === 'KeyF') recoverTrial();
-    else if (event.code === 'KeyB' || event.code === 'KeyH') ringBell();
-
   });
   window.addEventListener('keyup', driveInput.release);
   window.addEventListener('blur',clearInput);
@@ -876,6 +980,7 @@ async function run() {
     if (ui.friendCampus.value) updateFriendFilters();
     renderOnline();
     updateHud();
+    menus?.sync();
   });
   observeStageControls(stage, stage.querySelector('.stage-controls'));
   buildRidingScene(getActiveCampus(), { upload: true });
@@ -894,27 +999,46 @@ async function run() {
     focusStage();
   });
   settings.initSettings(initMapReplay);
-  const school=installSchoolDay({career,race,clearInput,focusStage,closeSettings,pauseTrial,
+  venues=installMapVenues({race,clearInput,focusStage,
+    available:()=>currentLocks().venueAvailable,
+    mapOpen:()=>mapOpen,
+    openFreeArcade:()=>{race.gameplay.request('campus-arcade',{});}});
+  school=installSchoolDay({career,race,clearInput,focusStage,closeSettings,pauseTrial,
     getSkin:()=>models ? vehicleSkin(ownSkin,race.rider.vehicle).skin : skinForProfile(null),
-    available:()=>ready&&!pendingCampus&&!rideClips.playing,
+    available:()=>currentLocks().schoolAvailable,
+    onArcadeCoin:replay=>venues.recordArcadeCoin(replay),
     resetView:()=>{cameraRevision++;priorTimestamp=undefined;openMap(false);focusStage();}});
-  const stories=installStoryWorkshop({career,race,openSettings,closeSettings,clearInput,focusStage,builtins:[school.work]});
-  const phone=installPhone({race,career,source:()=>school.phone??stories.phone,
-    status:()=>school.controls?school.status:courierControls.status()??stories.phone?.status(),controls:()=>school.controls,mapControls,mapOpen:()=>mapOpen,focusStage,setPaused:setTrialPaused,
-    available:()=>ready&&!pendingCampus&&!settingsOpen&&!rideClips.playing&&!school.dialogue&&!stories.dialogue&&!ShadowChase.active,
+  venues.registerAdapter(school.venueAdapter);
+  stories=installStoryWorkshop({career,race,openSettings,closeSettings,clearInput,focusStage,builtins:[school.work]});
+  phone=installPhone({race,career,source:()=>school.phone??stories.phone,venues,
+    status:()=>currentGuidance().status,
+    controls:()=>currentGuidance().controls,
+    onDismiss:dismissed=>{if(dismissed?.id?.startsWith('venue-nav:'))venues.clearNavigation();},
+    mapControls,mapOpen:()=>mapOpen,focusStage,setPaused:setTrialPaused,
+    available:()=>currentLocks().phoneAvailable,
     resetInput:()=>{driveInput.releaseControls();priorTimestamp=undefined;}});
   menus = installMenus(race, {
     campus:getActiveCampus, online:()=>Boolean(getOnlineRoom()), timeLabel,
-    ready:()=>ready&&!pendingCampus&&!rideClips.playing&&!school.dialogue&&!stories.dialogue,
+    ready:()=>currentLocks().menuReady,
     resetInput:()=>{ clearInput(); if (!getOnlineRoom()) priorTimestamp=undefined; },
     preview:preview.render, discard:preview.discard,
+    openGarage: () => openSettings('bike'),
+    openGuide: () => openSettings('guide'),
+    openContentFiles: () => openSettings('display', 'settingsFiles'),
+    restartTrial: startTrial,
+    recoverTrial,
+    openTravel: medalTravel.requestTravel,
+    openStoryTravel: () => medalTravel.openTravelDialog({ focusDestination: 'whut' }),
+    openStoryWorkshop: () => stories.openWorkshop(),
+    openMapView: () => { openMap(true); focusStage(); },
+    openRouteBuilder: () => mapControls.openRouteBuilder(),
   });
   setActiveWeather(preferences.weather);
   void initCustomSounds();
   if (desktopInstallId) await desktopStartup;
   const viewport = createViewport(canvas, touchDevice);
   const routeMeshes = new Map(), noRoute = [];
-  let gpu, scenes, world, cars, models, courierBeacon, shuttleMesh;
+  let gpu, scenes, world, cars, models, courierBeacon, shuttleMesh, venueMeshes;
   let ownBicycle,friendBicycle,remoteBicycles=new Map();
   let ownSkin=null,friendSkin=null,remoteSkins=new Map();
   const vehicleSkin = (entry, vehicle) => models.vehicleSkin(entry, vehicle);
@@ -1099,10 +1223,17 @@ async function run() {
     for(const [index,rival] of aiRiders.entries()) {
       if(roomLimbs[index]) trafficModels.push(...ghostMeshes(rival,roomLimbs[index]));
     }
-    const dropoff=!getOnlineRoom() && race.phase==='free' && CampusCourier.active &&
-      CampusCourier.campus===getActiveCampus() ? CampusCourier.target?.p : null;
-    const destination=school.target??stories.target??dropoff;
+    const destination=currentGuidance().target;
     if(destination) trafficModels.push([courierBeacon,placement(destination,0,waterTime*1.5,0)]);
+    if(!getOnlineRoom()&&race.phase==='free'&&!ShadowChase.active&&!CampusCourier.active&&venueMeshes) {
+      for(const venue of mapVenuesFor(getActiveCampus())) {
+        const [vx,vz]=venue.entry;
+        if(Math.hypot(vx-p[0],vz-p[2])>MAP_VENUE_RULES.visibleRange) continue;
+        if(destination&&Math.hypot(vx-destination[0],vz-destination[2])<4) continue;
+        const mesh=venueMeshes.get(venue.kind);
+        if(mesh) trafficModels.push([mesh,placement([vx,race.worldQuery.rideElevation(vx,vz),vz],0,waterTime*1.15,0)]);
+      }
+    }
     if(currentWeather().rain&&!world.rainPuddles) {
       world.rainPuddles=[[new gpu.Mesh(rainPuddleShape(getActiveCampus())),placement([0,0,0],0,0,0)]];
     }
@@ -1160,12 +1291,12 @@ async function run() {
   }
 
   function completeTravel() {
-    const {destination,ghost,archive,online,extraGhosts,targetCourseId,attemptId,returnFromRoom}=pendingCampus;
+    const {destination,ghost,archive,online,extraGhosts,attemptId,returnFromRoom}=pendingCampus;
     pendingCampus=null;
     if (online && online.session !== getOnlineRoom()) return;
     if (attemptId && race.gameplay.active?.attemptId !== attemptId) return;
-    if (attemptId && !mapContent(destination, race.gameplay.active.snapshot.mapRevision)?.selected) {
-      race.gameplay.finish(attemptId, 'failed', { reason: 'map-revision-unavailable', mapId: destination });
+    const arrive = attemptId && prepareTravelArrival(attemptId, destination);
+    if (attemptId && !arrive) {
       setText(ui.notice, '目的地暂时无法加载，请重试。');
       return;
     }
@@ -1194,18 +1325,11 @@ async function run() {
     if (!getOnlineRoom()) releaseRoomMapPackages();
     updateCampusLabels();
     if (challenge) activateFriendChallenge(challenge,archive ? ghost : null,challengeExtra);
+    else if (arrive) arrive(courseByCampus[getActiveCampus()]);
     else {
-      if (targetCourseId) {
-        const picked=coursesByCampus[getActiveCampus()].find(c=>c.id===targetCourseId);
-        if (picked) courseByCampus[getActiveCampus()]=picked;
-      }
       race.select(courseByCampus[getActiveCampus()]);
-      zoomMap=false;
-      initHud();
-      arriveAtStation();
-      rideSession.syncWeather();
+      arriveFromTravel(race.event);
       if (online) online.resolve(onlineCourse);
-      if (attemptId) race.gameplay.finish(attemptId, 'completed', { mapId: destination, courseId: race.event.id });
     }
     lastMap=undefined;
     ui.notice.hidden=true;
@@ -1234,33 +1358,32 @@ async function run() {
     const { wallTime, dt } = frameTime(now, priorTimestamp);
     if(mapOpen) updateMapReplay(dt);
     priorTimestamp = now;
-    if(!race.paused&&!settingsOpen&&!ui.gameMenu.open&&!rideClips.playing) waterTime+=dt;
-    const chaseSnap = getOnlineRoom() ? getOnlineChaseSnapshot(now) : null;
-    if(chaseSnap?.active) rideSession.syncChaseClock(now,dt);
-    const roomRacing = getOnlineRoom()?.state.phase==='race' && !getOnlineRoom().retired && (race.phase!=='free' || Boolean(chaseSnap?.active));
-    const freeRunning = !ui.gameMenu.open&&!stories.dialogue&&!rideClips.playing&&!getOnlineRoom()&&!settingsOpen&&!pendingCampus&&!ui.seedDialog.open&&!ui.friendDialog.open&&!ui.onlineDialog.open&&!ui.medalDialog?.open&&!ui.travelDialog.open;
-    const chaseLocked = (!getOnlineRoom() && ShadowChase.phase === 'headstart') ||
-      Boolean(chaseSnap && (chaseSnap.phase === 'count' || chaseSnap.hunterLocked || chaseSnap.isCaught));
-    const riding = (roomRacing || freeRunning) && !travelling && !mapOpen && !settingsOpen &&
-      !race.paused && !rideClips.playing && !document.hidden && race.phase !== 'done';
+    const lockSnapshot = stageLockSnapshot(now);
+    const locks = evaluateStageLocks(lockSnapshot);
+    if (locks.waterRunning) waterTime += dt;
+    if (lockSnapshot.chaseSnap?.active) rideSession.syncChaseClock(now, dt);
+    const { roomRacing, chaseLocked } = lockSnapshot;
+    const { freeRunning } = locks;
+    const riding = locks.riding && !travelling;
     if (!riding || !wallTime) frameDiagnostics.suspend();
     adaptiveQuality.sample(wallTime, !riding, preferences.aa, preferences.resolution);
     const width = stage.clientWidth, height = stage.clientHeight;
     const requestedScale = requestedRenderScale(preferences.resolution, preferences.fixedShortEdge, width, height, devicePixelRatio || 1, adaptiveQuality.scale);
     const dpr = Math.min(requestedScale, gpu.maxWidth / (width || 1), gpu.maxHeight / (height || 1));
-    driveInput.pollGamepad(now, race.rider, !ui.gameMenu.open && (roomRacing || freeRunning) && !race.paused && !chaseLocked && !mapOpen);
+    driveInput.pollGamepad(now, race.rider, locks.gamepadEnabled);
     const simulationStart = performance.now();
     const schoolStep=riding?dt:0;
-    if(school.riding&&!school.dialogue) race.freeClock+=schoolStep;
-    else if(!school.dialogue) advanceRideFrame({
+    if(school.riding&&!school.dialogue&&!venues.dialogue) race.freeClock+=schoolStep;
+    else if(!school.dialogue&&!venues.dialogue) advanceRideFrame({
       race, chase: ShadowChase, courier: CampusCourier, driveInput, setTrialPaused, clearInput,
       playSound: playCustomSound, landmarkAt: nearestCourierLandmark, campus: getActiveCampus(),
       now, dt, wallTime, roomRacing, freeRunning, chaseLocked,
     });
     school.tick(schoolStep);
+    venues.tick();
     stories.tick(schoolStep);
     const simulationMs = performance.now() - simulationStart;
-    if (typeof updateRideAudio === 'function') updateRideAudio(race.rider, dt, !ui.gameMenu.open && !rideClips.playing && !settingsOpen && !race.paused && !mapOpen && !pendingCampus && !school.dialogue,school.ambience);
+    if (typeof updateRideAudio === 'function') updateRideAudio(race.rider, dt, locks.audioEnabled, school.ambience);
     const progressChanged = previousPhase !== race.phase || previousPaused !== race.paused || previousGate !== race.nextGate || previousChasePhase !== ShadowChase.phase;
     const graphicsChanged = renderedSettings !== graphicsRevision || width !== lastStageWidth ||
       height !== lastStageHeight || Math.round(width * dpr) !== canvas.width ||
@@ -1280,7 +1403,7 @@ async function run() {
     }
     const sceneMs = performance.now() - sceneStart;
     if (updates.map) {
-      renderCampusMap(map, race, !mapOpen, mapOpen && zoomMap, mapControls.currentOverlay(),school.line??courierControls.line??stories.line);
+      renderCampusMap(map, race, !mapOpen, mapOpen && zoomMap, mapControls.currentOverlay(), currentGuidance().line);
       lastMap = map;
       lastMapAt = now;
     }
@@ -1310,6 +1433,7 @@ async function run() {
       ({ world, cars } = scenes.current);
       models = createRideModels(gpu);
       courierBeacon = new gpu.Mesh(makeCourierBeaconShape());
+      venueMeshes = new Map(Object.entries(VENUE_CATEGORY_META).map(([kind, meta]) => [kind, new gpu.Mesh(makeVenueMarkerShape(meta.color))]));
       shuttleMesh = undefined;
       refreshBicycleModels();
       gpu.checkUpload();
@@ -1335,7 +1459,7 @@ async function run() {
       clearInput();
       if (!getOnlineRoom() && !race.paused && (race.phase === 'race' || race.phase === 'count')) setTrialPaused(true);
       routeMeshes.clear();
-      gpu = scenes = world = cars = models = courierBeacon = shuttleMesh = null;
+      gpu = scenes = world = cars = models = courierBeacon = shuttleMesh = venueMeshes = null;
       releaseSurfaces();
       unavailable('3D 渲染已暂停，等待浏览器恢复。');
     },
@@ -1383,8 +1507,6 @@ bindOnlineApp({
     rebuildCourseHud();
     updateHud();
   },
-  rebuildCourseHud,
-  updateHud,
   highlightBudgetParts: workshop.highlightBudgetParts,
   timeLabel,
 });

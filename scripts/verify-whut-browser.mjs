@@ -80,7 +80,8 @@ async function straight() {
 // Accelerate longer legs by feeding steering inputs into the live fixed-step
 // bicycle. Arrival and story decisions stay with the ordinary frame loop.
 async function cycle(nodes) {
-  const path=nodes.split(' ').map(key=>key==='lamp'?whut.point(269.2,349):whut.nodes[key]);
+  const extra={dila:[-1260,1119],'zhiyuan-canteen':[-774,85]};
+  const path=nodes.split(' ').map(key=>key==='lamp'?whut.point(269.2,349):whut.nodes[key]??extra[key]);
   assert.ok(path.every(Boolean));
   const result=await evaluate(`(()=>{
     const path=${JSON.stringify(path)},race=f.race,start=race.rider.travel;
@@ -271,7 +272,7 @@ async function evening(){
   await choose();await click('#schoolExit');await click('#menuButton');await click('#rcNav-story');await click('#schoolRestart');
   await wait('!schoolTrip.hidden');
   await changeClock(1245);
-  await navigate('mall');await cycle('dormS canteen sports arena culture ding junction corner mallGate mall');
+  await navigate('mall');await cycle('dormS canteen sports arena culture ding junction corner mallGate mall dila');
   await wait('schoolDialog.open');await choose();await wait('document.querySelector("#arcadeSkip")');
   await click('#arcadeSkip');await pick('去补晚自习');
   await cycle('mallGate corner junction ding culture arena sports canteen libW bookW library');
@@ -488,7 +489,7 @@ async function branches() {
   await cycle('jh');
   await board();
   await click('#schoolSkip');
-  await cycle('west canteen sports arena culture ding junction corner mallGate mall');
+  await cycle('west canteen sports arena culture ding junction corner mallGate mall dila');
   await wait('schoolDialog.open',3500);
   assert.equal((await run()).nodeId,'game');
   await choose(2);
@@ -1156,7 +1157,7 @@ async function arcade() {
   await today();await shot('today');await click('#phoneClose');
   await navigate('mall');
   assert.equal((await run()).nodeId,'mall');
-  await cycle('dormS canteen sports arena culture ding junction corner mallGate mall');
+  await cycle('dormS canteen sports arena culture ding junction corner mallGate mall dila');
   await wait('schoolDialog.open',4200);
   const start=await run();
   assert.equal(start.nodeId,'game');
@@ -1211,8 +1212,9 @@ async function arcade() {
   assert.equal((await run()).nodeId,'encore');
   await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
   await call('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
-  await wait('!document.querySelector("#schoolArcade")',2400);
-  await click('#menuButton');await click('#rcNav-story');await click('#schoolStart');await wait(scene);
+  await wait('!document.querySelector("#schoolArcade")&&schoolDialog.open',2400);
+  assert.equal((await run()).nodeId,'again');
+  await choose();await wait(scene);
   await click('#arcadeSkip');
   await wait('!schoolTrip.hidden');
   const last=await run();
@@ -1254,7 +1256,7 @@ async function afternoon() {
   await choose(1);
   await wait('!schoolSkip.hidden');
   await click('#schoolSkip');
-  await cycle('west canteen sports arena culture ding junction corner mallGate mall');
+  await cycle('west canteen sports arena culture ding junction corner mallGate mall dila');
   await wait('schoolDialog.open',3800);
   assert.equal((await run()).nodeId,'game');
   await shot('game');
@@ -1405,9 +1407,17 @@ try {
   }else await travel();
   assert.ok(await evaluate('schoolTrip.hidden&&!schoolDialog.open'));
   if(process.argv.includes('--mall')){
+    const pressKey=async(code,key,vk)=>{
+      await call('Input.dispatchKeyEvent',{type:'keyDown',key,code,windowsVirtualKeyCode:vk});
+      await call('Input.dispatchKeyEvent',{type:'keyUp',key,code,windowsVirtualKeyCode:vk});
+      await delay(150);
+    };
     const before=await evaluate(`localStorage.getItem('${careerSaveKey}')`);
     await click('#miniButton');await shot('mall-map');await click('#mapReturn');
     await cycle('dormS canteen sports arena culture ding junction corner mallGate mall');
+    await delay(120);
+    assert.ok(await evaluate('schoolBoard.hidden'),'Road center mall must not trigger Dila DX');
+    await cycle('dila');
     for(let i=0;i<2;i++){
       await wait('!schoolBoard.hidden&&schoolBoard.innerText.includes("DX")');
       await shot('mall-entry');
@@ -1415,20 +1425,55 @@ try {
       await click('#arcadeSkip');await wait('!f.race.gameplay.active');
     }
     assert.equal(await evaluate(`localStorage.getItem('${careerSaveKey}')`),before);
+    await click('#phoneToggle');
+    await wait('phone.open');
+    await click('[data-app="venues"]');
+    await wait('Boolean(document.querySelector("[data-venue=\\"zhiyuan-canteen\\"]"))');
+    assert.match(await evaluate('phoneBody.innerText'),/¥8/);
+    await click('[data-venue="zhiyuan-canteen"]');
+    await wait('!phonePlace.hidden');
+    await click('#phonePlace');
+    await wait('!rideBanner.hidden&&!rideStatus.hidden');
+    await cycle('mallGate corner junction ding culture arena sports canteen dormS dorm nh zhiyuan-canteen');
+    await wait('!schoolBoard.hidden&&schoolBoard.innerText.includes("智苑食堂")');
+    if(mobile)await click('#schoolBoard');
+    else await pressKey('KeyE','e',69);
+    await wait('venueDialog.open');
+    await click('[data-venue-item="reganmian"]');
+    await wait('venueReceipt.innerText.includes("¥14")');
+    await shot('venue-canteen');
+    await pressKey('Escape','Escape',27);
+    await wait('!venueDialog.open&&!f.race.gameplay.active');
+    assert.equal(await evaluate(`localStorage.getItem('${careerSaveKey}')`),before);
     assert.deepEqual(await evaluate('issues'),[]);
     await click('#menuButton');await click('#rcNav-story');await click('#schoolStart');await wait('!schoolTrip.hidden');
+    await cycle('nh zhiyuan-canteen');
+    await wait('!schoolBoard.hidden&&schoolBoard.innerText.includes("智苑食堂")');
+    await click('#schoolBoard');
+    await wait('venueDialog.open');
+    await click('[data-venue-item="reganmian"]');
+    await wait('venueReceipt.innerText.includes("¥6")');
+    await pressKey('Escape','Escape',27);
+    await wait('!venueDialog.open&&!schoolTrip.hidden');
     await today();await phoneAction('sleep');await continueNight();
     await navigate('mall');
-    await cycle('dormS canteen sports arena culture ding junction corner mallGate mall');
+    await cycle('dormS canteen sports arena culture ding junction corner mallGate mall dila');
     await wait('schoolDialog.open');
+    await choose();await wait('document.querySelector("#arcadeSkip")');
+    await pressKey('Escape','Escape',27);
+    await wait('!document.querySelector("#schoolArcade")&&!schoolTrip.hidden');
+    await wait('!schoolBoard.hidden&&schoolBoard.innerText.includes("DX")');
+    await click('#schoolBoard');await wait('schoolDialog.open');
     await choose();await wait('document.querySelector("#arcadeSkip")');await click('#arcadeSkip');
     await pick('先去别处逛逛');
     await wait('!schoolBoard.hidden&&schoolBoard.innerText.includes("DX")');
     await click('#schoolBoard');await wait('schoolDialog.open');
-    assert.equal((await run()).nodeId,'game');
-    assert.equal((await run()).variables.day,0);
+    const savedRun=await run();
+    assert.equal(savedRun.nodeId,'game');
+    assert.equal(savedRun.variables.day,0);
+    assert.ok(savedRun.variables.diary.purchases.length>=2);
     assert.ok(await evaluate('f.race.storyMinute>=1380'));
-    console.log('Repeatable mall passed');
+    console.log('Repeatable mall and roadside venues passed');
   }else if(process.argv.includes('--free-shuttle'))await freeShuttle();
   else if(memoryCheck)await measureTravel(before);
   else {

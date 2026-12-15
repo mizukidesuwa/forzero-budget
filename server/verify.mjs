@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { registerHooks } from 'node:module';
 import { Readable, Writable } from 'node:stream';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 import { skinSpecHash, validateSkinSpec } from '../src/ride/rider-skin.js';
 import { encodeRouteCode, parseRouteCode } from '../src/race/route-code.js';
@@ -13,7 +11,7 @@ import { createRideServer } from './server.mjs';
 import { prepareHostedMap } from './map-packages.mjs';
 import { createMapPackageScene } from '../src/world/map-package-scene.js';
 import { courseLayoutFingerprint } from '../src/race/route-layout.js';
-import { worldState } from '../src/core/state.js';
+import { createOnlineSessionEngine, onlineRouteKey, receiveOnlinePose, roomSnapshotProblem } from '../src/online/room-session.js';
 import routeRules from './route-rules.cjs';
 import roomRules from './room-rules.cjs';
 import sharedRules from './shared-rules.cjs';
@@ -843,19 +841,6 @@ try {
 
   // B03 & B04: client pose bounds validate against course/map bounds rather than hardcoded +-2500,
   // and failed retire requests retry across transient network failure until acknowledged.
-  registerHooks({
-    load(url, context, next) {
-      const loaded = next(url, context);
-      if (!url.includes('/src/online/client.js')) return loaded;
-      return {
-        ...loaded,
-        source: readFileSync(new URL(url), 'utf8') +
-          '\nexport function qaAttachSession(s) { s.routeKey = onlineRouteKey(s.state.route); onlineRoom = s; }\nexport { receiveOnlinePose as qaReceivePose, onlineRouteKey as qaRouteKey, roomSnapshotProblem };',
-      };
-    },
-  });
-  const clientModUrl = pathToFileURL(resolve('src/online/client.js')).href + '?verify=b03b04';
-  const { qaAttachSession, qaReceivePose, tickOnline, bindOnlineApp, roomSnapshotProblem } = await import(clientModUrl);
   assert.equal(roomSnapshotProblem(tieResult), null);
   assert.match(roomSnapshotProblem({...tieResult, protocol:protocol-1}), /版本/);
   assert.match(roomSnapshotProblem({...tieResult, players:null}), /房间数据无效/);
@@ -869,8 +854,8 @@ try {
     serverOffset: 0,
     nextProbeAt: Infinity,
     startedRound: lastRound.id,
+    peers: new Map(),
   };
-  qaAttachSession(poseSession);
   for (const frameSize of [32, 36]) {
     const peer = { samples: [] };
     const accepted = [2500, shiftedCourse.gates[0].p[0], 3100].map((x, idx) => {
@@ -879,40 +864,71 @@ try {
       view.setUint16(0, lastRound.poseNumber);
       view.setUint16(2, idx + 1);
       view.setFloat32(8, x);
-      return Boolean(qaReceivePose(poseSession, peer, buf));
+      return Boolean(receiveOnlinePose(poseSession, peer, buf, 1000));
     });
     assert.deepEqual(accepted, [false, true, true], `Pose bounds mismatch for ${frameSize}-byte frames`);
   }
-  const prevLocation = globalThis.location;
-  const prevFetch = globalThis.fetch;
-  const prevRace = worldState.race;
-  const prevUi = worldState.ui;
-  try {
-    globalThis.location = new URL('http://localhost/');
-    let networkUp = false;
-    const actions = [];
-    globalThis.fetch = async (_url, options) => {
-      const body = JSON.parse(options.body);
-      actions.push(body.action);
-      if (!networkUp) throw new Error('temporary network loss');
-      return new Response(JSON.stringify({ ok: true }));
-    };
-    worldState.race = { event: shiftedCourse, phase: 'race', abandon() { this.phase = 'free'; } };
-    worldState.ui = { onlineStatus: {} };
-    bindOnlineApp({ getPriorTimestamp: () => lastRound.goAt });
-    tickOnline(lastRound.goAt + 4000);
-    await sleep(0);
-    networkUp = true;
-    tickOnline(lastRound.goAt + 5000);
-    await sleep(0);
-    assert.ok(actions.filter(a => a === 'retire').length >= 2, 'Expected retire retry after initial network loss');
-    assert.equal(poseSession.retired, true);
-  } finally {
-    if (prevLocation === undefined) delete globalThis.location; else globalThis.location = prevLocation;
-    globalThis.fetch = prevFetch;
-    worldState.race = prevRace;
-    worldState.ui = prevUi;
-  }
+  let networkUp = false;
+  const actions = [];
+  let priorTimestamp = lastRound.goAt;
+  const fakeRace = { event: shiftedCourse, phase: 'race', abandon() { this.phase = 'free'; } };
+  const engine = createOnlineSessionEngine({
+    transport: {
+      async request(_url, body) {
+        actions.push(body.action);
+        if (!networkUp) throw new Error('temporary network loss');
+        return { ok: true };
+      },
+      subscribe() { return { close() {} }; },
+      createPeerConnection() { throw new Error('unexpected peer creation'); },
+      async fetchMap() { return null; },
+      async getHostedMapFields() { return {}; },
+    },
+    clock: { now: () => lastRound.goAt + 4000 },
+    host: {
+      getActiveCampus: () => hostedPack.id,
+      getRace: () => fakeRace,
+      getDriverProfile: () => ({ name: 'TieB', vehicle: 'bike', paint: 'red', look: 'classic', skinId: 'default' }),
+      getVehicleTunings: () => ({}),
+      setActiveWeather: () => {},
+      refreshBicycleModels: () => {},
+      applyContactImpulse: () => {},
+      populateCoursePicker: () => {},
+      selectCourse: () => {},
+      setSeedCourse: () => {},
+      getPendingCampus: () => null,
+      setPendingCampus: () => {},
+      enterOnlineRoom: () => 1,
+      exitOnlineRoom: () => {},
+      returnToLocalMap: () => {},
+      beginTrial: () => {},
+      beginOnlineChaseRound: () => {},
+      isSettingsOpen: () => false,
+      openSettings: () => {},
+      closeSettings: () => {},
+      isOnlineDialogOpen: () => false,
+      closeOnlineDialog: () => {},
+      showOnlineDialog: () => {},
+      getPriorTimestamp: () => priorTimestamp,
+      setPriorTimestamp: v => { priorTimestamp = v; },
+      playSound: () => {},
+      getDistrictRecordingEnabled: () => false,
+      translate: s => s,
+      labelReplayEvent: e => e.type,
+      setActiveRoom: () => {},
+      onStateChange: () => {},
+      onMessage: () => {},
+    },
+  });
+  poseSession.routeKey = onlineRouteKey(poseSession.state.route);
+  engine.attachRoom(poseSession);
+  engine.tick(lastRound.goAt + 4000);
+  await sleep(0);
+  networkUp = true;
+  engine.tick(lastRound.goAt + 5000);
+  await sleep(0);
+  assert.ok(actions.filter(a => a === 'retire').length >= 2, 'Expected retire retry after initial network loss');
+  assert.equal(poseSession.retired, true);
 
   {
     const canonicalSamples = [
