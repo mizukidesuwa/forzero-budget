@@ -106,10 +106,14 @@ export const brakingControls = Object.freeze({
 
 export const touchSteering = Object.freeze({
   fullMs: 155,
-  deadZoneRatio: .035,
-  minimumDeadZone: 4,
-  fullTravelRatio: .5,
+  reverseMs: 70,
+  reverseWindowMs: 100,
+  driftPx: 10,
+  // Fade only along the inner part of each button. The gap is neutral.
+  transitionRatio: .3,
 });
+
+export const touchPedals = Object.freeze({ switchInset: 4, releaseMargin: 18 });
 
 export const keyboardSteering = Object.freeze({ precisionMs: 90, precisionSteer: .36, fullSteerMs: 195 });
 
