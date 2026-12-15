@@ -37,7 +37,7 @@ export async function hostedMapFields(route) {
 
 /** @param {PackageRoute} route @param {RemotePackage} remote */
 export async function verifyTransferredMap(route, remote) {
-  const conflict = () => new Error('地图包内容哈希不一致，请安装房主使用的同一份地图包。');
+  const conflict = () => new Error('地图包内容不同，请安装房主那一份。');
   const pack = parseMapPackage(remote?.content);
   const local = installedMapPackageContent(route.campus, route.mapRevision);
   if (!matchesMap({mapId:route.campus,mapRevision:route.mapRevision}, pack) || JSON.stringify(pack) !== remote.content ||

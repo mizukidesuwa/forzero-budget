@@ -12,7 +12,7 @@ import {ruleText} from './whut-board.js';
 
 const statuses={
   accepted:['已接受','Accepted'],declined:['已拒绝','Declined'],expired:['已过期','Expired'],
-  pending:['待回复','Pending'],completed:['已完成','Done'],failed:['未完成','Missed'],cancelled:['已放下','Dropped'],
+  pending:['待回复','Pending'],completed:['已完成','Done'],failed:['未完成','Missed'],cancelled:['已取消','Cancelled'],
 };
 
 // The phone sees projections and guarded commands. Navigation and activity changes
@@ -33,9 +33,9 @@ export function schoolPhone({day,diary,story,state,checkpoint,depart,copy,en,t,p
   function warning(){
     const {aboard,task}=state();
     const lines=[];
-    if(aboard)lines.push(text('将先到站，扣除剩余乘车时间。','Finish and count the remaining shuttle trip.'));
+    if(aboard)lines.push(text('先到站，扣除剩余乘车时间。','Arrive first. The remaining travel time still counts.'));
     if(task==='food')lines.push(text('改道将取消送餐。','Changing plans cancels lunch delivery.'));
-    else if(diary.active||task!=='roam')lines.push(text('改道将放下当前行程。','This replaces the current route.'));
+    else if(diary.active||task!=='roam')lines.push(text('改道会中断当前行程。','This replaces the current route.'));
     return lines.join(' ');
   }
   const phase=minute=>lessonPhase(day,diary,minute);
@@ -65,11 +65,11 @@ export function schoolPhone({day,diary,story,state,checkpoint,depart,copy,en,t,p
       items.push({thread,label:chatName(thread)+'  ›'});
     }
     const add=(id,label,cost='')=>items.push({action:{id,text:label,warning:[warning(),cost].filter(Boolean).join(' ')}});
-    if(warning())add('free',text('放下行程，自由骑行','Leave plans behind'));
+    if(warning())add('free',text('结束行程，自由骑行','End trip and ride freely'));
     const next=outing.advance.find(at=>at>minute);
     if(next&&next<rules.lightsOut)add('rest',text('休息到 ','Rest until ')+clock(next),text('时间将推进到 ','Advance to ')+clock(next));
     if(minute>=rules.lightsOut)add('sleep',text('查看今日小结','View today’s recap'));
-    else add('sleep',text('休息到 23:00','Rest until 23:00'),text('休息到 23:00 并查看今日小结','Rest until 23:00 and view today’s recap'));
+    else add('sleep',text('休息到 23:00','Rest until 23:00'),text('休息到 23:00，查看小结','Rest until 23:00 and view today’s recap'));
     return {title:text('掌上吾理','WHUT Pocket'),subtitle:(en()?'Day '+(day.day+1):day.label)+'　'+clock(minute),items,badge:Number(current==='upcoming'||current==='roll')};
   }
   function location(id){
@@ -94,7 +94,7 @@ export function schoolPhone({day,diary,story,state,checkpoint,depart,copy,en,t,p
     const {id,thread,read,at,status,reply,result}=item;
     const {minute,choices,variables}=state();
     const road=roadMessage(id);
-    let name=chatName(thread),body='',buttons=[],follow='',place;
+    let name=chatName(thread),body='',buttons=[],follow='',place,tip='';
     const talk=casualMessage(id);
     if(talk){
       const [text,answer,follow]=en()?talk.en:talk.zh;
@@ -117,25 +117,27 @@ export function schoolPhone({day,diary,story,state,checkpoint,depart,copy,en,t,p
       const msg=letter(road,en());
       if(thread.startsWith('road-'))name=msg.sender;
       body=msg.preview+'\n'+msg.body;
-      if('mode' in road&&warning()&&status==='pending')body+='\n'+warning();
-      if('mode' in road)body+='\n'+ruleText(road,en());
+      if('mode' in road)tip=ruleText(road,en());
       buttons=[{id:'yes',text:msg.answer}];
       if(!msg.follow)buttons.push({id:'no',text:text('今天走不开','Can’t make it today')});
       if(reply==='yes')follow=msg.follow;
       if(id==='friend0')place='canteen';
     }else if(id==='absence'){
-      body=text('课代表：刚下课，今天没到的同学记得看群文件，作业在最后一页。','Class rep: If you missed class, check the last page of the slides for the homework.');
+      body=text('课代表：没来的看下群文件，作业在最后一页。','Class rep: If you missed class, check the last page of the slides for the homework.');
     }else if(id==='cancelled'){
-      body=text('课代表：刚收到通知，今天早八停课。到教室的同学可以回去了。','Class rep: This morning’s class is cancelled. Everyone can head back.');
+      body=text('课代表：刚接到通知，今天早八停课。已经到的直接回去吧。','Class rep: This morning’s class is cancelled. Everyone can head back.');
     }else if(id==='attendance'){
-      body=text('早八在'+course.name+'上'+course.subject+'，08:05 截止点名，09:00 下课。到了门口记得停车。',course.en+' at '+t(course.name)+' at 08:00. Roll call by 08:05. Class ends at 09:00. Stop outside.');
+      body=text('早八上'+course.subject+'，在'+course.name+'，08:05 点完名，09:00 下课。',course.en+' at '+t(course.name)+' at 08:00. Roll call by 08:05. Class ends at 09:00.');
       if(day.moved)body=text('临时换地点，不去'+day.previousRoom+'了。\n','Room changed from '+t(day.previousRoom)+'.\n')+body;
-      if(canAttend(minute))place=course.place;
+      if(canAttend(minute)){
+        place=course.place;
+        tip=text('到门口停稳','Stop outside');
+      }
     }else if(id==='seat'){
       body=text('你到哪了？我给你留了个靠过道的位置。\n老师也站过道上。','Where are you? Saved you an aisle seat. The teacher is in the aisle too.');
       buttons=[{id:'ok',text:text('在路上了','On my way')},{id:'no',text:text('不用留了','Don’t wait for me')}];
       if(['track','badminton'].includes(course.id))body=text('你到哪了？老师在整队了。','Where are you? We’re lining up.');
-      if(day.early)body=text('起来敲我床板啊，说好今天提前三分钟的。','You promised to wake me three minutes early!');
+      if(day.early)body=text('你醒了敲下我床板啊，说好今天早起三分钟的','Knock on my bunk when you get up. Three minutes early, remember?');
       if(canAttend(minute))place=course.place;
     }else if(id==='arcade'||id==='encore'){
       body=t(nodes.get(id==='arcade'?'unread':'last').text);
@@ -146,12 +148,15 @@ export function schoolPhone({day,diary,story,state,checkpoint,depart,copy,en,t,p
       body=copy(id,day,choices,variables)[1];
       if(id==='notice'){
         body='14:35　'+body;
-        if(day.meeting!=='online')place=meetingPlace(day,minute);
+        if(day.meeting!=='online'){
+          place=meetingPlace(day,minute);
+          if(place==='pegasus')tip=text('在鉴湖站点「上车」，西院站下车往西骑。','Board at Jianhu. Get off at West Campus and ride west.');
+        }
       }else place=id==='lunch'?'jianhu':'library';
       buttons=node.options.filter(o=>o.optionId!=='open'&&(o.optionId!=='study'||canStudy(minute,diary.studied))).map(o=>({id:o.optionId,text:t(o.text)}));
     }
     const passive=id==='seat'||road&&'sender' in road;
-    return {id,thread,title:name,time:clock(at),text:body,place,read,status:statuses[result??status]?.[en()?1:0]??'',
+    return {id,thread,title:name,time:clock(at),text:body,tip,place,read,status:statuses[result??status]?.[en()?1:0]??'',
       reply:buttons.find(o=>o.id===reply)?.text,follow,
       actions:status==='pending'?buttons.map(b=>({...b,warning:passive||road&&b.id==='no'?'':warning()})):[]};
   }

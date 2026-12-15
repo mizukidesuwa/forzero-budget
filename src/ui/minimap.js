@@ -238,12 +238,12 @@ export function uclChart(width,height,dpr,compact,event,focus,exploring,cityView
       ['Montague Place',130,514,0],['Tottenham Court Rd',-166,101,Math.PI/2],
       ['Bernard Street',405,380,0]
     ];
-    label('UCL · Main Quad',uclQuad.x,uclQuad.z,0,'#382c48',12,true);
-    label('UoL · Senate House',senateHouse.x,senateHouse.z,0,'#382c48',12,true);
-    label('IOE · 20 Bedford Way',ioe.x,ioe.z,0,'#382c48',12,true);
+    label('UCL Main Quad',uclQuad.x,uclQuad.z,0,'#382c48',12,true);
+    label('UoL Senate House',senateHouse.x,senateHouse.z,0,'#382c48',12,true);
+    label('IOE 20 Bedford Way',ioe.x,ioe.z,0,'#382c48',12,true);
     for(const place of tubeStops) label(place.name,place.x,place.z+18,0,'#245176',10,true);
     for(const {name,x,z} of uclLandmarks) {
-      if(['UCL · Main Quad',senateHouse.name,ioe.name].includes(name)) continue;
+      if(['UCL Main Quad',senateHouse.name,ioe.name].includes(name)) continue;
       label(name,x,z,0,'#364640',10);
     }
     label('旅行站',campuses.ucl.arrival[0]-14,campuses.ucl.arrival[2]-10,0,'#20515d',9);
@@ -316,7 +316,7 @@ export function parkChart(width,height,dpr,compact,event,focus,exploring,cityVie
   if(!compact) {
     ctx.font='bold 12px sans-serif';ctx.textAlign='center';ctx.fillStyle='#eafaec';
     for(const [x,z,label] of [[-104,58,'桂海芳丛'],[-28,175,'青云湖'],[153,186,'伏波桥'],[...parkTower,'青云塔'],[...parkPavilion,'湖心亭'],
-      [322,150,'上山 · 林荫折返'],[311,-28,'下山 · 碎石连弯'],[summitCenter[0],summitCenter[2],'神步山观景台']]) {
+      [322,150,'上山 林荫折返'],[311,-28,'下山 碎石连弯'],[summitCenter[0],summitCenter[2],'神步山观景台']]) {
       const [sx,sy]=project([x,0,z]);ctx.fillText(translate(label),sx,sy-9);
     }
   }

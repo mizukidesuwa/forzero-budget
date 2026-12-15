@@ -299,7 +299,7 @@ function resolveRoomRoute({route, mapPackage}, installedMaps, previousMap) {
     const registered = installedMaps.get(route.campus);
     if (registered?.some(map=>!map.mapHash)) throw new RoomError('地图包 ID 与内置地图冲突。',400);
     try { hostedMap = prepareHostedMap(JSON.stringify(mapPackage)); }
-    catch (error) { throw new RoomError('地图包验证失败 · '+error.message,400); }
+    catch (error) { throw new RoomError('地图包验证失败，'+error.message,400); }
     const known = [...(registered ?? []), previousMap].find(map=>map?.id===hostedMap.id && map.mapRevision===hostedMap.mapRevision);
     if (known && known.mapHash!==hostedMap.mapHash) throw new RoomError('地图包内容哈希不一致。',409);
   }
@@ -320,7 +320,7 @@ function assertRoute(route, installedMaps, hostedMap) {
   const source = route.networkRevision || route.edges?.length ? 'network' : route.seed ? 'seed' : 'fixed';
   if (!map.online.includes(source)) throw new RoomError('当前地图不支持该联机路线类型。', 400);
   if (map.mapHash && (route.mapRevision !== map.mapRevision || route.mapHash !== map.mapHash)) {
-    throw new RoomError('地图包内容哈希不一致，请安装房主使用的同一份地图包。', 409);
+    throw new RoomError('地图包内容不同，请安装房主那一份。', 409);
   }
   const lookup = (id, revision) => id === map.id && revision === map.mapRevision ? map : null;
   const candidate = routeRules.normalizeRoute({ ...route, source, mapRevision: map.mapRevision }, lookup);
@@ -559,7 +559,7 @@ function applyCommand(room,player,body) {
     }
     case 'start': {
       if (room.host!==player.id || (room.phase!=='lobby' && room.phase!=='between')) throw new RoomError('当前无法发车。');
-      if (!roomRosterOnline(room) || !allRoomPlayersReady(room)) throw new RoomError('至少两人，且所有骑手都需准备。');
+      if (!roomRosterOnline(room) || !allRoomPlayersReady(room)) throw new RoomError('至少 2 人，须全员准备。');
       if ((room.tuningSeconds??0)>0||tuning190.roomBudgetSelection(room).mode==='random') beginTuning(room,receivedAt);
       else {
         const block=beginRoomRound(room,receivedAt);
@@ -814,7 +814,7 @@ export function createRideServer({page,assets,soundDir,iceServers=[{urls:'stun:s
         }
         if (req.destroyed && !req.complete) return;
         if (joining && room.route.mapHash && body.mapHash!==room.route.mapHash) {
-          throw new RoomError('地图包内容哈希不一致，请安装房主使用的同一份地图包。',409);
+          throw new RoomError('地图包内容不同，请安装房主那一份。',409);
         }
         const player = addPlayer(room,body.name,body);
         if (!joining) { room.host = player.id; rooms.set(room.code,room); }
@@ -930,7 +930,7 @@ async function listenWithFallback(server,host,requestedPort,allowFallback) {
 const gameVersion = (page, assets) => /(?:FORZERO:\s*BUDGET[^<]*?|荔园环骑)\s+([0-9.]+)<\/title>/
   .exec(String(assets?.['/index.html']?.body ?? page))?.[1] ?? null;
 
-const desktopSaveVersions = ['5.10.0','5.9.0','5.8.2','5.8.1','5.8.0','5.7.2','5.7.1','5.7.0','5.6.2','5.6.1','5.6.0','5.5.0','5.4.1','5.4.0','5.3.0','5.2.2','5.2.1','5.2.0','5.1.1','5.1.0','5.0.3','5.0.2','5.0.1','5.0.0','4.1.0','4.0.5','4.0.4','4.0.3','4.0.2','4.0.1','4.0.0','3.1.19','3.1.18','3.1.17','3.1.16','3.1.15','3.1.14','3.1.13','3.1.12','3.1.11','3.1.10','3.1.9','3.1.8','3.1.7','3.1.6','3.1.5','3.1.4','3.1.3','3.1.2','3.1.1','3.1.0','3.0.2','3.0.1','3.0.0','2.6.6fork-b7','2.6.6fork-b6','2.6.6fork-b5','2.6.6','2.6.5','2.6.4','2.6.3','2.6.2','2.6.1','2.6.0','2.5.7','2.5.6','2.5.5','2.5.4','2.5.3','2.5.2','2.5.1.1','2.5.1','2.5.0','2.4.0','2.3.4','2.3.3.1','2.3.3','2.3.2','2.3.1',
+const desktopSaveVersions = ['5.10.1','5.10.0','5.9.0','5.8.2','5.8.1','5.8.0','5.7.2','5.7.1','5.7.0','5.6.2','5.6.1','5.6.0','5.5.0','5.4.1','5.4.0','5.3.0','5.2.2','5.2.1','5.2.0','5.1.1','5.1.0','5.0.3','5.0.2','5.0.1','5.0.0','4.1.0','4.0.5','4.0.4','4.0.3','4.0.2','4.0.1','4.0.0','3.1.19','3.1.18','3.1.17','3.1.16','3.1.15','3.1.14','3.1.13','3.1.12','3.1.11','3.1.10','3.1.9','3.1.8','3.1.7','3.1.6','3.1.5','3.1.4','3.1.3','3.1.2','3.1.1','3.1.0','3.0.2','3.0.1','3.0.0','2.6.6fork-b7','2.6.6fork-b6','2.6.6fork-b5','2.6.6','2.6.5','2.6.4','2.6.3','2.6.2','2.6.1','2.6.0','2.5.7','2.5.6','2.5.5','2.5.4','2.5.3','2.5.2','2.5.1.1','2.5.1','2.5.0','2.4.0','2.3.4','2.3.3.1','2.3.3','2.3.2','2.3.1',
   '2.1.0','2.0.0','1.9.1.1','1.9.1','1.9.0','1.8.8','1.8.7','1.8.6','1.8.5','1.8.1'];
 const legacySaveVersions = ['1.8.0','1.7.0','1.6.6','1.6.5','1.6.4','1.6.3','1.6.2','1.6.1','1.6.0','1.5.0'];
 

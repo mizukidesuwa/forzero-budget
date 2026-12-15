@@ -173,7 +173,7 @@ function queuePeerSignal(session,peer,action) {
     if (onlineRoom===session && peer.pc.signalingState!=='closed') return action();
   }).catch(()=>{
     if (onlineRoom===session && peer.pc.signalingState!=='closed') {
-      showOnlineMessage('与一位骑手的连接遇到问题。可重新进房，或切换网络后重试。');
+      showOnlineMessage('与一名骑手连接异常。请重新进房或换网络。');
     }
   });
 }
@@ -577,7 +577,7 @@ function onlineRequest(url,body,token,keepalive=false,read=response=>response.js
   try { resolved = new URL(url, location.href); }
   catch { return Promise.reject(new Error('无法连接联机服务。')); }
   if (location.protocol==='https:' && resolved.protocol==='http:') {
-    return Promise.reject(new Error('当前为 HTTPS 网页，浏览器会拦截明文 HTTP 房主地址。请改用桌面版「启动游戏.bat」或由房主提供 HTTPS 联机地址。'));
+    return Promise.reject(new Error('此页不能连 HTTP 地址。请向房主索取 HTTPS 地址，或用桌面版「启动游戏.bat」。'));
   }
   const options = {cache:'no-store',signal:AbortSignal.timeout(8000)};
   if (body) Object.assign(options,{method:'POST',keepalive,body:JSON.stringify(body),headers:{
@@ -597,7 +597,7 @@ function onlineRequest(url,body,token,keepalive=false,read=response=>response.js
       if (result?.error) throw Object.assign(new Error(translate(result.error)), { status: response.status });
       if (resolved.origin===location.origin && !onlineAppMode && onlineSite() &&
           (response.status===404||response.status===405||!result)) {
-        throw new Error('当前在线网页为静态站点，无法直接开房。请下载桌面版并通过「启动游戏.bat」建房，或填入 HTTPS 房主地址加入。');
+        throw new Error('网页版不能建房。用桌面版「启动游戏.bat」建房，或填 HTTPS 房主地址加入。');
       }
       throw new Error('无法连接联机服务。');
     }
@@ -631,7 +631,7 @@ function updateOnlineLatency(session,now) {
     app.setText(label,ms===null?'延迟 —':message`延迟 ${ms} ms`);
   }
   app.setText(worldState.ui.onlineLatency,measured.length?message`延迟 ${Math.max(...measured)} ms`:'延迟 —');
-  worldState.ui.onlineLatency.title = translate('本机与已测量骑手之间的最高往返延迟');
+  worldState.ui.onlineLatency.title = translate('已测骑手的最高往返延迟');
 }
 
 function onlineStandings(session) {
@@ -650,7 +650,7 @@ function onlineStandings(session) {
         const reason = {escaped:'撤离成功',caught:'拦截成功',timeout:'守到超时',retired:'对手已退场'}[round.chase.settledReason];
         const exitId = round.chase.exit?.id;
         const outcome = exitId ? message`从 ${exitId} 出口撤离` : translate(reason);
-        summary = `${names.get(winner.id)??translate('已退出骑手')} · ${outcome}`;
+        summary = `${names.get(winner.id)??translate('已退出骑手')} ${outcome}`;
       }
     } else if (state.format==='chase' && round.chase) {
       const caughtCount = Object.keys(round.chase.caught ?? {}).length;
@@ -669,7 +669,7 @@ function onlineStandings(session) {
       summary = results.map(({id,ms})=>
         (names.get(id)??translate('已退出骑手'))+' '+(ms===null?translate('未完赛'):app.timeLabel(ms))).join(' / ');
     }
-    line.textContent = message`第 ${round.number} 轮 · ${summary || translate('骑行中')}`;
+    line.textContent = message`第 ${round.number} 轮 ${summary || translate('骑行中')}`;
     if (state.phase!=='race') {
       const local = session.roundReplays.get(round.id);
       const replay = districtReplayArchive.get(state.matchId);
@@ -686,9 +686,9 @@ function onlineStandings(session) {
   for (const player of state.standing) {
     const row = document.createElement('li');
     const name = state.winners.includes(player.id)
-      ? (state.winners.length>1 ? message`平局 · ${player.name}` : message`冠军 · ${player.name}`)
+      ? (state.winners.length>1 ? message`平局 ${player.name}` : message`冠军 ${player.name}`)
       : player.name;
-    row.textContent = message`${name} · ${player.wins} 胜 · ${player.points} 分`;
+    row.textContent = message`${name} ${player.wins} 胜 ${player.points} 分`;
     worldState.ui.onlineStanding.append(row);
   }
   worldState.ui.onlineRounds.hidden = !rows.length;
@@ -714,17 +714,17 @@ function openChaseReplay(matchId, initialMs) {
   if (!record || !worldState.hooks.openReplayRecord) return;
   const { result } = record;
   const status = translate(result.status === 'unconfirmed' ? '赛果未确认' : result.endReason === 'retired' ? '提前退房' : '已结算');
-  const points = result.standing.map(player => message`${player.name} · ${player.points} 分`).join(' / ');
+  const points = result.standing.map(player => message`${player.name} ${player.points} 分`).join(' / ');
   const names = new Map(record.participants.map(({ participantId, name }) => [participantId, name]));
   const rounds = result.rounds.map(({ id, number, results }) => {
     const segment = record.segments.find(item => item.segmentId === id);
     const roles = Object.entries(segment?.roles ?? {}).map(([participantId, role]) =>
       `${names.get(participantId) ?? participantId} ${translate(role === 'hunter' ? '捉人者' : '逃跑者')}`);
     const winner = results.find(row => row.won && Number.isFinite(row.ms));
-    if (winner) roles.push(`${names.get(winner.id) ?? translate('已退出骑手')} · ${app.timeLabel(winner.ms)}`);
-    return message`第 ${number} 轮 · ${roles.join(' / ')}`;
+    if (winner) roles.push(`${names.get(winner.id) ?? translate('已退出骑手')} ${app.timeLabel(winner.ms)}`);
+    return message`第 ${number} 轮 ${roles.join(' / ')}`;
   });
-  worldState.hooks.openReplayRecord(record, { initialMs, description: [status, points, ...rounds].filter(Boolean).join(' · ') });
+  worldState.hooks.openReplayRecord(record, { initialMs, description: [status, points, ...rounds].filter(Boolean).join(' ') });
 }
 
 function renderDistrictReplay(session) {
@@ -743,7 +743,7 @@ function renderDistrictReplay(session) {
     option.value = record.matchId;
     const names = record.participants.map(participant=>participant.name).join(' / ');
     const status = translate(record.result.status==='unconfirmed'?'赛果未确认':record.result.endReason==='retired'?'提前退房':'已结算');
-    option.textContent = names + ' · ' + status + ' · ' + record.matchId.slice(-6);
+    option.textContent = names + ' ' + status + ' ' + record.matchId.slice(-6);
     return option;
   }));
   if (districtReplayArchive.has(selected)) list.value=selected;
@@ -767,7 +767,7 @@ function setupDistrictReplay(session) {
     },
     label:event=>translate({
       trigger:'区域已触发',escape:'撤离成功',catch:'拦截成功',timeout:'守到超时',retire:'骑手已退场',
-    }[event.type] ?? event.type) + (event.zoneId ? ' · ' + event.zoneId : ''),
+    }[event.type] ?? event.type) + (event.zoneId ? ' ' + event.zoneId : ''),
   });
 }
 
@@ -779,7 +779,7 @@ function playerGearSummary(player,rule) {
     const vehicleLabel = translate(vehicleChoices[vehicle].name);
     if (!slots || !parts) return vehicleLabel;
     const labels = slots.map(s=>s.options[parts[s.key]]?.name).filter(Boolean).map(translate);
-    return labels.length ? vehicleLabel+' · '+labels.join('/') : vehicleLabel;
+    return labels.length ? vehicleLabel+' '+labels.join('/') : vehicleLabel;
   }
   const b = player.bike;
   if (!b) return translate('标准自行车');
@@ -826,17 +826,17 @@ function updateOnlineTuningBanner(session,now=performance.now()) {
   const isHost = Boolean(session && session.id===session.state.host);
   const problem=tuning?session.state.budgetProblems?.find(item=>item.id===session.id):null;
   const clock = ridersMissing ? translate('等待骑手重连') : message`改车倒计时 ${rem??0}s`;
-  const warning = problem?' · '+onlineNoticeLabel(problem.reason):'';
-  const label = tuning ? message`${roomBudgetLabel(session.state)} · ${clock} · 已完成 ${readyCount}/${onlineCount}${warning}` : '';
+  const warning = problem?' '+onlineNoticeLabel(problem.reason):'';
+  const label = tuning ? message`${roomBudgetLabel(session.state)} ${clock} 已完成 ${readyCount}/${onlineCount}${warning}` : '';
   if (tuning && rem===0) worldState.ui.onlineReady.disabled=true;
   if (worldState.ui.onlineTuningBanner) {
     worldState.ui.onlineTuningBanner.hidden = !tuning;
-    if (tuning) app.setText(worldState.ui.onlineTuningBanner,label+' · '+translate(self?.ready?'已确认配装':'到时未确认将使用原厂配装'));
+    if (tuning) app.setText(worldState.ui.onlineTuningBanner,label+' '+translate(self?.ready?'已确认配装':'超时未确认则用原厂配装'));
   }
   if (worldState.ui.settingsTuneBar) {
     worldState.ui.settingsTuneBar.hidden = !tuning;
     if (tuning) {
-      app.setText(worldState.ui.settingsTuneText,self?.ready?label:label+' · '+translate('到时未确认将使用原厂配装'));
+      app.setText(worldState.ui.settingsTuneText,self?.ready?label:label+' '+translate('超时未确认则用原厂配装'));
       app.setText(worldState.ui.settingsTuneReady,self?.ready?'继续改装':'完成改装');
       worldState.ui.settingsTuneReady.disabled = onlineBusy || rem===0;
       worldState.ui.settingsTuneSkip.hidden = !isHost;
@@ -864,7 +864,7 @@ function renderOnline() {
   worldState.ui.onlineCreate.disabled = onlineBusy||!canCreate||!window.RTCPeerConnection;
   worldState.ui.onlineCreate.title = !canCreate
     ? translate(isStaticPages
-      ? '当前在线网页为静态站点，无法直接开房。请下载桌面版并通过「启动游戏.bat」建房，或填入 HTTPS 房主地址加入。'
+      ? '网页版不能建房。用桌面版「启动游戏.bat」建房，或填 HTTPS 房主地址加入。'
       : '离线网页模式无法在本机建房。请下载内置 Node.js 的 Windows 完整版并通过「启动游戏.bat」打开（或安装 Node.js 22+）。')
     : '';
   worldState.ui.onlineJoin.disabled = onlineBusy||!canJoin||!window.RTCPeerConnection;
@@ -888,7 +888,7 @@ function renderOnline() {
   const rule = state.vehicleRule ?? 'bike';
   const weather = knownWeather(state.weather);
   const venue = session.course ? courseTitle(session.course) : translate('载入赛道');
-  app.setText(worldState.ui.onlineTitle,translate(ONLINE_FORMAT[state.format])+' · '+venue+' · '+translate(weatherChoices[weather].name));
+  app.setText(worldState.ui.onlineTitle,translate(ONLINE_FORMAT[state.format])+' '+venue+' '+translate(weatherChoices[weather].name));
   app.setText(worldState.ui.onlineCode,state.code);
   const activeVeh = onlineVehicleForSession(session);
   const {tyres,gears,brakes} = worldState.race.bike;
@@ -896,27 +896,27 @@ function renderOnline() {
   const wLabel = wSpd > 0 ? `${translate(WIND_LABELS[state.windDir??0]||'风')} ${Number(wSpd).toFixed(1)}m/s` : translate('无风');
   const traffic = translate({off:'关闭',sparse:'稀疏',standard:'标准',rush:'高峰'}[knownTraffic(state.traffic)]);
   const collision = translate(state.collision?'开':'关');
-  const vehicleRules = message`改车 ${state.tuningSeconds??0}s · ${roomBudgetLabel(state)} · ${translate(tuning190.roomAllowsIllegal(state)?'允许违禁配件':'禁止违禁配件')}`;
-  const ruleTags = message`${vehicleRules} · 车流 ${traffic} · 碰撞箱 ${collision} · ${wLabel} · ${translate(knownWindMode(state.windMode)==='steady'?'恒定':'阵风')}`;
+  const vehicleRules = message`改车 ${state.tuningSeconds??0}s ${roomBudgetLabel(state)} ${translate(tuning190.roomAllowsIllegal(state)?'允许违禁配件':'禁止违禁配件')}`;
+  const ruleTags = message`${vehicleRules} 车流 ${traffic} 碰撞箱 ${collision} ${wLabel} ${translate(knownWindMode(state.windMode)==='steady'?'恒定':'阵风')}`;
   if (district) {
-    app.setText(worldState.ui.onlineBike,'跑者选一个触发区，再从任一出口撤离。两轮交换角色。');
+    app.setText(worldState.ui.onlineBike,'跑者过任一触发区后任选出口撤离。第二轮换边。');
   } else if (state.format==='triathlon') {
     const rotation = state.vehicleRotation ?? ['bike', 'chair', 'trail'];
     const total = state.roundsTotal ?? rotation.length;
     const step = Math.min(total, state.history.length + (state.phase === 'done' ? 0 : 1));
     const names = rotation.map(vehicle => translate(ONLINE_VEHICLE_RULE[vehicle])).join(' → ');
-    app.setText(worldState.ui.onlineBike,message`${translate(ONLINE_FORMAT[state.format])} 第 ${Math.max(1, step)}/${total} 轮（${translate(vehicleChoices[activeVeh].name)}）· ${names} · ${ruleTags}`);
+    app.setText(worldState.ui.onlineBike,message`${translate(ONLINE_FORMAT[state.format])} 第 ${Math.max(1, step)}/${total} 轮（${translate(vehicleChoices[activeVeh].name)}） ${names} ${ruleTags}`);
   } else {
     const build = activeVeh==='bike'?[tyreChoices[tyres].name,gearChoices[gears].name,brakeChoices[brakes].name].map(translate).join(' / '):
       translate(vehicleChoices[activeVeh].name);
-    app.setText(worldState.ui.onlineBike,message`${translate(ONLINE_VEHICLE_RULE[rule])} · 我的配置：${build} · ${ruleTags}`);
+    app.setText(worldState.ui.onlineBike,message`${translate(ONLINE_VEHICLE_RULE[rule])} 我的配置：${build} ${ruleTags}`);
   }
   let hostHint = '';
   if ((session.ownedHost || !session.origin) && session.hostAddresses?.length) {
     const addresses = session.hostAddresses.slice(0,3).map(item=>message`${item.address}:${item.port}（${translate(item.label)}）`).join(' / ');
-    hostHint = message`房主地址 · ${addresses}`;
+    hostHint = message`房主地址 ${addresses}`;
   } else if (session.origin) {
-    hostHint = message`已连主机 · ${session.origin.replace(/^https?:\/\//,'')}`;
+    hostHint = message`已连主机 ${session.origin.replace(/^https?:\/\//,'')}`;
   }
   worldState.ui.onlineHostHint.hidden = !hostHint;
   app.setText(worldState.ui.onlineHostHint,hostHint);
@@ -949,7 +949,7 @@ function renderOnline() {
     const display=locked?{...player,vehicle:locked.vehicle,bike:locked.parts,tuning:locked.parts}:player;
     row.textContent = [player.name+(player===self?translate('（你）'):''),player.id===state.host?translate('房主'):'',
       chaseRoleLabel?translate(chaseRoleLabel):'',
-      translate(readyLabel),playerGearSummary(display,rule),skinLabel].filter(Boolean).join(' · ');
+      translate(readyLabel),playerGearSummary(display,rule),skinLabel].filter(Boolean).join(' ');
     if (player!==self) {
       const label = document.createElement('span');
       label.className = 'online-peer-latency';
@@ -978,10 +978,10 @@ function renderOnline() {
   if (onlineNotice) return;
   const guidance = !session.course?'正在载入房间赛道…':!session.clockReady?'正在同步发车时钟…':state.phase==='done'?
     (district?'两轮已结束。':state.winners.length?'比赛结束。房主可切换赛道开始下一局。':'比赛结束，暂无完赛骑手。'):
-    tuning?(ridersMissing?'等待骑手重连后再发车。':'改装倒计时中：可进入车库调校配装，全员完成后自动发车。'):
+    tuning?(ridersMissing?'等待骑手重连后再发车。':'去车库改装，全员完成后自动发车。'):
     state.phase==='race'?'本轮进行中。':state.players.length<2?'复制邀请链接或把房主地址发给好友。':
     linked!==state.players.length-1?'正在建立骑手间连接…':district&&state.phase==='between'?'双方交换角色，准备后开始下一轮。':
-      '准备前可点「车库改装」调整配装。';
+      '准备前可改车。';
   app.setText(worldState.ui.onlineStatus,guidance);
 }
 
@@ -1002,7 +1002,7 @@ function showOnlineDialog() {
   else if (!onlineRoom&&!onlineAppMode&&!onlineSite()) {
     showOnlineMessage('当前为离线网页模式，无法在本机建房。请通过「启动游戏.bat」打开游戏（Windows 完整版已内置 Node.js，或自备 Node.js 22+）；若要加入好友，请填入房主 IP 和房间码。');
   } else if (!onlineRoom&&!onlineAppMode&&location.hostname.endsWith('.github.io')) {
-    showOnlineMessage('当前在线网页为静态站点，无法直接开房。请下载桌面版并通过「启动游戏.bat」建房，或填入 HTTPS 房主地址加入。');
+    showOnlineMessage('网页版不能建房。用桌面版「启动游戏.bat」建房，或填 HTTPS 房主地址加入。');
   }
   renderOnline();
   worldState.ui.onlineDialog.showModal();

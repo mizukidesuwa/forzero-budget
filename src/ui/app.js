@@ -1,3 +1,4 @@
+import { trafficRules } from '../data/traffic.js';
 import { createAdaptiveQuality, displayPreferences, graphicsPresets, requestedRenderScale } from '../data/display-resolution.js';
 import { startRenderLoop } from './render-loop.js';
 import { sizeCanvas } from '../core/canvas-size.js';
@@ -42,7 +43,7 @@ import { skinForProfile } from '../ride/rider-skin.js';
 import { tuning190 } from '../ride/tuning-rules.js';
 import {
   DEFAULT_RIDER_NAME, bicycleAppearance, chairCheerClock, knownVehicle,
-  readDriverProfile, savedBike, savedVehicleTunings, stockBike, vehicleChoices,
+  readDriverProfile, savedBike, savedVehicleTunings, stockBike,
 } from '../ride/vehicles.js';
 import { knownWindMode, rainPuddleShape, windEffectLabel } from '../world/environment.js';
 import { mapDefinition } from '../data/maps.js';
@@ -62,7 +63,7 @@ import { onlineRoomRuleIds } from '../online/room-rules-ui.js';
 import { draftRenderSpan } from '../ride/drafting.js';
 import { interfaceScale, knownCameraView, knownHudScale, knownSoundVolume, knownTouchSize, soundVolumeRange } from '../data/interface.js';
 import { installRaceOptions, updateRaceOptions } from './race-options.js';
-import { getChaseHud, getCourierHud, getOnlineChaseHud, localActivityExitLabel } from './mode-hud.js';
+import { getChaseHud, getOnlineChaseHud, localActivityExitLabel } from './mode-hud.js';
 import { describeCheckpoint, describeRaceCallout, describeRaceNavigation } from './race-hud.js';
 import { createRaceReviewController } from './race-review-ui.js';
 import { createProjectedLabels } from './projected-labels.js';
@@ -74,6 +75,7 @@ import { createMapControls } from './map-controls.js';
 import { createFriendDuelController } from './friend-duel.js';
 import { createMedalTravelController } from './medal-travel.js';
 import { createWorkshopController } from './workshop-ui.js';
+import { createCoursePreview } from './course-preview.js';
 import { installMenus } from './launch-menus.js';
 import { createSettingsController } from './settings-dialog.js';
 import { createRideSession } from './ride-session.js';
@@ -108,7 +110,7 @@ const touchDriving = matchMedia('(pointer: coarse)');
 const touchDevice = touchDriving.matches || navigator.maxTouchPoints > 0;
 
 export const PREF_KEY='szu-litchi-display-1';
-const defaultPreferences={...displayPreferences(),ghost:true,brakeLine:true,cameraMotion:false,advancedRide:false,weather:'day',sound:true,soundVolume:soundVolumeRange.defaultValue,collision:false,trafficHints:true,traffic:'sparse',touchSize:interfaceScale.normal,hudScale:'auto',cameraView:'third',windSpeed:0,windDir:0,fps:true};
+const defaultPreferences={...displayPreferences(),ghost:true,brakeLine:true,cameraMotion:false,advancedRide:false,weather:'day',sound:true,soundVolume:soundVolumeRange.defaultValue,collision:trafficRules.collision.enabledByDefault,trafficHints:true,traffic:'sparse',touchSize:interfaceScale.normal,hudScale:'auto',cameraView:'third',windSpeed:0,windDir:0,fps:true};
 
 function readPreferences() {
   try {
@@ -123,7 +125,7 @@ function readPreferences() {
       weather:knownWeather(saved.weather),
       sound:typeof saved.sound==='boolean'?saved.sound:true,
       soundVolume:knownSoundVolume(saved.soundVolume),
-      collision:saved.collision===true,
+      collision:typeof saved.collision==='boolean'?saved.collision:defaultPreferences.collision,
       trafficHints:saved.trafficHints!==false,
       traffic:knownTrafficPreference(saved.traffic),
       soloBudget:tuning190.normalizeBudget(saved.soloBudget),
@@ -148,7 +150,7 @@ const vehicleTunings=savedVehicleTunings();
 worldState.vehicleTunings = vehicleTunings;
 const race=new TimeTrial(courses[0],savedBike(),driverProfile.vehicle);
 const ui = Object.fromEntries([
-  'sceneHud','intro','timing','timedTitle','progressLabel','checkpointCount','dots','clock','velocity','surfaceType','roadName','courseFacts',
+  'sceneHud','gameMenu','menuButton','stationShortcut','timing','timedTitle','progressLabel','checkpointCount','dots','clock','velocity','surfaceType','roadName','courseFacts',
   'mapScreen','mapReturn','miniButton','bigMap','miniMap','stationList','mapClock','mapNext','mapLegend',
   'mapRouteBuild','routeBuilderPanel','routeBuilderStatus','routeBuildUndo','routeBuildLoop','routeBuildClear','routeBuildApply','routeBuildCopy','routeBuilderCode',
   'riderTag','chairCheer','sprintKeys','gateTag','next','routeWarning','callout','callTitle','callValue','callDetail','callAction',
@@ -167,7 +169,7 @@ const ui = Object.fromEntries([
   'budgetPicker','budgetReadout','budgetHighlight','budgetNotice','soloRulesStatus','raceMode','aiOptions','aiDifficulty','aiCount','aiWins','courseVariants','courseDirection','courseLaps','mapReplay','replayPlay','replaySpeed','replaySeek','replayDetail','settingsWindMode','puddleStatus','workshopLoadouts','loadoutSlots','loadoutStatus','loadoutName','loadoutSave','loadoutReset','bikeSprintSpeed','bikeGravel','bikeStyles','bikeAbility','bikePosture',
   'bikeFrame','frameNote','bikeSprint','sprintNote','motorTuning','vehSlots',
   'vehTopSpeed','vehGravel','vehGrass','vehAbility','saveExport','saveImport','saveFile','saveStatus',
-  'liveDelta','windPill','activityHud','activityTitle','activityDetail','courierTag','courierButton',
+  'liveDelta','windPill','activityHud','activityTitle','activityDetail','courierButton',
   'touchBell',
   'medalButton','medalDialog','medalClose','medalSummary','medalUnlocks','medalSections',
   'settingsSound','soundVolume','soundVolumeValue','settingsCollision','settingsTrafficHints','settingsTraffic','settingsTouchSize','settingsTouchSizeValue','settingsHudScale','settingsHudScaleValue','settingsHudAuto','settingsGuideBtn','guideSettings','friendMultiBar','friendMultiCount','friendMultiPlay',
@@ -191,14 +193,16 @@ subscribeWeather(weather => {
   if (ui.weatherOverlay) ui.weatherOverlay.hidden = !rideWeather[weather].rain;
 });
 let refreshBicycleModels = () => {};
+let menus, previousLaunchEvent;
+const preview = createCoursePreview(race,timeLabel,updateHud);
 const driveInput = createDriveInput(document.querySelector('.touch'), {
-  enabled: () => ready && !settingsOpen && !pendingCampus && !rideClips.playing,
+  enabled: () => ready && !ui.gameMenu.open && !settingsOpen && !pendingCampus && !rideClips.playing,
   touchSize: () => preferences.touchSize,
 });
 export const updateDrive = driveInput.current;
 const clearInput = driveInput.clear;
 const rideClips = createRideClipControls({
-  stage, clearInput, closeMenus: () => { if (settingsOpen) closeSettings(); },
+  stage, clearInput, closeMenus: () => { menus?.dismiss(); if (settingsOpen) closeSettings(); },
   allowed: () => ready && !mapOpen && !pendingCampus && !getOnlineRoom() && !ShadowChase.active && !CampusCourier.active &&
     (race.phase === 'free' || race.phase === 'done'),
 });
@@ -261,7 +265,7 @@ function rebuildCourseHud() {
   setRawText(ui.courseFacts,distance);
   updateElevationMap();
   const goldTime=timeLabel(race.medalTimes.gold);
-  setRawText(ui.goldGoal,event.stages?message`${count} 个赛段 · 金牌 ${goldTime}`:message`${count} 个检查点 · 金牌 ${goldTime}`);
+  setRawText(ui.goldGoal,event.stages?message`${count} 个赛段，金牌 ${goldTime}`:message`${count} 个检查点，金牌 ${goldTime}`);
   setText(ui.progressLabel,event.stages?'赛段':'检查点');
   setText(ui.mapCourse,race.phase==='free'?'校内外道路':courseTitle(event));
   ui.stationList.replaceChildren();ui.dots.replaceChildren();
@@ -282,6 +286,7 @@ function rebuildCourseHud() {
 export function updateHud() {
   applyPendingSaveVehicle();
   updateTravelButton();
+  ui.stationShortcut.hidden = ui.travel.hidden || ui.travel.disabled || !atTravelPoint() || mapOpen;
   const now = performance.now();
   const campus = getActiveCampus();
   const online = Boolean(getOnlineRoom());
@@ -294,19 +299,18 @@ export function updateHud() {
   const freeRiding = !trial && !onlineChasing;
   const enteringFinish = previousPhase !== 'done';
   const chaseHud = chasing ? getChaseHud(ShadowChase, timeLabel, race.paused) : getOnlineChaseHud(onlineChaseView, timeLabel);
-  const activity = chaseHud?.activity ?? (!online && freeRiding ? getCourierHud(CampusCourier, race.rider, campus, now) : null);
+  courierControls.navigate();
   const event=race.event,gates=event.gates,checkpointCount=gates.length-2;
   const leg=trial?activeStage(event,race.nextGate):null;
   setRawText(ui.riderTag,driverProfile.name);
   const opponent=race.opponent;
   const cyan = trial ? message`，青色是${opponent ? ghostLabel(opponent) : translate('影子')}` : '';
-  setRawText(ui.mapLegend,district ? translate('1 / 2 触发区 · A / B 出口') : message`橙色是${driverProfile.name}${cyan}`);
+  setRawText(ui.mapLegend,district ? translate('触发区 1、2 出口 A、B') : message`橙色是${driverProfile.name}${cyan}`);
   ui.friendReady.hidden=trial||!opponent;
   if (!ui.friendReady.hidden) {
     const totalGhosts = 1 + (race.extraOpponents?.length ?? 0);
     const label = ghostLabel(opponent);
-    setRawText(ui.friendReady,(totalGhosts>1?message`${label} 等 ${totalGhosts} 条影子`:label)+' · '+timeLabel(opponent.time)+' · '+
-      translate(vehicleChoices[opponent.vehicle].name)+' · '+courseTitle(event));
+    setRawText(ui.friendReady,(totalGhosts>1?message`${label} 等 ${totalGhosts} 条影子`:label)+'  '+timeLabel(opponent.time));
   }
   ui.friendExport.hidden=!timed||race.phase!=='done'||!race.lastRun||race.lastRun.unranked||Boolean(race.practice);
   ui.reviewMapButton.hidden=!timed||race.phase!=='done'||!race.lastRun||Boolean(race.practice);
@@ -315,7 +319,7 @@ export function updateHud() {
   ui.seedButton.hidden=!hasSeedCourses(campus);
   ui.routeCodeButton.hidden=!ui.seedButton.hidden;
   ui.onlineButton.disabled=!online&&Boolean(pendingCampus||race.phase==='race'||race.phase==='count');
-  setText(ui.onlineButton,online?'房间':'联机');
+  setText(ui.onlineButton.querySelector('span'),online?'房间':'联机');
   ui.friendButton.disabled=ui.seedButton.disabled=ui.routeCodeButton.disabled=ui.coursePicker.disabled=ui.medalButton.disabled=online||race.phase==='race'||race.phase==='count'||ShadowChase.isRunning();
   if(ui.courierButton) {
     ui.courierButton.hidden=online||trial;
@@ -323,11 +327,11 @@ export function updateHud() {
   }
   courierControls.render();
   ui.raceMode.disabled=online||trial||Boolean(race.opponent);
-  updateRaceOptions(ui, race, online||trial||Boolean(pendingCampus));
+  updateRaceOptions(ui, race, online||trial||Boolean(pendingCampus), preview.event);
   if(!online&&!trial) {
     const {over,illegal}=soloBudget(race);
     ui.soloRulesStatus.hidden=!over&&!illegal;
-    setText(ui.soloRulesStatus,over?message`超预算 ¥${over} · 到车库调整`:illegal?'娱乐改装 · 本场不计榜':'');
+    setText(ui.soloRulesStatus,over?message`超预算 ¥${over}，去车库调整`:illegal?'娱乐改装不计榜':'');
   } else ui.soloRulesStatus.hidden=true;
   const exitLabel = online ? '' : localActivityExitLabel(race.phase, ShadowChase);
   ui.startTrial.disabled = !ready || online;
@@ -335,30 +339,30 @@ export function updateHud() {
   ui.exitActivity.hidden = !exitLabel;
   if (exitLabel) setText(ui.exitActivity, exitLabel);
   ui.pause.disabled=online||race.phase==='done'||(chasing&&!ShadowChase.isRunning());
+  ui.pause.hidden = online || !trial || ui.pause.disabled;
   const liveRank=timed&&race.phase==='race'?(online?onlineRaceRank(now):aiRank(race)):null;
   ui.onlineRank.hidden=!liveRank;
   if (liveRank) {
-    const gap = liveRank.gapMeters ? message` · 落后 ${liveRank.gapMeters} 米` : liveRank.rank===1 ? translate(' · 领跑') : '';
+    const gap = liveRank.gapMeters ? message` 落后 ${liveRank.gapMeters} 米` : liveRank.rank===1 ? translate(' 领跑') : '';
     setRawText(ui.onlineRank,message`第 ${liveRank.rank} / ${liveRank.total} 名`+gap);
   }
-  if (previousPhase !== race.phase || previousPaused !== race.paused || previousChasePhase !== ShadowChase.phase || previousLaunchMode !== launchMode || onlineChasing !== previousOnlineChasing) {
+  if (previousPhase !== race.phase || previousPaused !== race.paused || previousChasePhase !== ShadowChase.phase || previousLaunchMode !== launchMode || previousLaunchEvent !== preview.event || onlineChasing !== previousOnlineChasing) {
     stage.dataset.phase = chasing ? (ShadowChase.isRunning() ? 'race' : 'done') : onlineChasing ? 'race' : race.phase;
-    ui.intro.hidden = !freeRiding || race.moved || Boolean(activity);
     ui.stationList.hidden = !timed && !mapOpen;
     if (mapOpen && !district) raceReview.renderMapStationExtras();
     setText(ui.mapCourse,trial ? courseTitle(event) : '校内外道路');
 
     updateMapZoom();
-    setText(ui.startTrial,chasing?(ShadowChase.isRunning()?'重新追捕':'再追一次'):race.phase==='done'?'再跑一次':trial?'重新开始':launchMode==='chase'?'开始追捕':opponent?'开始对战':event.stages?'开始耐力赛':'开始计时赛');
+    setText(ui.startTrial,chasing?(ShadowChase.isRunning()?'重新追捕':'再追一次'):race.phase==='done'?'再跑一次':trial?'重新开始':launchMode==='chase'?'开始追捕':opponent && preview.event===event?'开始对战':preview.event.stages?'开始耐力赛':'开始计时赛');
     setText(ui.pause,race.paused ? '继续' : '暂停');
     ui.pause.setAttribute('aria-pressed',String(race.paused));
     previousPhase = race.phase;
     previousPaused = race.paused;
     previousChasePhase = ShadowChase.phase;
     previousLaunchMode = launchMode;
+    previousLaunchEvent = preview.event;
     previousOnlineChasing = onlineChasing;
   }
-  if (freeRiding && (race.moved || activity)) ui.intro.hidden = true;
   if (previousGate !== race.nextGate) {
     const passed = clamp(race.nextGate - 1,0,checkpointCount);
     const stages=event.stages, completed=stages?stages.filter(s=>s.finishGate<race.nextGate).length:passed;
@@ -383,7 +387,7 @@ export function updateHud() {
   const clock = timeLabel(race.elapsed);
   setText(ui.clock,clock);
   setText(ui.mapClock,district ? timeLabel(onlineChaseView.snap.remainingMs) : trial ? clock : '');
-  setText(ui.best,race.best === null ? '—' : timeLabel(race.best));
+  if (!preview.active) setText(ui.best,race.best === null ? '—' : timeLabel(race.best));
   const lastGap=race.lastGap;
   setRawText(ui.ghostName,ghostLabel(race.reference));
   setText(ui.splitGap,lastGap===null?'等待分段':message`总差 ${deltaLabel(lastGap)}`);
@@ -399,24 +403,24 @@ export function updateHud() {
   const routeProgress=leg&&race.phase==='race'?race.progressEstimate:0;
   const remaining=race.phase==='done'?0:Math.max(0,event.length-routeProgress);
   const remainingLabel=remaining>=1000?message`${(remaining/1000).toFixed(2)} 公里`:message`${Math.ceil(remaining)} 米`;
-  const timedName=race.practice?message`区间单练 · ${checkpointLabel(race.practice.name)}`:
+  const timedName=race.practice?message`区间单练 ${checkpointLabel(race.practice.name)}`:
     translate(online?'联机竞速':opponent?'友人对战':campus==='ucl'?(leg?'伦敦耐力赛':'伦敦特别赛'):(leg?'耐力赛':'计时赛'));
-  setRawText(ui.timedTitle,leg&&race.onGuide?message`${timedName} · 余 ${remainingLabel}`:timedName);
+  setRawText(ui.timedTitle,leg&&race.onGuide?message`${timedName} 余 ${remainingLabel}`:timedName);
   const touch = touchDriving.matches;
-  const navigation = describeRaceNavigation(race, { timed, freeRiding, now, touch });
+  const navigation = describeRaceNavigation(race, { timed, freeRiding, now, touch, online: Boolean(online) });
   if (district) setRawText(ui.mapNext, chaseHud?.activity.detail ?? '');
   else if (navigation.mapHint) setRawText(ui.mapNext, navigation.mapHint);
   else setText(ui.mapNext, race.phase === 'done' ? '完赛' : streetName ??
     mapDefinition(campus).labels.stationHint);
   const callout = chaseHud ? chaseHud.callout : describeRaceCallout(race, { clock, online, timeLabel, friendResult });
   if (online && callout?.mode==='count' && race.rider.usedStockForRound) {
-    callout.detail=[translate('本轮已使用原厂配装'),callout.detail].filter(Boolean).join(' · ');
+    callout.detail=[translate('本轮已使用原厂配装'),callout.detail].filter(Boolean).join(' ');
   }
   if (callout?.review && (enteringFinish || ui.raceReview.hidden)) raceReview.populateRaceReview();
   const onlineCloakReady = Boolean(onlineChaseView?.snap?.active && onlineChaseView.snap.phase === 'race' &&
     onlineChaseView.snap.role === 'runner' && !onlineChaseView.snap.isCaught && getOnlineRoom()?.state?.format === 'chase');
   sceneHud.render({
-    panel: timed ? { mode: 'timed' } : activity,
+    panel: timed ? { mode: 'timed' } : chaseHud?.activity ?? null,
     route: navigation.route, warning: chaseHud?.warning || navigation.warning,
     ...describeCheckpoint(race, timed && !mapOpen),
     touchBell: onlineCloakReady, callout,
@@ -480,6 +484,10 @@ function beginOnlineChaseRound(district,build) {
 
 function startTrial() {
   if (!ready||getOnlineRoom()||pendingCampus||race.event.campus!==getActiveCampus()) return;
+  if (preview.active) {
+    if (preview.event.campus !== getActiveCampus() || (preview.event !== race.event && ui.coursePicker.disabled)) return;
+    preview.commit(selectCourse);
+  }
   if (race.practice) { raceReview.startSectorPractice(race.practice.fromGate, race.practice.toGate); return; }
   beginTrial({ mode: ui.raceMode?.value, difficulty: ui.aiDifficulty?.value, aiCount: ui.aiCount?.value });
 }
@@ -531,6 +539,7 @@ function beginTrialWithReason(selection) {
     }
     return attempt;
   }
+  menus?.dismiss();
   rideSession.syncWeather();
   refreshBicycleModels();
   zoomMap = false; cameraRevision++;
@@ -756,7 +765,8 @@ function selectCourse(event,opponent=null,extraOpponents=[]) {
 }
 
 function initInput() {
-  installRaceOptions(ui, race, selectCourse, updateHud);
+  const choose = event => preview.active ? preview.browse(event) : selectCourse(event);
+  installRaceOptions(ui, () => preview.event, choose, updateHud);
   ui.travel.addEventListener('click',medalTravel.requestTravel);
   ui.travelClose.addEventListener('click',()=>ui.travelDialog.close());
   ui.travelDialog.addEventListener('close',()=>{clearInput();priorTimestamp=undefined;ui.travel.focus();});
@@ -764,7 +774,7 @@ function initInput() {
   ui.coursePicker.addEventListener('change',()=>{
     const next=availableCourses(getActiveCampus()).find(event=>event.id===ui.coursePicker.value);
     if(!next||getOnlineRoom()||pendingCampus||race.phase==='race'||race.phase==='count') {ui.coursePicker.value=race.event.id;return;}
-    selectCourse(next);
+    choose(next);
   });
   ui.reviewMapButton.addEventListener('click',()=>{
     setShowMapComparison(true);
@@ -783,7 +793,7 @@ function initInput() {
     if (getOnlineRoom()) void triggerOnlineChaseCloak();
   };
   ui.touchBell?.addEventListener('click', () => { ringBell(); focusStage(); });
-  ui.mapReturn.addEventListener('click',() => { openMap(false); focusStage(); });
+  ui.mapReturn.addEventListener('click',() => { openMap(false); focusStage(); menus.returnFromMap(); });
   ui.cameraToggle.addEventListener('click',() => { settings.cycleCamera(); focusStage(); });
   ui.miniButton.addEventListener('click',() => { openMap(true); focusStage(); });
   const isNativeFormControl = target => target instanceof Element &&
@@ -797,7 +807,7 @@ function initInput() {
     if(event.code==='Escape'&&!event.repeat) {
       if (event.defaultPrevented) return;
       event.preventDefault();
-      if(settingsOpen) closeSettings(); else openSettings();
+      if (mapOpen) ui.mapReturn.click(); else menus.open();
       return;
     }
     if(settingsOpen||pendingCampus||event.defaultPrevented||isNativeFormControl(event.target)) return;
@@ -810,7 +820,7 @@ function initInput() {
     }
     if (event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
     if (event.code === 'KeyV') { event.preventDefault(); settings.cycleCamera(); }
-    else if (event.code === 'KeyM') openMap(!mapOpen);
+    else if (event.code === 'KeyM') { if (mapOpen) ui.mapReturn.click(); else openMap(true); }
     else if (event.code === 'KeyR') startTrial();
     else if (event.code === 'KeyP') pauseTrial();
     else if (event.code === 'KeyF') recoverTrial();
@@ -825,7 +835,7 @@ function initInput() {
     priorTimestamp = undefined;
     if (document.hidden) {
       clearInput();
-      if (!settingsOpen && (race.phase === 'race' || race.phase === 'count')) setTrialPaused(true);
+      if (!settingsOpen && !ui.gameMenu.open && (race.phase === 'race' || race.phase === 'count')) setTrialPaused(true);
       updateHud();
     }
   });
@@ -890,11 +900,15 @@ async function run() {
     resetView:()=>{cameraRevision++;priorTimestamp=undefined;openMap(false);focusStage();}});
   const stories=installStoryWorkshop({career,race,openSettings,closeSettings,clearInput,focusStage,builtins:[school.work]});
   const phone=installPhone({race,career,source:()=>school.phone??stories.phone,
-    status:()=>school.controls?school.status:stories.phone?.status(),controls:()=>school.controls,mapControls,mapOpen:()=>mapOpen,focusStage,setPaused:setTrialPaused,
+    status:()=>school.controls?school.status:courierControls.status()??stories.phone?.status(),controls:()=>school.controls,mapControls,mapOpen:()=>mapOpen,focusStage,setPaused:setTrialPaused,
     available:()=>ready&&!pendingCampus&&!settingsOpen&&!rideClips.playing&&!school.dialogue&&!stories.dialogue&&!ShadowChase.active,
     resetInput:()=>{driveInput.releaseControls();priorTimestamp=undefined;}});
-  installMenus(race, getActiveCampus);
-  document.body.classList.add('rcReady');
+  menus = installMenus(race, {
+    campus:getActiveCampus, online:()=>Boolean(getOnlineRoom()), timeLabel,
+    ready:()=>ready&&!pendingCampus&&!rideClips.playing&&!school.dialogue&&!stories.dialogue,
+    resetInput:()=>{ clearInput(); if (!getOnlineRoom()) priorTimestamp=undefined; },
+    preview:preview.render, discard:preview.discard,
+  });
   setActiveWeather(preferences.weather);
   void initCustomSounds();
   if (desktopInstallId) await desktopStartup;
@@ -956,7 +970,7 @@ async function run() {
   const cheer=chairCheerClock();
   const onlineTags = [ui.onlineTag0, ui.onlineTag1, ui.onlineTag2];
   const labels = createProjectedLabels([
-    ui.riderTag, ui.friendTag, ...onlineTags, ui.chairCheer, ui.courierTag, ui.gateTag,
+    ui.riderTag, ui.friendTag, ...onlineTags, ui.chairCheer, ui.gateTag,
   ]);
   function ghostMeshes(ghost,limbMesh=models.ghostLimbs) {
     if (!ghost || length(subtract(ghost.position,race.rider.position))>65) return [];
@@ -1085,13 +1099,9 @@ async function run() {
     for(const [index,rival] of aiRiders.entries()) {
       if(roomLimbs[index]) trafficModels.push(...ghostMeshes(rival,roomLimbs[index]));
     }
-    if(!getOnlineRoom()&&race.phase==='free'&&CampusCourier.active&&CampusCourier.target&&CampusCourier.campus===getActiveCampus()) {
-      for (const order of CampusCourier.activeOrders()) {
-        const tp = order.p;
-        trafficModels.push([courierBeacon,placement([tp[0],tp[1],tp[2]],0,waterTime*1.5,0)]);
-      }
-    }
-    const destination=school.target??stories.target;
+    const dropoff=!getOnlineRoom() && race.phase==='free' && CampusCourier.active &&
+      CampusCourier.campus===getActiveCampus() ? CampusCourier.target?.p : null;
+    const destination=school.target??stories.target??dropoff;
     if(destination) trafficModels.push([courierBeacon,placement(destination,0,waterTime*1.5,0)]);
     if(currentWeather().rain&&!world.rainPuddles) {
       world.rainPuddles=[[new gpu.Mesh(rainPuddleShape(getActiveCampus())),placement([0,0,0],0,0,0)]];
@@ -1128,8 +1138,8 @@ async function run() {
       const remote=extraRiders[i], tag=onlineTags[i];
       if (!tag) continue;
       if (!onlineChaseView?.district && remote && length(subtract(remote.position,p))<maxTagDist) {
-        const baseLabel = remote.tagLabel ?? (remote.skill ? `${remote.name} · ${translate(remote.skill)}` : remote.name||DEFAULT_RIDER_NAME);
-        setRawText(tag, remote.tagLabel ? message`${remote.name} · ${Math.round(remote.chaseDistance)}m` : baseLabel);
+        const baseLabel = remote.tagLabel ?? (remote.skill ? `${remote.name} ${translate(remote.skill)}` : remote.name||DEFAULT_RIDER_NAME);
+        setRawText(tag, remote.tagLabel ? message`${remote.name} ${Math.round(remote.chaseDistance)}m` : baseLabel);
         const tagY=remote.vehicle==='chair'?1.57:1.96;
         labels.place(tag, add(remote.position,[0,tagY,0]));
       }
@@ -1138,10 +1148,6 @@ async function run() {
     if(remark && !firstPerson) {
       setText(ui.chairCheer,remark);
       labels.place(ui.chairCheer, transform(root,[-.08,tagHeight+.31,0]));
-    }
-    if(!getOnlineRoom()&&race.phase==='free'&&CampusCourier.active&&CampusCourier.target&&CampusCourier.campus===getActiveCampus()&&ui.courierTag) {
-      setRawText(ui.courierTag,message`闪送 · ${translate(CampusCourier.target.name)}`);
-      labels.place(ui.courierTag, add(CampusCourier.target.p,[0,7.5,0]));
     }
     const gates=race.event.gates,gate=gates[race.nextGate];
     if (race.phase === 'race' && gate && length(subtract(p,gate.p)) < 96) {
@@ -1228,11 +1234,11 @@ async function run() {
     const { wallTime, dt } = frameTime(now, priorTimestamp);
     if(mapOpen) updateMapReplay(dt);
     priorTimestamp = now;
-    if(!race.paused&&!settingsOpen&&!rideClips.playing) waterTime+=dt;
+    if(!race.paused&&!settingsOpen&&!ui.gameMenu.open&&!rideClips.playing) waterTime+=dt;
     const chaseSnap = getOnlineRoom() ? getOnlineChaseSnapshot(now) : null;
     if(chaseSnap?.active) rideSession.syncChaseClock(now,dt);
     const roomRacing = getOnlineRoom()?.state.phase==='race' && !getOnlineRoom().retired && (race.phase!=='free' || Boolean(chaseSnap?.active));
-    const freeRunning = !stories.dialogue&&!rideClips.playing&&!getOnlineRoom()&&!settingsOpen&&!pendingCampus&&!ui.seedDialog.open&&!ui.friendDialog.open&&!ui.onlineDialog.open&&!ui.medalDialog?.open&&!ui.travelDialog.open;
+    const freeRunning = !ui.gameMenu.open&&!stories.dialogue&&!rideClips.playing&&!getOnlineRoom()&&!settingsOpen&&!pendingCampus&&!ui.seedDialog.open&&!ui.friendDialog.open&&!ui.onlineDialog.open&&!ui.medalDialog?.open&&!ui.travelDialog.open;
     const chaseLocked = (!getOnlineRoom() && ShadowChase.phase === 'headstart') ||
       Boolean(chaseSnap && (chaseSnap.phase === 'count' || chaseSnap.hunterLocked || chaseSnap.isCaught));
     const riding = (roomRacing || freeRunning) && !travelling && !mapOpen && !settingsOpen &&
@@ -1242,7 +1248,7 @@ async function run() {
     const width = stage.clientWidth, height = stage.clientHeight;
     const requestedScale = requestedRenderScale(preferences.resolution, preferences.fixedShortEdge, width, height, devicePixelRatio || 1, adaptiveQuality.scale);
     const dpr = Math.min(requestedScale, gpu.maxWidth / (width || 1), gpu.maxHeight / (height || 1));
-    driveInput.pollGamepad(now, race.rider, (roomRacing || freeRunning) && !race.paused && !chaseLocked && !mapOpen);
+    driveInput.pollGamepad(now, race.rider, !ui.gameMenu.open && (roomRacing || freeRunning) && !race.paused && !chaseLocked && !mapOpen);
     const simulationStart = performance.now();
     const schoolStep=riding?dt:0;
     if(school.riding&&!school.dialogue) race.freeClock+=schoolStep;
@@ -1254,7 +1260,7 @@ async function run() {
     school.tick(schoolStep);
     stories.tick(schoolStep);
     const simulationMs = performance.now() - simulationStart;
-    if (typeof updateRideAudio === 'function') updateRideAudio(race.rider, dt, !rideClips.playing && !settingsOpen && !race.paused && !mapOpen && !pendingCampus && !school.dialogue,school.ambience);
+    if (typeof updateRideAudio === 'function') updateRideAudio(race.rider, dt, !ui.gameMenu.open && !rideClips.playing && !settingsOpen && !race.paused && !mapOpen && !pendingCampus && !school.dialogue,school.ambience);
     const progressChanged = previousPhase !== race.phase || previousPaused !== race.paused || previousGate !== race.nextGate || previousChasePhase !== ShadowChase.phase;
     const graphicsChanged = renderedSettings !== graphicsRevision || width !== lastStageWidth ||
       height !== lastStageHeight || Math.round(width * dpr) !== canvas.width ||
@@ -1274,7 +1280,7 @@ async function run() {
     }
     const sceneMs = performance.now() - sceneStart;
     if (updates.map) {
-      renderCampusMap(map, race, !mapOpen, mapOpen && zoomMap, mapControls.currentOverlay(),school.line??stories.line);
+      renderCampusMap(map, race, !mapOpen, mapOpen && zoomMap, mapControls.currentOverlay(),school.line??courierControls.line??stories.line);
       lastMap = map;
       lastMapAt = now;
     }
@@ -1335,7 +1341,7 @@ async function run() {
     },
     failed(error) {
       console.error(error);
-      unavailable('当前浏览器无法启动 3D。请用支持 WebGL 2 的浏览器打开，或查看俯视地图。');
+      unavailable('无法启动 3D。请换支持 WebGL 2 的浏览器，或查看俯视地图。');
     },
   });
   if (!touchDevice) window.requestIdleCallback?.(medalTravel.preloadDestinations);

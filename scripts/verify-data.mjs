@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { displayNames } from '../src/data/interface.js';
+import { translate } from '../src/ui/language.js';
 import { englishText } from '../src/data/english-text.js';
 import { knownCameraView, knownHudScale, knownSoundVolume, knownTouchSize } from '../src/data/interface.js';
 import { knownLaunchMode } from '../src/data/modes.js';
@@ -527,13 +529,23 @@ try {
 }
 
 if (!process.argv.includes('--rules-only')) verifyRiderSkins();
+for (const [name, caption] of displayNames) {
+  assert.equal(translate(name), caption);
+  assert.doesNotMatch(caption, /·/);
+}
+assert.equal(translate('深圳大学 · 粤海校区'), '深圳大学粤海校区');
+assert.equal(translate('华南 · 栖霭湖山道'), '栖霭湖山道');
+assert.equal(translate('小林 · 摄影社'), '小林 · 摄影社');
+for (const [key, value] of Object.entries(englishText)) {
+  assert.deepEqual(value.match(/\{\d+\}/g)?.sort() ?? [], key.match(/\{\d+\}/g)?.sort() ?? [], key);
+}
 
 for (const key of [
-  '当前为 HTTPS 网页，浏览器会拦截明文 HTTP 房主地址。请改用桌面版「启动游戏.bat」或由房主提供 HTTPS 联机地址。',
+  '此页不能连 HTTP 地址。请向房主索取 HTTPS 地址，或用桌面版「启动游戏.bat」。',
   '连接联机服务超时，请检查房主是否在线、防火墙放行或代理设置。',
   '无法连接本机联机服务。请通过「启动游戏.bat」重启游戏，并检查代理是否绕过 127.0.0.1 或防火墙是否放行。',
   '无法连接房主地址，请确认房主已开房、IP/端口正确，且未被防火墙或代理拦截。',
-  '当前在线网页为静态站点，无法直接开房。请下载桌面版并通过「启动游戏.bat」建房，或填入 HTTPS 房主地址加入。',
+  '网页版不能建房。用桌面版「启动游戏.bat」建房，或填 HTTPS 房主地址加入。',
   '离线网页模式无法在本机建房。请下载内置 Node.js 的 Windows 完整版并通过「启动游戏.bat」打开（或安装 Node.js 22+）。',
   '当前为离线网页模式，无法在本机建房。请通过「启动游戏.bat」打开游戏（Windows 完整版已内置 Node.js，或自备 Node.js 22+）；若要加入好友，请填入房主 IP 和房间码。',
 ]) {

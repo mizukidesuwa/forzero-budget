@@ -111,6 +111,7 @@ assert.ok(full.browser.includes('campus-browser'));
 planned(['src/data/gdut.js','src/world/maps/zzu.js'], ['campuses','campus-activities','campus-routes','campus-rivals','maps','runtime-parity','map-assets-perf']);
 planned(['src/world/maps/campuses/layout.js'], ['campus-browser'], {release:true});
 assert.ok(full.browser.includes('ui'));
+planned(['src/ui/course-preview.js'], ['browser-startup','ui']);
 planned(['src/ui/course-trace.js','src/styles/launch.css'], ['browser-startup','ui']);
 assert.ok(full.browser.includes('ride-audio') && full.browser.includes('map-package-browser'));
 assert.deepEqual(full.localPerformance, ['player-performance', 'performance']);

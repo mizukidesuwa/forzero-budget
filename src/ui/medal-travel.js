@@ -57,11 +57,11 @@ export function createMedalTravelController({
       const title = document.createElement('strong');
       title.textContent = courseTitle(event);
       const sub = document.createElement('small');
-      sub.textContent = message`当前规则最佳 ${currentTime === null ? '—' : timeLabel(currentTime)} · 紫 ${timeLabel(authorMs)} / 金 ${timeLabel(goldMs)}`;
+      sub.textContent = message`当前规则最佳 ${currentTime === null ? '—' : timeLabel(currentTime)} 紫牌 ${timeLabel(authorMs)} 金牌 ${timeLabel(goldMs)}`;
       info.append(title, sub);
       if (medal?.historical) {
         const prior = document.createElement('small');
-        prior.textContent = message`历史${translate(MEDAL_LABELS[medal.tier])} · 原门槛 ${timeLabel(medal.thresholds[medal.tier])}`;
+        prior.textContent = message`历史${translate(MEDAL_LABELS[medal.tier])} 原门槛 ${timeLabel(medal.thresholds[medal.tier])}`;
         info.append(prior);
       }
       if (history.length) {
@@ -69,19 +69,19 @@ export function createMedalTravelController({
         const summary = document.createElement('summary');
         summary.textContent = history[0].reason === '规则未核实'
           ? message`旧版最佳 ${timeLabel(history[0].run.time)}`
-          : message`旧版最佳 ${timeLabel(history[0].run.time)} · ${translate(historyReasonLabel(history[0].reason))}`;
+          : message`旧版最佳 ${timeLabel(history[0].run.time)} ${translate(historyReasonLabel(history[0].reason))}`;
         const list = document.createElement('ul');
         for (const result of history) {
           const { vehicle, run, reason, medals } = result;
           const item = document.createElement('li');
           const heading = document.createElement('strong');
-          heading.textContent = `${translate(vehicleChoices[vehicle].name)} · ${timeLabel(run.time)} · ${translate(historyReasonLabel(reason))}`;
+          heading.textContent = `${translate(vehicleChoices[vehicle].name)} ${timeLabel(run.time)} ${translate(historyReasonLabel(reason))}`;
           const splits = document.createElement('small');
           splits.textContent = message`分段 ${run.splits.map(timeLabel).join(' / ')}`;
           item.append(heading, splits);
           for (const award of medals) {
             const receipt = document.createElement('small');
-            receipt.textContent = message`历史${translate(MEDAL_LABELS[award.tier])} · 原门槛 ${timeLabel(award.thresholds[award.tier])}`;
+            receipt.textContent = message`历史${translate(MEDAL_LABELS[award.tier])} 原门槛 ${timeLabel(award.thresholds[award.tier])}`;
             item.append(receipt);
           }
           list.append(item);
@@ -114,12 +114,12 @@ export function createMedalTravelController({
   function renderMedalDialog() {
     if (!ui.medalDialog) return;
     const stats = courseMedalSummary();
-    setText(ui.medalSummary, message`完成 ${stats.cleared}/${stats.total} · 紫牌 ${stats.authorCount} · 金牌 ${stats.goldPlus - stats.authorCount} · 银牌 ${stats.silverPlus - stats.goldPlus} · 铜牌 ${stats.bronzePlus - stats.silverPlus}`);
+    setText(ui.medalSummary, message`完成 ${stats.cleared}/${stats.total} 紫 ${stats.authorCount} 金 ${stats.goldPlus - stats.authorCount} 银 ${stats.silverPlus - stats.goldPlus} 铜 ${stats.bronzePlus - stats.silverPlus}`);
     const ameOk = isPaintUnlocked('amethyst', stats);
     const obsOk = isPaintUnlocked('obsidian', stats);
-    const amethyst = ameOk ? translate('（已解锁）') : message`（需 6 金+ 或 1 紫 · 当前 ${stats.goldPlus}/6）`;
+    const amethyst = ameOk ? translate('（已解锁）') : message`（需 6 金+ 或 1 紫 当前 ${stats.goldPlus}/6）`;
     const obsidian = translate(obsOk ? '（已解锁）' : '（需 1 枚紫牌）');
-    setRawText(ui.medalUnlocks, message`限定车漆：紫水晶${amethyst} · 暗曜金${obsidian}`);
+    setRawText(ui.medalUnlocks, message`限定车漆：紫水晶${amethyst} 暗曜金${obsidian}`);
     const canJump = !getOnlineRoom() && !getPendingCampus() && race.phase !== 'race' && race.phase !== 'count';
     if (!ui.medalSections) return;
     const sections = [];
@@ -127,7 +127,7 @@ export function createMedalTravelController({
       if (!rows?.length) continue;
       const def = mapDefinition(campusId);
       const baseName = translate(def?.display.name ?? campusId);
-      const customRevision = def && !['szu', 'ucl', 'shunde', 'shunde2', 'gdut', 'zzu','whut'].includes(campusId) ? ` · ${def.mapRevision}` : '';
+      const customRevision = def && !['szu', 'ucl', 'shunde', 'shunde2', 'gdut', 'zzu','whut'].includes(campusId) ? ` ${def.mapRevision}` : '';
       const heading = document.createElement('h3');
       heading.className = 'medal-group-title';
       heading.textContent = message`${baseName}${customRevision}（${rows.length} 条）`;
@@ -159,7 +159,7 @@ export function createMedalTravelController({
     const stats = race.event.elevation;
     ui.elevationPanel.hidden = !stats || (race.phase === 'free' && !getZoomMap());
     if (ui.elevationPanel.hidden) return;
-    setRawText(ui.elevationStats, message`爬升 ${stats.gain.toFixed(1)} m · 下降 ${stats.loss.toFixed(1)} m`);
+    setRawText(ui.elevationStats, message`爬升 ${stats.gain.toFixed(1)} m 下降 ${stats.loss.toFixed(1)} m`);
     const chart = ui.elevationChart, ctx = chart.getContext('2d'), w = chart.width, h = chart.height;
     const maxHeight = Math.max(...stats.profile.map(item => item[1]), .1);
     ctx.clearRect(0, 0, w, h);
@@ -225,7 +225,7 @@ export function createMedalTravelController({
       const label = document.createElement('span'), title = document.createElement('strong');
       const station = document.createElement('small');
       title.textContent = translate(site.name);
-      station.textContent = translate(site.station) + ' · ' + courseTitle(courseByCampus[id]);
+      station.textContent = translate(site.station) + ' ' + courseTitle(courseByCampus[id]);
       label.append(title, station);
       button.append(trace, label);
       button.addEventListener('click', () => {

@@ -1,4 +1,5 @@
 import { getStorage } from '../core/state.js';
+import { displayNames } from '../data/interface.js';
 import { englishText } from '../data/english-text.js';
 
 const storageKey = 'forzero-language';
@@ -12,7 +13,8 @@ let language = 'zh-CN';
 export const getLanguage = () => language;
 
 export function translate(text) {
-  return language === 'en' && Object.hasOwn(englishText, text) ? englishText[text] : text;
+  if (language === 'en' && Object.hasOwn(englishText, text)) return englishText[text];
+  return displayNames.get(text) ?? text;
 }
 
 export function message(parts, ...values) {
@@ -25,22 +27,27 @@ export function message(parts, ...values) {
 }
 
 export function courseTitle(event) {
-  if (language !== 'en') return event.name;
   const base = event.baseCourse ?? event;
+  if (language !== 'en') {
+    const title = base.networkRevision ? base.name.replaceAll(' · ', ' ') : translate(base.name);
+    return [title, event.variant?.direction === 'reverse' && '反向',
+      event.variant?.laps > 1 && event.variant.laps + ' 圈'].filter(Boolean).join(' ');
+  }
   const { direction, laps } = event.variant ?? {};
   const start = translate(base.gates[0].name);
   const finish = translate(base.gates.at(-1).name);
   const title = base.seed ? (base.environment ? `Weekly Challenge ${base.seed}` : `Seeded Race ${base.seed}`) :
-    base.networkRevision ? `Road Route · ${start} → ${finish}` : translate(base.name);
-  return [title, direction === 'reverse' && 'Reverse', laps > 1 && `${laps} Laps`].filter(Boolean).join(' · ');
+    base.networkRevision ? `Road Route ${start} → ${finish}` : translate(base.name);
+  return [title, direction === 'reverse' && 'Reverse', laps > 1 && `${laps} Laps`].filter(Boolean).join(' ');
 }
 
 export function courseDescription(event) {
-  if (language !== 'en' || (!event.seed && !event.networkRevision)) return translate(event.description);
+  if (!event.seed && !event.networkRevision) return translate(event.description);
+  if (language !== 'en') return event.description.replaceAll(' · ', ' ');
   const base = event.baseCourse ?? event;
   const start = translate(base.gates[0].name);
   const finish = translate(base.gates.at(-1).name);
-  return `${start} → ${finish} · ${Math.round(event.length)} m`;
+  return `${start} → ${finish} ${Math.round(event.length)} m`;
 }
 
 export function checkpointLabel(source) {
@@ -56,7 +63,7 @@ function capture(root) {
       if (node.parentElement?.closest('style,script,.brand-zh')) continue;
       const source = node.data.trim();
       if (node.parentElement?.localName === 'title') {
-        const versionedTitle = /^(FORZERO: BUDGET · 有限竞速：地贫线)( \S+)$/.exec(source);
+        const versionedTitle = /^(FORZERO: BUDGET 有限竞速：地贫线)( \S+)$/.exec(source);
         if (versionedTitle) staticBindings.push(() => { node.data = translate(versionedTitle[1]) + versionedTitle[2]; });
       } else if (Object.hasOwn(englishText, source)) {
         const original = node.data;

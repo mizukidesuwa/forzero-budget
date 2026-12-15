@@ -45,7 +45,7 @@ export function installMapPackageControls() {
     return listInstalledMapPackages().find(entry => entryKey(entry) === select.value);
   }
 
-  const identityLabel = () => selectedEntry()?.active ? message`当前地图 · ${select.value}` : select.value;
+  const identityLabel = () => selectedEntry()?.active ? message`当前地图 ${select.value}` : select.value;
   bindText(identity, identityLabel);
   function showIdentity() {
     setText(identity, identityLabel());
@@ -55,7 +55,7 @@ export function installMapPackageControls() {
     const entries = listInstalledMapPackages();
     select.replaceChildren();
     for (const entry of entries) {
-      select.append(new Option(`${entry.name} · ${entry.id} @ ${entry.mapRevision}`, entryKey(entry)));
+      select.append(new Option(`${entry.name} ${entry.id} @ ${entry.mapRevision}`, entryKey(entry)));
     }
     if (entries.some(entry => entryKey(entry) === preferred)) select.value = preferred;
     manage.hidden = !entries.length;
@@ -77,7 +77,7 @@ export function installMapPackageControls() {
   function showInstalled(map) {
     refresh(entryKey(map));
     setText(status, map.deferred
-      ? message`${map.name}（${map.mapRevision}）已安装。从其他地图再次旅行即可使用此修订。`
+      ? message`${map.name}（${map.mapRevision}）已安装。先去别的地图，再回来启用此版本。`
       : message`${map.name}（${map.mapRevision}）已安装。可从旅行站前往。`);
   }
 
@@ -87,7 +87,7 @@ export function installMapPackageControls() {
     const entry = selectedEntry();
     if (!entry) return refresh();
     try { openEditor(entry); }
-    catch (error) { setText(status, message`无法编辑地图 · ${error.message}`); }
+    catch (error) { setText(status, message`无法编辑地图 ${error.message}`); }
   });
 
   exportButton.addEventListener('click', () => {
@@ -109,7 +109,7 @@ export function installMapPackageControls() {
         setTimeout(() => URL.revokeObjectURL(url), mapWorkshopTiming.downloadRevokeMs);
       }
     } catch (error) {
-      setText(status, message`地图导出失败 · ${error.message}`);
+      setText(status, message`地图导出失败 ${error.message}`);
     }
   });
 
@@ -134,7 +134,7 @@ export function installMapPackageControls() {
         ? message`${removed.name}（${removed.mapRevision}）已从地图库移除。离开此地图后生效。`
         : message`${removed.name}（${removed.mapRevision}）已删除。`);
     } catch (error) {
-      setText(status, message`地图删除失败 · ${error.message}`);
+      setText(status, message`地图删除失败 ${error.message}`);
     }
   });
 
@@ -152,7 +152,7 @@ export function installMapPackageControls() {
       if (file.size > mapAuthoringLimits.bytes) throw new Error(message`地图文件上限为 ${mapAuthoringLimits.bytes} 字节。`);
       showInstalled(installMapPackage(await file.text()));
     } catch (error) {
-      setText(status, message`地图导入失败 · ${error.message}`);
+      setText(status, message`地图导入失败 ${error.message}`);
     } finally {
       button.disabled = false;
     }

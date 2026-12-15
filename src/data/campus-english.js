@@ -10,7 +10,7 @@ for(const [title,english,count] of /** @type {[string,string,number][]} */ ([
   ['菊园 # 号楼','Juyuan Hall',6],['长椿路东街 #','Changchun Road East',11],['科学大道南街 #','Science Avenue South',7],
 ])) for(let i=1;i<=count;i++) numbered[title.replace('#',String(i))]=english+' '+i;
 for(const [name,en] of [['北核','North Core'],['南核','South Core']]) {
-  for(let i=1;i<=4;i++) numbered[name+'一号楼 '+i]=en+' 1 · Wing '+i;
+  for(let i=1;i<=4;i++) numbered[name+'一号楼 '+i]=en+' 1 Wing '+i;
   for(let i=2;i<=4;i++) {
     numbered[name+i+'号楼西']=en+' '+i+' West';
     numbered[name+i+'号楼东']=en+' '+i+' East';
@@ -88,7 +88,7 @@ export const campusEnglish=Object.freeze({
   "西区活动楼": "West Activity Centre",
   "西区研究生公寓": "West Postgraduate Hall",
   "教学四号楼北翼": "Teaching Block 4 North",
-  "科技南楼 · 立德 A": "Lide A · South Technology Building",
+  "科技南楼 · 立德 A": "Lide A South Technology Building",
   "求是科技楼 A": "Qiushi A",
   "求是科技楼 B": "Qiushi B",
   "创新科技楼 A": "Innovation A",
@@ -168,7 +168,7 @@ export const campusEnglish=Object.freeze({
   "教学三号楼": "Teaching Block 3",
   "教学四号楼": "Teaching Block 4",
   "教学五号楼": "Teaching Block 5",
-  "广东工业大学 · 大学城校区": "Guangdong University of Technology · University Town",
+  "广东工业大学 · 大学城校区": "Guangdong University of Technology University Town",
   "广工南门站": "GDUT South Gate",
   "广工大学城校区": "GDUT University Town",
   "广工小地图": "GDUT map",
@@ -263,7 +263,7 @@ export const campusEnglish=Object.freeze({
   "东门路口": "East Gate junction",
   "外环东弯": "Outer Ring bend",
   "工学馆南侧": "Engineering South",
-  "郑州大学 · 主校区": "Zhengzhou University · Main Campus",
+  "郑州大学 · 主校区": "Zhengzhou University Main Campus",
   "郑大南门站": "ZZU South Gate",
   "郑大主校区": "ZZU Main Campus",
   "郑大小地图": "ZZU map",

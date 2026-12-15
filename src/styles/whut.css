@@ -44,7 +44,7 @@
   #schoolActions .action {padding:7px 10px;min-height:38px}
 }
 #rideBanner #rideLocation {text-align:left;background:none;border:0;white-space:normal;padding:1px 2px;min-height:34px}
-#rideLocation:disabled {cursor:default}
+#rideLocation:disabled {cursor:default;opacity:1}
 #rideBanner #rideDismiss {font-size:19px;background:none;padding:3px 7px}
 #rideStatus {min-width:0;overflow-wrap:anywhere}
 #schoolTrip:not([hidden]) {flex-shrink:0;gap:5px}
@@ -64,7 +64,7 @@
 }
 .stage:has(#rideBanner:not([hidden]) #schoolSkip:not([hidden])) :is(.speedometer,.touch) {visibility:hidden}
 @media(max-height:500px) and (orientation:landscape) {
-  .stage:has(> :is(#rideBanner,#schoolBoard):not([hidden])) #miniButton {right:auto;left:9px;top:8px;transform-origin:top left}
+  .stage:has(> :is(#rideBanner:not(.courier-navigation),#schoolBoard):not([hidden])) #miniButton {right:auto;left:calc(var(--safe-left) + 8px);top:52px;transform-origin:top left}
 }
 @media(max-width:560px) {
   #rideBanner {top:62px;flex-wrap:wrap;justify-content:center}
@@ -81,3 +81,27 @@
 #schoolArcade #arcadeSkip{right:4%}
 #schoolArcade p{bottom:6%;left:50%;transform:translateX(-50%);padding:8px 19px;border-radius:var(--radius);background:var(--surface);border-left:3px solid var(--accent);font:600 clamp(12px,2.3vh,20px) system-ui;white-space:nowrap}
 #schoolArcade progress{bottom:0;left:0;width:100%;height:4px;accent-color:var(--accent);border:none}
+
+/* One centered strip for the current delivery. Keep the interactive map clear. */
+#rideBanner.courier-navigation {
+  top:calc(10px + var(--safe-top)); border-left-color:var(--signal);
+  max-width:calc(100% - 2 * var(--side-safe) - 260px);
+}
+.courier-navigation #rideArrow,.courier-navigation #rideTarget { color:var(--signal); }
+.courier-navigation #rideHint { color:var(--ink); font-variant-numeric:tabular-nums; }
+@media(max-height:500px) and (orientation:landscape) {
+  .stage:has(#rideBanner.courier-navigation:not([hidden])) #miniButton {
+    right:calc(var(--safe-right) + 8px); top:48px;
+  }
+  .stage:has(#rideBanner.courier-navigation:not([hidden])) .route-hud {
+    right:calc(var(--safe-right) + 15px + var(--mini-width) * var(--hud-scale));
+  }
+  #rideBanner.courier-navigation { top:7px; max-width:calc(100% - 2 * var(--side-safe) - 196px); }
+  #rideBanner.courier-navigation #rideArrow { flex:none; width:21px; }
+}
+@media(max-width:640px) and (orientation:portrait) {
+  #rideBanner.courier-navigation { top:var(--hud-info-top); max-width:calc(100% - 24px); }
+  .stage:has(#rideBanner.courier-navigation:not([hidden])) .hud-navigation {
+    top:calc(var(--hud-info-top) + 66px);
+  }
+}

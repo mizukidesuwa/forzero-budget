@@ -68,7 +68,7 @@ export function storyPhone({story,runner,valid,refresh,start,race}){
       if(!place)return;
       const [x,,z]=race.rider.position;
       const distance=Math.ceil(Math.hypot(place.p[0]-x,place.p[2]-z));
-      return {id:runner.id+':'+view.node.id,title:event.time+'　'+event.title+' · '+place.name,
+      return {id:runner.id+':'+view.node.id,title:event.time+'　'+event.title+'　'+place.name,
         hint:distance+' m',place:'schedule:'+event.id};
     },
     sync(){view=runner.readView();},

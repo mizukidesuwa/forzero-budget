@@ -119,9 +119,9 @@ export function createMapControls({
     const draft = builder.draft;
     if (ui.routeBuilderStatus) {
       if (draft?.valid) {
-        setRawText(ui.routeBuilderStatus, message`${builder.waypoints.length} 点 · ${draft.totalLength}/${draft.maximum} 米 · ${draft.edges.length}/${routeRules.maxEdges} 段`);
+        setRawText(ui.routeBuilderStatus, message`${builder.waypoints.length} 点 ${draft.totalLength}/${draft.maximum} 米 ${draft.edges.length}/${routeRules.maxEdges} 段`);
       } else {
-        const status = draft?.formatError?.(message) ?? translate(draft?.error ?? '点击地图路口串联自定义赛道');
+        const status = draft?.formatError?.(message) ?? translate(draft?.error ?? '点选路口连成赛道');
         setRawText(ui.routeBuilderStatus, status);
       }
     }
@@ -212,7 +212,7 @@ export function createMapControls({
       const hit = pickJunction(layout,event,x,z);
       builder.hover=hit?.id;
       ui.mapPlace.hidden = !hit;
-      if (hit) setRawText(ui.mapPlace, message`路口 · ${translate(hit.label)}`);
+      if (hit) setRawText(ui.mapPlace, message`路口 ${translate(hit.label)}`);
       return;
     }
     if (getActiveCampus() === 'ucl') {
@@ -224,14 +224,14 @@ export function createMapControls({
       if (place) {
         ui.mapPlace.hidden = false;
         const busStop = /^公交 · Stop (.+)$/.exec(place.use);
-        const category = busStop ? message`公交 · Stop ${busStop[1]}` : translate(place.use);
-        setRawText(ui.mapPlace, translate(place.name) + ' · ' + category);
+        const category = busStop ? message`公交站 ${busStop[1]}` : translate(place.use);
+        setRawText(ui.mapPlace, translate(place.name) + ' ' + category);
         return;
       }
     }
     const block = buildingAt(x, z, 0);
     ui.mapPlace.hidden = !block;
-    if (block) setRawText(ui.mapPlace, block.name ? (block.use ? translate(block.name) + ' · ' + translate(block.use) : translate(block.name)) : translate(block.district || '校园楼栋'));
+    if (block) setRawText(ui.mapPlace, block.name ? (block.use ? translate(block.name) + ' ' + translate(block.use) : translate(block.name)) : translate(block.district || '校园楼栋'));
   }
 
   function handleMapClick(event) {
@@ -350,7 +350,7 @@ export function createMapControls({
         await navigator.clipboard.writeText(code);
         if (ui.routeBuilderStatus) setText(ui.routeBuilderStatus, '已复制分享码。');
       } catch {
-        if (ui.routeBuilderStatus) setText(ui.routeBuilderStatus, '请在下方选中并复制分享码。');
+        if (ui.routeBuilderStatus) setText(ui.routeBuilderStatus, '选中并复制下方分享码。');
       }
     });
   }

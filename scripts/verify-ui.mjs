@@ -62,6 +62,12 @@ try {
     `);
   }
   async function checkDestinations(label) {
+    const captions = await evaluate("q('travelChoices').innerText");
+    assert.doesNotMatch(captions, /·/, label);
+    if (await evaluate("document.documentElement.lang === 'en'")) {
+      assert.match(captions, /Tai Tam Tuk/, label);
+      assert.doesNotMatch(captions, /[\p{Script=Han}]/u, label);
+    }
     for(const id of ['tai-tam-tuk','gdut','zzu','whut'])await checkButton(label,id);
   }
   async function checkButton(label,id) {
@@ -75,8 +81,8 @@ try {
     })()`), label + ' must show a clickable '+id+' destination without scrolling');
   }
   async function key(key) {
-    await send('Input.dispatchKeyEvent', { type:'keyDown', key, code:key });
-    await send('Input.dispatchKeyEvent', { type:'keyUp', key, code:key });
+    await send('Input.dispatchKeyEvent', { type:'keyDown', key, code:key, text:key==='Enter'?'\r':undefined, windowsVirtualKeyCode:({Escape:27,Enter:13,ArrowRight:39})[key] });
+    await send('Input.dispatchKeyEvent', { type:'keyUp', key, code:key, windowsVirtualKeyCode:({Escape:27,Enter:13,ArrowRight:39})[key] });
   }
   await send('Page.enable');
   await send('Page.addScriptToEvaluateOnNewDocument', { source:`
@@ -86,6 +92,12 @@ try {
   ` });
   await size(1280, 720);
   await open(desktop);
+  assert.ok(await evaluate("fits() && visible('#menuButton') && !visible('#startTrial') && box('#stage').height===innerHeight"));
+  await capture('ride-zh');
+  await key('Escape');
+  assert.ok(await evaluate("u.gameMenu.open && ['raceCenter','bikeButton','medalButton','settingsButton','rcNav-story','onlineButton'].every(id=>visible('#'+id))"));
+  await capture('menu-zh');
+  await evaluate("click('raceCenter')");
   assert.ok(await evaluate("fits() && visible('#startTrial') && visible('#rcCourseTitle') && title()===f.race.event.name"));
   assert.ok(await evaluate("trace().startsWith('M') && !u.courseFacts.textContent.includes(title())"));
   const redundantWrites = await evaluate(`(async () => {
@@ -105,10 +117,24 @@ try {
   assert.deepEqual(redundantWrites, [], 'Idle labels and display status should not rewrite unchanged visibility');
   await capture('launch-zh');
   const initial = await evaluate('trace()');
+  const before = await evaluate("[f.race.freeClock,f.race.rider.position,f.race.event.id,u.coursePicker.value]");
+  await evaluate("change('coursePicker',u.coursePicker.options[1].value)");
+  assert.deepEqual(await evaluate("[f.race.freeClock,f.race.rider.position,f.race.event.id]"), before.slice(0,3));
+  assert.notEqual(await evaluate('trace()'), initial);
+  await evaluate("change('coursePicker',u.coursePicker.options[0].value)");
   await evaluate("change('courseDirection','reverse')");
   assert.notEqual(await evaluate('trace()'), initial, 'Reverse course must start at the other end');
-  await evaluate("click('settingsButton');change('settingsLanguage','en')");
+  await evaluate("q('rcCurrentBuild').focus();click('rcCurrentBuild')");
+  assert.ok(await evaluate("u.settingsDialog.open && !u.bikeSettings.hidden"));
+  await key('Escape');
+  assert.deepEqual(await evaluate("[u.settingsDialog.open,u.gameMenu.open,visible('#startTrial'),document.activeElement.id,uiErrors]"),[false,true,true,'rcCurrentBuild',[]],'Garage must return to event preview');
+  assert.ok(await evaluate("u.courseDirection.value==='reverse'"));
+  await key('Escape');
+  assert.deepEqual(await evaluate("[f.race.freeClock,f.race.rider.position,f.race.event.id,u.coursePicker.value]"), before);
+  await evaluate("click('settingsButton');change('settingsLanguage','en');click('settingsContinue','raceCenter');change('courseDirection','reverse')");
   assert.match(await evaluate('title()'), /Reverse/);
+  await capture('race-en');
+  await evaluate("click('menuBack','settingsButton')");
   await capture('settings-en');
   await evaluate("u.driverName.value='UI check';document.querySelector('[aria-controls=settingsFiles]').click()");
   assert.ok(await evaluate("visible('#saveExport') && visible('#saveImport') && fits()"));
@@ -116,18 +142,18 @@ try {
   assert.equal(await evaluate('u.driverName.value'), 'UI check', 'Switching groups must preserve edits');
   await evaluate("click('settingsGuideBtn')");
   assert.ok(await evaluate("fits() && visible('#guideSettings h3')"));
-  await evaluate("click('settingsContinue');change('courseDirection','forward');q('rcNav-garage').focus()");
+  await evaluate("click('settingsContinue');q('bikeButton').focus()");
   await key('ArrowRight');
   assert.equal(await evaluate('document.activeElement.id'), 'rcNav-explore');
-  await key('ArrowDown');
-  assert.ok(await evaluate("document.activeElement.id==='rcMap' && visible('#rcRoute')"));
+  await key('Enter');
+  assert.deepEqual(await evaluate("[document.activeElement.id,visible('#rcRoute'),uiErrors]"),['rcMap',true,[]]);
   await key('Escape');
-  assert.deepEqual(await evaluate("[document.activeElement.id,document.querySelector('.rcDrawer').hidden,u.settingsDialog.open]"),
+  assert.deepEqual(await evaluate("[document.activeElement.id,q('rcExplore').hidden,u.settingsDialog.open]"),
     ['rcNav-explore',true,false]);
   await evaluate("click('rcNav-explore','rcRoute')");
   assert.ok(await evaluate("visible('#routeBuilderStatus') && visible('#routeBuildApply') && fits()"));
   await capture('route-workshop');
-  await evaluate("click('mapReturn','rcNav-garage')");
+  await evaluate("click('mapReturn','menuBack','bikeButton')");
   await wait("q('rcChoices').children.length>1", 'Garage did not populate');
   await evaluate("q('rcChoices').children[1].click()");
   assert.ok(await evaluate("fits() && !q('rcInstall').disabled && document.querySelector('#rcCompare .changed') && document.querySelector('.rcBudget .rcDelta')?.textContent.includes('¥')"));
@@ -144,10 +170,10 @@ try {
     click('settingsContinue');
     return [during, u.travel.disabled];
   })()`), [true, false], 'Closing the garage must restore travel before the next animation frame');
-  await evaluate("click('rcNav-challenges','onlineButton')");
+  await evaluate("click('onlineButton')");
   assert.ok(await evaluate("visible('#onlineJoin') && visible('#onlineCreate') && fits()"));
   await capture('online');
-  await evaluate("click('onlineClose','rcNav-explore','rcMedals')");
+  await evaluate("click('onlineClose','medalButton')");
   assert.ok(await evaluate("visible('#medalSections') && fits()"));
   await capture('medals');
   await evaluate("click('medalClose','rcNav-explore','travel');if(!u.travelDialog.open)click('travel')");
@@ -158,11 +184,11 @@ try {
 
   await size(390, 844, true);
   await open(mobile);
-  await evaluate("click('settingsButton');change('settingsLanguage','zh-CN');q('frameDiagnostics').open=true;click('resetFrameReport')");
+  await evaluate("click('menuButton','settingsButton');change('settingsLanguage','zh-CN');q('frameDiagnostics').open=true;click('resetFrameReport')");
   assert.equal(await evaluate("q('frameReport').textContent"), '返回骑行后开始统计。');
-  await evaluate("click('settingsContinue')");
+  await evaluate("click('settingsContinue','menuClose')");
   await evaluate("new Promise(resolve => { let frames=5; function tick() { if (--frames) requestAnimationFrame(tick); else resolve(true); } requestAnimationFrame(tick); })");
-  await evaluate("click('settingsButton')");
+  await evaluate("click('menuButton','settingsButton')");
   assert.ok(await evaluate("q('frameReport').textContent.includes('最长间隔') && fits()"));
   await evaluate("change('settingsLanguage','en')");
   assert.ok(await evaluate("q('frameReport').textContent.includes('Worst gap') && fits()"));
@@ -170,13 +196,18 @@ try {
   const screens = [[390,844],[320,568],[844,390],[568,320]];
   for (const [width, height] of screens) {
     await size(width, height, true);
+    await evaluate("if(!u.gameMenu.open)click('menuButton')");
+    assert.ok(await evaluate("['raceCenter','bikeButton','rcNav-explore','rcNav-story','onlineButton','medalButton','deliveryMenu','workshopMenu','settingsButton'].every(id=>visible('#'+id))"), width+' home tiles');
+    await capture('menu-' + width);
+    await evaluate("click('raceCenter')");
     for (const mode of ['solo','team']) {
       await evaluate("change('raceMode','" + mode + "')");
-      assert.ok(await evaluate("fits() && visible('#startTrial') && visible('#coursePicker') && visible('#rcNav-challenges') && separate('#rcNav-explore','#stage')"),
+      assert.ok(await evaluate("fits() && visible('#startTrial') && visible('#coursePicker') && visible('#menuBack') && visible('#menuClose') && !visible('#raceCenter')"),
         width + '×' + height + ' ' + mode + ' launch alignment');
       if (mode === 'team') assert.ok(await evaluate("visible('#aiDifficulty') && visible('#aiCount')"));
       if (mode === 'solo') await capture('touch-' + width);
     }
+    await evaluate("click('menuBack')");
   }
   await evaluate("change('raceMode','solo');click('rcNav-explore','travel');if(!u.travelDialog.open)click('travel')");
   for (const [width, height] of screens) {
@@ -184,21 +215,47 @@ try {
     await capture('travel-' + width);
     await checkDestinations(width + '×' + height);
   }
-  await evaluate("click('travelClose')");
+  await evaluate("click('travelClose','menuBack')");
   await size(390, 844, true);
   await evaluate("change('raceMode','solo');click('settingsButton');document.querySelector('[aria-controls=settingsInterface]').click()");
-  await evaluate("change('settingsHudScale',150);change('settingsTouchSize',150);click('settingsContinue')");
+  await evaluate("change('settingsHudScale',150);change('settingsTouchSize',150);click('settingsContinue','menuClose')");
   assert.equal(await evaluate("getComputedStyle(document.querySelector('.speedometer')).scale"), '1.5');
+  await size(844,390,true);
+  await evaluate("click('menuButton','deliveryMenu','courierButton')");
+  await wait("u.activityHud.hidden && !q('rideBanner').hidden && q('rideLocation').textContent.includes('m to go') && q('rideHint').textContent.includes('s left') && !q('rideArrow').hidden", 'Courier navigation missing');
+  for (const [left,right] of [[48,48],[48,0],[0,48]]) {
+    await evaluate(`document.documentElement.style.cssText='--safe-left:${left}px;--safe-right:${right}px;--safe-bottom:21px'`);
+    await size(844,390,true);
+    assert.ok(await evaluate("!q('rideBanner').textContent.includes('·') && !document.querySelector('#courierTag') && u.activityHud.hidden"));
+    const cards=['#rideBanner','#miniButton','.speedometer','.stage-controls','#menuButton','.touch-steer','[data-drive=gas]','[data-drive=sprint]'];
+    if(left && right) await capture('courier-safe');
+    assert.deepEqual(await evaluate(`(()=>{const panels=${JSON.stringify(cards)};
+      return panels.flatMap((a,i)=>!visible(a)||box(a).left<${left}||box(a).right>844-${right}||box(a).bottom>390-21?
+        [[a,'unsafe',box(a).toJSON()]]:panels.slice(i+1).filter(b=>!separate(a,b)).map(b=>[a,b]));})()`),[], 'Delivery controls must avoid the cutout and home indicator');
+  }
+  await evaluate("click('menuButton','deliveryMenu','courierButton');document.documentElement.style.cssText=''");
+  await wait("q('rideBanner').hidden", 'Ending delivery clears the active route');
+  await size(390,844,true);
   const gas = await evaluate("(()=>{const b=box('[data-drive=gas]');return {x:b.x+b.width/2,y:b.y+b.height/2,id:1}})()");
   await send('Input.dispatchTouchEvent', { type:'touchStart', touchPoints:[gas] });
   await wait("document.querySelector('[data-drive=gas]').classList.contains('active')", 'Touch did not engage the throttle');
   await send('Input.dispatchTouchEvent', { type:'touchEnd', touchPoints:[] });
   await wait("!document.querySelector('[data-drive=gas]').classList.contains('active')", 'Throttle did not release');
-  await evaluate("click('startTrial');for(let ticks=f.race.countdownTicks+130;ticks>0;ticks--)f.race.step(f.updateDrive());f.updateHud()");
+  await evaluate("click('menuButton','raceCenter','startTrial');for(let ticks=f.race.countdownTicks+130;ticks>0;ticks--)f.race.step(f.updateDrive());f.updateHud()");
   await wait("f.race.phase==='race' && !u.next.hidden", 'Race HUD did not open');
+  await evaluate("click('menuButton')");
+  assert.ok(await evaluate("u.gameMenu.open && visible('#menuRestart') && visible('#exitActivity')"));
+  const stopped=await evaluate('f.race.elapsed');
+  await delay(220);
+  assert.equal(await evaluate('f.race.elapsed'),stopped,'Menu must pause the local clock');
+  await evaluate("click('menuClose')");
+  await wait('f.race.elapsed>'+stopped,'Return resumes the same race');
+  await evaluate("click('pause','menuButton','menuClose')");
+  assert.ok(await evaluate('f.race.paused'), 'Menu must preserve an earlier manual pause');
+  await evaluate("click('pause')");
   for (const [width,height] of [[320,568],[568,320],[844,390],[390,844]]) {
     await size(width, height, true);
-    const regions = ['.speedometer','#timing','#miniButton','.touch-steer','[data-drive=gas]','[data-drive=sprint]','.stage-controls'];
+    const regions = ['#menuButton','.speedometer','#timing','#miniButton','.touch-steer','[data-drive=gas]','[data-drive=sprint]','.stage-controls'];
     const overlap = await evaluate(`(() => {
       if (f.race.paused) u.pause.click();
       if (f.race.paused || f.race.phase !== 'race') throw Error('Expected an active mobile race');

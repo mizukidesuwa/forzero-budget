@@ -109,22 +109,22 @@ try {
   assert.equal(await beta.evaluate('__FORZERO__.preferences.weather'), 'day');
   await beta.evaluate(openWorkshop);
   await importFile(beta, { format: 'ChallengeResult', schemaVersion: 99 },
-    'document.getElementById("budgetChallengeStatus").textContent === "schemaVersion · 文件版本不兼容"');
+    'document.getElementById("budgetChallengeStatus").textContent === "schemaVersion 文件版本不兼容"');
   assert.equal(await beta.evaluate(archiveExpression), null);
   await importFile(beta, challenge, `(${archiveExpression})?.entries.length === 1`);
   const legacyGhost = JSON.parse(readFileSync(new URL('./fixtures/map-regression.json', import.meta.url), 'utf8')).szu.ghost;
   const pending = await beta.evaluate(archiveExpression);
   await importFile(beta, legacyGhost, 'document.getElementById("budgetChallengeStatus").textContent === "预算未核实"');
   await importFile(beta, { format: 'ChallengeResult', schemaVersion: 99, snapshot: { challengeId: challenge.challengeId } },
-    'document.getElementById("budgetChallengeStatus").textContent === "schemaVersion · 文件版本不兼容"');
+    'document.getElementById("budgetChallengeStatus").textContent === "schemaVersion 文件版本不兼容"');
   assert.deepEqual(await beta.evaluate(archiveExpression), pending);
   assert.equal(await beta.evaluate('document.getElementById("budgetChallengeBoard").children.length'), 0);
   const unframed = { tyres: 'stock', gears: 'short', brakes: 'stock', sprint: 'burst' };
   const rejectedBuilds = [
-    [unframed, 'parts.frame · 缺少配件槽位'],
-    [{ ...unframed, frame: 'unknown-frame' }, 'parts.frame · 该车型的槽位中没有此配件'],
-    [{ ...unframed, frame: 'stock', gears: 'long', sprint: 'endurance' }, 'parts · 超预算 ¥20'],
-    [{ ...unframed, frame: 'gravity' }, 'parts · 装有违禁魔改件'],
+    [unframed, 'parts.frame 缺少配件槽位'],
+    [{ ...unframed, frame: 'unknown-frame' }, 'parts.frame 该车型的槽位中没有此配件'],
+    [{ ...unframed, frame: 'stock', gears: 'long', sprint: 'endurance' }, 'parts 超预算 ¥20'],
+    [{ ...unframed, frame: 'gravity' }, 'parts 装有违禁魔改件'],
   ];
   for (const [parts, expected] of rejectedBuilds) {
     const launch = await beta.evaluate(`(() => {
@@ -229,7 +229,7 @@ try {
       rows: document.getElementById('budgetChallengeBoard').children.length,
       entry: (${archiveExpression}).entries.find(({challenge}) => challenge.challengeId === select.value) };
   })()`);
-  assert.deepEqual(missingMap, { message: `routeRef · 无法重建 ${campus} 的路线，所需地图修订为 ${missingRevision}`,
+  assert.deepEqual(missingMap, { message: `routeRef 无法重建 ${campus} 的路线，所需地图修订为 ${missingRevision}`,
     disabled: true, rows: 2, entry: historical });
 
   const fresh = await whileLoading([alpha, beta], newProfile);

@@ -1,7 +1,7 @@
 // @ts-check
 import { setText } from './language.js';
 
-/** @typedef {{mode: 'courier' | 'shadow-chase' | 'online-chase', title: string, detail: string}} HudActivity */
+/** @typedef {{mode: 'shadow-chase' | 'online-chase', title: string, detail: string}} HudActivity */
 /** @typedef {{mode: 'paused' | 'count' | 'race' | 'done', title: string, value: string, detail?: string, action?: string, large?: boolean, review?: boolean}} HudCallout */
 /** @typedef {{text: string, tone: '' | 'even' | 'ahead' | 'behind'}} HudCheckpoint */
 /**

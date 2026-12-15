@@ -224,7 +224,7 @@ export function evaluateOnlineChasePeers(session, selfPos, remoteRiders, now, {
           ...remote,
           chaseRole: 'runner',
           chaseDistance: dist,
-          tagLabel: `${remote.name} · ${Math.round(dist)}m`,
+          tagLabel: `${remote.name} ${Math.round(dist)}m`,
         });
       }
       if (!snap.hunterLocked && dist <= onlineChaseRules.catchDistance &&
@@ -272,7 +272,7 @@ export function evaluateOnlineChasePeers(session, selfPos, remoteRiders, now, {
             ...remote,
             chaseRole: 'hunter',
             chaseDistance: dist,
-            tagLabel: `捉人者 · ${Math.round(dist)}m`,
+            tagLabel: `捉人者 ${Math.round(dist)}m`,
           });
         }
         let ping = pingCache?.byId?.get(remote.id);

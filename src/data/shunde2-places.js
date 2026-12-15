@@ -76,7 +76,7 @@ const n = shunde2Names;
 /** @type {Record<string, string>} */
 export const shunde2English = {
   [n.region]: 'South China',
-  [`${n.region} · ${n.map}`]: 'South China · Mistperch Lake & Ridge Road',
+  [`${n.region} · ${n.map}`]: 'Mistperch Lake & Ridge Road',
   [`${n.map}周边道路`]: 'Roads Around Mistperch Lake',
   [`${n.map}导览`]: 'Mistperch Lake & Ridge Road Minimap',
   [`${n.map}导览图`]: 'Mistperch Lake & Ridge Road Map',

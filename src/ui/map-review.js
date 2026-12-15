@@ -9,7 +9,7 @@ import { message, setLabel, translate } from './language.js';
 const timingLabels = {
   'clock-interrupted': '采样时钟中断',
   'clock-evidence-missing': '校时证据不足',
-  'clock-origin-missing': '发令时刻缺失，无法对齐对局时间',
+  'clock-origin-missing': '缺少发车时间，无法同步回放',
   'unconfirmed-result': '赛果未确认',
   'clock-error-exceeded': '单轨校时误差超出容差',
   'combined-clock-error': '合计校时误差超出容差',
@@ -31,7 +31,7 @@ export function createMapReview({ ui, race, getMapOpen, openMap, redraw, timeLab
           if (track.timeBasis === 'match' && !segment.overlayIssue) continue;
           const name = player.record.participants.find(person => person.participantId === track.participantId)?.name;
           choices.push({
-            label: `${segment.segmentId} · ${name}`, mode: track.timeBasis, participantId: track.participantId,
+            label: `${segment.segmentId} ${name}`, mode: track.timeBasis, participantId: track.participantId,
             segmentId: segment.segmentId, start: segment.startMs,
             end: segment.endMs,
             duration: track.timeBasis === 'local' ? track.samples.at(-1).tMs : segment.endMs - segment.startMs,
@@ -42,9 +42,9 @@ export function createMapReview({ ui, race, getMapOpen, openMap, redraw, timeLab
     selector.hidden = choices.length <= 1;
     selector.replaceChildren(...choices.map(({ label }, index) => new Option(label, String(index))));
     const splits = player?.record.result?.splitsMs ?? run?.splits;
-    const positions = Array.isArray(splits) ? splits.map((split, index) => new Option(`${index + 1} · ${timeLabel(split)}`, String(split))) : [];
+    const positions = Array.isArray(splits) ? splits.map((split, index) => new Option(`${index + 1} ${timeLabel(split)}`, String(split))) : [];
     const events = player?.record.segments.flatMap(segment => segment.markers.map(marker =>
-      new Option(`${translate(marker.label)} · ${timeLabel(marker.tMs)}`, String(marker.tMs)))) ?? [];
+      new Option(`${translate(marker.label)} ${timeLabel(marker.tMs)}`, String(marker.tMs)))) ?? [];
     splitPicker.hidden = !positions.length && !events.length;
     splitPicker.replaceChildren(new Option(translate(events.length ? '定位分段或事件' : '定位分段'), ''), ...positions, ...events);
   }
@@ -53,8 +53,8 @@ export function createMapReview({ ui, race, getMapOpen, openMap, redraw, timeLab
     const player = open(record, record.result?.mapRevisionKnown===false ? () => null : resolveMap, options.markerPresenters);
     const { timeMs, splitsMs } = player.record.result ?? {};
     const times = Number.isFinite(timeMs) && Array.isArray(splitsMs)
-      ? [timeLabel(timeMs),splitsMs.map(timeLabel).join(' / ')].filter(Boolean).join(' · ') : '';
-    mapReplay.external = { player, description: [options.description,times].filter(Boolean).join(' · ') };
+      ? [timeLabel(timeMs),splitsMs.map(timeLabel).join(' / ')].filter(Boolean).join(' ') : '';
+    mapReplay.external = { player, description: [options.description,times].filter(Boolean).join(' ') };
     reset(player);
     if (Number.isFinite(options.initialMs)) mapReplay.time = options.initialMs;
     if (ui.onlineDialog.open) ui.onlineDialog.close();
@@ -119,7 +119,7 @@ export function createMapReview({ ui, race, getMapOpen, openMap, redraw, timeLab
     if (marker) notes.push(translate(marker.detail));
     if (extra) notes.push(extra);
     ui.replayDetail.dataset.timeMs = String(mapReplay.time);
-    setLabel(ui.replayDetail, notes.join(' · '));
+    setLabel(ui.replayDetail, notes.join(' '));
   }
 
   function update(dt) {
@@ -145,7 +145,7 @@ export function createMapReview({ ui, race, getMapOpen, openMap, redraw, timeLab
     if (external) {
       mapReplay.frame = externalFrame(choice);
       const map = mapReplay.frame?.view?.map;
-      setLabel(ui.mapTitle,map?message`${translate(map.name)} · 修订 ${map.mapRevision}`:'复盘');
+      setLabel(ui.mapTitle,map?message`${translate(map.name)} 修订 ${map.mapRevision}`:'复盘');
       describeFrame(mapReplay.frame, external.description);
     } else {
       mapReplay.frame = mapReplay.player?.seek(Math.min(mapReplay.time, run.time)) ?? null;
@@ -156,9 +156,9 @@ export function createMapReview({ ui, race, getMapOpen, openMap, redraw, timeLab
         const b = replayAt(ref, Math.min(mapReplay.time, ref.time));
         const gap = replayGapAt(run, ref, mapReplay.time);
         comparison = message`速度差 ${((a.speed - b.speed) * 3.6).toFixed(1)} km/h` +
-          (gap === null ? '' : message` · 秒差 ${signedSeconds(gap)}`);
+          (gap === null ? '' : message` 秒差 ${signedSeconds(gap)}`);
       }
-      describeFrame(mapReplay.frame, [seconds, comparison].filter(Boolean).join(' · '));
+      describeFrame(mapReplay.frame, [seconds, comparison].filter(Boolean).join(' '));
     }
     redraw();
   }

@@ -1,5 +1,22 @@
 # 更新日志（CHANGELOG）
 
+## 5.10.2 — 全屏菜单与闪送导航
+
+- 菜单、车库和比赛提示更短了。发车只看倒计时，漏过检查点时会提示怎么回赛道。罚时、改装超支和存档失败仍会明确提醒。
+- 《武理的一天》改写了室友、班群和项目组的消息。上车、停车和任务条件单独显示。英文版同步了晚自习、机厅和回寝室的消息。
+- 载入地图即可自由骑行。窗口、全屏和触屏共用「菜单」，可直接打开车库、勋章、剧情和联机。单人打开菜单时暂停，返回上层保留选择。联机不中断比赛。
+- 「赛事中心」集中显示赛道图、天气、预算和成绩。浏览固定赛道、方向或圈数时车辆留在原地，确认发车后才切换。完赛仍可直接重跑、复盘和改装。
+- 横屏时，仪表和按键会避开刘海和底部手势区。闪送只用一条导航提示方向、距离和剩余时间。深大、UCL、广工、郑大、武理和栖霭湖会提前提示转弯，其他地图显示直线方向。
+- 单人和普通联机建房默认开启车辆碰撞。已保存的开关和特殊赛制的固定规则保持不变。
+
+### 工程与验证
+
+- `src/index.html`、`src/ui/`、`src/online/`、`src/data/{interface,english-text,whut-*}.js` 和 `server/` 精简中英文提示，保留地图注册名和外部作者文本。新增翻译占位符、旅行页地名、失败条件与群聊分离检查。赛道名称和描述只在展示时精简，`node scripts/verify-maps.mjs` 按原基线通过。运行 `node scripts/verify-data.mjs`、`verify-whut.mjs`、`verify-ui.mjs --screenshots`、`verify-browser-startup.mjs`、`verify-career-browser.mjs`、`verify-budget-browser.mjs`、`verify-map-registration.mjs --browser` 均通过。未更新基线。
+- `src/ui/{courier-activity,ride-status,mode-hud}.js` 和 `src/styles/whut.css` 合并闪送提示，地图保留订单标记。`node scripts/verify-ui.mjs --screenshots` 通过，覆盖单条导航、横屏安全区和 568×320 英文车队赛发车操作。
+- `src/index.html`、`src/ui/{launch-menus,course-preview,app}.js` 和 `src/styles/` 共用舞台内菜单。`node scripts/verify-ui.mjs --screenshots`、`verify-browser.mjs`、`verify-browser-startup.mjs` 通过，覆盖全屏操作、键盘逐层返回、暂选不挪车、菜单停表、中英文、四种触屏尺寸、150% 缩放和 844×390 模拟安全区。实际设备仍需真机确认。
+- `src/world/courier-directions.js`、`src/ui/{courier-activity,ride-status,whut-day}.js` 复用剧情转向逻辑。`verify-route-builder-chase.mjs`、`verify-whut.mjs`、`verify-whut-browser.mjs --build=dist-v2 --paths`、`verify-phone-browser.mjs --build=dist-v2 --story` 桌面与触屏通过，覆盖六图路径、转向、订单恢复和剧情隔离。
+- `src/data/traffic.js` 统一初始碰撞设置，`verify-deterministic-race.mjs`、`verify-four-player.mjs --network-only`、`verify-save.mjs`、`verify-map-registration.mjs --browser`、`verify-mobile-lifecycle.mjs --rounds=1` 通过。`npm run lint`、`typecheck`、`build`、`build:release`、`build:release:win`、`node scripts/verify-runtime-architecture.mjs`、`verify-esm-parity.mjs`、`verify-desktop-start.mjs` 通过，未调整基线。
+
 ## 5.10.1 — 早八考勤、武理导航与佰港城滴蜡DX
 
 - 08:05 点名结束后收起默认赶课提醒。可以主动导航或自行到教室迟到签到。09:00 下课后清除课程导航，未到课记缺勤，可以找同桌补笔记。停课不算缺勤，其他行程照常进行。

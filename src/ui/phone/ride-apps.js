@@ -11,12 +11,12 @@ export function instruments(read,en) {
       const distance=document.createElement('span');
       value.textContent=speed.toFixed(1);
       distance.textContent=(meters/1000).toFixed(2)+' km';
-      card.append(en()?'RIDE  /  PAUSED':'本次骑行　已暂停',value,' km/h',distance);
+      card.append(en()?'Paused':'已暂停',value,' km/h',distance);
       return card;
     },
     mount({root}) {
       const {speed,meters}=read();
-      for(const [label,value] of [[en()?'Speed':'当前车速',speed.toFixed(1)+' km/h'],
+      for(const [label,value] of [[en()?'Speed':'车速',speed.toFixed(1)+' km/h'],
         [en()?'Distance ridden':'本程里程',(meters/1000).toFixed(2)+' km']]){
         const line=document.createElement('p');
         const number=document.createElement('strong');

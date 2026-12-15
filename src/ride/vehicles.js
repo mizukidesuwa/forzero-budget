@@ -20,8 +20,8 @@ export const bicyclePaints = {
   bay: { name: '海湾蓝', color: '#3f79b1', shade: '#2b4b71', highlight: '#6da8da' },
   red: { name: '赤霞红', color: '#b95544', shade: '#77352e', highlight: '#dc7463' },
   white: { name: '云白', color: '#d7d8ce', shade: '#a5ab9e', highlight: '#f2f0e5' },
-  amethyst: { name: '紫水晶 · 限定', color: '#7e4cb8', shade: '#4d2b78', highlight: '#b382f0', unlock: '6金/1紫' },
-  obsidian: { name: '暗曜金 · 大师', color: '#2a2931', shade: '#18171d', highlight: '#e0b84f', unlock: '紫牌' },
+  amethyst: { name: '紫水晶 限定', color: '#7e4cb8', shade: '#4d2b78', highlight: '#b382f0', unlock: '6金/1紫' },
+  obsidian: { name: '暗曜金 大师', color: '#2a2931', shade: '#18171d', highlight: '#e0b84f', unlock: '紫牌' },
 };
 
 export const DRIVER_KEY = 'szu-litchi-driver-1';
@@ -140,7 +140,7 @@ export const workshopPartLabels = {
 
 export function workshopPartTitle(vehicle, slot, key, name, bannedLabel = '违禁') {
   const price = tuning190.prices[vehicle][slot][key];
-  return `${name} · ¥${price}${tuning190.illegalParts.has(key) ? ' · ' + bannedLabel : ''}`;
+  return `${name} ¥${price}${tuning190.illegalParts.has(key) ? ' ' + bannedLabel : ''}`;
 }
 
 export const bikeKey = 'szu-litchi-bike-1';

@@ -50,8 +50,8 @@ export function installMapWorkshopEditor(onSaved) {
       onSaved(installed);
     } catch (error) {
       report(error instanceof MapRevisionConflict
-        ? '该修订已存在，请更改修订号后再保存。'
-        : message`无法保存地图 · ${error instanceof Error ? error.message : String(error)}`, true);
+        ? '修订号已用，请换一个。'
+        : message`无法保存地图 ${error instanceof Error ? error.message : String(error)}`, true);
     }
   });
 
@@ -68,7 +68,7 @@ export function installMapWorkshopEditor(onSaved) {
     }, { once:true });
     // Only build-time code goes into srcdoc. Destroying the frame releases its canvas and undo history.
     frame.srcdoc = /** @type {ImportMeta & {mapEditorPage:string}} */ (import.meta).mapEditorPage;
-    report(message`原图 ${mapContentKey(id, mapRevision)} 将保留。修改后保存为新修订。`);
+    report(message`保留原图 ${mapContentKey(id, mapRevision)}，另存新修订。`);
     dialog.showModal();
     host.replaceChildren(frame);
   };

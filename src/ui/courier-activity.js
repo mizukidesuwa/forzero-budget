@@ -6,7 +6,11 @@ import { mapContent } from '../runtime/content-catalog.js';
 import { CampusCourier, courierLandmarks } from '../race/courier.js';
 import { createCourierRecording } from '../replay/courier-replay.js';
 import { riderName } from '../ride/vehicles.js';
-import { translate } from './language.js';
+import { courierDirections } from '../world/courier-directions.js';
+import { networkForCampus } from '../world/seed-courses.js';
+import { courierSummary } from './presentation-text.js';
+import { turnPrompt } from './ride-status.js';
+import { getLanguage, translate } from './language.js';
 
 /** @typedef {import('../race/time-trial.js').TimeTrial} TimeTrial */
 /** @typedef {import('../replay/replay-record.js').ReplayRecord} ReplayRecord */
@@ -57,7 +61,41 @@ export function createCourierControls({race,activity,update,focusStage,openRepla
   const destinations=/** @type {HTMLSelectElement} */ (document.getElementById('courierDestination'));
   const launch=/** @type {HTMLButtonElement} */ (document.getElementById('courierLaunchTarget'));
   const review=document.getElementById('courierReview');
-  let previousContext='';
+  let previousContext='', orderKey='';
+  /** @type {ReturnType<typeof courierDirections> | undefined} */
+  let planner;
+  /** @type {ReturnType<ReturnType<typeof courierDirections>['update']> | undefined} */
+  let guide;
+  function navigate() {
+    const target=CampusCourier.target, mapId=getActiveCampus();
+    if (!target || !CampusCourier.active || CampusCourier.storyOnly || CampusCourier.campus!==mapId ||
+        worldState.onlineRoom || race.phase!=='free') {
+      orderKey=''; guide=planner=undefined;
+      return;
+    }
+    const revision=mapContent(mapId)?.mapRevision;
+    const key=[mapId,revision,race.gameplay.active?.attemptId,target.id].join(':');
+    if (key!==orderKey) {
+      orderKey=key;
+      planner=courierDirections(networkForCampus(mapId,revision),[...target.p],race.worldQuery.trafficElevation);
+    }
+    guide=planner?.update(race.rider.position,race.rider.speed);
+  }
+  function status() {
+    if (CampusCourier.storyOnly || worldState.onlineRoom || race.phase!=='free' ||
+        CampusCourier.campus!==getActiveCampus()) return;
+    const en=getLanguage()==='en';
+    const flash=performance.now()<CampusCourier.summaryUntil?courierSummary(CampusCourier.summaryText):'';
+    if (!CampusCourier.active) return flash?{id:'courier:summary',title:flash}:undefined;
+    if (!guide || !CampusCourier.target || !orderKey) return;
+    const meters=Math.ceil(guide.distance), seconds=Math.ceil(CampusCourier.remaining);
+    const instruction=guide.cue?turnPrompt(guide.cue,en):guide.line?'':(en?'Follow the arrow':'跟着箭头走');
+    const title=guide.cue?instruction:flash||instruction;
+    const distance=en?meters+' m to go':'距终点 '+meters+' 米';
+    const remaining=en?seconds+' s left':'还剩 '+seconds+' 秒';
+    return {id:'courier:'+orderKey,angle:guide.heading-race.rider.heading,
+      title:title||distance,hint:title?distance+(en?', ':'，')+remaining:remaining};
+  }
 
   function render() {
     if (!panel || !review) return;
@@ -84,5 +122,5 @@ export function createCourierControls({race,activity,update,focusStage,openRepla
     const record=activity.lastReplay();
     if (record) openReplay(record);
   });
-  return {render};
+  return {render,navigate,status,get line(){return guide?.line;}};
 }

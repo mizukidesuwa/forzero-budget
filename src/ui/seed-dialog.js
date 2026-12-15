@@ -36,7 +36,7 @@ export function createSeedDialogController({
     ui.weeklyCode.value = seed ? weeklySeed(campus) : '';
     ui.currentRouteCode.value = routeRefForCourse(race.event)?.code ?? '';
     ui.currentRouteSection.hidden = !ui.currentRouteCode.value;
-    setText(ui.seedStatus, seed ? '输入种子码或 R1 路线代码，可在同一张地图重建赛道并分享给朋友。' :
+    setText(ui.seedStatus, seed ? '在同一地图输入种子码或 R1 路线码，重建赛道。' :
       '输入当前地图的 R1 路线代码，或复制当前赛道。');
     clearInput();
     setPriorTimestamp(undefined);
@@ -60,7 +60,7 @@ export function createSeedDialogController({
         coursesByCampus, makeSeedCourse, networkFor: networkForCampus, makeNetworkCourse,
       });
       if (!resolved || resolved.route.campus !== getActiveCampus()) {
-        setText(ui.seedStatus, '路线代码无效，或路线不属于当前地图。');
+        setText(ui.seedStatus, '路线码无效或地图不符。');
         ui.seedInput.focus();
         return;
       }
@@ -81,7 +81,7 @@ export function createSeedDialogController({
     const previous = worldState.seedCourses[getActiveCampus()];
     const event = previous?.seed === code ? previous : makeSeedCourse(code, getActiveCampus());
     if (!event) {
-      setText(ui.seedStatus, '这个种子没有合适的路线，请试试另一个。');
+      setText(ui.seedStatus, '没有可用路线，换个种子。');
       return;
     }
     worldState.seedCourses[getActiveCampus()] = event;
@@ -123,7 +123,7 @@ export function createSeedDialogController({
         ui.weeklyCode.focus();
         ui.weeklyCode.select();
         if (!document.execCommand?.('copy')) {
-          setText(ui.seedStatus, '种子码已选中，可用系统复制命令。');
+          setText(ui.seedStatus, '已选中种子码，请手动复制。');
           return;
         }
       }

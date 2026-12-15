@@ -22,7 +22,7 @@ function friendEnvironmentLabel(key) {
     message`${translate(WIND_LABELS[Math.round(wind.angle / (Math.PI / 4)) % 8])} ${wind.speed} m/s（${translate(wind.mode === 'gust' ? '阵风' : '恒定')}）` :
     translate('无风');
   return [translate(weatherChoices[weather].name), windLabel, translate(traffic[trafficMode]),
-    translate(collision ? '碰撞开启' : '碰撞关闭')].join(' · ');
+    translate(collision ? '碰撞开启' : '碰撞关闭')].join(' ');
 }
 
 const playableEnvironment = status => status === 'matched' || status === 'recorded-seeds';
@@ -55,7 +55,7 @@ export function createFriendDuelController({
     if (!ui.friendMultiBar) return;
     const count = selectedFriendIds.length;
     ui.friendMultiBar.hidden = count < 2;
-    if (count >= 2) setText(ui.friendMultiCount, message`已选 ${count}/3 条同场群跑影子`);
+    if (count >= 2) setText(ui.friendMultiCount, message`已选影子 ${count}/3`);
   }
 
   function setFriendOptions(select, labels, scores, field, preferred) {
@@ -86,7 +86,7 @@ export function createFriendDuelController({
     }
     for (const { courseId } of campusScores) {
       if (courseLabels.has(courseId)) continue;
-      courseLabels.set(courseId,/^network-[0-9a-f]{8}$/.test(courseId)?message`道路路线 · ${courseId.slice(8)}`:courseId);
+      courseLabels.set(courseId,/^network-[0-9a-f]{8}$/.test(courseId)?message`道路路线 ${courseId.slice(8)}`:courseId);
     }
     setFriendOptions(ui.friendCourse, courseLabels, campusScores, 'courseId', course ?? ui.friendCourse.value);
     const courseScores = campusScores.filter(score => score.courseId === ui.friendCourse.value);
@@ -100,7 +100,7 @@ export function createFriendDuelController({
     row.querySelector('.friend-score-name').textContent = score.name;
     const time = timeLabel(score.time);
     row.querySelector('.friend-score-time').textContent = time;
-    const description = score.name + ' · ' + time;
+    const description = score.name + ' ' + time;
     const pick = row.querySelector('.friend-pick');
     const play = row.querySelector('.friend-play'), remove = row.querySelector('.friend-remove');
     const replay = row.querySelector('.friend-replay');
@@ -111,12 +111,12 @@ export function createFriendDuelController({
         if (pick.checked) {
           if (selectedFriendIds.length >= 3) {
             pick.checked = false;
-            setText(ui.friendStatus, '同场群跑最多同时选择 3 条影子。');
+            setText(ui.friendStatus, '最多选 3 条影子。');
             return;
           }
           if (selectedFriendIds.some(id => !groupIds.has(id))) {
             pick.checked = false;
-            setText(ui.friendStatus, '同场群跑需要相同的赛道布局、玩法规则和比赛环境。');
+            setText(ui.friendStatus, '群跑需赛道布局、规则和环境一致。');
             return;
           }
           if (!selectedFriendIds.includes(score.id)) selectedFriendIds.push(score.id);
@@ -177,7 +177,7 @@ export function createFriendDuelController({
     const visibleIds = new Set(scores.map(s => s.id));
     selectedFriendIds = selectedFriendIds.filter(id => visibleIds.has(id));
     updateFriendMultiBar();
-    const msg = friendBoardMessage || (scores.length ? '' : '这个赛道和车型还没有影子成绩。');
+    const msg = friendBoardMessage || (scores.length ? '' : '此赛道和车型暂无影子成绩。');
     setText(ui.friendBoardNote, msg);
     ui.friendBoardNote.hidden = !msg;
     ui.friendScores.replaceChildren();
@@ -204,16 +204,16 @@ export function createFriendDuelController({
     updateFriendMultiBar();
     for (const { layout, environment, mapRevision, rulesRevision, rulesIssue, scores: groupScores, compatibility } of rankedGroups) {
       const title = document.createElement('h3');
-      title.textContent = compatibility === 'unverified' ? message`环境未核实 · 布局 ${layout}` :
-        compatibility === 'older-map' ? message`旧版地图修订 ${mapRevision} · 布局 ${layout}` :
-          compatibility === 'incompatible-rules' ? [translate(rulesIssue), rulesRevision, message`布局 ${layout}`].filter(Boolean).join(' · ') :
+      title.textContent = compatibility === 'unverified' ? message`环境未核实 布局 ${layout}` :
+        compatibility === 'older-map' ? message`旧版地图修订 ${mapRevision} 布局 ${layout}` :
+          compatibility === 'incompatible-rules' ? [translate(rulesIssue), rulesRevision, message`布局 ${layout}`].filter(Boolean).join(' ') :
             compatibility === 'older-layout' ? message`旧版布局 ${layout}` :
-              compatibility === 'matched' ? message`当前环境 · 布局 ${layout}` :
-                compatibility === 'recorded-seeds' ? message`沿用影子的联机种子 · 布局 ${layout}` : message`不同环境 · 布局 ${layout}`;
+              compatibility === 'matched' ? message`当前环境 布局 ${layout}` :
+                compatibility === 'recorded-seeds' ? message`沿用影子的联机种子 布局 ${layout}` : message`不同环境 布局 ${layout}`;
       if (compatibility !== 'incompatible-rules' && (rulesIssue || rulesRevision === null)) {
-        title.textContent += ' · ' + translate(rulesIssue || '规则未核实');
+        title.textContent += ' ' + translate(rulesIssue || '规则未核实');
       }
-      if (environment) title.textContent += ' · ' + friendEnvironmentLabel(environment);
+      if (environment) title.textContent += ' ' + friendEnvironmentLabel(environment);
       ui.friendScores.append(title);
       const list = document.createElement(environment ? 'ol' : 'ul');
       list.className = 'friend-ranking';
@@ -278,8 +278,8 @@ export function createFriendDuelController({
     clearInput();
     setPriorTimestamp(undefined);
     const opponent = race.opponent;
-    setText(ui.friendStatus, opponent ? message`已载入 ${ghostLabel(opponent)} · ${timeLabel(opponent.time)}` :
-      '影子保存在当前浏览器。完赛后可导出自己的影子。');
+    setText(ui.friendStatus, opponent ? message`已载入 ${ghostLabel(opponent)} ${timeLabel(opponent.time)}` :
+      '影子只存本浏览器，完赛后可导出自己的影子。');
     updateFriendFilters({ campus: getActiveCampus(), course: week ? 'seed-' + week : race.event.id, vehicle: race.entryVehicle });
     ui.friendDialog.showModal();
     void refreshFriendBoard();
@@ -294,8 +294,8 @@ export function createFriendDuelController({
   function friendEnvironmentError(event, opponents) {
     const environment = opponents[0]?.environment;
     if (!environment || opponents.some(opponent => !opponent.environment)) return '影子的环境未核实，无法用于对战。';
-    if (opponents.some(opponent => opponent.environment !== environment)) return '同场群跑需要相同的赛道布局、玩法规则和比赛环境。';
-    if (!matchRecordedEnvironment(event, captureRideEnvironment(event), environment)) return '影子的环境与当前设置不同，无法开始对战。';
+    if (opponents.some(opponent => opponent.environment !== environment)) return '群跑需赛道布局、规则和环境一致。';
+    if (!matchRecordedEnvironment(event, captureRideEnvironment(event), environment)) return '环境不同，无法对战。';
     return '';
   }
 
@@ -329,7 +329,7 @@ export function createFriendDuelController({
     void saveFriendGhost(ghostToArchive).then(close, error => {
       console.error(error);
       setFriendImporting(false);
-      setText(ui.friendStatus, '影子已载入对战，暂时无法保存到友人对战。');
+      setText(ui.friendStatus, '已载入影子，但未能存入友人对战。');
       ui.friendClose.focus();
     });
   }
@@ -342,7 +342,7 @@ export function createFriendDuelController({
 
   function showFriendStartMismatch() {
     openFriendDialog();
-    const label = '影子的环境与当前设置不同，无法开始对战。';
+    const label = '环境不同，无法对战。';
     if (ui.friendDialog.open) {
       setText(ui.friendStatus, label);
       return;
@@ -396,7 +396,7 @@ export function createFriendDuelController({
       }
       const { campus, mapRevision, rulesRevision } = ghost.course;
       if (mapRevision && mapRevision !== mapDefinition(campus)?.mapRevision && mapDefinition(campus, mapRevision)) {
-        void archiveUnmatchedGhost(ghost, '影子的地图修订与当前版本不同，已存入档案。');
+        void archiveUnmatchedGhost(ghost, '地图版本不同，影子已归档。');
         return;
       }
       const rulesIssue = friendGhostRulesIssue(rulesRevision);
@@ -456,7 +456,7 @@ export function createFriendDuelController({
         ghosts.push(readGhostFile(replay));
       }
       if (ghosts.some(({course}) => course.layout !== ghosts[0].course.layout || course.rulesRevision !== ghosts[0].course.rulesRevision)) {
-        throw new GhostFileError('同场群跑需要相同的赛道布局、玩法规则和比赛环境。');
+        throw new GhostFileError('群跑需赛道布局、规则和环境一致。');
       }
       ghosts.sort((a, b) => a.run.time - b.run.time);
       prepareFriendChallenge(ghosts[0], false, ghosts.slice(1));

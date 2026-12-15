@@ -183,7 +183,7 @@ try {
         stored: localStorage.getItem(storageKey) !== null };
     })()`);
     assert.deepEqual(result, {
-      preview: { motor: 'rocket', warning: '娱乐改装 · 本场不计榜', canStart: true },
+      preview: { motor: 'rocket', warning: '娱乐改装不计榜', canStart: true },
       attempt: { phase: 'count', motor: 'rocket', unranked: true },
       unranked: true, record: false, medals: [], exportHidden: true, stored: false,
     });
@@ -209,7 +209,7 @@ try {
       ['shunde2-lake', 'shunde2-climb', 'shunde2-descent', 'shunde2-grand']);
     assert.deepEqual(await evaluate("[...__FORZERO__.ui.coursePicker.options].map(option=>option.textContent)"),
       ['Mistperch Lake Circuit', 'Layercrag Ridge Climb', 'Layercrag Ridge Downhill', 'Mistperch Lake and Ridge Endurance']);
-    assert.equal(await evaluate('__FORZERO__.ui.campusName.textContent'), 'South China · Mistperch Lake & Ridge Road');
+    assert.equal(await evaluate('__FORZERO__.ui.campusName.textContent'), 'Mistperch Lake & Ridge Road');
     assert.equal(await evaluate('__FORZERO__.ui.seedButton.hidden'), false);
     await evaluate('__FORZERO__.ui.miniButton.click()');
     assert.equal(await evaluate('__FORZERO__.ui.mapScreen.hidden'), false);
@@ -224,9 +224,9 @@ try {
     assert.equal(await evaluate('__FORZERO__.ui.mapCourse.textContent'), 'Roads Around Mistperch Lake');
     if (workshop) {
       await verifyShunde2Workshop();
-      await evaluate("document.getElementById('rcNav-explore').click()");
+      await evaluate("__FORZERO__.ui.menuButton.click();document.getElementById('rcNav-explore').click()");
       assert.equal(await evaluate("document.getElementById('rcRoute').disabled"), false, 'Shunde2 must enable route workshop shortcut in explore drawer');
-      await evaluate("document.getElementById('rcNav-run').click()");
+      await evaluate("document.getElementById('menuClose').click()");
     } else await evaluate('__FORZERO__.ui.mapReturn.click()');
     await evaluate(`(() => {
       const { ui } = __FORZERO__;
@@ -579,7 +579,6 @@ try {
       const r=f.race;
       const previous={rider:r.rider,freeClock:r.freeClock,previousRiderPose:r.previousRiderPose,
         moved:r.moved,freeHazardNotice:r.freeHazardNotice};
-      const introHidden=u.intro.hidden;
       try {
         r.rider={...r.rider,position:r.rider.position.slice(),speed:6,steering:.9,yawRate:0,draft:null};
         const atRest=Number(meter.getAttribute('aria-valuenow'));
@@ -598,7 +597,6 @@ try {
       } finally {
         Object.assign(r,previous);
         f.updateHud();
-        u.intro.hidden=introHidden;
       }
     };
     u.bikeButton.click();
@@ -762,7 +760,7 @@ try {
       const free=state();
       u.courierButton.click();
       const courier=state();
-      const courierTitle=u.activityTitle.textContent;
+      const courierAction=r.gameplay.active?.actionId;
       u.raceMode.value='solo';
       u.startTrial.click();
       const countdown=state(), timedExit=u.exitActivity.textContent;
@@ -798,7 +796,7 @@ try {
       const retained=chaseAttempt && chaseAttempt.attemptId===r.gameplay.active?.attemptId;
       u.exitActivity.click();
       const chaseResult=chaseAttempt && r.gameplay.getResult(chaseAttempt.attemptId);
-      return {free,courier,courierTitle,countdown,timedExit,missed,rejoined,chase,chaseTitle,chaseExit,paused,
+      return {free,courier,courierAction,countdown,timedExit,missed,rejoined,chase,chaseTitle,chaseExit,paused,
         chaseSession:[chaseAttempt?.actionId, retained, chaseResult?.status, r.gameplay.active],
         mapHidesCallout,resumedCallout,after:state()};
     } finally {
@@ -810,15 +808,15 @@ try {
   const emptyHud = {driving:true,timing:false,activity:null,callout:null,warning:null};
   assert.deepEqual(hudModes.chaseSession, ['shadow-chase', true, 'cancelled', null]);
   assert.deepEqual(hudModes.free, emptyHud);
-  assert.deepEqual(hudModes.courier, {...emptyHud,activity:'courier'});
-  assert.match(hudModes.courierTitle, /^闪送目标/);
+  assert.deepEqual(hudModes.courier, emptyHud,'Delivery must not duplicate navigation in a second card');
+  assert.equal(hudModes.courierAction, 'courier');
   assert.deepEqual(hudModes.countdown, {...emptyHud,timing:true,callout:'count'});
   assert.equal(hudModes.timedExit, '退出比赛');
   assert.equal(hudModes.chaseExit, '退出追捕');
   assert.match(hudModes.missed.warning, /漏过检查点.*按 F/);
   assert.ok(hudModes.missed.flag && hudModes.missed.both && hudModes.missed.sameRoute,
     'Missed checkpoint warning must coexist with the unchanged route');
-  assert.match(hudModes.rejoined.warning, /已回到赛道/);
+  assert.equal(hudModes.rejoined.warning, '罚时 2 秒');
   assert.ok(hudModes.rejoined.both, 'Rejoin penalty must coexist with route guidance');
   assert.deepEqual(hudModes.chase, {...emptyHud,activity:'shadow-chase',callout:'count'});
   assert.match(hudModes.chaseTitle, /^影子追捕/);
@@ -906,32 +904,32 @@ try {
   console.log('Budget challenge workshop issue, rain launch, real checkpoint sequence, retry and duplicate backup restore passed.');
   console.log('Shared HUD passed mode switching, route warnings and paused chase map transitions.');
 
-  // B08 & B09: native form controls keep arrow navigation/text keys, and one Escape closes drawer without opening Settings.
+  // B08 & B09: native form controls keep arrow navigation/text keys, and one Escape returns to the menu without opening Settings.
   await evaluate(`(() => {
     const f = __FORZERO__, u = f.ui;
+    u.menuButton.click(); document.getElementById('raceCenter').click();
     u.raceMode.value = 'solo';
     u.raceMode.focus();
   })()`);
   await rpc('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 }, sessionId);
   await rpc('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 }, sessionId);
   assert.deepEqual(await evaluate('__FORZERO__.updateDrive().brake'), false, 'ArrowDown on raceMode select must not engage brake');
-  await evaluate("document.getElementById('rcNav-explore').click()");
-  assert.equal(await evaluate("document.querySelector('.rcDrawer').hidden"), false);
+  assert.equal(await evaluate("document.getElementById('raceSetup').hidden"), false);
   await rpc('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, sessionId);
   await rpc('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, sessionId);
-  assert.deepEqual(await evaluate("[document.querySelector('.rcDrawer').hidden, __FORZERO__.ui.settingsDialog.open]"),
-    [true, false], 'Single Escape must close drawer without opening Settings');
+  assert.deepEqual(await evaluate("[document.getElementById('raceSetup').hidden,__FORZERO__.ui.gameMenu.open,__FORZERO__.ui.settingsDialog.open]"),
+    [true, true, false], 'Single Escape must return to main menu without opening Settings');
   await rpc('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, sessionId);
   await rpc('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, sessionId);
-  assert.equal(await evaluate('__FORZERO__.ui.settingsDialog.open'), true, 'Second Escape from stage opens Settings');
+  assert.equal(await evaluate('__FORZERO__.ui.gameMenu.open'), false, 'Second Escape returns to the ride');
   await evaluate(`(() => {
     const f = __FORZERO__;
-    f.ui.driverName.focus();
+    f.ui.menuButton.click();f.ui.settingsButton.click();f.ui.driverName.focus();
   })()`);
   await rpc('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'w', code: 'KeyW', windowsVirtualKeyCode: 87 }, sessionId);
   await rpc('Input.dispatchKeyEvent', { type: 'keyUp', key: 'w', code: 'KeyW', windowsVirtualKeyCode: 87 }, sessionId);
   assert.equal(await evaluate('__FORZERO__.updateDrive().gas'), false, 'KeyW inside driverName input must not engage throttle');
-  await evaluate('__FORZERO__.closeSettings()');
+  await evaluate("__FORZERO__.closeSettings(); document.getElementById('menuClose').click()");
 
   await evaluate(`(()=>{
     const f=__FORZERO__,u=f.ui,r=f.race;
@@ -1366,7 +1364,18 @@ try {
   await rpc('Input.dispatchMouseEvent',{type:'mouseReleased',...expand,button:'left',clickCount:1},sessionId);
   await wait("document.fullscreenElement===__FORZERO__.stage||__FORZERO__.stage.classList.contains('expanded')", 'Stage did not go fullscreen');
   assert.equal(await evaluate('__FORZERO__.stage.contains(__FORZERO__.ui.cameraToggle) && __FORZERO__.ui.cameraToggle.getBoundingClientRect().width > 0'), true);
-  await evaluate('__FORZERO__.ui.cameraToggle.click()');
+  await evaluate('__FORZERO__.ui.menuButton.click()');
+  const onStage = id => evaluate(`(() => {
+    const b=document.getElementById(${JSON.stringify(id)}), r=b.getBoundingClientRect();
+    return __FORZERO__.stage.contains(b) && r.width>0 && r.height>0 && r.left>=0 && r.top>=0 &&
+      r.right<=innerWidth+1 && r.bottom<=innerHeight+1 && b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+  })()`);
+  for (const id of ['medalButton','bikeButton','rcNav-story','onlineButton','raceCenter']) {
+    assert.ok(await onStage(id),'Full screen must keep '+id+' reachable');
+  }
+  await evaluate("document.getElementById('raceCenter').click()");
+  for (const id of ['coursePicker','raceMode','startTrial','rcCurrentBuild']) assert.ok(await onStage(id),id);
+  await evaluate("document.getElementById('menuClose').click();__FORZERO__.ui.cameraToggle.click()");
   assert.deepEqual(await evaluate('[__FORZERO__.stage.dataset.cameraView,__FORZERO__.ui.cameraModeTag.textContent,__FORZERO__.ui.cameraToggle.getAttribute("aria-label")]'),
     ['first', '1P', 'Switch camera, current: First-person view']);
   await evaluate("window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyV'}))");
@@ -1443,9 +1452,9 @@ try {
     if (campus === 'shunde') {
       await verifyShunde2Ui({ workshop: true });
       await travelTo('shunde');
-      await evaluate("document.getElementById('rcNav-explore').click()");
+      await evaluate("__FORZERO__.ui.menuButton.click();document.getElementById('rcNav-explore').click()");
       assert.equal(await evaluate("document.getElementById('rcRoute').disabled"), true, 'Shunde without workshop network must disable route workshop shortcut');
-      await evaluate("document.getElementById('rcNav-run').click()");
+      await evaluate("document.getElementById('menuClose').click()");
       console.log('Shunde2 desktop travel, English map, course selector and start passed.');
       continue;
     }
@@ -1517,7 +1526,7 @@ try {
     f.openSettings();u.settingsWindSpeed.value='15';u.settingsWindSpeed.dispatchEvent(new Event('change'));
     f.closeSettings();u.startTrial.click();
   })()`);
-  await wait("__FORZERO__.ui.friendDialog.open && __FORZERO__.ui.friendStatus.textContent.includes('conditions differ')",
+  await wait("__FORZERO__.ui.friendDialog.open && __FORZERO__.ui.friendStatus.textContent==='Conditions differ. Cannot race.'",
     'A selected friend ghost did not recheck the environment at race start');
   assert.equal(await evaluate('__FORZERO__.race.phase'),'free');
   assert.ok(await evaluate(`(()=>{
@@ -1528,7 +1537,7 @@ try {
     const frozen = r.environmentKey;
     f.openSettings();u.settingsWindSpeed.value='15';u.settingsWindSpeed.dispatchEvent(new Event('change'));
     f.closeSettings();u.startTrial.click();
-    const guarded = r.phase==='count' && r.environmentKey===frozen && !u.notice.hidden && u.notice.textContent.includes('conditions differ');
+    const guarded = r.phase==='count' && r.environmentKey===frozen && !u.notice.hidden && u.notice.textContent==='Conditions differ. Cannot race.';
     f.openSettings();u.settingsWindSpeed.value='0';u.settingsWindSpeed.dispatchEvent(new Event('change'));f.closeSettings();
     u.exitActivity.click();
     return matched && guarded;
@@ -1554,7 +1563,8 @@ try {
   await wait("__FORZERO__.race.phase==='count' && __FORZERO__.race.rivals.length===3", 'Reverse three-lap AI race failed to start');
   assert.deepEqual(await evaluate('__FORZERO__.race.event.variant'), { direction: 'reverse', laps: 3 });
   assert.equal(await evaluate('__FORZERO__.race.aiDifficulty'), 'strong');
-  assert.equal(await evaluate('__FORZERO__.ui.callTitle.textContent'), 'Time Trial Starting');
+  assert.equal(await evaluate('__FORZERO__.ui.callTitle.textContent'), '');
+  assert.match(await evaluate('__FORZERO__.ui.callValue.textContent'), /^[1-9]$/);
   await evaluate('(()=>{const f=__FORZERO__;f.race.splits=Array.from(f.race.reference.splits);f.race.nextGate=f.race.event.gates.length;f.race.finishAt(f.race.splits.at(-1));f.updateHud()})()');
   assert.equal(await evaluate('__FORZERO__.ui.callTitle.textContent'), 'Finished');
   assert.deepEqual(await evaluate(`(() => {
@@ -1735,7 +1745,7 @@ try {
   assert.ok(exported.size>0 && exported.size<=saveRules.MAX_SAVE_BYTES);
   assert.equal(exported.format,'litchi-save');
   assert.equal(exported.friends,null);
-  assert.equal(exported.status,'友人对战档案过大，已导出个人成绩、车库和皮肤库。');
+  assert.equal(exported.status,'友人对战档案太大，只导出了个人成绩、车库和皮肤库。');
   assert.deepEqual(await evaluate('qaErrors'), [], 'desktop save export errors');
 
   {
@@ -1957,7 +1967,7 @@ try {
             'The acknowledged browser revision must not override a later authoritative disk save');
           if (restart) {
             install.blockPending = install.blockWrites = true;
-            await importDeliveries(subsequent,136,'存档已在此浏览器生效，启动器暂未保存，正在重试。');
+            await importDeliveries(subsequent,136,'浏览器已保存，桌面存档正重试。');
             assert.equal(await diskDeliveries(),135,`${name}: rejected pending write must not advance the canonical save`);
             assert.equal((await launcherSave(url)).pendingRevision,null,`${name}: rejected pending write must not advertise recovery`);
           }
@@ -2420,7 +2430,7 @@ try {
       assert.deepEqual(drivingFit,{gripFits:true,speedFits:true,roadFits:true,roadNameFits:true,statusFits:true},
         `Driving HUD: ${layout}, status text and horizontal bounds ${JSON.stringify(statusBounds)}`);
       assert.ok(warningFits,'Route warning and next checkpoint: '+layout);
-      assert.match(touchRecovery,/Rejoin in Settings/,'Touch route recovery: '+layout);
+      assert.match(touchRecovery,/Rejoin in Menu/,'Touch route recovery: '+layout);
       assert.deepEqual({guidance,routeFits,buttonsFit,cameraFits},
         {guidance:true,routeFits:true,buttonsFit:true,cameraFits:true},'Navigation and controls: '+layout);
     }
@@ -2467,15 +2477,22 @@ try {
     })()`);
     assert.deepEqual(mobileNight, { modes: ['solo', 'team', 'chase'], weather: 'night', timing: true, cloak: false,
       crossed: true, completed: true, stable: true, archived: true });
+    await evaluate('__FORZERO__.ui.courierButton.click()');
+    await wait("!document.getElementById('rideBanner').hidden && !document.getElementById('rideArrow').hidden",'Missing delivery guidance');
     const mobileCourier = await evaluate(`(()=>{
       const {ui,stage}=__FORZERO__;
-      ui.courierButton.click();
-      const card=ui.activityHud.getBoundingClientRect(),view=stage.getBoundingClientRect();
-      return {mode:ui.activityHud.dataset.mode,timing:!ui.timing.hidden,cloak:!ui.touchBell.hidden,
+      const banner=document.getElementById('rideBanner');
+      const card=banner.getBoundingClientRect(),view=stage.getBoundingClientRect();
+      const title = document.getElementById('rideTarget').textContent;
+      const hint = document.getElementById('rideHint').textContent;
+      const metrics = /^[0-9]+ m to go$/.test(title) ? title + ', ' + hint : hint;
+      return {onlyBanner:ui.activityHud.hidden && banner.classList.contains('courier-navigation') &&
+          !banner.textContent.includes('·') && /^[0-9]+ m to go, [0-9]+ s left$/.test(metrics),
+        timing:!ui.timing.hidden,cloak:!ui.touchBell.hidden,
         fits:card.width>0 && card.left>=view.left && card.right<=view.right &&
           card.top>=view.top && card.bottom<=view.bottom};
     })()`);
-    assert.deepEqual(mobileCourier,{mode:'courier',timing:false,cloak:false,fits:true});
+    assert.deepEqual(mobileCourier,{onlyBanner:true,timing:false,cloak:false,fits:true});
     await evaluate('__FORZERO__.ui.courierButton.click()');
     await verifyShunde2Ui();
     console.log('Shunde2 mobile travel, English map, course selector and start passed.');

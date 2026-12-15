@@ -34,7 +34,7 @@ const saveEncoder = new TextEncoder();
 const pendingRecordImportKey = 'forzero-pending-record-import';
 const retrySaveMessage = '桌面存档写入失败，正在重试。';
 const rollbackSaveMessage = '浏览器拒绝还原旧存档，请检查可用存储空间。';
-const retryLauncherImportMessage = '存档已在此浏览器生效，启动器暂未保存，正在重试。';
+const retryLauncherImportMessage = '浏览器已保存，桌面存档正重试。';
 let saveSyncTimer = null;
 let saveSyncBusy = false;
 let saveHydrated = false;
@@ -48,8 +48,8 @@ let restoreVehiclePending = false;
 let pendingRestores = 0;
 let restoreQueue = Promise.resolve();
 const pendingUnsavedRecords = new Map();
-const quotaFullMessage = '存储空间已满，本场成绩未写入浏览器存档，请导出备份。';
-const quotaCompactedMessage = '存储空间较紧，已精简轨迹保存本次个人最佳。';
+const quotaFullMessage = '浏览器空间已满，本场成绩未保存。请导出备份。';
+const quotaCompactedMessage = '空间不足，已精简轨迹并保存个人最佳。';
 const FRIEND_ARCHIVE_OVERFLOW = Object.freeze({ overflow: true });
 const friendEntryEncodeCache = new WeakMap();
 let friendArchiveCache = null;
@@ -770,7 +770,7 @@ export async function exportSaveFile() {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   if (ui?.saveStatus) {
     saveCallbacks.setText(ui.saveStatus, output.archiveTooLarge
-      ? '友人对战档案过大，已导出个人成绩、车库和皮肤库。'
+      ? '友人对战档案太大，只导出了个人成绩、车库和皮肤库。'
       : snapshot.friends === null
       ? '已导出个人存档，暂时无法读取友人对战记录。'
       : '已导出存档备份（含个人最佳、全车型改装与友人对战）。');
@@ -802,7 +802,7 @@ export async function importSaveFile(file) {
     }
     scheduleLocalSave();
     report(restoreVehiclePending
-      ? '存档已导入。车辆配置将在离开本场或重新发车时生效。'
+      ? '存档已导入。退出本场或重新发车后，配装生效。'
       : '存档已导入并生效。');
   } catch (error) {
     if (ui?.saveStatus) saveCallbacks.setText(ui.saveStatus, error?.message ?? '存档导入失败。');

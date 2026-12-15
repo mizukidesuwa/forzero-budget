@@ -740,7 +740,7 @@ if (process.argv.includes('--activities')) {
         const trail=game.coursesByCampus[id].at(-1);
         const trailCode=game.routeRefForCourse(trail).code;
         await evaluate(`ui.exitActivity.click(); f.race.freeRide();
-          document.getElementById('rcNav-challenges').click();ui.routeCodeButton.click();
+          document.getElementById('menuButton').click();document.getElementById('raceCenter').click();ui.routeCodeButton.click();
           ui.seedInput.value='${trailCode}';ui.seedForm.requestSubmit();f.updateHud();void 0`);
         await wait(`f.race.event.id==='${trail.id}' && ui.coursePicker.value==='${trail.id}'`);
         assert.ok((await evaluate("document.getElementById('rcConditions').textContent")).includes(trail.elevation.gain.toFixed(1)));
@@ -842,9 +842,9 @@ if (process.argv.includes('--activities')) {
       }
       const code=game.routeRefForCourse(game.coursesByCampus[id][0]).code;
       const controlsReport=await controls.explore(id,map,code);
-      await evaluate("document.getElementById('rcNav-explore').click();document.getElementById('rcMap').click()");
+      await evaluate("document.getElementById('menuButton').click();document.getElementById('rcNav-explore').click();document.getElementById('rcMap').click()");
       assert.equal(await evaluate('ui.mapTitle.textContent'),map.labels.title);
-      await evaluate("ui.mapReturn.click();document.getElementById('rcNav-challenges').click();ui.routeCodeButton.click()");
+      await evaluate("ui.mapReturn.click();document.getElementById('menuButton').click();document.getElementById('raceCenter').click();ui.routeCodeButton.click()");
       assert.equal(await evaluate('ui.currentRouteCode.value'),code);
       await evaluate(`ui.seedInput.value='${code}';ui.seedForm.requestSubmit()`);
       assert.equal(await evaluate('!ui.seedDialog.open && ui.coursePicker.value'),map.fixedCourses[0]);

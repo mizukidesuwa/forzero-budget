@@ -55,7 +55,7 @@ async function setup(){
   await evaluate('window.f=__FORZERO__;void 0');
 }
 async function files(){
-  await click('#settingsButton');
+  await click('#menuButton');await click('#settingsButton');
   await click('[aria-controls="settingsFiles"]');
   if(!await evaluate('storyWorkshop.open'))await click('#storyWorkshop summary');
 }
@@ -74,7 +74,7 @@ async function secondMap(){
   const text=template.replaceAll('"szu"','"ucl"').replaceAll('huidian-north','main-quad');
   const file=resolve(out,platform+'-ucl.json');
   await writeFile(file,text);
-  await click('#rcNav-explore');await click('#travel');
+  await click('#menuButton');await click('#rcNav-explore');await click('#travel');
   if(!await evaluate('travelDialog.open'))await click('#travel');
   await click('[data-destination=ucl]');
   await wait('f.activeCampus==="ucl"&&!f.pendingCampus');
@@ -106,7 +106,7 @@ async function invitation(){
   assert.ok(await evaluate('!mapScreen.hidden&&!f.race.gameplay.active&&!phone.open'));
   await click('#mapReturn');await hide();
   await reload();await files();await wait('!storyFormal.disabled');await click('#storyFormal');
-  if(await evaluate('settingsDialog.open'))await click('#settingsContinue');
+  if(await evaluate('settingsDialog.open')){await click('#settingsContinue');await click('#menuClose');}
   await phoneOpen();await click('[data-app=messages]');await click('[data-thread=photo]');
   await click('[data-option=yes]');
   await wait('!phoneAlert.hidden');
@@ -194,10 +194,11 @@ async function standalone(){
   await key('KeyP');
   await key('KeyM');await wait('!mapScreen.hidden');await key('KeyM');
   await wait('mapScreen.hidden');
-  await click('#settingsButton');
+  await click('#menuButton');await click('#settingsButton');
   await key('KeyT');assert.ok(await evaluate('!phone.open'));await key('Escape');
+  assert.ok(await evaluate('gameMenu.open&&!settingsDialog.open'));await click('#menuClose');
   await key('KeyW',true);await wait('f.race.rider.travel>'+ (pos[2]+2));await key('KeyW',false);
-  await click('#startTrial');
+  await click('#menuButton');await click('#raceCenter');await click('#startTrial');
   await wait('f.race.phase==="count"');
   await key('KeyT');assert.ok(await evaluate('!phone.open&&phoneToggle.hidden'));
   await wait('f.race.phase==="race"');await key('KeyT');

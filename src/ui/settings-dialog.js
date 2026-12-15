@@ -164,7 +164,7 @@ export function createSettingsController({
     shownLanguage = language;
     shownLimit = limited;
     const aa = frame.samples ? frame.samples + '× MSAA + FXAA' : frame.fxaa ? 'FXAA' : translate('抗锯齿已关闭');
-    setText(ui.settingsStatus, shownWidth + ' × ' + shownHeight + ' · ' + aa);
+    setText(ui.settingsStatus, shownWidth + ' × ' + shownHeight + ' ' + aa);
     if (ui.resolutionLimit.hidden === limited) ui.resolutionLimit.hidden = !limited;
   }
 
@@ -241,14 +241,14 @@ export function createSettingsController({
   function updateSettingsActions() {
     const active = race.phase === 'race' || race.phase === 'count';
     const environmentLocked = Boolean(race.rideEnvironment) && (active || ShadowChase.isRunning());
-    setText(ui.settingsContinue, active && !race.paused ? '继续比赛' : '返回骑行');
+    setText(ui.settingsContinue, ui.gameMenu.open ? '返回' : active && !race.paused ? '继续比赛' : '返回骑行');
     ui.recover.hidden = race.phase !== 'race';
     const exitLabel = getOnlineRoom() ? '' : localActivityExitLabel(race.phase, ShadowChase);
     ui.settingsExit.hidden = !exitLabel;
     if (exitLabel) setText(ui.settingsExit, exitLabel);
     ui.settingsUnfullscreen.hidden = !isFullscreen();
-    setText(ui.settingsState, environmentLocked ? '比赛已暂停，环境设置将在下一场生效' : active ? '比赛已暂停，计时停止' : '');
-    ui.settingsState.hidden = !active && !environmentLocked;
+    setText(ui.settingsState, environmentLocked ? '环境设置下场生效' : active && race.paused ? '已暂停' : '');
+    ui.settingsState.hidden = !environmentLocked && !(active && race.paused);
     refreshSkinManagement();
   }
 
@@ -263,11 +263,11 @@ export function createSettingsController({
     const ms = value => value.toFixed(1);
     const dimensions = report.width + ' × ' + report.height;
     setText(output, [
-      message`骑行 ${(report.durationMs / 1000).toFixed(1)} 秒 · 平均 ${(report.frames * 1000 / report.durationMs).toFixed(1)} FPS`,
+      message`骑行 ${(report.durationMs / 1000).toFixed(1)} 秒 平均 ${(report.frames * 1000 / report.durationMs).toFixed(1)} FPS`,
       message`≥ ${slowMs} ms 共 ${report.slow} 帧，其中 ≥ ${severeMs} ms 共 ${report.severe} 帧`,
-      message`最长连续慢帧 ${report.longestRun} 帧 · 最长间隔 ${ms(report.worstMs)} ms`,
+      message`最长连续慢帧 ${report.longestRun} 帧 最长间隔 ${ms(report.worstMs)} ms`,
       message`最长间隔前的回调 ${ms(report.callbackMs)} ms`,
-      message`模拟 ${ms(report.simulationMs)} ms · 场景绘制 ${ms(report.sceneMs)} ms`,
+      message`模拟 ${ms(report.simulationMs)} ms 场景绘制 ${ms(report.sceneMs)} ms`,
       report.resized ? message`当帧渲染尺寸变为 ${dimensions}` : message`当帧渲染尺寸 ${dimensions}（未变）`,
       message`自动降低场景分辨率共 ${report.reducedFrames} 帧`,
     ].join('\n'));
@@ -454,14 +454,14 @@ export function createSettingsController({
         target.value = promptText;
         target.focus();
         target.select();
-        setText(ui.riderSkinStatus, '提示词已放入文本框，可手动复制。');
+        setText(ui.riderSkinStatus, '请手动复制框内提示词。');
       }
     }
     ui.riderSkinPrompt.addEventListener('click', () => {
       const freedom = document.getElementById('riderSkinPromptFreedom').value;
       void copySkinPrompt(
         riderSkinPrompt(getLanguage(), freedom),
-        '已复制 SkinModelSpec 提示词，请把参考图和提示词交给其他 AI。',
+        '已复制。把提示词和参考图一起发给 AI。',
       );
     });
     document.getElementById('riderSkinRefineFace')?.addEventListener('click', () => {
@@ -486,7 +486,7 @@ export function createSettingsController({
         removeManualPrompt();
         skinPreview.reset();
         ui.riderSkinImport.value = source;
-        setText(ui.riderSkinStatus, message`已读取 ${file.name}，点击“导入并预览”完成校验。`);
+        setText(ui.riderSkinStatus, message`已读取 ${file.name}，点「导入并预览」校验。`);
       } catch { setText(ui.riderSkinStatus, '无法读取模型文件。'); }
     });
     ui.settingsButton.addEventListener('click', () => openSettings());

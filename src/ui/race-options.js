@@ -6,9 +6,9 @@ import { getLanguage, message } from './language.js';
 
 let winsShown = null;
 
-export function updateRaceOptions(ui, race, locked) {
-  const { event, opponent, practice } = race;
-  const readOnly = locked || Boolean(opponent || practice);
+export function updateRaceOptions(ui, race, locked, event = race.event) {
+  const { opponent, practice } = race;
+  const readOnly = locked || Boolean((opponent || practice) && event === race.event);
   const reverseAllowed = courseSupportsReverse(event);
   const loopAllowed = courseIsLoop(event.baseCourse ?? event);
   ui.courseVariants.hidden = readOnly || Boolean(event.seed) || (!reverseAllowed && !loopAllowed);
@@ -38,11 +38,11 @@ export function updateRaceOptions(ui, race, locked) {
   } else winsShown = null;
 }
 
-export function installRaceOptions(ui, race, selectCourse, refresh) {
+export function installRaceOptions(ui, currentCourse, selectCourse, refresh) {
   function selectVariant() {
     if (ui.courseVariants.hidden) return;
-    const direction = courseSupportsReverse(race.event) ? ui.courseDirection.value : 'forward';
-    selectCourse(getCourseVariant(race.event, { direction, laps: Number(ui.courseLaps.value) }));
+    const direction = courseSupportsReverse(currentCourse()) ? ui.courseDirection.value : 'forward';
+    selectCourse(getCourseVariant(currentCourse(), { direction, laps: Number(ui.courseLaps.value) }));
   }
   ui.courseDirection.addEventListener('change', selectVariant);
   ui.courseLaps.addEventListener('change', selectVariant);

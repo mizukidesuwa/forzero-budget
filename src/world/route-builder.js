@@ -106,7 +106,7 @@ export function buildCustomNetworkRoute(campus, waypointIds, network = networkFo
   if (!network) {
     return {
       valid: false,
-      error: '当前地图暂不支持道路网点选建线。',
+      error: '本图不能点选路线。',
       campus,
       waypoints: [],
       edges: [],
@@ -125,7 +125,7 @@ export function buildCustomNetworkRoute(campus, waypointIds, network = networkFo
       : format => format`请点击至少 2 个路口（上限 ${network.maximum} 米、${routeRules.maxEdges} 段道路）。`;
     return {
       valid: false,
-      error: formatError ? formatError(String.raw) : '请再点击地图上的下一个路口或地标作为终点。',
+      error: formatError ? formatError(String.raw) : '再点一个路口或地标作终点。',
       formatError,
       campus,
       waypoints,
@@ -151,7 +151,7 @@ export function buildCustomNetworkRoute(campus, waypointIds, network = networkFo
     if (!leg?.length) {
       return {
         valid: false,
-        error: '这两个路口之间无法顺畅连线，请换一个邻近路口。',
+        error: '路口连不上，换个附近的试试。',
         campus,
         waypoints,
         edges: stitched.map(edge => ({ id: edge.id, direction: 1 })),
@@ -202,7 +202,7 @@ export function buildCustomNetworkRoute(campus, waypointIds, network = networkFo
   }
   let error = formatError ? formatError(String.raw) : validation.error;
   const code = !error ? encodeRouteCode(validation.route) : null;
-  if (!error && !code) error = '路线过长无法生成分享码，请适当精简拐点。';
+  if (!error && !code) error = '路线太长，减少拐点后再生成分享码。';
 
   return {
     valid: Boolean(validation.valid && code),

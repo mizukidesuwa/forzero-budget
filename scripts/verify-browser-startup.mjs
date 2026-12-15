@@ -44,6 +44,8 @@ try {
     assert.equal(await evaluate('Boolean(__FORZERO__.race?.event && __FORZERO__.ui.startTrial)'), true);
     assert.ok(await evaluate('document.querySelector("canvas").width > 0'));
     await evaluate('__FORZERO__.openSettings()');
+    assert.deepEqual(await evaluate('[__FORZERO__.preferences.collision,__FORZERO__.ui.settingsCollision.checked,document.getElementById("onlineCollision").checked]'),
+      [true,true,true], 'Fresh solo and room controls start with vehicle collisions enabled');
     const language = code => evaluate(`(() => {
       const input = __FORZERO__.ui.settingsLanguage;
       input.value = ${JSON.stringify(code)};
@@ -75,6 +77,34 @@ try {
     await evaluate('__FORZERO__.ui.startTrial.click()');
     assert.equal(await evaluate('["count", "race"].includes(__FORZERO__.race.phase)'), true);
     assert.deepEqual(await evaluate('qaStartupErrors'), [], entry.layout + ' startup errors');
+    await evaluate(`(() => {
+      const f = __FORZERO__, u=f.ui;
+      u.exitActivity.click();
+      f.openSettings();
+      u.settingsCollision.checked=false;
+      u.settingsCollision.dispatchEvent(new Event('change'));
+      f.closeSettings();
+    })()`);
+    for (const expected of [false,true]) {
+      await evaluate(`(() => {
+        const key=__FORZERO__.PREF_KEY;
+        if (${expected}) {
+          const prefs=JSON.parse(localStorage.getItem(key));
+          delete prefs.collision;
+          localStorage.setItem(key,JSON.stringify(prefs));
+        }
+        globalThis.awaitingReload=true;
+      })()`);
+      await rpc('Page.reload', {}, sessionId);
+      const deadline=Date.now()+25000;
+      while(!await evaluate('!globalThis.awaitingReload && !!globalThis.__FORZERO__?.ready')) {
+        assert.ok(Date.now()<deadline,'Collision preference reload timed out');
+        await delay(100);
+      }
+      await evaluate('__FORZERO__.openSettings()');
+      assert.deepEqual(await evaluate('[__FORZERO__.preferences.collision,__FORZERO__.ui.settingsCollision.checked,qaStartupErrors]'),
+        [expected,expected,[]],'Explicit off must survive and missing collision preference must default on');
+    }
     await rpc('Target.closeTarget', { targetId });
     console.log(entry.layout + ' startup rendered a scene, opened settings and entered the race countdown.');
   }
