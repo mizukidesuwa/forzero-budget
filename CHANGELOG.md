@@ -11,6 +11,7 @@
 
 ### 工程与验证
 
+- `scripts/verify-drafting-ai.mjs` 固定测试车流种子，分别检查空路、关闭碰撞和开启碰撞的单圈配速。两组无干扰完赛时间与扣除额外减速的有车流时间均通过原有 600 毫秒限制。未调整 AI、车辆参数或成绩基线。
 - `src/index.html`、`src/ui/`、`src/online/`、`src/data/{interface,english-text,whut-*}.js` 和 `server/` 精简中英文提示，保留地图注册名和外部作者文本。新增翻译占位符、旅行页地名、失败条件与群聊分离检查。赛道名称和描述只在展示时精简，`node scripts/verify-maps.mjs` 按原基线通过。运行 `node scripts/verify-data.mjs`、`verify-whut.mjs`、`verify-ui.mjs --screenshots`、`verify-browser-startup.mjs`、`verify-career-browser.mjs`、`verify-budget-browser.mjs`、`verify-map-registration.mjs --browser` 均通过。未更新基线。
 - `src/ui/{courier-activity,ride-status,mode-hud}.js` 和 `src/styles/whut.css` 合并闪送提示，地图保留订单标记。`node scripts/verify-ui.mjs --screenshots` 通过，覆盖单条导航、横屏安全区和 568×320 英文车队赛发车操作。
 - `src/index.html`、`src/ui/{launch-menus,course-preview,app}.js` 和 `src/styles/` 共用舞台内菜单。`node scripts/verify-ui.mjs --screenshots`、`verify-browser.mjs`、`verify-browser-startup.mjs` 通过，覆盖全屏操作、键盘逐层返回、暂选不挪车、菜单停表、中英文、四种触屏尺寸、150% 缩放和 844×390 模拟安全区。实际设备仍需真机确认。

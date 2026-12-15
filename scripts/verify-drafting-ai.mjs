@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import * as game from '../src/test-exports.js';
 import { raceLaunchOptions } from '../src/race/launch-options.js';
+import { sessionSeed } from '../src/data/traffic-session.js';
 import { rivalContactAt } from '../src/ride/rival-contact.js';
 
 const { chargeSeconds, burstSeconds, vehicles } = game.draftingRules;
@@ -304,15 +305,50 @@ const beforeLane = narrowAce.lanePosition;
 for (let k = 0; k < 20; k++) game.stepRivals(narrowRace, game.PHYSICS_STEP);
 assert.ok(Math.sign(narrowAce.lanePosition - beforeLane) !== 1, 'Strong AI does not actively chop across narrow roads');
 
-// Honest schedule pace check (AI actual finish does not significantly overshoot target)
-const paceRace = startAi(loop, game.stockBike, 'bike', 'strong', 1);
-const paceAce = paceRace.rivals[0];
-while (paceRace.phase === 'count') paceRace.step({});
-for (let k = 0; k < 120 * 140 && paceAce.finished === null; k++) {
-  paceRace.step({});
+// The pace target describes an unobstructed lap. Check it both with the
+// pre-5.10.2 collision setting and with collisions on and an empty road.
+function measurePace(traffic, collision) {
+  const prior = game.getPreferences();
+  let paceRace;
+  try {
+    game.setPreferences({ ...prior, traffic, collision });
+    paceRace = startAi(loop, game.stockBike, 'bike', 'strong', 1);
+  } finally {
+    game.setPreferences(prior);
+  }
+  paceRace.freezeEnvironment(Object.freeze({ ...paceRace.rideEnvironment, trafficSeed: sessionSeed(0, 0) }));
+  assert.equal(paceRace.rideEnvironment.collision, collision);
+  assert.equal(paceRace.rideEnvironment.trafficMode, traffic);
+  assert.equal(paceRace.raceTraffic.vehicles.length > 0, traffic !== 'off');
+  const paceAce = paceRace.rivals[0];
+  while (paceRace.phase === 'count') paceRace.step({});
+  let slowedMs = 0;
+  const tickMs = game.PHYSICS_STEP * 1000;
+  for (let k = 0; k < 120 * 140 && paceAce.finished === null; k++) {
+    const before = paceAce.clock;
+    paceRace.step({});
+    // Exclude launch reaction and the partial tick at the finish.
+    if (before > 0 && paceAce.finished === null) {
+      slowedMs += Math.max(0, tickMs - (paceAce.clock - before));
+    }
+  }
+  assert.ok(Number.isFinite(paceAce.finished), 'Strong AI finishes the loop');
+  paceRace.freeRide('qa-cleanup');
+  assert.equal(paceRace.rider.onRivalContact, null, 'freeRide clears rival contact callback');
+  return { target: paceAce.target, actual: paceAce.finished, slowedMs };
 }
-assert.ok(Number.isFinite(paceAce.finished) && Math.abs(paceAce.finished - paceAce.target) <= 600,
-  `Honest AI pace within 600ms of target (diff=${paceAce.finished - paceAce.target})`);
-paceRace.freeRide('qa-cleanup');
-assert.equal(paceRace.rider.onRivalContact, null, 'freeRide clears rival contact callback');
+
+const clear = measurePace('off', true);
+const passThrough = measurePace('sparse', false);
+for (const { actual, target } of [clear, passThrough]) {
+  assert.ok(Math.abs(actual - target) <= 600,
+    'Honest AI pace within 600ms of target (diff=' + (actual - target) + ')');
+}
+assert.equal(passThrough.target, clear.target);
+const sharedRoad = measurePace('sparse', true);
+assert.ok(sharedRoad.slowedMs > clear.slowedMs, 'Traffic adds braking time on this fixed route');
+assert.equal(sharedRoad.target, clear.target);
+assert.ok(Math.abs(sharedRoad.actual - sharedRoad.target - (sharedRoad.slowedMs - clear.slowedMs)) <= 600,
+  'Traffic delay must account for any schedule overrun beyond 600ms');
+assert.ok(sharedRoad.actual > clear.actual, 'The AI slows for traffic on the shared loop');
 console.log('Reverse-lap timing, ghost round-trip, tuned AI grids, PB pace, bidirectional contact, apex lines, tactics and wake isolation passed.');
