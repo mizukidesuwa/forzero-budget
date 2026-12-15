@@ -1,21 +1,36 @@
 import { add, clamp, dot, headingVector, lerpPoint, mix, multiply, normalize, perspective, scale, subtract, unitRight, viewAt } from '../core/math.js';
 import { roadsideReplay } from '../data/ride-presentation.js';
 import { alternateCamera } from '../data/interface.js';
+import { worldHorizon } from '../data/map-assets.js';
 import { currentTerrainContact } from '../ride/terrain-contact.js';
 import { treeBlocks } from '../world/collision-index.js';
 import { along } from '../world/geometry.js';
 import { buildingAt, cityWallAt, rideElevation, terrainMeshHeight } from '../world/query.js';
 
-function cameraWallHit(x, z, y) {
-  return Boolean(buildingAt(x, z, .3, y)) || cityWallAt(x, z, y);
+// A moving camera uses the same revision-bound probes as its rider. A
+// replay tripod without a live query still follows the selected scene.
+function cameraProbes(query) {
+  const wall=query?.buildingAt ?? buildingAt, boundary=query?.cityWallAt ?? cityWallAt;
+  const elevation=query?.rideElevation ?? rideElevation, mesh=query?.terrainMeshHeight ?? terrainMeshHeight;
+  const blocked=(x,z,y)=>Boolean(wall(x,z,.3,y)) || boundary(x,z,y);
+  const ground=(x,z)=>Math.max(elevation(x,z),mesh(x,z) ?? -Infinity);
+  const terrain=(x,z,y)=>y<ground(x,z)+alternateCamera.terrainClearance;
+  return { blocked, ground, terrain, obstacle:(x,z,y)=>blocked(x,z,y) || terrain(x,z,y) };
 }
 
-function cameraGround(x, z) {
-  return Math.max(rideElevation(x, z), terrainMeshHeight(x, z) ?? -Infinity);
+const selectedScene = cameraProbes();
+const boundProbes = new WeakMap();
+function probesFor(query) {
+  if (!query) return selectedScene;
+  let cached=boundProbes.get(query);
+  if (!cached) boundProbes.set(query,cached=cameraProbes(query));
+  return cached;
 }
 
-function cameraTerrainHit(x, z, y) {
-  return y < cameraGround(x, z) + alternateCamera.terrainClearance;
+// The two camera sweeps probe the same ray repeatedly. Only the final
+// contact (if any) needs to survive the clearance test as a vector.
+function probe(origin, eye, hit, t) {
+  return hit(mix(origin[0], eye[0], t), mix(origin[2], eye[2], t), mix(origin[1], eye[1], t));
 }
 
 function avoidObstacle(origin, eye, hit) {
@@ -23,13 +38,11 @@ function avoidObstacle(origin, eye, hit) {
   let clear = 0;
   for (let i = 1; i <= steps; i++) {
     const part = i / steps;
-    const point = lerpPoint(origin, eye, part);
-    if (hit(point[0], point[2], point[1])) {
+    if (probe(origin, eye, hit, part)) {
       let lo = clear, hi = part;
       for (let k = 0; k < 8; k++) {
         const mid = (lo + hi) * .5;
-        const probe = lerpPoint(origin, eye, mid);
-        if (hit(probe[0], probe[2], probe[1])) hi = mid;
+        if (probe(origin, eye, hit, mid)) hi = mid;
         else lo = mid;
       }
       return lerpPoint(origin, eye, Math.max(0, lo - .006));
@@ -41,8 +54,8 @@ function avoidObstacle(origin, eye, hit) {
 
 function cameraProjection(eye, target, aspect, fov, near, postcard, roll = 0) {
   const view = viewAt(eye, target, roll), tan = Math.tan(fov/2);
-  return {...view,eye,target,postcard,tangent:[tan*aspect,tan],near,far:1200,
-    vp:multiply(perspective(fov,aspect,near,1200),view.matrix)};
+  return {...view,eye,target,postcard,tangent:[tan*aspect,tan],near,far:worldHorizon,
+    vp:multiply(perspective(fov,aspect,near,worldHorizon),view.matrix)};
 }
 
 /** Fixed roadside eye. Try the other verge when a wall blocks the intended shot. */
@@ -50,10 +63,10 @@ function placeRoadsideCamera(anchor, side) {
   const right = unitRight(headingVector(anchor.heading));
   const origin = add(anchor.position, [0, roadsideReplay.eyeHeight, 0]);
   const distance = roadsideReplay.shoulder + Math.min(3.8, Math.abs(anchor.speed) * .23);
-  const blocked = (x, z, y) => cameraWallHit(x,z,y) || cameraTerrainHit(x,z,y) || treeBlocks(x,z,1.15);
+  const blocked = (x, z, y) => selectedScene.obstacle(x,z,y) || treeBlocks(x,z,1.15);
   const trySide = sign => {
     const p = add(origin, scale(right, sign * distance));
-    p[1] = Math.max(p[1], cameraGround(p[0],p[2]) + 1.15);
+    p[1] = Math.max(p[1], selectedScene.ground(p[0],p[2]) + 1.15);
     return avoidObstacle(origin, p, blocked);
   };
   let eye = trySide(side);
@@ -72,7 +85,7 @@ export function createRoadsideCamera() {
       previousAnchor = anchor;
     }
     const subject = add(sample.position, [0, sample.vehicle === 'chair' ? .78 : 1.04, 0]);
-    const eye = avoidObstacle(subject, tripod, (x,z,y) => cameraWallHit(x,z,y) || cameraTerrainHit(x,z,y) || treeBlocks(x,z,.40));
+    const eye = avoidObstacle(subject, tripod, (x,z,y) => selectedScene.obstacle(x,z,y) || treeBlocks(x,z,.40));
     const target = add(subject, scale(headingVector(sample.heading), .18));
     return cameraProjection(eye, target, aspect, aspect < 1 ? .83 : .69, .08, false);
   };
@@ -80,6 +93,7 @@ export function createRoadsideCamera() {
 
 export function rideCamera(race, aspect, prior, dt, mode, reducedMotion, cameraMotion = false) {
   const rider = race.rider;
+  const probes = probesFor(race.worldQuery);
   const f = headingVector(rider.heading), s = unitRight(f), p = rider.position;
   const portrait = aspect < 1, postcard = mode === 'third' && race.phase === 'free' && !race.moved;
   if (mode === 'first') {
@@ -96,8 +110,7 @@ export function rideCamera(race, aspect, prior, dt, mode, reducedMotion, cameraM
     const posture = (rider.stand ?? 0) * rules.standRise - (rider.tuck ?? 0) * rules.tuckDrop;
     const lift = reducedMotion ? 0 : mix(prior?.lift ?? 0, posture, response);
     const origin = add(p, [0, (heights[rider.vehicle] ?? heights.bike) + lift, 0]);
-    const eye = avoidObstacle(origin, add(origin, scale(f, forward)),
-      (x, z, y) => cameraWallHit(x, z, y) || cameraTerrainHit(x, z, y));
+    const eye = avoidObstacle(origin, add(origin, scale(f, forward)),probes.obstacle);
     const drift = clamp((rider.slideAngle ?? 0) * .35, -.23, .23);
     const travel = reducedMotion ? 0 : mix(prior?.travel ?? drift, drift, response);
     const target = add(eye, scale(headingVector(rider.heading + lead + travel), look));
@@ -142,13 +155,13 @@ export function rideCamera(race, aspect, prior, dt, mode, reducedMotion, cameraM
   const ground=level?(x,z)=>level(x,z,f):rideElevation;
   target[1]+=ground(target[0],target[2])-ground(p[0],p[2]);
   let origin = add(p,add(scale(f,-.57),[0,2.7,0]));
-  if (cameraWallHit(origin[0],origin[2],origin[1])) origin = [p[0],p[1]+2.15,p[2]];
+  if (probes.blocked(origin[0],origin[2],origin[1])) origin = [p[0],p[1]+2.15,p[2]];
   const riderFocus = add(p, [0, alternateCamera.second.lookHeight, 0]);
   const placeEye = position => {
-    position[1] = Math.max(position[1], cameraGround(position[0], position[2]) + 1.45);
-    const outsideWall = avoidObstacle(origin, position, cameraWallHit);
-    const aboveTerrain = avoidObstacle(riderFocus, outsideWall, cameraTerrainHit);
-    return aboveTerrain === outsideWall ? outsideWall : avoidObstacle(riderFocus, aboveTerrain, cameraWallHit);
+    position[1] = Math.max(position[1], probes.ground(position[0], position[2]) + 1.45);
+    const outsideWall = avoidObstacle(origin, position, probes.blocked);
+    const aboveTerrain = avoidObstacle(riderFocus, outsideWall, probes.terrain);
+    return aboveTerrain === outsideWall ? outsideWall : avoidObstacle(riderFocus, aboveTerrain, probes.blocked);
   };
   eye = placeEye(eye);
   if (prior && !reducedMotion) {

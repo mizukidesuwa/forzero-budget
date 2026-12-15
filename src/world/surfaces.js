@@ -3,7 +3,7 @@ import { worldState } from '../core/state.js';
 import {
   campusFixtures, lawnSpans, masonry, pavement, ribbon, street, uclFixtures,
 } from './geometry.js';
-import { indexSurfaceTriangles, sampleMeshSurface } from './mesh-surface.js';
+import { indexPaving, sampleMeshSurface } from './mesh-surface.js';
 
 export function lawnPatch(mesh, draw) {
   const from = mesh.indices.length;
@@ -12,16 +12,14 @@ export function lawnPatch(mesh, draw) {
 }
 
 export function indexGroundSurfaces(asphaltSpans = []) {
-  const index = indexSurfaceTriangles(pavement, 0, pavement.indices.length, { hard: true, upwardOnly: true });
-  for (const { mesh, from, to } of asphaltSpans)
-    indexSurfaceTriangles(mesh, from, to, { index, hard: true, upwardOnly: true });
-  for (const { mesh, from, to } of lawnSpans) indexSurfaceTriangles(mesh, from, to, { index, upwardOnly: true });
+  const index = indexPaving([{mesh:pavement,from:0,to:pavement.indices.length}, ...asphaltSpans],lawnSpans);
   lawnSpans.length = 0;
   worldState.groundSurfaces = index;
 }
 
+const pavingHit = {height:0,hard:false};
 export function pavedGroundAt(x, z, scene = worldState) {
-  return sampleMeshSurface(scene.groundSurfaces, x, z)?.hard ?? false;
+  return sampleMeshSurface(scene.groundSurfaces, x, z, pavingHit)?.hard ?? false;
 }
 
 export const szuHighRiskShortcuts = [];

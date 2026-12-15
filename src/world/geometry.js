@@ -2,9 +2,10 @@ import { signSource } from '../core/sign-source.js';
 import { signCanvas } from '../core/canvas.js';
 import {
   ROAD_Y, add, clamp, dot, length, lerpPoint, mix,
-  normalize, placement, range, rgb, scale, subtract, transform, unitRight,
+  placement, range, rgb, scale, subtract, transform,
 } from '../core/math.js';
 import { PreparedShape, SceneShape, Shape, readShapeGeometry } from '../core/shape.js';
+import { FoliageLayer } from './foliage-layer.js';
 import { getActiveCampus } from '../core/state.js';
 import { getCampusProvider } from './registry.js';
 import { courseDeckRiseAt } from './query.js';
@@ -18,13 +19,12 @@ export const terrain = new PreparedShape();
 export const masonry = new SceneShape();
 export const pavement = new SceneShape();
 export const road = new PreparedShape();
-export const foliage = new SceneShape();
+export const foliage = new FoliageLayer();
 export const scenery = new SceneShape();
 export const water = new Shape();
 export const urban = new SceneShape();
 
 // Visual LOD uses the same vertices as these full-detail solids.
-foliage.lodEllipsoids = [];
 scenery.lodEllipsoids = [];
 
 export const signs = [];
@@ -155,7 +155,9 @@ export function street(nodes, width = 3.5) {
   }), width);
 }
 
-export function along(path, distance) {
+// Supplying destination vectors is optional. Guide lines, gates and replay
+// samples keep their own positions, while traffic can reuse a probe.
+export function along(path, distance, out = [0,0,0]) {
   const d = clamp(distance, 0, path.length);
   const rows = path.rows;
   let lo = 0, hi = rows.length - 1;
@@ -165,35 +167,61 @@ export function along(path, distance) {
     else hi = mid;
   }
   const a = rows[lo], b = rows[hi];
-  return lerpPoint(a.p, b.p, (d - a.distance) / Math.max(b.distance - a.distance, .0001));
+  const t = (d - a.distance) / Math.max(b.distance - a.distance, .0001);
+  out[0] = mix(a.p[0], b.p[0], t);
+  out[1] = mix(a.p[1], b.p[1], t);
+  out[2] = mix(a.p[2], b.p[2], t);
+  return out;
 }
 
-export function courseFrame(path, d, loop = false) {
-  const p = along(path, d);
+/** The three output vectors must be distinct and must not alias the path. */
+export function courseFrame(path, d, loop = false, frame = {p:[0,0,0], f:[0,0,0], side:[0,0,0]}) {
+  const {p,f,side}=frame;
+  along(path, d, p);
+  courseDirection(path,d,loop,f,side);
+  side[0]=-f[2]; side[1]=0; side[2]=f[0];
+  return frame;
+}
+
+/** Heading-only path for timetable generation. The second vector is scratch
+ * storage. The full frame reuses its side vector for the same calculation.
+ * @param {{length:number,rows:readonly {p:readonly number[],distance:number}[]}} path
+ * @param {number} d @param {boolean} loop @param {number[]} f @param {number[]} scratch */
+export function courseDirection(path,d,loop,f,scratch) {
   const before = d - .67, after = d + .67;
-  const f = normalize(subtract(
-    along(path, loop && after > path.length ? after - path.length : after),
-    along(path, loop && before < 0 ? before + path.length : before),
-  ));
-  return { p, f, side: unitRight(f) };
+  along(path, loop && after > path.length ? after - path.length : after, f);
+  along(path, loop && before < 0 ? before + path.length : before, scratch);
+  const dx=f[0]-scratch[0], dy=f[1]-scratch[1], dz=f[2]-scratch[2];
+  const inv=1/Math.max(Math.hypot(dx,dy,dz),1e-8);
+  f[0]=dx*inv; f[1]=dy*inv; f[2]=dz*inv;
 }
 
-export function offsetVertex(frame, offset, height) {
-  return [frame.p[0] + frame.side[0] * offset, height, frame.p[2] + frame.side[2] * offset];
+export function offsetVertex(frame, offset, height, out = [0,0,0]) {
+  out[0]=frame.p[0] + frame.side[0] * offset;
+  out[1]=height;
+  out[2]=frame.p[2] + frame.side[2] * offset;
+  return out;
 }
 
 export function ribbon(mesh, path, lo, hi, y, color, from, to, spacing = .72, target = mesh) {
   const sections = Math.max(1, Math.ceil((to - from) / spacing));
-  let a = courseFrame(path, from);
+  // Only the current cross-section and its predecessor are needed. The
+  // standard mesh consumes all four corners synchronously. Custom sinks
+  // still receive independent positions they can keep after the call.
+  let a = courseFrame(path, from), spare;
+  const reuse=target.quad===Shape.prototype.quad;
+  const corners=reuse ? [[0,0,0],[0,0,0],[0,0,0],[0,0,0]] : [];
   const szuProvider = getCampusProvider('szu');
   for (let i = 1; i <= sections; i++) {
-    const b = courseFrame(path, mix(from, to, i / sections));
+    const b = courseFrame(path, mix(from, to, i / sections),false,spare);
     const slope = (mesh === road || mesh === pavement) && szuProvider?.shouldSubdivideRibbon?.(a) === true;
     const strips = slope ? Math.max(1, Math.ceil((hi - lo) / 1.25)) : 1;
     for (let edge = 0; edge < strips; edge++) {
       const left = mix(lo, hi, edge / strips), right = mix(lo, hi, (edge + 1) / strips);
-      target.quad(offsetVertex(a, left, y), offsetVertex(b, left, y), offsetVertex(b, right, y), offsetVertex(a, right, y), color);
+      target.quad(offsetVertex(a, left, y,corners[0]), offsetVertex(b, left, y,corners[1]),
+        offsetVertex(b, right, y,corners[2]), offsetVertex(a, right, y,corners[3]), color);
     }
+    spare = a;
     a = b;
   }
 }
@@ -413,8 +441,9 @@ export function makeCourse(id, name, description, path, spec, finish, options = 
   const provider = getCampusProvider(campus, mapRevision);
   const surfaces = options.surfaces ?? provider;
   const deckReference = { id, flyover: options.flyover };
+  const stations = options.gateStations?.(path, spec.map(([at]) => options.absolute ? at : at * finish));
   const labels = spec.map(([at, gateName, half], i) => {
-    const distance = options.absolute ? at : at * finish;
+    const distance = stations?.forward[i] ?? (options.absolute ? at : at * finish);
     const frame = courseFrame(path, distance);
     const rise = courseDeckRiseAt(surfaces, frame.p, deckReference, frame.f);
     const span = rise > .4 && provider?.flyoverHalf != null
@@ -443,6 +472,7 @@ export function makeCourse(id, name, description, path, spec, finish, options = 
     plan: coursePlan(path, finish), heading: Math.atan2(first.f[2], first.f[0]), spawn: add(first.p, scale(first.f, -5.2)),
     thresholds: options.thresholds ?? [.93, 1.04, 1.22], cityAccess: options.cityAccess ?? false
   };
+  if (stations) course.reverseGateDistances = stations.reverse;
   if (options.bounds) {
     Object.defineProperty(course, 'bounds', {
       value: Object.freeze({ ...options.bounds }),

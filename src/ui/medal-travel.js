@@ -100,7 +100,7 @@ export function createMedalTravelController({
           selectCourse(event);
         } else {
           if (race.phase === 'race' || race.phase === 'count') race.abandon();
-          setPendingCampus({ destination: event.campus, at: performance.now() + 30, targetCourseId: event.id });
+          depart(event.campus, event.id);
           updateHud();
         }
         focusStage();
@@ -199,6 +199,17 @@ export function createMedalTravelController({
     focusStage();
   }
 
+  // Paint the notice once before synchronous upload. A late frame from a
+  // cancelled trip must not change the deadline of its replacement.
+  function depart(destination, targetCourseId) {
+    setPendingCampus({ destination, targetCourseId, at: Infinity });
+    const trip = getPendingCampus();
+    if (!trip || trip.destination !== destination || trip.at !== Infinity) return;
+    requestAnimationFrame(now => {
+      if (getPendingCampus() === trip) trip.at = now + .001;
+    });
+  }
+
   function requestTravel() {
     if (!canTravel() || ui.travelDialog.open) return;
     clearInput();
@@ -220,7 +231,7 @@ export function createMedalTravelController({
       button.addEventListener('click', () => {
         if (!canTravel() || !atTravelPoint() || !ui.travelDialog.open) return;
         ui.travelDialog.close();
-        setPendingCampus({ destination: id, at: performance.now() + 90 });
+        depart(id);
         ui.notice.hidden = false;
         setRawText(ui.notice, message`正在前往${translate(site.name)}…`);
         updateHud();

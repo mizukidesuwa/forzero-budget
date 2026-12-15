@@ -231,7 +231,8 @@ export function makeNetworkCourse(route, network = networkForCampus(route?.campu
   const id = `network-${routeHash(canonicalRouteKey(route))}`;
   const event = makeCourse(id, `道路路线 · ${startName} → ${finishName}`,
     `${startName} → ${finishName} · ${Math.round(path.length)} 米`, path, spec, path.length,
-    { absolute: true, campus: route.campus, mapRevision: route.mapRevision, cityAccess, flyover:sections.some(e=>network.elevated?.(e)), thresholds: [.965, 1.11, 1.29] });
+    { absolute: true, campus: route.campus, mapRevision: route.mapRevision, cityAccess, gateStations: network.gateStations,
+      flyover:sections.some(e=>network.elevated?.(e)), thresholds: [.965, 1.11, 1.29] });
   event.networkRevision = route.networkRevision;
   event.networkEdges = route.edges.map(edge => ({ ...edge }));
   if (approach) {

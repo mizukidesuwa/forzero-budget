@@ -4,7 +4,7 @@ import { deferCourseBenchmarks } from '../race/records.js';
 import { indexRidingObstacles, resetStreetIndex } from './collision-index.js';
 import { getCampusProvider } from './registry.js';
 import { buildCommute } from './commute.js';
-import { clearWorldShapes, commuters, masonry, scenery, urban, sceneLists, worldShapes } from './geometry.js';
+import { clearWorldShapes, commuters, foliage, masonry, road, scenery, terrain, urban, sceneLists, worldShapes } from './geometry.js';
 import { SceneShape } from '../core/shape.js';
 import { mapDefinition, mapDefinitions } from '../data/maps.js';
 import './maps/shunde.js';
@@ -65,11 +65,21 @@ export function buildRidingScene(campus, { legacyUclFence = false, geometryOnly 
   resetStreetIndex();
   clearWorldShapes();
   const sizes = !legacyUclFence && layerSizes.get(provider);
+  if (upload) {
+    road.beginUpload(sizes?.road?.vertices ?? 0, sizes?.road?.indices, provider.visualRoads === true);
+    terrain.beginUpload(sizes?.terrain?.vertices ?? 0, sizes?.terrain?.indices);
+  }
   stagedLayers.forEach((shape, i) => {
-    if (upload) shape.beginUpload(sizes?.[i] ?? 0,
-      provider.visualSolids === true && (shape === masonry || shape === scenery || shape === urban));
-    else if (sizes) shape.resizeVertices(0, sizes[i]);
+    const size = sizes?.layers?.[i];
+    // Foliage is permuted in place. Use fixed buffers for that hot pass.
+    if (upload) shape.beginUpload(size?.vertices ?? 0,
+      provider.visualSolids === true && (shape === masonry || shape === scenery || shape === urban),
+      size?.indices, shape === foliage);
+    else if (size) shape.resizeVertices(0, size.vertices);
   });
+  // Only providers with write-only solids may defer foliage. In particular,
+  // SZU raises already emitted vertices to the campus hill before upload.
+  if (upload && provider.visualSolids === true) foliage.deferPrimitives();
   for (const items of sceneLists) items.length = 0;
   withRandom(definition?.sceneSeed ?? 30986, () => {
     provider.buildScene({ legacyUclFence });
@@ -81,5 +91,8 @@ export function buildRidingScene(campus, { legacyUclFence = false, geometryOnly 
   });
   // The standard seed and provider revision determine immutable static placements.
   worldState.seededLayout = legacyUclFence ? null : provider;
-  if (!legacyUclFence) layerSizes.set(provider, stagedLayers.map(shape => shape.vertices.length / 11));
+  if (!legacyUclFence) {
+    const capacity = shape => shape.borrowedGeometry ? null : { vertices: shape.vertices.length / 11, indices: shape.indices.length };
+    layerSizes.set(provider, { layers: stagedLayers.map(capacity), road: capacity(road), terrain: capacity(terrain) });
+  }
 }

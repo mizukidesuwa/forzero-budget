@@ -354,8 +354,10 @@ async function branches() {
 // Count actual texture sources. Do not retain the canvases, textures or scene.
 function trackMapUploads() {
   const {WebGL2RenderingContext,HTMLCanvasElement}=globalThis;
-  const seen=new WeakSet(),labels=new WeakMap();
-  globalThis.uploadStats={canvases:0,labels:0,pixels:0,maskPixels:0,live:0,workers:0};
+  const seen=new WeakSet(),labels=new WeakMap(),scratch=new WeakMap(),readTargets=new WeakMap();
+  // "live" counts full-resolution sign images, including layers sharing a texture.
+  globalThis.uploadStats={canvases:0,labels:0,pixels:0,maskPixels:0,live:0,workers:0,arrays:0,liveArrays:0,
+    mipLayers:0,copiedLayers:0,liveScratch:0};
   const stats=globalThis.uploadStats;
   globalThis.addEventListener('webglcontextlost',()=>globalThis.issues.push('lost WebGL context'),true);
   if(globalThis.Worker)globalThis.Worker=new Proxy(globalThis.Worker,{construct(target,args){
@@ -363,24 +365,108 @@ function trackMapUploads() {
     return Reflect.construct(target,args);
   }});
   const proto=WebGL2RenderingContext.prototype;
+  const named=(w,h)=>(w===512&&h===100)||(w===1050&&h===205);
+  function record(canvas,mask) {
+    if(!seen.has(canvas)){seen.add(canvas);stats.canvases++;}
+    stats.labels++;
+    stats.pixels+=canvas.width*canvas.height;
+    if(mask)stats.maskPixels+=canvas.width*canvas.height;
+  }
   const upload=proto.texImage2D,remove=proto.deleteTexture;
+  const allocate=proto.texStorage3D,uploadLayer=proto.texSubImage3D,mipmap=proto.generateMipmap;
+  const storage=proto.texStorage2D,stage=proto.texSubImage2D,attach=proto.framebufferTexture2D,copy=proto.copyTexSubImage3D;
+  function recordLayer(array,level,x,y,layer,width,height,depth) {
+    if(!array||level!==0||x!==0||y!==0||depth!==1||!Number.isInteger(layer)||layer<0||layer>=array.depth||
+        array.layers.has(layer)||width!==array.width||height!==array.height) {
+      globalThis.issues.push('Expected one complete, distinct array layer per campus sign');
+    } else array.layers.add(layer);
+  }
   proto.texImage2D=function(...args) {
     const canvas=args[5];
-    if(args.length===6&&canvas instanceof HTMLCanvasElement&&
-        ((canvas.width===512&&canvas.height===100)||(canvas.width===1050&&canvas.height===205))) {
-      if(!seen.has(canvas)){seen.add(canvas);stats.canvases++;}
+    if(args.length===6&&canvas instanceof HTMLCanvasElement&&named(canvas.width,canvas.height)) {
       const texture=this.getParameter(this.TEXTURE_BINDING_2D);
-      labels.set(texture,true);
+      labels.set(texture,{depth:1});
       stats.live++;
-      stats.labels++;
-      stats.pixels+=canvas.width*canvas.height;
-      if(args[2]===this.R8 && args[3]===this.RED && args[4]===this.UNSIGNED_BYTE)
-        stats.maskPixels+=canvas.width*canvas.height;
+      record(canvas,args[2]===this.R8&&args[3]===this.RED&&args[4]===this.UNSIGNED_BYTE);
     }
     return upload.apply(this,args);
   };
+  proto.texStorage3D=function(...args) {
+    const [target,levels,format,width,height,depth]=args;
+    if(target===this.TEXTURE_2D_ARRAY&&named(width,height)) {
+      const texture=this.getParameter(this.TEXTURE_BINDING_2D_ARRAY);
+      labels.set(texture,{width,height,depth,format,levels,layers:new Set()});
+      stats.live+=depth;
+      stats.arrays++;
+      stats.liveArrays++;
+    }
+    return allocate.apply(this,args);
+  };
+  proto.texSubImage3D=function(...args) {
+    const [target,level,x,y,layer,width,height,depth,format,type,canvas]=args;
+    if(target===this.TEXTURE_2D_ARRAY&&canvas instanceof HTMLCanvasElement&&named(canvas.width,canvas.height)) {
+      const array=labels.get(this.getParameter(this.TEXTURE_BINDING_2D_ARRAY));
+      recordLayer(array,level,x,y,layer,width,height,depth);
+      if(width!==canvas.width||height!==canvas.height)globalThis.issues.push('Cropped campus sign');
+      record(canvas,array?.format===this.R8&&format===this.RED&&type===this.UNSIGNED_BYTE);
+    }
+    return uploadLayer.apply(this,args);
+  };
+  proto.texStorage2D=function(...args) {
+    const [target,levels,format,width,height]=args;
+    if(target===this.TEXTURE_2D&&levels===1&&named(width,height)) {
+      scratch.set(this.getParameter(this.TEXTURE_BINDING_2D),{width,height,format,pending:false});
+      stats.liveScratch++;
+    }
+    return storage.apply(this,args);
+  };
+  proto.framebufferTexture2D=function(...args) {
+    const [target,attachment,,texture]=args;
+    if(target===this.READ_FRAMEBUFFER&&attachment===this.COLOR_ATTACHMENT0&&scratch.has(texture))
+      readTargets.set(this.getParameter(this.READ_FRAMEBUFFER_BINDING),scratch.get(texture));
+    return attach.apply(this,args);
+  };
+  proto.texSubImage2D=function(...args) {
+    const [target,level,x,y,format,type,canvas]=args;
+    if(target===this.TEXTURE_2D&&canvas instanceof HTMLCanvasElement&&named(canvas.width,canvas.height)) {
+      const image=scratch.get(this.getParameter(this.TEXTURE_BINDING_2D));
+      if(!image||image.pending||level!==0||x!==0||y!==0||image.width!==canvas.width||image.height!==canvas.height)
+        globalThis.issues.push('Missing, overwritten or partial campus sign staging texture');
+      else image.pending=true;
+      record(canvas,image?.format===this.R8&&format===this.RED&&type===this.UNSIGNED_BYTE);
+    }
+    return stage.apply(this,args);
+  };
+  proto.copyTexSubImage3D=function(...args) {
+    const [target,level,x,y,layer,sx,sy,width,height]=args;
+    if(target===this.TEXTURE_2D_ARRAY&&named(width,height)) {
+      const array=labels.get(this.getParameter(this.TEXTURE_BINDING_2D_ARRAY));
+      const image=readTargets.get(this.getParameter(this.READ_FRAMEBUFFER_BINDING));
+      recordLayer(array,level,x,y,layer,width,height,1);
+      if(!image?.pending||sx!==0||sy!==0||image.width!==width||image.height!==height||image.format!==array?.format)
+        globalThis.issues.push('Expected a full copy from the matching campus sign attachment');
+      else {image.pending=false;stats.copiedLayers++;}
+    }
+    return copy.apply(this,args);
+  };
+  proto.generateMipmap=function(target) {
+    if(target===this.TEXTURE_2D_ARRAY) {
+      const array=labels.get(this.getParameter(this.TEXTURE_BINDING_2D_ARRAY));
+      if(array) {
+        if(array.layers.size!==array.depth||array.levels!==1+Math.floor(Math.log2(Math.max(array.width,array.height))))
+          globalThis.issues.push('Incomplete campus sign mip chain');
+        stats.mipLayers+=array.layers.size;
+      }
+    }
+    return mipmap.call(this,target);
+  };
   proto.deleteTexture=function(texture) {
-    if(labels.delete(texture))stats.live--;
+    if(scratch.delete(texture))stats.liveScratch--;
+    const label=labels.get(texture);
+    if(labels.delete(texture)) {
+      stats.live-=label.depth;
+      if(label.layers)stats.liveArrays--;
+    }
     return remove.call(this,texture);
   };
 }
@@ -389,11 +475,15 @@ async function measureTravel(before) {
   const cycles=[];
   const checkLabels=async(id,prior)=>{
     const now=await evaluate('uploadStats');
+    assert.equal(now.liveScratch,0,'Sign staging texture left allocated after upload');
     const count={whut:97,gdut:13,zzu:13}[id];
     if(count){
       assert.equal(now.canvases,1,'All named signs use the same scratch canvas');
       assert.equal(now.labels-prior.labels,count);
       assert.equal(now.live,count,'Previous campus textures still allocated');
+      assert.equal(now.arrays-prior.arrays,1,'Same-sized campus signs share one array texture');
+      assert.equal(now.liveArrays,1,'Previous campus sign array still allocated');
+      assert.equal(now.mipLayers-prior.mipLayers,count,'Every sign layer has its own complete mip chain');
       assert.equal(now.pixels-prior.pixels,count*(mobile?512*100:1050*205));
       assert.equal(now.maskPixels-prior.maskPixels,now.pixels-prior.pixels,'All two-colour campus signs retain full resolution in R8');
       if(mobile)assert.equal(now.workers,0,'Speculative map generation on touch');

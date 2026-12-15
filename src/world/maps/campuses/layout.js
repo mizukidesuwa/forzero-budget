@@ -3,6 +3,7 @@ import { CITY_ASPHALT, ROAD_Y, clamp } from '../../../core/math.js';
 import { campusGeometry, speedBumpStyle as bump } from '../../../data/campus-survey.js';
 import { along, courseFrame, joinTrack, makeCourse, pointDistance, streetGapSquared, travelTable } from '../../geometry.js';
 import { underpass } from './underpass.js';
+import { campusGateStations } from './checkpoints.js';
 import { trailCourse, upland } from './upland.js';
 import { seedRoadNetwork } from '../../road-network.js';
 import { indexStreets, streetCell } from '../../spatial-grid.js';
@@ -45,7 +46,8 @@ export function campusLayout(survey) {
   }):[];
   /** Return only bands within reach of either axle. @param {number} x @param {number} z */
   function speedBumpAt(x,z) {
-    for(const b of speedBumps) {
+    for(let i=0;i<speedBumps.length;i++) {
+      const b=speedBumps[i];
       const u=x-b.x,v=z-b.z;
       if(Math.abs(u*b.dx+v*b.dz)<=b.length/2+bump.probeMargin&&
         Math.abs(v*b.dx-u*b.dz)<=b.halfWidth+bump.probeMargin)return b;
@@ -92,15 +94,14 @@ export function campusLayout(survey) {
       const deck=t.deck(x,z);
       if(deck!==null) return deck;
     }
-    const overpass=overpasses.find(line=>{
-      const [a,b]=line.nodes.map(id=>nodes[id]);
-      return x>=a[0]&&x<=b[0]&&Math.abs(z-a[1])<=line.half;
-    });
-    if(!overpass) return null;
-    const [a,b] = overpass.nodes.map(id => nodes[id]);
-    if (x<a[0] || x>b[0] || Math.abs(z-a[1])>overpass.half) return null;
-    const t = clamp(Math.min(x-a[0],b[0]-x)/campusGeometry.ramp,0,1);
-    return CITY_ASPHALT+campusGeometry.clearance*t*t*(3-2*t);
+    for (const line of overpasses) {
+      const a=nodes[line.nodes[0]], b=nodes[line.nodes[1]];
+      if (x>=a[0] && x<=b[0] && Math.abs(z-a[1])<=line.half) {
+        const t=clamp(Math.min(x-a[0],b[0]-x)/campusGeometry.ramp,0,1);
+        return CITY_ASPHALT+campusGeometry.clearance*t*t*(3-2*t);
+      }
+    }
+    return null;
   }
   /** @param {number} x @param {number} z */
   function elevation(x,z) {
@@ -178,6 +179,7 @@ export function campusLayout(survey) {
   }
   const roadNames=Object.fromEntries(lines.flatMap(line=>line.nodes.map(id=>[id,line.name])));
   const network={...graph,roadNames,elevated,deckAligned,deckAt,approach:{gateInset:12,rollIn:5.2},
+    gateStations:campusGateStations,
     gateHalfWidth:(/** @type {{path:typeof paths[number]}} */ edge)=>Math.min(campusGeometry.gateHalf,edge.path.width-.22)};
   return {survey,lines,paths,speedBumps,speedBumpAt:speedBumps.length?speedBumpAt:undefined,paved,plaza,wet,deckAt,nearest,coveredByStreet,graph:network,...terrain,tunnels,elevation};
 }
@@ -213,7 +215,8 @@ export function fixedCourses(campus,{graph,survey,trails,elevation}) {
       const centre=nearest+(x-frame.p[0])*frame.f[0];
       spec.splice(spec.findIndex(([d])=>Number(d)>centre),0,[centre,'广工通道上方',campusGeometry.gateHalf]);
     }
-    return makeCourse(id,name,description,path,spec,path.length,{campus,absolute:true,flyover:parts.some(graph.elevated)});
+    return makeCourse(id,name,description,path,spec,path.length,
+      {campus,absolute:true,flyover:parts.some(graph.elevated),gateStations:campusGateStations});
   });
   return [...courses,...trails.map(line=>trailCourse(campus,line,elevation))];
 }

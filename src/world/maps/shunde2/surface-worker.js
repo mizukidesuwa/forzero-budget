@@ -1,7 +1,7 @@
 // @ts-check
 /** @typedef {import('../../../core/mesh-channels.js').ChannelMesh & {materials?: Float64Array}} SurfaceMesh */
 /** @typedef {Pick<Worker, 'onmessage' | 'onerror' | 'onmessageerror' | 'postMessage' | 'terminate'>} SurfaceWorkerLike */
-/** @typedef {new (url: string) => SurfaceWorkerLike} SurfaceWorkerConstructor */
+/** @typedef {new (url: string, options?: WorkerOptions) => SurfaceWorkerLike} SurfaceWorkerConstructor */
 /**
  * @typedef {object} SurfaceWorkerOptions
  * @property {number} [timeoutMs]
@@ -12,6 +12,12 @@
  */
 
 export const SURFACE_WORKER_TIMEOUT_MS = 15_000;
+const surfaceWorkerName = 'forzero-shunde2-surface';
+
+/** Only the dedicated surface builder can skip eager course initialization. */
+export function isSurfaceWorker() {
+  return typeof document === 'undefined' && typeof self !== 'undefined' && self.name === surfaceWorkerName;
+}
 
 /** @type {(() => Blob) | undefined} */
 let source;
@@ -72,7 +78,7 @@ export function requestSurfaceMeshes({
     const onAbort = () => finish(false, new Error('Surface worker cancelled'));
 
     try {
-      worker = new WorkerCtor(url);
+      worker = new WorkerCtor(url, { name: surfaceWorkerName });
     } catch (error) {
       settled = true;
       revokeUrl(url);

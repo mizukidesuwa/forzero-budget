@@ -109,11 +109,38 @@ try {
       do { timestamp = await new Promise(requestAnimationFrame); } while (timestamp < changed);
       await new Promise(requestAnimationFrame);
     };
-    const drawInstances = WebGL2RenderingContext.prototype.drawElementsInstanced;
+    const proto = WebGL2RenderingContext.prototype;
+    const drawInstances = proto.drawElementsInstanced;
+    const programs = new WeakMap(), vehicles = new WeakSet(), wrapped = new WeakSet();
+    const use = proto.useProgram, locate = proto.getUniformLocation, extension = proto.getExtension;
+    proto.useProgram = function(program) {
+      programs.set(this,program);
+      return use.call(this,program);
+    };
+    proto.getUniformLocation = function(program,name) {
+      const location = locate.call(this,program,name);
+      if (name==='uVehicles' && location) vehicles.add(program);
+      return location;
+    };
+    function checkInstances(gl) {
+      if (gl.getError() !== gl.NO_ERROR) qaErrors.push('WebGL instanced draw failed');
+      if (vehicles.has(programs.get(gl))) qaTrafficDraws++;
+    }
+    proto.getExtension = function(name) {
+      const ext=extension.call(this,name);
+      if (name==='WEBGL_multi_draw' && ext && !wrapped.has(ext)) {
+        wrapped.add(ext);
+        const draw=ext.multiDrawElementsInstancedWEBGL, gl=this;
+        ext.multiDrawElementsInstancedWEBGL=function(...args) {
+          draw.apply(this,args);
+          checkInstances(gl);
+        };
+      }
+      return ext;
+    };
     WebGL2RenderingContext.prototype.drawElementsInstanced = function (...args) {
       drawInstances.apply(this, args);
-      if (this.getError() !== this.NO_ERROR) qaErrors.push('WebGL traffic draw failed');
-      qaTrafficDraws++;
+      checkInstances(this);
     };
     addEventListener('error', event => qaErrors.push(event.message));
     addEventListener('unhandledrejection', event => qaErrors.push(String(event.reason)));

@@ -53,7 +53,7 @@ export const verificationModules = [
   module('ucl', /^src\/world\/maps\/ucl(?:\/|\.js$)/, ['maps-ucl']),
   module('shunde', /^src\/world\/maps\/shunde(?:\/|\.js$)/, ['maps-shunde']),
   module('shunde2', /^(?:src\/world\/maps\/shunde2(?:\/|\.js$)|src\/data\/shunde2-(?:places|road)\.js$)/, ['maps-shunde2']),
-  module('world', /^(?:src\/world\/(?:collision-index|geometry|ground-paving|mesh-surface|query|registry|scene-builder|spatial-grid)\.js|src\/data\/maps\.(?:cjs|js))$/,
+  module('world', /^(?:src\/world\/(?:collision-index|foliage-layer|geometry|ground-paving|mesh-surface|query|registry|scene-builder|spatial-grid)\.js|src\/data\/maps\.(?:cjs|js))$/,
     ['maps', 'maps-shunde2', 'map-registration', 'map-packages', 'runtime-parity'], ['harbor-browser', 'map-contract-browser']),
   module('routes', /^(?:src\/world\/(?:route-(?:builder|resolver)|road-network|seed-courses)\.js|src\/race\/(?:route-[^/]+|seed-code|course-variants|course-rules)\.js|src\/data\/routes\.js|src\/ui\/(?:seed-dialog|map-controls|map-viewport|map-navigation|race-options)\.js)$/,
     ['route-builder-chase', 'map-registration'], ['harbor-browser']),

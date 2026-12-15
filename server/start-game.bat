@@ -23,5 +23,7 @@ if not defined NODE_EXE (
 
 set "LITCHI_SERVER=%~dp0server.mjs"
 set "LITCHI_DIR=%~dp0"
-powershell -NoProfile -WindowStyle Hidden -Command "$gameEntry = [string][char]34 + $env:LITCHI_SERVER + [char]34; Start-Process -FilePath $env:NODE_EXE -ArgumentList @($gameEntry, '--app', '--open') -WorkingDirectory $env:LITCHI_DIR -WindowStyle Hidden"
+set "LITCHI_OPEN=--open"
+if /I "%~1"=="--window" set "LITCHI_OPEN=--window"
+powershell -NoProfile -WindowStyle Hidden -Command "$gameEntry = [string][char]34 + $env:LITCHI_SERVER + [char]34; Start-Process -FilePath $env:NODE_EXE -ArgumentList @($gameEntry, '--app', $env:LITCHI_OPEN) -WorkingDirectory $env:LITCHI_DIR -WindowStyle Hidden"
 endlocal

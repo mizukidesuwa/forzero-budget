@@ -1,10 +1,14 @@
-import { campusEdges } from '../data/campus-survey.js';
+import { streetDetail, visibilityMargin } from '../data/map-assets.js';
+import { createPropStream, uploadPropGeometry } from './prop-stream.js';
+import { uploadLabelLayers } from './label-layers.js';
+import { createWallVisibility } from './wall-visibility.js';
 import { createRangeDrawer } from './range-drawer.js';
+import { createRigBatches } from './rig-batches.js';
 import { packStaticMesh, enableStaticAttributes } from './static-vertices.js';
 import { bakeCloudDensity } from './cloud-texture.js';
 import { uploadGroundCover } from './ground-cover.js';
 import { createTerrainField } from './terrain-field.js';
-import { createLabelTextures, enableShapeAttributes, releaseStaging, uploadStaticInstances } from './mesh-resources.js';
+import { createLabelTextures, enableShapeAttributes, releaseStaging } from './mesh-resources.js';
 import { graphicsPresets, nearShadowResolution, touchSignWidth } from '../data/display-resolution.js';
 import { createPostProcess } from './post-process.js';
 import { createWakeLines } from './wake-lines.js';
@@ -14,7 +18,7 @@ import { readShapeGeometry } from '../core/shape.js';
 import { WATER_Y, add, identity, multiply, ortho, randomSource, scale, viewAt } from '../core/math.js';
 import { currentWeather, getActiveWeatherId } from './atmosphere.js';
 import { frustumPlanes, reflectionCrop, seesBounds, shapeBounds, waterReflectionArea } from './bounds.js';
-import { createStaticCuller } from './static-visibility.js';
+import { createStaticCuller, createVisibilityWindow, visibilityDomain } from './static-visibility.js';
 import { DEPTH_FRAGMENT, DEPTH_VERTEX, FRAGMENT, MOTE_FRAGMENT, MOTE_VERTEX, PUDDLE_FRAGMENT, PUDDLE_VERTEX, RAIN_FRAGMENT, RAIN_VERTEX, SKY_FRAGMENT, SKY_VERTEX, VERTEX } from './shaders.js';
 import { createTrafficBatchDrawer } from './traffic.js';
 import { createLocalLights } from './local-lights.js';
@@ -42,11 +46,6 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
     const compiled = gl.createShader(name);
     gl.shaderSource(compiled, source);
     gl.compileShader(compiled);
-    if (!gl.getShaderParameter(compiled, gl.COMPILE_STATUS)) {
-      const message = gl.getShaderInfoLog(compiled);
-      gl.deleteShader(compiled);
-      throw new Error(message);
-    }
     return compiled;
   }
 
@@ -59,7 +58,9 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
       sources.forEach(s => gl.attachShader(p, s));
       if (feedback) gl.transformFeedbackVaryings(p, feedback, gl.INTERLEAVED_ATTRIBS);
       gl.linkProgram(p);
-      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+        throw new Error([...sources.map(s=>gl.getShaderInfoLog(s)),gl.getProgramInfoLog(p)].filter(Boolean).join('\n'));
+      }
     } catch (error) {
       gl.deleteProgram(p);
       throw error;
@@ -70,13 +71,17 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
     return { p, u };
   }
 
-  const surfaceUniforms = ['uVp', 'uModel', 'uLight', 'uNearLight', 'uFarOnly', 'uEye', 'uSun', 'uDepth', 'uNearDepth',
+  const drawBatches = createRangeDrawer(gl);
+  const rigs = createRigBatches(gl,drawBatches);
+  const surfaceUniforms = ['uVp', 'uModel', 'uRig','uLayers','uVehicles','uFirst','uLight', 'uNearLight', 'uFarOnly', 'uEye', 'uSun', 'uDepth', 'uNearDepth',
     'uReflection', 'uDecal', 'uGroundNoise', 'uTerrainField', 'uTerrainDomain', 'uCover', 'uCoverDomain', 'uPropFade', 'uSize', 'uTime', 'uMaterial', 'uMirror', 'uGhost', 'uReflect',
-    'uFogColor', 'uFillLow', 'uFillHigh', 'uSunColor', 'uHeadPos', 'uHeadDir', 'uRiderPos', 'uAtmosphere', 'uFogParams', 'uDormBlackout', 'uSignColors'];
+    'uFogColor', 'uFillLow', 'uFillHigh', 'uSunColor', 'uHeadPos', 'uHeadDir', 'uRiderPos', 'uAtmosphere', 'uFogParams', 'uDormBlackout', 'uSignColors', 'uLabels'];
   const localLights = createLocalLights(gl, program);
-  function surfaceProgram(vertex, fragment) {
+  const propStream = createPropStream(gl);
+  function surfaceProgram(vertex, fragment, instances = false) {
     function link(source, uniforms) {
-      const pipeline = program(vertex, source, uniforms);
+      const pipeline = program(vertex, source, instances ? [...uniforms,'uBase'] : uniforms);
+      if (instances) propStream.connect(pipeline.p);
       gl.useProgram(pipeline.p);
       const { u } = pipeline;
       gl.uniform1i(u.uDepth, 0);
@@ -86,6 +91,7 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
       gl.uniform1i(u.uGroundNoise, 4);
       gl.uniform1i(u.uTerrainField, 6);
       gl.uniform1i(u.uCover, 7);
+      if (u.uLabels) gl.uniform1i(u.uLabels,8);
       return pipeline;
     }
     const unlit = link(fragment, surfaceUniforms);
@@ -102,8 +108,8 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
       },
     };
   }
-  const maskedSurface = surfaceProgram(VERTEX, FRAGMENT);
-  const opaqueSurface = surfaceProgram(VERTEX, FRAGMENT.replace('precision highp float;', '#define OPAQUE_PASS\nprecision highp float;'));
+  const maskedSurface = surfaceProgram(VERTEX.replace('precision highp float;', '#define LABELS\nprecision highp float;'), FRAGMENT);
+  const opaqueSurface = surfaceProgram(rigs.vertex(VERTEX), FRAGMENT.replace('precision highp float;', '#define OPAQUE_PASS\nprecision highp float;'));
   // Solid scenery already uses world coordinates and needs only its opaque material.
   const staticVertex = VERTEX.replace('precision highp float;', '#define STATIC_SCENE\nprecision highp float;');
   const staticFragment = FRAGMENT.replace('precision highp float;',
@@ -115,16 +121,20 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
     VERTEX.replace('precision highp float;', '#define STATIC_SCENE\n#define FOLIAGE_PASS\nprecision highp float;'),
     FRAGMENT.replace('precision highp float;', '#define OPAQUE_PASS\n#define STATIC_SCENE\n#define FOLIAGE_PASS\nprecision highp float;'));
   const propSurface = surfaceProgram(
-    VERTEX.replace('precision highp float;', '#define PROP_INSTANCES\nprecision highp float;'),
-    FRAGMENT.replace('precision highp float;', '#define OPAQUE_PASS\n#define PROP_INSTANCES\nprecision highp float;'));
+    propStream.vertex(VERTEX),
+    FRAGMENT.replace('precision highp float;', '#define OPAQUE_PASS\n#define PROP_INSTANCES\nprecision highp float;'), true);
   let trafficSurface, drawTrafficBatches;
   const clouds = bakeCloudDensity(gl, program);
   const skyFragment = clouds ? SKY_FRAGMENT.replace('precision highp float;', '#define CLOUD_TEXTURE\nprecision highp float;') : SKY_FRAGMENT;
-  const sky = program(SKY_VERTEX, skyFragment, ['uCloudDensity', 'uDomain', 'uRight', 'uUp', 'uBack', 'uSun', 'uSkyLow', 'uSkyHigh', 'uCloudColor', 'uSunGlow', 'uTangent', 'uCloudAlpha', 'uMirror']);
-  const depth = program(DEPTH_VERTEX, DEPTH_FRAGMENT, ['uVp', 'uModel']);
-  const propDepth = program(
-    DEPTH_VERTEX.replace('precision highp float;', '#define PROP_INSTANCES\nprecision highp float;'),
-    DEPTH_FRAGMENT, ['uVp']);
+  const sky = program(SKY_VERTEX, skyFragment, ['uCloudDensity', 'uDomain', 'uRight', 'uUp', 'uBack', 'uSun', 'uSkyLow', 'uSkyHigh', 'uCloudColor', 'uSunGlow', 'uTangent', 'uCloudAlpha', 'uMirror','uTime']);
+  if (clouds) {
+    gl.useProgram(sky.p);
+    gl.uniform1i(sky.u.uCloudDensity,5);
+    gl.uniform4fv(sky.u.uDomain,clouds.domain);
+  }
+  const depth = program(rigs.vertex(DEPTH_VERTEX), DEPTH_FRAGMENT, ['uVp', 'uModel','uRig']);
+  const propDepth = program(propStream.vertex(DEPTH_VERTEX), DEPTH_FRAGMENT, ['uVp','uBase']);
+  propStream.connect(propDepth.p);
   const rainProg = program(RAIN_VERTEX, RAIN_FRAGMENT, ['uVp', 'uEye', 'uTime']);
   const moteProg = program(MOTE_VERTEX, MOTE_FRAGMENT, ['uVp', 'uEye', 'uTime']);
   const puddleProg = program(PUDDLE_VERTEX, PUDDLE_FRAGMENT, [
@@ -237,29 +247,37 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
           gl.bufferData(gl.ARRAY_BUFFER, this.poseVertices, this.usage);
         } else {
           this.poseVertices.set(shape.vertices, 0);
-          gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.poseVertices.subarray(0, vertexLength));
+          gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.poseVertices, 0, vertexLength);
         }
         vertices = this.poseVertices;
       } else {
         vertices = shape.vertices instanceof Float32Array ? shape.vertices : new Float32Array(shape.vertices);
       }
       if (!this.dynamic) {
-        const packed = shape.cellBuffer ? packStaticMesh(vertices, shape.indices, this.material) : null;
+        this.layers=shape.layers;
+        const packed = shape.cellBuffer ? packStaticMesh(vertices, shape.indices, this.material,this.layers) : null;
         this.staticStride = packed?.stride;
+        this.shortIndices = packed && packed.data.byteLength / packed.stride <= 65535;
         gl.bufferData(gl.ARRAY_BUFFER, packed?.data ?? vertices, this.usage);
       }
       // The animated rider keeps the same mesh topology between poses.
       if (newTopology || this.count !== shape.indices.length) {
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.index);
         const indices = shape.indices instanceof Uint32Array ? shape.indices : new Uint32Array(shape.indices);
-        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+        if (this.shortIndices) {
+          // 65535 is reserved for fixed-index primitive restart. Narrow
+          // forward in the disposable staging store after vertex remapping.
+          const small = new Uint16Array(indices.buffer,indices.byteOffset,indices.length);
+          for (let i=0;i<indices.length;i++) small[i]=indices[i];
+          gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,small,gl.STATIC_DRAW);
+        } else gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
         this.count = shape.indices.length;
       }
     }
   }
 
   function instanceMeshes(entries) {
-    return uploadStaticInstances(gl, entries, shape => new Mesh(shape));
+    return uploadPropGeometry(entries, shape => new Mesh(shape));
   }
 
   const flatTexture = canvasTexture(signCanvas(1, 1, ctx => {
@@ -350,6 +368,7 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
   };
 
   function releaseMirror() {
+    lists.mirror.length = 0;
     gl.deleteFramebuffer(reflection.target);
     gl.deleteTexture(reflection.texture);
     gl.deleteRenderbuffer(reflection.depth);
@@ -435,45 +454,53 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
   reflectionTransform[5] = -1;
   reflectionTransform[13] = WATER_Y * 2;
 
-  const drawBatches = createRangeDrawer(gl);
-
-  function visiblePropBatches(props, planes, shadow, eye, graphics) {
-    const result = { details: [], streets: [], towers: [], casters: [] };
-    if (!props) return result;
-    const [ex, , ez] = eye;
-    const towerFade = campusEdges.whut.towerFade;
-    const streetFade = props.hasTowers && graphics.propDensity < 1 ? campusEdges.whut.economyFade : campusEdges.fade;
-    result.streetFade = streetFade;
-    for (const batch of props.batches) {
-      const { low, high } = batch.bounds;
-      const dx = ex < low[0] ? low[0] - ex : ex > high[0] ? ex - high[0] : 0;
-      const dz = ez < low[2] ? low[2] - ez : ez > high[2] ? ez - high[2] : 0;
-      const distance = dx*dx + dz*dz;
-      const street = batch.kind === 'street', tower = batch.kind === 'tower';
-      const limit = street ? streetFade[1] : tower ? towerFade[1] : graphics.propDistance;
-      const inView = distance <= limit*limit && seesBounds(planes, batch.bounds);
-      const caster = batch.castsShadow && shadow && distance <= graphics.propShadowDistance**2 && seesBounds(shadow, batch.bounds);
-      if (!inView && !caster) continue;
-      const fadeEnd = street || tower ? limit : graphics.propFade[1];
-      if (!props.select(batch, street || tower ? 1 : graphics.propDensity, planes, caster ? shadow : null, eye, fadeEnd)) continue;
-      if (inView) (street ? result.streets : tower ? result.towers : result.details).push(batch);
-      if (caster) result.casters.push(batch);
+  // Pages are scratch space for one view. No array is shared between
+  // simultaneously live lists (in particular mirror vs. main).
+  const lists = {solid:[], foliage:[], ground:[], surfaces:[], decals:[], route:[], mirror:[],
+    far:[], near:[], actors:[], props:[], casters:[], farProps:[], planes:[], lightPlanes:[]};
+  const occlusion = createWallVisibility();
+  const mainWindow=createVisibilityWindow(visibilityMargin.planes);
+  const lightWindow=createVisibilityWindow(visibilityMargin.light);
+  let domain;
+  function visiblePropBatches(props, planes, eye, graphics, hidden, depth=false) {
+    const result=depth ? lists.casters : lists.props;
+    let n=0;
+    if (props) {
+      const ex=eye[0],ez=eye[2], batches=props.batches;
+      for(let i=0;i<batches.length;i++) {
+        const batch=batches[i], {low,high}=batch.bounds;
+        if(depth && !batch.castsShadow) continue;
+        const city=batch.kind==='tower', street=batch.kind==='street';
+        const limit=city || (depth && street) ? Infinity :
+          (depth ? graphics.propShadowDistance : street ? streetDetail.furniture[1] : graphics.propDistance) + visibilityMargin.travel;
+        const dx=Math.max(0,low[0]-ex,ex-high[0]), dz=Math.max(0,low[2]-ez,ez-high[2]);
+        if(dx*dx+dz*dz>limit*limit || !seesBounds(planes,batch.bounds)) continue;
+        const end=depth || city ? Infinity : street ? limit : graphics.propFade[1]+visibilityMargin.travel;
+        const density=city || street ? 1 : graphics.propDensity;
+        const item=depth ? (batch.shadowBatch ??= copyBatch(batch)) : batch;
+        if(props.select(item,density,planes,null,eye,end,hidden)) result[n++]=item;
+      }
     }
-    return result;
+    result.length=n;
   }
 
-  function drawPropBatches(batches, setUniforms) {
-    let previous;
-    for (const batch of batches) {
-      gl.bindVertexArray(batch.mesh.vao);
-      setUniforms(batch.mesh, null, previous, null);
-      gl.drawElementsInstanced(gl.TRIANGLES, batch.mesh.count, gl.UNSIGNED_INT, batch.mesh.offset, batch.visible);
-      previous = batch.mesh;
-    }
-    gl.bindVertexArray(null);
+  function copyBatch({instances,extent,count,mesh}) {
+    return {instances,extent,count,mesh,visible:0};
   }
 
-  function shadowPass(destination, projection, objects, propBatches = null) {
+  // A shadow view must not invalidate either of the other two selections.
+  function distantCasters(props,planes,eye) {
+    let count=0;
+    if (props) for (const batch of props.batches) {
+      if ((batch.kind==='tower' || batch.kind==='street') && seesBounds(planes,batch.bounds)) {
+        const depth=batch.farBatch ??= copyBatch(batch);
+        if(props.select(depth,1,planes,null,eye,Infinity)) lists.farProps[count++]=depth;
+      }
+    }
+    lists.farProps.length=count;
+  }
+
+  function shadowPass(destination, projection, objects, propVao = null) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, destination.target);
     gl.viewport(0, 0, destination.size, destination.size);
     gl.clear(gl.DEPTH_BUFFER_BIT);
@@ -481,17 +508,14 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
     gl.polygonOffset(1.8, 2.5);
     gl.useProgram(depth.p);
     gl.uniformMatrix4fv(depth.u.uVp, false, projection);
-    drawBatches(objects, (_mesh, model, _previous, previousModel) => {
+    rigs.draw(objects, (_mesh, model, _previous, previousModel) => {
       if (model !== previousModel) gl.uniformMatrix4fv(depth.u.uModel, false, model);
-    });
-    if (propBatches?.length) {
+    },depth.u.uRig);
+    const casters=destination===worldDepth ? lists.farProps : lists.casters;
+    if (propVao && casters.length) {
       gl.useProgram(propDepth.p);
       gl.uniformMatrix4fv(propDepth.u.uVp, false, projection);
-      for (const batch of propBatches) {
-        gl.bindVertexArray(batch.mesh.vao);
-        gl.drawElementsInstanced(gl.TRIANGLES, batch.mesh.count, gl.UNSIGNED_INT, batch.mesh.offset, batch.visible);
-      }
-      gl.bindVertexArray(null);
+      propStream.draw(propVao,destination===worldDepth?'far':'near',propDepth.u.uBase);
     }
     gl.disable(gl.POLYGON_OFFSET_FILL);
   }
@@ -572,26 +596,47 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
       if (u.uReflect) gl.uniform1i(u.uReflect, reflect ? 1 : 0);
       pipeline.mode = mode;
     }
-    drawMeshes(objects, (mesh, model, previous, previousModel) => {
+    if (surface === propSurface) {
+      propStream.draw(drawMeshes,'scene',u.uBase);
+      return;
+    }
+    if (surface===trafficSurface) {
+      if (pipeline.material!==0) {
+        gl.uniform1i(u.uMaterial,0);
+        pipeline.material=0;
+      }
+      drawTrafficBatches.draw(objects,u);
+      return;
+    }
+    const submit = surface===opaqueSurface ? rigs.draw : drawMeshes;
+    submit(objects, (mesh, model, previous, previousModel) => {
       if (model !== previousModel && model) gl.uniformMatrix4fv(u.uModel, false, model);
       if (u.uMaterial && pipeline.material !== mesh.material) {
         gl.uniform1i(u.uMaterial, mesh.material);
         pipeline.material = mesh.material;
       }
-      if (u.uDecal && mesh.texture !== previous?.texture) bindTexture(3, mesh.texture);
+      if (mesh.material===8 && pipeline.layers!==mesh.owner.layers) {
+        pipeline.layers=mesh.owner.layers;
+        gl.uniform2i(u.uLayers,pipeline.layers[0],pipeline.layers[1]);
+      }
+      if (mesh.material===7) {
+        // The linked mirror/decal shader still has a 2D sampler. Never
+        // leave the preceding post-process depth attachment on that unit.
+        if (previous?.material!==7) bindTexture(3,flatTexture);
+        gl.activeTexture(gl.TEXTURE8);
+        gl.bindTexture(gl.TEXTURE_2D_ARRAY,mesh.texture);
+      } else if (u.uDecal && mesh.texture !== previous?.texture) bindTexture(3, mesh.texture);
       if (u.uSignColors && mesh.material === 5 && pipeline.palette !== (mesh.palette ?? fullColor)) {
         pipeline.palette = mesh.palette ?? fullColor;
         gl.uniform3fv(u.uSignColors, pipeline.palette);
       }
-    });
+    },u.uRig);
   }
 
-  function skyPass(camera, mirrored) {
+  function skyPass(camera, mirrored, time) {
     gl.useProgram(sky.p);
     if (clouds) {
       bindTexture(5, clouds.texture);
-      gl.uniform1i(sky.u.uCloudDensity, 5);
-      gl.uniform4fv(sky.u.uDomain, clouds.domain);
     }
     gl.uniform3fv(sky.u.uRight, camera.right);
     gl.uniform3fv(sky.u.uUp, camera.up);
@@ -607,6 +652,7 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
       sky.weather = weather;
     }
     gl.uniform2fv(sky.u.uTangent, camera.tangent);
+    gl.uniform1f(sky.u.uTime,time);
     gl.uniform1i(sky.u.uMirror, mirrored ? 1 : 0);
     gl.depthMask(false);
     gl.depthFunc(gl.LEQUAL);
@@ -628,45 +674,74 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
     fitShadows(Math.min(width, height), graphics);
     const weather = currentWeather(), weatherId = getActiveWeatherId();
     localLights.update(world.lampSites ?? [], riderPosition, weatherId, rideFrame);
-    const frustum = frustumPlanes(camera.vp);
-    const solid = visibleStatic(world.solid, frustum, camera.eye);
-    const foliageList = world.foliage ? visibleStatic(world.foliage, frustum, camera.eye) : [];
-    const surfaces = visibleStatic(world.surfaces, frustum);
-    const ground = visibleStatic(world.ground, frustum, camera.eye);
-    if (ground.length) terrainField?.update(camera.eye);
-    const course = [], decals = visibleStatic(world.labels, frustum);
-    for (const entry of visibleStatic(route, frustum)) {
-      (entry[0].material === 5 ? decals : course).push(entry);
+    const frustum = frustumPlanes(camera.vp,lists.planes);
+    if (world!==csm.lastWorld) domain=visibilityDomain(world);
+    const {solid,foliage:foliageList,surfaces,ground,decals}=lists;
+    const tx=camera.tangent[0], ty=camera.tangent[1];
+    const clip=Math.ceil(camera.near*Math.sqrt(1+tx*tx+ty*ty)+.001);
+    if (mainWindow.refresh(domain,camera.eye,frustum,graphics,clip)) {
+      const hidden=world.walls?.length && occlusion.prepare(world.walls,camera.eye,camera.back) ? occlusion.hidden : undefined;
+      const blocked=hidden && occlusion.cellHidden;
+      const planes=mainWindow.planes;
+      visibleStatic(world.solid,planes,null,solid,blocked);
+      visibleStatic(world.foliage,planes,null,foliageList,blocked);
+      visibleStatic(world.surfaces,planes,null,surfaces,blocked);
+      visibleStatic(world.ground,planes,null,ground);
+      visibleStatic(world.labels,planes,null,decals,blocked);
+      visiblePropBatches(world.roadsideProps,planes,camera.eye,graphics,hidden);
+      propStream.prepare('scene',lists.props,camera.eye,clip);
+      lists.paving=surfaces.length;
+      lists.signs=decals.length;
     }
+    if (ground.length) terrainField?.update(camera.eye);
+    surfaces.length=lists.paving;
+    decals.length=lists.signs;
+    const marks = visibleStatic(route,frustum,null,lists.route);
+    for (let i=0;i<marks.length;i++) (marks[i][0].material===5 ? decals : surfaces).push(marks[i]);
+    const actors=lists.actors;
+    let a=0;
+    for(let i=0;i<riderObjects.length;i++) actors[a++]=riderObjects[i];
+    for(let i=0;i<traffic.length;i++) actors[a++]=traffic[i];
+    actors.length=a;
 
     const fwdLen = Math.hypot(camera.back[0], camera.back[2]) || 1;
     const fwdX = -camera.back[0] / fwdLen, fwdZ = -camera.back[2] / fwdLen;
     const nearCenter = [riderPosition[0] + fwdX * 7, riderPosition[1] + 0.5, riderPosition[2] + fwdZ * 7];
     const farCenter = [riderPosition[0] + fwdX * 42, riderPosition[1], riderPosition[2] + fwdZ * 42];
     const sceneScale = post.sceneScale(width, height, aa, rideFrame?.sceneScale);
-    const nearLight = sceneScale < 1 ? null : lightMatrix(nearCenter, 22, 52, 145, weather.sun, nearDepth.size);
+    // Keep tall buildings on the light side of the near plane at sunset.
+    const nearLight = sceneScale < 1 ? null : lightMatrix(nearCenter, 22, 260, 353, weather.sun, nearDepth.size);
 
     const movedFar = !csm.lastAnchor
       || Math.hypot(farCenter[0] - csm.lastAnchor[0], farCenter[2] - csm.lastAnchor[2]) > 10.0;
     if (csm.dirty || csm.lastWorld !== world || csm.lastWeatherId !== weatherId || movedFar) {
       csm.farLight = lightMatrix(farCenter, 145, 320, 720, weather.sun, worldDepth.size);
-      const farCasters = visibleStatic(world.shadowCasters ?? world.solid, frustumPlanes(csm.farLight));
-      shadowPass(worldDepth, csm.farLight, farCasters);
+      const farPlanes=frustumPlanes(csm.farLight,lists.lightPlanes);
+      const farCasters = visibleStatic(world.shadowCasters ?? world.solid,farPlanes,null,lists.far);
+      distantCasters(world.roadsideProps,farPlanes,camera.eye);
+      propStream.prepare('far',lists.farProps);
+      shadowPass(worldDepth,csm.farLight,farCasters,world.roadsideProps?.vao);
       csm.lastWorld = world;
       csm.lastWeatherId = weatherId;
       csm.lastAnchor = farCenter;
       csm.dirty = false;
     }
 
-    const nearLightPlanes = nearLight && frustumPlanes(nearLight);
-    const props = visiblePropBatches(world.roadsideProps, frustum, nearLightPlanes, camera.eye, graphics);
+    const nearLightPlanes = nearLight && frustumPlanes(nearLight,lists.lightPlanes);
     if (nearLight) {
-      const nearWorldCasters = visibleStatic(world.shadowCasters ?? world.solid, nearLightPlanes);
-      const nearCasters = riderObjects.concat(traffic, nearWorldCasters);
-      shadowPass(nearDepth, nearLight, nearCasters, props.casters);
+      const near=lists.near;
+      if(lightWindow.refresh(domain,camera.eye,nearLightPlanes,graphics)) {
+        visibleStatic(world.shadowCasters ?? world.solid,lightWindow.planes,null,near);
+        visiblePropBatches(world.roadsideProps,lightWindow.planes,camera.eye,graphics,undefined,true);
+        propStream.prepare('near',lists.casters);
+      }
+      for(let i=0;i<near.length;i++) actors[a+i]=near[i];
+      shadowPass(nearDepth,nearLight,actors,world.roadsideProps?.vao);
+      actors.length=a;
     }
 
     if (reflection.lastWorld && reflection.lastWorld !== world) {
+      lists.mirror.length = 0;
       reflection.lastWorld = null;
       reflection.valid = false;
     }
@@ -687,7 +762,7 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
         gl.scissor(crop.x, crop.y, crop.width, crop.height);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
         const [ex, , ez] = camera.eye;
-        const mirrored = visibleStatic(world.mirrored, crop.planes);
+        const mirrored = visibleStatic(world.mirrored, crop.planes,null,lists.mirror);
         let kept = 0;
         for (const entry of mirrored) {
           const mesh = entry[0];
@@ -697,9 +772,10 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
           if (dx * dx + dz * dz <= 75625) mirrored[kept++] = entry;
         }
         mirrored.length = kept;
+        if (world.horizon && seesBounds(crop.planes,world.horizon[0].bounds)) mirrored.push(world.horizon);
         bindSurfaceInputs(flatTexture);
         surfacePass(maskedSurface, reflectedProjection, reflectedEye, csm.farLight, nearLight, mirrorSize, time, mirrored, { isReflection: true });
-        skyPass(camera, true);
+        skyPass(camera, true,time);
         gl.disable(gl.SCISSOR_TEST);
         gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH_ATTACHMENT]);
         reflection.valid = true;
@@ -721,35 +797,26 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
     const size = [target?.viewWidth ?? width, target?.viewHeight ?? height];
     const lighting = { reflect, cover: world.groundCover, propFade: graphics.propFade };
     bindSurfaceInputs(reflect ? reflection.texture : flatTexture);
-    const actors = riderObjects.concat(traffic);
     surfacePass(opaqueSurface, camera.vp, camera.eye, csm.farLight, nearLight, size, time, actors, lighting);
     surfacePass(solidSurface, camera.vp, camera.eye, csm.farLight, nearLight, size, time, solid, lighting);
     if (foliageList.length) {
       surfacePass(foliageSurface, camera.vp, camera.eye, csm.farLight, nearLight, size, time, foliageList, lighting);
     }
-    const { towers, streets, streetFade, details } = props;
-    if(towers.length)surfacePass(propSurface,camera.vp,camera.eye,csm.farLight,nearLight,size,time,towers,
-      {...lighting,propFade:campusEdges.whut.towerFade},drawPropBatches);
-    if (streets.length) {
-      surfacePass(propSurface, camera.vp, camera.eye, csm.farLight, nearLight, size, time, streets,
-        { ...lighting, propFade:streetFade }, drawPropBatches);
-    }
-    if (details.length) {
-      surfacePass(propSurface, camera.vp, camera.eye, csm.farLight, nearLight, size, time, details, lighting, drawPropBatches);
-    }
-    surfacePass(opaqueSurface, camera.vp, camera.eye, csm.farLight, nearLight, size, time, surfaces.concat(course), lighting);
+    if (lists.props.length) surfacePass(propSurface,camera.vp,camera.eye,csm.farLight,nearLight,size,time,
+      lists.props,lighting,world.roadsideProps.vao);
+    surfacePass(opaqueSurface, camera.vp, camera.eye, csm.farLight, nearLight, size, time, surfaces, lighting);
     if (ground.length) surfacePass(terrainSurface, camera.vp, camera.eye, csm.farLight, nearLight, size, time, ground, lighting);
     if (trafficBatches?.size) {
       if (!trafficSurface) {
-        const vertex = VERTEX.replace('precision highp float;', '#define TRAFFIC_INSTANCES\nprecision highp float;');
+        drawTrafficBatches = createTrafficBatchDrawer(gl);
+        const vertex = drawTrafficBatches.vertex(VERTEX);
         const fragment = FRAGMENT.replace('precision highp float;', '#define OPAQUE_PASS\n#define TRAFFIC_INSTANCES\nprecision highp float;');
         trafficSurface = surfaceProgram(vertex, fragment);
-        drawTrafficBatches = createTrafficBatchDrawer(gl);
       }
-      surfacePass(trafficSurface, camera.vp, camera.eye, csm.farLight, nearLight, size, time, trafficBatches, lighting, drawTrafficBatches);
+      surfacePass(trafficSurface, camera.vp, camera.eye, csm.farLight, nearLight, size, time, trafficBatches, lighting);
     }
     if (decals.length) surfacePass(maskedSurface, camera.vp, camera.eye, csm.farLight, nearLight, size, time, decals, lighting);
-    skyPass(camera, false);
+    skyPass(camera, false,time);
     if (weather.rain && world.rainPuddles?.length) {
       const { p, u } = puddleProg;
       gl.useProgram(p);
@@ -822,12 +889,17 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
       post.present(width, height, aa, camera, weather.exposure ?? 0.95,
         weather.headlight > 0.5 ? 0.14 : 0.09, weather.aoStrength ?? 0.60);
     }
+    // Dispatch the completed frame before the CPU continues with labels and
+    // other UI work. This is nonblocking, never wait for GPU completion.
+    gl.flush();
     return { width, height, viewWidth: size[0], viewHeight: size[1], reduced: Boolean(target?.reduced),
       fxaa: Boolean(target && !target.reduced && aa !== 'off'), samples: post.samples };
   }
 
   return {
     Mesh, draw, instanceMeshes, releaseTargets,
+    rigMeshes: shapes=>rigs.upload(Mesh,shapes),
+    labels: (sources,retain) => uploadLabelLayers(gl,sources,retain,rasterize,anisoExt,maxAniso),
     checkUpload() {
       const error = gl.getError();
       if (error !== gl.NO_ERROR || gl.isContextLost()) throw new Error('Scene upload failed (WebGL ' + error + ')');

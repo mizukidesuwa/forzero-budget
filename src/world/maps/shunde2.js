@@ -1,9 +1,9 @@
 // shunde2 · 栖霭湖山道
 import { ROAD_Y, TAU, WATER_Y, clamp, mix, normalize, random, randomSource, range, rgb, tint } from '../../core/math.js';
-import { SceneShape } from '../../core/shape.js';
+import { SceneShape, Shape } from '../../core/shape.js';
 import { resetChart } from '../../core/canvas-size.js';
-import { borrowChannels, packChannels } from '../../core/mesh-channels.js';
-import { requestSurfaceMeshes } from './shunde2/surface-worker.js';
+import { borrowChannels, createChannelStream, packChannels } from '../../core/mesh-channels.js';
+import { isSurfaceWorker, requestSurfaceMeshes } from './shunde2/surface-worker.js';
 import { emitShallows, shoreline } from './shunde2/shore.js';
 import { worldState } from '../../core/state.js';
 import { shunde2English, shunde2Names as names } from '../../data/shunde2-places.js';
@@ -16,7 +16,7 @@ import {
 } from '../assets/index.js';
 import { OBSTACLE_MARGIN } from '../collision-index.js';
 import {
-  ROAD_CELL, addLampSite, along, campusFixtures, campusFootprint, closeToBlock, courseFrame, emitTerrain, foliage, indexStreets, masonry,
+  ROAD_CELL, addLampSite, along, campusFixtures, campusFootprint, closeToBlock, courseFrame, emitTerrain, foliage, indexFootprint, indexStreets, masonry,
   namedSign, placeTravelSign, plate, pointDistance, putObstacle, road, scenery, streetCell, treeSites, travelTable, water,
 } from '../geometry.js';
 import { createShunde2Courses } from './shunde2/courses.js';
@@ -330,7 +330,21 @@ const switchbackLegs = (() => {
   });
 })();
 
+// Blending requires proximity to both legs. Outside the padded first leg
+// the full query can only return the original ground height.
+const switchbackBounds = (() => {
+  let left=Infinity, top=Infinity, right=-Infinity, bottom=-Infinity;
+  const pad=shunde2Road.switchback.blendOuter + .001;
+  for (const {p} of switchbackLegs[0].path.rows) {
+    left=Math.min(left,p[0]-pad); right=Math.max(right,p[0]+pad);
+    top=Math.min(top,p[2]-pad); bottom=Math.max(bottom,p[2]+pad);
+  }
+  return {left,right,top,bottom};
+})();
+
 function park2SwitchbackHeight(x, z, ground) {
+  const {left,right,top,bottom}=switchbackBounds;
+  if (x<left || x>right || z<top || z>bottom) return ground;
   const { core, maxCoreFraction, blendInner, blendOuter } = shunde2Road.switchback;
   const [approach, exit] = switchbackLegs;
   const low = nearestOnPath(approach.path, approach.segments, x, z);
@@ -382,32 +396,40 @@ const isolatedCore = (() => {
 function coreHeight(x, z) {
   const candidates = isolatedCore.get(streetCell(x,z));
   if (!candidates) return null;
-  let gap = Infinity, distance = Infinity;
-  for (const seg of candidates) {
+  let bestSq=Infinity, bestX=0, bestZ=0, bestRow=0, bestT=0;
+  for (let i=0;i<candidates.length;i++) {
+    const seg = candidates[i];
     const sx = x - seg.x, sz = z - seg.z;
     const t = clamp((sx*seg.dx + sz*seg.dz)*seg.ratio, 0, 1);
     const dx = sx - seg.dx*t, dz = sz - seg.dz*t;
-    if (Math.abs(dx) > gap || Math.abs(dz) > gap) continue;
-    const d = Math.hypot(dx,dz);
-    if (d >= gap) continue; // Row order breaks ties by increasing distance.
-    gap = d;
-    const rows = park2Path.rows;
-    distance = mix(rows[seg.row-1].distance, rows[seg.row].distance, t);
+    const sq=dx*dx+dz*dz;
+    // Keep the exact original hypot comparison around ties (particularly
+    // shared segment endpoints). Row order still wins an exact tie.
+    if (bestRow) {
+      const tolerance=32*Number.EPSILON*Math.max(1,bestSq);
+      if (sq>bestSq+tolerance) continue;
+      if (sq>=bestSq-tolerance && Math.hypot(dx,dz)>=Math.hypot(bestX,bestZ)) continue;
+    }
+    bestSq=sq; bestX=dx; bestZ=dz; bestRow=seg.row; bestT=t;
   }
+  if (!bestRow) return null;
+  const rows=park2Path.rows, gap=Math.hypot(bestX,bestZ);
+  const distance=mix(rows[bestRow-1].distance,rows[bestRow].distance,bestT);
   return gap <= mainCorridor.widthAt(distance) + mainCorridor.shoulder ? park2RouteHeightAt(distance) : null;
 }
 
 // Reuse candidate storage across synchronous height queries. The callbacks read fixed road profiles.
-const corridorCandidates = { gaps: [], distances: [] };
+const corridorCandidates = { gaps: [], distances: [], branches: [], count:0 };
 
-function addCorridorBranches(branches, corridor, x, z) {
+function addCorridorBranches(corridor, x, z) {
   const { path, heightAt, widthAt, shoulder, blend, maxGap, segments } = corridor;
   const found = segments.get(streetCell(x, z));
   if (!found) return;
-  const { gaps, distances } = corridorCandidates;
+  const { gaps, distances, branches } = corridorCandidates;
   const rows = path.rows;
   let hits = 0;
-  for (const seg of found) {
+  for (let i=0;i<found.length;i++) {
+    const seg=found[i];
     const sx = x - seg.x, sz = z - seg.z;
     const t = clamp((sx * seg.dx + sz * seg.dz) * seg.ratio, 0, 1);
     const deltaX = sx - seg.dx * t, deltaZ = sz - seg.dz * t;
@@ -437,7 +459,9 @@ function addCorridorBranches(branches, corridor, x, z) {
       gaps[closest] = Infinity;
       continue;
     }
-    branches.push({ gap, edge, blend, distance, height: heightAt(distance) });
+    const index=corridorCandidates.count++;
+    const branch=branches[index] ??= {gap:0,edge:0,blend:0,height:0};
+    branch.gap=gap; branch.edge=edge; branch.blend=blend; branch.height=heightAt(distance);
     for (let i = 0; i < hits; i++) {
       if (Math.abs(distances[i] - distance) < shunde2Road.branchSpacing) gaps[i] = Infinity;
     }
@@ -463,35 +487,30 @@ export function park2FootSide(x, z) {
 function park2GroundHeight(x, z) {
   const core = coreHeight(x, z);
   if (core !== null) return core;
-  const list = [];
-  addCorridorBranches(list, mainCorridor, x, z);
-  addCorridorBranches(list, bridgeCorridor, x, z);
+  corridorCandidates.count=0;
+  addCorridorBranches(mainCorridor, x, z);
+  addCorridorBranches(bridgeCorridor, x, z);
+  const {branches,count}=corridorCandidates;
+  let inside=0, single=0, sumW=0, sumH=0;
+  for (let i=0;i<count;i++) {
+    const c=branches[i];
+    if (c.gap>c.edge) continue;
+    inside++;
+    single=c.height;
+    const w=1/(0.002+c.gap*c.gap);
+    sumW+=w; sumH+=w*c.height;
+  }
+  if (inside) return inside===1 ? single : sumH/sumW;
+  const base = park2Pure(x, z);
+  if (!count) return base;
   // 路堑封顶：靠近任一条路时，地面不得高于该路路面，且随离开路缘按 0.45 的坡度抬升。
   // 否则相邻且高差很大的两条路（例如环山道与东侧上山段）会把混合高度顶到低处路面之上，
   // 5 m 地形网格就会从路面里穿出来，表现为路面上跳动/闪烁的深色块。
-  const cap = (h) => {
-    let out = h;
-    for (const c of list) {
-      const rise = Math.max(0, c.gap - c.edge) * .45;
-      if (c.gap <= c.edge + 6.5 && c.height + rise < out) out = c.height + rise;
-    }
-    return out;
-  };
-  const inside = list.filter(c => c.gap <= c.edge);
-  if (inside.length === 1) return inside[0].height;
-  if (inside.length > 1) {
-    let sumW = 0, sumH = 0;
-    for (const c of inside) {
-      const w = 1 / (0.002 + c.gap * c.gap);
-      sumW += w; sumH += w * c.height;
-    }
-    return sumH / sumW;
-  }
-  const base = park2Pure(x, z);
-  if (!list.length) return base;
-  let sumW = 0, sumH = 0, maxInf = 0;
-  for (const c of list) {
+  let cap=Infinity, maxInf=0;
+  for (let i=0;i<count;i++) {
+    const c=branches[i];
     const dOut = Math.max(0, c.gap - c.edge);
+    if (c.gap<=c.edge+6.5 && c.height+dOut*.45<cap) cap=c.height+dOut*.45;
     const t = clamp(dOut / c.blend, 0, 1);
     const inf = 1 - t * t * (3 - 2 * t);
     if (inf <= 0) continue;
@@ -500,7 +519,8 @@ function park2GroundHeight(x, z) {
     sumW += wt; sumH += wt * c.height;
   }
   if (!sumW) return base;
-  return cap(mix(base, sumH / sumW, maxInf));
+  const height=mix(base, sumH / sumW, maxInf);
+  return cap<height ? cap : height;
 }
 
 // 叠岫塔山顶平台：塔基与塔前广场整平到 46 m，外侧 3.3 m 斜坡落回周边地面。
@@ -510,6 +530,7 @@ export const park2Height = cacheLastElevation((x, z) => {
   const ground=park2GroundHeight(x,z);
   const landing=park2SouthLandingHeight(x,z,park2NorthLandingHeight(x,z,ground),southLandingBlend(x,z));
   const h=park2SwitchbackHeight(x,z,landing);
+  if (Math.abs(x-park2Taiping[0])>park2TaipingPad.outer || Math.abs(z-park2Taiping[1])>park2TaipingPad.outer) return h;
   const pad = Math.hypot(x - park2Taiping[0], z - park2Taiping[1]);
   if (pad >= park2TaipingPad.outer) return h;
   const u = clamp((pad - park2TaipingPad.inner) / (park2TaipingPad.outer - park2TaipingPad.inner), 0, 1);
@@ -572,7 +593,7 @@ const gravel = { kind: 'gravel', color: shunde2Road.gravel, shoulder: shunde2Roa
 const walkGravel = { kind: 'gravel', color: shunde2Road.footpath };
 let roadCoverage, ridingMaterial;
 function park2RoadCoverage() {
-  return roadCoverage ??= buildRoadCoverage([
+  return buildRoadCoverage([
     { path: park2Path, halfWidthAt: d => park2WidthAt(d) / 2, breaks: [gravelStart, gravelEnd],
       materialAt: d => d >= gravelStart && d < gravelEnd ? gravel : asphalt },
     { path: park2BridgePath, halfWidthAt: park2BridgeHalfWidthAt, materialAt: () => asphalt },
@@ -584,7 +605,14 @@ function park2RoadCoverage() {
 }
 
 export function park2SurfaceKind(x, z) {
-  return ridingMaterial ? ridingMaterial(x, z) : park2RoadCoverage().materialAt(x, z);
+  if (!ridingMaterial) {
+    const coverage=park2RoadCoverage();
+    ridingMaterial=materialLookup(coverage.materials());
+    // A cold query can precede a synchronous scene build. Share the cuts
+    // for that job but never pin the construction polygons thereafter.
+    if (typeof WeakRef==='function') roadCoverage=new WeakRef(coverage);
+  }
+  return ridingMaterial(x,z);
 }
 export function park2FirmSurface(x, z) { return park2SurfaceKind(x, z) === 'paved'; }
 
@@ -602,7 +630,10 @@ function park2FixtureHit(fixture, x, z, margin, y) {
 export function park2Fixture(x, z, margin, y, scene = worldState) {
   const index = scene.ridingObstacles;
   if (index?.region === 'shunde2' && margin <= OBSTACLE_MARGIN) {
-    for (const { part } of index.buildings.get(streetCell(x, z)) ?? []) {
+    const items=index.buildings.get(streetCell(x, z));
+    if (!items) return null;
+    for (let i=0;i<items.length;i++) {
+      const part=items[i].part;
       if (park2FixtureHit(part, x, z, margin, y)) return part;
     }
     return null;
@@ -687,25 +718,6 @@ export function shunde2LocalRoadNameAt(x, z) {
   return label;
 }
 
-function park2Plantable(x, z, margin = 2.4) {
-  if (park2InWater(x, z)) return false;
-  if (park2RoadEdgeGap(x, z) < margin) return false;
-  if (park2DirectionSigns.some(sign => Math.hypot(x - sign.x, z - sign.z) < wayfinding.treeClearance)) return false;
-  if (park2Fixture(x, z, .9, park2Height(x, z))) return false;
-  if (Math.hypot(x - park2Gate[0], z - park2Gate[1]) < 22) return false;
-  if (Math.hypot(x - park2Taiping[0], z - park2Taiping[1]) < 13) return false;
-  if (Math.hypot(x - park2Qingyun[0], z - park2Qingyun[1]) < 12) return false;
-  if (Math.hypot(x - park2Bridge[0], z - park2Bridge[1]) < 10) return false;
-  return true;
-}
-
-function park2TreePlantable(x, z, margin) {
-  const { benches, benchTreeClearance, viewOpenings } = shunde2Detail;
-  return park2Plantable(x, z, margin) &&
-    !benches.some(bench => Math.hypot(x - bench.x, z - bench.z) < benchTreeClearance) &&
-    !viewOpenings.some(poly => pointInPoly2D(x, z, poly));
-}
-
 function inSwitchbackBed(x, z) {
   const { minX, maxX, minZ, maxZ } = shunde2Road.switchback.ground;
   return x >= minX && x <= maxX && z >= minZ && z <= maxZ;
@@ -721,18 +733,64 @@ function park2VisualGround(x, z, shore = park2LakeDist(x, z)) {
     : h;
 }
 
-function park2GroundFacetHeight(x, z) {
+// The planting pass borrows only these queries. Both the fixture index and
+// the lazily evaluated height grid die with this synchronous build.
+function createPlantingQueries() {
   const { step, east, south } = shunde2Road.terrain;
   const { minX, minZ } = park2Bounds;
-  const x0 = minX + Math.floor((x - minX) / step) * step;
-  const z0 = minZ + Math.floor((z - minZ) / step) * step;
-  if (x0 < minX || z0 < minZ || x0 + step > east || z0 + step > south) return -.2;
+  const width = (east-minX)/step+1;
+  const samples = new Float64Array(width*((south-minZ)/step+1)).fill(NaN);
+  const fixtures = new Map(), clearance = .9;
+  let indexed = 0;
 
-  // Use the same diagonal as emitPark2Terrain, including where the road clips a facet.
-  const u = (x - x0) / step, v = (z - z0) / step;
-  const cornerHeight = u >= v ? park2VisualGround(x0 + step, z0) : park2VisualGround(x0, z0 + step);
-  return park2VisualGround(x0, z0) * (1 - Math.max(u, v)) +
-    cornerHeight * Math.abs(u - v) + park2VisualGround(x0 + step, z0 + step) * Math.min(u, v);
+  function corner(x,z) {
+    const i = (x-minX)/step + (z-minZ)/step*width;
+    if (Number.isNaN(samples[i])) samples[i]=park2VisualGround(x,z);
+    return samples[i];
+  }
+
+  function groundAt(x,z) {
+    const x0 = minX + Math.floor((x - minX) / step) * step;
+    const z0 = minZ + Math.floor((z - minZ) / step) * step;
+    if (x0 < minX || z0 < minZ || x0 + step > east || z0 + step > south) return -.2;
+
+    // Use the same diagonal as emitPark2Terrain, including where the road clips a facet.
+    const u = (x - x0) / step, v = (z - z0) / step;
+    const cornerHeight = u >= v ? corner(x0 + step, z0) : corner(x0, z0 + step);
+    return corner(x0, z0) * (1 - Math.max(u, v)) +
+      cornerHeight * Math.abs(u - v) + corner(x0 + step, z0 + step) * Math.min(u, v);
+  }
+
+  function plantable(x, z, margin = 2.4) {
+    if (park2InWater(x, z)) return false;
+    if (park2RoadEdgeGap(x, z) < margin) return false;
+    if (park2DirectionSigns.some(sign => Math.hypot(x - sign.x, z - sign.z) < wayfinding.treeClearance)) return false;
+    // Fixtures are appended in phases. Include new houses and rails on
+    // their first query, without exposing trunks before planting finishes.
+    while (indexed < campusFixtures.length) {
+      const part = campusFixtures[indexed++];
+      indexFootprint(fixtures, part, part, clearance);
+    }
+    const nearby = fixtures.get(streetCell(x,z));
+    if (nearby) {
+      const y = park2Height(x,z);
+      for (const part of nearby) if (park2FixtureHit(part,x,z,clearance,y)) return false;
+    }
+    if (Math.hypot(x - park2Gate[0], z - park2Gate[1]) < 22) return false;
+    if (Math.hypot(x - park2Taiping[0], z - park2Taiping[1]) < 13) return false;
+    if (Math.hypot(x - park2Qingyun[0], z - park2Qingyun[1]) < 12) return false;
+    if (Math.hypot(x - park2Bridge[0], z - park2Bridge[1]) < 10) return false;
+    return true;
+  }
+
+  function treePlantable(x, z, margin) {
+    const { benches, benchTreeClearance, viewOpenings } = shunde2Detail;
+    return plantable(x, z, margin) &&
+      !benches.some(bench => Math.hypot(x - bench.x, z - bench.z) < benchTreeClearance) &&
+      !viewOpenings.some(poly => pointInPoly2D(x, z, poly));
+  }
+
+  return {groundAt,plantable,treePlantable};
 }
 
 function emitPark2Terrain(terrain, coverage, perimeter) {
@@ -796,11 +854,11 @@ function emitPark2Terrain(terrain, coverage, perimeter) {
     const gz = (height(i - 1, j + 1) - height(i - 1, j - 1)) / (2 * step);
     const normal = normalize([-gx, 1, -gz]);
     const ca = colors[j-1][i-1], cb = colors[j-1][i], cc = colors[j][i], cd = colors[j][i-1];
-    const outline = [a, b, c, d].map(([x, , z]) => [x, z]);
-    // Keep the graded switchback bed contiguous beneath the road, including inside the bend.
-    const cut = inSwitchbackBed(cx, cz) ? [outline] : coverage.uncovered(outline);
-    const fullTile = cut.length === 1 && cut[0] === outline;
+    const nearRoad = coverage.nearRoad(a[0],a[2],c[0],c[2]);
     const edges = vergeCells.get(streetCell(cx, cz));
+    const outline = nearRoad || edges ? [[a[0],a[2]],[b[0],b[2]],[c[0],c[2]],[d[0],d[2]]] : null;
+    // Keep the graded switchback bed contiguous beneath the road, including inside the bend.
+    const fullTile = !nearRoad || inSwitchbackBed(cx, cz) || !coverage.cutsTile(outline);
     if (fullTile) {
       const first = terrain.vertex(a, normal, ca);
       terrain.vertex(d, normal, cd, 1, 0);
@@ -835,17 +893,26 @@ function emitPark2Terrain(terrain, coverage, perimeter) {
 
 let park2SurfaceMeshes, preparingSurfaces, workerFailed = false;
 
-export function generatePark2SurfaceMeshes() {
-  const surface = new SceneShape(), ground = new SceneShape();
+function buildSurfaceLayers(packed) {
+  const coverage = roadCoverage?.deref() ?? park2RoadCoverage();
+  roadCoverage=null;
+  const materials = packed ? coverage.materials() : null;
+  const surface = new SceneShape();
+  // One triangle per clipped face plus junctions. This road layer is
+  // editable through the apron pass, while the ground can stream directly.
+  if (materials) surface.resizeVertices(0,materials.length/7*4);
   // Reserve the grid plus its road cuts and verges before the first quad.
   // Extra cuts can still grow the layer. Only the emitted prefix is packed.
   const grid = shunde2Road.terrain;
   const cols = Math.floor((grid.east - park2Bounds.minX) / grid.step);
   const rows = Math.floor((grid.south - park2Bounds.minZ) / grid.step);
-  ground.resizeVertices(0, cols * rows * grid.stagingVerticesPerTile);
+  const capacity=cols * rows * grid.stagingVerticesPerTile;
+  const ground=packed ? {
+    ...createChannelStream(capacity), triangle:Shape.prototype.triangle, quad:Shape.prototype.quad,
+  } : new SceneShape();
+  if (!packed) ground.resizeVertices(0,capacity);
   const { minX, maxX, minZ, maxZ } = shunde2Backdrop.bounds;
   ground.quad([minX, -.2, minZ], [maxX, -.2, minZ], [maxX, -.2, maxZ], [minX, -.2, maxZ], '#96aa73');
-  const coverage = park2RoadCoverage();
   const perimeter = coverage.emit(surface, ground, shunde2Road.roadBedDepth);
   // The return bend rejoins a narrower marked lane. Grade the excess
   // asphalt into a stone apron without moving the drivable perimeter.
@@ -857,21 +924,26 @@ export function generatePark2SurfaceMeshes() {
     const t = smoothWidth(clamp(1 - (Math.hypot(v[i] - x, v[i+2] - z) - mergePath.width) / reach, 0, 1));
     for (let k = 0; k < 3; k++) v[i+6+k] = mix(v[i+6+k], stoneColor[k], t);
   }
+  const deck={vertices:v,indices:new Uint32Array(surface.indices)};
+  const layer=packed ? {...packChannels(deck),materials} : deck;
+  if (packed) {
+    v.buffer.transfer?.(0);
+    surface.clearGeometry();
+  }
   emitPark2Terrain(ground, coverage, perimeter);
-  return [surface, ground].map(mesh => ({ vertices: mesh.vertices, indices: new Uint32Array(mesh.indices) }));
+  return [layer,packed ? ground.finish() : {vertices:ground.vertices,indices:new Uint32Array(ground.indices)}];
+}
+
+export function generatePark2SurfaceMeshes() {
+  return buildSurfaceLayers(false);
 }
 
 export function preparePark2Layers() {
-  const [surface, ground] = generatePark2SurfaceMeshes().map(mesh => {
-    const packed = packChannels(mesh);
-    mesh.vertices.buffer.transfer?.(0);
-    return packed;
-  });
-  return [{ ...surface, materials: park2RoadCoverage().materials() }, ground];
+  return buildSurfaceLayers(true);
 }
 
 function installPark2Layers(layers) {
-  ridingMaterial = materialLookup(layers[0].materials);
+  ridingMaterial ??= materialLookup(layers[0].materials);
   park2SurfaceMeshes = layers.map(borrowChannels);
   roadCoverage = null;
 }
@@ -896,7 +968,7 @@ function emitPark2Surfaces(ground) {
   ground.appendPrepared(park2SurfaceMeshes[1]);
 }
 
-function emitPark2RoadsideDetails() {
+function emitPark2RoadsideDetails(planting) {
   const ground = park2VisualGround;
   const grounded = ([x, y, z]) => [x, y + ground(x, z), z];
   const posts = new Set();
@@ -951,7 +1023,7 @@ function emitPark2RoadsideDetails() {
     const x = p[0] + lateral * side[0], z = p[2] + lateral * side[2];
     return [x, park2Height(x, z) + ROAD_Y + .009, z];
   } });
-  const benchSinks = { scenery, groundAt: park2GroundFacetHeight };
+  const benchSinks = { scenery, groundAt: planting.groundAt };
   for (const bench of benches) emitParkBench(bench, benchSinks);
   const signSinks = { scenery, namedSign, plate };
   for (const sign of park2DirectionSigns) emitParkDirectionSign({ ...sign, y: ground(sign.x, sign.z) }, signSinks);
@@ -976,7 +1048,7 @@ function emitPark2Blocks(clusters, colors, emitBuilding) {
   }
 }
 
-function emitPark2Neighborhoods() {
+function emitPark2Neighborhoods(planting) {
   const { houseColors } = shunde2Backdrop;
   for (const { name, lots } of shunde2Neighborhoods) {
     for (const [index, [x, z, width, depth, height, yaw]] of lots.entries()) {
@@ -986,13 +1058,13 @@ function emitPark2Neighborhoods() {
         base = Math.min(base, park2VisualGround(x + u * c + v * s, z - u * s + v * c));
       }
       const top = emitParkBackdropHouse({ x, z, base, width, depth, height, yaw, inhabited: true,
-        color: houseColors[index % houseColors.length] }, { scenery, groundAt: park2GroundFacetHeight });
+        color: houseColors[index % houseColors.length] }, { scenery, groundAt: planting.groundAt });
       campusFixtures.push({ name, ...campusFootprint(x, z, width, depth, yaw, top) });
     }
   }
 }
 
-function emitPark2Backdrop(trunkFootprint) {
+function emitPark2Backdrop(planting, trunkFootprint) {
   const { hills, buildings, buildingColors, houses, houseColors, groveSeed, groves } = shunde2Backdrop;
   for (const hill of hills) emitParkBackdropHill({ ...hill, towards: shunde2LakeSculpture }, { scenery });
   emitPark2Blocks(buildings, buildingColors, emitParkBackdropBuilding);
@@ -1003,19 +1075,19 @@ function emitPark2Backdrop(trunkFootprint) {
       const angle = random() * TAU, radius = Math.sqrt(random());
       const tx = x + Math.cos(angle) * radius * rx, tz = z + Math.sin(angle) * radius * rz;
       const solid = park2WithinBounds(tx, tz) && !park2InWater(tx, tz) && !park2Paved(tx, tz);
-      const y = solid ? park2GroundFacetHeight(tx, tz) : park2VisualGround(tx, tz);
+      const y = solid ? planting.groundAt(tx, tz) : park2VisualGround(tx, tz);
       emitMountainTree({ x: tx, y, z: tz, height: mix(min, max, random()), habitat: 'grove' },
         { scenery, foliage, trunkFootprint: solid ? trunkFootprint : undefined });
     }
   }
 }
 
-function plantPark2Margins(trunkFootprint) {
+function plantPark2Margins(planting, trunkFootprint) {
   const { groves, seed, streetSpacing, streetOffset } = shunde2Backdrop.marginPlanting;
   const sample = randomSource(seed);
   function plant(x, z, height, withTrunk = true) {
-    if (!park2Plantable(x, z, height * .52 + 1)) return;
-    const y = park2GroundFacetHeight(x, z);
+    if (!planting.plantable(x, z, height * .52 + 1)) return;
+    const y = planting.groundAt(x, z);
     emitMountainTree({ x, y, z, height, withTrunk, habitat: 'grove' }, { scenery, foliage, trunkFootprint });
   }
   for (const { x, z, rx, rz, count, height: [min, max] } of groves) {
@@ -1035,20 +1107,20 @@ function plantPark2Margins(trunkFootprint) {
   }
 }
 
-function plantPark2Lookouts(trunkFootprint) {
+function plantPark2Lookouts(planting, trunkFootprint) {
   for (const { trees, rocks, shrubs = [] } of shunde2Detail.lookoutClusters) {
     for (const [x, z, size] of trees) {
-      if (park2Plantable(x, z, 3)) plantPark2Canopy(x, z, size, trunkFootprint, true);
+      if (planting.plantable(x, z, 3)) plantPark2Canopy(planting, x, z, size, trunkFootprint, true);
     }
     for (const [x, z, size] of rocks) {
-      if (park2Plantable(x, z, size + .35)) plantPark2Rock(x, z, size);
+      if (planting.plantable(x, z, size + .35)) plantPark2Rock(planting, x, z, size);
     }
-    for (const [x, z, size] of shrubs) plantPark2Shrub(x, z, size);
+    for (const [x, z, size] of shrubs) plantPark2Shrub(planting, x, z, size);
   }
 }
 
-function park2TreeSinks(x, z, trunkFootprint) {
-  const y = park2GroundFacetHeight(x, z);
+function park2TreeSinks(planting, x, z, trunkFootprint) {
+  const y = planting.groundAt(x, z);
   const lift = ([x, height, z]) => [x, height + y, z];
   return {
     treeSites, range, trunkFootprint: (root, top, radius) => trunkFootprint(lift(root), lift(top), radius),
@@ -1068,7 +1140,7 @@ function skipRetiredPalmPlacement() {
   for (let draws = 1 + 2 * 12; draws > 0; draws--) random();
 }
 
-function plantPark2Shore() {
+function plantPark2Shore(planting) {
   const random = randomSource(46791);
   const { step, minOffset, maxOffset, minHeight, maxHeight } = shunde2Road.shorePlanting;
   for (const i of shunde2Detail.shorePlanting) {
@@ -1082,25 +1154,25 @@ function plantPark2Shore() {
       const offset = side * mix(minOffset, maxOffset, random());
       const x = mix(ax, bx, t) + dx * offset, z = mix(az, bz, t) + dz * offset;
       const height = mix(minHeight, maxHeight, random());
-      if (!park2Plantable(x, z, height * .65 + .35)) continue;
+      if (!planting.plantable(x, z, height * .65 + .35)) continue;
       if (j % 3 === 0) {
-        plantPark2Rock(x, z, height * .52);
-        plantPark2Shrub(x + dx * side * .8, z + dz * side * .8, height * .65);
+        plantPark2Rock(planting, x, z, height * .52);
+        plantPark2Shrub(planting, x + dx * side * .8, z + dz * side * .8, height * .65);
       } else {
-        plantPark2Shrub(x, z, height);
-        plantPark2Shrub(x + (bx - ax) / length, z + (bz - az) / length, height * .74);
+        plantPark2Shrub(planting, x, z, height);
+        plantPark2Shrub(planting, x + (bx - ax) / length, z + (bz - az) / length, height * .74);
       }
     }
   }
 }
 
-function plantPark2Shrub(x, z, height) {
-  if (!park2Plantable(x, z, height * .65 + .35)) return;
-  emitMountainTree({ x, y: park2GroundFacetHeight(x, z), z, height, withTrunk: false, habitat: 'bank' }, { scenery, foliage });
+function plantPark2Shrub(planting, x, z, height) {
+  if (!planting.plantable(x, z, height * .65 + .35)) return;
+  emitMountainTree({ x, y: planting.groundAt(x, z), z, height, withTrunk: false, habitat: 'bank' }, { scenery, foliage });
 }
 
-function plantPark2Canopy(x, z, size, trunkFootprint, roadside = false) {
-  const y = park2GroundFacetHeight(x, z);
+function plantPark2Canopy(planting, x, z, size, trunkFootprint, roadside = false) {
+  const y = planting.groundAt(x, z);
   const habitat = y > 15 ? 'ridge' : park2LakeDist(x, z) < 55 ? 'bank' : 'grove';
   emitMountainTree({ x, y, z, height: size * 1.85, roadside, withTrunk: true, habitat },
     { scenery, foliage, trunkFootprint });
@@ -1108,7 +1180,7 @@ function plantPark2Canopy(x, z, size, trunkFootprint, roadside = false) {
 }
 
 // 草甸在潮湿的浅湾连片，林下蕨丛疏密随坡向变化。两条局部随机流不影响树干位置。
-function plantPark2Understory() {
+function plantPark2Understory(planting) {
   const { reedSpacing, reedSeed, woodSeed, woodSpacing, bedSpacing } = shunde2Road.shoreline;
   const reed = randomSource(reedSeed), wood = randomSource(woodSeed);
   for (const [i, [ax, az]] of park2Shoreline.entries()) {
@@ -1138,9 +1210,9 @@ function plantPark2Understory() {
     const dist = Math.sign(phase) * (park2WidthAt(d) * .5 + 2.6 + Math.abs(phase) * 1.34);
     const x = p[0] + side[0] * dist, z = p[2] + side[2] * dist;
     const size = .6 + .45 * Math.abs(phase);
-    if (!park2Plantable(x, z, 2.3 * size)) continue;
-    const y = park2GroundFacetHeight(x, z);
-    if (y > 18 || [-1, 1].some(k => Math.abs(park2GroundFacetHeight(x + 2*k*f[0], z + 2*k*f[2]) - y) > .21)) continue;
+    if (!planting.plantable(x, z, 2.3 * size)) continue;
+    const y = planting.groundAt(x, z);
+    if (y > 18 || [-1, 1].some(k => Math.abs(planting.groundAt(x + 2*k*f[0], z + 2*k*f[2]) - y) > .21)) continue;
     emitAzaleaBed({ x, y, z, size, yaw:Math.atan2(f[2], f[0]), flowering:phase > .86 }, { foliage });
   }
   for (let d = woodSpacing; d < park2Path.length; d += woodSpacing) {
@@ -1151,19 +1223,19 @@ function plantPark2Understory() {
       const along = offset + wood(), across = sign * (root + wood());
       const x = p[0] + f[0] * along + side[0] * across, z = p[2] + f[2] * along + side[2] * across;
       const size = (offset ? .57 : .95) * (.75 + .60 * wood());
-      if (!park2Plantable(x, z, size * 1.35)) continue;
-      emitWoodlandFloor({ x, y: park2GroundFacetHeight(x, z), z, yaw: wood() * TAU, size }, { foliage });
+      if (!planting.plantable(x, z, size * 1.35)) continue;
+      emitWoodlandFloor({ x, y: planting.groundAt(x, z), z, yaw: wood() * TAU, size }, { foliage });
     }
   }
 }
 
 // 陡壁脚下的碎石与岩块：把路堑边坡的硬三角面读成石坡
-function plantPark2Rock(x, z, size) {
+function plantPark2Rock(planting, x, z, size) {
   const centerY = park2VisualGround(x, z) + size * .34;
   const radiusY = size * .58;
   // Keep the same random draw for rejected stones so later planting is stable.
   const color = ['#8b8271', '#7d7667', '#968d79'][Math.floor(random() * 3)];
-  if (centerY - radiusY > park2GroundFacetHeight(x, z)) return;
+  if (centerY - radiusY > planting.groundAt(x, z)) return;
 
   foliage.ellipsoid([x, centerY, z], [size * 1.02, radiusY, size * .92], color, 6, 3);
   treeSites.push({ x, z, r: size * .9, color: 1 });
@@ -1171,15 +1243,16 @@ function plantPark2Rock(x, z, size) {
 
 // ---- 场景 ----
 export function buildShunde2World() {
+  const planting = createPlantingQueries();
   const trunks = [];
   const trunkFootprint = ([x, base, z], [, top], radius) => {
     if (park2WithinBounds(x, z)) {
       trunks.push({ ...campusFootprint(x, z, radius * 2, radius * 2, 0, top), base, radius, kind: 'tree-trunk' });
     }
   };
-  emitPark2Backdrop(trunkFootprint);
-  emitPark2Neighborhoods();
-  plantPark2Margins(trunkFootprint);
+  emitPark2Backdrop(planting, trunkFootprint);
+  emitPark2Neighborhoods(planting);
+  plantPark2Margins(planting, trunkFootprint);
 
   // 拼合湖与渠的外岸，再给浅滩和湖心同一条连续的材质边。
   emitShallows(park2Shoreline, triangulatePoly2D, water);
@@ -1187,7 +1260,7 @@ export function buildShunde2World() {
   emitLeapingCarp({ x, y: WATER_Y, z, yaw, size }, { masonry });
 
   emitTerrain(emitPark2Surfaces);
-  emitPark2RoadsideDetails();
+  emitPark2RoadsideDetails(planting);
 
   // 路堑陡壁：沿盘山道与山脚路上坡侧向外扫到坡脚，堆碎石与岩块，降低大块草坡的“贴片感”
   const scatterPark2Rocks = (path, heightAt, step, maxOff) => {
@@ -1205,11 +1278,11 @@ export function buildShunde2World() {
         for (let k = 0; k < 2; k++) {
           const off = base + k * 1.4;
           const x = f.p[0] + f.side[0] * off * s, z = f.p[2] + f.side[2] * off * s;
-          if (!park2Plantable(x, z, .5)) continue;
+          if (!planting.plantable(x, z, .5)) continue;
           const x2 = f.p[0] + f.side[0] * (off + 1.2) * s, z2 = f.p[2] + f.side[2] * (off + 1.2) * s;
           if (park2Height(x2, z2) - park2Height(x, z) > 1.6) continue;
           if (k > 0 && random() < .55) continue;
-          plantPark2Rock(x, z, .7 + random() * .85);
+          plantPark2Rock(planting, x, z, .7 + random() * .85);
         }
         break;
       }
@@ -1226,22 +1299,22 @@ export function buildShunde2World() {
     const x = f.p[0] + f.side[0] * off * side, z = f.p[2] + f.side[2] * off * side;
     const lakeside = d >= park2FootStart && d < park2FootStart + park2FootPath.length && park2FootSide(x, z).lakeSide;
     d += mountain ? treeSpacing.mountain : treeSpacing.lake;
-    if (lakeside || !park2TreePlantable(x, z, 4.0)) continue;
+    if (lakeside || !planting.treePlantable(x, z, 4.0)) continue;
     const h = park2Height(x, z);
     if (!mountain && i % 5 === 0) skipRetiredPalmPlacement();
     else if (i % 3 === 0) {
-      emitDeciduous({ x, z, size: .95 + random() * .28, variant: h > 34 ? 1 : 2 }, park2TreeSinks(x, z, trunkFootprint));
-    } else plantPark2Canopy(x, z, 2.1 + random() * 1.6, trunkFootprint, true);
+      emitDeciduous({ x, z, size: .95 + random() * .28, variant: h > 34 ? 1 : 2 }, park2TreeSinks(planting, x, z, trunkFootprint));
+    } else plantPark2Canopy(planting, x, z, 2.1 + random() * 1.6, trunkFootprint, true);
   }
 
   // 牌坊广场与北岸前景的疏林，避免出生长镜头是一片空草
   for (let i = 0; i < 260; i++) {
     const x = -70 + random() * 200, z = -46 + random() * 62;
     if (park2InWater(x, z)) continue;
-    if (!park2TreePlantable(x, z, 3.4)) continue;
+    if (!planting.treePlantable(x, z, 3.4)) continue;
     if (random() < .34) skipRetiredPalmPlacement();
-    else if (random() < .5) emitLowTree({ x, z, size: 2.0 + random() * 1.3, crown: random() < .5 ? '#6f8a4e' : '#7d9455' }, park2TreeSinks(x, z, trunkFootprint));
-    else plantPark2Canopy(x, z, 2.2 + random() * 2.4, trunkFootprint, true);
+    else if (random() < .5) emitLowTree({ x, z, size: 2.0 + random() * 1.3, crown: random() < .5 ? '#6f8a4e' : '#7d9455' }, park2TreeSinks(planting, x, z, trunkFootprint));
+    else plantPark2Canopy(planting, x, z, 2.2 + random() * 2.4, trunkFootprint, true);
   }
 
   // 盘山主路外侧的近景林带：填补路面两侧 8–22 m 的空白草坡
@@ -1251,9 +1324,9 @@ export function buildShunde2World() {
       if (random() < .45) continue;
       const off = park2WidthAt(d) * .5 + 7 + random() * 13;
       const x = f.p[0] + f.side[0] * off * s, z = f.p[2] + f.side[2] * off * s;
-      if (!park2TreePlantable(x, z, 3)) continue;
-      if (random() < .22) plantPark2Canopy(x, z, 2.0 + random() * 1.6, trunkFootprint);
-      else plantPark2Canopy(x, z, 2.6 + random() * 3.0, trunkFootprint, true);
+      if (!planting.treePlantable(x, z, 3)) continue;
+      if (random() < .22) plantPark2Canopy(planting, x, z, 2.0 + random() * 1.6, trunkFootprint);
+      else plantPark2Canopy(planting, x, z, 2.6 + random() * 3.0, trunkFootprint, true);
     }
   }
 
@@ -1261,12 +1334,12 @@ export function buildShunde2World() {
   for (let i = 0; i < treeSpacing.forestSamples; i++) {
     const x = -30 + random() * 640, z = 16 + random() * 830;
     if (park2Height(x, z) < 2.4) continue;
-    if (!park2TreePlantable(x, z, 3.2)) continue;
-    plantPark2Canopy(x, z, 2.4 + random() * 3.1, trunkFootprint);
+    if (!planting.treePlantable(x, z, 3.2)) continue;
+    plantPark2Canopy(planting, x, z, 2.4 + random() * 3.1, trunkFootprint);
   }
-  plantPark2Lookouts(trunkFootprint);
-  plantPark2Shore();
-  plantPark2Understory();
+  plantPark2Lookouts(planting, trunkFootprint);
+  plantPark2Shore(planting);
+  plantPark2Understory(planting);
   // Add collision after planting so it cannot alter the seeded layout.
   campusFixtures.push(...trunks);
 
@@ -1379,7 +1452,7 @@ registerCampus('shunde2', {
   buildNetwork: buildShunde2Network,
   getSeedRoutes: () => shunde2SeedRoutes,
   pitchRemoteRiders: true,
-  getCourses: () => shunde2Courses,
+  getCourses: getShunde2Courses,
   getReplayPaths: () => park2RidingPaths,
   roadsideHalfWidth: (path, d) => path === park2Path ? park2WidthAt(d) / 2 : path === park2BridgePath ? park2BridgeHalfWidthAt(d) : path.width,
   getSpawnPoints: () => shunde2SpawnPoints,
@@ -1417,14 +1490,21 @@ registerCampus('shunde2', {
 });
 
 // ---- 赛道（4 条模块化赛道） ----
-export const {
-  lakeCourse: shunde2LakeCourse,
-  climbCourse: shunde2ClimbCourse,
-  descentCourse: shunde2DescentCourse,
-  grandCourse: shunde2GrandCourse,
-  shunde2Courses,
-} = createShunde2Courses({ park2BridgePath, park2Height });
-export const park2Course = shunde2LakeCourse;
+export let shunde2LakeCourse, shunde2ClimbCourse, shunde2DescentCourse, shunde2GrandCourse, shunde2Courses;
+export { shunde2LakeCourse as park2Course };
+function getShunde2Courses() {
+  if (!shunde2Courses) {
+    ({
+      lakeCourse: shunde2LakeCourse,
+      climbCourse: shunde2ClimbCourse,
+      descentCourse: shunde2DescentCourse,
+      grandCourse: shunde2GrandCourse,
+      shunde2Courses,
+    } = createShunde2Courses({ park2BridgePath, park2Height }));
+  }
+  return shunde2Courses;
+}
+if (!isSurfaceWorker()) getShunde2Courses();
 
 // 自由骑行出生点。
 export const shunde2SpawnPoints = [

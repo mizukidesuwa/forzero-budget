@@ -192,16 +192,26 @@ export function planEvents(district,mode,seed,gates,spawn,countdown) {
 /** @param {number} t */
 function ease(t) { const u=clamp(t,0,1);return u*u*(3-2*u); }
 
+/** @param {Action} a @param {number} g */
+function lateral(a,g) {
+  return mix(a.lane,a.lane+a.shift,
+    ease((rules.approach-g)/rules.laneShift)*ease((g+rules.recovery)/rules.laneShift));
+}
+
+/** @typedef {{offset:number,state:string,signal:boolean,opacity:number,entering:boolean,slope?:number}} EventMotion */
 /** @param {{action:Action,path:Corridor['path'],start:number,speed:number,timetable:ReturnType<typeof timetable>}} actor
- * @param {number} time @param {number} distance */
-export function eventMotion(actor,time,distance) {
+ * @param {number} time @param {number} distance @param {EventMotion} [out] */
+export function eventMotion(actor,time,distance,out) {
   const {action:a}=actor;
   const gap=a.at-distance;
   if(a.role==='cone') {
     const {period,duration}=actor.timetable;
     const age=((time+actor.start)%period+period)%period;
-    return {offset:a.lane,state:'works',signal:false,
-      opacity:ease(Math.min(age,duration-age)/rules.warningFade),entering:age+1e-9<a.advance};
+    const opacity=ease(Math.min(age,duration-age)/rules.warningFade), entering=age+1e-9<a.advance;
+    if (!out) return {offset:a.lane,state:'works',signal:false,opacity,entering};
+    out.offset=a.lane; out.state='works'; out.signal=false; out.opacity=opacity; out.entering=entering;
+    out.slope=0;
+    return out;
   }
   const pass=a.role==='pass';
   const yieldAt=a.role==='yield';
@@ -212,9 +222,9 @@ export function eventMotion(actor,time,distance) {
     gap < -rules.recovery?'cruise':gap < -rules.cornerRadius?'recover':
       pass?'pass':yieldAt?(gap>0?'follow':gap===0?'yield':'turn'):gap>0?'brake':gap<0?'merge':'dwell';
   const signal=showing && gap<ahead && gap>-rules.recovery && Math.sin(time*Math.PI*2*rules.lightHz)>0;
-  const lateral=(/** @type {number} */ g)=>mix(a.lane,a.lane+a.shift,
-    ease((rules.approach-g)/rules.laneShift)*ease((g+rules.recovery)/rules.laneShift));
-  const offset=lateral(gap);
-  const slope=swerving?(lateral(gap-.5)-lateral(gap+.5)):0;
-  return {offset,state,signal,opacity:1,entering:false,slope};
+  const offset=lateral(a,gap);
+  const slope=swerving?(lateral(a,gap-.5)-lateral(a,gap+.5)):0;
+  if (!out) return {offset,state,signal,opacity:1,entering:false,slope};
+  out.offset=offset; out.state=state; out.signal=signal; out.opacity=1; out.entering=false; out.slope=slope;
+  return out;
 }

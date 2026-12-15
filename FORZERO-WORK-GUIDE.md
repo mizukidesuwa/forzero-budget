@@ -50,6 +50,8 @@ node scripts/verify-all.mjs --module=rule-contracts
 
 ### 地图制作与渲染
 
+- [实骑可见范围](src/render/static-visibility.js) 与 [墙体遮挡](src/render/wall-visibility.js) 只影响相机提交。远山轮廓、实例、标牌和骑手分别见 [ridgelines](src/render/ridgelines.js)、[prop-stream](src/render/prop-stream.js)、[label-layers](src/render/label-layers.js)、[rig-batches](src/render/rig-batches.js)。核对扩展与普通绘制时用 `scripts/compare-ride-rendering.mjs` 的 `--no-multi-draw` 和 `--images-only --motion`。
+
 - [场景内存和实骑对照](src/render/scene-performance.md) 记录 5.7.1 工作树对照、硬件口径和复测命令。用 `node scripts/compare-scene-queries.mjs --baseline=<包含 src 的对照源码根目录>` 交错测试深大、栖霭湖的镜头和高程，核对几何与采样摘要。浏览器两版对拍另用 `scripts/compare-ride-rendering.mjs`，可选武理和 `--uncapped` 压力测试。
 - `src/core/mesh-channels.js` 负责只读网格的分属性存储和展开。`src/world/mesh-surface.js` 索引原始位置，`src/render/bounds.js` 接手独占的场景缓冲，`src/render/static-vertices.js` 按 GPU 实际读取的属性合并顶点。`node scripts/verify-map-assets-perf.mjs --uploads --harbor` 分开统计原布局和实际顶点字节，并按近远景索引逐项核对。
 
@@ -125,6 +127,7 @@ node scripts/verify-all.mjs --module=rule-contracts
 | `src/ui/story-workshop.js`、`src/ui/career-runtime.js`、`src/race/story-package.js` | 外部剧情导入、依赖校验、计时任务预算、正式和试演进度 |
 | `src/data/routes.js`、`src/race/seed-code.js`、`src/race/route-code.js`、`src/race/route-key.js`、`src/race/route-validation.js` | 版本化 fixed/seed/network RouteRef、R1 编码、网络 revision/边链校验、canonical key、路线几何指纹和环境键（`seed-code`/`route-code`/`route-key` 已启用 `// @ts-check` + JSDoc 契约） |
 | `src/world/route-resolver.js`、`src/world/route-builder.js`、`src/world/road-network.js`、`src/world/seed-courses.js`、`src/ui/map-controls.js`、`src/ui/seed-dialog.js`、`src/ui/app.js` | fixed/seed/network `R1...` 路线导入、地图点选道路建线、道路边路线重建、方向/圈数变体和联机身份 |
+| `src/data/campus-survey.js`、`src/world/maps/campuses/checkpoints.js`、`src/race/course-variants.js` | 武理、广工、郑大的固定赛道和工坊路线按骑行方向布置出弯检查点。用 `node scripts/verify-campuses.mjs` 和 `node scripts/verify-campuses.mjs --whut` 验双向切草过门 |
 | `src/data/rider-skins.js`、`src/ride/rider-skin.js`、`src/ride/models.js` | shared-rider-v1 SkinModelSpec、AI JSON/ModelFile 导入、比例/挂点/图元白名单、完整非人类模型发射（`rider-skin.js` 已启用 `// @ts-check` + JSDoc 契约） |
 | `src/data/rider-skin-prompt.js`、`src/ui/settings-dialog.js`、`src/data/shared-rules.cjs`、`src/core/shape.js` | 三档双语提示词、倒角盒网格、导入与联机共用的图元成本和面数上限 |
 | `src/ride/vehicles.js`、`src/ride/models.js`、`src/ride/skin-animation.js`、`src/data/vehicles.js`、`src/replay/ghost.js`、`src/online/client.js`、`server/server.mjs` | 独立骑手皮肤缓存、动态四肢踩踏/转向联动（`skin-animation.js` 已启用 `// @ts-check` + JSDoc）、四载具座椅挂点适配、本地/Ghost/联机 profile 与规范哈希 |
@@ -142,7 +145,7 @@ node scripts/verify-all.mjs --module=rule-contracts
 | `src/render/{static-vertices,ground-cover,frontage-material}.js`、`src/data/map-assets.js` | 分块顶点原地压缩、树下和路肩覆盖、立面进深、夜窗与抗锯齿 |
 | `src/world/assets/{campus-architecture,canal-bridge}.js`、`src/world/maps/shunde2/shore.js`、`scripts/lib/verify-lake-architecture.mjs` | 两校建筑和滨水景观、石拱桥、湖渠并集与浅岸、地标净空 |
 | `scripts/{compare-ride-rendering,verify-ride-stages}.mjs`、`scripts/lib/{ride-comparison,draw-audit}.mjs`、`scripts/fixtures/next-generation-control.json` | [5.0 同机对照与换机流程](src/render/next-performance.md) |
-| `src/render/foliage-sculpt.js`、`src/render/roadside-props.js`、`src/render/scene-upload.js`、`src/render/README.md` | 上传期重塑五档色相云团林木与连贯弯折棕榈羽叶、96m 分块弯道/树根组团微地景、网格即时释放与美术渲染规范（两者均启用 `// @ts-check`） |
+| `src/render/foliage-sculpt.js`、`src/render/roadside-props.js`、`src/render/scene-upload.js`、`src/render/README.md` | 上传期重塑五档色相树冠与弯折棕榈羽叶，按 96 m 分块布置弯道和树根微地景。相机和两级阴影分开缓存实例页，网格上传后归还独占顶点与索引缓冲 |
 | `src/data/tuning-190.cjs`、`server/tuning-190.cjs` | 客户端及 `server/` 房间服务 |
 | `src/world/assets/`（`index.js`、`trees.js`、`rail-fence.js`、`street-furniture.js`、`lamps.js`、`barriers.js`、`traffic-vehicles.js`、`masonry-arch.js`、`mountain-scenery.js`、`campus-v220.js`）、`src/world/maps/ucl/gardens.js` 的 `extraGardenFences` | 统一纯函数小件/街具/车辆/精修资产库（除 `campus-v220.js` 外均已启用 `// @ts-check` + JSDoc），供 `geometry.js`、五张官方地图与自制地图包复用 |
 | `src/world/maps/{szu,ucl,shunde}/` 中的 `courses.js` 检查点与地图数据 | `src/world/query.js`、`src/world/scene-builder.js` |
@@ -157,6 +160,8 @@ node scripts/verify-all.mjs --module=rule-contracts
 | `src/data/shared-rules.cjs`、`server/server.mjs`、`server/room-rules.cjs`、`server/route-rules.cjs`、`src/online/client.js`、`src/online/desktop-host.js` | 桌面实例和存档迁移、桌面主机启停顺序、参赛者与轮次身份、房间状态迁移、快照校验和 R1 路线契约。运行 `node server/verify.mjs` |
 | `src/online/room-rules-ui.js`、`src/data/tuning-190.cjs`、`server/room-rules.cjs` | 建房和大厅共用房规面板，服务端每轮抽预算、锁定配装，超时为未确认或不合规的玩家选用原厂件 |
 | `src/ride/rider-contact.js`、`src/data/traffic.js`、`src/online/rider-contact-channel.js` | 分车型的联机碰撞轮廓、重叠后驶离与双向冲量，冲量消息绑定当轮 |
+| `server/start-game.bat`、`server/server.mjs` | Windows 桌面包可运行 `.\启动游戏.bat --window`。专用 Chrome 配置和默认浏览器均使用原有应用服务。验桌面启动、存档和联机时分别覆盖两种入口 |
+| `src/world/foliage-layer.js`、`src/render/prop-stream.js` | 只写植被的延迟展开与行道树双面边界。用 map-assets-perf 检查完整顶点和索引，实骑另查近裁面靠近树冠与无多绘制扩展的路径 |
 | `src/core/browser-storage.js`、`src/core/desktop-save-journal.js`、`src/ui/save-sync.js`、`server/server.mjs`、`src/race/time-trial.js`、`src/replay/ghost.js` | 桌面安装的存档隔离、启动器在 `save/player-data.pending.json` 持久化待写个人进度、跨端口与浏览器恢复、磁盘修订核对、个人最佳与影子布局校验 |
 | `src/race/launch-options.js`、`src/race/race-review.js`、`src/ui/race-review-ui.js`、`src/ui/app.js` | 单机与房间发车选项、完赛复盘赛段和单练结果 |
 | `src/race/workshop-advice.js`、`src/ui/race-review-ui.js` | 从完赛碎石和上坡用时选择配件，按共享价格计算换件预算并定位车库槽位 |

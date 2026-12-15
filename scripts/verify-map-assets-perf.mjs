@@ -61,7 +61,8 @@ function inspectUploads(campus) {
         if (!shape.cellBuffer) return;
         reference.update(shape.vertices).update(shape.indices);
         const indices = shape.indices.slice();
-        const packed = packStaticMesh(shape.vertices.slice(), indices, material);
+        const layers = shape.layers?.slice();
+        const packed = packStaticMesh(shape.vertices.slice(), indices, material, layers);
         const bytes = compactStaticVertices(shape.vertices);
         assert.ok(bytes && bytes.byteLength === shape.vertices.length / 11 * staticStride, campus + ' compressed cell layout');
         assert.ok(packed && packed.data.byteLength <= bytes.byteLength);
@@ -73,6 +74,11 @@ function inspectUploads(campus) {
         assert.ok(width === 7 || width === 5 && [1,4,6].includes(material));
         for (let i = 0; i < indices.length; i++) {
           const src = shape.indices[i]*7, dest = indices[i]*width;
+          if (layers) {
+            const oldLayer = Number(shape.indices[i]>=shape.layers[0])+Number(shape.indices[i]>=shape.layers[1]);
+            const newLayer = Number(indices[i]>=layers[0])+Number(indices[i]>=layers[1]);
+            if (oldLayer!==newLayer) assert.fail(campus+' changed surface material at index '+i);
+          }
           for (let j = 0; j < width; j++) {
             if (words[dest+j] !== oldWords[src+j]) assert.fail(campus + ' changed packed vertex at index ' + i);
           }

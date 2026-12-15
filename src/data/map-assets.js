@@ -180,6 +180,24 @@ export const groundMeshBatching = Object.freeze({ minTriangles: 8192, cellWidth:
 // them in place. This is a reservation limit, not a limit on map geometry.
 export const sceneStorage = Object.freeze({ blockVertices: 8192, reserveVertices: 393216 });
 export const visibilityBlockSize = 16;
+// Covers both diagonally opposite corners of the ±4 km package domain,
+// including the seaward margin. The depth reconstruction uses this same far plane.
+export const worldHorizon = 12800;
+export const streetDetail = Object.freeze({
+  furniture: [324, 434], canopy: [324, 412],
+});
+export const visibilityMargin = Object.freeze({ travel: 1.35, rise: .18, planes: 2.4, light: .65 });
+// Regional silhouettes outside the playable survey. The phase sets the bearing
+// of the main ridge. Lower profiles leave long sight lines over the plains.
+/** @type {Readonly<Partial<Record<string,{phase:number,height:number}>>>} */
+export const ridgeProfiles = Object.freeze({
+  szu:     { phase: 2.6, height: 184 },
+  shunde:  { phase: 1.7, height: 226 },
+  shunde2: { phase: 4.1, height: 325 },
+  gdut:    { phase: 5.3, height: 126 },
+  zzu:     { phase: 1.2, height: 87 },
+  whut:    { phase: 3.6, height: 132 },
+});
 
 export const szuStreetRenewal = Object.freeze({
   bridgeAnchor: [114,185], bridgeSpan: 33.6,

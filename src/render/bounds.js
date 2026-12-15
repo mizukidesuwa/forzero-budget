@@ -25,12 +25,14 @@ export function shapeBounds(vertices) {
   return bounds;
 }
 
-export function frustumPlanes(matrix) {
-  const planes = [];
+export function frustumPlanes(matrix, planes = []) {
   for (let axis = 0; axis < 3; axis++) {
-    for (const side of [-1, 1]) {
-      planes.push(Array.from({ length: 4 }, (_, column) =>
-        matrix[column * 4 + 3] + side * matrix[column * 4 + axis]));
+    const a = planes[2*axis] ??= [0,0,0,0];
+    const b = planes[2*axis+1] ??= [0,0,0,0];
+    for (let j = 0; j < 4; j++) {
+      const w = matrix[4*j+3], v = matrix[4*j+axis];
+      a[j] = w - v;
+      b[j] = w + v;
     }
   }
   return planes;
@@ -77,11 +79,46 @@ function stageVertices(sources, lengths, consume) {
   return vertices;
 }
 
-export function meshCells(gpu, shapes, material = 0, cellWidth = 32, lod = null, consume = false) {
+// Keep the inner loop independent of the source storage, material and GPU.
+// The same cell table is shared across layers, in first-hit order.
+function countCells(vertices, indices, base, span, panorama, layerKey, cellsByKey, cells, triangleCells, triangle) {
+  let cell;
+  for (let i = 0; i < indices.length; i += 3) {
+    const a = (indices[i] + base) * 11, b = (indices[i + 1] + base) * 11, c = (indices[i + 2] + base) * 11;
+    const ax = vertices[a], bx = vertices[b], cx = vertices[c];
+    const az = vertices[a+2], bz = vertices[b+2], cz = vertices[c+2];
+    const key = panorama ? Infinity : layerKey +
+      Math.floor((ax + bx + cx) / span) * 4096 + Math.floor((az + bz + cz) / span);
+    // Consecutive triangles usually belong to one object in one cell.
+    if (!cell || key !== cell.key) {
+      cell = cellsByKey.get(key);
+      if (!cell) {
+        cell = { key, number: cells.length, count: 0, cursor: 0, bounds: emptyBounds() };
+        cellsByKey.set(key, cell);
+        cells.push(cell);
+      }
+    }
+    triangleCells[triangle++] = cell.number;
+    cell.count += 3;
+    const {low, high} = cell.bounds;
+    const ay = vertices[a+1], by = vertices[b+1], cy = vertices[c+1];
+    low[0] = Math.min(low[0], ax, bx, cx);
+    high[0] = Math.max(high[0], ax, bx, cx);
+    low[1] = Math.min(low[1], ay, by, cy);
+    high[1] = Math.max(high[1], ay, by, cy);
+    low[2] = Math.min(low[2], az, bz, cz);
+    high[2] = Math.max(high[2], az, bz, cz);
+  }
+  return triangle;
+}
+
+export function meshCells(gpu, shapes, material = 0, cellWidth = 32, lod = null, consume = false, horizon = null) {
   const cellsByKey = new Map();
   const cells = [];
   const sources = shapes.map(readShapeGeometry);
   const lengths = sources.map(shape => shape.channels ? shape.channels[0].ids.length * 11 : shape.vertices.length);
+  // Keep the original road, paving, water order, even inside one spatial cell.
+  const layers = material===8 ? [lengths[0]/11, (lengths[0]+lengths[1])/11] : null;
   const count = sources.reduce((sum, shape) => sum + shape.indices.length, 0);
   if (!count) return [];
   const crowns = new Map();
@@ -97,32 +134,16 @@ export function meshCells(gpu, shapes, material = 0, cellWidth = 32, lod = null,
   const combined = crowns.size || lod?.terrainStep ? new Uint32Array(count * 2) : null;
   const packedIndices = combined ? combined.subarray(0, count) : new Uint32Array(count);
   const vertices = stageVertices(sources, lengths, consume);
-  const triangleCells = new Uint32Array(packedIndices.length / 3);
+  const triangleCells = new Uint32Array(count / 3);
   let position = 0, triangle = 0;
+  const span = 3 * cellWidth;
   // Count each cell's indices and retain one cell number per triangle for the packing pass.
   for (const [layer, shape] of sources.entries()) {
     const { indices } = shape, base = position / 11;
+    const panorama = shapes[layer]===horizon;
     position += lengths[layer];
-    for (let i = 0; i < indices.length; i += 3) {
-      const a = (indices[i] + base) * 11, b = (indices[i + 1] + base) * 11, c = (indices[i + 2] + base) * 11;
-      const x = Math.floor((vertices[a] + vertices[b] + vertices[c]) / (3 * cellWidth));
-      const z = Math.floor((vertices[a + 2] + vertices[b + 2] + vertices[c + 2]) / (3 * cellWidth));
-      const key = x * 4096 + z;
-      let cell = cellsByKey.get(key);
-      if (!cell) {
-        cell = { key, number: cells.length, count: 0, cursor: 0, bounds: emptyBounds() };
-        cellsByKey.set(key, cell);
-        cells.push(cell);
-      }
-      triangleCells[triangle++] = cell.number;
-      cell.count += 3;
-      const {low, high} = cell.bounds;
-      for (let axis = 0; axis < 3; axis++) {
-        const u = vertices[a+axis], v = vertices[b+axis], w = vertices[c+axis];
-        low[axis] = Math.min(low[axis], u, v, w);
-        high[axis] = Math.max(high[axis], u, v, w);
-      }
-    }
+    triangle = countCells(vertices, indices, base, span, panorama, layers ? layer*2**30 : 0,
+      cellsByKey, cells, triangleCells, triangle);
   }
   let first = 0;
   const ranges = cells.slice().sort((a, b) => a.key - b.key).map(cell => {
@@ -142,13 +163,14 @@ export function meshCells(gpu, shapes, material = 0, cellWidth = 32, lod = null,
       packedIndices[cell.cursor++] = indices[i + 1] + base;
       packedIndices[cell.cursor++] = indices[i + 2] + base;
     }
+    if (consume && sources[layer] instanceof SceneShape) sources[layer].releaseIndices();
     position += lengths[layer];
   }
   releaseStaging(triangleCells);
   const buffers = combined
     ? distantIndexBuffer(vertices, packedIndices, ranges, crowns, lod.terrainStep ?? 0, combined)
     : { indices: packedIndices, distant: new Map() };
-  const owner = new gpu.Mesh({ vertices, indices: buffers.indices, cellBuffer: true }, material);
+  const owner = new gpu.Mesh({ vertices, indices: buffers.indices, cellBuffer: true, layers }, material);
   const { vao, texture } = owner;
   return ranges.map(range => {
     const mesh = { ...range, vao, texture, material, owner };

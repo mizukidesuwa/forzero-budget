@@ -341,7 +341,8 @@ export function emitAnimatedSkinLimbs(mesh, spec, {
   const info = analyzeSkinLimbs(spec);
 
   const skinScale = skinTransform ? Math.max(1e-4, skinTransform[0]) : 1;
-  for (const [sideKey, side] of /** @type {const} */ ([['left', -1], ['right', 1]])) {
+  for (let side=-1;side<=1;side+=2) {
+    const sideKey=side<0?'left':'right';
     const arms = info.armParts[sideKey];
     if (arms.length && steerTransform && grip) {
       const gripPoint = [grip[0], grip[1] + (mode === 'bike' ? .016 : 0), side * grip[2]];
@@ -384,10 +385,10 @@ export function emitAnimatedSkinLimbs(mesh, spec, {
     const a = spin + (side < 0 ? Math.PI : 0);
     const fit = fitLeg?.(legs, side, a, bodyPose);
     const { hipY, spanY } = info.legSpan[sideKey];
-    const orbit = clamp(spanY * .24, .045, crankRadius * .88);
-    const dxFoot = orbit * Math.cos(a);
-    const dyFoot = orbit * Math.sin(a);
-    const kneeBend = Math.max(0, Math.sin(a)) * orbit * .55;
+    const orbit = fit ? 0 : clamp(spanY * .24, .045, crankRadius * .88);
+    const dxFoot = fit ? 0 : orbit * Math.cos(a);
+    const dyFoot = fit ? 0 : orbit * Math.sin(a);
+    const kneeBend = fit ? 0 : Math.max(0, Math.sin(a)) * orbit * .55;
 
     /** @param {readonly number[]} p */
     const deformLegPoint = p => {

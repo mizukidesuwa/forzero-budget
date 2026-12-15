@@ -27,7 +27,8 @@ function buildVariant(base, variant) {
   for (let lap = 0; lap < count; lap++) {
     for (const [i, gate] of inputGates.entries()) {
       if (lap && i === 0) continue;
-      const distance = ((reverse ? length - gate.distance : gate.distance) + lap * length) * scaled;
+      const station = reverse ? (base.reverseGateDistances?.[gate.index] ?? length - gate.distance) : gate.distance;
+      const distance = (station + lap * length) * scaled;
       const lapGate = count > 1 && i === inputGates.length - 1;
       spec.push([distance, lapGate ? `第 ${lap + 1} 圈` : gate.name, gate.half]);
       sourceGates.push(gate);

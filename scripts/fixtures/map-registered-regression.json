@@ -1,6 +1,6 @@
 {
   "whut": {
-    "digest": "021f0ada45b9cb045da2addfd3e62867a5348b1965e7b20e3b8c0d0dc7b0ea45",
+    "digest": "ecdff6091da4fa8125f433e440ee50ffb88085e2d2100ad54738382610a75a2b",
     "routes": 6,
     "roads": 58,
     "probes": 32165,
@@ -11,7 +11,7 @@
         "campus": "whut",
         "id": "morning",
         "seed": null,
-        "layout": "e017c5b1",
+        "layout": "e64ecf86",
         "environment": "env1|whut|morning|forward:1|traffic=traffic:1:whut:morning:forward:1:day:none|wind=none"
       },
       "rider": {
@@ -23,12 +23,12 @@
         "time": 142057.05643043388,
         "splits": [
           1445.8459970838753,
-          16234.595451752059,
+          18556.617446768956,
           36896.57659432755,
-          60386.07937822731,
-          74745.5196814205,
-          96709.52300986498,
-          120934.11339422742,
+          62486.0904201403,
+          76823.44175934262,
+          98787.4450877865,
+          123083.75373425859,
           142057.05643043388
         ],
         "samples": [
@@ -199,7 +199,7 @@
     }
   },
   "gdut": {
-    "digest": "0520bdbe073a01a1859bf4d1abed2fe80a6c15b330f3d67551145ec96387ade4",
+    "digest": "c2935f81e16047588f9c9bb64f636f6c9e041ea138780a48d5165c0aefc20ce8",
     "routes": 6,
     "roads": 49,
     "probes": 31050,
@@ -210,7 +210,7 @@
         "campus": "gdut",
         "id": "gongyi",
         "seed": null,
-        "layout": "c4962dc9",
+        "layout": "ad7cfe68",
         "environment": "env1|gdut|gongyi|forward:1|traffic=traffic:1:gdut:gongyi:forward:1:day:none|wind=none"
       },
       "rider": {
@@ -222,7 +222,7 @@
         "time": 88323.77737707237,
         "splits": [
           1445.8459970838753,
-          17310.303115989387,
+          19699.576029296375,
           30940.075064338856,
           51041.13778369227,
           64990.9213334762,
@@ -264,7 +264,7 @@
     }
   },
   "zzu": {
-    "digest": "9544320963ade38038f0721522c5a43773c196b515bef02d4d6f594cf3b4b747",
+    "digest": "fbaf455ff87ab4ea2af12ce6ca08dc6ea61d3a04be948f18cf56522d0f6c4450",
     "routes": 6,
     "roads": 52,
     "probes": 41025,
@@ -275,7 +275,7 @@
         "campus": "zzu",
         "id": "yuanhe",
         "seed": null,
-        "layout": "fbb0ab28",
+        "layout": "a4a4e382",
         "environment": "env1|zzu|yuanhe|forward:1|traffic=traffic:1:zzu:yuanhe:forward:1:day:none|wind=none"
       },
       "rider": {
@@ -288,7 +288,7 @@
         "splits": [
           1445.8459970838753,
           46305.385747062704,
-          58019.712792879116,
+          60097.634870801245,
           87108.55202469254,
           109652.10696213096,
           130166.60105096883

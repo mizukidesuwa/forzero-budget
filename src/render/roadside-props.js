@@ -22,7 +22,7 @@ const CELL_SIZE = 96;
 function streetEntries() {
   /** @type {Map<string,Shape>} */
   const shapes=new Map();
-  /** @type {Map<string,{far:boolean,shape:Shape, raw:number[], bounds:PropBounds}>} */
+  /** @type {Map<string,{far:boolean,avenue:boolean,shape:Shape, raw:number[], bounds:PropBounds}>} */
   const groups=new Map();
   for(const {mode,index,x,z,yaw,accent,scale=1,y=0} of transitSites) {
     const life=['tower','plane','rack','shelter','notice','locker','seat','parterre'].includes(mode);
@@ -31,6 +31,7 @@ function streetEntries() {
     let shape=shapes.get(key);
     if(!shape) {
       shape=new Shape();
+      if (mode==='plane') Object.assign(shape,{lodEllipsoids:[]});
       if(life)emitCampusStreetLife({mode,index:variation},{scenery:shape});
       else emitTransitBay({x:0,z:0,yaw:0,index:variation,mode,accent},{scenery:shape});
       shapes.set(key,shape);
@@ -38,18 +39,19 @@ function streetEntries() {
     const cell=key+':'+Math.floor(x/campusEdges.cell)+':'+Math.floor(z/campusEdges.cell);
     let group=groups.get(cell);
     if(!group) {
-      group={shape,far:mode==='tower',raw:[],bounds:{low:[x,0,z],high:[x,mode==='tower'?76:mode==='skyline'?50:mode==='plane'?23:7,z]}};
+      group={shape,far:mode==='tower'||mode==='skyline'||mode==='plane'||mode==='shops',avenue:mode==='plane',raw:[],
+        bounds:{low:[x,0,z],high:[x,mode==='tower'?76:mode==='skyline'?50:mode==='plane'?23:7,z]}};
       groups.set(cell,group);
     }
-    group.raw.push(x,y,z,scale,-yaw,0,1,0);
+    group.raw.push(x,y,z,scale,-yaw,0,1,group.far ? 5 : 2);
     const {low,high}=group.bounds;
     high[1]=Math.max(high[1],y+(mode==='plane'?14*scale:0));
     const r=mode==='tower'?22:mode==='skyline'?18:mode==='plane'?9*scale:mode==='shops'?13:7;
     low[0]=Math.min(low[0],x-r);low[2]=Math.min(low[2],z-r);
     high[0]=Math.max(high[0],x+r);high[2]=Math.max(high[2],z+r);
   }
-  return Array.from(groups.values(),({shape,raw,bounds,far})=>({shape,bounds,
-    kind:far?/** @type {const} */('tower'):/** @type {const} */('street'),castsShadow:!far,isFoliage:false,instances:new Float32Array(raw)}));
+  return Array.from(groups.values(),({shape,raw,bounds,far,avenue})=>({shape,bounds,avenue,
+    kind:far?/** @type {const} */('tower'):/** @type {const} */('street'),castsShadow:true,isFoliage:false,instances:new Float32Array(raw)}));
 }
 
 /** @type {Record<PropKind, number>} */
@@ -475,7 +477,7 @@ const placements = new WeakMap();
 /** @type {WeakMap<Shape, ReturnType<typeof propExtent>>} */
 const extents = new WeakMap();
 
-/** The shader rotates around Y, sways foliage and shrinks toward the pivot.
+/** The shader rotates around Y and sways foliage.
  * Include the pivot and the entire sweep, even for asymmetric prototypes.
  * @param {Shape} shape */
 function propExtent({vertices}) {
@@ -489,9 +491,11 @@ function propExtent({vertices}) {
   return { radius: radius + .05, bottom, top };
 }
 
-/** @param {number[][]} planes @param {number} x @param {number} z @param {number} r
- * @param {number} bottom @param {number} top */
-function intersects(planes, x, z, r, bottom, top) {
+/** @param {number[][]} planes @param {Float32Array} data @param {number} at
+ * @param {PropBatch['extent']} extent */
+function intersects(planes,data,at,extent) {
+  const x=data[at], y=data[at+1], z=data[at+2], scale=data[at+3];
+  const bottom=y+extent.bottom*scale-.001, top=y+extent.top*scale+.001, r=extent.radius*scale+.001;
   for (let i = 0; i < planes.length; i++) {
     const p = planes[i], a = p[0], b = p[1], c = p[2];
     if (a*x + c*z + b*(b > 0 ? top : bottom) + p[3] + (Math.abs(a)+Math.abs(c))*r < -.001) return false;
@@ -506,19 +510,19 @@ function intersects(planes, x, z, r, bottom, top) {
 export function createPropSelector(upload) {
   let staging = new Float32Array(0);
   /** @param {PropBatch} batch @param {number} density @param {number[][]} planes
-   * @param {number[][] | null} shadow @param {number[]} eye @param {number} fadeEnd */
-  return function select(batch, density, planes, shadow, eye, fadeEnd) {
+   * @param {number[][] | null} shadow @param {number[]} eye @param {number} fadeEnd
+   * @param {ReturnType<typeof import('./wall-visibility.js').createWallVisibility>['hidden']} [hidden] */
+  return function select(batch, density, planes, shadow, eye, fadeEnd, hidden) {
     const {instances, extent, castsShadow, count} = batch;
     const limit = Math.ceil(count*density);
     let selected = batch.selected;
     let kept = 0, changed = false;
     for (let i = 0; i < limit; i++) {
-      const p = i*8, x = instances[p], y = instances[p+1], z = instances[p+2], scale = instances[p+3];
-      const r = extent.radius*scale + .001;
-      const bottom = y + extent.bottom*scale - .001, top = y + extent.top*scale + .001;
-      const dx = eye[0]-x, dz = eye[2]-z;
-      if ((dx*dx + dz*dz > (fadeEnd+r)**2 || !intersects(planes,x,z,r,bottom,top)) &&
-          !(castsShadow && shadow && intersects(shadow,x,z,r,bottom,top))) continue;
+      const p = i*8;
+      const dx=eye[0]-instances[p], dz=eye[2]-instances[p+2];
+      const cutoff=fadeEnd+(extent.radius*instances[p+3]+.001);
+      if ((dx*dx + dz*dz > cutoff*cutoff || !intersects(planes,instances,p,extent) || hidden?.(instances,p,extent)) &&
+          !(castsShadow && shadow && intersects(shadow,instances,p,extent))) continue;
       if ((selected ? selected[kept] : kept) !== i) {
         if (!selected) {
           selected = batch.selected = new Uint32Array(count);
@@ -529,7 +533,7 @@ export function createPropSelector(upload) {
       }
       kept++;
     }
-    if (changed && selected) {
+    if (changed && selected && upload) {
       if (staging.length < instances.length) staging = new Float32Array(instances.length);
       for (let i = 0; i < kept; i++) {
         const source = selected[i]*8;
@@ -560,11 +564,23 @@ export function buildRoadsideProps(gpu, campus, treeSites = [], layoutKey = null
   const batches = entries.map(({ kind, castsShadow, isFoliage, instances, bounds, shape }, i) => {
     let extent = extents.get(shape);
     if (!extent) extents.set(shape, extent = propExtent(shape));
+    // Derive the outer test from the same swept volumes as the instance test.
+    // An elevated curb or a scaled tree can extend beyond the authored cell.
+    const {low,high} = bounds;
+    for (let p=0;p<instances.length;p+=8) {
+      const x=instances[p],y=instances[p+1],z=instances[p+2],s=instances[p+3],r=extent.radius*s+.001;
+      low[0]=Math.min(low[0],x-r); high[0]=Math.max(high[0],x+r);
+      low[1]=Math.min(low[1],y+extent.bottom*s-.001); high[1]=Math.max(high[1],y+extent.top*s+.001);
+      low[2]=Math.min(low[2],z-r); high[2]=Math.max(high[2],z+r);
+    }
     return { kind, castsShadow, isFoliage, count: instances.length / 8, bounds, mesh: resources.meshes[i],
       instances, extent, visible: instances.length / 8 };
   });
+  // The stream uses one immutable VAO. Group identical opaque prototypes
+  // once, retaining the original placement order within each prototype.
+  if (resources.vao) batches.sort((a,b)=>a.mesh.offset-b.mesh.offset);
   return {
-    batches, hasTowers: batches.some(batch => batch.kind === 'tower'), select: createPropSelector(resources.updateInstances),
+    batches, vao:resources.vao, select: createPropSelector(resources.updateInstances),
     dispose() {
       resources.dispose();
       batches.length = 0;

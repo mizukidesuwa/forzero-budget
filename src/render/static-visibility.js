@@ -1,5 +1,5 @@
 // @ts-check
-import { distantDetail, visibilityBlockSize } from '../data/map-assets.js';
+import { distantDetail, visibilityBlockSize, visibilityMargin } from '../data/map-assets.js';
 
 /** @typedef {{low: number[], high: number[]}} Bounds */
 /** @typedef {[{bounds: Bounds, distantEntry?: Entry}, ...unknown[]]} Entry */
@@ -29,13 +29,16 @@ function selectLevel(entry, eye) {
 }
 
 /** Linear query for one-off or mutable lists.
- * @param {Entry[]} entries @param {number[][]} planes @param {number[] | null} eye @returns {Entry[]}
+ * @param {Entry[]} entries @param {number[][]} planes @param {number[] | null} eye
+ * @param {Entry[]} result @param {(bounds:Bounds)=>boolean} [hidden] @returns {Entry[]}
  */
-export function visibleStatic(entries, planes, eye = null) {
-  const result = [];
-  for (const entry of entries) {
-    if (seesBounds(planes, entry[0].bounds)) result.push(selectLevel(entry, eye));
+export function visibleStatic(entries, planes, eye = null, result = [], hidden) {
+  let used = 0;
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
+    if (seesBounds(planes, entry[0].bounds) && !hidden?.(entry[0].bounds)) result[used++] = selectLevel(entry, eye);
   }
+  result.length = used;
   return result;
 }
 
@@ -80,23 +83,77 @@ export function createStaticCuller() {
   const cache = new WeakMap();
   /** @type {number[][]} */
   const partial = [];
-  return (entries, planes, eye = null) => {
-    if (entries.length <= visibilityBlockSize) return visibleStatic(entries, planes, eye);
+  return (entries, planes, eye = null, result = [], hidden) => {
+    if (entries.length <= visibilityBlockSize) return visibleStatic(entries, planes, eye, result,hidden);
     let blocks = cache.get(entries);
     if (!blocks) {
       blocks = buildBlocks(entries);
       cache.set(entries, blocks);
     }
-    const result = [];
+    let used = 0;
     for (let b = 0; b < blocks.length; b++) {
       const count = intersectBlock(planes, blocks[b], partial);
       if (count < 0) continue;
       const start = b * visibilityBlockSize, end = Math.min(start + visibilityBlockSize, entries.length);
       for (let i = start; i < end; i++) {
         const entry = entries[i];
-        if (!count || seesBounds(partial, entry[0].bounds, count)) result.push(selectLevel(entry, eye));
+        if ((!count || seesBounds(partial, entry[0].bounds, count)) && !hidden?.(entry[0].bounds)) result[used++] = selectLevel(entry, eye);
       }
     }
+    result.length = used;
     return result;
+  };
+}
+
+/** Return conservative absolute scene bounds, including the full wind sweep.
+ * @param {{solid:Entry[], foliage:Entry[], ground:Entry[], surfaces:Entry[], labels:Entry[],
+ *  roadsideProps:{batches:{bounds:Bounds}[]}}} world */
+export function visibilityDomain(world) {
+  const limit=[0,0,0];
+  /** @param {Bounds} bounds */
+  function grow({low,high}) {
+    for(let i=0;i<3;i++) limit[i]=Math.max(limit[i],Math.abs(low[i])+1,Math.abs(high[i])+1);
+  }
+  for(const list of [world.solid,world.foliage,world.ground,world.surfaces,world.labels]) {
+    for(const entry of list) grow(entry[0].bounds);
+  }
+  for(const batch of world.roadsideProps.batches) grow(batch.bounds);
+  return limit;
+}
+
+/** Cull against an enclosing frustum and prove containment on subsequent
+ * frames. For every point in the scene the plane error is bounded by
+ * |delta normal| dot domain. The raster projection is never quantized.
+ * @param {number} margin */
+export function createVisibilityWindow(margin) {
+  const planes=Array.from({length:6},()=>[0,0,0,0]);
+  const {travel,rise}=visibilityMargin;
+  let x=0,y=0,z=0, nearRadius=0;
+  /** @type {number[]|undefined} */
+  let previous;
+  /** @type {object|undefined} */
+  let preset;
+  return {
+    planes,
+    /** @param {number[]} domain @param {number[]} eye @param {number[][]} view @param {object} graphics @param {number} [clip] */
+    refresh(domain,eye,view,graphics,clip=0) {
+      const dx=x-eye[0],dz=z-eye[2];
+      if(previous===domain && preset===graphics && clip<=nearRadius && dx*dx+dz*dz<=travel*travel && Math.abs(y-eye[1])<=rise) {
+        let contained=true;
+        for(let i=0;i<6;i++) {
+          const p=planes[i],q=view[i];
+          const drift=Math.abs(p[0]-q[0])*domain[0]+Math.abs(p[1]-q[1])*domain[1]+Math.abs(p[2]-q[2])*domain[2];
+          if (drift>p[3]-q[3]) { contained=false; break; }
+        }
+        if(contained) return false;
+      }
+      previous=domain; preset=graphics; nearRadius=clip; x=eye[0]; y=eye[1]; z=eye[2];
+      for (let i=0;i<6;i++) {
+        const p=planes[i],q=view[i];
+        p[0]=q[0]; p[1]=q[1]; p[2]=q[2];
+        p[3]=q[3]+margin*Math.sqrt(q[0]*q[0]+q[1]*q[1]+q[2]*q[2]);
+      }
+      return true;
+    },
   };
 }
