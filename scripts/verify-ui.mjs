@@ -43,6 +43,49 @@ try {
     const { data } = await send('Page.captureScreenshot', { format:'png' });
     await writeFile(join(output, file + '.png'), Buffer.from(data, 'base64'));
   }
+  async function interfaceSetting(expression) {
+    await evaluate(`(() => {
+      f.openSettings();
+      document.querySelector('[aria-controls=settingsInterface]').click();
+      if (!u.settingsDialog.open || q('settingsInterface').hidden || !fits()) throw Error('Interface settings unavailable');
+      ${expression};
+      click('settingsContinue');
+    })()`);
+    await wait('!u.settingsDialog.open','Settings did not close');
+  }
+  async function hudDetail(label, racing=false) {
+    assert.deepEqual(await evaluate(`[q('settingsHudDetail').tagName,q('settingsHudDetail').value,f.stage.dataset.hudDetail]`),
+      ['SELECT','auto','auto'],label+' initial HUD detail');
+    const scale = await evaluate("getComputedStyle(document.querySelector('.speedometer')).scale");
+    for (const level of ['detailed','compact','auto']) {
+      await interfaceSetting("change('settingsHudDetail','"+level+"')");
+      assert.deepEqual(await evaluate(`[f.stage.dataset.hudDetail,q('settingsHudDetail').value,visible('#velocity'),
+        getComputedStyle(document.querySelector('.speedometer')).scale]`),[level,level,true,scale],label+' detail independent of HUD scale');
+      if (level!=='auto') {
+        const details = await evaluate("['.axle-load','.road-climate','#gripValue','#sprintValue'].map(visible)");
+        assert.deepEqual(details,Array(4).fill(level==='detailed'),label+' '+level+' ride information');
+        if (racing) assert.ok(await evaluate("visible('#clock') && visible('#checkpointCount')"), 'Race progress remains available');
+        await capture('hud-'+label+'-'+level);
+      }
+    }
+  }
+  async function swapHands(stick) {
+    assert.deepEqual(await evaluate("[q('settingsTouchStick').checked,q('settingsSwapHands').checked]"),[stick,false]);
+    for (const swapped of [false,true]) {
+      if (swapped) await interfaceSetting("click('settingsSwapHands')");
+      const geometry = await evaluate(`(() => {
+        const zones=${JSON.stringify(stick ? ['.touch-stick','.touch-weight'] : ['[data-drive=left]','[data-drive=gas]'])};
+        return [q('settingsSwapHands').checked, box('.touch-steer').left>box('.touch-pedals').left,
+          separate('.touch-steer','.touch-pedals'), zones.every(selector=>{
+            const r=box(selector), hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+            return visible(selector) && document.querySelector(selector).contains(hit);
+          })];
+      })()`);
+      assert.deepEqual(geometry,[swapped,swapped,true,true],'Handedness and touch targets with '+(stick?'stick':'buttons'));
+      if (swapped) await capture(stick?'stick-swapped':'buttons-swapped');
+    }
+    await interfaceSetting("click('settingsSwapHands')");
+  }
   async function open(entry) {
     const result = await send('Page.navigate', { url:pathToFileURL(entry).href });
     assert.ok(!result.errorText, result.errorText);
@@ -63,12 +106,22 @@ try {
   }
   async function checkDestinations(label) {
     const captions = await evaluate("q('travelChoices').innerText");
+    const current = await evaluate('f.activeCampus');
+    const choices = ['tai-tam-tuk','gdut','zzu','whut','shunde','shunde2','yuehai','bloomsbury'].filter(id => id !== current);
+    assert.equal(await evaluate('u.travelChoices.childElementCount'), choices.length, label + ' has one card per destination');
+    assert.deepEqual(await evaluate('[...u.travelChoices.querySelectorAll("button")].map(node=>node.dataset.destination).sort()'), choices.sort(),
+      label + ' lists every other active map and no retired campuses');
+    if (current !== 'bloomsbury') {
+      const selector = '#travelChoices select[data-arrival="bloomsbury"]';
+      assert.equal(await evaluate(`document.querySelector('${selector}').options.length`),14,label+' has the Main Quad and all 13 stations');
+      assert.ok(await evaluate(`visible('${selector}') && box('${selector}').bottom <= box('#travelDialog').bottom`),label+' shows London arrival choices without scrolling');
+    }
     assert.doesNotMatch(captions, /·/, label);
     if (await evaluate("document.documentElement.lang === 'en'")) {
-      assert.match(captions, /Tai Tam Tuk/, label);
+      if (current !== 'tai-tam-tuk') assert.match(captions, /Tai Tam Tuk/, label);
       assert.doesNotMatch(captions, /[\p{Script=Han}]/u, label);
     }
-    for(const id of ['tai-tam-tuk','gdut','zzu','whut'])await checkButton(label,id);
+    for(const id of choices)await checkButton(label,id);
   }
   async function checkButton(label,id) {
     const entry = '#travelChoices [data-destination="'+id+'"]';
@@ -83,6 +136,59 @@ try {
   async function key(key) {
     await send('Input.dispatchKeyEvent', { type:'keyDown', key, code:key, text:key==='Enter'?'\r':undefined, windowsVirtualKeyCode:({Escape:27,Enter:13,ArrowRight:39})[key] });
     await send('Input.dispatchKeyEvent', { type:'keyUp', key, code:key, windowsVirtualKeyCode:({Escape:27,Enter:13,ArrowRight:39})[key] });
+  }
+  async function settingsNavigation(touch) {
+    const platform=touch?'touch':'desktop';
+    const press=async selector=>{
+      const point=await evaluate(`(() => {
+        const el=document.querySelector(${JSON.stringify(selector)});
+        el.scrollIntoView({block:'center'});
+        const r=el.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
+        if (!r.width || !r.height || !el.contains(document.elementFromPoint(x,y))) throw Error('Unreachable '+el.id);
+        return {x,y};
+      })()`);
+      if (touch) {
+        await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{...point,id:1}]});
+        await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+      } else {
+        for (const type of ['mousePressed','mouseReleased']) {
+          await send('Input.dispatchMouseEvent',{type,...point,button:'left',clickCount:1});
+        }
+      }
+      await evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
+    };
+    const controls='[aria-controls=settingsInterface]';
+    const atMenu="u.gameMenu.open && !q('menuHome').hidden && !u.settingsDialog.open";
+    const onStage="!u.gameMenu.open && !u.settingsDialog.open && document.activeElement===f.stage";
+    await press('#menuButton');
+    await press('#settingsButton');
+    await press('[aria-controls=settingsGeneral]');
+    const original=await evaluate("u.driverName.value");
+    await evaluate("u.driverName.value='QA Course';u.driverName.dispatchEvent(new Event('input',{bubbles:true}))");
+    await press(controls);
+    await press('#settingsGuideBtn');
+    assert.ok(await evaluate("u.settingsDialog.open && !q('guideSettings').hidden && u.displaySettings.hidden"), platform+' nested guide');
+    await press('#settingsContinue');
+    assert.deepEqual(await evaluate(`[u.settingsDialog.open,u.displaySettings.hidden,q('settingsInterface').hidden,
+      q('guideSettings').hidden,document.querySelector('[aria-controls=settingsInterface]').getAttribute('aria-pressed'),u.driverName.value]`),
+      [true,false,false,true,'true','QA Course'],platform+' guide returns to the selected controls section with edits');
+    await evaluate('u.driverName.value='+JSON.stringify(original));
+    await press('#settingsContinue');
+    assert.ok(await evaluate(atMenu+" && document.activeElement===u.settingsButton"),platform+' settings return to the menu launcher');
+    await press('#menuGuide');
+    assert.ok(await evaluate("u.settingsDialog.open && !q('guideSettings').hidden"),platform+' direct menu guide');
+    await press('#settingsContinue');
+    assert.ok(await evaluate(atMenu),platform+' direct guide returns straight to the menu');
+    for (const nested of [false,true]) {
+      if (nested) await press('#menuButton');
+      await press('#settingsButton');
+      await press(controls);
+      if (nested) await press('#settingsGuideBtn');
+      assert.ok(await evaluate("u.gameMenu.open && u.settingsDialog.open && !q('"+(nested?'guideSettings':'settingsInterface')+"').hidden"),
+        platform+' settings stack before Escape');
+      await key('Escape');
+      await wait(onStage,platform+' one Escape from '+(nested?'nested guide':'settings')+' must resume the stage');
+    }
   }
   async function checkPhoneMapKeys() {
     await evaluate("click('phoneToggle');document.querySelector('[data-app=map]').click()");
@@ -117,8 +223,11 @@ try {
   ` });
   await size(1280, 720);
   await open(desktop);
+  assert.equal(await evaluate('f.activeCampus'), 'tai-tam-tuk');
   assert.ok(await evaluate("fits() && visible('#menuButton') && !visible('#startTrial') && box('#stage').height===innerHeight"));
   await capture('ride-zh');
+  await hudDetail('desktop');
+  await settingsNavigation(false);
   await checkPhoneMapKeys();
   await key('Escape');
   assert.ok(await evaluate("u.gameMenu.open && ['raceCenter','bikeButton','medalButton','settingsButton','rcNav-story','onlineButton'].every(id=>visible('#'+id))"));
@@ -172,7 +281,13 @@ try {
   assert.equal(await evaluate('u.driverName.value'), 'UI check', 'Switching groups must preserve edits');
   await evaluate("click('settingsGuideBtn')");
   assert.ok(await evaluate("fits() && visible('#guideSettings h3')"));
-  await evaluate("click('settingsContinue');q('bikeButton').focus()");
+  await evaluate("click('settingsContinue')");
+  assert.deepEqual(await evaluate("[u.settingsDialog.open,q('settingsGeneral').hidden,q('guideSettings').hidden,u.driverName.value]"),
+    [true,false,true,'UI check'],'Guide returns to general settings without discarding edits');
+  await evaluate("click('settingsContinue')");
+  assert.deepEqual(await evaluate("[u.settingsDialog.open,u.gameMenu.open,document.activeElement.id]"),
+    [false,true,'settingsButton'],'Second return restores the settings launcher');
+  await evaluate("q('bikeButton').focus()");
   await key('ArrowRight');
   assert.equal(await evaluate('document.activeElement.id'), 'rcNav-explore');
   await key('Enter');
@@ -180,7 +295,11 @@ try {
   await key('Escape');
   assert.deepEqual(await evaluate("[document.activeElement.id,q('rcExplore').hidden,u.settingsDialog.open]"),
     ['rcNav-explore',true,false]);
-  await evaluate("click('rcNav-explore','rcRoute')");
+  await evaluate("click('rcNav-explore')");
+  assert.ok(await evaluate("q('rcRoute').disabled && visible('#routeAvailability')"), 'Hong Kong has fixed routes only');
+  await evaluate("click('travel');if(!u.travelDialog.open)click('travel');u.travelChoices.querySelector('[data-destination=gdut]').click()");
+  await wait("f.activeCampus==='gdut' && !f.pendingCampus", 'Travel to a workshop-enabled map');
+  await evaluate("if (u.gameMenu.open) click('menuClose');click('menuButton','rcNav-explore','rcRoute')");
   assert.ok(await evaluate("visible('#routeBuilderStatus') && visible('#routeBuildApply') && fits()"));
   await capture('route-workshop');
   await evaluate("click('mapReturn')");
@@ -213,6 +332,11 @@ try {
   assert.ok(await evaluate("visible('#travelChoices') && [...u.travelChoices.children].every(b=>b.querySelector('svg path')?.getAttribute('d')?.startsWith('M'))"));
   await checkDestinations('Desktop');
   await capture('travel');
+  const previousSize = await evaluate('[innerWidth,innerHeight]');
+  await size(568,320,true);
+  await checkDestinations('568×320 from GDUT');
+  await capture('travel-gdut-landscape');
+  await size(...previousSize);
   assert.deepEqual(await evaluate('uiErrors'), []);
   await evaluate("click('travelClose','menuBack','menuClose')");
   assert.deepEqual(await evaluate(`(() => {
@@ -224,6 +348,12 @@ try {
 
   await size(390, 844, true);
   await open(mobile);
+  await settingsNavigation(true);
+  await hudDetail('portrait');
+  await swapHands(true);
+  await size(844,390,true);
+  await hudDetail('landscape');
+  await size(390,844,true);
   await checkPhoneMapKeys();
   await evaluate("click('menuButton','settingsButton');change('settingsLanguage','zh-CN');q('frameDiagnostics').open=true;click('resetFrameReport')");
   assert.equal(await evaluate("q('frameReport').textContent"), '返回骑行后开始统计。');
@@ -261,6 +391,15 @@ try {
   await evaluate("change('raceMode','solo');click('settingsButton');document.querySelector('[aria-controls=settingsInterface]').click()");
   await evaluate("change('settingsHudScale',150);change('settingsTouchSize',150);click('settingsContinue','menuClose')");
   assert.equal(await evaluate("getComputedStyle(document.querySelector('.speedometer')).scale"), '1.5');
+  for (const [width,height] of screens) {
+    await size(width,height,true);
+    assert.deepEqual(await evaluate(`(() => {
+      const panels=['#menuButton','.speedometer','#miniButton','.stage-controls','.touch-stick','.touch-weight','[data-drive=sprint]'];
+      return panels.flatMap((a,i)=> !visible(a) ? [[a,'outside']] : panels.slice(i+1).filter(b=> !separate(a,b)).map(b=>[a,b]));
+    })()`),[], width+'×'+height+' joystick and weight controls at 150%');
+  }
+  await interfaceSetting("click('settingsTouchStick')");
+  await swapHands(false);
   await size(844,390,true);
   await evaluate("click('menuButton','deliveryMenu','courierButton')");
   await wait("u.activityHud.hidden && !q('rideBanner').hidden && q('rideLocation').textContent.includes('m to go') && q('rideHint').textContent.includes('s left') && !q('rideArrow').hidden", 'Courier navigation missing');
@@ -294,6 +433,7 @@ try {
   await evaluate("click('pause','menuButton','menuClose')");
   assert.ok(await evaluate('f.race.paused'), 'Menu must preserve an earlier manual pause');
   await evaluate("click('pause')");
+  await hudDetail('race',true);
   for (const [width,height] of [[320,568],[568,320],[844,390],[390,844]]) {
     await size(width, height, true);
     const regions = ['#menuButton','.speedometer','#timing','#miniButton','.touch-steer','[data-drive=gas]','[data-drive=sprint]','.stage-controls'];
@@ -336,6 +476,7 @@ try {
   await evaluate(`
     click('mapReturn','exitActivity','settingsButton','settingsHudAuto');
     change('settingsTouchSize',100);
+    click('settingsTouchStick');
     click('settingsContinue');
     change('raceMode','team');change('aiCount','3');click('startTrial');
     const rivals=[...f.race.rivals];

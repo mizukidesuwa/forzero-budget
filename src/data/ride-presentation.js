@@ -11,6 +11,9 @@ export const bicycleMotion = Object.freeze({
   standRise: .165,
   brakeShift: .080,
   brakeRelief: .16,
+  shiftReach: .084,
+  shiftPitch: -.135,
+  landingFlex: 1.35,
   fullBrakePitch: rideFeedback.brakePitchMax,
 });
 
@@ -18,6 +21,10 @@ export const bicycleMotion = Object.freeze({
 export const firstPersonGrip = Object.freeze({
   palm: [-.012,.009,0], elbow: [-.21,-.135,.14], wristRange: .115,
   stickBase: -.011, stickLength: .062, stickAngle: .48,
+});
+
+export const speedDial = Object.freeze({
+  center: [.068,.043,0], pitch: .76, arc: 2.16, maxKmh: 100,
 });
 
 export const roadsideReplay = Object.freeze({

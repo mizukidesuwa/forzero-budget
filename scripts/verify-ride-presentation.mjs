@@ -5,8 +5,17 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { identity, placement, subtract, transform } from '../src/core/math.js';
-import { bicycleMotion, tirePresentation } from '../src/data/ride-presentation.js';
-import { FRONT } from '../src/ride/models.js';
+import { Shape } from '../src/core/shape.js';
+import { cameraViews, knownCameraView } from '../src/data/interface.js';
+import { bicycleMotion, firstPersonGrip, tirePresentation } from '../src/data/ride-presentation.js';
+import everydayRider from '../src/data/everyday-rider.cjs';
+import { trailKit } from '../src/data/rider-skin-trail.js';
+import { riderContacts } from '../src/data/vehicles.js';
+import { FRONT, bicycleBodyTransform, movingPoweredSkinArms, poweredRiderPose, riderSkinBodyCache, uploadPoweredRig } from '../src/ride/models.js';
+import { createRiderView, rideTransform } from '../src/render/rider-view.js';
+import { rideCamera } from '../src/render/ride-camera.js';
+import { createRideFeedback } from '../src/ride/ride-feedback.js';
+import { createRideClip } from '../src/replay/ride-clip.js';
 import { bicyclePresentation, bicycleRenderPose } from '../src/render/bicycle-presentation.js';
 import { tireContactPoint, tireEffectRates } from '../src/render/tire-effects.js';
 import { readBuildManifest } from './build-manifest.mjs';
@@ -28,6 +37,181 @@ assert.notDeepEqual(dive.items[0][1], level.items[0][1], 'The frame must pitch u
 assert.deepEqual(dive.items.slice(1, 3), level.items.slice(1, 3), 'Wheel contacts must stay anchored');
 const axle = transform(dive.items[4][1], subtract(FRONT, rig.pivot));
 assert.ok(axle.slice(0, 3).every((value, index) => Math.abs(value - level.items[2][1][12 + index]) < .0001));
+
+function verifySuspension() {
+  const near = (actual,expected,note) => assert.ok(Math.hypot(...subtract(actual,expected)) < 1e-5,note);
+  const gpu = { Mesh: class {
+    constructor(shape) { this.shape = shape; }
+    dispose() { assert.ok(!this.disposed); this.disposed = true; }
+  } };
+  const entry = riderSkinBodyCache(gpu).prepare(everydayRider);
+  assert.ok(entry.fitted, 'The default kit uses the same foot and hand constraints as fitted imports');
+  const show = createRiderView(gpu);
+  const camera = {eye:[0,0,0],back:[-1,0,0],up:[0,1,0],right:[0,0,1],tangent:[.30,.65]};
+  const neutral = {steering:.72,brakePitch:0,compression:0,vibration:0,travel:2};
+  const braking = {...neutral,frontTravel:.024,rearTravel:-.018,weightShift:-.64,brakePitch:.035,compression:.024};
+  const landing = {...neutral,frontTravel:.02,rearTravel:.02,weightShift:.4,compression:.02};
+  let last = [];
+  for (const vehicle of ['bike','trail','ebike','chair']) {
+    const rider = {vehicle,position:[1,2,3],heading:.41,lean:.12,brake:.8,throttle:.61,speed:13};
+    const root = visual => rideTransform(rider,rider.position,rider.heading,rider.lean,.06,visual,false,true);
+    assert.deepEqual(root(braking),root(neutral),vehicle+' contact space is independent of suspension');
+    const front = {travel:.023}, rear = {travel:-.005};
+    const feedback = createRideFeedback(true);
+    const state = {...rider,steering:.1,suspension:{front,rear,weightShift:.45}};
+    for (const reduced of [true,false]) {
+      const pose = feedback(state,.6,.05,reduced);
+      assert.deepEqual([pose.frontTravel,pose.rearTravel,pose.weightShift],reduced ? [0,0,0] : [.023,-.005,.45]);
+    }
+    const nearRig = {grip:[.43,1.05,.23]};
+    const draw = (pose,speed) => show(camera,{...rider,speed},pose,nearRig,everydayRider,false);
+    const still = draw(neutral,0), fast = draw(braking,20);
+    assert.ok(last.every(([mesh]) => mesh.disposed),vehicle+' releases all near-view meshes on a vehicle change');
+    assert.ok(fast.every(([mesh],i) => mesh===still[i][0]),vehicle+' arm motion does not reupload geometry');
+    last = fast;
+    const powered = vehicle==='trail' || vehicle==='ebike';
+    if (powered) assert.notDeepEqual(draw(braking,0)[2][1],fast[2][1],vehicle+' dial follows actual speed');
+    const hands = powered ? [4,7] : [3,6];
+    for (const index of hands) near(transform(fast[index-1][1],firstPersonGrip.palm),
+      transform(fast[index][1],firstPersonGrip.palm),vehicle+' rotating wrists meet their palms');
+    if (vehicle==='bike') continue;
+    const model = uploadPoweredRig(gpu,vehicle);
+    const pose = visual => {
+      const palms = [];
+      class Probe extends Shape {
+        beveledBox(p,size,color,...rest) {
+          if (color===trailKit.glove) palms.push(p);
+          super.beveledBox(p,size,color,...rest);
+        }
+      }
+      const mesh = new Probe();
+      const arms = (rig,skin,turn,pitch) => movingPoweredSkinArms(skin,rig,turn,mesh,pitch);
+      const items = poweredRiderPose(model,root(visual),visual,entry,{arms,mesh});
+      const matrix = obj => items.find(([part])=>part===obj)[1];
+      const wheels = items.filter(([part])=>part===model.wheels || part===model.casters).map(([,m])=>m);
+      const [x,y,z] = riderContacts[vehicle].sole;
+      const local = p => p.map((v,k)=>(v-model.skinTransform[12+k])/model.skinTransform[0]);
+      for (const s of [-1,1]) near(transform(items[1][1],local([x,y,z*s])),transform(items[0][1],[x,y,z*s]),vehicle+' soles meet deck');
+      if (powered) {
+        assert.equal(palms.length,2);
+        const [gx,gy,gz] = model.grip;
+        palms.forEach((p,i)=>near(transform(matrix(mesh),p),
+          transform(matrix(model.steering),subtract([gx,gy,i ? gz : -gz],model.pivot)),vehicle+' glove meets grip'));
+        near(transform(matrix(model.forkLower),subtract(model.mounts[1].center,model.pivot)),
+          transform(wheels[1],[0,0,0]),vehicle+' lower fork meets steered hub');
+        near(transform(matrix(model.swing),model.swingPivot),transform(items[0][1],model.swingPivot),vehicle+' swing pivot');
+        near(transform(matrix(model.swing),model.mounts[0].center),transform(wheels[0],[0,0,0]),vehicle+' rear axle');
+      } else {
+        assert.deepEqual(matrix(model.base),root(visual));
+        const {left,right} = riderContacts.chair;
+        for (const p of [left,right]) near(transform(items[1][1],local(p)),transform(items[0][1],p),'chair joystick and armrest');
+      }
+      return {wheels,frame:items[0][1]};
+    };
+    const rest = pose(neutral);
+    for (const action of [braking,landing]) {
+      const moving = pose(action);
+      assert.deepEqual(moving.wheels,rest.wheels,vehicle+' every hub remains on its contact');
+      assert.notDeepEqual(moving.frame,rest.frame,vehicle+' sprung frame moves independently');
+    }
+  }
+  const hip = weightShift => transform(bicycleBodyTransform({tuck:0,stand:.5,bob:0,weightShift}),[-.222,.99,0]);
+  assert.ok(hip(1)[0]-hip(-1)[0]>.15,'moving the hips changes reach');
+  const worldQuery = {buildingAt:()=>null,cityWallAt:()=>false,rideElevation:()=>0,terrainMeshHeight:()=>0};
+  const ride = {worldQuery,phase:'free',moved:true,rider:{vehicle:'trail',position:[0,0,0],speed:12,heading:0}};
+  const first = (pose,reduced=false) => rideCamera(ride,1.5,null,.5,'first',reduced,true,pose);
+  assert.ok(first(landing).eye[1]<first(neutral).eye[1] && first(landing).right[1]===0,'eyes absorb landings without rolling');
+  assert.ok(first(landing).eye[0]>first(braking).eye[0],'the eye follows forward and rearward shifts');
+  assert.deepEqual(first(landing,true).eye,first(neutral).eye,'reduced motion suppresses head travel');
+  const clip = createRideClip();
+  for (const v of [braking,landing]) {
+    assert.ok(clip.due(.2,12));
+    clip.push({...v,...ride.rider,lean:0,stand:0,tuck:0,pedalPhase:0,sceneTime:0,trafficTime:0});
+  }
+  const halfway = clip.sample(.1);
+  near([halfway.frontTravel,halfway.rearTravel,halfway.weightShift],[.022,.001,-.12],'replay blends signed strokes and rider shift');
+}
+verifySuspension();
+
+function verifySideTracking() {
+  assert.deepEqual(Object.keys(cameraViews),['third','first','second','side']);
+  assert.equal(knownCameraView('side'),'side');
+  assert.equal(knownCameraView('unknown'),'third');
+  let wall = Infinity, tree = Infinity, bank = Infinity;
+  const worldQuery = {
+    buildingAt: (_x,z) => z >= wall, cityWallAt: () => false, rideElevation: () => 0,
+    terrainMeshHeight: (_x,z) => z >= bank ? 6 : 0,
+    treeBlocks: (_x,z,r) => Math.abs(z-tree) < r,
+  };
+  const rider = {vehicle:'bike', heading:0, position:[0,0,0], speed:0};
+  const race = {worldQuery,phase:'free',moved:false,rider};
+  const aspect = 16/9;
+  const side = (prior,ratio=aspect,reduce=false) => rideCamera(race,ratio,prior,1/60,'side',reduce,true);
+  const opening = rideCamera(race,aspect,null,1/60,'third',false);
+  const start = side();
+  assert.ok(opening.postcard && !start.postcard);
+  assert.deepEqual(start.vp,opening.vp,'Landscape tracking opens on the dam postcard composition');
+  rider.speed = 15;
+  race.moved = true;
+  assert.ok(!rideCamera(race,aspect,null,1/60,'third',false).postcard);
+  assert.deepEqual(side(null,aspect,true).vp,start.vp,'Reduced motion removes the speed lead');
+  const moving = side();
+  assert.ok(moving.target[0]>start.target[0] && moving.right[0]>.96);
+  assert.deepEqual(moving.tangent,start.tangent);
+  function framed(view) {
+    assert.equal(view.right[1],0);
+    const points = [[-1,0,0],[1,0,0],[.18,2,0]].map(p=>transform(view.vp,p));
+    assert.ok(points.every(([x,y,z,w])=>w>0 && Math.max(Math.abs(x),Math.abs(y),Math.abs(z))<w),'Rider and both wheels in frame');
+    assert.ok(points[0][0]/points[0][3] < points[1][0]/points[1][3],'Rider faces screen right');
+  }
+  for(const ratio of [aspect,390/844]){
+    framed(side(null,ratio));
+    wall = 2;
+    const inside = side(null,ratio);
+    assert.ok(inside.eye[2]>0 && inside.eye[2]<wall);
+    framed(inside);
+    wall = Infinity;
+    const easing = side(inside,ratio);
+    assert.ok(easing.eye[2]>inside.eye[2] && easing.eye[2]<moving.eye[2]);
+    tree = 4;
+    assert.ok(side(null,ratio).eye[2]<tree);
+    tree = Infinity;
+    bank = 6;
+    assert.ok(side(null,ratio).eye[2]<bank);
+    bank = Infinity;
+  }
+  rider.heading = Math.PI - .07;
+  const left = side();
+  rider.heading = -Math.PI + .07;
+  const right = side(left);
+  assert.ok(right.eye[2]<0 && Math.abs(right.eye[0]-left.eye[0])<.3,'Yaw takes the short path across ±π');
+  rider.heading = 0;
+  rider.position = [42,6,7];
+  race.phase = 'race';
+  assert.deepEqual(side().eye,moving.eye.map((v,i)=>v+rider.position[i]),'Race follows translation without lag');
+
+  // A thin trunk appears on the ray only briefly. The camera must have
+  // started shortening its arm before it gets there, even at riding speed.
+  let trunkTests = 0;
+  race.worldQuery = {...worldQuery,treeBlocks(x,z,margin) {
+    trunkTests++;
+    return Math.abs(x-9)<margin && Math.abs(z-5)<margin;
+  }};
+  rider.position = [0,0,0];
+  rideCamera(race,aspect,null,1/30,'third',false);
+  assert.equal(trunkTests,0,'The standard chase view does not run the side sweep');
+  let previous = null;
+  for(let x=0;x<=22;x+=.5){
+    rider.position = [x,0,0];
+    const current = rideCamera(race,aspect,previous,1/30,'side',false);
+    if(previous)assert.ok(previous.sideArm-current.sideArm<.08,'Approach a roadside trunk smoothly');
+    if(x===5)assert.ok(current.sideArm<.9,'Start moving in before reaching the trunk');
+    if(x===7.5)assert.ok(current.eye[2]<5,'The cyclist stays in front of the trunk');
+    previous = current;
+  }
+  assert.ok(previous.sideArm>.88,'Return to the full side shot after the tree');
+}
+verifySideTracking();
 assert.ok(tireEffectRates({ ...telemetry, surfaceKind: 'gravel' }, false).particleRate > 0);
 assert.equal(tireEffectRates({ ...telemetry, surfaceKind: 'paved' }, false).particleRate, 0);
 assert.ok(tireEffectRates({ ...telemetry, surfaceKind: 'paved', inPuddle: true }, false).particleRate > 0);
@@ -208,7 +392,7 @@ async function sampleRaceCameras() {
   race.advance = () => {};
   const stats = globalThis.presentationStats, lenses = {};
   try {
-    for (const view of ['first', 'second', 'third']) {
+    for (const view of ['first', 'second', 'side', 'third']) {
       preferences.cameraView = view;
       f.cameraRevision++;
       lenses[view] = [];
@@ -359,6 +543,14 @@ try {
     assert.equal(restored.skin,'default');
     assert.deepEqual(restored.meshes,defaultMeshes,entry.layout+' restores the original hands without reloading');
     await evaluate('__FORZERO__.ui.cameraToggle.click(); __FORZERO__.ui.cameraToggle.click(); __FORZERO__.race.freeRide()');
+    assert.deepEqual(await evaluate('[__FORZERO__.preferences.cameraView,__FORZERO__.ui.cameraModeTag.textContent]'),['side','SIDE']);
+    await evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
+    if (out) {
+      const { data } = await call('Page.captureScreenshot', { format: 'png' });
+      await writeFile(join(out, entry.layout + '-side.png'), Buffer.from(data,'base64'));
+    }
+    await evaluate('__FORZERO__.ui.cameraToggle.click()');
+    assert.equal(await evaluate('__FORZERO__.preferences.cameraView'),'third');
     const { lineup, startingPhase, lenses } = await evaluate('(' + sampleRaceCameras.toString() + ')()');
     assert.equal(startingPhase, 'count');
     assert.equal(lineup.length, 4);

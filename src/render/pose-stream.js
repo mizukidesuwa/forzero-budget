@@ -162,7 +162,7 @@ class PoseStream extends Shape {
   }
 }
 
-/** @typedef {{pedalPhase?:number, tuck?:number, stand?:number, brakePitch?:number, bodyRoll?:number, footStep?:number}} PoseOptions */
+/** @typedef {{pedalPhase?:number, tuck?:number, stand?:number, brakePitch?:number, bodyRoll?:number, footStep?:number, weightShift?:number, impact?:number}} PoseOptions */
 /** Each rider owns the animated stream for one GPU context. Callers that
  * change rigs or skin geometry must supply the new rig or skin instance.
  * @template {{update:(shape:Shape,changesTopology:boolean)=>void,updatePositions:(data:Float32Array)=>void}} Mesh
@@ -174,26 +174,26 @@ export function createRiderPoseMesh(gpu) {
   /** @type {Float32Array|undefined} */
   let bodyPose;
   /** @type {{rig?:object, skin?:Skin, turn?:number, phase?:Channel, tuck?:Channel, stand?:Channel,
-   * brake?:Channel, roll?:Channel, foot?:number}} */
+   * brake?:Channel, roll?:Channel, foot?:number, weight?:number, impact?:number}} */
   const last={};
   /** @param {object} rig @param {Skin} skin @param {number} turn @param {Channel} phase
    * @param {Channel} tuck @param {Channel} stand @param {Channel} brake @param {Channel} roll
    * @param {(shape:Shape)=>{shape:Shape,bodyPose?:Float32Array}} emit */
-  function update(rig,skin,turn,phase,tuck,stand,brake,roll,emit,foot=0) {
+  function update(rig,skin,turn,phase,tuck,stand,brake,roll,emit,foot=0,weight=0,impact=0) {
     if (!stream || last.rig!==rig || last.skin!==skin) {
       const pose=emit(new Shape());
       mesh.update(pose.shape,true);
       stream=new PoseStream(pose.shape.vertices.length/11);
       bodyPose=pose.bodyPose;
     } else {
-      if (foot===last.foot && turn===last.turn && phase===last.phase && tuck===last.tuck &&
+      if (weight===last.weight && impact===last.impact && foot===last.foot && turn===last.turn && phase===last.phase && tuck===last.tuck &&
           stand===last.stand && brake===last.brake && roll===last.roll) return bodyPose;
       stream.reset();
       bodyPose=emit(stream).bodyPose;
       if (stream.cursor!==stream.data.length) throw Error('Rider pose topology changed');
       mesh.updatePositions(stream.data);
     }
-    last.foot=foot; last.rig=rig; last.skin=skin; last.turn=turn; last.phase=phase;
+    last.weight=weight; last.impact=impact; last.foot=foot; last.rig=rig; last.skin=skin; last.turn=turn; last.phase=phase;
     last.tuck=tuck; last.stand=stand; last.brake=brake; last.roll=roll;
     return bodyPose;
   }
@@ -203,7 +203,7 @@ export function createRiderPoseMesh(gpu) {
      * @param {Float32Array} steer @param {number} distance @param {PoseOptions} [options] */
     bicycle(rig,skin,turn,steer,distance,options={}) {
       return update(rig,skin,turn,options.pedalPhase??distance,options.tuck,options.stand,options.brakePitch,options.bodyRoll,
-        shape=>movingParts(distance,steer,rig.grip,{...options,skin},shape), options.footStep);
+        shape=>movingParts(distance,steer,rig.grip,{...options,skin},shape), options.footStep, options.weightShift,options.impact);
     },
     /** @param {ReturnType<typeof import('../ride/models.js').uploadPoweredRig>} rig
      * @param {Skin} skin @param {number} turn */

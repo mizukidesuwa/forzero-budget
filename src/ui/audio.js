@@ -1,4 +1,5 @@
 import { getPreferences, worldState } from '../core/state.js';
+import { platform } from '../core/platform.js';
 import { randomSource } from '../core/math.js';
 import { knownSoundVolume, preferredAudioSampleRate, soundVolumeRange } from '../data/interface.js';
 import { rideFeedback } from '../data/ride-controls.js';
@@ -363,7 +364,7 @@ export async function initCustomSounds() {
   installAudioUnlock();
   if (customSoundReady) return;
   customSoundReady = true;
-  if (!/^https?:$/.test(location.protocol)) return;
+  if (!platform.localServices || !/^https?:$/.test(location.protocol)) return;
   try {
     const response = await fetch('/sound/manifest.json', { cache: 'no-store' });
     if (!response.ok) return;

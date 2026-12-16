@@ -7,6 +7,9 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 
 import tuning190 from '../src/data/tuning-190.cjs';
+// The reference timeline exercises the archived London coordinates. Player
+// clients register only the active districts, covered by four-player QA.
+import '../src/data/retired-maps.js';
 
 const releaseRevision = '031cf5e67e7337861dc9cef132e5f97cec796c70';
 const captureFrom = process.argv.find(argument => argument.startsWith('--capture-from='))?.slice(15);

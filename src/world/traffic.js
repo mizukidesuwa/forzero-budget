@@ -1,4 +1,5 @@
 import { dynamicSeed, sessionSeed, tideAt } from '../data/traffic-session.js';
+import { climateAt, londonSkySeconds } from '../data/weather.js';
 import { londonTraffic, trafficRules } from '../data/traffic.js';
 import { clamp, randomSource } from '../core/math.js';
 import { getActiveCampus, getPreferences, worldState } from '../core/state.js';
@@ -270,11 +271,30 @@ export function makeTrafficFormation(actors, mode, seed, spawn = null, countdown
   return vehicles;
 }
 
+let londonTime, lastMinute=-1, localMinute=720;
+// Render, grip and the automatic tide follow one sky clock. Vehicle motion
+// and multiplayer simulation always keep the original clock in seconds.
+export function trialSkyTime(trial,clock=raceTrafficTime(trial)){
+  if(trial.phase!=='free'||trial.event?.campus!=='bloomsbury'||worldState.onlineRoom)return clock;
+  const mode=getPreferences()?.londonDay;
+  if(mode==='real'){
+    const minute=Math.floor(Date.now()/60000);
+    if(lastMinute!==minute){
+      londonTime??=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',hourCycle:'h23',hour:'2-digit',minute:'2-digit'});
+      const [h,m]=londonTime.format(minute*60000).split(':').map(Number);
+      localMinute=h*60+m;
+      lastMinute=minute;
+    }
+  }
+  return londonSkySeconds(clock,mode,localMinute);
+}
+
 export function trialTraffic(trial) {
   if ((trial.rideEnvironment || trial.phase !== 'free') && trial.raceTraffic) return trial.raceTraffic;
   const session = worldState.onlineRoom;
   const prefs = getPreferences();
-  const minute=!session && trial.phase==='free' ? trial.storyMinute : undefined;
+  const minute=!session && trial.phase==='free' ? trial.storyMinute ??
+    (prefs?.traffic==='auto' && prefs.weather==='cycle' ? climateAt(trialSkyTime(trial)).minute : undefined) : undefined;
   const mode = minute!=null&&prefs?.traffic!=='off'?trafficAtMinute(minute):liveTraffic(session ? session.state.traffic : prefs?.traffic);
   const activeCampus = getActiveCampus();
   const revision = worldState.trafficSceneRevision;

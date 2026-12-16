@@ -76,7 +76,9 @@ function comparePhysicsSnapshot(name, value) {
     snapshots[name] = value;
     return;
   }
-  assert.equal(physics.rulesRevision, RIDE_RULES_REVISION);
+  // v8 adds selectable assistance. Standard handling must still replay the v7 inputs exactly.
+  assert.equal(physics.rulesRevision, 'ride-controls-v7');
+  assert.equal(RIDE_RULES_REVISION, 'ride-controls-v8');
   assert.deepEqual(value, physics[name], name + ' mismatch vs ' + physics.rulesRevision);
 }
 
@@ -95,7 +97,12 @@ game.setPreferences({
 });
 
 // 1. Compare legacy releases separately from each native campus survey.
-const allCourses = Object.entries(game.coursesByCampus).flatMap(([camp, list]) => list.map(c => [camp, c]));
+// The fixture starts with the two retired maps. Keep the original within-map
+// order and include every registered course, including unexpected additions.
+const archivedOrder = ['szu','ucl','shunde','shunde2','gdut','zzu','whut','yuehai','bloomsbury'];
+const allCourses = Object.entries(game.coursesByCampus)
+  .sort(([a],[b])=>archivedOrder.indexOf(a)-archivedOrder.indexOf(b))
+  .flatMap(([camp, list]) => list.map(c => [camp, c]));
 const coursesSummary = allCourses.map(([camp, c]) => ({
   id: c.id,
   name: c.name,
@@ -126,7 +133,13 @@ else {
   const wuhan=JSON.parse(readFileSync(new URL('./fixtures/whut-courses.json',import.meta.url),'utf8'));
   assert.equal(wuhan.length,6);
   assert.ok(wuhan.every(course=>course.campus==='whut'));
-  assert.deepEqual(coursesSummary.slice(24),[...campusCourses,...wuhan],'Native campus course or checkpoint change');
+  const yuehai=JSON.parse(readFileSync(new URL('./fixtures/yuehai-courses.json',import.meta.url),'utf8'));
+  assert.equal(yuehai.length,8);
+  assert.ok(yuehai.every(course=>course.campus==='yuehai'));
+  const london=JSON.parse(readFileSync(new URL('./fixtures/bloomsbury-courses.json',import.meta.url),'utf8'));
+  assert.equal(london.length,12);
+  assert.ok(london.every(course=>course.campus==='bloomsbury'));
+  assert.deepEqual(coursesSummary.slice(24),[...campusCourses,...wuhan,...yuehai,...london],'Native campus course or checkpoint change');
 }
 
 // 2. Verify all 3 campuses static batches, trees, Qingyun LoS, collision probes

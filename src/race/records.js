@@ -11,6 +11,7 @@ import {
   brakingCorners, brakingPaint, buildCornerCuts, initCourseBenchmarks, makeBenchmark, rideableCut,
 } from './course-benchmarks.js';
 import { bicyclePaints } from '../ride/vehicles.js';
+import { selectedBudgetClass } from '../ride/budget.js';
 import { indexStreets } from '../world/geometry.js';
 import { streetCell } from '../world/spatial-grid.js';
 import { createWorldQuery } from '../world/query.js';
@@ -52,35 +53,37 @@ export function readRecord(event, key, vehicle = 'bike', environment = null, sto
 }
 
 /** @param {string | null} [environment] */
-export function loadBest(event, vehicle = 'bike', environment = null, storage = bindGameplayProfile().storage, includeReplayDetails = true) {
+export function loadBest(event, vehicle = 'bike', environment = null, storage = bindGameplayProfile().storage, includeReplayDetails = true, budgetClass = selectedBudgetClass()) {
   if (environment !== null) {
     if (!knownRaceEnvironmentKey(environment)) return null;
-    const key = checkpointRecordKey(event, vehicle, environment);
+    const key = checkpointRecordKey(event, vehicle, environment, undefined, budgetClass);
     return personalGroupConditions(key) ? readRecord(event, key, vehicle, environment, storage, includeReplayDetails) : null;
   }
+  if (budgetClass !== 'open') return null;
   return readRecord(event, checkpointRecordKey(event, vehicle), vehicle, null, storage, includeReplayDetails) ??
     readRecord(event, recordKey(event, vehicle), vehicle, null, storage, includeReplayDetails) ??
     (vehicle === 'bike' && event.oldKey ? readRecord(event, event.oldKey, vehicle, null, storage, includeReplayDetails) : null);
 }
 
 /** Read historical result metadata without promoting archived times into the active leaderboard. */
-export function personalResultHistory(event, vehicle, environment, storage = bindGameplayProfile().storage) {
+export function personalResultHistory(event, vehicle, environment, storage = bindGameplayProfile().storage, budgetClass = selectedBudgetClass()) {
   if (!storage) return [];
-  const current = personalConditions(event, vehicle, environment);
-  const activeKey = checkpointRecordKey(event, vehicle, environment);
+  const current = personalConditions(event, vehicle, environment, undefined, budgetClass);
+  const activeKey = checkpointRecordKey(event, vehicle, environment, undefined, budgetClass);
   const base = legacyCheckpointRecordKey(event, vehicle);
   const keys = storage.keys?.() ?? Array.from({ length: storage.length }, (_, index) => storage.key(index));
   const rows = [];
   for (const key of keys) {
     if (!key || key === activeKey) continue;
     const group = personalGroupConditions(key);
-    if (!group || group.mapId !== current?.mapId || group.routeKey !== current?.routeKey ||
+    if (!group || group.budgetClass !== budgetClass || group.mapId !== current?.mapId || group.routeKey !== current?.routeKey ||
         (group.environmentKey !== trafficGroup(environment) && group.environmentKey!==previousTrafficKey(environment)) || group.vehicle !== vehicle) continue;
     const result = readGroupedPersonalResult(storage.getItem(key), key, event);
     if (result) rows.push({
       ...result, reason: result.reason || (current && scoreDifference(group, current)) || '规则未核实',
     });
   }
+  if (budgetClass !== 'open') return rows.sort((a, b) => a.run.time - b.run.time);
   // Old ungrouped saves are keyed by the exact environment. Preserve their
   // medal evidence when the preview uses a different per-attempt nonce.
   const legacyKeys=[];
@@ -168,11 +171,12 @@ export function trialMedal(trial) {
   return MEDAL_LABELS[trial.lastRun?.medals?.[0]?.tier] ?? '';
 }
 
-function currentCourseRuns(event, vehicle, storage, sessionRecords, includeDetails) {
+function currentCourseRuns(event, vehicle, storage, sessionRecords, includeDetails, budgetClass) {
   const current = personalConditions(event, vehicle, raceEnvironmentKey(event), RIDE_RULES_REVISION);
   const runs = new Map();
   const consider = (key, run, group) => {
-    if (!run || !group || group.mapId !== current?.mapId || group.routeKey !== current?.routeKey ||
+    if (!run || !group || (budgetClass && group.budgetClass !== budgetClass) ||
+        group.mapId !== current?.mapId || group.routeKey !== current?.routeKey ||
         group.vehicle !== vehicle || group.rulesRevision !== RIDE_RULES_REVISION) return;
     runs.set(key, run);
   };
@@ -181,9 +185,10 @@ function currentCourseRuns(event, vehicle, storage, sessionRecords, includeDetai
     for (const key of keys) {
       if (!key) continue;
       const group = personalGroupConditions(key);
-      if (!group || group.mapId !== current?.mapId || group.routeKey !== current?.routeKey ||
+      if (!group || (budgetClass && group.budgetClass !== budgetClass) ||
+          group.mapId !== current?.mapId || group.routeKey !== current?.routeKey ||
           group.vehicle !== vehicle || group.rulesRevision !== RIDE_RULES_REVISION) continue;
-      const loaded = loadBest(event, vehicle, group.environmentKey, storage, includeDetails);
+      const loaded = loadBest(event, vehicle, group.environmentKey, storage, includeDetails, group.budgetClass);
       if (loaded) consider(key, loaded, group);
     }
   }
@@ -193,7 +198,7 @@ function currentCourseRuns(event, vehicle, storage, sessionRecords, includeDetai
   return [...runs.values()];
 }
 
-function collectCourseAchievement(event, includeDetails) {
+function collectCourseAchievement(event, includeDetails, budgetClass) {
   let bestTier = '';
   let bestBike = null;
   let primaryRun = null;
@@ -206,14 +211,15 @@ function collectCourseAchievement(event, includeDetails) {
   const displayEnvironment = includeDetails && race?.event.campus === event.campus && race.event.id === event.id &&
     courseVariantSuffix(race.event.variant) === courseVariantSuffix(event.variant) ? race.recordEnvironment ?? environment : environment;
   for (const veh of ['bike', 'ebike', 'chair', 'trail']) {
-    const allCurrent = currentCourseRuns(event, veh, storage, race?.sessionRecords, includeDetails);
-    const related = personalResultHistory(event, veh, displayEnvironment, storage);
+    const allCurrent = currentCourseRuns(event, veh, storage, race?.sessionRecords, includeDetails, budgetClass);
+    // Paint unlocks survive changing classes. The medal board always shows one class.
+    const related = personalResultHistory(event, veh, displayEnvironment, storage, budgetClass ?? 'open');
     const allCurrentAwards = allCurrent.flatMap(run => (run.medals ?? []).map(award => ({ run, award })));
     const bestCurrentAward = allCurrentAwards.sort((a, b) =>
       MEDAL_RANKS[b.award.tier] - MEDAL_RANKS[a.award.tier] || a.award.time - b.award.time)[0];
     const verifiedMedal = bestCurrentAward?.award ?? null;
     const verifiedTier = verifiedMedal?.tier ?? '';
-    const earnedHistory = displayEnvironment === environment ? related : personalResultHistory(event, veh, environment, storage);
+    const earnedHistory = displayEnvironment === environment ? related : personalResultHistory(event, veh, environment, storage, budgetClass ?? 'open');
     const recordedAwards = earnedHistory.flatMap(item => item.medals.map(award => ({ run: item.run, award })));
     let thresholds = null;
     const getThresholds = () => (thresholds ??= courseMedalThresholds(event, veh));
@@ -236,10 +242,10 @@ function collectCourseAchievement(event, includeDetails) {
       if (MEDAL_RANKS[tier] > MEDAL_RANKS[bestTier]) bestTier = tier;
       continue;
     }
-    const key = checkpointRecordKey(event, veh, environment);
+    const key = checkpointRecordKey(event, veh, environment, undefined, budgetClass);
     const bestCurrent = allCurrent.reduce((best, run) => !best || run.time < best.time ? run : best, null) ??
-      race?.sessionRecords?.get(key) ?? loadBest(event, veh, environment, storage);
-    const displayed = displayEnvironment === environment ? bestCurrent : loadBest(event, veh, displayEnvironment, storage) ?? bestCurrent;
+      race?.sessionRecords?.get(key) ?? loadBest(event, veh, environment, storage, true, budgetClass);
+    const displayed = displayEnvironment === environment ? bestCurrent : loadBest(event, veh, displayEnvironment, storage, true, budgetClass) ?? bestCurrent;
     history.push(...related.map(item => ({ ...item, vehicle: veh })));
     if (displayed && (currentTime === null || displayed.time < currentTime)) currentTime = displayed.time;
     const run = keepHistorical ? historical : bestCurrentAward?.run ?? bestCurrent ?? historical;
@@ -270,17 +276,17 @@ function collectCourseAchievement(event, includeDetails) {
   };
 }
 
-export function bestCourseAchievement(event) {
-  return collectCourseAchievement(event, true);
+export function bestCourseAchievement(event, budgetClass = selectedBudgetClass()) {
+  return collectCourseAchievement(event, true, budgetClass);
 }
 
-export function courseMedalSummary(coursesMap = courseIndex()) {
+export function courseMedalSummary(coursesMap = courseIndex(), budgetClass = selectedBudgetClass()) {
   const rows = Object.fromEntries(Object.keys(coursesMap ?? {}).map(id => [id, []]));
   let total = 0, cleared = 0, bronzePlus = 0, silverPlus = 0, goldPlus = 0, authorCount = 0;
   for (const campus of Object.keys(rows)) {
     for (const event of coursesMap?.[campus] ?? []) {
       total++;
-      const res = bestCourseAchievement(event);
+      const res = bestCourseAchievement(event, budgetClass);
       if (res.time !== null) cleared++;
       const rank = MEDAL_RANKS[res.tier];
       if (rank >= 1) bronzePlus++;
@@ -302,7 +308,7 @@ export function coursePaintStats(coursesMap = courseIndex()) {
   let goldPlus = 0, authorCount = 0;
   for (const courses of Object.values(coursesMap ?? {})) {
     for (const event of courses ?? []) {
-      const { tier } = collectCourseAchievement(event, false);
+      const { tier } = collectCourseAchievement(event, false, null);
       if (MEDAL_RANKS[tier] >= MEDAL_RANKS.gold) goldPlus++;
       if (tier === 'author') authorCount++;
     }

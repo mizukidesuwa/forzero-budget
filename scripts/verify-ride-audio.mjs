@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { createRideServer, loadStaticAssets } from '../server/server.mjs';
+import { installStoragePrefix } from '../src/core/browser-storage.js';
 import { preferredAudioSampleRate } from '../src/data/interface.js';
 import { shunde2Road } from '../src/data/shunde2-road.js';
 import { rideCamera } from '../src/render/ride-camera.js';
@@ -321,7 +322,7 @@ try {
       slider.value = String(volume);
       slider.dispatchEvent(new Event('input', { bubbles: true }));
       if (game.preferences.soundVolume !== volume) throw Error('Sound volume did not update during input');
-      const saved = JSON.parse(localStorage.getItem(game.PREF_KEY));
+      const saved = JSON.parse(localStorage.getItem(${JSON.stringify(installStoragePrefix('desktop-6'))} + game.PREF_KEY));
       if (saved?.soundVolume !== volume) throw Error('Sound volume did not persist without a change event');
     }
     if (enabled !== undefined) {

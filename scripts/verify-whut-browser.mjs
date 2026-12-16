@@ -6,11 +6,12 @@ import { access,mkdir,writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import everyday from '../src/data/everyday-rider.cjs';
-import { DRIVER_KEY } from '../src/ride/vehicles.js';
+import { DRIVER_KEY as driverKey } from '../src/ride/vehicles.js';
+import { installStoragePrefix } from '../src/core/browser-storage.js';
 import { whut } from '../src/data/whut.js';
 import { campusLayout } from '../src/world/maps/campuses/layout.js';
-import { careerSaveKey } from '../src/race/career-store.js';
-import { COURIER_KEY } from '../src/race/courier.js';
+import { careerSaveKey as careerKey } from '../src/race/career-store.js';
+import { COURIER_KEY as courierKey } from '../src/race/courier.js';
 import { openTestBrowser } from './browser-runner.mjs';
 import { openCampusBuild } from './lib/campus-browser.mjs';
 
@@ -19,8 +20,12 @@ const out=resolve(option('out','dist-v2/phone-evidence'));
 const root=resolve(option('build','dist-v2/whut-phone-preview'));
 const platform=option('platform','desktop');
 const mobile=platform==='mobile';
+const storagePlatform=platform==='desktop'?'desktop-6':'mobile-6';
+const prefix=installStoragePrefix(storagePlatform);
+const careerSaveKey=prefix+careerKey, DRIVER_KEY=prefix+driverKey, COURIER_KEY=prefix+courierKey;
 const skip=process.argv.includes('--skip');
 const memoryCheck=process.argv.includes('--memory');
+const returnDestination='tai-tam-tuk';
 await mkdir(out,{recursive:true});
 const build=await openCampusBuild(platform,root);
 const {rpc,close}=await openTestBrowser({timeoutMs:60000,hardwarePreferred:true});
@@ -64,7 +69,13 @@ async function click(sel) {
   await delay(150);
 }
 async function pedal(key,down) {
-  if(mobile)return touch(down?await centre('[data-drive="'+key+'"]'):null);
+  if(mobile) {
+    if(!down)return touch();
+    const stick=await centre('.touch-stick');
+    await touch(stick);
+    return call('Input.dispatchTouchEvent',{type:'touchMove',
+      touchPoints:[{x:stick.x,y:stick.y+(key==='gas'?-40:30),id:1}]});
+  }
   const name=key==='gas'?'W':'S';
   await call('Input.dispatchKeyEvent',{type:down?'keyDown':'keyUp',key:name.toLowerCase(),code:'Key'+name,windowsVirtualKeyCode:name.charCodeAt(0)});
 }
@@ -526,8 +537,8 @@ async function branches() {
   await board();
   await evaluate("f.ui.travel.click()");
   await wait("schoolTrip.hidden&&f.race.storyMinute==null&&f.ui.travel.textContent==='选择目的地'");
-  await evaluate("if(!f.ui.travelDialog.open)f.ui.travel.click();f.ui.travelChoices.querySelector('[data-destination=szu]').click()");
-  await wait('f.activeCampus==="szu"&&!f.pendingCampus');
+  await evaluate(`if(!f.ui.travelDialog.open)f.ui.travel.click();f.ui.travelChoices.querySelector('[data-destination="${returnDestination}"]').click()`);
+  await wait(`f.activeCampus==="${returnDestination}"&&!f.pendingCampus`);
   assert.ok(await evaluate('!f.race.gameplay.active&&schoolEntry.hidden'));
   await travel();
   await resume();
@@ -679,7 +690,7 @@ async function measureTravel(before) {
   };
   await checkLabels('whut',before);
   for(let i=0;i<6;i++) {
-    const id=i%2?'whut':'szu';
+    const id=i%2?'whut':returnDestination;
     const prior=await evaluate('uploadStats');
     const start=performance.now();
     await evaluate(`f.arriveAtStation(); f.ui.travel.click();
@@ -1396,6 +1407,8 @@ try {
   await wait('globalThis.__FORZERO__?.ready');
   await evaluate('window.f=__FORZERO__;void 0');
   const before=memoryCheck?await evaluate('uploadStats'):null;
+  assert.equal(await evaluate('document.querySelector("meta[name=forzero-platform]").content'),storagePlatform);
+  assert.equal(await evaluate('f.activeCampus'),returnDestination,'Travel starts at the active default map');
   if(process.argv.includes('--calendar')){
     await click('#menuButton');await click('#rcNav-story');
     assert.ok(await evaluate('schoolEntry.hidden&&!rcStoryTravel.hidden&&!settingsDialog.open'));

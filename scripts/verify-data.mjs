@@ -33,7 +33,17 @@ for (const value of [null, undefined, {}, NaN, Infinity, 'constructor', '__proto
 assert.deepEqual(['compact', 'standard', 'large'].map(knownTouchSize), [80, 100, 110]);
 assert.deepEqual(['0', '87', '88', '200', '80px'].map(knownHudScale), [50, 85, 90, 150, 'auto']);
 assert.deepEqual([-1, 12.5, 125, '25'].map(knownSoundVolume), [0, 13, 100, 100]);
-assert.deepEqual(['first', 'second', 'third'].map(knownCameraView), ['first', 'second', 'third']);
+assert.deepEqual(['first', 'second', 'third', 'side'].map(knownCameraView), ['first', 'second', 'third', 'side']);
+{
+  const {knownBindings,keySlot,keyOwner}=await import('../src/data/key-bindings.js');
+  const shifted=knownBindings({KeyW:'KeyU',KeyI:'KeyW'});
+  assert.equal(keySlot(shifted,'KeyU'),'KeyW');
+  assert.equal(keySlot(shifted,'KeyW'),'KeyI');
+  assert.equal(keyOwner(shifted,'KeyI'),null);
+  for(const bad of [{KeyW:'Escape'},{KeyW:'KeyS'},{KeyW:'KeyQ',KeyD:'KeyQ'},{KeyA:42},null]) {
+    assert.deepEqual(knownBindings(bad),{});
+  }
+}
 assert.deepEqual(['solo', 'duel', 'team', 'chase'].map(knownLaunchMode), ['solo', 'team', 'team', 'chase']);
 assert.equal(game.tuning190, shared);
 assert.deepEqual([...shared.illegalParts].sort(), ['capacitor', 'glue', 'gravity', 'rocket']);
@@ -535,7 +545,7 @@ for (const [name, caption] of displayNames) {
 }
 assert.equal(translate('深圳大学 · 粤海校区'), '深圳大学粤海校区');
 assert.equal(translate('华南 · 栖霭湖山道'), '栖霭湖山道');
-assert.equal(translate('小林 · 摄影社'), '小林 · 摄影社');
+assert.equal(translate('用户自定义地点'), '用户自定义地点');
 for (const [key, value] of Object.entries(englishText)) {
   assert.deepEqual(value.match(/\{\d+\}/g)?.sort() ?? [], key.match(/\{\d+\}/g)?.sort() ?? [], key);
 }

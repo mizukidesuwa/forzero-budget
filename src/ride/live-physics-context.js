@@ -1,6 +1,7 @@
 // @ts-check
 import { getPreferences } from '../core/state.js';
-import { contactSender, equippedParts, onlineRiderSample, physicsSound, roomCollision } from '../core/ride-services.js';
+import { contactSender, equippedParts, onlineRiderSample, physicsSound, roomCollision, roomRideModeRule } from '../core/ride-services.js';
+import { selectedRideMode } from '../data/ride-controls.js';
 import { knownWeather, rideWeather } from '../data/weather.js';
 import { getActiveWeatherId } from '../world/weather.js';
 
@@ -28,8 +29,7 @@ export function capturePhysicsStep(environment, race) {
   return {
     now,
     weather: rideWeather[environment ? knownWeather(environment.weather) : getActiveWeatherId()],
-    advancedRide: environment ? environment.advancedRide === true :
-      race?.phase === 'free' && roomCollision() === null && getPreferences()?.advancedRide === true,
+    rideMode: environment ? selectedRideMode(environment) : selectedRideMode(getPreferences(), roomRideModeRule()),
     collision: environment?.collision ?? vehicleCollisionEnabled(),
     onlinePoses: sampleOnlineRiders(now, race),
     sendOnlineRiderContact: contactSender(),

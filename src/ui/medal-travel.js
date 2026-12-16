@@ -1,12 +1,15 @@
 import { getActiveCampus } from '../core/state.js';
 import { getOnlineRoom } from '../online/client.js';
-import { MEDAL_LABELS, courseMedalSummary, isPaintUnlocked } from '../race/records.js';
+import { MEDAL_LABELS, courseMedalSummary, coursePaintStats, isPaintUnlocked } from '../race/records.js';
+import { selectedBudgetClass } from '../ride/budget.js';
+import { budgetLabel } from './presentation-text.js';
 import { vehicleChoices } from '../ride/vehicles.js';
 import { mapDefinition } from '../data/maps.js';
 import { getCampusProvider } from '../world/registry.js';
 import { campuses, courseByCampus } from '../world/scene-builder.js';
 import { drawTrace } from './course-trace.js';
 import { bindGroupKeys } from './control-groups.js';
+import { rememberStation, selectedStation, stationChoice, stationHere } from './travel-stops.js';
 import { refreshInstalledMapRevisions } from '../world/map-packages.js';
 import {
   courseTitle, message, setLanguageAttribute, setLabel as setText, setText as setRawText, translate,
@@ -115,10 +118,12 @@ export function createMedalTravelController({
   function renderMedalDialog() {
     if (!ui.medalDialog) return;
     const stats = courseMedalSummary();
-    setText(ui.medalSummary, message`完成 ${stats.cleared}/${stats.total} 紫 ${stats.authorCount} 金 ${stats.goldPlus - stats.authorCount} 银 ${stats.silverPlus - stats.goldPlus} 铜 ${stats.bronzePlus - stats.silverPlus}`);
-    const ameOk = isPaintUnlocked('amethyst', stats);
-    const obsOk = isPaintUnlocked('obsidian', stats);
-    const amethyst = ameOk ? translate('（已解锁）') : message`（需 6 金+ 或 1 紫 当前 ${stats.goldPlus}/6）`;
+    setRawText(ui.medalSummary, budgetLabel(selectedBudgetClass()) + ' · ' +
+      message`完成 ${stats.cleared}/${stats.total} 紫 ${stats.authorCount} 金 ${stats.goldPlus - stats.authorCount} 银 ${stats.silverPlus - stats.goldPlus} 铜 ${stats.bronzePlus - stats.silverPlus}`);
+    const paint = coursePaintStats();
+    const ameOk = isPaintUnlocked('amethyst', paint);
+    const obsOk = isPaintUnlocked('obsidian', paint);
+    const amethyst = ameOk ? translate('（已解锁）') : message`（需 6 金+ 或 1 紫 当前 ${paint.goldPlus}/6）`;
     const obsidian = translate(obsOk ? '（已解锁）' : '（需 1 枚紫牌）');
     setRawText(ui.medalUnlocks, message`限定车漆：紫水晶${amethyst} 暗曜金${obsidian}`);
     const canJump = !getOnlineRoom() && !getPendingCampus() && race.phase !== 'race' && race.phase !== 'count';
@@ -128,7 +133,7 @@ export function createMedalTravelController({
       if (!rows?.length) continue;
       const def = mapDefinition(campusId);
       const baseName = translate(def?.display.name ?? campusId);
-      const customRevision = def && !['szu', 'ucl', 'shunde', 'shunde2', 'gdut', 'zzu','whut'].includes(campusId) ? ` ${def.mapRevision}` : '';
+      const customRevision = def?.packageMap ? ` ${def.mapRevision}` : '';
       const heading = document.createElement('h3');
       heading.className = 'medal-group-title';
       heading.textContent = message`${baseName}${customRevision}（${rows.length} 条）`;
@@ -179,13 +184,18 @@ export function createMedalTravelController({
     return getReady() && race.phase === 'free' && !race.paused && !getSettingsOpen() && !getPendingCampus() && !getOnlineRoom();
   }
 
-  function atTravelPoint() {
-    const [x, , z] = race.rider.position, [sx, , sz] = campuses[getActiveCampus()].arrival;
-    return Math.hypot(x - sx, z - sz) <= 11;
+  function currentStation() {
+    const campus=getActiveCampus();
+    return stationHere(campus,campuses[campus],race.rider.position);
   }
 
+  const atTravelPoint=()=>currentStation()!==null;
+  let requestedArrival;
   function arriveAtStation() {
-    const { arrival, heading } = campuses[getActiveCampus()];
+    const campus=getActiveCampus();
+    const {arrival,heading}=selectedStation(campus,campuses[campus],
+      requestedArrival?.campus===campus?requestedArrival.id:undefined);
+    requestedArrival=undefined;
     clearInput();
     Object.assign(race.rider, {
       position: arrival.slice(), heading, paved: true, speed: 0, steering: 0, throttle: 0, brake: 0,
@@ -213,7 +223,7 @@ export function createMedalTravelController({
 
   function showTravelModal(focusDestination) {
     refreshInstalledMapRevisions();
-    setText(ui.travelStation, campuses[getActiveCampus()].station);
+    setText(ui.travelStation, currentStation()?.name ?? campuses[getActiveCampus()].station);
     const choices = Object.entries(campuses).filter(([id]) => id !== getActiveCampus()).map(([id, site]) => {
       const button = document.createElement('button');
       button.type = 'button'; button.className = 'action'; button.dataset.destination = id;
@@ -226,8 +236,14 @@ export function createMedalTravelController({
       station.textContent = translate(site.station) + ' ' + courseTitle(courseByCampus[id]);
       label.append(title, station);
       button.append(trace, label);
+      const {element,choice}=stationChoice(id,site,button,station);
       button.addEventListener('click', () => {
         if (!canTravel() || !atTravelPoint() || !ui.travelDialog.open) return;
+        rememberStation(getActiveCampus(),currentStation().id);
+        if(choice){
+          requestedArrival={campus:id,id:choice.value};
+          rememberStation(id,choice.value);
+        }
         ui.travelDialog.close();
         onBeforeTravel?.();
         depart(id);
@@ -235,8 +251,11 @@ export function createMedalTravelController({
         setRawText(ui.notice, message`正在前往${translate(site.name)}…`);
         updateHud();
       });
-      return button;
+      return element;
     });
+    // On narrow landscape screens the last row pairs a destination with its station picker.
+    // Keep keyboard focus order and the grid aligned regardless of the departure campus.
+    choices.sort((a,b)=>Number(a.classList.contains('travel-multiple'))-Number(b.classList.contains('travel-multiple')));
     ui.travelChoices.replaceChildren(...choices);
     ui.travelDialog.showModal();
     preloadDestinations();
@@ -273,7 +292,8 @@ export function createMedalTravelController({
   function updateTravelButton() {
     ui.travel.hidden = race.phase !== 'free';
     ui.travel.disabled = !canTravel();
-    setText(ui.travel, atTravelPoint() ? '选择目的地' : message`到${translate(campuses[getActiveCampus()].station)}`);
+    const campus=getActiveCampus();
+    setText(ui.travel, atTravelPoint() ? '选择目的地' : message`到${translate(selectedStation(campus,campuses[campus]).station)}`);
   }
 
   function updateCampusLabels() {
@@ -283,8 +303,6 @@ export function createMedalTravelController({
     const { labels } = mapDefinition(campus);
     setText(ui.miniButton.querySelector('span'), labels.button);
     setText(ui.mapTitle, labels.title);
-    ui.szuReferences.hidden = getActiveCampus() !== 'szu';
-    ui.uclReference.hidden = getActiveCampus() !== 'ucl';
     setLanguageAttribute(canvas, 'aria-label', message`${translate(info.name)}三维骑行地图`);
   }
 

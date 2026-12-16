@@ -5,8 +5,8 @@ import tuning190 from '../ride/tuning-rules.js';
 import { message, translate } from '../ui/language.js';
 
 export const onlineRoomRuleIds = [
-  'onlineRuleFields','onlineSetupRules','onlineLobbyRules','onlineEnvironment',
-  'onlineVehicleRule','onlineWeather','onlineTuningTime','onlineCollision','onlineTraffic','onlineWindMode','onlineWindDir','onlineWindSpeed',
+  'onlineRuleFields','onlineSetupRules','onlineLobbyRules','onlineEnvironment','onlinePersonalRideMode',
+  'onlineVehicleRule','onlineRideModeRule','onlineWeather','onlineTuningTime','onlineCollision','onlineTraffic','onlineWindMode','onlineWindDir','onlineWindSpeed',
   'onlineBudget','onlineBudgetRange','onlineBudgetMin','onlineBudgetMax','onlineBudgetApply','onlineAllowIllegal',
 ];
 
@@ -15,13 +15,14 @@ const budgetError='预算金额或随机范围无效。';
 export function createOnlineRoomRulesForm(ui, change) {
   const {onlineRuleFields:fields,onlineBudget:budget,onlineBudgetRange:range,onlineBudgetApply:apply,
     onlineBudgetMin:min,onlineBudgetMax:max,onlineAllowIllegal:illegal,onlineEnvironment:environment,
-    onlineVehicleRule:vehicle,onlineCollision:collision,onlineTuningTime:tuning,onlineWeather:weather,
+    onlineVehicleRule:vehicle,onlineRideModeRule:handling,onlineCollision:collision,onlineTuningTime:tuning,onlineWeather:weather,
     onlineTraffic:traffic,onlineWindMode:windMode,onlineWindSpeed:windSpeed,onlineWindDir:windDir}=ui;
   collision.checked=trafficRules.collision.enabledByDefault;
   const controls=[...fields.querySelectorAll('select,input,button')];
   const alternateFixed=document.createElement('option');
   const settings=[
     [vehicle,'vehicleRule',()=>vehicle.value],
+    [handling,'rideModeRule',()=>handling.value],
     [weather,'weather',()=>weather.value],
     [traffic,'traffic',()=>liveTraffic(traffic.value)],
     [windMode,'windMode',()=>windMode.value],
@@ -82,10 +83,12 @@ export function createOnlineRoomRulesForm(ui, change) {
       setup=null;
       lastBudget='';
     }
-    fields.hidden=district;
+    fields.hidden=district && Boolean(state);
+    fields.classList.toggle('district-rules',district);
     canEdit=Boolean(state&&hostEdits);
     if (canEdit) {
       vehicle.value=state.vehicleRule;
+      handling.value=state.rideModeRule;
       weather.value=state.weather??'day';
       traffic.value=state.traffic??'sparse';
       windMode.value=state.windMode??'gust';

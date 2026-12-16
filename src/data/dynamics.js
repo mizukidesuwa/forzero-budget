@@ -6,6 +6,28 @@ export const chassis = Object.freeze({
   trail: { mass: 168, front: .46, cog: .72, pivot: .52, response: 12, slide: 1, wheelie: 7.6, stop: 8.3 },
   chair: { mass: 112, front: .31, cog: .46, pivot: 3.14, response: 18, slide: .91, wheelie: 6.8, stop: 10.8 },
 });
+
+// Axle travel and rider movement in metres. Angular frequency (rad/s) and
+// damping ratio are for the effective suspension including the rider and tyres.
+export const suspension = Object.freeze({
+  bike:  { travel:.075, omega:35, damping:.71, bodyShift:.145, brakeBias:.70 },
+  ebike: { travel:.062, omega:39, damping:.81, bodyShift:.095, brakeBias:.69 },
+  trail: { travel:.165, omega:25, damping:.64, bodyShift:.115, brakeBias:.73 },
+  chair: { travel:.040, omega:42, damping:.85, bodyShift:.045, brakeBias:.40 },
+});
+
+export const rideAssists = Object.freeze({
+  standard: { airReturn:3.4, brakeLock:.42, slipRate:12, yawGain:.40, selfAlign:1,    damping:8.5, loose:6.5, powerSlide:5.4, tipAngle:.76, gripBlend:0 },
+  advanced: { airReturn:.7,  brakeLock:.82, slipRate:8,  yawGain:.60, selfAlign:.65,  damping:4,   loose:4,   powerSlide:7.4, tipAngle:.60, gripBlend:.44 },
+  pro:      { airReturn:0,   brakeLock:1,   slipRate:11, yawGain:.77, selfAlign:0,    damping:3.3, loose:2.7, powerSlide:8.2, tipAngle:.53, gripBlend:1 },
+});
+
+export const axleRules = Object.freeze({
+  shiftRate:9, standingRise:.095, tuckedDrop:.14,
+  stiffRate:1.23, softRate:.81, brakingStiffness:.44,
+  brakeSlideLoss:.18, lockThreshold:.96,
+  travelLoss:.32, maxDampingLoss:.24, maxCompressionGain:.08,
+});
 export const traction = Object.freeze({
   walkDelay: .22, walkSpeed: .67, track: .56, roadDrag: .0032,
   glueGrip: 1.35, glueWet: .34, glueRolling: 1.48,

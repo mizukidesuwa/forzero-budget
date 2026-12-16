@@ -7,13 +7,13 @@ import { tuning190 } from '../ride/tuning-rules.js';
 
 /**
  * @param {{vehicle: string, parts: Record<string, string>, time: number, feedback: RidingSamples, limit: number | null}} run
- * @returns {{reason: 'gravel' | 'climb', slot: string, name: string, share: number, total: number, cap: number, excess: number} | null}
+ * @returns {{reason: 'gravel' | 'climb', slot: string, part:string, name: string, share: number, total: number, cap: number | null, excess: number} | null}
  */
 export function workshopAdvice({ vehicle, parts, time, feedback, limit }) {
   const choices = /** @type {Record<string, typeof workshopAdviceRules.parts.bike>} */ (workshopAdviceRules.parts)[vehicle];
   if (!choices || !(time > 0)) return null;
   const actual = tuning190.sanitize(vehicle, parts);
-  const cap = limit ?? tuning190.budgetLimit(workshopAdviceRules.budget);
+  const cap = limit;
   const shares = { gravel:(feedback.gravelMs ?? 0) / time, climb:(feedback.climbMs ?? 0) / time };
   /** @type {('gravel' | 'climb')[]} */
   const reasons = ['gravel', 'climb'];
@@ -25,9 +25,9 @@ export function workshopAdvice({ vehicle, parts, time, feedback, limit }) {
     const options = /** @type {Record<string, {name: string}> | undefined} */ (
       vehicle === 'bike' ? (slot === 'tyres' ? tyreChoices : gearChoices) : powered[vehicle]?.find(item => item.key === slot)?.options
     );
-    if (!options?.[part] || cap === null) continue;
-    return { reason, slot, name:options[part].name, share:Math.min(100, Math.round(shares[reason] * 100)),
-      total, cap, excess:Math.max(0,total-cap) };
+    if (!options?.[part]) continue;
+    return { reason, slot, part, name:options[part].name, share:Math.min(100, Math.round(shares[reason] * 100)),
+      total, cap, excess:cap === null ? 0 : Math.max(0,total-cap) };
   }
   return null;
 }

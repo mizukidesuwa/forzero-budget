@@ -199,6 +199,12 @@ export const ridgeProfiles = Object.freeze({
   whut:    { phase: 3.6, height: 132 },
 });
 
+// Coastal ranges behind the surveyed islands. Bearings are in radians from +X.
+export const reservoirRanges = Object.freeze([
+  { reach: 610, height: 136, phase: 1.86, inlet: 2.14, span: .25, foot: '#193f4e', crest: '#3a675f' },
+  { reach: 987, height: 227, phase: 2.57, inlet: 2.21, span: .18, foot: '#5e7789', crest: '#94a5b8' },
+]);
+
 export const szuStreetRenewal = Object.freeze({
   bridgeAnchor: [114,185], bridgeSpan: 33.6,
   treeBedOffset: 2.86, treeThroughWidth: 2.1,

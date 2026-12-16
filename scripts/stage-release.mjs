@@ -237,7 +237,7 @@ function checkedGitHubOutput(directory) {
   const fromSource = path.relative(source, target);
   const first = fromSource.split(path.sep)[0].toLowerCase();
   assert(toSource && (path.isAbsolute(toSource) || toSource.split(path.sep)[0] === '..') &&
-    !['src', 'scripts', 'server', '.github', '.git', 'save', 'node_modules', 'legacy'].includes(first),
+    !['src', 'scripts', 'server', 'lab', 'mobile', '.github', '.git', 'save', 'node_modules', 'legacy'].includes(first),
     `Unsafe GitHub export directory: ${directory}`);
   checkExistingExport(target);
   return target;
@@ -296,6 +296,18 @@ function buildGitHubExport(candidate) {
     'package-lock.json',
   ];
   const repoStats = { files: 0, bytes: 0 };
+  // Only source inputs for the 6.0 development checks. Never traverse SDKs or build trees.
+  for (const directory of ['lab','lab/art','lab/art/bloomsbury','lab/physics','mobile','mobile/native']) {
+    const source = path.join(ROOT, directory);
+    if (!fs.existsSync(source)) continue;
+    fs.mkdirSync(path.join(repoDir, directory), {recursive:true});
+    for (const entry of fs.readdirSync(source, {withFileTypes:true})) {
+      if (entry.isFile() && /^(?:[\w-]+\.(?:m?js|css|html|java|py)|package(?:-lock)?\.json|jsconfig\.json|capacitor\.config\.json|\.gitignore|README\.md|JOLT-LICENSE\.txt|quaternius-bench\.glb)$/.test(entry.name)) {
+        rootFiles.push(path.join(directory, entry.name));
+      }
+    }
+  }
+  if (fs.existsSync(path.join(ROOT,'FORZERO-6.cmd'))) rootFiles.push('FORZERO-6.cmd');
   for (const file of rootFiles) {
     const srcPath = path.join(ROOT, file);
     const dstPath = path.join(repoDir, file);

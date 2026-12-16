@@ -10,8 +10,10 @@ import { frameTiming } from '../src/data/frame-timing.js';
 
 const args = process.argv.slice(2);
 const campus=args.find(arg=>arg.startsWith('--map='))?.slice(6)??'shunde2';
-const section={whut:['morning',924],gdut:['gongyi',190],zzu:['yuanhe',895],shunde2:null};
-assert.ok(Object.hasOwn(section,campus),'Choose --map=whut, gdut, zzu or shunde2');
+const section={whut:['morning',924],gdut:['gongyi',190],zzu:['yuanhe',895],yuehai:['wenshan',35],shunde2:null,'tai-tam-tuk':['parker-lmd-downhill',290]};
+assert.ok(Object.hasOwn(section,campus),'Choose --map='+Object.keys(section).join(', '));
+const weather=args.find(arg=>arg.startsWith('--weather='))?.slice(10)??'rain';
+assert.ok(['rain','day'].includes(weather),'Choose --weather=rain or day');
 const point=args.find(arg=>arg.startsWith('--section='))?.slice(10);
 if(point) {
   const [course,metres,...extra]=point.split(',');
@@ -29,13 +31,19 @@ const soak = args.includes('--soak');
 assert.ok(!soak || touchAuto, '--soak requires --touch-auto');
 const baseline = args.find(arg => arg.startsWith('--baseline='))?.slice('--baseline='.length);
 const quality = args.find(arg => arg.startsWith('--quality='))?.slice('--quality='.length) ?? 'standard';
-assert.ok(Object.hasOwn(graphicsPresets, quality), '--quality must be economy, standard or clear');
+assert.ok(Object.hasOwn(graphicsPresets, quality), '--quality must be economy, standard, clear or ultra');
 assert.ok(!enforceTarget || requireHardware && desktopOnly, '--require-target needs --hardware --desktop-only');
 assert.ok(!touchAuto || (!desktopOnly && !baseline), '--touch-auto measures the mobile build alone');
 
 const output = resolve(process.env.FORZERO_PLAYER_PERF_OUTPUT ?? 'dist-v2/player-performance.verify.json');
 const buildDir = process.env.FORZERO_BUILD_DIR ?? 'dist-v2';
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+const diagnostic=args.includes('--six');
+const devDir=diagnostic && process.env.FORZERO_RELEASE_DIR;
+if(diagnostic){
+  assert.ok(desktopOnly && devDir,'--six needs --desktop-only and FORZERO_RELEASE_DIR');
+  assert.equal(JSON.parse(readFileSync(join(devDir,'identity.json'),'utf8')).backend,'native');
+}
 const { mobile } = readBuildManifest(buildDir, pkg);
 const desktop = { name: 'desktop', width: 1280, height: 720, deviceScaleFactor: 1, mobile: false };
 const phone = { name: 'phone-emulation', width: 412, height: 820, deviceScaleFactor: 2, mobile: true };
@@ -44,7 +52,7 @@ const scenarios = touchAuto ? [{
   profile:{ name:'touch-auto', width:390, height:844, deviceScaleFactor:3, mobile:true },
 }] : [
   ...(baseline ? [{ version: 'baseline', profile: desktop, file: join(baseline, 'index.html') }] : []),
-  { version: pkg.version, profile: desktop, file: join(buildDir, 'desktop', 'index.html') },
+  { version: diagnostic?'6.0-dev':pkg.version, profile: desktop, file: join(devDir || join(buildDir, 'desktop'), 'index.html') },
   ...desktopOnly ? [] : [{ version: pkg.version, profile: phone, file: join(buildDir, mobile.file) }],
 ];
 if (baseline && process.env.FORZERO_PERF_ORDER === 'reverse') scenarios.reverse();
@@ -61,7 +69,7 @@ function percentile(samples, fraction) {
   return ascending[Math.ceil(ascending.length * fraction) - 1];
 }
 
-function instrumentRide(frames, touch, bursts) {
+function instrumentRide(frames, touch, bursts, useStick) {
   const { race, canvas } = globalThis.__FORZERO__;
   const gl = canvas.getContext('webgl2');
   const audit = { intervals: [], inputs: [], resizes: [], sceneChanges: [], travel: 0, glError: null, finished: false };
@@ -73,7 +81,8 @@ function instrumentRide(frames, touch, bursts) {
   let pending, previous = null;
   const inputEvent = touch ? 'pointerdown' : 'keydown';
   const markInput = event => {
-    const gas = touch ? event.target.closest('[data-drive="gas"]') : event.code === 'ArrowUp';
+    // Include the initial contact in stick latency, just as for a button.
+    const gas = touch ? event.target.closest(useStick ? '.touch-stick' : '[data-drive="gas"]') : event.code === 'ArrowUp';
     if (!event.isTrusted || !gas) return;
     pending = { inputAt: event.timeStamp, throttle: race.rider.throttle, responseMs: null, firstFrameMs: null };
     audit.inputs.push(pending);
@@ -169,6 +178,7 @@ async function measure({ version, profile, file }) {
         control.dispatchEvent(new Event('change'));
       }
       f.race.freeRide();
+      if (f.activeCampus===${JSON.stringify(campus)}) return;
       f.arriveAtStation();
       f.ui.travel.click();
       f.ui.travelChoices.querySelector('[data-destination="${campus}"]').click();
@@ -177,8 +187,8 @@ async function measure({ version, profile, file }) {
     const browser = await rpc('Browser.getVersion');
     const target = await evaluate(`(async () => {
       const f = globalThis.__FORZERO__;
-      f.preferences.weather = 'rain';
-      f.setActiveWeather('rain');
+      f.preferences.weather = '${weather}';
+      f.setActiveWeather('${weather}');
       f.race.freeRide();
       const section=${JSON.stringify(section[campus])};
       if (section) {
@@ -196,31 +206,44 @@ async function measure({ version, profile, file }) {
       }
       f.stage.focus();
       for (let i = 0; i < ${touchAuto ? 1 : 20}; i++) await new Promise(requestAnimationFrame);
-      if (f.ui.weatherOverlay.hidden) throw Error('Rain must remain active during the input benchmark');
+      if (f.ui.weatherOverlay.hidden !== ${weather==='day'}) throw Error('Weather overlay did not match the input benchmark');
       const gl = f.canvas.getContext('webgl2'), info = gl.getExtension('WEBGL_debug_renderer_info');
-      const pedal = f.stage.querySelector('[data-drive="gas"]').getBoundingClientRect();
+      // Historical releases expose the accelerator even if they also have
+      // steering controls. Keep their original press/release measurement.
+      const button = f.stage.querySelector('[data-drive="gas"]')?.getBoundingClientRect();
+      const useStick = ${profile.mobile} && !button?.width;
+      const pedal = useStick ? f.stage.querySelector('.touch-stick')?.getBoundingClientRect() : button;
       return { campus:f.activeCampus, mapRevision:f.race.event.mapRevision, section, renderer: info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),
         canvas: [f.canvas.width, f.canvas.height], course: f.race.event.id, graphicsQuality: f.preferences.graphicsQuality ?? 'standard',
-        x: pedal.left + pedal.width / 2, y: pedal.top + pedal.height / 2, pedalWidth: pedal.width };
+        useStick, x: pedal ? pedal.left + pedal.width / 2 : 0, y: pedal ? pedal.top + pedal.height / 2 : 0,
+        pedalWidth: pedal?.width ?? 0 };
     })()`);
     if (requireHardware) assert.ok(!isSoftwareRenderer(target.renderer), 'A hardware WebGL renderer is required');
     if (profile.mobile) assert.ok(target.pedalWidth > 0, 'Touch controls must be visible');
     assert.equal(await evaluate('document.visibilityState'), 'visible', 'Browser tab must remain visible');
     const taskBefore = await taskDuration();
     const inputWindowStart = performance.now();
-    await evaluate(`(${instrumentRide.toString()})(${samplesPerRun}, ${profile.mobile}, ${inputBursts})`);
+    await evaluate(`(${instrumentRide.toString()})(${samplesPerRun}, ${profile.mobile}, ${inputBursts}, ${target.useStick})`);
 
-    const gas = pressed => profile.mobile
-      ? rpc('Input.dispatchTouchEvent', { type: pressed ? 'touchStart' : 'touchEnd',
-        touchPoints: pressed ? [{ x: target.x, y: target.y }] : [] }, sessionId)
-      : rpc('Input.dispatchKeyEvent', { type: pressed ? 'rawKeyDown' : 'keyUp',
+    const gas = async pressed => {
+      if (!profile.mobile) return rpc('Input.dispatchKeyEvent', { type: pressed ? 'rawKeyDown' : 'keyUp',
         key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 }, sessionId);
+      if (!pressed) return rpc('Input.dispatchTouchEvent', {type:'touchEnd',touchPoints:[]}, sessionId);
+      const point = { x:target.x, y:target.y };
+      await rpc('Input.dispatchTouchEvent', {type:'touchStart',touchPoints:[point]}, sessionId);
+      if (target.useStick) {
+        await rpc('Input.dispatchTouchEvent', {type:'touchMove',touchPoints:[{...point,y:point.y-40}]}, sessionId);
+      }
+    };
     for (let i = 0; i < inputBursts; i++) {
       await gas(true);
       await waitFor(`globalThis.playerAudit.inputs[${i}]?.firstFrameMs != null`, 'accelerator response', 8000);
       await delay(400);
       await gas(false);
       await delay(160);
+      // On a software renderer two key events can arrive between adjacent
+      // simulation frames. Observe release before timing another pedal stroke.
+      if(i+1<inputBursts) await waitFor('globalThis.__FORZERO__.race.rider.throttle < .95', 'accelerator release', 8000);
     }
     await waitFor('globalThis.playerAudit.finished', 'all frame samples', timeoutMs - 15_000);
     const { intervals, inputs, travel, glError, resizes, sceneChanges } = await evaluate('globalThis.playerAudit');
@@ -241,8 +264,9 @@ async function measure({ version, profile, file }) {
       longestRun = Math.max(longestRun, run);
     }
     const result = { version, traffic:await evaluate("__FORZERO__.preferences.traffic"), profile: name, viewport, browser: browser.product, renderer: target.renderer,
+      accelerator: profile.mobile ? (target.useStick ? 'stick' : 'button') : 'keyboard',
       campus: target.campus, mapRevision:target.mapRevision, section:target.section,
-      canvas: target.canvas, course: target.course, weather: 'rain', resolution: touchAuto ? 'auto' : 'fast', aa: touchAuto ? 'auto' : 'fxaa',
+      canvas: target.canvas, course: target.course, weather, resolution: touchAuto ? 'auto' : 'fast', aa: touchAuto ? 'auto' : 'fxaa',
       slowFrames: intervals.filter(ms => ms >= frameTiming.slowMs).length,
       severeFrames: intervals.filter(ms => ms >= frameTiming.severeMs).length,
       longestSlowRun: longestRun, resizes, sceneChanges,
@@ -280,7 +304,7 @@ for (const result of results) {
   assert.ok(result.p95Ms <= 250, result.profile + ': player frame smoke budget exceeded');
 }
 if (enforceTarget) {
-  const candidate = results.find(result => result.version === pkg.version);
+  const candidate = results.find(result => result.version === (diagnostic?'6.0-dev':pkg.version));
   for (const [metric, limit] of Object.entries(desktopBudget)) {
     assert.ok(candidate[metric] <= limit, `${metric}: ${candidate[metric]} exceeds ${limit}`);
   }

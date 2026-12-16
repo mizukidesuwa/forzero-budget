@@ -165,7 +165,165 @@ async function verifyV7Dynamics() {
   assert.equal(wall.rider.speed,0);
   console.log('V7 stock controller, powered swap, coasting, pivot, load transfer, split contact, slide recovery, controlled flight and impact recovery passed.');
 }
-if (!captureFrom) await verifyV7Dynamics();
+async function verifySelectableHandling() {
+  const [{selectedRideMode}, {createRideEnvironment}, {capturePhysicsStep}, {createRideSimulation}, {createDriveInput}] = await Promise.all([
+    import('../src/data/ride-controls.js'), import('../src/world/ride-environment.js'),
+    import('../src/ride/live-physics-context.js'), import('../src/simulation/ride.js'), import('../src/ui/drive-input.js'),
+  ]);
+  const campus = 'v8-handling';
+  game.registerCampus(campus,{rideElevation:()=>0, riderGrade:()=>0, safeToRide:()=>true, surfaceKindAt:()=>'paved'});
+  const query = game.createWorldQuery(campus);
+  const event = {campus,id:'handling',spawn:[0,game.ROAD_Y,0],heading:0};
+  assert.equal(selectedRideMode({advancedRide:true}),'advanced');
+  assert.equal(selectedRideMode({advancedRide:true,rideMode:'standard'}),'standard');
+  const controls = createDriveInput(null,{enabled:()=>true,touchSize:()=>100});
+  const key = code => ({code,timeStamp:performance.now()});
+  for (const code of ['KeyQ','KeyZ']) assert.equal(controls.hasKey(code),false);
+  controls.press(key('KeyW'));
+  controls.press(key('KeyA'));
+  controls.press(key('KeyI'));
+  assert.equal(controls.current().weightShift,1);
+  assert.ok(controls.current().gas && controls.at(performance.now()+250).steering<0);
+  controls.press(key('KeyK'));
+  assert.equal(controls.current().weightShift,0);
+  controls.release(key('KeyI'));
+  assert.equal(controls.current().weightShift,-1);
+  assert.ok(controls.current().gas && controls.at(performance.now()+250).steering<0);
+  controls.release(key('KeyA'));
+  controls.press(key('KeyD'));
+  assert.ok(controls.current().gas && controls.at(performance.now()+250).steering>0 && controls.current().weightShift===-1);
+  controls.clear();
+  assert.equal(controls.current().weightShift,0);
+
+  const modes=['standard','advanced','pro'];
+  const environment = (rideMode, rule, weather='rain') =>
+    createRideEnvironment(event,{rideMode,weather,traffic:'off'},rule?{rideModeRule:rule,weather,traffic:'off'}:null,null,{});
+  for (const mode of modes) for (const rule of [null,'free',...modes]) {
+    const frozen = environment(mode, rule);
+    assert.ok(Object.isFrozen(frozen));
+    assert.equal(frozen.rideMode,rule && rule!=='free' ? rule : mode);
+    assert.equal(capturePhysicsStep(frozen,{phase:'race'}).rideMode,frozen.rideMode);
+  }
+  const make = (mode, vehicle='trail', weather='rain', parts={}) => {
+    const simulation = createRideSimulation({world:{query,actors:[]},event,vehicle,parts,environment:environment(mode,null,weather)});
+    simulation.rider.speed=10;
+    return simulation;
+  };
+  const controlsFor = tick => tick<70 ? {gas:true, steering:.60, weightShift:-.4}
+    : tick<99 ? {brake:true, steering:.68, brakePressure:.88} : tick<126 ? {steering:-.48} : {};
+  const comparison=[];
+  for(const vehicle of vehicles) {
+    const simultaneous = modes.map(mode=>make(mode,vehicle));
+    const pending = [...simultaneous];
+    const separate = modes.map(mode=>make(mode,vehicle));
+    for (const simulation of separate) for (let tick=0;tick<360;tick++) simulation.step(controlsFor(tick));
+    for (let tick=0;tick<360;tick++) {
+      for (const simulation of pending.reverse()) simulation.step(controlsFor(tick));
+    }
+    for (const [i,sim] of simultaneous.entries()) {
+      assert.deepEqual(sim.rider,separate[i].rider);
+      assert.ok(sim.rider.position.every(Number.isFinite) && Math.abs(sim.rider.lateralSpeed)<.05);
+    }
+    const pro = simultaneous[2];
+    const live = game.makeCyclist(event,game.stockBike,vehicle,vehicle==='bike'?null:game.buildVehicleTuning(vehicle,{}),query);
+    live.speed=10;
+    for (let tick=0;tick<360;tick++) game.moveCyclist(live,controlsFor(tick),step,false,null,tick*step,[],query,pro.environment);
+    assert.deepEqual(live,pro.rider,vehicle+' live and standalone professional handling must agree');
+    const [forward, back] = [make('pro',vehicle),make('pro',vehicle)];
+    forward.advance(.45,{weightShift:1}); back.advance(.45,{weightShift:-1});
+    assert.ok(forward.rider.frontLoad > back.rider.frontLoad && forward.rider.suspension.front.travel > back.rider.suspension.front.travel);
+    const hard = make('pro',vehicle), light = make('pro',vehicle);
+    hard.rider.speed=light.rider.speed=14;
+    hard.advance(.4,{brake:true, steering:1});
+    light.advance(.4,{brake:true, brakePressure:.25, steering:1});
+    assert.ok(hard.rider.speed < light.rider.speed && hard.rider.frontGrip < light.rider.frontGrip);
+    assert.ok(hard.rider.brakeLock > light.rider.brakeLock && hard.rider.suspension.front.brakeUse > 0);
+    comparison.push(hard.rider.speed);
+    const dry = make('pro',vehicle,'day');
+    dry.rider.speed=14;
+    dry.advance(.4,{brake:true,steering:1});
+    assert.ok(hard.rider.speed > dry.rider.speed,vehicle+' needs more stopping room when wet');
+    assert.notDeepEqual(simultaneous[0].rider.position,simultaneous[1].rider.position);
+    assert.notDeepEqual(simultaneous[1].rider.position,simultaneous[2].rider.position);
+  }
+  assert.equal(new Set(comparison).size,vehicles.length);
+  const soft=make('pro','trail','day',{suspension:'soft'}), stiff=make('pro','trail','day',{suspension:'stiff'});
+  soft.advance(.35,braking); stiff.advance(.35,braking);
+  assert.ok(soft.rider.suspension.front.travel>stiff.rider.suspension.front.travel,'fork compression responds to spring selection');
+  console.log('Handling v8: frozen solo and room choices, manual load transfer, tyre saturation, wet brakes, spring rates and interleaved four-vehicle parity passed.');
+}
+async function verifyRideRewind() {
+  const {createRideRewind} = await import('../src/race/ride-rewind.js');
+  const prior = game.getPreferences();
+  const campus = game.getActiveCampus();
+  try {
+    game.setActiveCampus('shunde');
+    game.buildRidingScene('shunde');
+    game.setPreferences({...prior, weather:'rain', collision:true, traffic:'off', rideMode:'pro'});
+    const event = game.coursesByCampus.shunde[0];
+    const trial = new game.TimeTrial(event);
+    let available = true;
+    const buffer = createRideRewind(trial,()=>available);
+    const move = (frames, input) => {
+      for (let tick=0; tick<frames; tick++) {
+        trial.step(input);
+        buffer.record();
+      }
+    };
+    assert.equal(buffer.restore(),false);
+    move(240,{gas:true,weightShift:-.65});
+    const checkpoint = structuredClone(trial.rider), firstClock = trial.freeClock;
+    move(600,{brake:true,steering:-.4,weightShift:.5});
+    const after = structuredClone(trial.rider);
+    assert.equal(buffer.restore(), true);
+    assert.deepEqual(trial.rider, checkpoint);
+    assert.equal(trial.freeClock,firstClock);
+    assert.equal(trial.rider.terrainContact.position,trial.rider.position);
+    assert.equal(buffer.restore(),false,'The abandoned branch must not be reachable twice');
+    move(600,{brake:true,steering:-.4,weightShift:.5});
+    assert.deepEqual(trial.rider, after);
+    available = false;
+    assert.equal(buffer.restore(),false);
+    buffer.record();
+    available = true;
+    assert.equal(buffer.available,false);
+    move(160,{gas:true});
+    assert.ok(buffer.available);
+    trial.setVehicle('trail');
+    assert.equal(buffer.restore(),false,'A different vehicle cannot inherit a rewind');
+    trial.setVehicle('bike');
+    trial.start();
+    while(trial.phase==='count') trial.step(neutral);
+    move(180,neutral);
+    assert.equal(trial.rideEnvironment.rideMode,'pro');
+    assert.equal(buffer.restore(),false,'An official ride must never rewind');
+    trial.freeRide();
+    trial.startPractice(0,1);
+    while(trial.phase==='count') trial.step(neutral);
+    move(240,{gas:true});
+    const state = () => [trial.elapsed,trial.nextGate,trial.routeAnchor,trial.splits.slice(),trial.frames.length,trial.trafficElapsed];
+    const practice = state();
+    move(600,braking);
+    assert.equal(buffer.restore(),true);
+    assert.deepEqual(state(),practice);
+    const result = trial.finishAt(2500);
+    assert.equal(result.facts.personalEligible,false);
+    assert.equal(trial.practiceBest.size,0,'A rewound practice cannot claim a sector record');
+    trial.startPractice(0,1);
+    assert.equal(trial.rewoundPractice,false);
+    assert.equal(buffer.restore(),false);
+    trial.freeRide();
+    console.log('Rewind: five-second branch, exact physical resimulation, activity and vehicle isolation, practice clock, score and retry passed.');
+  } finally {
+    game.setPreferences(prior);
+    game.setActiveCampus(campus);
+  }
+}
+if (!captureFrom) {
+  await verifyV7Dynamics();
+  await verifySelectableHandling();
+  await verifyRideRewind();
+}
 
 async function verifyBankedImpacts(rig, query) {
   const { recoverImpact, clearMotion } = await import('../src/ride/dynamics.js');
@@ -451,9 +609,42 @@ const matrix = Object.fromEntries(vehicles.flatMap(vehicle => weatherIds.map(wea
 if (captureFrom) {
   console.log(JSON.stringify({ sourceRevision, matrix }, null, 2));
 } else {
-  const { createRideFeedback, rideAudioTargets } = await import('../src/ride/ride-feedback.js');
+  const { createRideFeedback, rideAudioTargets, loadResponse } = await import('../src/ride/ride-feedback.js');
   const { rampKeyboardSteering } = await import('../src/ride/control-state.js');
   const { keyboardSteering, vehicleHandling } = await import('../src/data/ride-controls.js');
+  // Observe the real filtered front load. Uphill coasting changes speed but
+  // should barely change the response compared to the same free roll on level ground.
+  for(const vehicle of vehicles) {
+    const observe = (grade, input, speed, count) => {
+      const {rider,tick}=makeRig(vehicle,'day',grade);
+      rider.speed=speed;
+      const feedback=createRideFeedback(true);
+      let visual;
+      for(let i=0;i<count;i++) {
+        tick(input);
+        visual=feedback(rider,0,step,false);
+      }
+      const state=structuredClone(rider);
+      const response=loadResponse(rider);
+      assert.equal(feedback(rider,0,step,true).brakePitch,0);
+      assert.deepEqual(rider,state);
+      assert.equal(loadResponse({...rider,speed:0}),0);
+      assert.equal(loadResponse({...rider,crashTime:.1}),0);
+      for(const axle of ['front','rear']) {
+        assert.equal(loadResponse({...rider,terrainContact:{...rider.terrainContact,[axle]:false}}),0);
+      }
+      return {response,pitch:visual.brakePitch};
+    };
+    const level=observe(0,neutral,9,68);
+    for(const grade of [-.08,0,.08]){
+      const coast=observe(grade,neutral,9,68);
+      const stop=observe(grade,braking,9,28);
+      const drive=observe(grade,{...neutral,gas:true},1,48);
+      assert.ok(Math.abs(coast.response-level.response)<.01,vehicle+' gravity leakage');
+      assert.ok(stop.response>.6 && stop.pitch>coast.pitch+.01,vehicle+' compression');
+      assert.ok(drive.response<-.2 && drive.pitch<-.006,vehicle+' drive posture');
+    }
+  }
   verifyGrassShoulder();
   verifyClimbingParts();
   // Cross a grass strip under full throttle. The workshop value must survive
@@ -773,6 +964,6 @@ if (captureFrom) {
     wetBrakeTurn.rider.yawRate > yawDuringBrake,
     'Releasing the brake restores wet cornering stability');
 
-  console.log('Ride controls v7 climbing gearing, boost, grass entry, progressive cuts, recovery, steering symmetry, vehicle differentiation, wet friction circle, flip inertia, trail braking, wall slide, brake taps, slope holds and reverse passed.');
+  console.log('Ride controls v8 climbing gearing, boost, grass entry, progressive cuts, recovery, steering symmetry, vehicle differentiation, wet friction circle, flip inertia, trail braking, wall slide, brake taps, slope holds and reverse passed.');
   console.log('Responsive feedback, skid/surface/freewheel targets and the rainy ¥400 Dujuan finish at 30/60/120 FPS passed.');
 }

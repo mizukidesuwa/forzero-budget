@@ -9,7 +9,7 @@ import { ShadowChase } from '../race/chase.js';
 import { getOnlineChaseView, getOnlineRoom } from '../online/client.js';
 import { getShowMapComparison, mapCache, releaseMap, renderCampusMap, setShowMapComparison } from './minimap.js';
 import { mapReplay } from '../replay/map-replay.js';
-import { londonPlaces } from '../world/maps/ucl.js';
+import { getCampusProvider } from '../world/registry.js';
 import { mapDefinition } from '../data/maps.js';
 import { buildingAt } from '../world/query.js';
 import { buildCustomNetworkRoute, nearestNetworkNode } from '../world/route-builder.js';
@@ -253,9 +253,10 @@ export function createMapControls({
       setRawText(ui.mapPlace, `${isEn ? venue.enName : venue.name} · ${isEn ? meta.en : meta.zh}`);
       return;
     }
-    if (getActiveCampus() === 'ucl') {
+    const places = getCampusProvider(getActiveCampus())?.places;
+    if (places) {
       let place = null, best = 49;
-      for (const entry of londonPlaces) {
+      for (const entry of places) {
         const gap = (entry.x - x) ** 2 + (entry.z - z) ** 2;
         if (gap < best) { best = gap; place = entry; }
       }

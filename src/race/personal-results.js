@@ -1,6 +1,7 @@
 // @ts-check
 import { mapDefinition } from '../data/maps.js';
 import { recordRules } from '../data/race.js';
+import { hasExactParts, isBudgetClass } from '../data/solo-budget.js';
 import { RIDE_RULES_REVISION, isKnownRideRulesRevision } from '../data/ride-controls.js';
 import tuning from '../ride/tuning-rules.js';
 import { recordingRules, validReplay } from '../replay/replay-core.js';
@@ -35,12 +36,13 @@ export function personalGroupConditions(key) {
 /**
  * @param {Parameters<typeof routeRefForCourse>[0]} event
  * @param {string} vehicle @param {string} environmentKey @param {string} [rulesRevision]
+ * @param {import('../data/solo-budget.js').BudgetClass} [budgetClass]
  */
-export function personalConditions(event, vehicle, environmentKey, rulesRevision = RIDE_RULES_REVISION) {
+export function personalConditions(event, vehicle, environmentKey, rulesRevision = RIDE_RULES_REVISION, budgetClass = 'open') {
   const ref = routeRefForCourse(event);
   return ref?.route.mapRevision && ref.route.layout && ref.key ? {
     mapId: ref.route.campus, mapRevision: ref.route.mapRevision, routeKey: ref.key, layout: ref.route.layout,
-    vehicle, environmentKey, rulesRevision,
+    vehicle, environmentKey, rulesRevision, budgetClass,
   } : null;
 }
 
@@ -118,20 +120,18 @@ export function readGroupedPersonalResult(raw, key, currentEvent) {
   try {
     const run = /** @type {ScoredRun} */ (JSON.parse(raw));
     const score = run?.score;
-    const catalog = /** @type {Record<string, Record<string, Record<string, number>>>} */ (tuning.prices);
-    const parts = catalog[conditions.vehicle];
     if (!score || score.schemaVersion !== 1 || score.personalEligible !== true || !score.attemptId ||
         run.unranked || run.blind || run.vehicle !== conditions.vehicle || run.environment !== score.environmentKey ||
-        !Object.hasOwn(catalog, conditions.vehicle) || run.time > recordingRules(conditions.vehicle,score.routeRef?.source==='network').limit ||
+        !Object.hasOwn(tuning.prices, conditions.vehicle) || run.time > recordingRules(conditions.vehicle,score.routeRef?.source==='network').limit ||
+        score.budgetClass !== undefined && !isBudgetClass(score.budgetClass) ||
         scoreGroupKey('personal', score) !== scoreGroupKey('personal', conditions) ||
         !validResultTiming(run.time, run.splits) || !Array.isArray(run.samples) ||
         run.samples.length && !validReplay(run, run.splits.length)) return null;
 
     let reason = '';
     if (!isKnownRideRulesRevision(conditions.rulesRevision)) reason = '规则未核实';
-    else if (!score.parts || Object.keys(score.parts).length !== Object.keys(parts).length ||
-        Object.entries(parts).some(([slot, options]) => !Object.hasOwn(options, score.parts[slot]))) reason = '预算未核实';
-    else if (tuning.summarize(conditions.vehicle, score.parts).illegal) return null;
+    else if (!hasExactParts(conditions.vehicle, score.parts)) reason = '预算未核实';
+    else if (tuning.violation(conditions.vehicle, score.parts, conditions.budgetClass)) return null;
 
     const ref = score.routeRef;
     if (!ref || ref.campus !== conditions.mapId || ref.mapRevision !== conditions.mapRevision || ref.layout !== conditions.layout) return null;
@@ -146,7 +146,7 @@ export function readGroupedPersonalResult(raw, key, currentEvent) {
       const resolved = resolveRouteRef(ref, { makeNetworkCourse, makeSeedCourse, networkFor: networkForCampus });
       let event = resolved?.key === conditions.routeKey ? resolved.event : null;
       if (!event && currentEvent) {
-        const current = personalConditions(currentEvent, conditions.vehicle, conditions.environmentKey, conditions.rulesRevision);
+        const current = personalConditions(currentEvent, conditions.vehicle, conditions.environmentKey, conditions.rulesRevision, conditions.budgetClass);
         if (current && scoreGroupKey('personal', current) === scoreGroupKey('personal', conditions)) event = currentEvent;
       }
       if (!event) reason ||= '赛道布局未核实';

@@ -5,7 +5,7 @@ import { activeStage } from '../race/race-review.js';
 import { vehicleChoices } from '../ride/vehicles.js';
 import { plannedSpeed } from '../world/geometry.js';
 import { checkpointLabel, message, translate } from './language.js';
-import { gapTone, signedSeconds } from './presentation-text.js';
+import { budgetLabel, gapTone, signedSeconds } from './presentation-text.js';
 
 /** @typedef {import('../race/time-trial.js').TimeTrial} TimeTrial */
 /** @typedef {import('./scene-hud.js').HudCheckpoint} HudCheckpoint */
@@ -84,7 +84,8 @@ export function describeRaceCallout(race, { clock, online, timeLabel, friendResu
     const ai = aiRank(race);
     const rank = ai ? message`第 ${ai.rank} / ${ai.total} 名` : translate(trialMedal(race));
     const practiceBest = race.practice ? race.practiceBest.get(race.practice.key) : null;
-    const record = race.practice ? (race.record ? translate('刷新本段最佳') : message`本段最佳 ${timeLabel(practiceBest)}`) :
+    const record = race.rewoundPractice ? translate('已使用倒回，本段不计最佳') :
+      race.practice ? (race.record ? translate('刷新本段最佳') : message`本段最佳 ${timeLabel(practiceBest)}`) :
       race.saveError === 'quota' ? translate('空间已满，成绩未保存。可导出备份。') :
       online ? translate('房间成绩') : race.record ? translate('刷新当前规则最佳') :
       race.best === null ? '' : message`当前规则最佳 ${timeLabel(race.best)}`;
@@ -93,12 +94,12 @@ export function describeRaceCallout(race, { clock, online, timeLabel, friendResu
       const beats = [race.opponent, ...race.extraOpponents].filter(opponent => race.elapsed < opponent.time).length;
       duel = message`${duel}（击败 ${beats}/${1 + race.extraOpponents.length}）`;
     }
-    const result = race.unranked ? translate('娱乐改装不计榜') : ai ?
+    const result = race.challengeRun ? translate('挑战完成') : race.unranked ? translate('娱乐改装不计榜') : ai ?
       (race.aiWinCount !== null ? message`战胜 AI 累计 ${race.aiWinCount} 胜` :
         ai.rank === 1 ? translate('战胜 AI') : translate('AI 赛独立成绩')) : record;
     return {
       mode: 'done', title: translate('完赛'), value: clock, detail: [
-        duel, rank, result,
+        duel, rank, !online && !race.unranked && !race.challengeRun && !ai && race.recordBudget && budgetLabel(race.recordBudget), result,
       ].filter(Boolean).join(' '),
       action: online ? '' : translate(race.practice ? '再练本段' : '再跑一次'), review: !race.practice,
     };

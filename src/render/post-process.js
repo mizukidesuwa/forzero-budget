@@ -1,4 +1,5 @@
 // @ts-check
+import { presentationGraph } from './render-graph.js';
 
 const FULLSCREEN_VERTEX = `#version 300 es
 precision highp float;
@@ -242,10 +243,36 @@ vec3 toneAgx(vec2 uv, vec3 hdr) {
 
 // Keep the nine-probe fallback out of the full-screen tone program. Even
 // with a reduced scissor the viewport and the HDR texture have equal sizes.
-const TONE_FRAGMENT = `${PRESENT_HEADER}${AGX}
+// Keep the road, rider and turn-in points sharp. Distant samples are
+// accumulated in linear light with a foreground rejection test. Reuse the
+// resolved SSAO depth buffer without another target or full-screen pass.
+const distanceFocus = `${DEPTH}
+vec3 focusFar(vec2 uv, vec3 center) {
+  if (uClip.x<=0.) return center;
+  float z = linearize(textureLod(uDepth,uv,0.).r);
+  float amount = smoothstep(38.,148.,z);
+  if (amount<.01) return center;
+  vec2 scale = vec2(1./float(textureSize(uSource,0).x),1./float(textureSize(uSource,0).y));
+  vec2 radius = scale * (1.45*amount/900.) / scale.y;
+  vec3 sum=center;
+  float weight=1.;
+  vec2 dir=vec2(1.,0.);
+  for(int i=0;i<8;++i) {
+    vec2 p=uv+radius*dir;
+    float farWeight=smoothstep(23.,42.,linearize(textureLod(uDepth,p,0.).r));
+    sum+=textureLod(uSource,p,0.).rgb*farWeight;
+    weight+=farWeight;
+    dir=mat2(.707107,.707107,-.707107,.707107)*dir;
+  }
+  return sum/weight;
+}`;
+/** @param {boolean} advanced */
+const toneFragment = advanced => `${PRESENT_HEADER}${AGX}
+${advanced ? distanceFocus : ''}
 uniform float uOutputScale;
 void main() {
   vec3 hdr = texelFetch(uSource, ivec2(gl_FragCoord.xy), 0).rgb;
+  ${advanced ? 'hdr=focusFar(vUv,hdr);' : ''}
   pixel = vec4(toneAgx(vUv, hdr) * uOutputScale, 1.0);
 }`;
 
@@ -295,7 +322,7 @@ void main() {
  * @param {WebGL2RenderingContext} gl
  * @param {(v: string, f: string, u: string[]) => { p: WebGLProgram, u: Record<string, WebGLUniformLocation | null> }} program
  */
-export function createPostProcess(gl, program) {
+export function createPostProcess(gl, program, advanced = false) {
   gl.getExtension('EXT_color_buffer_float');
   gl.getExtension('EXT_color_buffer_half_float');
 
@@ -319,7 +346,14 @@ export function createPostProcess(gl, program) {
       ? { internalFormat: gl.RGBA16F, format: gl.RGBA, type: gl.HALF_FLOAT, isHdr: true }
       : { internalFormat: gl.RGBA8, format: gl.RGBA, type: gl.UNSIGNED_BYTE, isHdr: false };
 
+  // SwiftShader can lose separate READ/DRAW bindings when Chrome switches GPU
+  // contexts between a multisample draw and its resolve. Use the existing FXAA
+  // fallback there. Never query or stall the GPU in the frame loop.
   const supportedSamples = (() => {
+    if (advanced) {
+      const info = gl.getExtension('WEBGL_debug_renderer_info');
+      if (info && /SwiftShader/i.test(gl.getParameter(info.UNMASKED_RENDERER_WEBGL))) return [];
+    }
     try {
       const colors = Array.from(gl.getInternalformatParameter(gl.RENDERBUFFER, hdrSpec.internalFormat, gl.SAMPLES) ?? []);
       const depths = Array.from(gl.getInternalformatParameter(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, gl.SAMPLES) ?? []);
@@ -394,7 +428,10 @@ export function createPostProcess(gl, program) {
     gl.uniform1i(u.uBloom, 1);
     gl.uniform1i(u.uAo, 2);
   }
-  const tone = pass(TONE_FRAGMENT, [...hdrUniforms, 'uOutputScale'], hdrSamplers);
+  const tone = pass(toneFragment(advanced), [...hdrUniforms, 'uOutputScale','uDepth','uClip'], u=>{
+    hdrSamplers(u);
+    if(u.uDepth)gl.uniform1i(u.uDepth,4);
+  });
   const fxaaHeader = PRESENT_HEADER + 'uniform vec2 uTexel;\n';
   const cachedFxaa = pass(fxaaHeader + CACHED_PROBES + FXAA, ['uTexel', 'uToneCache'], u => gl.uniform1i(u.uToneCache, 3));
   const directFxaa = pass(fxaaHeader + DIRECT_PROBES + FXAA, [...hdrUniforms, 'uTexel'], hdrSamplers);
@@ -599,7 +636,7 @@ export function createPostProcess(gl, program) {
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, scene.color, 0);
       } else if (!scene.valid) return null;
       if (sizeChanged || effectsChanged) configureEffects(width, height, compact, effects);
-      if (!scene.samples && (mode === 'msaa' || mode === 'msaa2')) {
+      if (supportedSamples.length && !scene.samples && (mode === 'msaa' || mode === 'msaa2')) {
         scene.msaa = gl.createFramebuffer();
         scene.sampleColor = gl.createRenderbuffer();
         scene.sampleDepth = gl.createRenderbuffer();
@@ -660,10 +697,14 @@ export function createPostProcess(gl, program) {
    * @param {number} exposure @param {number} bloomStrength @param {number} aoStrength
    * @param {boolean} direct
    */
-  function drawPresent(width, height, exposure, bloomStrength, aoStrength, direct, outputScale = 1) {
+  function drawPresent(width, height, exposure, bloomStrength, aoStrength, direct, outputScale = 1, near=0, far=0) {
     const u = direct ? directFxaa() : tone();
     if (direct) gl.uniform2f(u.uTexel, 1 / width, 1 / height);
     else gl.uniform1f(u.uOutputScale, outputScale);
+    if(u.uClip) {
+      bindTex(4,near>0?scene.depthTex:whiteTex);
+      gl.uniform2f(u.uClip,near,far);
+    }
     gl.uniform1f(u.uExposure, exposure);
     gl.uniform1f(u.uBloomStrength, bloomStrength);
     gl.uniform1f(u.uAoStrength, aoStrength);
@@ -675,126 +716,159 @@ export function createPostProcess(gl, program) {
    * @param {{ tangent?: number[], near?: number, far?: number }} camera
    * @param {number} exposure @param {number} bloomStrength @param {number} aoStrength
    */
-  function present(width, height, aa, camera, exposure = 0.95, bloomStrength = 0.09, aoStrength = 0.45) {
+  function present(width, height, aa, camera, exposure = 0.95, bloomStrength = 0.09, aoStrength = 0.45, daylight=false) {
     if (!scene.valid) return false;
     const runSsao = ssao.ready && aoStrength > 0.01 && Array.isArray(camera?.tangent);
-    if (scene.samples) {
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, scene.msaa);
-      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, scene.resolve);
-      gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height,
-        gl.COLOR_BUFFER_BIT | (runSsao ? gl.DEPTH_BUFFER_BIT : 0), gl.NEAREST);
-      // Neither per-sample attachment is read again. Tile GPUs can discard both.
-      gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, sampleAttachments);
-    } else if (!runSsao) {
-      gl.invalidateFramebuffer(gl.FRAMEBUFFER, depthAttachment);
-    }
+    const fxaa=aa!=='off',useToneCache=fxaa&&toneCache.valid;
+    const focus=daylight&&advanced&&runSsao&&!scene.reduced&&(useToneCache||!fxaa);
+    const nearFocus=focus ? camera.near??.56 : 0, farFocus=focus ? camera.far??1200 : 0;
+    const aoPass=()=>ssao.pair && filters ? filters : (separate ??= occlusionPrograms(false));
+    const commands={
+      resolve() {
+        if (scene.samples) {
+          // Initialize the destination while bound to both targets. ANGLE can
+          // otherwise alias the read attachment during lazy clearing after resize.
+          gl.bindFramebuffer(gl.FRAMEBUFFER, scene.resolve);
+          gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+          gl.bindFramebuffer(gl.READ_FRAMEBUFFER, scene.msaa);
+          gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height,
+            gl.COLOR_BUFFER_BIT | (runSsao ? gl.DEPTH_BUFFER_BIT : 0), gl.NEAREST);
+        } else if (!runSsao) {
+          gl.invalidateFramebuffer(gl.FRAMEBUFFER, depthAttachment);
+        }
 
-    gl.disable(gl.DEPTH_TEST);
-    gl.bindVertexArray(null);
-
-    if (scene.reduced) {
-      // Keep UVs aligned with the original HDR texture. Tone-map just the
-      // rendered rectangle, then scale it without sampling its unused border.
-      const { viewWidth, viewHeight } = scene;
-      gl.bindFramebuffer(gl.FRAMEBUFFER, toneCache.fbo);
-      gl.viewport(0, 0, width, height);
-      gl.enable(gl.SCISSOR_TEST);
-      gl.scissor(0, 0, viewWidth, viewHeight);
-      bindTex(0, scene.color);
-      bindTex(1, whiteTex);
-      bindTex(2, whiteTex);
-      drawPresent(width, height, exposure, 0, 0, false);
-      gl.disable(gl.SCISSOR_TEST);
-      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
-      gl.blitFramebuffer(0, 0, viewWidth, viewHeight, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.LINEAR);
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
-      gl.enable(gl.DEPTH_TEST);
-      return true;
-    }
-
-    if (runSsao) {
-      const tangent = /** @type {number[]} */ (camera.tangent);
-      const near = camera.near ?? 0.56, far = camera.far ?? 1200;
-      const { first, last, paired } = ssao.pair && filters ? filters : (separate ??= occlusionPrograms(false));
-      gl.bindFramebuffer(gl.FRAMEBUFFER, ssao.raw.fbo);
-      gl.viewport(0, 0, ssao.raw.w, ssao.raw.h);
-      gl.useProgram(first.p);
-      bindTex(2, scene.depthTex);
-      gl.uniform2f(first.u.uStep, 1 / ssao.raw.w, 1 / ssao.raw.h);
-      gl.uniform2f(first.u.uTangent, tangent[0], tangent[1]);
-      gl.uniform2f(first.u.uClip, near, far);
-      if (paired) {
+        gl.disable(gl.DEPTH_TEST);
+        gl.bindVertexArray(null);
+      },
+      upscale() {
+        // Keep UVs aligned with the original HDR texture. Tone-map just the
+        // rendered rectangle, then scale it without sampling its unused border.
+        const { viewWidth, viewHeight } = scene;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, toneCache.fbo);
+        gl.viewport(0, 0, width, height);
+        gl.enable(gl.SCISSOR_TEST);
+        gl.scissor(0, 0, viewWidth, viewHeight);
         bindTex(0, scene.color);
-        gl.uniform2f(first.u.uTexel, 1 / width, 1 / height);
-      }
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-
-      if (paired) drawMiddle();
-      gl.bindFramebuffer(gl.FRAMEBUFFER, ssao.blur.fbo);
-      gl.useProgram(last.p);
-      bindTex(3, ssao.raw.tex);
-      gl.uniform2f(last.u.uStep, 1 / ssao.blur.w, 1 / ssao.blur.h);
-      gl.uniform2f(last.u.uClip, near, far);
-      if (paired) {
-        gl.viewport(0, 0, ssao.blur.w, ssao.blur.h);
-        bindTex(0, bloom.upMiddle.tex);
-        bindTex(1, bloom.nearMip.tex);
-        gl.uniform2f(last.u.uTexel, 1 / bloom.upMiddle.w, 1 / bloom.upMiddle.h);
-      }
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-    }
-
-    if (!runSsao || !ssao.pair) drawBloom(width, height);
-
-    // Reuse tone-mapped pixel centers for the five FXAA edge probes.
-    const fxaa = aa !== 'off';
-    const useToneCache = fxaa && toneCache.valid;
-    const presentAoStrength = runSsao ? aoStrength : 0;
-    const presentBloomStrength = bloom.ready ? bloomStrength : 0;
-    gl.viewport(0, 0, width, height);
-    bindTex(0, scene.color);
-    bindTex(1, bloom.ready ? (scene.compact ? bloom.nearMip.tex : bloom.upNear.tex) : whiteTex);
-    bindTex(2, runSsao ? ssao.blur.tex : whiteTex);
-    if (useToneCache) {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, toneCache.fbo);
-      drawPresent(width, height, exposure, presentBloomStrength, presentAoStrength, false, toneCacheScale);
-      bindTex(3, toneCache.tex);
-    }
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    if (useToneCache) {
-      gl.uniform2f(cachedFxaa().uTexel, 1 / width, 1 / height);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
+        bindTex(1, whiteTex);
+        bindTex(2, whiteTex);
+        drawPresent(width, height, exposure, 0, 0, false);
+        gl.disable(gl.SCISSOR_TEST);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, toneCache.fbo);
+        gl.blitFramebuffer(0, 0, viewWidth, viewHeight, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.LINEAR);
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+      },
+      occlusion() {
+        const tangent = /** @type {number[]} */ (camera.tangent);
+        const near = camera.near ?? 0.56, far = camera.far ?? 1200;
+        const {first,paired}=aoPass();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, ssao.raw.fbo);
+        gl.viewport(0, 0, ssao.raw.w, ssao.raw.h);
+        gl.useProgram(first.p);
+        bindTex(2, scene.depthTex);
+        gl.uniform2f(first.u.uStep, 1 / ssao.raw.w, 1 / ssao.raw.h);
+        gl.uniform2f(first.u.uTangent, tangent[0], tangent[1]);
+        gl.uniform2f(first.u.uClip, near, far);
+        if (paired) {
+          bindTex(0, scene.color);
+          gl.uniform2f(first.u.uTexel, 1 / width, 1 / height);
+        }
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      },
+      blur() {
+        const {last,paired}=aoPass();
+        const near=camera.near ?? .56, far=camera.far ?? 1200;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, ssao.blur.fbo);
+        gl.useProgram(last.p);
+        bindTex(3, ssao.raw.tex);
+        gl.uniform2f(last.u.uStep, 1 / ssao.blur.w, 1 / ssao.blur.h);
+        gl.uniform2f(last.u.uClip, near, far);
+        if (paired) {
+          gl.viewport(0, 0, ssao.blur.w, ssao.blur.h);
+          bindTex(0, bloom.upMiddle.tex);
+          bindTex(1, bloom.nearMip.tex);
+          gl.uniform2f(last.u.uTexel, 1 / bloom.upMiddle.w, 1 / bloom.upMiddle.h);
+        }
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      },
+      prefilter() {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, bloom.nearMip.fbo);
+        gl.viewport(0, 0, bloom.nearMip.w, bloom.nearMip.h);
+        const u = prefilter();
+        bindTex(0, scene.color);
+        gl.uniform2f(u.uTexel, 1 / width, 1 / height);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      },
+      downHalf() {
+        downsample(down(), bloom.nearMip, bloom.middleMip);
+      },
+      downQuarter() {
+        downsample(down(), bloom.middleMip, bloom.farMip);
+      },
+      upHalf() {
+        upsample(up(), bloom.farMip, bloom.middleMip, bloom.upMiddle, 0.55);
+      },
+      upFull() {
+        upsample(up(), bloom.upMiddle, bloom.nearMip, bloom.upNear, 0.52);
+      },
+      tone() {
+        const presentAoStrength = runSsao ? aoStrength : 0;
+        const presentBloomStrength = bloom.ready ? bloomStrength : 0;
+        gl.viewport(0, 0, width, height);
+        bindTex(0, scene.color);
+        bindTex(1, bloom.ready ? (scene.compact ? bloom.nearMip.tex : bloom.upNear.tex) : whiteTex);
+        bindTex(2, runSsao ? ssao.blur.tex : whiteTex);
+        if (useToneCache) {
+          gl.bindFramebuffer(gl.FRAMEBUFFER, toneCache.fbo);
+          drawPresent(width, height, exposure, presentBloomStrength, presentAoStrength, false, toneCacheScale,nearFocus,farFocus);
+          bindTex(3, toneCache.tex);
+        } else {
+          gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+          drawPresent(width, height, exposure, presentBloomStrength, presentAoStrength, fxaa,1,nearFocus,farFocus);
+        }
+      },
+      fxaa() {
+        gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+        gl.uniform2f(cachedFxaa().uTexel, 1 / width, 1 / height);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      },
+    };
+    if(advanced){
+      const graph=presentationGraph({ao:runSsao,paired:ssao.pair,bloom:bloom.ready,
+        compact:scene.compact,reduced:scene.reduced,fxaa:useToneCache,focus});
+      lastPasses=graph.steps;
+      graph.execute(commands,retire);
     } else {
-      drawPresent(width, height, exposure, presentBloomStrength, presentAoStrength, fxaa);
+      commands.resolve();
+      retire('samples');
+      if(scene.reduced)commands.upscale();
+      else {
+        const pair=runSsao&&ssao.pair;
+        if(runSsao)commands.occlusion();
+        if(runSsao&&!pair)commands.blur();
+        if(bloom.ready){
+          if(!pair)commands.prefilter();
+          if(!scene.compact){
+            commands.downHalf();
+            commands.downQuarter();
+            commands.upHalf();
+            if(pair)commands.blur();
+            else commands.upFull();
+          }
+        }
+        commands.tone();
+        if(useToneCache)commands.fxaa();
+      }
     }
     gl.enable(gl.DEPTH_TEST);
     return true;
   }
 
-  /** @param {number} width @param {number} height */
-  function drawBloom(width, height) {
-    if (!bloom.ready) return;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, bloom.nearMip.fbo);
-    gl.viewport(0, 0, bloom.nearMip.w, bloom.nearMip.h);
-    const u = prefilter();
-    bindTex(0, scene.color);
-    gl.uniform2f(u.uTexel, 1 / width, 1 / height);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-
-    // At small display sizes the quarter-size highlight prefilter already spans several output pixels.
-    if (!scene.compact) {
-      const last = drawMiddle();
-      upsample(last, bloom.upMiddle, bloom.nearMip, bloom.upNear, 0.52);
-    }
-  }
-
-  function drawMiddle() {
-    const reduce = down();
-    downsample(reduce, bloom.nearMip, bloom.middleMip);
-    downsample(reduce, bloom.middleMip, bloom.farMip);
-    const expand = up();
-    upsample(expand, bloom.farMip, bloom.middleMip, bloom.upMiddle, 0.55);
-    return expand;
+  /** @type {readonly string[]} */
+  let lastPasses=[];
+  /** @param {string} key */
+  function retire(key){
+    if(key==='samples' && scene.samples) gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER,sampleAttachments);
   }
 
   /** @param {Uniforms} u @param {Mip} src @param {Mip} dst */
@@ -823,6 +897,7 @@ export function createPostProcess(gl, program) {
     sceneScale,
     beginScene,
     present,
+    get passes(){return lastPasses;},
     get samples() { return scene.samples; },
   };
 }

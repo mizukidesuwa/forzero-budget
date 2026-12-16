@@ -15,7 +15,11 @@ function cameraProbes(query) {
   const blocked=(x,z,y)=>Boolean(wall(x,z,.3,y)) || boundary(x,z,y);
   const ground=(x,z)=>Math.max(elevation(x,z),mesh(x,z) ?? -Infinity);
   const terrain=(x,z,y)=>y<ground(x,z)+alternateCamera.terrainClearance;
-  return { blocked, ground, terrain, obstacle:(x,z,y)=>blocked(x,z,y) || terrain(x,z,y) };
+  const obstacle=(x,z,y)=>blocked(x,z,y) || terrain(x,z,y);
+  const sideObstacle=(x,z,y)=>obstacle(x,z,y) || query?.treeBlocks?.(x,z,alternateCamera.side.treeMargin);
+  const aheadObstacle=(x,z,y)=>Boolean(wall(x,z,alternateCamera.side.obstacleMargin,y-alternateCamera.side.previewDrop)) || boundary(x,z,y) ||
+    query?.treeBlocks?.(x,z,alternateCamera.side.obstacleMargin) || y<elevation(x,z)+alternateCamera.terrainClearance;
+  return { blocked, ground, terrain, obstacle, sideObstacle, aheadObstacle };
 }
 
 const selectedScene = cameraProbes();
@@ -91,9 +95,88 @@ export function createRoadsideCamera() {
   };
 }
 
-export function rideCamera(race, aspect, prior, dt, mode, reducedMotion, cameraMotion = false) {
+function sideComposition(p, f, right, lookAhead) {
+  const rules = alternateCamera.side;
+  return {
+    eye: add(p,add(scale(f,rules.forward),add(scale(right,rules.distance),[0,rules.height,0]))),
+    target: add(p,add(scale(f,lookAhead),add(scale(right,rules.across),[0,rules.lookHeight,0]))),
+  };
+}
+
+// Check a short distance up the road before the full precision sweep reaches a
+// trunk or building corner. Keep brief hits until the rider reaches the site.
+function anticipateSideClearance(focus, eye, heading, speed, prior, dt, hit) {
+  const rules = alternateCamera.side;
+  const distance = Math.min(rules.advanceLimit, speed * rules.advanceSeconds);
+  if (prior?.sideHeading === undefined || distance < .2) return {sideAhead:1, sideHold:0};
+  const turn = heading - prior.sideHeading;
+  const yawRate = dt > 0 ? clamp(Math.atan2(Math.sin(turn), Math.cos(turn)) / dt, -rules.maxTurnRate, rules.maxTurnRate) : 0;
+  const time = distance / speed;
+  const bend = yawRate * time;
+  const origin = add(focus,scale(headingVector(heading + bend * .5),distance));
+  const f = headingVector(heading + bend);
+  const end = add(origin,add(scale(f,rules.forward),scale(unitRight(f),rules.distance)));
+  end[1] = eye[1];
+  let sideHold = Math.max(0,(prior.sideHold ?? 0)-dt);
+  let sideAhead = sideHold ? prior.sideAhead : 1;
+  const steps = 16;
+  for (let i = 1; i <= steps; i++) {
+    if (!probe(origin,end,hit,i/steps)) continue;
+    const bound = Math.max(rules.previewMinArm,(i-1)/steps);
+    if (bound <= sideAhead) {
+      sideAhead = bound;
+      sideHold = time;
+    }
+    break;
+  }
+  return {sideAhead,sideHold};
+}
+
+function trackingCamera(race, aspect, prior, dt, reducedMotion, probes) {
+  const rules = alternateCamera.side, portrait = aspect < 1;
+  // Track the same interpolated pose as the wheels. Damping a world-space
+  // position would let a fast rider escape the frame on the outside of turns.
+  const { position:p, heading } = race.interpolatedRiderPose?.() ?? race.rider;
+  const lag = (prior?.sideHeading ?? heading) - heading;
+  const decay = Math.exp(-dt * rules.turnResponse);
+  const sideHeading = heading + clamp(Math.atan2(Math.sin(lag),Math.cos(lag)) * decay, -rules.maxLag, rules.maxLag);
+  const forward = headingVector(sideHeading);
+  const speed = clamp(race.rider.speed / rules.leadSpeed, 0, 1);
+  const lead = reducedMotion ? 0 : mix(prior?.sideLead ?? speed, speed, 1 - decay);
+  const look = portrait ? rules.portraitLookAhead + rules.portraitLead * lead : rules.lookAhead + rules.lead * lead;
+  const frame = sideComposition(p, forward, unitRight(forward), look);
+  const focus = add(p,[0,rules.focusHeight,0]);
+
+  // Pull in on the same side of the road, preserving height and screen
+  // direction. A second ray checks the raised view under decks and eaves.
+  const clear = avoidObstacle(focus,frame.eye,probes.sideObstacle);
+  const reach = clear === frame.eye ? 1 : Math.hypot(clear[0]-p[0],clear[2]-p[2]) / Math.hypot(rules.distance,rules.forward);
+  const {sideAhead,sideHold} = anticipateSideClearance(focus,frame.eye,sideHeading,race.rider.speed,prior,dt,probes.aheadObstacle);
+  const previous = prior?.sideArm ?? 1;
+  const approach = Math.max(sideAhead,previous - dt * rules.approachRate);
+  const arm = Math.min(reach,approach,mix(previous,1,1-Math.exp(-dt * rules.recovery)));
+  let {eye,target} = frame;
+  if (arm < 1) {
+    const closer = lerpPoint(focus,eye,arm);
+    closer[1] = eye[1] + (1-arm)**2 * (portrait ? rules.portraitLift : rules.clearanceLift);
+    eye = avoidObstacle(focus,closer,probes.sideObstacle);
+    target = lerpPoint(focus,target,arm * arm);
+    if (eye[0] === target[0] && eye[2] === target[2]) {
+      eye = closer;
+      target = add(focus,scale(unitRight(forward),-.1));
+    }
+  }
+  const fov = portrait ? rules.portraitFov : rules.fov;
+  return { ...cameraProjection(eye,target,aspect,fov,.56,false), sideHeading, sideLead:lead, sideArm:arm, sideAhead, sideHold };
+}
+
+export function rideCamera(race, aspect, prior, dt, mode, reducedMotion, cameraMotion = false, motion) {
   const rider = race.rider;
+  const shift = reducedMotion ? 0 : motion?.weightShift ?? 0;
+  const settle = reducedMotion ? 0 : clamp((motion?.frontTravel ?? 0) * .55 + (motion?.rearTravel ?? 0) * .35 +
+    (motion?.brakePitch ?? 0) * .40, -.045, .06);
   const probes = probesFor(race.worldQuery);
+  if (mode === 'side') return trackingCamera(race, aspect, prior, dt, reducedMotion, probes);
   const f = headingVector(rider.heading), s = unitRight(f), p = rider.position;
   const portrait = aspect < 1, postcard = mode === 'third' && race.phase === 'free' && !race.moved;
   if (mode === 'first') {
@@ -107,15 +190,17 @@ export function rideCamera(race, aspect, prior, dt, mode, reducedMotion, cameraM
     const gaze = mix(prior?.gaze ?? slope, slope, response);
     const turning = clamp((rider.yawRate ?? 0) * rules.leadSeconds, -rules.maxLead, rules.maxLead);
     const lead = reducedMotion ? 0 : mix(prior?.lead ?? 0, turning * clamp(rider.speed / rules.leadSpeed, 0, 1), response);
-    const posture = (rider.stand ?? 0) * rules.standRise - (rider.tuck ?? 0) * rules.tuckDrop;
+    const posture = (rider.stand ?? 0) * rules.standRise - (rider.tuck ?? 0) * rules.tuckDrop -
+      settle - Math.max(0,shift) * .038;
     const lift = reducedMotion ? 0 : mix(prior?.lift ?? 0, posture, response);
     const origin = add(p, [0, (heights[rider.vehicle] ?? heights.bike) + lift, 0]);
-    const eye = avoidObstacle(origin, add(origin, scale(f, forward)),probes.obstacle);
+    const reach = reducedMotion ? 0 : mix(prior?.reach ?? 0, shift * (rider.vehicle === 'chair' ? .032 : .095), response);
+    const eye = avoidObstacle(origin, add(origin, scale(f, forward+reach)),probes.obstacle);
     const drift = clamp((rider.slideAngle ?? 0) * .35, -.23, .23);
     const travel = reducedMotion ? 0 : mix(prior?.travel ?? drift, drift, response);
     const target = add(eye, scale(headingVector(rider.heading + lead + travel), look));
     target[1] += Math.tan(gaze - rules.gazeDown) * look;
-    return { ...cameraProjection(eye, target, aspect, portrait ? rules.portraitFov : rules.fov, near, false), gaze, lead, lift, travel };
+    return { ...cameraProjection(eye, target, aspect, portrait ? rules.portraitFov : rules.fov, near, false), gaze, lead, lift, reach, travel };
   }
   let eye, target, roll = 0, elastic = 0;
   if (mode === 'second') {
@@ -123,8 +208,7 @@ export function rideCamera(race, aspect, prior, dt, mode, reducedMotion, cameraM
     eye = add(p, add(scale(f, forward), add(scale(s, side), [0, height, 0])));
     target = add(p, [0, lookHeight, 0]);
   } else if (postcard) {
-    eye = add(p,add(scale(f,2.35),add(scale(s,8.9),[0,4.15,0])));
-    target = add(p,add(scale(f,portrait ? .0 : -1.05),add(scale(s,-3.12),[0,1.64,0])));
+    ({eye,target} = sideComposition(p, f, s, portrait ? 0 : alternateCamera.side.lookAhead));
   } else {
     const rules = alternateCamera.third;
     const distance = portrait ? rules.portraitDistance : rules.distance;
@@ -147,7 +231,9 @@ export function rideCamera(race, aspect, prior, dt, mode, reducedMotion, cameraM
       const response = 1 - Math.exp(-rules.motionResponse * dt);
       roll = mix(prior?.roll ?? 0, -turn * rules.maxRoll, response);
       elastic = mix(prior?.elastic ?? 0, clamp(acceleration / rules.elasticAcceleration, -1, 1) * rules.maxElasticOffset, response);
-      eye = add(eye, scale(f, -elastic));
+      eye = add(eye, scale(f, -elastic + shift * .105));
+      eye[1] -= settle * .68;
+      target[1] -= settle * .85;
       target = add(target, scale(s, turn * rules.apexOffset));
     }
   }
@@ -172,7 +258,7 @@ export function rideCamera(race, aspect, prior, dt, mode, reducedMotion, cameraM
   if (eye[0] === target[0] && eye[2] === target[2]) {
     target = add(target, scale(f, mode === 'second' ? -1 : 1));
   }
-  const fov = postcard ? (portrait ? .88 : .81) : (portrait ? 1.01 : .96);
+  const fov = postcard ? (portrait ? alternateCamera.side.portraitFov : alternateCamera.side.fov) : (portrait ? 1.01 : .96);
   return { ...cameraProjection(eye, target, aspect, fov, .56, postcard, roll), roll, elastic, speed: rider.speed };
 }
 

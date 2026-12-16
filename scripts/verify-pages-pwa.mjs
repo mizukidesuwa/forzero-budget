@@ -83,6 +83,8 @@ try {
   assert.deepEqual(manifest.icons.map(icon=>icon.sizes),['192x192','512x512']);
   await page.evaluate(`(async()=>{
     const f=__FORZERO__;
+    localStorage.setItem('szu-litchi-bike-1','prior-installation');
+    localStorage.setItem('forzero-language','zh-CN');
     f.openSettings();
     const setting=f.ui.settingsLanguage;
     setting.value='en'; setting.dispatchEvent(new Event('change'));
@@ -94,8 +96,8 @@ try {
     f.closeSettings();
     await caches.open('unrelated-app-cache');
   })()`);
-  assert.equal(await page.evaluate("localStorage.getItem('forzero-language')"),'en');
-  const save = await page.evaluate("localStorage.getItem('szu-litchi-bike-1')");
+  assert.equal(await page.evaluate("localStorage.getItem('forzero-install:desktop-6:forzero-language')"),'en');
+  const save = await page.evaluate("localStorage.getItem('forzero-install:desktop-6:szu-litchi-bike-1')");
   assert.equal(JSON.parse(save).gears,'short');
 
   offline = true;
@@ -109,7 +111,7 @@ try {
     f.ui.settingsGraphicsQuality.dispatchEvent(new Event('change'));
     f.closeSettings();
   })()`);
-  assert.equal(await page.evaluate("localStorage.getItem('szu-litchi-bike-1')"),save);
+  assert.equal(await page.evaluate("localStorage.getItem('forzero-install:desktop-6:szu-litchi-bike-1')"),save);
   assert.equal(await page.evaluate("fetch('/forzero-budget/online/time').then(response=>response.status)"),503);
 
   offline = false;
@@ -130,7 +132,8 @@ try {
   await next.navigate(site+'index.html?updated-offline');
   await next.wait(`globalThis.__FORZERO__?.ready && location.search==='?updated-offline' &&
     document.title.includes(${JSON.stringify(version)})`);
-  assert.equal(await next.evaluate("localStorage.getItem('szu-litchi-bike-1')"),save);
+  assert.equal(await next.evaluate("localStorage.getItem('forzero-install:desktop-6:szu-litchi-bike-1')"),save);
+  assert.deepEqual(await next.evaluate("[localStorage.getItem('szu-litchi-bike-1'),localStorage.getItem('forzero-language')]"),['prior-installation','zh-CN']);
   assert.equal(await next.evaluate("document.documentElement.lang"),'en');
   assert.equal(await next.evaluate('__FORZERO__.race.bike.gears'),'short');
   assert.equal(await next.evaluate('__FORZERO__.preferences.graphicsQuality'),'clear');

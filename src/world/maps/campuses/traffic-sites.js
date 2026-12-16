@@ -1,9 +1,7 @@
 // @ts-check
 // Each avenue follows one surveyed at-grade link. Paths in a choice share
 // the same approach and diverge only at connected junctions.
-/** @typedef {{via:string, allow:('stop'|'works')[], fraction:number}} StopSite */
-/** @typedef {{sites:StopSite[], trips:string[][], gates:string[][]}} District */
-/** @type {Record<string,District>} */
+/** @type {Record<string,import('../../../data/campus-events.js').EncounterDistrict>} */
 export const districts = {
   whut:{
     sites:[

@@ -19,7 +19,7 @@ import { isSoftwareRenderer, openTestBrowser } from './browser-runner.mjs';
 
 const missingBudget = spawnSync(process.execPath, ['--input-type=module', '-e', `
   import { mapDefinition, registerMapDefinition } from './src/data/maps.js';
-  registerMapDefinition({ ...mapDefinition('szu'), id: 'missing-budget' });
+  registerMapDefinition({ ...mapDefinition('whut'), id: 'missing-budget' });
   await import('./scripts/verify-map-assets-perf.mjs');
 `], { cwd: resolve(import.meta.dirname, '..'), encoding: 'utf8' });
 assert.equal(missingBudget.status, 1);
@@ -164,6 +164,7 @@ console.log('Map catalogue, legacy records, exact-revision views, stable landmar
 if (!process.argv.includes('--browser')) process.exit(0);
 const root = resolve(import.meta.dirname, '..');
 const browserFixture = `
+  import './src/ui/retired-charts.js';
   import { installHarbor } from './scripts/fixtures/harbor-map.mjs';
   import { mapDefinition } from './src/data/maps.js';
   import { worldState } from './src/core/state.js';

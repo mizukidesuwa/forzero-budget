@@ -1,5 +1,6 @@
 // @ts-check
 import { getActiveCampus, setActiveCampus, worldState } from '../core/state.js';
+import { startingMapId } from '../data/maps.js';
 import { clearWorldShapes, sceneLists } from '../world/geometry.js';
 import { buildRidingScene } from '../world/scene-builder.js';
 import { prepareRoomMapReturn } from '../world/map-packages.js';
@@ -51,7 +52,7 @@ export function loadTravelDestination(destination, prepare) {
   }
 }
 
-/** The current scene stays alive through validation and upload. Only room exits may fall back to SZU.
+/** Keep the active scene through validation and upload. Only room exits may fall back to the starting map.
  * @template T
  * @param {{initial:T, upload:(mapId:string)=>T, dispose:(scene:T)=>void}} adapters
  */
@@ -78,8 +79,9 @@ export function createWorldLifecycle({ initial, upload, dispose }) {
       try {
         next = prepare(destination, returning, validate);
       } catch (error) {
-        if (!returning || destination === 'szu') throw error;
-        next = prepare('szu', true, validate);
+        const fallback = startingMapId();
+        if (!returning || destination === fallback) throw error;
+        next = prepare(fallback, true, validate);
       }
       const previous = current;
       current = next;

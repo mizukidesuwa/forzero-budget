@@ -1,3 +1,4 @@
+import '../../data/retired-maps.js';
 import { campusJunctions, createEntranceGround, drawEntrances, entrances, inGateMouth, nearWestMedian } from './szu/entrances.js';
 import {
   CITY_ASPHALT, ROAD_Y, TAU, UP, WATER_Y, add, choose, clamp, cross, dot, lerpPoint,
@@ -18,6 +19,7 @@ import {
 } from '../geometry.js';
 import { groundCover, szuGateGround } from '../../data/map-assets.js';
 import { registerCampus } from '../registry.js';
+import { shenzhenSeedRoads } from './szu/network.js';
 import { mapDefinition } from '../../data/maps.js';
 import {
   buildSzuShortcutVisuals, indexGroundSurfaces, lawnPatch, pavedGroundAt,
@@ -1971,17 +1973,24 @@ function szuSafeToRide(x, z, exploring = false, skipHazard = false, scene = worl
   return (skipHazard || lakeClearance(x, z) > .25) && !szuBuildingAt(x, z, .38, 0, scene) && !treeBlocks(x, z, .28, scene);
 }
 
+// Archived courses are built when the provider is imported, even when the
+// current world is a different map. Their gate widths use their own roads.
+const timingRoads = { activeCampus: 'szu', indexedRoads: null };
 function szuTimingSpan(frame, cityAccess, fallback, minimum = 0) {
   const span = cityAccess ? publicGateSpan(frame) : null;
   if (span) return { ...span, half: Math.max(-span.minCross, span.maxCross) };
   if (cityAccess && !span && onParkWalk(frame.p[0], frame.p[2])) return { half: 1.95 };
-  const hit = nearestStreet(frame.p[0], frame.p[2]);
+  const hit = nearestStreet(frame.p[0], frame.p[2], null, timingRoads);
   return { half: Math.max(minimum, (hit.street?.width ?? fallback) + .34) };
 }
 
 const szuCampusInfo = mapDefinition('szu').display;
 
 registerCampus('szu', {
+  buildNetwork: shenzhenSeedRoads,
+  seedGrade: hillGrade,
+  requiresCityAccess: path => path.rows.some(({ p: [x, , z] }) => !inCampus(x, z)),
+  inCampus,
   groundCover: groundCover.campus,
   getReflectionBounds: () => basinReflectionBounds,
   clearReflectionsOnly: true,

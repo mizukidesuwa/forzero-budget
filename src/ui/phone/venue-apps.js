@@ -1,5 +1,5 @@
 // @ts-check
-import { VENUE_CATEGORY_META, venueLedgerSummary } from '../../data/map-venues.js';
+import { VENUE_CATEGORY_META, venueAmount, venueLedgerSummary } from '../../data/map-venues.js';
 import { button } from './shell.js';
 
 /** @typedef {import('./shell.js').PhoneApp} PhoneApp */
@@ -22,7 +22,7 @@ export function venuesApp(read, en) {
       const data = read();
       if (!data) return;
       const isEn = en();
-      const summary = venueLedgerSummary(data.ledger, isEn);
+      const summary = venueLedgerSummary(data.ledger, isEn,data.mapId);
 
       const tabHeading = document.createElement('small');
       tabHeading.textContent = summary.count
@@ -39,7 +39,7 @@ export function venuesApp(read, en) {
           .map(p => {
             const vName = isEn ? (p.enVenueName ?? p.venueName) : p.venueName;
             const iName = isEn ? (p.enItemName ?? p.itemName) : p.itemName;
-            return `${vName} · ${iName}  ${p.price > 0 ? '¥' + p.price : (isEn ? 'Free' : '免费')}`;
+            return `${vName} · ${iName}  ${p.price > 0 ? venueAmount(data.mapId,p.price) : (isEn ? 'Free' : '免费')}`;
           })
           .join('\n');
         root.append(receipt);

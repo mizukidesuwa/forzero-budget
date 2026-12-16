@@ -14,9 +14,11 @@ import { buildIdentity } from './build-manifest.mjs';
 import { openTestBrowser } from './browser-runner.mjs';
 import { createRideServer, loadStaticAssets } from '../server/server.mjs';
 import { prepareHostedMap } from '../server/map-packages.mjs';
-import { mapDefinitions } from '../src/data/maps.js';
+import { isRetiredMapId, mapDefinitions } from '../src/data/maps.js';
+import { installStoragePrefix } from '../src/core/browser-storage.js';
 import { buildRidingScene, coursesByCampus, setActiveCampus, setStorage } from '../src/test-exports.js';
-import { installMapPackage } from '../src/world/map-packages.js';
+import '../src/world/bundled-maps.js';
+import { installMapPackage, installedMapPackagesKey } from '../src/world/map-packages.js';
 import { rideCourse } from './lib/drive-course.mjs';
 
 const { id } = buildIdentity(JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8')));
@@ -197,7 +199,9 @@ try {
 
   const assets = await loadStaticAssets(pathToFileURL(resolve(process.env.FORZERO_RELEASE_DIR ?? 'dist-v2/desktop','index.html')));
   const hosted = prepareHostedMap(JSON.stringify(exported));
-  const builtIn = mapDefinitions().filter(map => map.id!==hosted.id);
+  const builtIn = mapDefinitions().filter(map => map.id!==hosted.id && !isRetiredMapId(map.id));
+  assert.equal(builtIn.length,6);
+  const storedMaps = `localStorage.getItem(${JSON.stringify(installStoragePrefix('desktop-6')+installedMapPackagesKey)})`;
   server = createRideServer({assets,maps:builtIn,iceServers:[]});
   server.listen(0,'127.0.0.1');
   await once(server,'listening');
@@ -205,6 +209,8 @@ try {
   async function game(pack) {
     const app = await page(origin,true);
     await app.wait('globalThis.__FORZERO__?.ready===true','Game startup');
+    assert.equal(await app.evaluate('__FORZERO__.activeCampus'),'tai-tam-tuk');
+    assert.equal(await app.evaluate(storedMaps),null);
     if (!pack) return app;
     await app.evaluate(`(() => {
       const f=__FORZERO__; f.stage.style.display='none'; f.openSettings();
@@ -214,6 +220,7 @@ try {
       input.files=upload.files; input.dispatchEvent(new Event('change'));
     })()`);
     await app.wait("document.getElementById('mapPackageStatus').textContent.includes('已安装')",'Import editor export in game');
+    assert.equal(JSON.parse(await app.evaluate(storedMaps))[0].id,pack.id);
     await app.evaluate('__FORZERO__.closeSettings()');
     return app;
   }
@@ -255,7 +262,7 @@ try {
   await peer.evaluate("Object.defineProperty(crypto,'subtle',{value:undefined})");
   await submitJoin(peer);
   await peer.wait('__FORZERO__.onlineRoom?.course && __FORZERO__.onlineRoom.clockReady','Guest receives and rebuilds the room map');
-  assert.equal(await peer.evaluate("localStorage.getItem('szu-litchi-map-content-v1')"),null);
+  assert.equal(await peer.evaluate(storedMaps),null);
   for (const app of [host,peer]) {
     await app.wait("__FORZERO__.onlineRoom.peers.size===1 && [...__FORZERO__.onlineRoom.peers.values()].some(p=>p.channel?.readyState==='open')",'Authored room WebRTC');
     await app.evaluate('__FORZERO__.ui.onlineReady.click()');
@@ -294,9 +301,9 @@ try {
   })()`);
   await peer.wait('globalThis.qaLeaveBoundary===true','Hold peer at frame boundary before leaving room map');
   await peer.evaluate('__FORZERO__.ui.onlineLeave.click(); globalThis.qaResumeAfterLeave();');
-  await peer.wait("!__FORZERO__.onlineRoom && __FORZERO__.activeCampus==='szu' && !__FORZERO__.pendingCampus && globalThis.qaLeaveFrames>=12",'Guest returns cleanly to their local map without stopping animation frames');
+  await peer.wait("!__FORZERO__.onlineRoom && __FORZERO__.activeCampus==='tai-tam-tuk' && !__FORZERO__.pendingCampus && globalThis.qaLeaveFrames>=12",'Guest returns cleanly to their local map without stopping animation frames');
   assert.deepEqual(await peer.evaluate('globalThis.qaLeaveErrors'),[]);
-  assert.equal(await peer.evaluate("localStorage.getItem('szu-litchi-map-content-v1')"),null);
+  assert.equal(await peer.evaluate(storedMaps),null);
   console.log('Offline editor passed file:// editing, import and finish, and room map upload, automatic guest load, conflict rejection, launch and cleanup.');
 } finally {
   await browser?.close();

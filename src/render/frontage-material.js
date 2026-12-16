@@ -14,6 +14,11 @@ vec3 frontageColor(vec3 wall) {
   vec2 footprint = fwidth(uv);
   vec2 aa = clamp(footprint*.55,vec2(.0006),vec2(.22));
   float pitch = max(footprint.x,footprint.y);
+#ifdef LOCAL_SKY
+  // Resolve small, distant window bays to the average facade colour
+  // before they can compete with road markings or shimmer while riding.
+  if(uDaylight) pitch=max(pitch,.27*smoothstep(108.,370.,length(uEye-vWorld)));
+#endif
   vec2 p = fract(uv)-.5;
   bool curtain = family == ${material.curtainWall}.0;
   bool metal = curtain || family == ${material.steel}.0 || family == ${material.louvre}.0;
@@ -83,6 +88,11 @@ vec3 frontageColor(vec3 wall) {
     occupied = smoothstep(.27,.61,seed)*uAtmosphere.y*(1.-uDormBlackout);
     glass *= 1.-.74*uDormBlackout;
   }
+#ifdef LOCAL_SKY
+  float office = smoothstep(.69,.86,seed)*smoothstep(.32,.63,hash(floor(uv*vec2(.25,1.))+vWallSeed));
+  occupied = max(occupied,office*(.58+.42*hash(floor(uv)+2.))*uAtmosphere.z*(residence?1.-uDormBlackout:1.));
+  if (curtain) glass += vec3(.03,.095,.14)*smoothstep(-.08,.24,-viewDir.y);
+#endif
   glass = mix(glass,vec3(1.89,1.26,.62)*(1.+q.y*.34),occupied);
   glass *= 1.-.24*smoothstep(size.y-.10-aa.y,size.y+aa.y,p.y);
   vec2 bars = abs(q-vec2(0.,shop?.19:arch?size.y-(arcade?.78:.50)*size.x:.034));

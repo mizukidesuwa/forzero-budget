@@ -1,7 +1,9 @@
 import { getActiveCampus, getPreferences, getStorage, worldState } from '../core/state.js';
+import { platform } from '../core/platform.js';
 import { mapDefinition, mapDefinitions } from '../data/maps.js';
-import { districtChaseRules, districtScene, districtScenes, districtSceneReference, UCL_DISTRICT_SCENE } from '../data/modes.js';
+import { districtChaseRules, districtScene, districtScenes, districtSceneReference } from '../data/modes.js';
 import { districtReplayRules } from '../data/district-replay.js';
+import { rideModeNames, selectedRideMode } from '../data/ride-controls.js';
 import { isOnlineChaseRoom, onlineChaseNextHunterId } from '../race/online-chase.js';
 import { knownWeather, weatherChoices } from '../render/atmosphere.js';
 import { workshopBudget } from '../ride/budget.js';
@@ -24,7 +26,7 @@ import {
 const ONLINE_HOST_KEY = 'szu-litchi-online-host-1';
 
 export function onlineSite() {
-  return /^https?:$/.test(location.protocol);
+  return platform.localServices && /^https?:$/.test(location.protocol);
 }
 
 export function loadOnlineHost() {
@@ -250,6 +252,18 @@ export function createOnlineRoomDialog({ ui, districtReplayUi, roomRulesForm, en
     if (engine.hasDistrictReplay(selected)) list.value = selected;
   }
 
+  function populateDistrictScenes() {
+    const select = ui.onlineDistrictScene;
+    if (!select) return;
+    const scenes = districtScenes();
+    const names = scenes.map(scene => translate(mapDefinition(scene.mapId, scene.mapRevision).display.name));
+    if (select.options.length === scenes.length && scenes.every((scene, i) =>
+      select.options[i].value === scene.sceneId && select.options[i].textContent === names[i])) return;
+    const selected = select.value;
+    select.replaceChildren(...scenes.map((scene, i) => new Option(names[i], scene.sceneId)));
+    select.value = scenes.some(scene => scene.sceneId === selected) ? selected : districtScene().sceneId;
+  }
+
   function populateLobbyMaps(campus) {
     const select = ui.onlineLobbyCampus;
     const choices = mapDefinitions().filter(map => map.online.length && coursesByCampus[map.id]);
@@ -320,7 +334,7 @@ export function createOnlineRoomDialog({ ui, districtReplayUi, roomRulesForm, en
     ui.onlineLobby.hidden = !session;
     ui.onlineSetup.hidden = Boolean(session);
     const hasHost = Boolean(ui.onlineHostInput.value.trim());
-    const isStaticPages = location.hostname.endsWith('.github.io');
+    const isStaticPages = !platform.localServices || location.hostname.endsWith('.github.io');
     const canCreate = onlineAppMode || (onlineSite() && !isStaticPages);
     const canJoin = hasHost || (onlineSite() && !onlineAppMode && !isStaticPages);
     ui.onlineCreate.disabled = busy || !canCreate || !window.RTCPeerConnection;
@@ -336,6 +350,7 @@ export function createOnlineRoomDialog({ ui, districtReplayUi, roomRulesForm, en
       ui.onlinePlayers.replaceChildren();
       ui.onlineHostHint.hidden = true;
       ui.onlineHostControls.hidden = true;
+      if (district) populateDistrictScenes();
       ui.onlineDistrictHelp.hidden = !district;
       if (ui.onlineDistrictRow) ui.onlineDistrictRow.hidden = !district;
       updateTuningBanner(null);
@@ -359,9 +374,14 @@ export function createOnlineRoomDialog({ ui, districtReplayUi, roomRulesForm, en
     const traffic = translate({ off: '关闭', sparse: '稀疏', standard: '标准', rush: '高峰' }[knownTraffic(state.traffic)]);
     const collision = translate(state.collision ? '开' : '关');
     const vehicleRules = message`改车 ${state.tuningSeconds ?? 0}s ${roomBudgetLabel(state)} ${translate(tuning190.roomAllowsIllegal(state) ? '允许违禁配件' : '禁止违禁配件')}`;
-    const ruleTags = message`${vehicleRules} 车流 ${traffic} 碰撞箱 ${collision} ${wLabel} ${translate(knownWindMode(state.windMode) === 'steady' ? '恒定' : '阵风')}`;
+    const mode = selectedRideMode(getPreferences(), state.rideModeRule);
+    ui.onlinePersonalRideMode.value = mode;
+    ui.onlinePersonalRideMode.disabled = busy || state.rideModeRule !== 'free' || state.phase === 'race';
+    const handling = translate(rideModeNames[mode]);
+    const modeLabel = translate(state.rideModeRule === 'free' ? '玩家自选' : '房主指定') + ' · ' + handling;
+    const ruleTags = modeLabel + '  ' + message`${vehicleRules} 车流 ${traffic} 碰撞箱 ${collision} ${wLabel} ${translate(knownWindMode(state.windMode) === 'steady' ? '恒定' : '阵风')}`;
     if (district) {
-      getApp().setText(ui.onlineBike, '跑者过任一触发区后任选出口撤离。第二轮换边。');
+      getApp().setText(ui.onlineBike, modeLabel + '  ' + translate('跑者过任一触发区后任选出口撤离。第二轮换边。'));
     } else if (state.format === 'triathlon') {
       const rotation = state.vehicleRotation ?? ['bike', 'chair', 'trail'];
       const total = state.roundsTotal ?? rotation.length;
@@ -468,10 +488,10 @@ export function createOnlineRoomDialog({ ui, districtReplayUi, roomRulesForm, en
     engine.setNotice('');
     showMessage('');
     if (!window.RTCPeerConnection) engine.setNotice('这个浏览器无法建立 WebRTC 连接。');
-    else if (!session && !isAppMode() && !onlineSite()) {
-      engine.setNotice('当前为离线网页模式，无法在本机建房。请通过「启动游戏.bat」打开游戏（Windows 完整版已内置 Node.js，或自备 Node.js 22+）；若要加入好友，请填入房主 IP 和房间码。');
-    } else if (!session && !isAppMode() && location.hostname.endsWith('.github.io')) {
+    else if (!session && !isAppMode() && (!platform.localServices || location.hostname.endsWith('.github.io'))) {
       engine.setNotice('网页版不能建房。用桌面版「启动游戏.bat」建房，或填 HTTPS 房主地址加入。');
+    } else if (!session && !isAppMode() && !onlineSite()) {
+      engine.setNotice('当前为离线网页模式，无法在本机建房。请通过「启动游戏.bat」打开游戏（Windows 完整版已内置 Node.js，或自备 Node.js 22+）；若要加入好友，请填入房主 IP 和房间码。');
     }
     render();
     ui.onlineDialog.showModal();
@@ -503,6 +523,10 @@ export function createOnlineRoomDialog({ ui, districtReplayUi, roomRulesForm, en
       getApp().focusStage();
     });
     ui.onlineCreate.addEventListener('click', () => void onJoin());
+    ui.onlinePersonalRideMode.addEventListener('change', () => {
+      if (!ui.onlinePersonalRideMode.disabled) getApp().setPersonalRideMode(ui.onlinePersonalRideMode.value);
+      render();
+    });
     ui.onlineJoinForm.addEventListener('submit', event => {
       event.preventDefault();
       const code = ui.onlineCodeInput.value.trim().toUpperCase();
@@ -563,8 +587,8 @@ export function createOnlineRoomDialog({ ui, districtReplayUi, roomRulesForm, en
 
   function selectedDistrictConfig() {
     const chosenSceneId = ui.onlineDistrictScene?.value;
-    const selectedScene = districtScenes().find(scene => scene.sceneId === chosenSceneId) ?? districtScene(UCL_DISTRICT_SCENE);
-    const selectedRef = selectedScene ? districtSceneReference(selectedScene) : UCL_DISTRICT_SCENE;
+    const selectedScene = districtScenes().find(scene => scene.sceneId === chosenSceneId) ?? districtScene();
+    const selectedRef = selectedScene && districtSceneReference(selectedScene);
     return { selectedScene, selectedRef };
   }
 

@@ -6,7 +6,8 @@ import { createWorldQuery } from '../world/query.js';
 
 /**
  * @typedef {{ id: string, from: string, to: string, path: unknown, start: number, end: number, span: number, entry: number[], exit: number[] }} EvadeEdge
- * @typedef {{ points: Record<string, readonly number[]>, edges: Map<string, EvadeEdge[]>, elevated?: (edge:EvadeEdge)=>boolean }} EvadeNetwork
+ * @typedef {{ points: Record<string, readonly number[]>, edges: Map<string, EvadeEdge[]>,
+ *   navigationEdgeIds?: readonly string[], elevated?: (edge:EvadeEdge)=>boolean }} EvadeNetwork
  * @typedef {{ position: number[], heading: number, speed: number, travel: number, steering: number, progressRatio: number, escaped: boolean }} EvaderPose
  */
 
@@ -35,9 +36,12 @@ export function createNetworkEvader({ network, campus, startPos, targetSpeed, ma
 
   let startNode = null;
   let bestD2 = Infinity;
+  // Snap to the same connected roads as guidance. A nearer isolated
+  // walkway can otherwise trap the runner in a few metres of backtracking.
+  const navigable = network.navigationEdgeIds && new Set(network.navigationEdgeIds);
   for (const [id, pt] of Object.entries(network.points ?? {})) {
     const outgoing = network.edges?.get(id);
-    if (!outgoing?.length) continue;
+    if (!outgoing?.length || (navigable && !outgoing.some(edge => navigable.has(edge.id)))) continue;
     const d2 = (pt[0] - startPos[0]) ** 2 + (pt[1] - startPos[2]) ** 2;
     if (d2 < bestD2) {
       bestD2 = d2;

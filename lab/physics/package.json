@@ -1,0 +1,7 @@
+{
+  "name": "forzero-six-physics",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "node build.mjs", "test": "node verify.mjs" },
+  "dependencies": { "jolt-physics": "1.1.2" }
+}

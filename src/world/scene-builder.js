@@ -6,18 +6,19 @@ import { getCampusProvider } from './registry.js';
 import { buildCommute } from './commute.js';
 import { clearWorldShapes, commuters, foliage, masonry, road, scenery, terrain, urban, sceneLists, worldShapes } from './geometry.js';
 import { SceneShape } from '../core/shape.js';
-import { mapDefinition, mapDefinitions } from '../data/maps.js';
+import { mapDefinition, mapDefinitions, startingMapId } from '../data/maps.js';
 import './maps/shunde.js';
 import './maps/shunde2.js';
-import './maps/szu.js';
-import './maps/ucl.js';
 import './maps/gdut.js';
 import './maps/zzu.js';
 import './maps/whut.js';
+import './maps/yuehai.js';
+import './maps/bloomsbury.js';
 
 export const campuses = Object.create(null);
 export const coursesByCampus = Object.create(null);
 export const courseByCampus = Object.create(null);
+export let courses;
 
 worldState.campuses = campuses;
 worldState.coursesByCampus = coursesByCampus;
@@ -44,10 +45,10 @@ export function refreshPlayableMaps() {
     courseByCampus[map.id] = fixed[0];
     for (const course of fixed) deferCourseBenchmarks(course);
   }
+  courses = coursesByCampus[startingMapId()];
 }
 
 refreshPlayableMaps();
-export const courses = coursesByCampus.szu;
 
 // A seeded revision usually emits exactly the same number of vertices on
 // the return trip. Cache lengths only. A different count still grows normally.

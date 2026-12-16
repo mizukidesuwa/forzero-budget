@@ -1,9 +1,10 @@
-import { desktopInstallId } from '../core/browser-storage.js';
+import { storageId } from '../core/browser-storage.js';
 import { clamp, mix } from '../core/math.js';
 import { getActiveCampus } from '../core/state.js';
 import { campusIndex, courseIndex, replaySeedCourse, scheduleSave } from '../core/ride-services.js';
 import { mapDefinition } from '../data/maps.js';
 import { recordRules } from '../data/race.js';
+import { validSoloBuild } from '../data/solo-budget.js';
 import { RIDE_RULES_REVISION, isLegacyRideRulesRevision } from '../data/ride-controls.js';
 import { getCourseVariant } from '../race/course-variants.js';
 import { parseRouteCode } from '../race/route-code.js';
@@ -64,17 +65,23 @@ export function makeGhostFile(event, run, profile) {
   if (event.networkEdges?.length && !routeCode) throw new GhostFileError('找不到影子文件指定的赛道或种子。');
   const revision = run.replayRecord?.segments[0]?.mapRevision ?? run.score?.mapRevision;
   const rulesRevision = run.replayRecord?.rulesRevision ?? run.score?.rulesRevision;
+  const budgetClass = run.score?.budgetClass;
+  if (budgetClass !== undefined && !validSoloBuild(run.vehicle, run.score.parts, budgetClass)) {
+    throw new GhostFileError('预算未核实');
+  }
   return {
     format: GHOST_FORMAT, version: GHOST_VERSION,
     course: {
       campus: event.campus, id: event.id, seed: event.seed ?? null, layout: ghostCourseKey(event), environment,
       ...(revision && { mapRevision: revision }),
       ...(rulesRevision && { rulesRevision }),
+      ...(budgetClass && { budgetClass }),
       ...(event.variant && { variant: event.variant }),
       ...(routeCode && { routeCode }),
     },
     rider: {
       name: riderName(profile.name), vehicle: run.vehicle, paint: knownPaint(appearance?.paint ?? profile.paint),
+      ...(budgetClass && { parts: { ...run.score.parts } }),
       ...(skin ? {
         skinId: skin.id,
         skinVersion: skin.schemaVersion,
@@ -132,6 +139,9 @@ export function readGhostFile(text, coursesMap = courseIndex(), campusesMap = ca
   if (typeof rider?.name !== 'string' || rider.name.length > 48 ||
       typeof rider.vehicle !== 'string' || !Object.hasOwn(vehicleChoices, rider.vehicle) || !vehicleChoices[rider.vehicle].race) {
     throw new GhostFileError('影子文件里的骑手或车型信息无效。');
+  }
+  if (course.budgetClass !== undefined && !validSoloBuild(rider.vehicle, rider.parts, course.budgetClass)) {
+    throw new GhostFileError('预算未核实');
   }
   if (rider.skinSpec !== undefined && (!normalizeSkinSpec(rider.skinSpec) || rider.skinSpec.id !== rider.skinId || rider.skinSpec.class !== 'model')) {
     throw new GhostFileError('影子文件里的骑手皮肤模型无效。');
@@ -191,6 +201,8 @@ export function loadFriendGhost({ course, rider, run }, activeCampus = getActive
         },
       } : {}),
       kind: name + '的影子', time: run.time, splits: run.splits, samples: run.samples, corners,
+      budgetClass: course.budgetClass ?? 'open',
+      ...(course.budgetClass && { parts: { ...rider.parts } }),
       environment: knownRaceEnvironmentKey(course.environment),
     },
   };
@@ -212,7 +224,7 @@ export function bumpFriendArchiveRevision() {
 export function openFriendArchive() {
   if (!friendArchive) {
     friendArchive = new Promise((resolve, reject) => {
-      const archiveName = desktopInstallId ? `szu-litchi-friends-${desktopInstallId}` : 'szu-litchi-friends';
+      const archiveName = storageId ? `szu-litchi-friends-${storageId}` : 'szu-litchi-friends';
       const request = indexedDB.open(archiveName, 1);
       request.onupgradeneeded = () => {
         const db = request.result;

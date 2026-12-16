@@ -107,7 +107,8 @@ try {
     seedSave(priorPortable,oldPortable),
     seedSave(priorLight,oldLight),
     seedSave(olderPortable,olderSave),
-    seedSave(second,{...independent,friends:archive}),
+    mkdir(join(second,'save','6'),{recursive:true}).then(()=>writeFile(join(second,'save','6','player-data.json'),
+      JSON.stringify({...independent,format:'forzero-6-save',friends:archive}))),
   ]);
   const changelog = await readFile(new URL('../CHANGELOG.md', import.meta.url), 'utf8');
   const previousVersion = Array.from(changelog.matchAll(/^## (\d+\.\d+\.\d+)(?:[ \t]+—[^\r\n]*)?[ \t]*$/gm), match => match[1])
@@ -138,7 +139,7 @@ try {
   const firstStatus = await waitForApp(base+1,launch(first,base+1));
   assert.equal(firstStatus.version,version);
   assert.equal(firstStatus.buildVersion,label);
-  assert.deepEqual((await (await request(base+1,'/app/save')).json()).data,expectedSave);
+  assert.equal((await (await request(base+1,'/app/save')).json()).exists,false,'The 6.x installer must leave 5.x data untouched');
   assert.deepEqual(JSON.parse(await readFile(join(priorRelease,'save','player-data.json'),'utf8')),expectedSave);
   assert.deepEqual(JSON.parse(await readFile(join(v314Release,'save','player-data.json'),'utf8')),v314Save);
   assert.deepEqual(JSON.parse(await readFile(join(v301Release,'save','player-data.json'),'utf8')),v301Save);
@@ -157,7 +158,8 @@ try {
   assert.equal((await request(base,'/app/save',oldPortable)).status,409);
   const overflow = await request(base,'/app/save',{...independent,friends:['x'.repeat(saveRules.MAX_SAVE_BYTES)]},secondStatus.instanceId);
   assert.equal(overflow.status,413);
-  const saved = snapshot('Personal progress');
+  const saved = {...snapshot('Personal progress'),format:'forzero-6-save'};
+  assert.equal((await request(base,'/app/save',oldPortable,secondStatus.instanceId)).status,400);
   assert.equal((await request(base,'/app/save',{...saved,friends:null},secondStatus.instanceId)).status,200);
   assert.deepEqual((await (await request(base,'/app/save')).json()).data.friends,archive);
   assert.deepEqual((await (await request(base,'/app/save')).json()).data.storage,saved.storage);
@@ -172,11 +174,10 @@ try {
   assert.equal(host.status,200);
   const {port:roomPort} = await host.json();
   const room = await request(roomPort,'/online/rooms',{name:'Desktop QA',protocol,format:'bo1',
-    route:{campus:'szu',id:'ring',seed:null,layout:'0123abcd'}});
+    route:{campus:'shunde',id:'qingyun-lake',seed:null,layout:'0123abcd'}});
   assert.equal(room.status,200);
   assert.match((await room.json()).room.code,/^[A-Z2-9]{8}$/);
-  console.log(portable ? 'Bundled Node.exe launched with an empty PATH, migrated and isolated saves, and hosted a room.'
-    : 'Built desktop launches migrate the portable folder, isolate installations, and retain archived friends on personal-only saves.');
+  console.log('Desktop launches preserve prior generations, isolate installations and retain archived friends on personal-only saves.');
 } finally {
   for (const { child } of children) if (child.exitCode===null && child.signalCode===null) child.kill();
   await Promise.allSettled(children.map(({ended})=>ended));

@@ -4,9 +4,10 @@ import {
 import { Shape } from '../core/shape.js';
 import { TYRE_RADIUS, WHEEL_TEETH_RATIO, RIDER_SKIN_HIP, riderContacts, vehicleSkinMounts } from '../data/vehicles.js';
 import { bicycleMotion } from '../data/ride-presentation.js';
+import { supportMotion, suspensionPose } from './suspension-pose.js';
 import everydayRider from '../data/everyday-rider.cjs';
 import { trailRiderArt,trailRiderLimbs } from '../data/rider-skin-trail.js';
-import { createTrailTubes, emitTrailBody } from './everyday-rider-mesh.js';
+import { createTrailTubes, emitTrailBody, seatedTorso } from './everyday-rider-mesh.js';
 import { skinSpecHash } from './rider-skin.js';
 import { analyzeSkinLimbs, emitAnimatedSkinLimbs, emitStaticSkinParts } from './skin-animation.js';
 import { bicyclePaints, bicycleStyle } from './vehicles.js';
@@ -97,10 +98,32 @@ export function seatedBody(pose) {
   return mesh;
 }
 
+// The sliders, seals and axle caps travel with the wheel. The stanchions
+// overlap inside the sliders through the full soft-spring stroke.
+function telescopicFork(upper, lower, pivot, front, trail, paint) {
+  const fork = p => subtract(p, pivot);
+  const x = front[0] - .024, radius = trail ? .031 : .023;
+  const top = pivot[1] + .031, bottom = front[1];
+  const seal = bottom + (trail ? .248 : .186);
+  for (const s of [-1,1]) {
+    const z = s * (trail ? .085 : .065);
+    const leg = y => fork([x,y,z]);
+    upper.tube(fork([pivot[0],pivot[1],z*.72]),leg(top),radius*1.3,radius,paint,9);
+    upper.tube(leg(top),leg(bottom + (trail ? .122 : .064)),radius*.70,radius*.7,'#dce1d6',10);
+    upper.tube(leg(top+.009),leg(top-.057),radius*1.16,radius,paint,10);
+    lower.tube(leg(seal),leg(bottom),radius,radius*.81,'#73817f',10);
+    lower.tube(leg(seal+.006),leg(seal-.012),radius*1.07,radius*1.08,'#313b3d',10);
+    lower.tube(leg(seal-.012),leg(seal-.031),radius*1.04,radius*1.04,paint,10);
+    lower.tube(leg(bottom+.022),fork([front[0],bottom,z]),radius*.9,radius,paint,9);
+    lower.tube(fork([front[0],bottom,z]),fork([front[0],bottom,z+s*.014]),.016,.015,'#c5cdcb',6);
+  }
+}
+
 export function makeEbike() {
   const frame = new Shape(), steering = new Shape(), rubber = '#303936', trim = '#93aa9f', shell = '#dce4cc';
+  const forkLower = new Shape(), swing = new Shape(), swingPivot = [-.24,.55,0];
   const rear = [-.63, .286, 0], front = [.69, .286, 0], pivot = [.46, .61, 0], fork = p => subtract(p, pivot);
-  frame.tube(rear, [-.24, .55, 0], .051, .057, '#6d897c', 10);
+  swing.tube(rear, swingPivot, .051, .057, '#6d897c', 10);
   frame.tube([-.23, .53, 0], [.22, .34, 0], .064, .059, '#547d6d', 10);
   frame.tube([.22, .34, 0], [.46, .63, 0], .063, .049, '#668b78', 10);
   frame.tube([-.245, .50, 0], [-.23, .78, 0], .027, .027, trim, 9);
@@ -110,17 +133,17 @@ export function makeEbike() {
   frame.box([.091, .355, 0], [.341, .063, .20], '#526458');
   frame.box([-.71, .625, 0], [.43, .039, .21], '#7d9590');
   frame.box([-.923, .622, 0], [.052, .044, .124], '#b45740');
-  mudguard(frame, rear, .315, .085, shell);
-  mudguard(steering, fork(front), .319, .096, shell);
+  mudguard(swing, rear, .315, .085, shell);
+  mudguard(forkLower, fork(front), .319, .096, shell);
+  telescopicFork(steering, forkLower, pivot, front, false, trim);
   steering.tube(fork([.47, .56, 0]), fork([.44, 1.012, 0]), .029, .022, trim, 10);
   for (const s of [-1, 1]) {
-    steering.tube(fork([.455, .61, s * .051]), fork([.69, .29, s * .065]), .024, .024, trim, 9);
     steering.tube(fork([.44, 1.01, 0]), fork([.398, 1.027, s * .266]), .018, .018, rubber, 9);
   }
   frontBasket(steering, .687 - pivot[0], .691 - pivot[1], .325, .364, .183, '#52665b');
   steering.box(fork([.817, .635, 0]), [.079, .081, .127], '#e9e7cb');
   return {
-    frame, steering, pivot, body: seatedBody({
+    frame, steering, pivot, forkLower, swing, swingPivot, body: seatedBody({
       hip: [-.24, .871, 0], shoulder: [-.182, 1.19, 0], head: [-.095, 1.401, 0], foot: [.089, .405, 0],
       hand: [.398, 1.038, .25], feetWidth: .125, seatWidth: .166, armsWidth: .142,
     }), wheels: poweredWheel(.286, .060, '#aab6a9'), mounts: [{ center: rear, radius: .286 }, { center: front, radius: .286, steer: true }],
@@ -131,20 +154,24 @@ export function makeEbike() {
 
 export function makeWheelchair() {
   const frame = new Shape(), frameColor = '#677f87', fabric = '#343c45', pad = '#536673';
+  const base = new Shape();
   const rear = [-.15, .263, 0], chairs = [];
   for (const side of [-1, 1]) {
     const p = (x, y, z) => [x, y, z * side];
-    frame.tube(p(-.40, .24, .21), p(.46, .20, .20), .026, .024, frameColor, 8);
+    base.tube(p(-.40, .24, .21), p(.46, .20, .20), .026, .024, frameColor, 8);
     frame.tube(p(-.34, .44, .26), p(-.43, .95, .26), .023, .021, frameColor, 8);
     frame.tube(p(-.30, .31, .235), p(-.14, .702, .244), .023, .024, frameColor, 8);
     frame.tube(p(.183, .68, .248), p(.183, .38, .248), .020, .023, frameColor, 8);
     frame.box(p(-.029, .70, .275), [.411, .05, .10], pad);
-    frame.tube(p(.421, .26, .213), p(.447, .099, .232), .016, .017, frameColor, 7);
-    frame.tube(p(-.405, .235, .22), p(-.56, .108, .24), .015, .014, frameColor, 7);
-    mudguard(frame, p(rear[0], rear[1], .325), .280, .096, frameColor, .36, 2.81);
+    base.tube(p(.421, .26, .213), p(.447, .099, .232), .016, .017, frameColor, 7);
+    base.tube(p(-.405, .235, .22), p(-.56, .108, .24), .015, .014, frameColor, 7);
+    base.tube(p(-.15,.263,.18),p(-.15,.263,.325),.046,.032,frameColor,10);
+    base.tube(p(.19,.20,.191),p(.19,.36,.191),.029,.022,'#a6b8b5',8);
+    frame.tube(p(.19,.29,.191),p(.19,.45,.191),.035,.031,pad,8);
+    mudguard(base, p(rear[0], rear[1], .325), .280, .096, frameColor, .36, 2.81);
     chairs.push({ center: p(rear[0], rear[1], .325), radius: .263 }, { center: p(.449, .099, .232), radius: .099, caster: true });
   }
-  frame.box([-.131, .31, 0], [.487, .20, .389], '#435a59');
+  base.box([-.131, .31, 0], [.487, .20, .389], '#435a59');
   frame.box([-.107, .482, 0], [.495, .103, .465], fabric);
   frame.box([-.340, .715, 0], [.104, .438, .455], fabric, 0, .12);
   frame.box([-.393, .748, 0], [.037, .375, .435], pad, 0, .12);
@@ -153,7 +180,7 @@ export function makeWheelchair() {
   frame.tube([.201, .747, .269], [.212, .817, .269], .012, .021, '#57676a', 8);
   frame.ellipsoid([.213, .822, .269], [.024, .020, .023], '#2f3b3d', 10, 6);
   return {
-    frame, body: seatedBody({
+    frame, base, body: seatedBody({
       hip: [-.201, .571, 0], shoulder: [-.205, .925, 0], head: [-.155, 1.12, 0], foot: [.42, .163, 0],
       hand: [.214, .786, .269], feetWidth: .109, seatWidth: .160, armsWidth: .141,
     }), wheels: poweredWheel(.263, .075, '#8b9d9d'), casters: poweredWheel(.099, .049, '#80908e', false, true),
@@ -163,10 +190,19 @@ export function makeWheelchair() {
 
 export function makeTrailBike() {
   const frame = new Shape(), steering = new Shape(), red = '#cf623a', light = '#e8e1cd', steel = '#808d8b';
+  const forkLower = new Shape(), swing = new Shape(), swingPivot = [-.07,.453,0];
   const rear = [-.68, .317, 0], front = [.751, .317, 0], pivot = [.48, .67, 0], fork = p => subtract(p, pivot);
-  frame.tube(rear, [-.07, .453, 0], .047, .042, steel, 10);
+  for (const s of [-1,1]) {
+    const z = s*.079;
+    swing.tube(add(rear,[0,0,z]),add(swingPivot,[0,0,z]),.032,.041,steel,9);
+    swing.tube([rear[0],rear[1],z],[rear[0],rear[1],z+s*.018],.023,.019,light,6);
+    const x = -.405;
+    swing.tube([x,.371,z],[x,.545,z],.03,.031,'#39453f',9);
+    frame.tube([x,.405,z],[x,.719,z],.018,.019,'#c8d1c8',9);
+    for (let i=0;i<6;i++) frame.tube([x,.712-i*.025,z],[x,.70-i*.025,z],.041,.041,red,10);
+  }
   frame.tube([-.07, .453, 0], [.499, .690, 0], .054, .047, steel, 10);
-  frame.tube(rear, [-.36, .691, 0], .030, .035, red, 9);
+  frame.tube(swingPivot, [-.36, .691, 0], .030, .035, red, 9);
   frame.ellipsoid([.131, .698, 0], [.334, .113, .138], red, 15, 8, -.12);
   frame.ellipsoid([-.340, .772, 0], [.289, .048, .106], '#37433c', 14, 7);
   frame.box([-.056, .453, 0], [.243, .225, .210], '#53635e');
@@ -175,19 +211,18 @@ export function makeTrailBike() {
   frame.tube([-.588, .617, .131], [-.833, .624, .131], .047, .050, '#5b6861', 11);
   frame.tube([-.183, .391, -.177], [-.183, .391, .177], .021, .021, '#465550', 8);
   frame.box([-.500, .662, 0], [.186, .126, .189], light);
-  mudguard(frame, add(rear, [0, .086, 0]), .314, .128, red, .31, 2.9);
-  mudguard(steering, fork(add(front, [0, .109, 0])), .321, .125, red, .19, 2.93);
+  mudguard(swing, add(rear, [0, .086, 0]), .314, .128, red, .31, 2.9);
+  mudguard(forkLower, fork(add(front, [0, .109, 0])), .321, .125, red, .19, 2.93);
+  telescopicFork(steering, forkLower, pivot, front, true, red);
   steering.box(fork([.539, .856, 0]), [.053, .195, .179], light, 0, -.12);
   steering.box(fork([.571, .822, 0]), [.032, .061, .093], '#e5ca84', 0, -.10);
   for (const s of [-1, 1]) {
-    steering.tube(fork([.501, .686, s * .084]), fork([.650, .453, s * .087]), .035, .029, steel, 10);
-    steering.tube(fork([.650, .453, s * .087]), fork([.751, .317, s * .090]), .023, .022, '#9fa9a2', 9);
     steering.tube(fork([.465, 1.008, 0]), fork([.429, 1.041, s * .292]), .023, .025, '#39453f', 9);
     steering.box(fork([.488, 1.044, s * .252]), [.127, .040, .147], red, 0, -.11);
   }
   steering.tube(fork([.478, .698, 0]), fork([.46, 1.016, 0]), .027, .027, steel, 9);
   return {
-    frame, steering, pivot, body: seatedBody({
+    frame, steering, pivot, forkLower, swing, swingPivot, body: seatedBody({
       hip: [-.27, .843, 0], shoulder: [-.123, 1.166, 0], head: [.003, 1.376, 0], foot: [-.17, .43, 0],
       hand: [.429, 1.052, .277], feetWidth: .158, seatWidth: .168, armsWidth: .146,
     }), wheels: poweredWheel(.317, .092, '#b2b9ad', true), mounts: [{ center: rear, radius: .317 }, { center: front, radius: .317, steer: true }],
@@ -218,13 +253,13 @@ function uploadRig(gpu,shapes) {
 
 export function uploadPoweredRig(gpu, kind) {
   const model = kind === 'ebike' ? makeEbike() : kind === 'chair' ? makeWheelchair() : makeTrailBike();
-  const [frame,body,wheels,casters,steering]=uploadRig(gpu,
-    [model.frame,model.body,model.wheels,model.casters,model.steering]);
+  const [frame,body,wheels,casters,steering,forkLower,swing,base]=uploadRig(gpu,
+    [model.frame,model.body,model.wheels,model.casters,model.steering,model.forkLower,model.swing,model.base]);
   return {
     ...model,
     kind,
     skinTransform: vehicleSkinTransform(kind),
-    frame, body, wheels, casters, steering,
+    frame, body, wheels, casters, steering, forkLower, swing, base,
   };
 }
 
@@ -239,22 +274,28 @@ export function poweredRiderPose(rig, root, rider, entry, limbs) {
   const pushing = rider.footStep > 0 && rig.kind !== 'chair' && entry.hasLegs;
   const body = entry.mounted(rig.kind, pushing ? Math.ceil(rider.footStep * 5) : 0);
   const armed = rig.kind !== 'chair' && entry.hasArms;
-  if (armed) limbs.arms(rig, entry.skin, rider.steering ?? 0, entry.fitted ? rider.brakePitch : 0);
+  if (armed) limbs.arms(rig, entry.skin, rider.steering ?? 0, entry.fitted ? supportMotion(rig.kind,rider) : 0);
   return poweredPose(rig,root,rider,body,armed ? limbs.mesh : null,entry.fitted);
 }
 
 export function poweredPose(rig, root, rider, skinBody = null, armMesh = null, fitted = false) {
   const bodyMesh = skinBody ?? rig.body;
   // A fitted chair has four fixed contacts, including the armrest and joystick.
-  const pitch = fitted && rig.kind === 'chair' ? 0 : rider.brakePitch;
-  const bodyRoot = pitch ? multiply(root, fitted ? supportPitch(rig.kind,-pitch) : placement(ORIGIN,0,0,-pitch)) : root;
+  const pitch = fitted ? supportMotion(rig.kind,rider) : rider.brakePitch;
+  const {chassis, swing} = rig.mounts.length
+    ? suspensionPose(rig.kind,root,rig.mounts[0].center,rig.mounts[1].center,rig.swingPivot,rider)
+    : {chassis:root, swing:root};
+  const bodyRoot = pitch ? multiply(chassis, fitted ? supportPitch(rig.kind,-pitch) : placement(ORIGIN,0,0,-pitch)) : chassis;
   const bodyTransform = skinBody ? multiply(bodyRoot, rig.skinTransform ?? vehicleSkinTransform(rig.kind)) : bodyRoot;
-  const items = [[rig.frame, root], [bodyMesh, bodyTransform]];
+  const items = [[rig.frame, chassis], [bodyMesh, bodyTransform]];
   if (skinBody && armMesh) items.push([armMesh, bodyTransform]);
   const angle = -.25 * rider.steering;
   const turn = rig.steering ? placement(rig.pivot, 0, angle, 0) : null;
   const steer = turn ? multiply(turn, placement(scale(rig.pivot, -1))) : null;
-  if (turn) items.push([rig.steering, multiply(root, turn)]);
+  if (turn) items.push([rig.steering, multiply(chassis, turn)]);
+  if (rig.forkLower) items.push([rig.forkLower, multiply(root, turn)]);
+  if (rig.swing) items.push([rig.swing, swing]);
+  if (rig.base) items.push([rig.base, root]);
   for (const { center, radius, steer: swivels, caster } of rig.mounts) {
     const centerPoint = swivels ? transform(steer, center) : center;
     const yaw = swivels || caster ? angle : 0;
@@ -371,7 +412,7 @@ export function riderSkinBodyCache(gpu, capacity = 8) {
           return meshes.get(variant);
         };
         const standard=isEverydayRider(skin);
-        const precise = !standard && fittedSkinChains(info);
+        const precise = standard || fittedSkinChains(info);
         entry = {
           skin, hash, hasArms:info.hasArms, hasLegs:info.hasLegs, fitted:Boolean(precise),
           get mesh() { return meshFor('none'); },
@@ -382,8 +423,7 @@ export function riderSkinBodyCache(gpu, capacity = 8) {
           },
           get poweredBodyMesh() { return meshFor(info.hasArms ? 'arms' : 'none'); },
           mounted(vehicle, foot = 0) {
-            if (foot && (precise || isEverydayRider(skin))) return meshFor(null,vehicle,foot);
-            if (precise && riderContacts[vehicle]) return meshFor(null, vehicle);
+            if (precise && riderContacts[vehicle]) return meshFor(null, vehicle,foot);
             return vehicle === 'chair' ? this.mesh : this.poweredBodyMesh;
           },
           dispose() { for (const mesh of meshes.values()) mesh.dispose?.(); },
@@ -435,12 +475,15 @@ export function bicycleRigCache(gpu, capacity = 8) {
 
 export function bicycleBodyTransform(pose) {
   const hip = [-.222, .99, 0];
-  const brake = clamp((pose.brakePitch ?? 0) / bicycleMotion.fullBrakePitch, 0, 1);
-  const shift = [pose.tuck * bicycleMotion.tuckReach + pose.stand * .070 - brake * bicycleMotion.brakeShift,
-    pose.bob + pose.stand * bicycleMotion.standRise, 0];
+  // The signed pitch already travels through limb fitting and local replays.
+  const brake = clamp((pose.brakePitch ?? 0) / bicycleMotion.fullBrakePitch, -.5, 1);
+  const weight = pose.weightShift ?? 0, flex = (pose.impact ?? 0) * bicycleMotion.landingFlex;
+  const shift = [pose.tuck * bicycleMotion.tuckReach + pose.stand * .070 - brake * bicycleMotion.brakeShift + weight * bicycleMotion.shiftReach,
+    pose.bob + pose.stand * bicycleMotion.standRise - flex * (.32 + pose.stand * .68), 0];
   return multiply(
     placement(add(hip, shift), pose.bodyRoll ?? 0, 0,
-      bicycleMotion.tuckPitch * pose.tuck + .055 * pose.stand + brake * bicycleMotion.brakeRelief),
+      bicycleMotion.tuckPitch * pose.tuck + .055 * pose.stand + brake * bicycleMotion.brakeRelief +
+      weight * bicycleMotion.shiftPitch - flex * 1.7),
     placement(scale(hip, -1)),
   );
 }
@@ -797,6 +840,7 @@ export function standingRider(skin) {
 // Powered vehicles have fixed foot supports. Bake the fit once per skin/vehicle.
 function mountedBody(skin, info, vehicle, foot = 0) {
   const standard = isEverydayRider(skin);
+  const torso = standard ? seatedTorso(vehicle) : undefined;
   if (standard) {
     skin = trailRiderLimbs;
     info = analyzeSkinLimbs(skin);
@@ -821,11 +865,11 @@ function mountedBody(skin, info, vehicle, foot = 0) {
       fits[name+'Foot'] = fitLeg(leg.a,leg.b,leg.c,leg.end,0,center,null);
     }
     if (vehicle === 'chair') {
-      const point = fitImportedArm(info.armParts[name],side,local(contacts[name]),null);
+      const point = (standard ? fitEverydayArm : fitImportedArm)(info.armParts[name],side,local(contacts[name]),torso);
       if (point) fits[name+'Hand'] = { point };
     }
   }
-  if (standard) emitTrailBody(mesh);
+  if (standard) emitTrailBody(mesh,mesh,torso);
   const tubes = standard ? createTrailTubes() : null;
   emitStaticSkinParts(mesh, skin, vehicle === 'chair' ? 'none' : 'arms', null, tubes?.append, fits);
   tubes?.draw(mesh);
@@ -853,7 +897,7 @@ export function movingPoweredSkinArms(skinSpec, rig, steering = 0, shape = new S
   emitAnimatedSkinLimbs(shape, standard ? trailRiderLimbs : skinSpec, {
     drawTube: tubes?.append,
     fitArm: standard ? fitEverydayArm : fitImportedArm,
-    bodyPose: null,
+    bodyPose: standard ? seatedTorso(rig.kind) : null,
     steerTransform: brakePitch ? multiply(supportPitch(rig.kind,brakePitch),steer) : steer,
     grip: rig.grip,
     spin: 0,
@@ -868,7 +912,8 @@ export function movingParts(distance, steerTransform, grip = grips, rider, shape
   const spin = rider?.pedalPhase ?? (-distance / TYRE_RADIUS / WHEEL_TEETH_RATIO);
   const tuck = rider?.tuck ?? 0, stand = rider?.stand ?? 0;
   const bob = .009 * Math.cos(spin * 2) + stand * .012 * Math.sin(spin);
-  const bodyPose = bicycleBodyTransform({ tuck, stand, bob, brakePitch: rider?.brakePitch, bodyRoll: rider?.bodyRoll });
+  const bodyPose = bicycleBodyTransform({ tuck, stand, bob, brakePitch: rider?.brakePitch, bodyRoll: rider?.bodyRoll,
+    weightShift: rider?.weightShift, impact: rider?.impact });
   const standard = !rider?.skin || isEverydayRider(rider.skin);
   if (standard || rider.skin.model?.parts?.length) {
     emitBicycleCranks(shape, spin);

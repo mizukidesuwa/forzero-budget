@@ -1,6 +1,6 @@
 import { distantDetail } from '../data/map-assets.js';
 import { releaseStaging } from './mesh-resources.js';
-import { distantIndexBuffer } from './distant-detail.js';
+import { distantIndexBuffer,solidProxies,terrainSpacing } from './distant-detail.js';
 import { clamp, identity, mix, multiply, transform } from '../core/math.js';
 import { SceneShape, readShapeGeometry } from '../core/shape.js';
 import { writeChannels } from '../core/mesh-channels.js';
@@ -122,16 +122,17 @@ export function meshCells(gpu, shapes, material = 0, cellWidth = 32, lod = null,
   const count = sources.reduce((sum, shape) => sum + shape.indices.length, 0);
   if (!count) return [];
   const crowns = new Map();
-  if (lod) {
+  const detail=lod?.detail ?? distantDetail;
+  if (lod && !lod.solid) {
     let base = 0;
     for (const [i, shape] of shapes.entries()) {
       for (const ring of shape.lodEllipsoids ?? []) {
-        if (ring.lon > distantDetail.minColumns || ring.lat > distantDetail.minRows) crowns.set(base + ring.start, ring);
+        if (ring.lon > detail.minColumns || ring.lat > detail.minRows) crowns.set(base + ring.start, ring);
       }
       base += lengths[i] / 11;
     }
   }
-  const combined = crowns.size || lod?.terrainStep ? new Uint32Array(count * 2) : null;
+  const combined = crowns.size || lod?.terrainStep || lod?.solid ? new Uint32Array(count * 2) : null;
   const packedIndices = combined ? combined.subarray(0, count) : new Uint32Array(count);
   const vertices = stageVertices(sources, lengths, consume);
   const triangleCells = new Uint32Array(count / 3);
@@ -167,8 +168,13 @@ export function meshCells(gpu, shapes, material = 0, cellWidth = 32, lod = null,
     position += lengths[layer];
   }
   releaseStaging(triangleCells);
-  const buffers = combined
-    ? distantIndexBuffer(vertices, packedIndices, ranges, crowns, lod.terrainStep ?? 0, combined)
+  if(gpu.radiance&&(material===0||material===6)){
+    const end=horizon&&ranges.at(-1)?.bounds&&cellsByKey.has(Infinity)?ranges.at(-1).offset/4:count;
+    gpu.radiance.rasterize(vertices,packedIndices,end,material);
+  }
+  const step=lod?.terrainStep==='auto'?terrainSpacing(vertices,packedIndices):lod?.terrainStep;
+  const buffers=lod?.solid ? solidProxies(vertices,packedIndices,ranges,combined,detail,!!horizon) : combined
+    ? distantIndexBuffer(vertices, packedIndices, ranges, crowns, step ?? 0, combined,detail)
     : { indices: packedIndices, distant: new Map() };
   const owner = new gpu.Mesh({ vertices, indices: buffers.indices, cellBuffer: true, layers }, material);
   const { vao, texture } = owner;

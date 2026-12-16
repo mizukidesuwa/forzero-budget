@@ -1,6 +1,11 @@
 import { splitLabel } from '../race/records.js';
 import { getLanguage, message, translate } from './language.js';
 
+/** @param {import('../data/solo-budget.js').BudgetClass} budgetClass */
+export function budgetLabel(budgetClass) {
+  return budgetClass === 'open' ? translate('不限预算') : '¥' + budgetClass;
+}
+
 export function ghostLabel(ghost) {
   return ghost.name && ghost.kind === ghost.name + '的影子' ? message`${ghost.name}的影子` : translate(ghost.kind);
 }

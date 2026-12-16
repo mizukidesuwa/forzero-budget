@@ -45,9 +45,9 @@ export function tireContactPoint(frame, [front, side]) {
   return { point: [x, surfaceY + rules.markLift, z], gravel: surface === 'gravel' };
 }
 
-/** @param {WebGL2RenderingContext} gl @param {Program} program */
-export function createTireEffects(gl, program) {
-  const particles = createTireParticles(gl, program);
+/** @param {WebGL2RenderingContext} gl @param {Program} program @param {boolean} [softSpray] */
+export function createTireEffects(gl, program, softSpray=false) {
+  const particles = createTireParticles(gl, program, softSpray);
   const tracks = createTireTracks(gl, program);
   const fractions = [0, 0];
   /** @type {(number[] | null)[]} */
@@ -94,7 +94,7 @@ export function createTireEffects(gl, program) {
       else splashPulse = Math.max(0, splashPulse - step);
       previousPuddle = inPuddle;
       const puddleSplash = inPuddle && splashPulse > 0;
-      const { speed, wet, particleRate, markStrength } = tireEffectRates(rider, Boolean(weather.rain));
+      const { speed, wet, particleRate, markStrength } = tireEffectRates(rider, weather.wetness >= .32);
       const spawnRate = reduced ? 0 : particleRate * (puddleSplash ? 1.65 : 1);
       if (spawnRate || markStrength) {
         const offsets = tireContacts[rider.vehicle] ?? tireContacts.bike;

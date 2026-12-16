@@ -6,6 +6,7 @@ import { openArcade } from './whut-arcade.js';
 import { CampusCourier } from '../race/courier.js';
 import { getCampusProvider } from '../world/registry.js';
 import { createWhutSession } from './whut-session.js';
+import { createRoadsideShuttle } from './roadside-shuttle.js';
 
 const en = () => getLanguage() === 'en';
 const t = text => en() ? schoolEnglish[text] ?? translate(text) : text;
@@ -47,7 +48,7 @@ export function installSchoolDay({ career, race, clearInput, focusStage, closeSe
     ui.Dialog.scrollTop = 0;
   }
 
-  const session = createWhutSession({
+  const ports = {
     career,
     getMapId: getActiveCampus,
     getProfileId: getGameplayProfileId,
@@ -109,41 +110,61 @@ export function installSchoolDay({ career, race, clearInput, focusStage, closeSe
     closeSettings,
     resetView,
     pauseTrial,
+  };
+  const session = createWhutSession(ports);
+  const getService = () => getCampusProvider(getActiveCampus(),race.worldQuery?.mapRevision)?.shuttle;
+  const shuttle = createRoadsideShuttle({
+    ...ports, getService, getRevision: () => race.worldQuery.mapRevision,
+    controls(visible, primary, cancel, paused) {
+      if (ui.Trip.hidden === visible) ui.Trip.hidden = !visible;
+      const hideSkip = !visible || !primary;
+      if (ui.Skip.hidden !== hideSkip) ui.Skip.hidden = hideSkip;
+      if (ui.Exit.hidden !== (visible && !cancel)) ui.Exit.hidden = visible && !cancel;
+      if (ui.Pause.hidden) ui.Pause.hidden = false;
+      setText(ui.Skip,primary || t('跳过行程'));
+      setText(ui.Exit,cancel ? (en()?'Cancel':'取消候车') : t('退出剧情'));
+      setText(ui.Pause,t(paused?'继续':'暂停'));
+    },
   });
 
   race.gameplay.register('campus-ride', session.handleRideAttempt);
   race.gameplay.register('campus-arcade', session.handleArcadeAttempt);
-  race.gameplay.register('campus-shuttle', session.handleShuttleAttempt);
+  race.gameplay.register('campus-shuttle', request => getService() ? shuttle.prepare(request) : session.handleShuttleAttempt(request));
 
   ui.Start.onclick = () => session.storyActive ? session.exit() : session.open(false);
   ui.Restart.onclick = () => session.open(true);
-  ui.Exit.onclick = session.exit;
+  ui.Exit.onclick = () => shuttle.active ? shuttle.cancel() : session.exit();
   ui.Close.onclick = () => { if (!ui.Close.hidden && ui.Dialog.open) session.closeFromDialog(); };
   ui.Dialog.oncancel = e => {
     e.preventDefault();
     session.cancelDialog();
   };
-  ui.Skip.onclick = () => session.alight(true);
+  ui.Skip.onclick = () => shuttle.active ? shuttle.action() : session.alight(true);
   ui.Pause.onclick = () => { ui.Pause.textContent = session.togglePause(); };
 
   addEventListener('pagehide', session.checkpoint);
   document.addEventListener('visibilitychange', () => { if (document.hidden) session.checkpoint(); });
 
   return {
-    tick: session.tick,
+    tick(dt) { session.tick(dt); shuttle.tick(dt); },
     venueAdapter: session.venueAdapter,
+    shuttleAdapter: {
+      isStoryActive: () => false, dockedInStoryTrip: () => false,
+      getStoryContext: () => null, getSpecialPrompt: shuttle.prompt,
+    },
     storyVenueContext: session.storyVenueContext,
     work: session.work,
-    cancelForTravel: session.cancelForTravel,
+    cancelForTravel() { shuttle.cancel(); session.cancelForTravel(); },
     get storyActive() { return session.storyActive; },
-    get controls() { return session.controls; },
-    get status() { return session.status; },
+    get controls() { return session.controls || shuttle.active; },
+    get status() { return shuttle.status ?? session.status; },
     get phone() { return session.phone; },
     get weather() { return session.weather; },
     get rainAfterDark() { return session.rainAfterDark; },
     get ambience() { return session.ambience; },
     get dormBlackout() { return session.dormBlackout; },
-    get riding() { return session.riding; },
+    get riding() { return session.riding || shuttle.active; },
+    get approaching() { return shuttle.approaching; },
     get dialogue() { return session.dialogue; },
     get line() { return session.line; },
     get target() { return session.target; },

@@ -1,5 +1,6 @@
 // @ts-check
 import { clamp } from '../core/math.js';
+import { selectedRideMode } from '../data/ride-controls.js';
 import { WIND_LABELS, customWindLimits } from '../data/environment.js';
 import { knownWeather } from '../data/weather.js';
 import { knownTraffic, trafficSeedFor } from './traffic.js';
@@ -8,9 +9,9 @@ import { knownTraffic, trafficSeedFor } from './traffic.js';
  * @typedef {'off' | 'sparse' | 'standard' | 'rush'} TrafficMode
  * @typedef {Readonly<{weather: string, speed: number, angle: number, vector: readonly number[], label?: string, custom?: boolean, dir?: number, seed?: string, grade?: string}>} RideWind
  * @typedef {{id?: string, campus?: string, seed?: string, variant?: {direction?: string, laps?: number}, environment?: RideWind | null}} RideEnvironmentCourse
- * @typedef {{weather?: string, traffic?: string, collision?: boolean, windSpeed?: number, windDir?: number, windMode?: string}} RidePreferences
- * @typedef {RidePreferences & {windSeed?: string | number, round?: {goAt?: number, trafficSeed?: string | number, windMode?: string, windSeed?: string | number}}} RoomEnvironment
- * @typedef {Readonly<{advancedRide?: boolean, weather: string, trafficSeed: string, trafficMode: TrafficMode, collision: boolean, wind: RideWind | null, windMode: 'steady' | 'gust', windSeed: string}>} RideEnvironment
+ * @typedef {{rideMode?: string, advancedRide?:boolean, weather?: string, traffic?: string, collision?: boolean, windSpeed?: number, windDir?: number, windMode?: string}} RidePreferences
+ * @typedef {RidePreferences & {rideModeRule?: string, windSeed?: string | number, round?: {goAt?: number, trafficSeed?: string | number, windMode?: string, windSeed?: string | number}}} RoomEnvironment
+ * @typedef {Readonly<{rideMode?: import('../data/ride-controls.js').RideMode, advancedRide?: boolean, weather: string, trafficSeed: string, trafficMode: TrafficMode, collision: boolean, wind: RideWind | null, windMode: 'steady' | 'gust', windSeed: string}>} RideEnvironment
  */
 
 /** @param {unknown} value */
@@ -52,5 +53,6 @@ export function createRideEnvironment(event, preferences, room, raceTraffic, opt
   const windMode = courseWind ? 'gust' : knownWindMode(room?.round?.windMode ?? settings?.windMode);
   const windSeed = String(room ? room.round?.windSeed ?? room.windSeed ?? 0 : courseWind?.seed ?? trafficSeed);
   const frozenWind = wind ? Object.freeze({ ...wind, weather, vector: Object.freeze([...wind.vector]) }) : null;
-  return Object.freeze({ weather, trafficSeed, trafficMode, collision, wind: frozenWind, windMode, windSeed });
+  const rideMode = selectedRideMode(preferences, room?.rideModeRule);
+  return Object.freeze({ weather, trafficSeed, trafficMode, collision, wind: frozenWind, windMode, windSeed, rideMode });
 }

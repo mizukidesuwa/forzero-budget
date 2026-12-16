@@ -127,7 +127,7 @@ export function onlineRoutePayload(event) {
 
 /** @param {any} state */
 export function roomSnapshotProblem(state) {
-  if (state?.protocol !== tuning190.protocol) return '联机版本不匹配，请更新到支持协议 v7 的版本。';
+  if (state?.protocol !== tuning190.protocol) return '联机版本不匹配，请更新到支持协议 v8 的版本。';
   return sharedRules.validRoomSnapshot(state, tuning190.protocol) ? null : '房间数据无效，请重新加入。';
 }
 
@@ -571,7 +571,7 @@ export function createOnlineSessionEngine({
       }
       if (channel.label !== ONLINE_CHANNEL) {
         channel.close();
-        setNotice('骑手版本不一致，请更新到支持协议 v7 的版本。');
+        setNotice('骑手版本不一致，请更新到支持协议 v8 的版本。');
         return;
       }
       peer.channel = channel;

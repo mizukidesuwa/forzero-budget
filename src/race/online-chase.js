@@ -1,5 +1,6 @@
 // @ts-check
 import { clamp } from '../core/math.js';
+import { startingMapId } from '../data/maps.js';
 import { districtChaseRules, isChaseFormat, onlineChaseRules } from '../data/modes.js';
 import { createWorldQuery } from '../world/query.js';
 import { chaseContact } from './chase-contact.js';
@@ -191,7 +192,7 @@ export function evaluateOnlineChasePeers(session, selfPos, remoteRiders, now, {
     };
   }
 
-  const campus = session.course?.campus ?? session.state.route?.campus ?? 'szu';
+  const campus = session.course?.campus ?? session.state.route?.campus ?? startingMapId();
   const serverNow = now + (session.serverOffset ?? 0);
   const cloaks = session.state.round?.chase?.cloaks ?? {};
   const catchSight = { ...onlineChaseRules, revealDistance: onlineChaseRules.catchDistance };

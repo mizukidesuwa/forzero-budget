@@ -44,9 +44,13 @@ jobs:
           git diff --exit-code "$TAGGED_COMMIT" HEAD -- src server package.json package-lock.json
       - name: Install verification tool dependencies
         if: >-
+          startsWith(matrix.check, 'six-') || startsWith(matrix.check, 'yuehai-') ||
+          startsWith(matrix.check, 'bloomsbury-') ||
           matrix.check == 'harbor-browser' || matrix.check == 'pages-pwa' ||
           matrix.check == 'map-author-editor' || startsWith(matrix.check, 'map-')
         run: npm ci
+      - if: matrix.check == 'six-mobile'
+        run: npm ci --prefix mobile
       - name: Locate Chrome or Chromium binary
         run: |
           CHROME=$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser)

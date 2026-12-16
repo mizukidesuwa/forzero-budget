@@ -3,7 +3,8 @@ import { bindGameplayProfile, getGameplayProfileId } from '../core/gameplay-prof
 import { sessionSeed } from '../data/traffic-session.js';
 import { liveTide } from '../world/traffic.js';
 import { RIDE_RULES_REVISION } from '../data/ride-controls.js';
-import { soloBudget } from '../ride/budget.js';
+import { selectedBudgetClass, soloBudget } from '../ride/budget.js';
+import { budgetClassFor } from '../data/solo-budget.js';
 import { makeCyclist } from '../ride/physics.js';
 import { tuning190 } from '../ride/tuning-rules.js';
 import { buildBike, buildVehicleTuning, vehicleChoices } from '../ride/vehicles.js';
@@ -38,9 +39,12 @@ export function prepareRideLaunch(race, {
   if (race.worldQuery.available === false) return { reason: /** @type {const} */ ('map-revision-unavailable') };
   const challenge = mode === 'challenge' ? launch : undefined;
   if (mode === 'challenge' && (!challenge?.environment || !challenge.parts || !Object.hasOwn(vehicleChoices, challenge.vehicle) || practice || race.online)) return { reason: /** @type {const} */ ('invalid-challenge') };
-  let environment = challenge ? freezeLaunchEnvironment(challenge.environment) : race.captureStartEnvironment(options);
+  const startEnvironment = race.captureStartEnvironment(options);
+  // The challenge shares track conditions. Handling remains the rider's choice.
+  let environment = challenge ? freezeLaunchEnvironment({ ...challenge.environment, rideMode: startEnvironment.rideMode }) : startEnvironment;
   let environmentKey = raceEnvironmentKey(event, environment);
-  if (!race.hasCompatibleOpponents(environmentKey)) {
+  const budgetClass = storyBudget === undefined ? selectedBudgetClass() : budgetClassFor(storyBudget);
+  if (!race.hasCompatibleOpponents(environmentKey, budgetClass)) {
     race.startFailure = 'environment';
     return { reason: /** @type {const} */ ('environment-mismatch') };
   }
@@ -56,7 +60,7 @@ export function prepareRideLaunch(race, {
   const tuning = challengeParts && vehicle !== 'bike' ? buildVehicleTuning(vehicle, challengeParts) : build?.tuning;
   const rider = makeCyclist(event, bike, vehicle, tuning, race.worldQuery);
   const parts = tuning190.sanitize(vehicle, vehicle === 'bike' ? rider.bike : rider.tuning.parts);
-  const budget = challenge ? null : build ?? soloBudget(race, storyBudget, parts);
+  const budget = challenge ? null : build ?? soloBudget(race, budgetClass, parts);
   if (budget?.over) return { reason: /** @type {const} */ ('budget-exceeded') };
   if (storyBudget !== undefined && budget?.illegal) return { reason: /** @type {const} */ ('story-illegal-parts') };
   if (!challenge && race.randomTraffic && environment.trafficMode !== 'off') {
@@ -72,6 +76,7 @@ export function prepareRideLaunch(race, {
     snapshot: {
       ...snapshot, mapId: event.campus, mapRevision: route?.route.mapRevision ?? null, routeKey: route?.key ?? null,
       layout, environmentKey, vehicle, parts, rulesRevision: RIDE_RULES_REVISION, routeRef: route?.route ?? null,
+      ...(!challenge && { budgetClass }),
       ...(storyBudget !== undefined && { storyBudget }),
     },
   };

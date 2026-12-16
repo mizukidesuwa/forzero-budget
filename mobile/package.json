@@ -1,0 +1,27 @@
+{
+  "name": "forzero-six-mobile",
+  "version": "6.0.0-dev.1",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "sync": "node build.mjs --sync",
+    "apk": "node build.mjs --apk",
+    "pwa": "node pwa.mjs --serve",
+    "verify:pwa": "node pwa.mjs --verify",
+    "test": "node verify.mjs",
+    "typecheck": "tsc -p jsconfig.json --noEmit",
+    "device": "node device.mjs"
+  },
+  "dependencies": {
+    "@capacitor/android": "8.7.1",
+    "@capacitor/app": "8.1.2",
+    "@capacitor/core": "8.7.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.7.1"
+  }
+}

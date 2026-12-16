@@ -1,11 +1,12 @@
 // @ts-check
 import { PHYSICS_STEP } from '../core/clock.js';
+import { climateAt, rideWeather } from '../data/weather.js';
 import { moveCyclist } from '../ride/physics.js';
 
 /** @typedef {ReturnType<typeof import('../world/query.js').createWorldQuery>} WorldQuery */
 /** @typedef {import('../world/ride-environment.js').RideEnvironment} RideEnvironment */
 /** @typedef {ReturnType<typeof import('../ride/physics.js').makeCyclist>} Rider */
-/** @typedef {{gas?:boolean, brake?:boolean, left?:boolean, right?:boolean, sprint?:boolean, steering?:number, brakePressure?:number}} DriveInput */
+/** @typedef {{gas?:boolean, brake?:boolean, left?:boolean, right?:boolean, sprint?:boolean, steering?:number, weightShift?:number, brakePressure?:number}} DriveInput */
 
 /** One authoritative tick for live play and batch simulation.
  * @param {Rider} rider @param {DriveInput} input @param {WorldQuery} query
@@ -13,8 +14,12 @@ import { moveCyclist } from '../ride/physics.js';
  * @param {ReturnType<typeof import('../world/traffic.js').makeTrafficFormation>} actors
  * @param {import('../world/ride-environment.js').RideWind|null} wind
  * @param {ReturnType<typeof import('../ride/live-physics-context.js').capturePhysicsStep>} context
+ * @param {number} [skyClock] Local free-ride weather time in seconds.
  */
-export function stepRider(rider, input, query, environment, clock, actors, wind, context) {
+export function stepRider(rider, input, query, environment, clock, actors, wind, context, skyClock=clock) {
+  if (context.weather === rideWeather.cycle) {
+    context = { ...context, weather: { ...rideWeather.cycle, ...climateAt(skyClock) } };
+  }
   return moveCyclist(rider, input, PHYSICS_STEP, query.campus === 'szu', wind, clock, actors, query, environment, context);
 }
 

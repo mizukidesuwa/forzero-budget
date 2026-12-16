@@ -1,4 +1,5 @@
 import { trafficRules } from '../data/traffic.js';
+import { selectedRideMode } from '../data/ride-controls.js';
 import { createAdaptiveQuality, displayPreferences, graphicsPresets, requestedRenderScale } from '../data/display-resolution.js';
 import { startRenderLoop } from './render-loop.js';
 import { sizeCanvas } from '../core/canvas-size.js';
@@ -11,6 +12,7 @@ import { desktopInstallId } from '../core/browser-storage.js';
 import { add, clamp, length, normalize, placement, subtract, transform } from '../core/math.js';
 import { getActiveCampus, getStorage, setPreferences, worldState } from '../core/state.js';
 import { registerTravelActivity } from '../runtime/travel-activity.js';
+import { readStop, rememberStop, resumeStop } from '../runtime/resume-ride.js';
 import { CampusCourier, makeCourierBeaconShape, nearestCourierLandmark } from '../race/courier.js';
 import { ShadowChase } from '../race/chase.js';
 import { knownLaunchMode } from '../data/modes.js';
@@ -23,10 +25,11 @@ import { liveDeltaMs } from '../race/records.js';
 import { aiRank } from '../race/rivals.js';
 import { hasSeedCourses } from '../race/seed-code.js';
 import { TimeTrial } from '../race/time-trial.js';
+import { createRideRewind } from '../race/ride-rewind.js';
 import { rideTransform } from '../render/rider-view.js';
 import { createRideModels } from '../render/ride-models.js';
-import { getActiveWeatherId, currentWeather, drawRainOverlay } from '../render/atmosphere.js';
-import { knownWeather, rideWeather } from '../data/weather.js';
+import { getActiveWeatherId, currentWeather, drawRainOverlay, sampleAtmosphere } from '../render/atmosphere.js';
+import { knownWeather, londonPeriod, rideWeather } from '../data/weather.js';
 import { setActiveWeather, subscribeWeather } from '../world/weather.js';
 import { createRideClipControls } from './ride-clip-controls.js';
 import { createRoadsideCamera, rideCamera } from '../render/ride-camera.js';
@@ -50,10 +53,10 @@ import { releaseRoomMapPackages } from '../world/map-packages.js';
 import { getCampusProvider } from '../world/registry.js';
 import { courseGround, riderGrade } from '../world/query.js';
 import { getRideLocation } from './ride-location.js';
-import { buildRidingScene, courseByCampus, courses } from '../world/scene-builder.js';
+import { buildRidingScene, courseByCampus } from '../world/scene-builder.js';
 import { availableCourses, networkForCampus } from '../world/seed-courses.js';
 import { resolveGuidance } from '../world/road-guidance.js';
-import { knownTrafficPreference, raceTrafficTime, trialTraffic } from '../world/traffic.js';
+import { knownTrafficPreference, raceTrafficTime, trialSkyTime, trialTraffic } from '../world/traffic.js';
 import { prepareTraffic } from '../render/traffic.js';
 import {
   bindOnlineApp, findOnlineCourse, getOnlineAppMode, getOnlineChaseSnapshot, getOnlineChaseView, getOnlineRoom, initOnline,
@@ -61,7 +64,7 @@ import {
 } from '../online/client.js';
 import { onlineRoomRuleIds } from '../online/room-rules-ui.js';
 import { draftRenderSpan } from '../ride/drafting.js';
-import { interfaceScale, knownCameraView, knownHudScale, knownSoundVolume, knownTouchSize, soundVolumeRange } from '../data/interface.js';
+import { interfaceScale, knownCameraView, knownHudDetail, knownHudScale, knownSoundVolume, knownTouchSize, soundVolumeRange } from '../data/interface.js';
 import { installRaceOptions, updateRaceOptions } from './race-options.js';
 import { getChaseHud, getOnlineChaseHud, localActivityExitLabel } from './mode-hud.js';
 import { describeCheckpoint, describeRaceCallout, describeRaceNavigation } from './race-hud.js';
@@ -78,6 +81,7 @@ import { createWorkshopController } from './workshop-ui.js';
 import { createCoursePreview } from './course-preview.js';
 import { installMenus } from './launch-menus.js';
 import { evaluateStageLocks, routeHotkey } from './stage-modal-router.js';
+import { keySlot, knownBindings } from '../data/key-bindings.js';
 import { createSettingsController } from './settings-dialog.js';
 import { createRideSession } from './ride-session.js';
 import { installSchoolDay } from './whut-day.js';
@@ -114,7 +118,7 @@ const touchDriving = matchMedia('(pointer: coarse)');
 const touchDevice = touchDriving.matches || navigator.maxTouchPoints > 0;
 
 export const PREF_KEY='szu-litchi-display-1';
-const defaultPreferences={...displayPreferences(),ghost:true,brakeLine:true,cameraMotion:false,advancedRide:false,weather:'day',sound:true,soundVolume:soundVolumeRange.defaultValue,collision:trafficRules.collision.enabledByDefault,trafficHints:true,traffic:'sparse',touchSize:interfaceScale.normal,hudScale:'auto',cameraView:'third',windSpeed:0,windDir:0,fps:true};
+const defaultPreferences={...displayPreferences(),ghost:true,brakeLine:true,cameraMotion:false,rideMode:'standard',weather:import.meta.forzeroSix?'cycle':'day',sound:true,soundVolume:soundVolumeRange.defaultValue,collision:trafficRules.collision.enabledByDefault,trafficHints:true,traffic:'sparse',touchStick:true,swapHands:false,bindings:{},hudDetail:'auto',touchSize:interfaceScale.normal,hudScale:'auto',cameraView:'third',windSpeed:0,windDir:0,fps:true};
 
 function readPreferences() {
   try {
@@ -125,8 +129,10 @@ function readPreferences() {
       ghost:typeof saved.ghost==='boolean'?saved.ghost:true,
       brakeLine:typeof saved.brakeLine==='boolean'?saved.brakeLine:true,
       cameraMotion:saved.cameraMotion===true,
-      advancedRide:saved.advancedRide===true,
+      rideMode:selectedRideMode(saved),
       weather:knownWeather(saved.weather),
+      londonDay:londonPeriod(saved.londonDay),
+      resumeRide:saved.resumeRide===true,
       sound:typeof saved.sound==='boolean'?saved.sound:true,
       soundVolume:knownSoundVolume(saved.soundVolume),
       collision:typeof saved.collision==='boolean'?saved.collision:defaultPreferences.collision,
@@ -134,6 +140,10 @@ function readPreferences() {
       traffic:knownTrafficPreference(saved.traffic),
       soloBudget:tuning190.normalizeBudget(saved.soloBudget),
       windMode:knownWindMode(saved.windMode),
+      touchStick:saved.touchStick!==false,
+      swapHands:saved.swapHands===true,
+      hudDetail:knownHudDetail(saved.hudDetail),
+      bindings:knownBindings(saved.bindings),
       touchSize:knownTouchSize(saved.touchSize),
       hudScale:knownHudScale(saved.hudScale),
       cameraView:knownCameraView(saved.cameraView),
@@ -152,7 +162,7 @@ setPreferences(preferences);
 const driverProfile=readDriverProfile();
 const vehicleTunings=savedVehicleTunings();
 worldState.vehicleTunings = vehicleTunings;
-const race=new TimeTrial(courses[0],savedBike(),driverProfile.vehicle);
+const race=new TimeTrial(courseByCampus[getActiveCampus()],savedBike(),driverProfile.vehicle);
 const ui = Object.fromEntries([
   'sceneHud','gameMenu','menuButton','stationShortcut','timing','timedTitle','progressLabel','checkpointCount','dots','clock','velocity','surfaceType','roadName','courseFacts',
   'mapScreen','mapReturn','miniButton','bigMap','miniMap','stationList','mapClock','mapNext','mapLegend',
@@ -176,17 +186,17 @@ const ui = Object.fromEntries([
   'liveDelta','windPill','activityHud','activityTitle','activityDetail','courierButton',
   'touchBell',
   'medalButton','medalDialog','medalClose','medalSummary','medalUnlocks','medalSections',
-  'settingsSound','soundVolume','soundVolumeValue','settingsCollision','settingsTrafficHints','settingsTraffic','settingsTouchSize','settingsTouchSizeValue','settingsHudScale','settingsHudScaleValue','settingsHudAuto','settingsGuideBtn','guideSettings','friendMultiBar','friendMultiCount','friendMultiPlay',
+  'settingsSound','soundVolume','soundVolumeValue','settingsCollision','settingsTrafficHints','settingsTraffic','settingsTouchStick','settingsSwapHands','settingsHudDetail','settingsTouchSize','settingsTouchSizeValue','settingsHudScale','settingsHudScaleValue','settingsHudAuto','settingsGuideBtn','guideSettings','friendMultiBar','friendMultiCount','friendMultiPlay',
   'friendFilters','friendCampus','gateFlash','friendCourse','friendVehicle','friendBoardNote','friendScores','friendScoreTemplate',
   'seedButton','routeCodeButton','seedDialog','seedForm','seedInput','seedCampus','seedStatus','seedRandom','seedClose',
   'seedTitle','weeklySection','weeklyActions','seedInputLabel','currentRouteSection','currentRouteCode','currentRouteCopy',
-  'weeklyCode','weeklyPlay','weeklyCopy','weeklyBoard','coursePicker','courseBrief','mapZoom','mapPlace','mapCourse','recover','brakeHint',
+  'weeklyCode','weeklyPlay','weeklyCopy','weeklyBoard','coursePicker','courseBrief','mapZoom','mapPlace','mapCourse','recover','rewindRide','brakeHint',
   'settingsButton','settingsDialog','settingsTitle','settingsContinue','settingsState','settingsExit','settingsUnfullscreen',
   'bikeButton','bikeSettings','displaySettings','driverName','bikeLock','vehiclePicker','vehicleNote',
   'bikeParts','bikePaint','riderSkin','riderSkinFile','riderSkinFileInput','riderSkinImport','riderSkinPrompt','riderSkinClear','riderSkinImportButton','riderSkinStatus','bikeTyres','bikeGears','tyreNote','gearNote','bikeBrakes','brakeNote',
   'bikeTopSpeed','bikeGrip','bikeAcceleration','bikeGrass','bikeBrakePower','bikeBrakeGrip',
-  'settingsGraphicsQuality','settingsResolution','fixedResolutionRow','fixedResolution','resolutionLimit','settingsAA','settingsGhost','settingsBrakeLine','settingsCameraMotion','settingsAdvancedRide','settingsFps','settingsStatus','settingsLanguage',
-  'startTrial','exitActivity','pause','best','expand','cameraToggle','cameraModeTag','notice','travel','travelDialog','travelStation','travelChoices','travelClose','campusName','mapTitle','szuReferences','uclReference','fpsCounter'
+  'settingsGraphicsQuality','settingsResolution','fixedResolutionRow','fixedResolution','resolutionLimit','settingsAA','settingsGhost','settingsResume','settingsBrakeLine','settingsCameraMotion','settingsRideMode','rideModeHint','settingsFps','settingsStatus','settingsLanguage',
+  'startTrial','exitActivity','pause','best','expand','cameraToggle','cameraModeTag','notice','travel','travelDialog','travelStation','travelChoices','travelClose','campusName','mapTitle','fpsCounter'
 ].map(name => [name,byId(name)]));
 const updateDrivingHud = createDrivingHud(stage, ui);
 const sceneHud = createSceneHud(ui);
@@ -220,6 +230,9 @@ const rideClips = createRideClipControls({
   allowed: () => currentLocks().clipAllowed,
 });
 const rideSession = createRideSession({ race, clearInput });
+const rewind = createRideRewind(race, () => ready && !pendingCampus && !getOnlineRoom() &&
+  !ShadowChase.active && !CampusCourier.active && !school?.storyActive && !school?.riding && !stories?.phone &&
+  !stories?.target && !rideClips.playing && !venues?.dialogue);
 registerChaseActivity(race, ShadowChase, networkForCampus);
 const courierActivity=registerCourierActivity(race,()=>driverProfile.name);
 const courierControls=createCourierControls({
@@ -295,9 +308,10 @@ function updateFps(now) {
 
 function populateCoursePicker() {
   ui.coursePicker.replaceChildren();
-  const group=getActiveCampus()==='ucl'?document.createElement('optgroup'):ui.coursePicker;
+  const title=getCampusProvider(getActiveCampus())?.courseGroup;
+  const group=title?document.createElement('optgroup'):ui.coursePicker;
   if(group!==ui.coursePicker) {
-    group.label=translate('伦敦特别赛事');
+    group.label=translate(title);
     ui.coursePicker.appendChild(group);
   }
   for(const event of availableCourses(getActiveCampus())) {
@@ -441,6 +455,7 @@ export function updateHud() {
   const gradeAt = race.worldQuery.riderGrade;
   const { roadName, surface, streetName } = getRideLocation(race.worldQuery, rider);
   updateDrivingHud(rider, {
+    sky: currentWeather(),
     roadName, surface,
     grade: gradeAt(rider.position, rider.heading),
     wind: windEffectLabel(race, translate),
@@ -466,7 +481,7 @@ export function updateHud() {
   const remaining=race.phase==='done'?0:Math.max(0,event.length-routeProgress);
   const remainingLabel=remaining>=1000?message`${(remaining/1000).toFixed(2)} 公里`:message`${Math.ceil(remaining)} 米`;
   const timedName=race.practice?message`区间单练 ${checkpointLabel(race.practice.name)}`:
-    translate(online?'联机竞速':opponent?'友人对战':campus==='ucl'?(leg?'伦敦耐力赛':'伦敦特别赛'):(leg?'耐力赛':'计时赛'));
+    translate(online?'联机竞速':opponent?'友人对战':getCampusProvider(campus)?.trialLabels?.[leg?1:0] ?? (leg?'耐力赛':'计时赛'));
   setRawText(ui.timedTitle,leg&&race.onGuide?message`${timedName} 余 ${remainingLabel}`:timedName);
   const touch = touchDriving.matches;
   const navigation = describeRaceNavigation(race, { timed, freeRiding, now, touch, online: Boolean(online) });
@@ -657,6 +672,18 @@ function recoverTrial() {
   clearInput();cameraRevision++;priorTimestamp=performance.now();focusStage();updateHud();
 }
 
+function rewindRide() {
+  if (!rewind.restore()) return;
+  if (settingsOpen) closeSettings();
+  menus?.dismiss();
+  rideClips.reset();
+  driveInput.releaseControls();
+  cameraRevision++;
+  priorTimestamp = undefined;
+  focusStage();
+  updateHud();
+}
+
 const seedAvailable = () => currentLocks().seedAvailable;
 const { initSeedDialog } = createSeedDialogController({
   ui,
@@ -693,6 +720,8 @@ const {
 const workshop = createWorkshopController({
   ui,
   race,
+  timeLabel,
+  previewCourse: () => preview.event,
   preferences,
   driverProfile,
   vehicleTunings,
@@ -714,6 +743,7 @@ const settings = createSettingsController({
   getPendingCampus: () => pendingCampus,
   getSettingsOpen: () => settingsOpen,
   setSettingsOpen: v => { settingsOpen = Boolean(v); },
+  dismissMenu: () => menus?.dismiss(),
   setPriorTimestamp: v => { priorTimestamp = v; },
   bumpCameraRevision: () => { cameraRevision++; },
   bumpGraphicsRevision: () => { graphicsRevision++; },
@@ -846,6 +876,7 @@ function initInput() {
   ui.travelClose.addEventListener('click',()=>ui.travelDialog.close());
   ui.travelDialog.addEventListener('close',()=>{clearInput();priorTimestamp=undefined;ui.travel.focus();});
   ui.recover.addEventListener('click',recoverTrial);
+  ui.rewindRide.addEventListener('click',rewindRide);
   ui.coursePicker.addEventListener('change',()=>{
     const next=availableCourses(getActiveCampus()).find(event=>event.id===ui.coursePicker.value);
     if(!next||getOnlineRoom()||pendingCampus||race.phase==='race'||race.phase==='count') {ui.coursePicker.value=race.event.id;return;}
@@ -876,8 +907,9 @@ function initInput() {
     Boolean(target.closest('input, select, textarea, [contenteditable]:not([contenteditable="false"])'));
   const buildHotkeyInput = event => {
     const target = event.target;
+    const code=keySlot(preferences.bindings,event.code);
     return {
-      code: event.code,
+      code,
       defaultPrevented: event.defaultPrevented,
       repeat: event.repeat,
       isComposing: event.isComposing,
@@ -887,7 +919,7 @@ function initInput() {
       shiftKey: event.shiftKey,
       isFormControl: isNativeFormControl(target),
       isInteractiveButton: target instanceof Element && Boolean(target.closest('button, summary, a[href]')),
-      isDriveKey: driveInput.hasKey(event.code),
+      isDriveKey: driveInput.hasKey(code),
     };
   };
   const buildHotkeyState = () => ({
@@ -914,7 +946,8 @@ function initInput() {
     else if (decision.action === 'phone-toggle') phone?.toggle();
   }, true);
   window.addEventListener('keydown', event => {
-    const decision = routeHotkey(buildHotkeyInput(event), buildHotkeyState());
+    const input=buildHotkeyInput(event);
+    const decision = routeHotkey(input, buildHotkeyState());
     if (decision.stopPropagation || decision.action === 'none') return;
     if (decision.preventDefault && decision.action !== 'venue-prompt') event.preventDefault();
     switch (decision.action) {
@@ -922,16 +955,17 @@ function initInput() {
       case 'close-map': closeMapView(); break;
       case 'open-menu': menus.open(); break;
       case 'venue-prompt': if (venues?.triggerBoardPrompt()) event.preventDefault(); break;
-      case 'drive-press': if (ready) driveInput.press(event); break;
+      case 'drive-press': if (ready) driveInput.press({code:input.code,repeat:event.repeat,timeStamp:event.timeStamp}); break;
       case 'cycle-camera': settings.cycleCamera(); break;
       case 'open-map': openMap(true); break;
       case 'start-trial': startTrial(); break;
       case 'pause-trial': pauseTrial(); break;
       case 'recover-trial': recoverTrial(); break;
+      case 'rewind-ride': rewindRide(); break;
       case 'ring-bell': ringBell(); break;
     }
   });
-  window.addEventListener('keyup', driveInput.release);
+  window.addEventListener('keyup', event=>driveInput.release({code:keySlot(preferences.bindings,event.code),timeStamp:event.timeStamp}));
   window.addEventListener('blur',clearInput);
   document.addEventListener('visibilitychange',() => {
     frameDiagnostics.suspend();
@@ -1009,6 +1043,7 @@ async function run() {
     onArcadeCoin:replay=>venues.recordArcadeCoin(replay),
     resetView:()=>{cameraRevision++;priorTimestamp=undefined;openMap(false);focusStage();}});
   venues.registerAdapter(school.venueAdapter);
+  venues.registerAdapter(school.shuttleAdapter);
   stories=installStoryWorkshop({career,race,openSettings,closeSettings,clearInput,focusStage,builtins:[school.work]});
   phone=installPhone({race,career,source:()=>school.phone??stories.phone,venues,
     status:()=>currentGuidance().status,
@@ -1119,7 +1154,8 @@ async function run() {
   }
   const adaptiveQuality = createAdaptiveQuality({ touch: touchDriving.matches, pixelRatio: devicePixelRatio });
   let renderedSettings=-1,lastStageWidth=0,lastStageHeight=0;
-  const rideFeedback = createRideFeedback();
+  const axleFeedback = !!import.meta.forzeroSix;
+  const rideFeedback = createRideFeedback(axleFeedback);
   const roadsideCamera = createRoadsideCamera();
   let previousCamera, waterTime=0, lastCameraRevision=-1;
 
@@ -1128,6 +1164,7 @@ async function run() {
 
   function drawScene(now, dt, width, height, dpr, requestedScale, controlsLocked) {
     if (!width || !height) return;
+    sampleAtmosphere(trialSkyTime(race));
     const graphics = graphicsPresets[preferences.graphicsQuality];
     const playback = rideClips.next(dt);
     const rider = playback?.sample ?? race.rider;
@@ -1144,10 +1181,11 @@ async function run() {
     const visual = playback?.sample ?? rideFeedback(rider, liveSteering, race.paused ? 0 : dt, motion.matches);
     const bicycle = rider.vehicle === 'bike'
       ? bicyclePresentation(visual, poseVisual.lean, motion.matches) : null;
-    const root = rideTransform(rider, p, poseVisual.heading, poseVisual.lean, pitch, visual, motion.matches);
+    const root = rideTransform(rider, p, poseVisual.heading, poseVisual.lean, pitch, visual, motion.matches, axleFeedback);
     let riderMeshes,tagHeight=1.88;
     const skinEntry = vehicleSkin(ownSkin, rider.vehicle);
-    if(school.riding) {
+    const approaching=school.approaching;
+    if(school.riding&&!approaching) {
       shuttleMesh??=new gpu.Mesh(shuttleShape());
       riderMeshes=[[shuttleMesh,placement(p,0,-rider.heading,pitch)]];
     } else if (firstPerson) riderMeshes = noRoute;
@@ -1157,13 +1195,17 @@ async function run() {
       const brakePitch=Math.round(visual.brakePitch*1024)/1024;
       riderMeshes = bicycleRenderPose(ownBicycle, limbs, root, {
         turn: angle, travel: poseVisual.travel, skin: skinEntry.skin, body: skinEntry.bikeBodyMesh, forkTravel: bicycle.forkTravel,
-        options: { pedalPhase: phase, tuck, stand, footStep: rider.footStep, brakePitch, bodyRoll: bicycle.bodyRoll },
+        options: { pedalPhase: phase, tuck, stand, footStep: rider.footStep, brakePitch, bodyRoll: bicycle.bodyRoll,
+          weightShift:Math.round((visual.weightShift ?? 0)*256)/256,
+          impact:Math.round(Math.max(0,Math.min(visual.frontTravel ?? 0,visual.rearTravel ?? 0))*1024)/1024 },
       }).items;
       tagHeight+=stand*.11-tuck*.16;
     } else {
       const steer=visual.steering+visual.vibration;
       const rig=models.motorRigs.get(rider.vehicle);
-      riderMeshes=poweredRiderPose(rig,root,{ steering:steer, brakePitch:visual.brakePitch, travel:poseVisual.travel, footStep:rider.footStep, wheelTurn:rider.wheelTurn },skinEntry,limbs);
+      riderMeshes=poweredRiderPose(rig,root,{ steering:steer, brakePitch:visual.brakePitch,
+        frontTravel:visual.frontTravel, rearTravel:visual.rearTravel, weightShift:visual.weightShift,
+        travel:poseVisual.travel, footStep:rider.footStep, wheelTurn:rider.wheelTurn },skinEntry,limbs);
       tagHeight=rig.tagHeight;
     }
     if (playback) {
@@ -1182,7 +1224,7 @@ async function run() {
         ...visual, sceneTime:waterTime, trafficTime:raceTrafficTime(race) });
     }
     if(lastCameraRevision!==cameraRevision){previousCamera=undefined;lastCameraRevision=cameraRevision;}
-    previousCamera=rideCamera(race,width/height,previousCamera,dt,cameraView,motion.matches,preferences.cameraMotion===true);
+    previousCamera=rideCamera(race,width/height,previousCamera,dt,cameraView,motion.matches,preferences.cameraMotion===true,visual);
     const headPitch = -.11 + Math.min(.04, Math.max(0, rider.speed) * localLampLight.headlightSpeedScale) +
       (rider.sprinting ? localLampLight.headlightSprintPitch : 0);
     const head = { pos: [p[0], p[1] + .92, p[2]], dir: normalize([Math.cos(rider.heading), headPitch, Math.sin(rider.heading)]) };
@@ -1223,6 +1265,11 @@ async function run() {
     for(const [index,rival] of aiRiders.entries()) {
       if(roomLimbs[index]) trafficModels.push(...ghostMeshes(rival,roomLimbs[index]));
     }
+    if(approaching) {
+      shuttleMesh??=new gpu.Mesh(shuttleShape());
+      const {p:stop,heading}=approaching;
+      trafficModels.push([shuttleMesh,placement(stop,0,-heading,Math.atan(riderGrade(stop,heading)))]);
+    }
     const destination=currentGuidance().target;
     if(destination) trafficModels.push([courierBeacon,placement(destination,0,waterTime*1.5,0)]);
     if(!getOnlineRoom()&&race.phase==='free'&&!ShadowChase.active&&!CampusCourier.active&&venueMeshes) {
@@ -1234,7 +1281,7 @@ async function run() {
         if(mesh) trafficModels.push([mesh,placement([vx,race.worldQuery.rideElevation(vx,vz),vz],0,waterTime*1.15,0)]);
       }
     }
-    if(currentWeather().rain&&!world.rainPuddles) {
+    if(currentWeather().wetness >= .32 && !world.rainPuddles) {
       world.rainPuddles=[[new gpu.Mesh(rainPuddleShape(getActiveCampus())),placement([0,0,0],0,0,0)]];
     }
     const rideFrame = {
@@ -1290,8 +1337,11 @@ async function run() {
     return renderedFrame;
   }
 
+  let stopJourney;
   function completeTravel() {
     const {destination,ghost,archive,online,extraGhosts,attemptId,returnFromRoom}=pendingCampus;
+    const stop=stopJourney?.attemptId===attemptId ? stopJourney?.stop : null;
+    stopJourney=null;
     pendingCampus=null;
     if (online && online.session !== getOnlineRoom()) return;
     if (attemptId && race.gameplay.active?.attemptId !== attemptId) return;
@@ -1331,6 +1381,7 @@ async function run() {
       arriveFromTravel(race.event);
       if (online) online.resolve(onlineCourse);
     }
+    if(stop && !getOnlineRoom() && resumeStop(race,stop)) cameraRevision++;
     lastMap=undefined;
     ui.notice.hidden=true;
   }
@@ -1346,6 +1397,7 @@ async function run() {
     if (recordedRider !== race.rider || recordedSkin !== ownSkin || recordedRig !== ownBicycle ||
         recordedWeather !== getActiveWeatherId() || (rideClips.clip.available && (pendingCampus || getOnlineRoom()))) {
       rideClips.reset();
+      rewind.clear();
       recordedRider = race.rider; recordedSkin = ownSkin; recordedRig = ownBicycle; recordedWeather = getActiveWeatherId();
     }
     if (rideClips.playing && (settingsOpen || document.querySelector('dialog[open]'))) rideClips.stop();
@@ -1382,6 +1434,8 @@ async function run() {
     school.tick(schoolStep);
     venues.tick();
     stories.tick(schoolStep);
+    rewind.record();
+    if (ui.rewindRide.hidden === rewind.available) ui.rewindRide.hidden = !ui.rewindRide.hidden;
     const simulationMs = performance.now() - simulationStart;
     if (typeof updateRideAudio === 'function') updateRideAudio(race.rider, dt, locks.audioEnabled, school.ambience);
     const progressChanged = previousPhase !== race.phase || previousPaused !== race.paused || previousGate !== race.nextGate || previousChasePhase !== ShadowChase.phase;
@@ -1418,6 +1472,12 @@ async function run() {
     releaseMap(ui.miniMap);
     sizeCanvas(ui.weatherOverlay, 1, 1);
   }
+  function saveFreeRide() {
+    if(ready && preferences.resumeRide && !pendingCampus && !getOnlineRoom() && !school.riding &&
+        !ShadowChase.active && !CampusCourier.active) rememberStop(race,getStorage());
+  }
+  window.addEventListener('pagehide',saveFreeRide);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)saveFreeRide();});
   startRenderLoop(canvas, {
     touch: touchDevice,
     frame: update,
@@ -1438,6 +1498,15 @@ async function run() {
       refreshBicycleModels();
       gpu.checkUpload();
       ready = true;
+      if(!restoring && preferences.resumeRide && !getOnlineRoom() && !pendingCampus) {
+        const stop=readStop(getStorage());
+        if(stop && stop.map===getActiveCampus()) {
+          if(resumeStop(race,stop))cameraRevision++;
+        } else if(stop) {
+          queueCampusTravel({destination:stop.map,mapRevision:stop.revision});
+          if(pendingCampus?.attemptId)stopJourney={stop,attemptId:pendingCampus.attemptId};
+        }
+      }
       document.getElementById('bootLoader')?.setAttribute('hidden','');
       if (restoring) {
         ui.notice.hidden = !pendingCampus;
@@ -1486,6 +1555,7 @@ bindSaveUi({
 
 bindOnlineApp({
   setText,
+  setPersonalRideMode: settings.setPersonalRideMode,
   clearInput,
   focusStage,
   openSettings,
@@ -1558,6 +1628,7 @@ export function getAppBridge() {
     setZoomMap: v => { zoomMap = Boolean(v); },
     getSettingsOpen: () => settingsOpen,
     setSettingsOpen: v => { settingsOpen = Boolean(v); },
+  dismissMenu: () => menus?.dismiss(),
     getMapOpen: () => mapOpen,
     setMapOpen: v => { mapOpen = Boolean(v); sceneHud.setMapOpen(mapOpen); },
   };

@@ -1,0 +1,1292 @@
+[
+  {
+    "id": "wenshan",
+    "name": "文山湖畔",
+    "campus": "yuehai",
+    "length": 1254.353,
+    "gatesCount": 10,
+    "gates": [
+      {
+        "index": 0,
+        "name": "汇智楼东",
+        "distance": 0,
+        "half": 3.55,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          104.4,
+          0.041,
+          -0.2
+        ]
+      },
+      {
+        "index": 1,
+        "name": "南馆前场",
+        "distance": 116.3073,
+        "half": 3.55,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -9.1835,
+          0.041,
+          24.4377
+        ]
+      },
+      {
+        "index": 2,
+        "name": "馆西弯",
+        "distance": 206.0394,
+        "half": 3.55,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -58.2114,
+          0.041,
+          71.1857
+        ]
+      },
+      {
+        "index": 3,
+        "name": "山湖之间",
+        "distance": 323.0586,
+        "half": 3.55,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -112.8694,
+          0.041,
+          171.0088
+        ]
+      },
+      {
+        "index": 4,
+        "name": "杜鹃山西麓",
+        "distance": 391.9265,
+        "half": 3.55,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -131.0328,
+          0.041,
+          235.1033
+        ]
+      },
+      {
+        "index": 5,
+        "name": "文山湖餐厅",
+        "distance": 534.807,
+        "half": 3.55,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -213.7559,
+          0.041,
+          309.1612
+        ]
+      },
+      {
+        "index": 6,
+        "name": "下文山湖",
+        "distance": 737.9804,
+        "half": 3.55,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -355.3615,
+          0.041,
+          257.9786
+        ]
+      },
+      {
+        "index": 7,
+        "name": "两湖之间",
+        "distance": 881.822,
+        "half": 3.55,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -388.4788,
+          0.041,
+          119.2367
+        ]
+      },
+      {
+        "index": 8,
+        "name": "上湖北岸",
+        "distance": 1063.8478,
+        "half": 3.55,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -285.9375,
+          0.041,
+          58.5182
+        ]
+      },
+      {
+        "index": 9,
+        "name": "湖畔终点",
+        "distance": 1254.353,
+        "half": 3.55,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -96.6,
+          0.041,
+          38.5
+        ]
+      }
+    ],
+    "medalTimes": {
+      "gold": 107190,
+      "silver": 119870,
+      "bronze": 140620
+    },
+    "benchmarkTime": 115262.82,
+    "stages": null
+  },
+  {
+    "id": "first-ride",
+    "name": "荔园初见",
+    "campus": "yuehai",
+    "length": 793.2148,
+    "gatesCount": 6,
+    "gates": [
+      {
+        "index": 0,
+        "name": "立德门内侧",
+        "distance": 0,
+        "half": 3.55,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -334.3,
+          0.041,
+          -35.1
+        ]
+      },
+      {
+        "index": 1,
+        "name": "师范学院",
+        "distance": 145,
+        "half": 3.55,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -262.317,
+          0.041,
+          -160.4649
+        ]
+      },
+      {
+        "index": 2,
+        "name": "环校道西弯",
+        "distance": 272,
+        "half": 3.55,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -167.0559,
+          0.041,
+          -239.9844
+        ]
+      },
+      {
+        "index": 3,
+        "name": "汇星楼前",
+        "distance": 445,
+        "half": 3.55,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -5.3405,
+          0.041,
+          -300.1386
+        ]
+      },
+      {
+        "index": 4,
+        "name": "校友广场",
+        "distance": 560,
+        "half": 3.55,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          105.4475,
+          0.041,
+          -274.5115
+        ]
+      },
+      {
+        "index": 5,
+        "name": "元平体育馆",
+        "distance": 793.2148,
+        "half": 3.55,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          317.2,
+          0.041,
+          -359.1
+        ]
+      }
+    ],
+    "medalTimes": {
+      "gold": 66970,
+      "silver": 74900,
+      "bronze": 87860
+    },
+    "benchmarkTime": 72015.25,
+    "stages": null
+  },
+  {
+    "id": "shuttle-run",
+    "name": "南北通学",
+    "campus": "yuehai",
+    "length": 1604.9194,
+    "gatesCount": 12,
+    "gates": [
+      {
+        "index": 0,
+        "name": "立功门南",
+        "distance": 0,
+        "half": 2.45,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          368.5,
+          0.041,
+          -740.3
+        ]
+      },
+      {
+        "index": 1,
+        "name": "北区环岛",
+        "distance": 145.9018,
+        "half": 2.45,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          371.489,
+          0.041,
+          -594.4325
+        ]
+      },
+      {
+        "index": 2,
+        "name": "元平体育馆",
+        "distance": 305.8035,
+        "half": 2.45,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          360.4188,
+          0.041,
+          -441.8438
+        ]
+      },
+      {
+        "index": 3,
+        "name": "东环弯",
+        "distance": 437.7053,
+        "half": 2.45,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          422.9169,
+          0.041,
+          -350.9897
+        ]
+      },
+      {
+        "index": 4,
+        "name": "学生区",
+        "distance": 583.6071,
+        "half": 2.45,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          451.9326,
+          0.041,
+          -237.787
+        ]
+      },
+      {
+        "index": 5,
+        "name": "东路南段",
+        "distance": 729.5088,
+        "half": 2.45,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          367.1809,
+          0.041,
+          -119.4657
+        ]
+      },
+      {
+        "index": 6,
+        "name": "南区运动场",
+        "distance": 875.4106,
+        "half": 2.45,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          292.5611,
+          0.041,
+          5.6061
+        ]
+      },
+      {
+        "index": 7,
+        "name": "召南桥北",
+        "distance": 1021.3124,
+        "half": 2.45,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          200.2512,
+          0.041,
+          118.2496
+        ]
+      },
+      {
+        "index": 8,
+        "name": "跨白石路",
+        "distance": 1167.2141,
+        "half": 2.45,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 6.2993,
+        "p": [
+          204.1825,
+          0.041,
+          238.6662
+        ]
+      },
+      {
+        "index": 9,
+        "name": "南桥引道",
+        "distance": 1313.1159,
+        "half": 2.45,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 5.6377,
+        "p": [
+          313.4674,
+          0.041,
+          330.4143
+        ]
+      },
+      {
+        "index": 10,
+        "name": "沧海路",
+        "distance": 1459.0177,
+        "half": 2.45,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          361.514,
+          0.041,
+          286.1916
+        ]
+      },
+      {
+        "index": 11,
+        "name": "南区东侧",
+        "distance": 1604.9194,
+        "half": 2.45,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          460.2,
+          0.041,
+          179.1
+        ]
+      }
+    ],
+    "medalTimes": {
+      "gold": 136260,
+      "silver": 152380,
+      "bronze": 178760
+    },
+    "benchmarkTime": 146521.49,
+    "stages": null
+  },
+  {
+    "id": "hill-trail",
+    "name": "杜鹃山",
+    "campus": "yuehai",
+    "length": 426.9708,
+    "gatesCount": 8,
+    "gates": [
+      {
+        "index": 0,
+        "name": "南坡入口",
+        "distance": 0,
+        "half": 1.48,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -1.6,
+          0.041,
+          375.1
+        ]
+      },
+      {
+        "index": 1,
+        "name": "林间折线",
+        "distance": 70.9958,
+        "half": 1.48,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -22.446,
+          0.041,
+          311.0559
+        ]
+      },
+      {
+        "index": 2,
+        "name": "竹径",
+        "distance": 131.9916,
+        "half": 1.48,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -16.3992,
+          0.041,
+          257.4504
+        ]
+      },
+      {
+        "index": 3,
+        "name": "杜鹃山脊",
+        "distance": 182.9875,
+        "half": 1.48,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          13.6508,
+          0.041,
+          221.354
+        ]
+      },
+      {
+        "index": 4,
+        "name": "林下交汇",
+        "distance": 241.9833,
+        "half": 1.48,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          11.325,
+          0.041,
+          172.1229
+        ]
+      },
+      {
+        "index": 5,
+        "name": "木道北口",
+        "distance": 306.9791,
+        "half": 1.48,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          7.313,
+          0.041,
+          119.9837
+        ]
+      },
+      {
+        "index": 6,
+        "name": "汇智楼南",
+        "distance": 370.9749,
+        "half": 1.48,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -54.571,
+          0.041,
+          111.8639
+        ]
+      },
+      {
+        "index": 7,
+        "name": "馆西下坡",
+        "distance": 426.9708,
+        "half": 1.48,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -58.3,
+          0.041,
+          61
+        ]
+      }
+    ],
+    "medalTimes": {
+      "gold": 41850,
+      "silver": 46800,
+      "bronze": 54900
+    },
+    "benchmarkTime": 44998.12,
+    "stages": null
+  },
+  {
+    "id": "dorm-run",
+    "name": "宿舍区穿行",
+    "campus": "yuehai",
+    "length": 764.2152,
+    "gatesCount": 9,
+    "gates": [
+      {
+        "index": 0,
+        "name": "文山园",
+        "distance": 0,
+        "half": 2.44,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -365.4,
+          0.041,
+          377.8
+        ]
+      },
+      {
+        "index": 1,
+        "name": "生活区北",
+        "distance": 95.5269,
+        "half": 2.44,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -318.3718,
+          0.041,
+          319.2572
+        ]
+      },
+      {
+        "index": 2,
+        "name": "宿舍支路",
+        "distance": 189.0538,
+        "half": 2.44,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -257.2828,
+          0.041,
+          362.3068
+        ]
+      },
+      {
+        "index": 3,
+        "name": "林荫岔道",
+        "distance": 286.5807,
+        "half": 2.44,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -181.2359,
+          0.041,
+          386.8896
+        ]
+      },
+      {
+        "index": 4,
+        "name": "西南外环",
+        "distance": 382.1076,
+        "half": 2.44,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -97.6877,
+          0.041,
+          413.2044
+        ]
+      },
+      {
+        "index": 5,
+        "name": "宿舍南侧",
+        "distance": 477.6345,
+        "half": 2.44,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -144.3387,
+          0.041,
+          443.446
+        ]
+      },
+      {
+        "index": 6,
+        "name": "绿道弯",
+        "distance": 573.1614,
+        "half": 2.44,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -237.9759,
+          0.041,
+          462.2766
+        ]
+      },
+      {
+        "index": 7,
+        "name": "立业门东",
+        "distance": 668.6883,
+        "half": 2.44,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -331.3855,
+          0.041,
+          460.1702
+        ]
+      },
+      {
+        "index": 8,
+        "name": "文山园",
+        "distance": 764.2152,
+        "half": 2.44,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -365.4,
+          0.041,
+          377.8
+        ]
+      }
+    ],
+    "medalTimes": {
+      "gold": 67170,
+      "silver": 75110,
+      "bronze": 88110
+    },
+    "benchmarkTime": 72224.18,
+    "stages": null
+  },
+  {
+    "id": "park-loop",
+    "name": "荔香公园环线",
+    "campus": "yuehai",
+    "length": 1401.1812,
+    "gatesCount": 10,
+    "gates": [
+      {
+        "index": 0,
+        "name": "西园起点",
+        "distance": 0,
+        "half": 2.49,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -809.4,
+          0.041,
+          -428.5
+        ]
+      },
+      {
+        "index": 1,
+        "name": "古荔林",
+        "distance": 155.6868,
+        "half": 2.49,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -750.7093,
+          0.041,
+          -564.307
+        ]
+      },
+      {
+        "index": 2,
+        "name": "西北折弯",
+        "distance": 311.3736,
+        "half": 2.49,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -832.3614,
+          0.041,
+          -667.5545
+        ]
+      },
+      {
+        "index": 3,
+        "name": "北园",
+        "distance": 467.0604,
+        "half": 2.49,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -711.3269,
+          0.041,
+          -741.047
+        ]
+      },
+      {
+        "index": 4,
+        "name": "棕榈路",
+        "distance": 631.7472,
+        "half": 2.49,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -575.5636,
+          0.041,
+          -663.2337
+        ]
+      },
+      {
+        "index": 5,
+        "name": "荔香湖",
+        "distance": 789.434,
+        "half": 2.49,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -553.1344,
+          0.041,
+          -521.2344
+        ]
+      },
+      {
+        "index": 6,
+        "name": "东园",
+        "distance": 932.1208,
+        "half": 2.49,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -482.2808,
+          0.041,
+          -403.0837
+        ]
+      },
+      {
+        "index": 7,
+        "name": "草坪南侧",
+        "distance": 1089.8076,
+        "half": 2.49,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -574.5161,
+          0.041,
+          -287.5412
+        ]
+      },
+      {
+        "index": 8,
+        "name": "西南弯",
+        "distance": 1245.4944,
+        "half": 2.49,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -726.7302,
+          0.041,
+          -309.935
+        ]
+      },
+      {
+        "index": 9,
+        "name": "西园终点",
+        "distance": 1401.1812,
+        "half": 2.49,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -809.4,
+          0.041,
+          -428.5
+        ]
+      }
+    ],
+    "medalTimes": {
+      "gold": 118830,
+      "silver": 132880,
+      "bronze": 155880
+    },
+    "benchmarkTime": 127770.99,
+    "stages": null
+  },
+  {
+    "id": "baishi",
+    "name": "白石路夜归",
+    "campus": "yuehai",
+    "length": 1345.3368,
+    "gatesCount": 9,
+    "gates": [
+      {
+        "index": 0,
+        "name": "高新园",
+        "distance": 0,
+        "half": 3.6,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          932.8,
+          0.041,
+          -85
+        ]
+      },
+      {
+        "index": 1,
+        "name": "沿街长直道",
+        "distance": 168.1671,
+        "half": 3.6,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          766.4179,
+          0.041,
+          -62.3169
+        ]
+      },
+      {
+        "index": 2,
+        "name": "粤海门",
+        "distance": 336.3342,
+        "half": 3.6,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          610.059,
+          0.041,
+          -2.119
+        ]
+      },
+      {
+        "index": 3,
+        "name": "高新南路口",
+        "distance": 504.5013,
+        "half": 3.6,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          471.3509,
+          0.041,
+          92.3741
+        ]
+      },
+      {
+        "index": 4,
+        "name": "周南桥下",
+        "distance": 672.6684,
+        "half": 3.6,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          345.408,
+          0.041,
+          203.7937
+        ]
+      },
+      {
+        "index": 5,
+        "name": "白石路中段",
+        "distance": 840.8355,
+        "half": 3.6,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          219.9344,
+          0.041,
+          315.7552
+        ]
+      },
+      {
+        "index": 6,
+        "name": "召南桥下",
+        "distance": 1009.0026,
+        "half": 3.6,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          102.4363,
+          0.041,
+          435.7333
+        ]
+      },
+      {
+        "index": 7,
+        "name": "南区西侧",
+        "distance": 1177.1697,
+        "half": 3.6,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          10.4249,
+          0.041,
+          576.0716
+        ]
+      },
+      {
+        "index": 8,
+        "name": "学府路口",
+        "distance": 1345.3368,
+        "half": 3.6,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -60.8,
+          0.041,
+          728.4
+        ]
+      }
+    ],
+    "medalTimes": {
+      "gold": 111030,
+      "silver": 124160,
+      "bronze": 145650
+    },
+    "benchmarkTime": 119384.99,
+    "stages": null
+  },
+  {
+    "id": "endurance",
+    "name": "荔园环城耐力赛",
+    "campus": "yuehai",
+    "length": 4761.9524,
+    "gatesCount": 19,
+    "gates": [
+      {
+        "index": 0,
+        "name": "馆西起点",
+        "distance": 0,
+        "half": 2.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -58.3,
+          0.041,
+          61
+        ]
+      },
+      {
+        "index": 1,
+        "name": "山脚弯",
+        "distance": 270.5529,
+        "half": 2.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -109.4831,
+          0.041,
+          305.7082
+        ]
+      },
+      {
+        "index": 2,
+        "name": "西南宿舍",
+        "distance": 529.1058,
+        "half": 2.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -205.5319,
+          0.041,
+          456.2719
+        ]
+      },
+      {
+        "index": 3,
+        "name": "海滨环道",
+        "distance": 793.6587,
+        "half": 2.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          37.6325,
+          0.041,
+          361.9795
+        ]
+      },
+      {
+        "index": 4,
+        "name": "召南桥",
+        "distance": 1058.2116,
+        "half": 2.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 5.5195,
+        "p": [
+          198.1509,
+          0.041,
+          232.113
+        ]
+      },
+      {
+        "index": 5,
+        "name": "南区沧海路",
+        "distance": 1322.7646,
+        "half": 2.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          339.193,
+          0.041,
+          314.6331
+        ]
+      },
+      {
+        "index": 6,
+        "name": "周南桥",
+        "distance": 1584.3175,
+        "half": 2.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          539.5263,
+          0.041,
+          177.9259
+        ]
+      },
+      {
+        "index": 7,
+        "name": "学生区",
+        "distance": 1851.8704,
+        "half": 2.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 6.8866,
+        "p": [
+          425.8791,
+          0.041,
+          -49.8402
+        ]
+      },
+      {
+        "index": 8,
+        "name": "元平体育馆",
+        "distance": 2116.4233,
+        "half": 2.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          465.1028,
+          0.041,
+          -257.9502
+        ]
+      },
+      {
+        "index": 9,
+        "name": "汇星楼北",
+        "distance": 2380.9762,
+        "half": 2.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          283.346,
+          0.041,
+          -353.0712
+        ]
+      },
+      {
+        "index": 10,
+        "name": "文科楼西",
+        "distance": 2641.5291,
+        "half": 2.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          136.3846,
+          0.041,
+          -404.867
+        ]
+      },
+      {
+        "index": 11,
+        "name": "西北坡",
+        "distance": 2910.082,
+        "half": 2.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -89.3316,
+          0.041,
+          -456.0546
+        ]
+      },
+      {
+        "index": 12,
+        "name": "荔枝林",
+        "distance": 3174.6349,
+        "half": 2.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -280.7293,
+          0.041,
+          -547.6362
+        ]
+      },
+      {
+        "index": 13,
+        "name": "北山回转",
+        "distance": 3439.1879,
+        "half": 2.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -111.3021,
+          0.041,
+          -718.9066
+        ]
+      },
+      {
+        "index": 14,
+        "name": "汇文楼",
+        "distance": 3703.7408,
+        "half": 2.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -23.1207,
+          0.041,
+          -554.3998
+        ]
+      },
+      {
+        "index": 15,
+        "name": "西路下坡",
+        "distance": 3968.2937,
+        "half": 2.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -205.218,
+          0.041,
+          -374.9469
+        ]
+      },
+      {
+        "index": 16,
+        "name": "立德门",
+        "distance": 4232.8466,
+        "half": 2.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -268.6303,
+          0.041,
+          -152.1336
+        ]
+      },
+      {
+        "index": 17,
+        "name": "上湖北岸",
+        "distance": 4497.3995,
+        "half": 2.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -298.9609,
+          0.041,
+          58.3572
+        ]
+      },
+      {
+        "index": 18,
+        "name": "馆西终点",
+        "distance": 4761.9524,
+        "half": 2.4,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -58.3,
+          0.041,
+          61
+        ]
+      }
+    ],
+    "medalTimes": {
+      "gold": 405620,
+      "silver": 453600,
+      "bronze": 532100
+    },
+    "benchmarkTime": 436149.06,
+    "stages": null
+  }
+]

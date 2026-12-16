@@ -167,7 +167,7 @@ export function initCourseBenchmarks(courseList) {
  * @param {boolean} [cityAccess]
  * @param {string} [campus]
  */
-export function rideableCut(start, end, distance, cityAccess = false, campus = 'szu') {
+export function rideableCut(start, end, distance, cityAccess = false, campus) {
   const steps = Math.ceil(distance / .82);
   let totalVerge = 0, consecutiveVerge = 0;
   for (let i = 0; i <= steps; i++) {

@@ -12,6 +12,12 @@ export const ROAD_CELL = 12;
  */
 export const streetCell = (x, z) => Math.floor(x / ROAD_CELL) * 4096 + Math.floor(z / ROAD_CELL);
 
+/** @param {readonly {x:number,z:number}[]|undefined} candidates
+ * @param {number} x @param {number} z @param {number} margin */
+export function trunkInCell(candidates, x, z, margin) {
+  return candidates?.some(tree => Math.abs(tree.x - x) < margin && Math.abs(tree.z - z) < margin) ?? false;
+}
+
 /**
  * Each cell contains the segments whose expanded bounds overlap it. Supply a
  * world-space reach for a query with a known influence radius. The default

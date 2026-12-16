@@ -9,7 +9,7 @@ import { FoliageLayer } from './foliage-layer.js';
 import { getActiveCampus } from '../core/state.js';
 import { getCampusProvider } from './registry.js';
 import { courseDeckRiseAt } from './query.js';
-import { mapDefinition } from '../data/maps.js';
+import { mapDefinition, startingMapId } from '../data/maps.js';
 import { emitStreetLamp } from './assets/lamps.js';
 import { emitParkBench } from './assets/street-furniture.js';
 import { emitDeciduous, emitPalm } from './assets/trees.js';
@@ -120,12 +120,12 @@ export function addLampSite(position) {
 const treeSinks = { scenery, foliage, treeSites, range };
 
 export function deciduous(x, z, size, variant = 0, light = true) {
-  if (getActiveCampus() === 'szu' && getCampusProvider('szu')?.isProtectedGround?.(x, z)) return;
+  if (getCampusProvider(getActiveCampus())?.isProtectedGround?.(x, z)) return;
   emitDeciduous({ x, z, size, variant, light }, treeSinks);
 }
 
 export function palm(x, z, size, light = true) {
-  if (getActiveCampus() === 'szu' && getCampusProvider('szu')?.isProtectedGround?.(x, z)) return;
+  if (getCampusProvider(getActiveCampus())?.isProtectedGround?.(x, z)) return;
   emitPalm({ x, z, size, light }, treeSinks);
 }
 
@@ -211,10 +211,10 @@ export function ribbon(mesh, path, lo, hi, y, color, from, to, spacing = .72, ta
   let a = courseFrame(path, from), spare;
   const reuse=target.quad===Shape.prototype.quad;
   const corners=reuse ? [[0,0,0],[0,0,0],[0,0,0],[0,0,0]] : [];
-  const szuProvider = getCampusProvider('szu');
+  const provider = getCampusProvider(getActiveCampus());
   for (let i = 1; i <= sections; i++) {
     const b = courseFrame(path, mix(from, to, i / sections),false,spare);
-    const slope = (mesh === road || mesh === pavement) && szuProvider?.shouldSubdivideRibbon?.(a) === true;
+    const slope = (mesh === road || mesh === pavement) && provider?.shouldSubdivideRibbon?.(a) === true;
     const strips = slope ? Math.max(1, Math.ceil((hi - lo) / 1.25)) : 1;
     for (let edge = 0; edge < strips; edge++) {
       const left = mix(lo, hi, edge / strips), right = mix(lo, hi, (edge + 1) / strips);
@@ -429,14 +429,14 @@ export function trackBanner(gate, mesh, decals, total) {
   }
 }
 
-export function timingSpan(frame, cityAccess, fallback, minimum = 0, campus = 'szu', mapRevision) {
+export function timingSpan(frame, cityAccess, fallback, minimum = 0, campus = startingMapId(), mapRevision) {
   const provider = getCampusProvider(campus, mapRevision);
   if (provider?.timingSpan) return provider.timingSpan(frame, cityAccess, fallback, minimum);
   return { half: Math.max(minimum, fallback + .34) };
 }
 
 export function makeCourse(id, name, description, path, spec, finish, options = {}) {
-  const campus = options.campus ?? 'szu';
+  const campus = options.campus ?? startingMapId();
   const mapRevision = options.mapRevision ?? mapDefinition(campus)?.mapRevision;
   const provider = getCampusProvider(campus, mapRevision);
   const surfaces = options.surfaces ?? provider;

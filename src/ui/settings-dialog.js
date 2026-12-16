@@ -1,14 +1,16 @@
+import { installKeyboardSettings } from './keyboard-settings.js';
 import { clamp } from '../core/math.js';
 import { getStorage } from '../core/state.js';
-import { cameraViews, knownSoundVolume, soundVolumeRange } from '../data/interface.js';
+import { cameraViews, knownHudDetail, knownSoundVolume, soundVolumeRange } from '../data/interface.js';
 import { frameTiming } from '../data/frame-timing.js';
+import { rideModeNames, selectedRideMode } from '../data/ride-controls.js';
 import { fixedShortEdges, knownGraphicsQuality, knownShortEdge } from '../data/display-resolution.js';
 import { riderSkinPrompt, riderSkinRefinePrompt } from '../data/rider-skin-prompt.js';
 import { riderSkinRules, skinDeleteConfirmMs } from '../data/rider-skins.js';
 import { getOnlineRoom, showOnlineDialog, syncOnlineProfile } from '../online/client.js';
 import { ShadowChase } from '../race/chase.js';
 import { isPaintUnlocked } from '../race/records.js';
-import { knownWeather } from '../data/weather.js';
+import { knownWeather, londonPeriod } from '../data/weather.js';
 import { installSettingsIndex } from './control-groups.js';
 import { extractSkinJsonText, knownSkinId, riderSkinRegistry, skinForProfile, skinSpecHash } from '../ride/rider-skin.js';
 import { bicyclePaints, knownPaint, riderName, storeDriverProfile, vehicleChoices } from '../ride/vehicles.js';
@@ -36,6 +38,7 @@ export function createSettingsController({
   getPendingCampus,
   getSettingsOpen,
   setSettingsOpen,
+  dismissMenu,
   setPriorTimestamp,
   bumpCameraRevision,
   bumpGraphicsRevision,
@@ -49,14 +52,24 @@ export function createSettingsController({
   workshop,
 }) {
   const cameraOrder = Object.keys(cameraViews);
+  const daySetting=document.getElementById('londonDay');
+  function showLondonClock(){
+    if(!daySetting)return;
+    document.getElementById('londonDayRow').hidden=race.event.campus!=='bloomsbury';
+    daySetting.disabled=Boolean(getOnlineRoom())||race.phase!=='free'||preferences.weather!=='cycle';
+    daySetting.value=londonPeriod(preferences.londonDay);
+  }
   const skinGroup = document.getElementById('riderSkinGroup');
   const skinManage = document.getElementById('riderSkinManage');
   const skinName = document.getElementById('riderSkinName');
   const skinDelete = document.getElementById('riderSkinDelete');
   const skinControlsLocked = () => race.phase === 'race' || race.phase === 'count' || getOnlineRoom()?.state.phase === 'race';
+  let refreshBindings;
   let skinPreview;
   let managedSkin = null, skinDeleteTimer = null;
   let selectDisplaySection = null;
+  let guideReturnScroll = null;
+  const escapeHint = document.getElementById('settingsEscapeHint');
 
   function resetSkinDelete() {
     if (skinDeleteTimer === null) return;
@@ -170,10 +183,18 @@ export function createSettingsController({
   }
 
   function applyHudScale() {
+    const detail=knownHudDetail(preferences.hudDetail);
+    ui.settingsHudDetail.value=detail;
+    stage.dataset.hudDetail=detail;
     applyHudLayout(stage, ui, preferences.hudScale);
   }
 
   function applyTouchSize() {
+    const stick=preferences.touchStick!==false;
+    ui.settingsTouchStick.checked=stick;
+    stage.toggleAttribute('data-touch-buttons',!stick);
+    ui.settingsSwapHands.checked=preferences.swapHands===true;
+    stage.toggleAttribute('data-swap-hands',ui.settingsSwapHands.checked);
     applyTouchLayout(stage, ui, preferences.touchSize);
   }
 
@@ -184,16 +205,42 @@ export function createSettingsController({
     applySoundVolume();
   }
 
+  function showRideMode() {
+    const rule = getOnlineRoom()?.state?.rideModeRule;
+    const locked = Object.hasOwn(rideModeNames, rule);
+    const mode = selectedRideMode(preferences, rule);
+    ui.settingsRideMode.value = mode;
+    ui.settingsRideMode.disabled = locked;
+    const active = race.rideEnvironment?.rideMode;
+    const hint = locked ? '房主指定，离房后恢复个人选择' :
+      active && active !== mode ? '本次发车已锁定，下次发车生效' :
+      mode === 'pro' ? '手动救车，重刹可锁轮。可用重心横条或键盘调整重心' :
+      mode === 'advanced' ? '减少防滑和空中辅助' : '自动防滑，空中辅助回正';
+    setText(ui.rideModeHint, hint);
+  }
+
+  function setPersonalRideMode(value) {
+    const room = getOnlineRoom()?.state;
+    if (Object.hasOwn(rideModeNames, value) && (!room || room.rideModeRule === 'free' && room.phase !== 'race')) {
+      preferences.rideMode = value;
+      storePreferences();
+    }
+    showRideMode();
+  }
+
   function fillPreferences() {
+    refreshBindings?.();
     showResolutionControls();
     ui.settingsGraphicsQuality.value = preferences.graphicsQuality;
     ui.settingsAA.value = preferences.aa;
     ui.settingsGhost.checked = preferences.ghost;
+    ui.settingsResume.checked = preferences.resumeRide === true;
     ui.settingsBrakeLine.checked = preferences.brakeLine;
-    if (ui.settingsAdvancedRide) ui.settingsAdvancedRide.checked = preferences.advancedRide === true;
+    showRideMode();
     if (ui.settingsCameraMotion) ui.settingsCameraMotion.checked = preferences.cameraMotion === true;
     if (ui.settingsFps) ui.settingsFps.checked = preferences.fps !== false;
     ui.settingsWeather.value = knownWeather(preferences.weather);
+    showLondonClock();
     if (ui.settingsSound) ui.settingsSound.checked = preferences.sound !== false;
     updateVolumeControl();
     applyTouchSize();
@@ -239,10 +286,20 @@ export function createSettingsController({
     return document.fullscreenElement === stage || stage.classList.contains('expanded');
   }
 
+  function updateBackAction() {
+    const inMenu = ui.gameMenu.open, inGarage = !ui.bikeSettings.hidden;
+    const active = (race.phase === 'race' || race.phase === 'count') && !race.paused;
+    const previous = !inGarage && ui.gameMenu.dataset.page === 'menuHome' ? '返回主菜单' : '返回';
+    setText(ui.settingsContinue, guideReturnScroll !== null ? '返回设置' :
+      inMenu ? previous : active ? '继续比赛' : '返回骑行');
+    escapeHint.hidden = inGarage || (!inMenu && guideReturnScroll === null) || active;
+  }
+
   function updateSettingsActions() {
+    showRideMode();
     const active = race.phase === 'race' || race.phase === 'count';
     const environmentLocked = Boolean(race.rideEnvironment) && (active || ShadowChase.isRunning());
-    setText(ui.settingsContinue, ui.gameMenu.open ? '返回' : active && !race.paused ? '继续比赛' : '返回骑行');
+    updateBackAction();
     ui.recover.hidden = race.phase !== 'race';
     const exitLabel = getOnlineRoom() ? '' : localActivityExitLabel(race.phase, ShadowChase);
     ui.settingsExit.hidden = !exitLabel;
@@ -275,13 +332,12 @@ export function createSettingsController({
   }
 
   function updateSettingsLabels() {
+    refreshBindings?.();
     showFrameReport();
     const garage = !ui.bikeSettings.hidden, guide = ui.guideSettings && !ui.guideSettings.hidden;
     setText(ui.settingsTitle, garage ? '车库' : guide ? '玩法说明' : '设置');
-    if (ui.settingsGuideBtn) {
-      ui.settingsGuideBtn.hidden = garage;
-      setText(ui.settingsGuideBtn, guide ? '返回设置' : '玩法说明');
-    }
+    if (ui.settingsGuideBtn) ui.settingsGuideBtn.hidden = garage || guide;
+    updateBackAction();
   }
 
   function commitDriverName() {
@@ -309,6 +365,7 @@ export function createSettingsController({
 
   function openSettings(panel = 'display', section = '') {
     if (getSettingsOpen() || getPendingCampus() || (getOnlineRoom() && (panel !== 'bike' || getOnlineRoom().state.phase === 'race'))) return;
+    guideReturnScroll = null;
     clearInput(); setPriorTimestamp(undefined); setSettingsOpen(true);
     setSettingsPanel(panel, section);
     refreshMapPackageControls();
@@ -317,8 +374,18 @@ export function createSettingsController({
     ui.settingsContinue.focus({ preventScroll: true });
   }
 
+  function backFromSettings() {
+    if (guideReturnScroll === null) return closeSettings();
+    const scroll = guideReturnScroll;
+    guideReturnScroll = null;
+    setSettingsPanel('display');
+    ui.settingsDialog.scrollTop = scroll;
+    ui.settingsGuideBtn.focus({ preventScroll: true });
+  }
+
   function closeSettings() {
     if (!getSettingsOpen()) return;
+    guideReturnScroll = null;
     if (!ui.displaySettings.hidden) commitDriverName();
     setSettingsOpen(false); setPriorTimestamp(undefined); clearInput();
     resetSkinDelete();
@@ -366,6 +433,7 @@ export function createSettingsController({
   }
 
   function initSettings(initMapReplay) {
+    refreshBindings=installKeyboardSettings(preferences,storePreferences,clearInput);
     selectDisplaySection = installSettingsIndex()?.selectBySection ?? null;
     document.getElementById('resetFrameReport').addEventListener('click', () => {
       frameDiagnostics.reset();
@@ -491,8 +559,15 @@ export function createSettingsController({
         setText(ui.riderSkinStatus, message`已读取 ${file.name}，点「导入并预览」校验。`);
       } catch { setText(ui.riderSkinStatus, '无法读取模型文件。'); }
     });
-    ui.settingsButton.addEventListener('click', () => openSettings());
-    ui.settingsGuideBtn?.addEventListener('click', () => setSettingsPanel(ui.guideSettings?.hidden ? 'guide' : 'display'));
+    ui.settingsButton.addEventListener('click', () => {
+      ui.settingsButton.focus({ preventScroll: true });
+      openSettings();
+    });
+    ui.settingsGuideBtn?.addEventListener('click', () => {
+      guideReturnScroll = ui.settingsDialog.scrollTop;
+      setSettingsPanel('guide');
+      ui.settingsContinue.focus({ preventScroll: true });
+    });
     ui.bikeButton.addEventListener('click', () => openSettings('bike'));
     ui.bikeTyres.addEventListener('change', workshop.installBikeParts);
     ui.bikeGears.addEventListener('change', workshop.installBikeParts);
@@ -506,10 +581,19 @@ export function createSettingsController({
       ui.saveFile.value = '';
       void importSaveFile(f);
     });
-    ui.settingsContinue.addEventListener('click', closeSettings);
+    ui.settingsContinue.addEventListener('click', backFromSettings);
     ui.settingsExit.addEventListener('click', quitTrial);
     ui.settingsUnfullscreen.addEventListener('click', leaveFullscreen);
-    ui.settingsDialog.addEventListener('cancel', event => { event.preventDefault(); closeSettings(); });
+    ui.settingsDialog.addEventListener('cancel', event => { event.preventDefault(); backFromSettings(); });
+    // Keyboard capture consumes its own Escape first. Native Back still goes up a level.
+    ui.settingsDialog.addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || !ui.bikeSettings.hidden ||
+          event.target.closest('dialog') !== ui.settingsDialog) return;
+      event.preventDefault();
+      if (event.repeat) return;
+      closeSettings();
+      dismissMenu();
+    });
     ui.settingsDialog.addEventListener('close', () => {
       // A queued close event can arrive after the player has opened the dialog again.
       if (!ui.settingsDialog.open && getSettingsOpen()) {
@@ -533,14 +617,19 @@ export function createSettingsController({
       preferences.fixedShortEdge = knownShortEdge(Number(ui.fixedResolution.value));
       savePreferences();
     });
+    daySetting?.addEventListener('change',()=>{
+      preferences.londonDay=londonPeriod(daySetting.value);
+      storePreferences();
+    });
     for (const [key, control] of [['aa', ui.settingsAA], ['weather', ui.settingsWeather]]) {
       control.addEventListener('change', () => {
         preferences[key] = control.value;
-        if (key === 'weather') saveEnvironmentPreferences();
+        if (key === 'weather') { showLondonClock(); saveEnvironmentPreferences(); }
         else savePreferences();
       });
     }
-    for (const [key, control] of [['ghost', ui.settingsGhost], ['brakeLine', ui.settingsBrakeLine], ['cameraMotion', ui.settingsCameraMotion], ['advancedRide', ui.settingsAdvancedRide], ['sound', ui.settingsSound], ['trafficHints', ui.settingsTrafficHints], ['collision', ui.settingsCollision], ['fps', ui.settingsFps]]) {
+    ui.settingsRideMode.addEventListener('change', () => setPersonalRideMode(ui.settingsRideMode.value));
+    for (const [key, control] of [['resumeRide',ui.settingsResume], ['ghost', ui.settingsGhost], ['brakeLine', ui.settingsBrakeLine], ['cameraMotion', ui.settingsCameraMotion], ['sound', ui.settingsSound], ['trafficHints', ui.settingsTrafficHints], ['collision', ui.settingsCollision], ['fps', ui.settingsFps]]) {
       if (!control) continue;
       control.addEventListener('change', () => {
         preferences[key] = control.checked;
@@ -560,6 +649,17 @@ export function createSettingsController({
     };
     ui.soundVolume.addEventListener('input', saveVolume);
     ui.soundVolume.addEventListener('change', saveVolume);
+    ui.settingsHudDetail.addEventListener('change', () => {
+      preferences.hudDetail=knownHudDetail(ui.settingsHudDetail.value);
+      applyHudScale();
+      storePreferences();
+    });
+    for (const [control,key] of [[ui.settingsTouchStick,'touchStick'],[ui.settingsSwapHands,'swapHands']]) control.addEventListener('change', () => {
+      clearInput();
+      preferences[key]=control.checked;
+      applyTouchSize();
+      storePreferences();
+    });
     installHudControls(ui, preferences, applyHudScale, applyTouchSize, savePreferences);
     ui.settingsTraffic.addEventListener('change', () => {
       preferences.traffic = knownTrafficPreference(ui.settingsTraffic.value);
@@ -589,6 +689,7 @@ export function createSettingsController({
     updateResolutionOptions,
     updateGraphicsStatus,
     fillPreferences,
+    setPersonalRideMode,
     applyHudScale,
     applyTouchSize,
     cycleCamera,

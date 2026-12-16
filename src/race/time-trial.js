@@ -9,7 +9,8 @@ import { bindGameplayProfile, getGameplayProfileId } from '../core/gameplay-prof
 import { MAX_REPLAY_SAMPLES, crossesGate, packPose, recordingRules, replayAt } from '../replay/ghost.js';
 import { replayFromTimedAttempt } from '../replay/timed-replay.js';
 import { clearMotion } from '../ride/dynamics.js';
-import { soloBudget } from '../ride/budget.js';
+import { selectedBudgetClass } from '../ride/budget.js';
+import tuning from '../ride/tuning-rules.js';
 import { capturePhysicsStep } from '../ride/live-physics-context.js';
 import { makeCyclist } from '../ride/physics.js';
 import { stepRider, advanceSimulation } from '../simulation/step.js';
@@ -20,7 +21,7 @@ import { courseFrame, plannedSpeed } from '../world/geometry.js';
 import { createWorldQuery } from '../world/query.js';
 import { resolveMap } from '../world/registry.js';
 import { isWeeklySeed } from './seed-code.js';
-import { raceTrafficTime, stageRaceTraffic, trialTraffic } from '../world/traffic.js';
+import { raceTrafficTime, stageRaceTraffic, trialSkyTime, trialTraffic } from '../world/traffic.js';
 import {
   checkpointRecordKey, crossesRaceLine, guideProgressAt, loadBest, personalResultHistory, vehicleBenchmark,
 } from './records.js';
@@ -130,6 +131,16 @@ export class TimeTrial {
     return raceEnvironmentKey(this.event,this.captureStartEnvironment());
   }
 
+  /** The garage may be viewing a provisional course or a different class than the completed race.
+   * @param {TimeTrial['event']} [event] @param {import('../data/solo-budget.js').BudgetClass} [budgetClass]
+   */
+  previewBest(event = this.event, budgetClass = selectedBudgetClass()) {
+    const vehicle = this.entryVehicle;
+    const environment = event === this.event ? this.previewEnvironmentKey : raceEnvironmentKey(event, captureRideEnvironment(event));
+    const key = checkpointRecordKey(event, vehicle, environment, undefined, budgetClass);
+    return this.sessionRecords.get(key) ?? loadBest(event, vehicle, environment, undefined, false, budgetClass);
+  }
+
   /** @param {Parameters<typeof captureRideEnvironment>[2]} [options] */
   captureStartEnvironment(options) {
     const environment = captureRideEnvironment(this.event, null, options);
@@ -137,10 +148,10 @@ export class TimeTrial {
     return matchRecordedEnvironment(this.event, environment, this.opponent.environment) ?? environment;
   }
 
-  /** @param {string} environment */
-  hasCompatibleOpponents(environment) {
-    return (!this.opponent || this.opponent.environment === environment) &&
-      this.extraOpponents.every(opponent => opponent.environment === environment);
+  /** @param {string} environment @param {import('../data/solo-budget.js').BudgetClass} [budgetClass] */
+  hasCompatibleOpponents(environment, budgetClass = selectedBudgetClass()) {
+    const compatible = opponent => opponent.environment === environment && (opponent.budgetClass ?? 'open') === budgetClass;
+    return (!this.opponent || compatible(this.opponent)) && this.extraOpponents.every(compatible);
   }
 
   /** @param {Parameters<typeof captureRideEnvironment>[2]} options */
@@ -153,19 +164,22 @@ export class TimeTrial {
     return false;
   }
 
-  /** @param {string} vehicle @param {string} environment */
-  setRecordContext(vehicle, environment, profile = this.attemptProfile ?? bindGameplayProfile()) {
-    const key = checkpointRecordKey(this.event, vehicle, environment);
+  /** @param {string} vehicle @param {string} environment
+   * @param {ReturnType<typeof bindGameplayProfile>} [profile] @param {import('../data/solo-budget.js').BudgetClass} [budgetClass] */
+  setRecordContext(vehicle, environment, profile = this.attemptProfile ?? bindGameplayProfile(), budgetClass = selectedBudgetClass()) {
+    const key = checkpointRecordKey(this.event, vehicle, environment, undefined, budgetClass);
     const { run, medals } = vehicleBenchmark(this.event, vehicle);
     this.recordEnvironment = environment;
+    this.recordBudget = budgetClass;
     this.recordVehicle = vehicle;
     this.recordProfileId = profile.id;
     this.recordRules = recordingRules(vehicle,Boolean(this.event.networkEdges));
-    this.bestRun = this.recordsForProfile(profile.id).get(key) ?? loadBest(this.event, vehicle, environment, profile.storage);
+    this.bestRun = this.challengeRun ? null : this.recordsForProfile(profile.id).get(key) ??
+      loadBest(this.event, vehicle, environment, profile.storage, true, budgetClass);
     this.best = this.bestRun?.time ?? null;
-    this.historicalBest = personalResultHistory(this.event, vehicle, environment, profile.storage)[0] ?? null;
+    this.historicalBest = this.challengeRun ? null : personalResultHistory(this.event, vehicle, environment, profile.storage, budgetClass)[0] ?? null;
     this.medalTimes = medals;
-    this.reference = (this.opponent?.environment === environment ? this.opponent : null) ??
+    this.reference = (this.hasCompatibleOpponents(environment, budgetClass) ? this.opponent : null) ??
       (this.bestRun?.samples?.length ? this.bestRun : run);
   }
 
@@ -173,30 +187,32 @@ export class TimeTrial {
     if (this.phase !== 'free' || this.rideEnvironment) return;
     const vehicle = this.entryVehicle;
     const environment = this.previewEnvironmentKey;
-    if (this.recordProfileId !== getGameplayProfileId() || this.recordEnvironment !== environment || this.recordVehicle !== vehicle) {
+    if (this.recordProfileId !== getGameplayProfileId() || this.recordEnvironment !== environment || this.recordVehicle !== vehicle ||
+        this.recordBudget !== selectedBudgetClass()) {
       this.setRecordContext(vehicle, environment);
     }
   }
 
-  /** @param {ReturnType<typeof captureRideEnvironment>} environment */
-  freezeEnvironment(environment) {
+  /** @param {ReturnType<typeof captureRideEnvironment>} environment @param {import('../data/solo-budget.js').BudgetClass} [budgetClass] */
+  freezeEnvironment(environment, budgetClass = selectedBudgetClass()) {
     this.rideEnvironment = environment;
     stageRaceTraffic(this, this.rideEnvironment);
     this.environmentKey = raceEnvironmentKey(this.event, this.rideEnvironment);
-    this.setRecordContext(this.rider.vehicle, this.environmentKey);
+    this.setRecordContext(this.rider.vehicle, this.environmentKey, undefined, budgetClass);
   }
 
   /** @param {ReadonlySet<string>} keys @param {string} [profileId] */
   refreshRestoredRecords(keys, profileId = getGameplayProfileId()) {
     const records = this.recordsByProfile.get(profileId);
     for (const key of keys) records?.delete(key);
-    if (this.recordProfileId !== profileId) return;
+    if (this.recordProfileId !== profileId || this.challengeRun) return;
     const entry = this.phase === 'free' ? this.entryVehicle : this.rider.vehicle;
     const environment = this.environmentKey ?? this.previewEnvironmentKey;
     const profile = bindGameplayProfile(profileId);
-    this.historicalBest = personalResultHistory(this.event, entry, environment, profile.storage)[0] ?? null;
-    if (!keys.has(checkpointRecordKey(this.event, entry, environment))) return;
-    this.bestRun = loadBest(this.event, entry, environment, profile.storage);
+    const budgetClass = this.phase === 'free' ? selectedBudgetClass() : this.recordBudget;
+    this.historicalBest = personalResultHistory(this.event, entry, environment, profile.storage, budgetClass)[0] ?? null;
+    if (!keys.has(checkpointRecordKey(this.event, entry, environment, undefined, budgetClass))) return;
+    this.bestRun = loadBest(this.event, entry, environment, profile.storage, true, budgetClass);
     this.best = this.bestRun?.time ?? null;
     if (this.phase === 'free') this.setRecordContext(entry, environment, profile);
   }
@@ -241,8 +257,8 @@ export class TimeTrial {
         this.countdownTicks = practice ? Math.round(COUNTDOWN_TICKS * .5) : COUNTDOWN_TICKS;
         this.countdown = this.countdownTicks * PHYSICS_STEP;
         this.transition('start');
+        this.freezeEnvironment(environment, snapshot.budgetClass);
         if (practice) this.setupPractice(practice.fromGate, practice.toGate, environmentKey);
-        this.freezeEnvironment(environment);
         if (!practice && !challenge) {
           this.rivals = prepareRivals(this);
           stepRivals(this, 0);
@@ -275,7 +291,7 @@ export class TimeTrial {
     this.practice = {
       fromGate, toGate,
       entrySpeed: fromGate > 0 ? Math.min(drive.roadSpeed * .86, plannedSpeed(this.event, startGate.distance) * .80) : 0,
-      key: `${this.attemptProfile.id}:${checkpointRecordKey(this.event, rider.vehicle, environmentKey)}:sector:${fromGate}-${toGate}`,
+      key: `${this.attemptProfile.id}:${checkpointRecordKey(this.event, rider.vehicle, environmentKey, undefined, this.recordBudget)}:sector:${fromGate}-${toGate}`,
       name: `${startGate.name} → ${endGate.name}`,
     };
   }
@@ -305,8 +321,10 @@ export class TimeTrial {
 
   resetRide() {
     this.attemptId = null;
+    this.rewoundPractice = false;
     this.attemptProfile = null;
     this.unranked = false;
+    this.challengeRun = false;
     this.rivals = [];
     this.rider.rivalPoses = [];
     this.rider.onRivalContact = null;
@@ -337,7 +355,6 @@ export class TimeTrial {
     this.rejoinReason = null;
     this.freeHazardNotice = null;
     this.lastRun = null;
-    this.challengeRun = false;
     this.recordReplay = true;
     this.lastGatePass = null;
     this.missedGate = false;
@@ -502,7 +519,7 @@ export class TimeTrial {
     const policy = resultPolicy({ online: this.online, illegal, hasAi, practice: Boolean(this.practice), challenge: this.challengeRun });
     const advice = !policy.showAdvice ? null : workshopAdvice({
       vehicle, parts:vehicle === 'bike' ? this.rider.bike : this.rider.tuning.parts,
-      time, feedback, limit:this.gameplay.active.snapshot.storyBudget ?? soloBudget(this).limit,
+      time, feedback, limit:tuning.budgetLimit(this.recordBudget),
     });
     const appearance = driverAppearance();
     this.lastRun = {
@@ -538,7 +555,7 @@ export class TimeTrial {
     }
     if (this.practice) {
       this.lastRun = null;
-      if (this.unranked) return;
+      if (this.unranked || this.rewoundPractice) return;
       const prev = this.practiceBest.get(this.practice.key);
       this.record = prev === undefined || time < prev;
       if (this.record) this.practiceBest.set(this.practice.key, time);
@@ -615,7 +632,7 @@ export class TimeTrial {
     };
     const physicsStep = capturePhysicsStep(this.rideEnvironment, this);
     const previous = stepRider(this.rider, input, query, this.rideEnvironment, stepClock,
-      trialTraffic(this).vehicles, stepWind, physicsStep);
+      trialTraffic(this).vehicles, stepWind, physicsStep,trialSkyTime(this,stepClock));
     const dx = this.rider.position[0] - previous[0], dz = this.rider.position[2] - previous[2];
     const distanceSquared = dx * dx + dz * dz;
     if (this.phase === 'race') {

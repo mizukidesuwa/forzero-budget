@@ -76,7 +76,7 @@ async function request(method,url,body,token,status=200) {
   return data;
 }
 
-const route = {campus:'ucl',id:'seed-U2-326',seed:'U2-326',layout:'0123abcd'};
+const route = {campus:'gdut',id:'seed-G1-326',seed:'G1-326',layout:'0123abcd'};
 async function enter(name,format,code,details={}) {
   const payload = code ? {code} : {format,route};
   const result = await request('POST','/online/rooms',{name,protocol,...payload,...details});
@@ -103,6 +103,7 @@ async function race(players,times,{checkEarly=false}={}) {
   assert.ok(!sharedRules.isCurrentRound(state,{roundIdentity:false},{...commandFields,roundId:'stale'}));
   for (const change of [
     {protocol:protocol-1}, {phase:'invalid'}, {format:'constructor'}, {players:[state.players[0],state.players[0]]},
+    {rideModeRule:undefined}, {rideModeRule:'none'}, {rideModeRule:'constructor'},
     {round:null}, {round:{...round,id:'previous:1'}}, {round:{...round,goAt:NaN}}, {tuning:{endsAt:1}},
   ]) assert.equal(sharedRules.validRoomSnapshot({...state,...change},protocol),false);
   if (checkEarly) await command(host,'finish',{round:round.number,ms:times[0]},409);
@@ -138,9 +139,16 @@ try {
   await request('POST','/online/rooms',{name:'Old',protocol:3,format:'bo1',route},undefined,400);
   await request('POST','/online/rooms',{name:'Old',protocol:5,format:'bo1',route},undefined,400);
   const legacyBuild = await request('POST','/online/rooms',{name:'Old',protocol:6,format:'bo1',route},undefined,400);
-  assert.match(JSON.stringify(legacyBuild), /协议 v7/);
+  assert.match(JSON.stringify(legacyBuild), new RegExp('协议 v' + protocol));
+  await request('POST','/online/rooms',{name:'Old',protocol:7,format:'bo1',route},undefined,400);
+  await request('POST','/online/rooms',{name:'BadMode',protocol,format:'bo1',route,rideModeRule:'constructor'},undefined,400);
+  for (const campus of ['szu','ucl']) {
+    await request('POST','/online/rooms',{name:'Retired',protocol,format:'bo1',
+      route:{campus, id:'ring',seed:null,layout:'0123abcd'}},undefined,400);
+  }
   await request('POST','/online/rooms',{name:'A',protocol,format:'bo1',route:{...route,seed:'S2-326'}},undefined,400);
   const a = await enter('甲','bo1');
+  assert.equal(a.room.rideModeRule,'free');
   const b = await enter('乙',null,a.room.code);
   const c = await enter('丙',null,a.room.code);
   const d = await enter('丁',null,a.room.code);
@@ -515,7 +523,9 @@ try {
 
   await request('POST','/online/rooms',{name:'BadShunde',protocol,format:'bo1',route:{campus:'shunde',id:'seed-S2-123',seed:'S2-123',layout:'0123abcd'}},undefined,400);
   const shundeRoute = {campus:'shunde',id:'shunde-endurance',seed:null,layout:'deadbeef'};
-  const tHostRes = await request('POST','/online/rooms',{name:'TuneH',protocol,vehicleRule:'any',traffic:'standard',format:'bo1',route:shundeRoute,tuningSeconds:2,collision:true,windSpeed:6.5,windDir:3});
+  const tHostRes = await request('POST','/online/rooms',{name:'TuneH',protocol,vehicleRule:'any',rideModeRule:'advanced',weather:'cycle',traffic:'standard',format:'bo1',route:shundeRoute,tuningSeconds:2,collision:true,windSpeed:6.5,windDir:3});
+  assert.equal(tHostRes.room.rideModeRule,'advanced');
+  assert.equal(tHostRes.room.weather,'cycle');
   assert.equal(tHostRes.room.tuningSeconds,2);
   assert.equal(tHostRes.room.collision,true);
   assert.equal(tHostRes.room.windSpeed,6.5);
@@ -523,13 +533,17 @@ try {
   assert.equal(tHostRes.room.route.campus,'shunde');
   const tUrl = '/online/rooms/'+tHostRes.room.code;
   const tHost = {...tHostRes,stream:emit('GET',tUrl+'/events?id='+tHostRes.id+'&token='+tHostRes.token),command:{url:tUrl+'/command?id='+tHostRes.id,token:tHostRes.token}};
-  await command(tHost,'config',{windSpeed:8,windDir:5});
+  await command(tHost,'config',{rideModeRule:null,weather:'night'},400);
+  assert.equal(tHost.stream.state().weather,'cycle');
+  await command(tHost,'config',{windSpeed:8,windDir:5,rideModeRule:'pro'});
   assert.equal(tHost.stream.state().windSpeed,8);
   assert.equal(tHost.stream.state().windDir,5);
   assert.equal(tHostRes.room.traffic,'standard');
   await request('POST','/online/rooms',{name:'Old',protocol:2,code:tHostRes.room.code},undefined,400);
   const tGuestRes = await request('POST','/online/rooms',{name:'TuneG',protocol,code:tHostRes.room.code});
+  assert.equal(tGuestRes.room.rideModeRule,'pro');
   const tGuest = {...tGuestRes,stream:emit('GET',tUrl+'/events?id='+tGuestRes.id+'&token='+tGuestRes.token),command:{url:tUrl+'/command?id='+tGuestRes.id,token:tGuestRes.token}};
+  await command(tGuest,'config',{rideModeRule:'free'},409);
   await Promise.all([tHost,tGuest].map(p=>command(p,'ready',{ready:true})));
   await command(tHost,'start');
   assert.equal(tHost.stream.state().phase,'tuning');
@@ -540,6 +554,8 @@ try {
   assert.equal(tHost.stream.state().phase,'tuning');
   await command(tGuest,'ready',{ready:true});
   assert.equal(tHost.stream.state().phase,'race');
+  await command(tHost,'config',{rideModeRule:'free'},409);
+  assert.equal(tGuest.stream.state().rideModeRule,'pro');
   assert.equal(tHost.stream.state().round.number,1);
   assert.equal(tGuest.stream.state().traffic,'standard');
   assert.ok(Number.isInteger(tHost.stream.state().round.trafficSeed));
@@ -695,7 +711,8 @@ try {
   const districtRoute = {campus:districtScene.mapId,id:districtScene.courseId,seed:null,layout:'0123abcd'};
   const districtClient = {districtChase:true,roundIdentity:true};
   await request('POST','/online/rooms',{name:'Wrong map',protocol,format:district.format,route,...districtClient},undefined,400);
-  const districtHost = await enter('District H',district.format,null,{...districtClient,route:districtRoute,weather:'rain',tuningSeconds:30});
+  const districtHost = await enter('District H',district.format,null,{...districtClient,route:districtRoute,weather:'rain',tuningSeconds:30,rideModeRule:'pro'});
+  assert.equal(districtHost.room.rideModeRule,'pro');
   assert.equal(districtHost.room.weather,'day');
   assert.equal(districtHost.room.tuningSeconds,0);
   await request('POST','/online/rooms',{name:'Old client',protocol,code:districtHost.room.code},undefined,400);
@@ -757,12 +774,14 @@ try {
   assert.equal(districtState.history[0].results.find(result=>result.won).id,districtHost.id);
   console.log('District Chase API passed fixed room rules, location and role checks, both exits, role rotation, tie, rematch and timeout.');
 
-  const campusGame=await import('../src/test-exports.js');
+  const [{ coursesByCampus }, { routeRefForCourse }] = await Promise.all([
+    import('../src/world/scene-builder.js'), import('../src/world/route-resolver.js'),
+  ]);
   for(const campus of ['gdut','zzu','whut']){
     const scene=sharedRules.districtSceneForMap(campus);
     const districtScene=sharedRules.districtSceneReference(scene);
-    const event=campusGame.coursesByCampus[campus].find(item=>item.id===scene.courseId);
-    const ref=campusGame.routeRefForCourse(event);
+    const event=coursesByCampus[campus].find(item=>item.id===scene.courseId);
+    const ref=routeRefForCourse(event);
     const route={...ref.route,code:ref.code};
     assert.equal(route.mapRevision,scene.mapRevision);
     for(const size of [2,3,4]){
@@ -932,9 +951,9 @@ try {
 
   {
     const canonicalSamples = [
-      { campus: 'szu', source: 'fixed', id: 'loop', variant: { direction: 'reverse', laps: 2 } },
-      { campus: 'ucl', source: 'seed', seed: 'U2-326', variant: { direction: 'forward', laps: 1 } },
-      { campus: 'szu', source: 'network', edges: [{ id: 'south-main', direction: 1 }, { id: 'lake-loop', direction: -1 }], variant: { direction: 'forward', laps: 1 } },
+      { campus: 'whut', source: 'fixed', id: 'lake-ring', variant: { direction: 'reverse', laps: 2 } },
+      { campus: 'gdut', source: 'seed', seed: 'G1-326', variant: { direction: 'forward', laps: 1 } },
+      { campus: 'zzu', source: 'network', edges: [{ id: 'south-main', direction: 1 }, { id: 'lake-loop', direction: -1 }], variant: { direction: 'forward', laps: 1 } },
     ];
     for (const sample of canonicalSamples) {
       const clientCode = encodeRouteCode(sample);

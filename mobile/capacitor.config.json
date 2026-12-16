@@ -1,0 +1,23 @@
+{
+  "appId": "io.forzero.six.dev",
+  "appName": "FORZERO 6 Dev",
+  "webDir": "www",
+  "backgroundColor": "#0b0d0f",
+  "loggingBehavior": "none",
+  "server": {
+    "hostname": "localhost",
+    "androidScheme": "https",
+    "cleartext": false
+  },
+  "android": {
+    "allowMixedContent": false,
+    "minWebViewVersion": 110
+  },
+  "plugins": {
+    "SystemBars": {
+      "hidden": true,
+      "insetsHandling": "css",
+      "initialViewportFitValueHint": "cover"
+    }
+  }
+}

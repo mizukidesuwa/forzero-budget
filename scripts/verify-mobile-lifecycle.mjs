@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { openTestBrowser } from './browser-runner.mjs';
 import { openCampusBuild } from './lib/campus-browser.mjs';
+import { isRetiredMapId, mapDefinitions } from '../src/data/maps.js';
 
 // Track requested storage only. Neither browser swap chains, in-flight
 // commands, allocator padding nor driver copies are visible to JavaScript.
@@ -160,10 +161,22 @@ try {
     if (i===3) assert.ok(await evaluate("f.race.paused && ['race','count'].includes(f.race.phase)"));
   }
   const travels=[];
-  const maps=['whut','gdut','shunde2','zzu','ucl','shunde','szu'];
+  const choices = await evaluate(`(()=>{
+    f.arriveAtStation();f.ui.travel.click();
+    const ids = Array.from(f.ui.travelChoices.querySelectorAll('[data-destination]'),node=>node.dataset.destination);
+    f.ui.travelClose.click();
+    return ids;
+  })()`);
+  if (!baseline) {
+    const official = mapDefinitions().filter(map=>!map.packageMap && !isRetiredMapId(map.id)).map(map=>map.id);
+    assert.equal(portrait.id,'tai-tam-tuk');
+    assert.deepEqual([...choices].sort(),official.sort(),'All current destinations must be reachable');
+  }
+  const maps = [...choices,portrait.id];
   for(let i=0;i<rounds*maps.length;i++) {
     const id=maps[i%maps.length];
-    await evaluate(`f.preferences.weather=['day','rain','sunset','night'][${i%4}];
+    const weather = baseline ? ['day','rain','sunset','night'] : ['day','rain','sunset','night','cycle'];
+    await evaluate(`f.preferences.weather=${JSON.stringify(weather[i%weather.length])};
       f.preferences.resolution=${i%3===0?"'native'":"'auto'"};
       f.preferences.aa=${i%3===0?"'msaa'":"'fxaa'"};
       f.arriveAtStation(); f.ui.travel.click();audit.uploadsAt=[];

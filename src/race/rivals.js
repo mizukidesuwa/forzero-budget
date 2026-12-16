@@ -53,7 +53,8 @@ function readTraffic(trial,actor,old,t,maxLane) {
 /** @typedef {import('../ride/rival-contact.js').RivalContactPeer & RidePose & { name: string, vehicle: Vehicle, progress: number, travel: number, steering: number, nominalSpeed: number, side: number[], skill: string, style?: RivalStyle, contactShake?: number }} RivalPose */
 /** @typedef {{ lead: number, lane: number }} GridSlot */
 /** @typedef {import('../ride/rival-contact.js').RivalImpact} RivalImpact */
-/** @typedef {{ name: string, paint: string, lane: number, style?: RivalStyle, apexBias?: number, defendGain?: number, skillAffinity?: number, id: string, vehicle: Vehicle, difficulty: AiDifficulty, clock: number, place: number, nextGate: number, splits: number[], samples: number[][], run: ReturnType<typeof rivalPaceProfile>, target: number, reaction: number, grid: GridSlot, behavior: typeof rivalRules.behavior.standard, lineBias: number, progress: number, lanePosition: number, apexOffset: number, contactOffset: number, lateralVel: number, speedOffset: number, contactShake: number, contactUntil: number, prevAhead: boolean, wasInCorner: boolean, skillBoostUntil: number, skillBoostRate: number, skillBoostName: string, skillCooldownUntil: number, pose: RivalPose | null, finished: number | null, draft: ReturnType<typeof advanceDraft> | null }} Rival */
+/** @typedef {(progress:number,offset:number,seconds:number)=>number} LaneLimit */
+/** @typedef {{ limitLane?:LaneLimit, name: string, paint: string, lane: number, style?: RivalStyle, apexBias?: number, defendGain?: number, skillAffinity?: number, id: string, vehicle: Vehicle, difficulty: AiDifficulty, clock: number, place: number, nextGate: number, splits: number[], samples: number[][], run: ReturnType<typeof rivalPaceProfile>, target: number, reaction: number, grid: GridSlot, behavior: typeof rivalRules.behavior.standard, lineBias: number, progress: number, lanePosition: number, apexOffset: number, contactOffset: number, lateralVel: number, speedOffset: number, contactShake: number, contactUntil: number, prevAhead: boolean, wasInCorner: boolean, skillBoostUntil: number, skillBoostRate: number, skillBoostName: string, skillCooldownUntil: number, pose: RivalPose | null, finished: number | null, draft: ReturnType<typeof advanceDraft> | null }} Rival */
 
 /** @param {unknown} value */
 export const knownAiCount = value => {
@@ -142,6 +143,8 @@ export function prepareRivals(trial) {
   const roster = rivalDrivers.slice(0, knownAiCount(trial.aiCount));
   const maxLane = clamp(roadHalfWidth(event) - rivalRules.laneClearance, 0, rivalRules.maxLane);
   const slots = startGrid(trial, vehicle, roster.length);
+  const limitLane=getCampusProvider(event.campus,event.mapRevision)?.prepareRivalLine?.(
+    event.path,trial.worldQuery,riderBodyDimensions(vehicle),trial.rideEnvironment?.weather);
   return roster.map((driver, i) => {
     const reaction = rivalRules.reaction + i * rivalRules.reactionSpacing;
     const target = targetTime * driver.target;
@@ -150,7 +153,7 @@ export function prepareRivals(trial) {
       ...driver, id: 'rival-' + i, vehicle, difficulty: difficultyName, clock: 0, place: i, nextGate: 0, splits: [], samples: [],
       style: /** @type {RivalStyle} */ (driver.style ?? 'steady'),
       run: rivalPaceProfile(event, run, vehicle, target - reaction * 1000, behaviorName, i),
-      target, reaction, grid: slots[i],
+      target, reaction, grid: slots[i], limitLane,
       behavior, lineBias: behavior.laneBias * (i % 2 ? -1 : 1),
       progress: -benchmarkRules.startOffset, lane: initialLane, lanePosition: initialLane, apexOffset: 0,
       contactOffset: 0, lateralVel: 0, speedOffset: 0, contactShake: 0, contactUntil: -Infinity,
@@ -161,8 +164,8 @@ export function prepareRivals(trial) {
   });
 }
 
-/** @param {TimeTrial['event']} event @param {Rival} actor @param {ReturnType<typeof createWorldQuery>} [query] @returns {RivalPose} */
-export function rivalPose(event, actor, query = createWorldQuery(event.campus, event.mapRevision)) {
+/** @param {TimeTrial['event']} event @param {Rival} actor @param {ReturnType<typeof createWorldQuery>} [query] @param {number} [seconds] @returns {RivalPose} */
+export function rivalPose(event, actor, query = createWorldQuery(event.campus, event.mapRevision), seconds=actor.clock/1000) {
   const step = replayAt(actor.run, actor.clock, event.campus);
   if (!step) throw new Error('Rival clock is outside its pace profile');
   const merge = clamp(step.travel / rivalRules.gridMerge, 0, 1);
@@ -170,22 +173,25 @@ export function rivalPose(event, actor, query = createWorldQuery(event.campus, e
   const frame = rivalFrame(event, progress), base = frame.p;
   const line = (actor.lineBias ?? 0) + (actor.behavior?.lineResponse ?? 0) * clamp(step.steering, -1, 1) +
     (actor.apexOffset ?? 0);
-  const lane = mix(actor.grid.lane, actor.lanePosition + line, merge);
+  const requested = mix(actor.grid.lane, actor.lanePosition + line, merge);
+  const lane = actor.limitLane?.(progress, requested, seconds) ?? requested;
+  const shove = actor.limitLane && actor.contactOffset
+    ? actor.limitLane(progress, requested + actor.contactOffset, seconds) - lane : actor.contactOffset;
   const provider = getCampusProvider(event.campus, event.mapRevision);
   const followsDeck = Boolean(event.flyover && provider?.deckAligned?.(frame.f,base[0],base[2])!==false && query.flyoverAt(base[0], base[2], event.id) !== null);
   const safe = (/** @type {number[]} */ [x, , z]) => provider?.rivalLineAt?.(x, z, followsDeck) ??
     (followsDeck ? query.flyoverAt(x, z, event.id) !== null : query.safeToRide(x, z, event.campus === 'szu'));
   const linePoint = add(base, scale(frame.side, lane));
-  const shifted = add(linePoint, scale(frame.side, actor.contactOffset));
+  const shifted = add(linePoint, scale(frame.side, shove));
   let position = shifted;
   if (!safe(shifted)) {
     position = safe(linePoint) ? linePoint : base;
-    if (actor.contactOffset) {
+    if (shove) {
       // Stop a shove at the safe edge instead of snapping the rival back to the centerline.
       let near = 0, far = 1;
       for (let i = 0; i < 6; i++) {
         const mid = (near + far) * .5;
-        const probe = add(linePoint, scale(frame.side, actor.contactOffset * mid));
+        const probe = add(linePoint, scale(frame.side, shove * mid));
         if (safe(probe)) { position = probe; near = mid; } else far = mid;
       }
     }
@@ -363,7 +369,7 @@ export function stepRivals(trial, dt) {
       const rate = player ? Math.min(maxRate, followSpeed / Math.max(1, old.speed)) : maxRate;
       actor.clock = Math.min(actor.run.time, actor.clock + activeTime * 1000 * rate * (trafficPlan?.rate??1));
     }
-    const pose = actor.pose = rivalPose(trial.event, actor, trial.worldQuery);
+    const pose = actor.pose = rivalPose(trial.event, actor, trial.worldQuery, sinceGo);
     pose.startProtected = sinceGo < rivalStartProtection;
     if (old && dt > 0 && actor.clock < actor.run.time) {
       pose.speed = Math.max(0, (pose.progress - old.progress) / dt);

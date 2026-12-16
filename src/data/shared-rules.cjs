@@ -69,10 +69,15 @@ function isRecord(value) {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
+/** @param {unknown} rule @returns {rule is 'free'|'standard'|'advanced'|'pro'} */
+function isRideModeRule(rule) {
+  return rule === 'free' || rule === 'standard' || rule === 'advanced' || rule === 'pro';
+}
+
 /** Check the room envelope before changing local state. Routes and skins have separate validators.
  * @param {unknown} state @param {number} protocol @returns {boolean} */
 function validRoomSnapshot(state, protocol) {
-  if (!isRecord(state) || state.protocol !== protocol ||
+  if (!isRecord(state) || state.protocol !== protocol || !isRideModeRule(state.rideModeRule) ||
       typeof state.phase !== 'string' || !Object.hasOwn(ROOM_TRANSITIONS,state.phase) ||
       typeof state.format !== 'string' || !Object.hasOwn(ROOM_ROUNDS,state.format) ||
       typeof state.matchId !== 'string' || !state.matchId || !isRecord(state.route) ||
@@ -510,7 +515,7 @@ function computeSkinSpecHash(spec) {
 module.exports = {
   MAX_SAVE_BYTES: 10_000_000,
   ONLINE_CHASE_RULES,
-  ROOM_ROUNDS, ALL_ROUND_VEHICLES, canChangeRoomPhase, roundCommandFields, isCurrentRound, validRoomSnapshot,
+  ROOM_ROUNDS, ALL_ROUND_VEHICLES, canChangeRoomPhase, roundCommandFields, isCurrentRound, validRoomSnapshot, isRideModeRule,
   ...districtRuleCatalog,
   ...districtSceneCatalog,
   isChaseFormat,

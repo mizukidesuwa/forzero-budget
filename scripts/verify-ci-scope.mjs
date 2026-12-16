@@ -7,7 +7,7 @@ import { checkTypeDirectives } from './lib/source-contracts.mjs';
 import { checks, distinctChecks, fastChecks, legacyBrowserChecks, localPerformanceChecks, releaseAllChecks, staticChecks } from './verification-catalog.mjs';
 import { PERFORMANCE_BUDGET, assertPerformanceReport, isSoftwareRenderer } from './lib/performance-budget.mjs';
 import { compareRides } from './lib/ride-comparison.mjs';
-import { verificationModules } from './verification-modules.mjs';
+import { developmentModules, verificationModules } from './verification-modules.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const ids = plan => [...plan.node, ...plan.browser, ...plan.windows].sort();
@@ -20,6 +20,32 @@ const planned = (files, expected, options) => {
 };
 
 planned(['README.md', '.github/workflows/release.yml', 'scripts/verify-ci-scope.mjs'], []);
+for (const path of ['scripts/verify-summary.mjs','scripts/verify-all.mjs','scripts/lib/verification-inputs.mjs','scripts/lib/verification-summary.mjs']) {
+  planned([path], ['verification-summary']);
+  planned([path], [], {release:true});
+}
+planned(['src/core/platform.js'], ['save','personal-results','online','multiplayer-network','desktop-start']);
+planned(['src/core/platform.js'], ['browser-startup','multiplayer-host','map-author-editor'], {release:true});
+for (const file of ['lab/dashboard.js','scripts/score-six.mjs','scripts/verify-six.mjs','FORZERO-6.cmd']) {
+  const scope = planned([file], ['six']);
+  assert.ok(scope.build && scope.tools && scope.lint);
+  assert.deepEqual(scope.localPerformance, ['player-performance','performance']);
+  planned([file], [], {release:true});
+}
+planned(['SIX.json','SIX.md'], []);
+planned(['scripts/lib/runtime-packages.mjs'], ['lint-rules']);
+planned(['lab/smoke.mjs'],['six','six-preview']);
+planned(['lab/verify-hlod.mjs'],['six','six-hlod']);
+planned(['lab/transfers.mjs'],['six','six-preview']);
+planned(['lab/physics/jolt.js'], ['six-physics']);
+assert.equal(planned(['lab/art/bench.js'], ['six-art']).tools,true);
+const mobile = planned(['mobile/package.json'], ['six-mobile']);
+assert.ok(mobile.browser.includes('six-mobile') && mobile.build && mobile.tools);
+planned(['scripts/lib/verification-experiment.mjs'], ['six-art','six-physics','six-mobile']);
+planned(['lab/preview.js'], ['six','six-art','six-physics']);
+planned(['lab/package-lock.json'], ['six','six-art','six-physics']);
+planned(['lab/art/build.mjs','lab/physics/jolt.js','mobile/verify.mjs'], [], {release:true});
+assert.ok(!staticChecks.includes('six') && !releaseAllChecks.includes('six'));
 for (const config of ['eslint.config.mjs', 'jsconfig.json', 'scripts/lib/source-contracts.mjs']) {
   const plan = planned([config], ['lint-rules']);
   assert.equal(plan.lint, true);
@@ -180,7 +206,7 @@ assert.deepEqual(ids(filePlan([manifest], { [manifest]: [mapList, expanded] })),
 assert.deepEqual(ids(filePlan([manifest], { [manifest]: [mapList, expanded] }, { release: true })), ['map-published-browser']);
 assert.ok(ids(filePlan([manifest], { [manifest]: [mapList, expanded + '\notherChange();'] })).includes('release-staging'));
 
-for (const { name, source, release, windows } of verificationModules) {
+for (const { name, source, release, windows } of [...verificationModules,...developmentModules]) {
   for (const id of [...source, ...release, ...windows]) assert.ok(Object.hasOwn(checks, id), name + ': ' + id);
   for (const id of release) assert.ok(checks[id].browser, name + ' release checks must consume the release build');
 }

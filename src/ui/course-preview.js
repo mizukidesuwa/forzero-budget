@@ -1,9 +1,7 @@
 // @ts-check
 import { getPreferences } from '../core/state.js';
 import { knownWeather, rideWeather } from '../data/weather.js';
-import { raceEnvironmentKey } from '../race/environment-key.js';
-import { checkpointRecordKey, loadBest, vehicleBenchmark } from '../race/records.js';
-import { captureRideEnvironment } from '../world/environment.js';
+import { vehicleBenchmark } from '../race/records.js';
 import { drawTrace } from './course-trace.js';
 import { courseDescription, courseTitle, getLanguage, message, setText, translate } from './language.js';
 
@@ -35,10 +33,7 @@ export function createCoursePreview(race, timeLabel, refresh) {
     const en = getLanguage() === 'en', base = event.baseCourse ?? event;
     const vehicle = race.entryVehicle;
     const original = event === race.event;
-    const environment = original ? race.previewEnvironmentKey : raceEnvironmentKey(event, captureRideEnvironment(event));
-    const best = original ? race.best :
-      (race.sessionRecords.get(checkpointRecordKey(event, vehicle, environment)) ??
-        loadBest(event, vehicle, environment, undefined, false))?.time;
+    const best = race.previewBest(event)?.time;
     const gold = timeLabel(original ? race.medalTimes.gold : vehicleBenchmark(event, vehicle).medals.gold);
     const count = event.stages?.length ?? event.gates.length - 2;
     picker.value = event.id;
@@ -47,7 +42,7 @@ export function createCoursePreview(race, timeLabel, refresh) {
       (en ? 'Custom course' : '自选赛道'));
     const weather = knownWeather(event.environment?.weather ?? getPreferences().weather);
     const gain = event.elevation?.gain;
-    setText(el('rcConditions'), translate(rideWeather[weather].name) +
+    setText(el('rcConditions'), (weather === 'cycle' ? (en ? 'Shower at 0:15 · Clears at 1:17' : '约 15 秒起雨 · 1 分 17 秒雨停') : translate(rideWeather[weather].name)) +
       (gain ? (en ? '  Ascent ' : '　爬升 ') + gain.toFixed(1) + ' m' : ''));
     setText(el('rcCourseTitle').firstElementChild, courseTitle(base));
     setText(el('rcCourseTitle').lastElementChild, courseTitle(event).slice(courseTitle(base).length));

@@ -1,8 +1,9 @@
 import { trafficRules } from '../data/traffic.js';
+import { startingMapId } from '../data/maps.js';
 import { browserPlayerStorage } from './browser-storage.js';
 
 export const worldState = {
-  activeCampus: 'szu',
+  activeCampus: startingMapId(),
   ridingObstacles: null,
   seededLayout: null,
   groundSurfaces: null,
@@ -19,7 +20,7 @@ export const worldState = {
     windSpeed: 0,
     windDir: 0,
     windMode: 'gust',
-    advancedRide: false,
+    rideMode: 'standard',
     soloBudget: 'open',
   },
   vehicleTunings: null,

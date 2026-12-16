@@ -1,5 +1,6 @@
 // @ts-check
 import { checkpointRecordKey, courseMedalThresholds } from './records.js';
+import { validSoloBuild } from '../data/solo-budget.js';
 import { commitGroupedPersonalResult, earnedMedal, validResultTiming } from './personal-results.js';
 
 /** @typedef {import('./personal-results.js').ScoredRun} ScoredRun */
@@ -16,15 +17,17 @@ export function settlePersonalRecord({ event, launch, run, limit, bestRun, stora
   const { time } = run;
   if (!launch.routeRef || time > limit || !validResultTiming(time, run.splits, event.gates.length)) return null;
   const { attemptId, mapId, mapRevision, routeKey, routeRef, layout, environmentKey, vehicle, parts, rulesRevision, gameVersion } = launch;
+  const { budgetClass = 'open' } = launch;
+  if (!validSoloBuild(vehicle, parts, budgetClass)) return null;
   const medalEnvironmentKey = environmentKey;
   const standardCourse = !event.variant || (event.variant.direction !== 'reverse' && (event.variant.laps ?? 1) === 1);
   run.score = Object.freeze({
     schemaVersion: 1, personalEligible: true, attemptId, mapId, mapRevision, routeKey, routeRef, layout, environmentKey, vehicle, parts, rulesRevision,
-    medalEnvironmentKey, ...(typeof gameVersion === 'string' ? { gameVersion } : {}),
+    budgetClass, medalEnvironmentKey, ...(typeof gameVersion === 'string' ? { gameVersion } : {}),
   });
   const medal = standardCourse ? earnedMedal(attemptId, time, courseMedalThresholds(event, vehicle)) : null;
   run.medals = medal ? [medal] : [];
-  const key = checkpointRecordKey(event, vehicle, environmentKey, rulesRevision);
+  const key = checkpointRecordKey(event, vehicle, environmentKey, rulesRevision, budgetClass);
   const outcome = commitGroupedPersonalResult({
     storage,
     key,

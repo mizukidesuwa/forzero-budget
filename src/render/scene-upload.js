@@ -1,3 +1,5 @@
+import { createRadianceGrid } from './radiance-grid.js';
+import { mapLod } from '../data/lighting-field.js';
 import { IDENTITY, ROAD_Y, add, scale } from '../core/math.js';
 import { SceneShape, Shape, readShapeGeometry } from '../core/shape.js';
 import { worldState } from '../core/state.js';
@@ -102,13 +104,17 @@ export function uploadRidingScene(gpu, campus) {
       for(const part of parts) retain(part);
       return parts;
     }),
+    hlod:gpu.hlod,
+    radiance:gpu.voxelLight?createRadianceGrid():null,
     bake: casters => gpu.bake(casters),
     groundCover: (...args) => retain(gpu.groundCover?.(...args)),
     instanceMeshes: entries => retain(gpu.instanceMeshes(entries)),
   };
   try {
     const scene = buildSceneResources(staging, campus);
-    gpu.checkUpload?.();
+    // Deferred renderers must commit the scene buffers before travel can
+    // dispose the previous world. The owner set is borrowed for this call.
+    gpu.checkUpload?.(scene, owned);
     return scene;
   } catch (error) {
     for (const resource of owned) resource.dispose?.();
@@ -119,16 +125,19 @@ export function uploadRidingScene(gpu, campus) {
 
 function buildSceneResources(gpu, campus) {
   const walls = collectWalls([masonry,urban]);
-  // One continuous topology across the entire ride. Preserve silhouette, cut
-  // edges and normals in the main camera, reflection and both shadow views.
-  const mountains = ridgelines(campus);
+  // Only the main camera can select a far range. Keep the original topology
+  // for contact, the light field, mirrors and both shadow views.
+  const solids=gpu.hlod ? {model:IDENTITY,detail:mapLod.solid,solid:true} : null;
+  const land=gpu.hlod ? {model:IDENTITY,detail:mapLod.ground,terrainStep:'auto'} : null;
+  const mountains = ridgelines(campus, !!import.meta.forzeroSix);
   const layers = [masonry, scenery, urban];
   if (mountains) layers.push(mountains);
-  const solid = meshCells(gpu, layers, 0, undefined, null, true,mountains).map(mesh => [mesh, IDENTITY]);
+  const solid = meshCells(gpu, layers, 0, undefined, solids, true,mountains).map(mesh => [mesh, IDENTITY]);
   releaseShapes(masonry, scenery, urban);
   foliage.expand();
-  const sculptedFoliage = sculptFoliageShape(foliage, true);
-  const foliageMeshes = meshCells(gpu, [sculptedFoliage], 6, undefined, null, true).map(mesh => [mesh, IDENTITY]);
+  const sculptedFoliage = sculptFoliageShape(foliage, true, !!import.meta.forzeroSix);
+  const detail = gpu.hlod ? { model: IDENTITY, detail:mapLod.foliage } : null;
+  const foliageMeshes = meshCells(gpu, [sculptedFoliage], 6, undefined, detail, true).map(mesh => [mesh, IDENTITY]);
   releaseShapes(sculptedFoliage);
   // The panorama occupies the final range in the solid VAO. It can be
   // submitted alongside nearby buildings, but never casts a local shadow.
@@ -143,7 +152,7 @@ function buildSceneResources(gpu, campus) {
   const groundCellWidth = provider?.groundCover?.size === coverLayout.compactSize
     ? groundMeshBatching.compactCellWidth : groundMeshBatching.cellWidth;
   const ground = (readShapeGeometry(terrain).indices.length >= groundMeshBatching.minTriangles * 3
-    ? meshCells(gpu, [terrain], 1, groundCellWidth, null, true)
+    ? meshCells(gpu, [terrain], 1, groundCellWidth, land, true)
     : [new gpu.Mesh(terrain, 1)]).map(mesh => [mesh, IDENTITY]);
   releaseShapes(terrain);
   const layoutKey = worldState.seededLayout === provider ? provider : null;
@@ -152,7 +161,9 @@ function buildSceneResources(gpu, campus) {
     provider.groundCover, provider.groundCoverTrees?.() ?? treeSites, readShapeGeometry(road));
   const surfaces = meshCells(gpu,[road,pavement,water],8,undefined,null,true).map(mesh=>[mesh,IDENTITY]);
   releaseShapes(road,pavement,water);
+  gpu.radiance?.lamps(lampSites);
   const world = {
+    radiance:gpu.radiance,
     walls,
     labels,
     solid,

@@ -5,7 +5,7 @@ import { along } from './geometry.js';
 import { shortestNetworkLeg } from './route-builder.js';
 
 /** @typedef {ReturnType<typeof import('./maps/campuses/layout.js').campusLayout>['graph']} CampusNetwork */
-/** @typedef {ReturnType<typeof import('./road-network.js').seedRoadNetwork>} RoadGraph */
+/** @typedef {ReturnType<typeof import('./road-network.js').seedRoadNetwork> & {navigationEdgeIds?:readonly string[],navigationGraph?:RoadGraph}} RoadGraph */
 /** @typedef {NonNullable<ReturnType<RoadGraph['edgeById']>>} RoadEdge */
 /** @typedef {{ edge: RoadEdge, at: number }} RoadSnap */
 /** @typedef {(x: number, z: number, forward: number[]) => number} HeightSampler */
@@ -114,7 +114,8 @@ export function createNodeRoadPlanner(graph, goal, height) {
  */
 function snapToEdge(graph, [x, y, z], height) {
   let best = Infinity, result;
-  for (const id of graph.edgeIds) {
+  // A parallel but disconnected survey path may be closer than the curb.
+  for (const id of graph.navigationEdgeIds ?? graph.edgeIds) {
     if (id.endsWith('r')) continue;
     const edge = graph.edgeById(id);
     if (!edge || !edge.span) continue;
@@ -176,6 +177,8 @@ function connectSnappedLegs(graph, start, end) {
  * @param {HeightSampler} height
  */
 export function createPointRoadPlanner(graph, target, height) {
+  // Use the same road restrictions for snapping and for every intermediate leg.
+  graph=graph?.navigationGraph??graph;
   const goal = graph && snapToEdge(graph, target, height);
   const roadNames = /** @type {Record<string, string> | undefined} */ (/** @type {any} */ (graph)?.roadNames);
   /** @type {number[] | undefined} */

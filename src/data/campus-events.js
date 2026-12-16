@@ -1,4 +1,6 @@
 // @ts-check
+/** @typedef {{via:string, allow:('stop'|'works')[], fraction:number}} StopSite
+ * @typedef {{sites:StopSite[], trips:string[][], gates:string[][], leftHand?:boolean}} EncounterDistrict */
 // Distances in metres, speeds in m/s, time in simulation seconds.
 export const encounterRules = Object.freeze({
   clearLane:2.4,  separation:145, minHalf:4.5, junctionClear:38, gateClear:48,

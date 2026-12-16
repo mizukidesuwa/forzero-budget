@@ -3,7 +3,8 @@ import { makeCyclist, moveCyclist } from '../../src/ride/physics.js';
 import { stockBike } from '../../src/ride/vehicles.js';
 import { ROAD_Y } from '../../src/core/math.js';
 
-// Place the stock bicycle at the test entrance once. All subsequent movement uses rider input.
+/** Place the stock bicycle at the test entrance once. All subsequent movement uses rider input.
+ * @param {((rider: ReturnType<typeof makeCyclist>, dt: number) => void) | null} [onStep] */
 export function rideStreetWaypoints(points, query, event, label, maxSeconds=100,onStep=null,cruise=4.6) {
   const rider=makeCyclist(event,stockBike,'bike',null,query);
   const [x,,z]=points[0], next=points[1];

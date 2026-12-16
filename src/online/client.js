@@ -1,4 +1,5 @@
 import { desktopInstallId } from '../core/browser-storage.js';
+import { platform } from '../core/platform.js';
 import { getActiveCampus, worldState } from '../core/state.js';
 import { districtChaseRules } from '../data/modes.js';
 import { mapDefinition } from '../data/maps.js';
@@ -181,6 +182,7 @@ const engine = createOnlineSessionEngine({
 
 async function joinOnline(code) {
   if (engine.getBusy() || engine.getRoom() || !window.RTCPeerConnection) return;
+  if (!code && !platform.localServices) return;
   const creatingLocal = !code && onlineAppMode;
   let origin = '', ownedHost = false, initialAddresses = [], hostLease = null;
   if (!creatingLocal) {
@@ -198,7 +200,7 @@ async function joinOnline(code) {
   try {
     const format = worldState.ui.onlineFormat.value;
     const district = format === districtChaseRules.format;
-    const settings = !code && !district ? roomRulesForm.read() : {};
+    const settings = code ? {} : district ? { rideModeRule: worldState.ui.onlineRideModeRule.value } : roomRulesForm.read();
     if (creatingLocal) {
       const request = desktopHost.acquire();
       hostLease = request.lease;

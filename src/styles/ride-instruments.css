@@ -1,0 +1,81 @@
+/* Keep the road centre clear. The climate scale and axle split read the same
+   simulation state as the tyre and suspension model. */
+.stage {
+  --hud-panel-surface:linear-gradient(130deg,#101e29f5,#101c26da);
+  --hud-panel-border:#d7eaff32;
+  --hud-panel-radius:10px;
+}
+.stage :is(.speedometer,.mini,.timing) {
+  box-shadow:0 4px 17px #08151e20;
+}
+.speedometer { border-left-width:1px; border-left-color:var(--hud-panel-border); }
+.speed-readout { padding-top:2px; }
+.drive-meter { border-radius:2px; }
+.drive-meter i { border-radius:inherit; }
+.speedometer .drive-gauge:not([data-skill-active]) #sprintMeter i { background:#ff925d; }
+.road-climate,.axle-load { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.road-climate { border-bottom:1px solid #adcdde2b; padding-bottom:7px; margin-bottom:6px; font-size:.71rem; color:#ebf8fc; }
+.road-climate time { display:flex; align-items:center; gap:6px; font:700 .78rem var(--mono); }
+.road-climate time::before { content:"";width:7px;height:7px;border-radius:50%;background:#ffc67d; }
+.road-climate:is([data-tone="rain"],[data-tone="drying"]) time::before { background:#87d5ff; }
+.road-climate[data-tone="night"] time::before { background:#c7c0ff; }
+.road-climate i { width:35px; height:8px; background:linear-gradient(to right,#8bdfff var(--saturation),#ffffff35 0);mask:repeating-linear-gradient(110deg,#000 0px 4px,transparent 4px 7px); }
+.axle-load { color:#c6dde2; font:600 .65rem/1.2 var(--mono); margin-top:8px; }
+/* Rear at left, front at right. The bar shows measured load, the control shows thumb travel. */
+.axle-load i,.touch-weight i {
+  position:relative; height:3px; border-radius:2px; background:#e8f4ff55;
+}
+.axle-load i { flex:1; --knob:7px; }
+.axle-load i::before,.touch-weight i::before {
+  content:""; position:absolute; inset:0; border-radius:inherit;
+  background:linear-gradient(to right,#ffab84 50%,var(--signal) 50%);
+  clip-path:inset(0 calc(100% - max(50%,var(--load))) 0 min(50%,var(--load)));
+}
+.axle-load b,.touch-weight b {
+  position:absolute; top:50%; left:var(--load); transform:translate(-50%,-50%);
+  width:var(--knob); aspect-ratio:1; border-radius:50%; background:white; box-shadow:0 1px 4px #06142152;
+}
+.axle-load[data-slide] {color:#ffac87}
+.road-climate[hidden],.axle-load[hidden] {display:none}
+@media (min-width:850px) and (min-height:620px) and (pointer:fine) {
+  .speedometer { width:191px; padding:12px 14px; }
+  .drive-gauges { gap:8px; margin-top:10px; }
+  .speed-readout strong { font-size:3.15rem; font-variant-numeric:tabular-nums; }
+  .speed-readout small { color:#f1f7f9; margin-left:2px; }
+  .mini { padding:8px; }
+  .mini span { font-size:.74rem; color:#c2dae6; }
+  .mini span::after { content:var(--map-shortcut,'M'); float:right; font:700 11px var(--mono); border:1px solid #afc6d751; padding:0 4px; border-radius:3px; }
+}
+@media (max-width:640px), (max-height:500px), (pointer:coarse) {
+  .axle-load {display:none}
+  .road-climate {gap:3px; padding:0; margin:0 0 3px; border:0; font-size:.61rem}
+  .road-climate time {font-size:.61rem}
+  .road-climate i {display:none}
+}
+@media (max-height:440px), (max-height:680px) and (max-width:420px) {
+  .road-climate {display:none}
+}
+/* Density is independent of the HUD scale and the input device. */
+.stage[data-hud-detail="compact"] .speedometer :is(.road-climate,.axle-load,.drive-road-name,.drive-grade,.drive-gauge-value) { display:none; }
+.stage[data-hud-detail="compact"] .speedometer { width:120px; padding:5px 7px; }
+.stage[data-hud-detail="compact"] .drive-gauge { grid-template-columns:1fr; }
+.stage[data-hud-detail="compact"] :is(.time-checkpoints .dots,.timing .coach-feedback,.timing .split) {display:none}
+.stage[data-hud-detail="detailed"] :is(.road-climate,.axle-load):not([hidden]) { display:flex; grid-column:1/-1; }
+.stage[data-hud-detail="detailed"] .road-climate i { display:block; width:22px; height:6px; }
+.stage[data-hud-detail="detailed"] .drive-gauge-value { display:inline; }
+.stage[data-hud-detail="detailed"] .drive-gauge {grid-template-columns:minmax(0,1fr) auto}
+@media (pointer:coarse),(max-width:640px),(max-height:500px) {
+  .stage[data-hud-detail="detailed"] .speedometer { width:154px; padding:4px 6px; }
+  .stage[data-hud-detail="detailed"] .axle-load { font-size:10px; gap:4px; margin-top:4px; }
+  .stage[data-hud-detail="detailed"] .road-climate { font-size:10px; }
+  .stage[data-hud-detail="detailed"] .drive-gauge { gap:2px; font-size:10px; }
+  .stage[data-hud-detail="detailed"] .drive-gauges { margin-top:4px; gap:4px; }
+}
+@media (max-height:440px) and (orientation:landscape), (max-height:670px) and (orientation:portrait) and (max-width:420px) {
+  .stage[data-hud-detail="detailed"] .speed-readout { grid-row:2 / span 2; }
+  .stage[data-hud-detail="detailed"] .drive-gauge-label { white-space:nowrap; }
+  .stage[data-hud-detail="detailed"] .drive-gauges { grid-template-columns:1fr; gap:1px; }
+  .stage[data-hud-detail="detailed"] .drive-gauge { grid-template-columns:auto 1fr auto; align-items:center; gap:5px; }
+  .stage[data-hud-detail="detailed"] .drive-gauge-value {grid-column:3;grid-row:1}
+  .stage[data-hud-detail="detailed"] .drive-meter {grid-column:2;grid-row:1}
+}

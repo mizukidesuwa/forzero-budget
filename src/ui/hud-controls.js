@@ -16,8 +16,33 @@ function updateDriveMeter(meter, fill, output, value) {
 
 export function createDrivingHud(stage, ui) {
   const touchSkill = stage.querySelector('.touch [data-drive="sprint"]');
+  const climate = stage.querySelector('#roadClimate'), loadBar = stage.querySelector('#axleLoad');
+  const clock = climate.querySelector('time'), state = climate.querySelector('span');
+  const rear = loadBar.firstElementChild, front = loadBar.lastElementChild;
   let shownSkill, shownLanguage;
-  return function updateDrivingHud(rider, { grade, surface, roadName, wind }) {
+  return function updateDrivingHud(rider, { grade, surface, roadName, wind, sky }) {
+    const en=getLanguage()==='en';
+    climate.hidden = sky?.minute == null;
+    if(!climate.hidden) {
+      const minutes=sky.minute;
+      setText(clock,String(Math.floor(minutes/60)).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0'));
+      const tone=sky.rain?'rain':sky.wetness>.01?'drying':minutes<330||minutes>1200?'night':
+        minutes<480||minutes>=1030?'twilight':'clear';
+      const name={rain:['阵雨','Showers'],drying:['雨后湿地','Wet road'],night:['夜骑','Night'],
+        twilight:minutes<720?['晨光','Dawn']:['日落','Dusk'],clear:['晴天','Clear']}[tone];
+      setText(state,name[en?1:0]);
+      if(climate.dataset.tone!==tone)climate.dataset.tone=tone;
+      const wet=Math.round(100*sky.wetness)+'%';
+      if(climate.style.getPropertyValue('--saturation')!==wet)climate.style.setProperty('--saturation',wet);
+    }
+    loadBar.hidden=!Number.isFinite(rider.frontLoad);
+    if(!loadBar.hidden) {
+      const ratio=Math.round(100*clamp(rider.frontLoad,0,1));
+      setText(front,(en?'F ':'前 ')+ratio+'%');
+      setText(rear,(en?'R ':'后 ')+(100-ratio)+'%');
+      if(loadBar.style.getPropertyValue('--load')!==ratio+'%')loadBar.style.setProperty('--load',ratio+'%');
+      loadBar.toggleAttribute('data-slide',Math.abs(rider.frontSlip??0)>.25||Math.abs(rider.rearSlip??0)>.25);
+    }
     setText(ui.velocity, String(Math.round(Math.abs(rider.speed) * 3.6)));
     const tenths = Math.round(grade * 1000);
     const sign = tenths === 0 ? '' : tenths > 0 ? '+' : '−';

@@ -1,3 +1,4 @@
+import { bundledImport } from './lib/runtime-packages.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
@@ -21,16 +22,15 @@ function walkFiles(dir, extensions, out = []) {
 }
 
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
-for (const field of ['dependencies', 'optionalDependencies', 'peerDependencies']) {
-  assert.deepEqual(Object.keys(pkg[field] ?? {}), [], 'Keep npm packages in devDependencies only');
-}
 const version = pkg.version;
 const build = buildIdentity(pkg);
 const lock = JSON.parse(fs.readFileSync(path.join(ROOT, 'package-lock.json'), 'utf8'));
 assert.equal(lock.version, version, 'Lockfile version must match package.json');
 assert.equal(lock.packages[''].version, version, 'Locked root package must match package.json');
 const playerReadme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
-assert.equal(playerDownloads(playerReadme, version), playerReadme, 'Player downloads must match package.json');
+const published = pkg.publishedVersion ?? version;
+assert.ok(published.localeCompare(version, 'en', {numeric:true}) <= 0, 'Published version ahead of build');
+assert.equal(playerDownloads(playerReadme, published), playerReadme, 'Player downloads must match published version in package.json');
 
 const indexHtml = fs.readFileSync(path.join(ROOT, 'src', 'index.html'), 'utf8');
 stampBuildIdentity(indexHtml, build, { labels: 2, file: 'src/index.html' });
@@ -100,6 +100,7 @@ for (const file of runtimeFiles) {
   if (specs.has('./shared-rules.cjs')) sharedConsumers.delete(rel);
   const deps = [];
   for (const spec of specs) {
+    if (bundledImport(rel,spec)) continue;
     if (!isSrc && spec.startsWith('node:')) continue;
     assert(/^\.\.?\//.test(spec), rel + ' has a non-local import: ' + spec);
     const dep = path.resolve(path.dirname(file), spec);

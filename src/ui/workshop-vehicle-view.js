@@ -60,6 +60,8 @@ function projectVehicle(spec, project) {
   const mounts = model.mounts ?? [REAR, FRONT].map(center => ({ center, radius: TYRE_RADIUS }));
   const meshes = mounts.map(mount => [mount.caster ? model.casters : model.wheels, mount.center]);
   meshes.push([model.frame, [0, 0, 0]]);
+  if (model.base) meshes.push([model.base, [0, 0, 0]]);
+  if (model.swing) meshes.push([model.swing, [0, 0, 0]]);
   if (model.steering) meshes.push([model.steering, model.pivot]);
   if (model.forkLower) meshes.push([model.forkLower, model.pivot]);
 

@@ -96,16 +96,15 @@ try {
 }
 
 const content = name => readFile(resolve(root, 'scripts/fixtures', name), 'utf8');
-assert.equal(files.get('phone-story.json'),await content('phone-story.json'));
-assert.equal(JSON.parse(files.get('phone-story.json')).format,'forzero-story');
-assert.match(files.get('README.md'),/\]\(phone-story\.json\)/);
+assert.match(files.get('README.md'),/制作配套剧情/);
+assert.ok(![...files.keys()].some(file=>file.includes('visit-contract')));
 for(const path of ['src/ui/phone/shell.js','src/ui/phone/ride-apps.js']){
   assert.equal(files.get(path),await readFile(resolve(root,path),'utf8'));
 }
 const harborText = await content('harbor-ugc.json');
 const crossingText = await content('cycle-crossing-ugc.json');
 for (const name of files.keys()) {
-  if (name.endsWith('.json') && !['MAP-KIT.json','ASSETS.json','package.json','phone-story.json'].includes(name)) {
+  if (name.endsWith('.json') && !['MAP-KIT.json','ASSETS.json','package.json'].includes(name)) {
     assert.ok(releaseMapPacks.includes(name), 'Undeclared test content in author kit: ' + name);
   }
 }
@@ -1064,12 +1063,21 @@ try {
       return [race.rider.position[2], race.rider.speed].map(value => Math.round(value * 1000) / 1000);
     };
     return { courses: Array.from(ui.coursePicker.options).map(option => option.value),
-      wall: probe(0, 15, -Math.PI / 2), open: probe(24, 19, Math.PI / 2) };
+      wall: probe(-848, 100, -Math.PI / 2), open: probe(-864, 100, Math.PI / 2) };
   })()`);
   await wait('globalThis.__FORZERO__?.ready', 'Player build did not initialize');
-  await evaluate("Object.assign(__FORZERO__.preferences,{resolution:'fast',aa:'fxaa'})");
+  // Persist the same conditions across the display-only update and both map revisions.
+  await evaluate(`(() => {
+    const {ui,preferences}=__FORZERO__;
+    Object.assign(preferences,{resolution:'fast',aa:'fxaa'});
+    for (const [control,value] of [[ui.settingsWeather,'day'],[ui.settingsTraffic,'sparse']]) {
+      control.value=value;
+      control.dispatchEvent(new Event('change'));
+    }
+  })()`);
+  await travelTo('whut');
   const builtin = await probeBuiltIn();
-  assert.ok(builtin.wall[0] > 7 && builtin.wall[1] < 1 && builtin.open[0] > 25, 'Built-in collision probe must stop at the campus wall and cross the open lane');
+  assert.ok(builtin.wall[0] > 94 && builtin.wall[0] < 99 && builtin.wall[1] < 1 && builtin.open[0] > 106, 'Built-in collision probe must stop at the WHUT wall and cross the open lane '+JSON.stringify(builtin));
   const benchmarkGraphics = { resolution: budget.quality.resolution, aa: budget.quality.antiAliasing };
   const checkFrameBudget = async label => {
     if (process.env.FORZERO_BROWSER_FUNCTIONAL_ONLY === '1') return;
@@ -1163,18 +1171,19 @@ try {
     await wait("globalThis.__FORZERO__?.ready && document.title.includes('Map review')", 'Display-only build did not open');
     await travelTo('harbor');
     assert.equal(await evaluate('__FORZERO__.race.event.mapRevision'), '1');
+    assert.deepEqual(await evaluate('[__FORZERO__.preferences.weather,__FORZERO__.preferences.traffic]'), ['day','sparse']);
     assert.equal(await evaluate('__FORZERO__.race.best'), result.time);
     await finishHarbor();
     const oldGhost = await exportGhost('Harbor v1');
     assert.equal(oldGhost.course.mapRevision, '1');
-    const oldBest = await evaluate(`JSON.parse(localStorage.getItem(${JSON.stringify(result.key)}))`);
+    const oldBest = await evaluate(`JSON.parse(localStorage.getItem("forzero-install:desktop-6:"+${JSON.stringify(result.key)}))`);
     assert.equal(oldBest.time, Math.min(result.time, oldGhost.run.time));
     await importPackage(v2, true, /^Harbor（2）已安装。先去别的地图，再回来启用此版本。$/);
     assert.equal(await evaluate('__FORZERO__.race.event.mapRevision'), '1');
-    await travelTo('szu');
+    await travelTo('whut');
     await travelTo('harbor');
     assert.equal(await evaluate('__FORZERO__.race.event.mapRevision'), '2');
-    assert.equal(await evaluate(`JSON.parse(localStorage.getItem(${JSON.stringify(result.key)})).time`), oldBest.time);
+    assert.equal(await evaluate(`JSON.parse(localStorage.getItem("forzero-install:desktop-6:"+${JSON.stringify(result.key)})).time`), oldBest.time);
     assert.equal(await evaluate('__FORZERO__.race.best'), null, 'Revised map scored against its archived predecessor');
     assert.deepEqual(await evaluate('__FORZERO__.race.historicalBest.run.splits'), oldBest.splits);
     assert.equal(await evaluate('__FORZERO__.race.historicalBest.reason'), '地图修订已变更');
@@ -1185,7 +1194,7 @@ try {
     assert.equal(await evaluate('__FORZERO__.race.event.mapRevision'), '2');
     assert.equal(await evaluate('__FORZERO__.race.historicalBest.run.time'), oldBest.time);
     const currentMapState = `JSON.stringify([__FORZERO__.race.event.mapRevision, __FORZERO__.race.historicalBest.run,
-      localStorage.getItem(${JSON.stringify(installedMapPackagesKey)})])`;
+      localStorage.getItem("forzero-install:desktop-6:"+${JSON.stringify(installedMapPackagesKey)})])`;
     const beforeErrors = await evaluate(currentMapState);
     await importPackage(unknownAsset, false, /unknown-gate-model/);
     await importPackage(incompatible, false, /requires forzero-map version 1/);
@@ -1252,7 +1261,7 @@ try {
       'The live Harbor 2 barrier must still be in place after opening the Harbor 1 replay');
     const beforeMissing = await evaluate('performance.timeOrigin');
     await evaluate(`(() => {
-      const key = ${JSON.stringify(installedMapPackagesKey)};
+      const key = "forzero-install:desktop-6:"+${JSON.stringify(installedMapPackagesKey)};
       const packs = JSON.parse(localStorage.getItem(key));
       localStorage.setItem(key, JSON.stringify(packs.filter(pack => pack.id !== 'harbor' || pack.mapRevision !== '1')));
     })()`);
@@ -1338,7 +1347,7 @@ try {
     await wait('performance.timeOrigin !== ' + handoffPage + ' && globalThis.__FORZERO__?.ready', 'Receiving player could not relaunch');
     await travelTo(handoff.id);
     assert.equal(await evaluate('__FORZERO__.race.event.mapRevision'), handoff.mapRevision);
-    await travelTo('szu');
+    await travelTo('whut');
     assert.deepEqual(await probeBuiltIn(), builtin, 'Returning from the authored map must restore built-in routes and collision');
     console.log('Independent author handoff passed: ' + handoff.name + ', ' + handoffTriangles + ' triangles, ' + handoffCells +
       ' mesh cells, barrier at ' + tested.collision.z.toFixed(2) + ' m, timed ' + tested.finish.timeMs.toFixed(2) +
@@ -1373,7 +1382,7 @@ try {
     await checkFrameBudget(authoredLock.name);
 
     // Test two-step map package deletion from Settings while another map is active, plus reload persistence.
-    await travelTo('szu');
+    await travelTo('whut');
     const deletedViaUi = await evaluate(`(() => {
       if (!__FORZERO__.ui.settingsDialog.open) __FORZERO__.openSettings();
       const manage = document.querySelector('#mapPackageManage');
@@ -1495,7 +1504,7 @@ try {
       return [cancelled, select.value, select.options.length];
     })()`);
     assert.deepEqual(remaining, [true,'workshop-demo@1',1]);
-    await travelTo('szu');
+    await travelTo('whut');
     await importPackage(exported, true);
     await travelTo(map.id,'Workshop test');
     assert.equal(await evaluate('__FORZERO__.race.event.mapRevision'), '2');
@@ -1505,7 +1514,7 @@ try {
   if (browserCase === 'published') {
     const mobile = readBuildManifest(buildDir, pkg).mobile;
     checkBuildFile(buildDir, mobile);
-    const library = `localStorage.getItem(${JSON.stringify(installedMapPackagesKey)})`;
+    const library = `localStorage.getItem("forzero-install:"+document.querySelector('meta[name=forzero-platform]').content+":"+${JSON.stringify(installedMapPackagesKey)})`;
     for (const platform of ['desktop', 'offline mobile']) {
       if (platform === 'offline mobile') {
         const before = await evaluate('performance.timeOrigin');
@@ -1516,6 +1525,7 @@ try {
         assert.ok(!result.errorText, result.errorText);
         await wait(`performance.timeOrigin !== ${before} && location.protocol === 'file:' && globalThis.__FORZERO__?.ready && navigator.maxTouchPoints === 2`,
           'Offline touch build did not initialize');
+        await travelTo('whut');
       }
       const originalLibrary = await evaluate(library);
       assert.deepEqual(JSON.parse(originalLibrary ?? '[]'), [], platform + ' must start with a clean library');
@@ -1539,7 +1549,7 @@ try {
           assert.deepEqual(started, [courseId, pack.mapRevision, true], platform + ' default start ' + courseId);
           await evaluate('__FORZERO__.ui.exitActivity.click()');
         }
-        await travelTo('szu');
+        await travelTo('whut');
         assert.equal(await evaluate(library), originalLibrary);
         // Existing 5.0.0 downloads must still import without duplicating the official destination.
         await importPackage(text, true);
@@ -1548,7 +1558,7 @@ try {
         assert.deepEqual(await evaluate('[...__FORZERO__.ui.coursePicker.options].map(option => option.value)'), expected);
         await evaluate('__FORZERO__.ui.startTrial.click()');
         await wait('["count","race"].includes(__FORZERO__.race.phase)', file + ' did not enter the race after reimport');
-        await travelTo('szu');
+        await travelTo('whut');
         console.log(platform + ' · ' + file + ' visible before import, ' + expected.length + ' races started and reimport passed.');
       }
       await verifyMapWorkshop(platform);

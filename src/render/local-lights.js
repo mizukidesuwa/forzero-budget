@@ -109,10 +109,10 @@ export function createLocalLights(gl, program) {
    * @param {string} weather
    * @param {LampRider | undefined} frame
    */
-  function update(sites, position, weather, frame) {
+  function update(sites, position, weather, frame, rainLevel=0) {
     streetCount = 0;
     glowCount = 0;
-    const level = rules.weather[/** @type {keyof typeof rules.weather} */ (weather)] ?? 0;
+    const level = weather==='cycle' || (weather==='rain' && rainLevel>0) ? rainLevel : rules.weather[/** @type {keyof typeof rules.weather} */ (weather)] ?? 0;
     if (!level) return;
     const nearby = [];
     for (const site of sites) {

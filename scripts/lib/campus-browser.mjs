@@ -165,13 +165,16 @@ export function campusControls({call,evaluate,wait,out,platform}) {
     await evaluate(`ui.routeCodeButton.click();ui.seedInput.value='${code}';ui.seedForm.requestSubmit()`);
     assert.equal(await evaluate('ui.coursePicker.value'),map.fixedCourses[0]);
     if(touch) {
-      const button=await evaluate(`(()=>{const {x,y,width,height}=document.querySelector('[data-drive=gas]').getBoundingClientRect();
+      const stick=await evaluate(`(()=>{const {x,y,width,height}=document.querySelector('.touch-stick').getBoundingClientRect();
+        if(!width || !height) throw Error('Touch stick missing after route import');
         return {x:x+width/2,y:y+height/2,id:8}})()`);
-      await finger('touchStart',[button]);
+      await finger('touchStart',[stick]);
+      await finger('touchMove',[{...stick,y:stick.y-40}]);
+      await wait('f.updateDrive().gas && !f.updateDrive().steering && !f.updateDrive().weightShift');
       await delay(650);
       const speed=await evaluate('f.race.rider.speed');
       await finger('touchEnd');
-      assert.ok(speed>0,'Touch accelerator '+JSON.stringify({speed,button}));
+      assert.ok(speed>0,'Touch accelerator '+JSON.stringify({speed,stick}));
       await wait('!f.updateDrive().gas');
       await evaluate('f.arriveAtStation()');
     }

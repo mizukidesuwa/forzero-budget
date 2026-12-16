@@ -1,3 +1,4 @@
+import { bundledImport } from './scripts/lib/runtime-packages.mjs';
 import { isBuiltin } from 'node:module';
 import path from 'node:path';
 import globals from 'globals';
@@ -33,6 +34,7 @@ const runtimeImports = {
       const spec = source?.value;
       const reject = message => context.report({ node: source ?? node, message });
       if (typeof spec !== 'string') return reject('Use a literal runtime dependency so the build can resolve it.');
+      if (!isolated && !phoneApp && bundledImport(file,spec)) return;
       if (server && spec.startsWith('node:') && isBuiltin(spec)) return;
       const target = path.posix.join(path.posix.dirname(file), spec);
       if (!/^\.\.?\//.test(spec) || /[\\?#%]/.test(spec) || target.includes('/node_modules/') ||
@@ -125,6 +127,10 @@ export default [
     files: ['src/**/*.js', 'server/browser-mock.js'],
     languageOptions: { ecmaVersion: 2022, sourceType: 'module', globals: globals.browser },
     rules: commonRules,
+  },
+  {
+    files: ['src/world/bundled-maps.js', 'src/data/yuehai.js', 'src/data/bloomsbury.js'],
+    languageOptions: { ecmaVersion: 2025 },
   },
   {
     files: ['src/**/*.cjs', 'server/**/*.cjs'],

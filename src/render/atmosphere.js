@@ -1,6 +1,6 @@
 import { normalize } from '../core/math.js';
 import { sizeCanvas } from '../core/canvas-size.js';
-import { rideWeather } from '../data/weather.js';
+import { climateAt, rideWeather } from '../data/weather.js';
 import { getActiveWeatherId } from '../world/weather.js';
 
 export { knownWeather } from '../data/weather.js';
@@ -91,10 +91,79 @@ export const weatherChoices = {
   },
 };
 
-export function currentWeather() {
-  return weatherChoices[getActiveWeatherId()];
+// Calibrate the development renderer independently of the simulation weather.
+if (import.meta.forzeroSix) {
+  Object.assign(weatherChoices.rain, {
+    sunColor:[.62,.495,.387], fillHigh:[.234,.354,.51], fillLow:[.061,.099,.163],
+    fog:[.19,.32,.458], sunScatter:[.94,.61,.43], skyLow:[1.34,.91,.68],
+    skyHigh:[.041,.099,.206], cloudColor:[.32,.48,.65], sunGlow:[.94,.61,.39],
+    cloudAlpha:.96, exposure:1.12, fogDensity:.00335, aoStrength:.56, headlight:.29,
+  });
+  // A single daylight palette for the terrain, light volume and sky.
+  Object.assign(weatherChoices.day,{
+    fillLow:[.14,.116,.185], fillHigh:[.292,.39,.68], sunColor:[3.52,2.87,2.14],
+    skyHigh:[.001,.24,.84], skyLow:[.94,1.88,2.3], sunGlow:[.94,.74,.47],
+    fog:[.217,.57,.865], sunScatter:[1.16,1.02,.8], fogDensity:.0016, fogHeight:.035,
+    cloudShadow:.59, aoStrength:.72, exposure:1.04,
+  });
+  Object.assign(weatherChoices.sunset,{skyLow:[1.19,.51,.21],sunGlow:[1.70,.72,.31],fog:[.42,.295,.38]});
+  Object.assign(weatherChoices.night,{fillHigh:[.065,.103,.21],skyLow:[.047,.086,.163],exposure:1.21});
 }
 
+weatherChoices.cycle = { ...weatherChoices.day, ...rideWeather.cycle };
+let cycleFrame = weatherChoices.cycle, skyTick = -1;
+
+// Light injection, shadows and irradiance share one immutable sample. The
+// tyre model evaluates the same curve at every physics tick, independent of FPS.
+export function sampleAtmosphere(seconds) {
+  if (getActiveWeatherId() !== 'cycle') return;
+  const tick = Math.floor(Math.max(0, seconds) * 8);
+  if (tick === skyTick) return;
+  const state = climateAt(tick / 8);
+  const {from, to, blend, precipitation} = state;
+  const low = weatherChoices[from], high = weatherChoices[to];
+  const light = { ...rideWeather.cycle, ...state };
+  for (const [key, value] of Object.entries(low)) {
+    if (key in light) continue;
+    if (Array.isArray(value)) light[key] = value.map((v, i) => v + (high[key][i] - v) * blend);
+    else if (typeof value === 'number') light[key] = value + (high[key] - value) * blend;
+  }
+  light.sun = normalize(light.sun);
+  light.storm = (from === 'rain' ? 1 - blend : 0) + (to === 'rain' ? blend : 0);
+  light.noon = (from === 'day' ? 1 - blend : 0) + (to === 'day' ? blend : 0);
+  light.rain = precipitation > .01;
+  light.daylight = (from === 'day' || to === 'day') && light.headlight < .1;
+  cycleFrame = light;
+  skyTick = tick;
+}
+
+let grade, original, graded;
+/** Development preview accepts numerical light multipliers only. */
+export function previewLight(settings) {
+  original = null;
+  grade = settings && { ...settings };
+}
+
+export function currentWeather() {
+  const id = getActiveWeatherId();
+  const current = id === 'cycle' ? cycleFrame : weatherChoices[id];
+  if (!grade) return current;
+  if (original !== current) {
+    const scale = (values, k) => values.map(v=>v*k);
+    original = current;
+    graded = { ...current, exposure:current.exposure*grade.exposure,
+      fogDensity:current.fogDensity*grade.haze, sunColor:scale(current.sunColor,grade.sun),
+      fillLow:scale(current.fillLow,grade.sky), fillHigh:scale(current.fillHigh,grade.sky),
+      aoStrength:current.aoStrength*grade.occlusion };
+  }
+  return graded;
+}
+
+// Keep a sparse foreground layer for speed cues, independent of world drops.
+const drops=Array.from({length:import.meta.forzeroSix?20:36},(_,i)=>{
+  const seed=i*137.53;
+  return [((Math.sin(seed)*43758.5453)%1+1)%1,((Math.cos(seed*1.7)*23421.631)%1+1)%1,1.25+(i%5)*.14];
+});
 export function drawRainOverlay(canvas, speed, now, reduced = false) {
   if (!canvas || canvas.hidden) return;
   // The 3D rain pass stays active. Avoid compositing a second full-screen layer under sustained load.
@@ -107,14 +176,13 @@ export function drawRainOverlay(canvas, speed, now, reduced = false) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
   ctx.clearRect(0, 0, w, h);
+  ctx.globalAlpha = currentWeather().precipitation ?? 1;
   ctx.strokeStyle = 'rgba(218, 234, 244, 0.16)';
   ctx.lineWidth = 0.85;
   ctx.beginPath();
   const t = now * 0.001, streak = 14 + Math.min(18, Math.abs(speed) * 1.1), slant = -4.5;
-  for (let i = 0; i < 36; i++) {
-    const seed = i * 137.53;
-    const x = ((Math.sin(seed) * 43758.5453) % 1 + 1) % 1 * w;
-    const y = ((((Math.cos(seed * 1.7) * 23421.631) % 1 + 1) % 1 + t * (1.25 + (i % 5) * 0.14)) % 1) * (h + streak) - streak;
+  for(let i=0;i<drops.length;i++){
+    const drop=drops[i],x=drop[0]*w,y=((drop[1]+t*drop[2])%1)*(h+streak)-streak;
     ctx.moveTo(x, y);
     ctx.lineTo(x + slant, y + streak);
   }

@@ -18,7 +18,9 @@ const baselineDir = baselineArg?.slice('--baseline='.length) ?? (args.includes('
 if ((baselineArg || args.includes('--baseline')) && !baselineDir) throw Error('Provide a directory with --baseline=<directory> or FORZERO_BASELINE_DIR');
 const baselineCurrentMaps = args.includes('--baseline-current-maps');
 assert.ok(!baselineCurrentMaps || baselineDir, '--baseline-current-maps requires --baseline');
-const { version: currentVersion } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+const diagnostic=args.includes('--six');
+const currentVersion = diagnostic ? '6.0-dev' : JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+if(diagnostic) assert.ok(process.env.FORZERO_RELEASE_DIR && existsSync(join(process.env.FORZERO_RELEASE_DIR,'identity.json')), 'Set FORZERO_RELEASE_DIR to a development build');
 const editions = [
   ...(baselineDir ? [['historical baseline', join(baselineDir, 'index.html')]] : []),
   [currentVersion, join(process.env.FORZERO_RELEASE_DIR ?? 'dist-v2/desktop', 'index.html')],
@@ -99,6 +101,32 @@ for (const [version, file] of editions) {
     await rpc('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false }, sessionId);
     await rpc('Page.addScriptToEvaluateOnNewDocument', { source: `
       window.gpuAudit={created:0,deleted:0,buffers:0,draws:0,triangles:0,meshSubmissions:0,textures:0,vertexArrays:0};
+      if (${diagnostic}) {
+        // Buffer allocations requested through WebGL. Do not equate these
+        // payloads with resident driver pages or browser process counters.
+        const sizes=new WeakMap(), proto=WebGL2RenderingContext.prototype;
+        const upload=proto.bufferData, remove=proto.deleteBuffer;
+        Object.assign(gpuAudit,{bufferBytes:0,bufferPeak:0,uploaded:0});
+        proto.bufferData=function(target,source,usage,...range) {
+          const result=upload.call(this,target,source,usage,...range);
+          if(target===this.ARRAY_BUFFER || target===this.ELEMENT_ARRAY_BUFFER) {
+            const handle=this.getParameter(target===this.ARRAY_BUFFER ? this.ARRAY_BUFFER_BINDING : this.ELEMENT_ARRAY_BUFFER_BINDING);
+            if(handle) {
+              const bytes=this.getBufferParameter(target,this.BUFFER_SIZE);
+              gpuAudit.bufferBytes+=bytes-(sizes.get(handle)??0);
+              gpuAudit.uploaded+=bytes;
+              gpuAudit.bufferPeak=Math.max(gpuAudit.bufferPeak,gpuAudit.bufferBytes);
+              sizes.set(handle,bytes);
+            }
+          }
+          return result;
+        };
+        proto.deleteBuffer=function(buffer) {
+          gpuAudit.bufferBytes-=sizes.get(buffer)??0;
+          sizes.delete(buffer);
+          return remove.call(this,buffer);
+        };
+      }
       // Count live GL handles, ignoring null and repeated deletion. Never keep objects alive through the probe.
       for (const [type, metric] of [['Buffer','buffers'],['Texture','textures'],['VertexArray','vertexArrays']]) {
         const live=new WeakSet(), proto=WebGL2RenderingContext.prototype;
@@ -170,15 +198,29 @@ for (const [version, file] of editions) {
     console.log(version, 'renderer:', renderer);
     if (requireHardware) assert.ok(renderer && !isSoftwareRenderer(renderer), 'Hardware renderer required');
     if (baselineDir && isSoftwareRenderer(renderer)) throw Error('Browser selected software rendering; historical hardware GPU comparison requires a hardware renderer');
-    await evalPage("(()=>{const f=globalThis.__FORZERO__;if(f){f.preferences.aa='fxaa';f.preferences.resolution='fast';f.setActiveWeather('day');f.race.freeRide()}else{preferences.aa='fxaa';preferences.resolution='fast';setActiveWeather('day');race.freeRide()}})()");
+    await evalPage("(()=>{const f=globalThis.__FORZERO__;if(f){f.preferences.aa='fxaa';f.preferences.resolution='fast';f.preferences.weather='day';f.setActiveWeather('day');f.race.freeRide()}else{preferences.aa='fxaa';preferences.resolution='fast';setActiveWeather('day');race.freeRide()}})()");
     const scenes = [];
     const campuses = version === currentVersion || baselineCurrentMaps
       ? mapDefinitions().map(map => map.id) : ['szu', 'ucl', 'shunde'];
     // Desktop and offline builds register this official map in the browser
     // entry point. Historical control builds only have the original stops.
-    if (!baselineDir) campuses.push('tai-tam-tuk');
+    if (!baselineDir || diagnostic && baselineCurrentMaps) campuses.unshift('tai-tam-tuk');
+    const first = campuses[0];
+    if (await evalPage('globalThis.__FORZERO__?.activeCampus') !== first && (version === currentVersion || baselineCurrentMaps)) {
+      await evalPage(`(async()=>{
+        const f=__FORZERO__;f.arriveAtStation();f.ui.travel.click();
+        f.ui.travelChoices.querySelector('[data-destination="${first}"]').click();
+        const start=performance.now();
+        while(f.activeCampus!=='${first}' || f.pendingCampus) {
+          if(performance.now()-start>20000)throw Error('Initial map timeout');
+          await new Promise(requestAnimationFrame);
+        }
+      })()`);
+    }
     const campusSequence = Array.from({ length: cycles }, () => campuses).flat();
     for (const [index, campus] of campusSequence.entries()) {
+      const sampleStart=performance.now()-editionStarted;
+      if (diagnostic) await evalPage('gpuAudit.bufferPeak=gpuAudit.bufferBytes');
       let switchMs = 0, switchToControlMs = null;
       let switchWork = null, switchHeap = null;
       if (index !== 0) {
@@ -267,6 +309,12 @@ for (const [version, file] of editions) {
         // Separate diagnostic run. Forced collection can change later switch peaks.
         await rpc('HeapProfiler.collectGarbage', {}, sessionId);
         sample.retainedHeap = await rpc('Runtime.getHeapUsage', {}, sessionId);
+      }
+      if(diagnostic) {
+        sample.diagnostic=await evalPage(`({actual:window.__SIX_FRAME__??null,bufferBytes:gpuAudit.bufferBytes,
+          peakBytes:gpuAudit.bufferPeak,uploaded:gpuAudit.uploaded,revision:__FORZERO__.race.worldQuery.mapRevision})`);
+        sample.diagnostic.start=sampleStart;
+        sample.diagnostic.end=performance.now()-editionStarted;
       }
       scenes.push({ campus, cycle: Math.floor(index / campuses.length) + 1, switchMs, switchToControlMs, switchWork, switchHeap, ...sample });
       const { intervals, ...summary } = scenes.at(-1);

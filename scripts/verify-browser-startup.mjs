@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { openTestBrowser } from './browser-runner.mjs';
+import { installStoragePrefix } from '../src/core/browser-storage.js';
 import { checkBuildFile, readBuildManifest } from './build-manifest.mjs';
 
 const buildDir = resolve(process.env.FORZERO_BUILD_DIR ?? 'dist-v2');
@@ -42,7 +43,18 @@ try {
       await delay(100);
     }
     assert.equal(await evaluate('Boolean(__FORZERO__.race?.event && __FORZERO__.ui.startTrial)'), true);
+    assert.deepEqual(await evaluate('[__FORZERO__.activeCampus,__FORZERO__.preferences.weather,document.querySelector("meta[name=forzero-platform]").content]'),
+      ['tai-tam-tuk', 'cycle', entry.layout + '-6'], '6.0 starts in Hong Kong under the dynamic climate');
     assert.ok(await evaluate('document.querySelector("canvas").width > 0'));
+    // Check the packaged HUD and the hidden full map before the first trip.
+    // Inspect markup as well as visible text to catch hidden links.
+    const panels = await evaluate(`['.route-hud', '.map-side'].map(selector => {
+      const panel = document.querySelector(selector);
+      return [panel.textContent, ...Array.from(panel.querySelectorAll('[href], [aria-label], [title]'),
+        el => [el.getAttribute('href'),el.getAttribute('aria-label'),el.title].join(' '))].join(' ');
+    })`);
+    for (const panel of panels) assert.doesNotMatch(panel, /openstreetmap|odbl|mapzen terrain tiles|地形参考/i);
+    assert.equal(await evaluate('document.querySelector(".yuehai-credit") === null'), true);
     await evaluate('__FORZERO__.openSettings()');
     assert.deepEqual(await evaluate('[__FORZERO__.preferences.collision,__FORZERO__.ui.settingsCollision.checked,document.getElementById("onlineCollision").checked]'),
       [true,true,true], 'Fresh solo and room controls start with vehicle collisions enabled');
@@ -62,11 +74,38 @@ try {
     await evaluate('__FORZERO__.closeSettings()');
     if (entry.layout === 'mobile') {
       assert.equal(await evaluate('navigator.maxTouchPoints'), 2);
+      const stick = await evaluate(`(() => {
+        const area = document.querySelector('.touch-stick');
+        const {x,y,width,height} = area.getBoundingClientRect();
+        return {x:x+width/2, y:y+height/2, width, height};
+      })()`);
+      assert.ok(stick.width > 0 && stick.height > 0, 'A fresh touch profile must show the stick');
+      const move = (type, dy) => rpc('Input.dispatchTouchEvent', {
+        type, touchPoints: [{ x:stick.x, y:stick.y+dy, id:1 }],
+      }, sessionId);
+      await move('touchStart',0);
+      assert.deepEqual(await evaluate('(() => { const d=__FORZERO__.updateDrive(); return [d.gas,d.brake,d.steering,d.weightShift]; })()'),
+        [false,false,0,0], 'Placing a thumb must not change direction or speed');
+      await move('touchMove',-40);
+      assert.deepEqual(await evaluate('(() => { const d=__FORZERO__.updateDrive(); return [d.gasPressure,d.brake,d.steering,d.weightShift]; })()'),
+        [1,false,0,0], 'Pushing up must accelerate straight ahead');
+      await rpc('Input.dispatchTouchEvent', { type:'touchEnd', touchPoints:[] }, sessionId);
+      assert.equal(await evaluate('__FORZERO__.updateDrive().gas'),false,'Touch stick must release');
+      const toggleStick = () => evaluate(`(() => {
+        const f=__FORZERO__;
+        f.openSettings('display');
+        f.ui.settingsTouchStick.click();
+        f.closeSettings();
+        return f.preferences.touchStick;
+      })()`);
+      assert.equal(await toggleStick(),false);
       const pad = await evaluate('(() => { const button = document.querySelector("[data-drive=gas]"); const edge = button.getBoundingClientRect(); return {x: edge.x + edge.width/2, y: edge.y + edge.height/2, label: button.textContent}; })()');
       assert.equal(pad.label, 'Accelerate');
       await rpc('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: pad.x, y: pad.y }] }, sessionId);
       assert.equal(await evaluate('__FORZERO__.updateDrive().gas'), true, 'Touch throttle must respond');
       await rpc('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }, sessionId);
+      assert.equal(await evaluate('__FORZERO__.updateDrive().gas'),false,'Classic throttle must release before switching back');
+      assert.equal(await toggleStick(),true);
     } else {
       const key = { key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 };
       await rpc('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...key }, sessionId);
@@ -87,7 +126,7 @@ try {
     })()`);
     for (const expected of [false,true]) {
       await evaluate(`(() => {
-        const key=__FORZERO__.PREF_KEY;
+        const key=${JSON.stringify(installStoragePrefix(entry.layout + '-6'))}+__FORZERO__.PREF_KEY;
         if (${expected}) {
           const prefs=JSON.parse(localStorage.getItem(key));
           delete prefs.collision;

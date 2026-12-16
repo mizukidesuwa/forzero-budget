@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { campusControls, compareCampusCodes, openCampusBuild } from './lib/campus-browser.mjs';
@@ -24,8 +24,6 @@ import { routeRules } from '../src/data/routes.js';
 const resolvers={makeSeedCourse:game.makeSeedCourse,networkFor:game.networkForCampus,makeNetworkCourse:game.makeNetworkCourse};
 const targets=process.argv.includes('--whut')?['whut']:['gdut','zzu'];
 const out=resolve(process.argv.find(arg=>arg.startsWith('--out='))?.slice(6)??'dist-v2/campus-evidence');
-const reference=JSON.parse(await readFile(new URL('./fixtures/map-assets-2.1.2.json',import.meta.url),'utf8'));
-const szuCost=reference.campuses.szu.shapeTriangles.reduce((sum,n)=>sum+n,0);
 const results={};
 const views={
   whut:[
@@ -177,8 +175,9 @@ function checkGround(id) {
     }
   }
   const triangles=game.worldShapes.reduce((sum,mesh)=>sum+mesh.indices.length/3,0);
-  assert.ok(triangles<=szuCost,id+' exceeds the historic SZU scene total');
-  const graph={mapRevision,triangles,szuCost,roads:roads.length,junctions:Object.keys(nodes).length,lots:lots.length,samples};
+  // Geometry and hardware budgets are evaluated per map by map-assets-perf.
+  assert.ok(Number.isSafeInteger(triangles) && triangles>0,id+' invalid geometry');
+  const graph={mapRevision,triangles,roads:roads.length,junctions:Object.keys(nodes).length,lots:lots.length,samples};
   console.log(id,JSON.stringify(graph));
   const links=Object.fromEntries(Object.entries(nodes).map(([key,[x,z]])=>[key,{
     x,z,roads:roads.filter(r=>r.nodes.includes(key)).map(r=>r.name),
@@ -722,9 +721,9 @@ if (process.argv.includes('--activities')) {
     await call('Page.navigate',{url:build.url});
     await wait('globalThis.__FORZERO__?.ready');
     await evaluate('window.f=__FORZERO__; window.ui=f.ui; void 0');
-    assert.equal(await evaluate('f.activeCampus'),'szu');
-    for(const id of [...targets,'szu',...targets]) {
-      const rollback=process.argv.includes('--exchange')&&id!=='szu'&&!results[id]?await controls.failArrival(id):null;
+    assert.equal(await evaluate('f.activeCampus'),'tai-tam-tuk');
+    for(const id of [...targets,'shunde',...targets]) {
+      const rollback=process.argv.includes('--exchange')&&id!=='shunde'&&!results[id]?await controls.failArrival(id):null;
       await evaluate(`ui.exitActivity.click(); f.arriveAtStation(); ui.travel.click();
         if(!ui.travelDialog.open) ui.travel.click();
         ui.travelChoices.querySelector('[data-destination="${id}"]').click()`);
@@ -733,8 +732,8 @@ if (process.argv.includes('--activities')) {
       const arrival=await evaluate(`[ui.campusName.textContent,f.race.event.campus,f.race.event.mapRevision,
         f.race.event.id,f.createWorldQuery().safeToRide(f.race.rider.position[0],f.race.rider.position[2],true)]`);
       console.log('Travel',arrival);
-      assert.deepEqual(arrival,[map.display.name.replace(' · ',''),id,map.mapRevision,map.fixedCourses[0],true]);
-      if(id==='szu') continue;
+      assert.deepEqual(arrival,[id==='shunde'?'顺峰山公园':map.display.name.replace(' · ',''),id,map.mapRevision,map.fixedCourses[0],true]);
+      if(id==='shunde') continue;
       if(results[id]) {
         if(process.argv.includes('--views') || process.argv.includes('--transfer')) continue;
         const trail=game.coursesByCampus[id].at(-1);

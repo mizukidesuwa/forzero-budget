@@ -77,7 +77,7 @@ const UPDATE_FRAGMENT = `#version 300 es
 precision highp float;
 void main() {}`;
 
-const DRAW_VERTEX = `#version 300 es
+const drawVertex = (softSpray=false) => `#version 300 es
 precision highp float;
 layout(location=0) in vec4 aPosition;
 layout(location=1) in vec4 aVelocity;
@@ -102,6 +102,9 @@ void main() {
   float mist = step(1.5, vKind) * (1.0 - step(2.5, vKind));
   float drop = step(3.5, vKind);
   float r = aStyle.z * (1.0 + t * (dust * 1.45 + mist * 0.55));
+  ${softSpray ? `// Keep spray close to the contact patch and fade before it reaches the camera.
+  vFade *= 1.0 - (mist + drop) * (0.62 + 0.38 * smoothstep(0.14, 0.58, t));
+  r *= 1.0 - 0.23 * mist;` : ''}
   float height = r * (1.0 + drop * 0.25);
   vec3 world = aPosition.xyz + uRight * (vCorner.x * r) + uUp * (vCorner.y * height);
   gl_Position = uVp * vec4(world, 1.0);
@@ -136,11 +139,11 @@ void main() {
 /** @typedef {{ eye: number[], right: number[], up: number[], vp: Float32Array }} ParticleCamera */
 /** @typedef {(vertex: string, fragment: string, uniforms: string[], feedback?: string[]) => { p: WebGLProgram, u: Record<string, WebGLUniformLocation | null> }} Program */
 
-/** @param {WebGL2RenderingContext} gl @param {Program} program */
-export function createTireParticles(gl, program) {
+/** @param {WebGL2RenderingContext} gl @param {Program} program @param {boolean} [softSpray] */
+export function createTireParticles(gl, program, softSpray=false) {
   const update = program(UPDATE_VERTEX, UPDATE_FRAGMENT, ['uStep', 'uEmit0', 'uEmit1', 'uSpawn', 'uHeading', 'uSpeed', 'uSeed'],
     ['pPosition', 'pVelocity', 'pStyle']);
-  const draw = program(DRAW_VERTEX, DRAW_FRAGMENT, ['uVp', 'uRight', 'uUp', 'uEye', 'uFill']);
+  const draw = program(drawVertex(softSpray), DRAW_FRAGMENT, ['uVp', 'uRight', 'uUp', 'uEye', 'uFill']);
   const feedback = gl.createTransformFeedback();
   const emissions = [new Float32Array(4), new Float32Array(4)];
   const queued = [0, 0];

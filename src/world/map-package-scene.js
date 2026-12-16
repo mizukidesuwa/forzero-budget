@@ -80,8 +80,15 @@ function emitMapAsset(spec, sinks) {
   }
 }
 
-/** @param {MapPackage} pack */
-export function createMapPackageScene(pack) {
+/** Only a trusted build can supply a replacement. Package JSON never supplies
+ * callbacks, and the physics pass still uses the original asset definitions.
+ * @typedef {(spec:Readonly<MapAsset>, sinks:{
+ * scenery: Pick<import('../core/shape.js').Shape, 'indices'|'vertex'> & {vertices:ArrayLike<number>},
+ * groundAt:(x:number,z:number)=>number, lamp:(position:number[])=>void
+ * })=>boolean} DecorationRenderer
+ */
+/** @param {MapPackage} pack @param {{decorate?:DecorationRenderer}} [options] */
+export function createMapPackageScene(pack, {decorate} = {}) {
   const { bounds, terrain, roads, courses, spawn, resetPoints, assets, courierSites = [], water: ponds = [], cliffs = [] } = pack;
   const { minX, maxX, minZ, maxZ } = bounds;
   const { rows, columns, heights, color } = terrain;
@@ -473,11 +480,13 @@ export function createMapPackageScene(pack) {
 
   /** Share the exact placement and lift with isolated authoring meshes.
    * @param {{spec:MapAsset,y:number}} item
-   * @param {Pick<import('../core/shape.js').Shape, 'box'|'tube'|'triangle'|'quad'|'vertex'|'indices'>} scenery
+   * @param {Pick<import('../core/shape.js').Shape, 'box'|'tube'|'triangle'|'quad'|'vertex'|'indices'> & {vertices:ArrayLike<number>}} scenery
    * @param {Pick<import('../core/shape.js').Shape, 'ellipsoid'|'tube'|'triangle'>} foliage
    * @param {typeof treeSites} sites @param {typeof addLampSite} lamp
    */
   function drawPlacement({spec,y}, scenery, foliage, sites, lamp) {
+    if (decorate && !spec.collides && (spec.id === 'park-bench' || spec.id === 'street-lamp' || spec.id === 'road-chevron')
+        && decorate(spec, { scenery, groundAt:rideElevation, lamp })) return;
     if (spec.id === 'hillside-tree' || spec.id === 'flowering-tree') {
       sites.push({ x: spec.x, z: spec.z, r: spec.id === 'hillside-tree' ? spec.height * 0.45 : 2.1, color: 0 });
     }

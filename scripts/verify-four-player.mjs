@@ -24,11 +24,12 @@ const hostRenderOnly = process.argv.includes('--host-render-only');
 const shunde2 = process.argv.includes('--shunde2');
 const campus = process.argv.find(arg=>arg.startsWith('--campus='))?.slice(9);
 const routeKind = process.argv.find(arg=>arg.startsWith('--route-kind='))?.slice(13) ?? 'fixed';
-assert.ok(!campus || ['gdut','zzu','whut'].includes(campus) && !shunde2);
+assert.ok(!campus || ['gdut','zzu','whut','yuehai','bloomsbury'].includes(campus) && !shunde2);
 assert.ok(['fixed','network','seed'].includes(routeKind));
 assert.ok(!longRoute || campus && routeKind==='network');
 const selectedDistrict = campus ? districtSceneForMap(campus) : districtScene();
 const {start:districtStart}=selectedDistrict;
+const londonRoutes=[];
 
 async function campusReference(id) {
   const game=await import('../src/test-exports.js');
@@ -37,12 +38,37 @@ async function campusReference(id) {
   const fixed=process.argv.find(arg=>arg.startsWith('--course='))?.slice(9);
   let event=fixed?game.coursesByCampus[id].find(e=>e.id===fixed):game.coursesByCampus[id][0];
   assert.ok(event && (!fixed || routeKind==='fixed'),'Unknown fixed campus course '+fixed);
-  if(routeKind==='seed') event=game.makeSeedCourse(game.readSeedCode('326',id),id);
-  if(routeKind==='network') {
-    const names=longRoute?(id==='whut'?'dorm jh parking horse eastDoor eastBus':id==='gdut'?'south outerA east metro westJoin cricket culture cs south':'southL pine north med southR southL').split(' '):
+  const seed=()=>game.makeSeedCourse(game.readSeedCode('326',id),id);
+  function workshop() {
+    const london=longRoute?
+      [[-684.4,11.6],[-434.6,-21.6],[-109.9,465.2],[154,769.3],[372.9,689],[637,534.6],[814.9,724.8],[1147.2,669.2],[1332.3,639.1]]:
+      [[462,381.5],[614.9,277.4],[500.6,132],[358.6,233.4],[462,381.5]];
+    function yuehaiNodes() {
+      const network=game.networkForCampus(id);
+      const edges=game.getCampusProvider(id).getSeedRoutes()[longRoute?5:7].map(key=>network.edgeById(key));
+      return [edges[0].from,...edges.map(edge=>edge.to)];
+    }
+    const names=id==='bloomsbury'?london.map(p=>p.join(',')):
+      id==='yuehai'?yuehaiNodes():
+      longRoute?(id==='whut'?'dorm jh parking horse eastDoor eastBus':id==='gdut'?'south outerA east metro westJoin cricket culture cs south':'southL pine north med southR southL').split(' '):
       game.getCampusProvider(id).getCampusPlan().routes[1].nodes;
     const draft=game.buildCustomNetworkRoute(id,names,game.networkForCampus(id));
-    event=game.resolveRouteRef(draft.code,{networkFor:game.networkForCampus,makeNetworkCourse:game.makeNetworkCourse}).event;
+    assert.ok(draft.valid,draft.error);
+    return game.resolveRouteRef(draft.code,{networkFor:game.networkForCampus,makeNetworkCourse:game.makeNetworkCourse}).event;
+  }
+  if(id==='bloomsbury') {
+    const {onlineRoutePayload}=await import('../src/online/room-session.js');
+    const events={fixed:event,seed:seed(),network:workshop()};
+    event=events[routeKind];
+    // Cycle all three sources at each lobby size, restoring the chosen race last.
+    for(const course of [...Object.values(events).filter(e=>e!==event),event]) {
+      const payload=onlineRoutePayload(course);
+      assert.ok(payload?.code);
+      londonRoutes.push(payload);
+    }
+  } else {
+    if(routeKind==='seed') event=seed();
+    if(routeKind==='network') event=workshop();
   }
   const ref=game.routeRefForCourse(event);
   return {code:ref.code,layout:ref.route.layout,mapRevision:event.mapRevision,eventId:event.id};
@@ -51,10 +77,18 @@ const expected=campus ? await campusReference(campus) : null;
 const districtClock = process.argv.includes('--district-clock');
 const districtReplayEdges = process.argv.includes('--district-replay-edges');
 const desktop = resolve(process.env.FORZERO_RELEASE_DIR ??
+  (process.env.FORZERO_BUILD_DIR && join(process.env.FORZERO_BUILD_DIR,'desktop')) ??
   (existsSync('dist-v2/desktop/index.html') ? 'dist-v2/desktop' : '.'));
 const serverUrl = pathToFileURL(join(desktop, 'server.mjs')).href;
 const { createRideServer, loadStaticAssets } = await import(serverUrl);
 const assets = await loadStaticAssets(pathToFileURL(desktop + '/'));
+// Exercise the experimental renderer with this fixture's temporary desktop
+// service. The independent lab page itself must never gain hosting capability.
+if(process.argv.includes('--six')) {
+  const candidate=await loadStaticAssets(pathToFileURL(resolve('dist-v2/six/native')+'/'));
+  assert.ok(candidate['/game.js']?.body.length,'Build the native development client first');
+  assets['/game.js']=candidate['/game.js'];
+}
 const server = createRideServer({ assets, iceServers: [] });
 const eventStreams = new Map();
 server.on('request', (req, res) => {
@@ -116,6 +150,7 @@ try {
     console.log(`[2/7] Starting browser ${i + 1}/4...`);
     const page = await open();
     await wait(page, "globalThis.__FORZERO__?.ready===true", 'game initialization');
+    if(process.argv.includes('--six'))await wait(page, 'window.__SIX_FRAME__?.skyUpdates>0','native lighting frame');
     // Let each guest initialize before the host starts submitting frames on software-rendered runners.
     if (networkOnly || hostRenderOnly) {
       await page.evalPage("__FORZERO__.stage.style.setProperty('display','none','important')");
@@ -144,7 +179,7 @@ try {
     await setupPage.evalPage(`(()=>{
       const u=__FORZERO__.ui;
       u.menuButton.click();document.getElementById('raceCenter').click();
-      u.routeCodeButton.click();u.seedInput.value=${JSON.stringify(expected.code)};u.seedForm.requestSubmit();document.getElementById('menuClose').click();
+      (u.seedButton.hidden?u.routeCodeButton:u.seedButton).click();u.seedInput.value=${JSON.stringify(expected.code)};u.seedForm.requestSubmit();document.getElementById('menuClose').click();
     })()`);
     await wait(setupPage,`!__FORZERO__.ui.seedDialog.open && __FORZERO__.race.event.id===${JSON.stringify(expected.eventId)}`,'host route import');
   }
@@ -153,7 +188,8 @@ try {
     const u=__FORZERO__.ui;
     return u.onlineDialog.open && u.onlineDialog.scrollWidth<=u.onlineDialog.clientWidth &&
       u.onlineRuleFields.parentElement===u.onlineSetupRules && !u.onlineEnvironment.open &&
-      u.onlineBudgetRange.hidden && u.onlineJoinForm.contains(u.onlineHostInput);
+      u.onlineBudgetRange.hidden && u.onlineJoinForm.contains(u.onlineHostInput) &&
+      u.onlineRideModeRule.value === 'free';
   })()`),'One compact settings form and a visible join form on mobile');
   await rpc('Emulation.clearDeviceMetricsOverride',{},setupPage.sessionId);
   if(rush) await setupPage.evalPage("(()=>{const u=__FORZERO__.ui;u.onlineTraffic.value='rush';u.onlineCollision.checked=false})()");
@@ -167,6 +203,15 @@ try {
       document.querySelectorAll('#onlineRuleFields').length===1;
   })()`),'The lobby reuses the setup form');
   await wait(setupPage, '!__FORZERO__.ui.onlineBudget.disabled', 'room budget control enabled');
+  for (const mode of ['pro','free']) {
+    await setupPage.evalPage(`(()=>{
+      const u=__FORZERO__.ui;
+      u.onlineHostControls.open=true;
+      u.onlineRideModeRule.value=${JSON.stringify(mode)};
+      u.onlineRideModeRule.dispatchEvent(new Event('change'));
+    })()`);
+    await wait(setupPage,`__FORZERO__.onlineRoom.state.rideModeRule===${JSON.stringify(mode)} && !__FORZERO__.ui.onlineRideModeRule.disabled`, 'host handling rule');
+  }
   await setupPage.evalPage(`(()=>{
     const u=__FORZERO__.ui;
     u.onlineHostControls.open=true;
@@ -198,6 +243,10 @@ try {
   })()`);
   const localAttempt = await pages[2].evalPage(`(()=>{
     const {ui,race,openSettings,closeSettings}=__FORZERO__;
+    openSettings();
+    ui.settingsRideMode.value='advanced';
+    ui.settingsRideMode.dispatchEvent(new Event('change'));
+    closeSettings();
     openSettings('bike');
     ui.bikeGears.value='short';
     ui.bikeGears.dispatchEvent(new Event('change'));
@@ -206,14 +255,36 @@ try {
     ui.raceMode.dispatchEvent(new Event('change'));
     ui.startTrial.click();
     if(race.phase!=='count' || race.bike.gears!=='short' || !ui.onlineButton.disabled) throw Error('Timed ride must lock room entry');
+    if(race.rideEnvironment.rideMode!=='advanced') throw Error('Timed rides must honour personal handling');
     const attempt = race.attemptId;
     ui.exitActivity.click();
     return attempt;
+  })()`);
+  const roomCommand = (page, body) => page.evalPage(`(()=>{
+    const s=__FORZERO__.onlineRoom;
+    return fetch(s.url+'/command?id='+s.id,{method:'POST',headers:{'content-type':'application/json',
+      authorization:'Bearer '+s.token},body:${JSON.stringify(JSON.stringify(body))}}).then(r=>r.status);
   })()`);
   for (const page of pages.slice(1)) {
     console.log(`[4/7] Joining participant ${pages.indexOf(page) + 1}/4...`);
     await page.evalPage(`(()=>{const u=__FORZERO__.ui;u.onlineButton.click();u.onlineCodeInput.value=${JSON.stringify(code)};u.onlineJoinForm.requestSubmit()})()`);
     await wait(page, '__FORZERO__.onlineRoom&&__FORZERO__.onlineRoom.course&&__FORZERO__.onlineRoom.clockReady', 'join room');
+    for(const route of londonRoutes) {
+      const count=pages.indexOf(page)+1;
+      assert.equal(await roomCommand(setupPage,{action:'config',route}),200,route.code);
+      await Promise.all(pages.slice(0,count).map(async rider=>{
+        await wait(rider,`__FORZERO__.onlineRoom.state.players.length===${count} &&
+          __FORZERO__.onlineRoom.course?.id===${JSON.stringify(route.id)} &&
+          __FORZERO__.race.event.id===${JSON.stringify(route.id)} &&
+          __FORZERO__.activeCampus==='bloomsbury' && !__FORZERO__.pendingCampus`,'London lobby route '+route.id);
+        const loaded=await rider.evalPage(`(()=>{
+          const {state,course}=__FORZERO__.onlineRoom;
+          return [state.route.code,state.route.layout,course.mapRevision,course.id];
+        })()`);
+        assert.deepEqual(loaded,[route.code,route.layout,route.mapRevision,route.id]);
+      }));
+      console.log('PASS: London lobby',count,'riders',route.id,route.layout);
+    }
   }
   assert.equal(await pages[1].evalPage('__FORZERO__.ui.activityHud.hidden'), true, 'Room entry kept the shadow-chase HUD');
   assert.equal(await pages[2].evalPage(`__FORZERO__.race.gameplay.getResult(${JSON.stringify(localAttempt)})?.status`), 'cancelled');
@@ -265,11 +336,6 @@ try {
     }
     console.log('Four clients rebuilt',JSON.stringify(expected));
   }
-  const roomCommand = (page, body) => page.evalPage(`(()=>{
-    const s=__FORZERO__.onlineRoom;
-    return fetch(s.url+'/command?id='+s.id,{method:'POST',headers:{'content-type':'application/json',
-      authorization:'Bearer '+s.token},body:${JSON.stringify(JSON.stringify(body))}}).then(r=>r.status);
-  })()`);
   if(campus){
     for(const change of [{mapRevision:campus+'-0'},{routeLayout:'ffffffff'}]) {
       assert.equal(await roomCommand(guest,{action:'ready',ready:true,routeCode:originalRoute.code,
@@ -289,22 +355,34 @@ try {
     await wait(guest,'globalThis.qaFramePaused===true','participant frame paused before changing course');
     await host.evalPage(`(()=>{
       const selector=__FORZERO__.ui.onlineLobbyCampus;
-      selector.value='ucl';selector.dispatchEvent(new Event('change'));
+      selector.value='shunde';selector.dispatchEvent(new Event('change'));
     })()`);
-    await wait(guest,"__FORZERO__.pendingCampus?.online?.route.id==='quad-sprint'",'first cross-campus course pending');
-    await wait(host,"__FORZERO__.onlineRoom.course?.id==='quad-sprint' && !__FORZERO__.ui.onlineLobbyCourse.disabled",'host loaded first course');
+    await wait(guest,"__FORZERO__.pendingCampus?.online?.route.id==='qingyun-lake'",'first cross-campus course pending');
+    await wait(host,"__FORZERO__.onlineRoom.course?.id==='qingyun-lake' && !__FORZERO__.ui.onlineLobbyCourse.disabled",'host loaded first course');
     await host.evalPage(`(()=>{
       const selector=__FORZERO__.ui.onlineLobbyCourse;
-      selector.value='square-circuit';selector.dispatchEvent(new Event('change'));
+      selector.value='shenbu-climb';selector.dispatchEvent(new Event('change'));
     })()`);
-    await wait(guest,"__FORZERO__.onlineRoom.state.route.id==='square-circuit'",'newer course arrived during first load');
+    await wait(guest,"__FORZERO__.onlineRoom.state.route.id==='shenbu-climb'",'newer course arrived during first load');
     assert.equal(await guest.evalPage('__FORZERO__.ui.onlineReady.disabled'),true);
     assert.equal(await roomCommand(guest,{action:'ready',ready:true,routeCode:originalRoute.code,routeLayout:originalRoute.layout}),409,
       'A stale ready request must not ready the player for a different route');
   } finally {
     await guest.evalPage('qaResumeFrame()');
   }
-  await wait(guest,"__FORZERO__.onlineRoom.course?.id==='square-circuit' && __FORZERO__.race.event.id==='square-circuit'",'latest route applied without another config update');
+  await wait(guest,"__FORZERO__.onlineRoom.course?.id==='shenbu-climb' && __FORZERO__.race.event.id==='shenbu-climb'",'latest route applied without another config update');
+  if (originalRoute.mapHash) {
+    // After switching to a built-in course, a room no longer owns the previous
+    // package. Use the actual host selector to send the authenticated map again.
+    await host.evalPage(`(()=>{
+      const selector=__FORZERO__.ui.onlineLobbyCampus;
+      selector.value=${JSON.stringify(originalRoute.campus)};
+      selector.dispatchEvent(new Event('change'));
+    })()`);
+    await wait(host,`__FORZERO__.onlineRoom.state.route.mapHash===${JSON.stringify(originalRoute.mapHash)} &&
+      __FORZERO__.onlineRoom.course?.campus===${JSON.stringify(originalRoute.campus)} &&
+      !__FORZERO__.ui.onlineLobbyCourse.disabled`, 'host restored the original map package');
+  }
   assert.equal(await roomCommand(host,{action:'config',route:originalRoute}),200);
   for (const page of pages) {
     await wait(page, `__FORZERO__.onlineRoom.state.route.code===${JSON.stringify(originalRoute.code)} &&
@@ -386,6 +464,7 @@ try {
     const elapsed = await page.evalPage('__FORZERO__.race.elapsed');
     await wait(page, `__FORZERO__.race.elapsed>${elapsed}`, 'local BO1 timer advances');
   }
+  assert.equal(await pages[2].evalPage('__FORZERO__.race.rideEnvironment.rideMode'),'advanced');
   console.log('PASS: all four players received position and progress from all three opponents');
   const hostId = await host.evalPage('__FORZERO__.onlineRoom.id');
   const guestId = await guest.evalPage('__FORZERO__.onlineRoom.id');
@@ -520,7 +599,7 @@ try {
   for (const page of pages) {
     await wait(page, `__FORZERO__.onlineRoom.state.phase==='lobby' && __FORZERO__.onlineRoom.state.weather===${JSON.stringify(weather)}`, 'BO1 rematch lobby');
   }
-  assert.equal(await roomCommand(host,{action:'config',tuningSeconds:3,collision:true,traffic:'off'}),200);
+  assert.equal(await roomCommand(host,{action:'config',tuningSeconds:3,collision:true,traffic:'off',rideModeRule:'pro'}),200);
   for (const page of pages) {
     await wait(page, '__FORZERO__.onlineRoom.state.tuningSeconds===3 && __FORZERO__.onlineRoom.state.collision', 'rematch rules');
     await wait(page, '!__FORZERO__.ui.onlineReady.disabled', 'rematch ready button');
@@ -534,6 +613,7 @@ try {
     await wait(page, "__FORZERO__.onlineRoom.state.phase==='race' && __FORZERO__.race.phase==='race' && __FORZERO__.onlineRoom.startedRound===__FORZERO__.onlineRoom.state.round.id && [...__FORZERO__.onlineRoom.peers.values()].every(p=>p.samples.at(-1)?.round===__FORZERO__.onlineRoom.startedRound)", 'same-course BO1 rematch');
     const rematch = await page.evalPage('(()=>{const s=__FORZERO__.onlineRoom.state;return {route:s.route.code,matchId:s.matchId,round:s.round}})()');
     assert.equal(rematch.route,original.route);
+    assert.equal(await page.evalPage('__FORZERO__.race.rideEnvironment.rideMode'),'pro');
     assert.equal(rematch.round.number,1);
     assert.notEqual(rematch.matchId,original.matchId);
     assert.notEqual(rematch.round.id,original.roundId);
@@ -601,6 +681,7 @@ try {
   for (const page of pages) assert.equal(await page.evalPage('qaDepartedSkinCache.size'),0);
   console.log('PASS: leaving pruned the departed model for peers and cleared all four room caches');
   assert.equal(await pages[2].evalPage('__FORZERO__.race.bike.gears'), 'short', 'Room tuning replaced the original personal build');
+  assert.equal(await pages[2].evalPage('__FORZERO__.preferences.rideMode'),'advanced','Host rule changed the driver preference');
   await host.evalPage(`(()=>{
     const u=__FORZERO__.ui;
     u.onlineButton.click();
@@ -751,6 +832,11 @@ try {
   const serverNow = 'performance.now()+__FORZERO__.onlineRoom.serverOffset';
   const districtGoAt = '__FORZERO__.onlineRoom.state.round.goAt';
   const putRider = (page,x,z) => page.evalPage(`Object.assign(__FORZERO__.race.rider,{position:[${x},.041,${z}],speed:0})`);
+  // Due north of the London grid is a solid facade. Follow Torrington Place
+  // for the same starting separation. Old district fixtures keep their axis.
+  const runnerLead=campus==='bloomsbury'
+    ? [districtStart.x+44*Math.cos(districtStart.heading),districtStart.z+44*Math.sin(districtStart.heading)]
+    : [districtStart.x,districtStart.z-44];
 
   if (districtClock) {
     for (const [index,page] of [host,guest].entries()) {
@@ -780,7 +866,7 @@ try {
   const recordedMatchId = await host.evalPage('__FORZERO__.onlineRoom.state.matchId');
   assert.equal(await host.evalPage('__FORZERO__.onlineRoom.state.round.chase.hunterId===__FORZERO__.onlineRoom.id'),true);
   assert.match(await guest.evalPage('__FORZERO__.ui.activityTitle.textContent'),/^District Chase/);
-  await putRider(guest,districtStart.x,districtStart.z-44);
+  await putRider(guest,...runnerLead);
   await wait(host,`${serverNow}>=${districtGoAt}+${districtChaseRules.headStartMs}`, 'first hunter unlocks');
   const [trigger,,,eastExit] = selectedDistrict.zones;
   await putRider(guest,trigger.x,trigger.z);
@@ -899,7 +985,7 @@ try {
   await setDistrictRecording(false);
   await startDistrictRound(1);
   const unrecorded = await host.evalPage('__FORZERO__.onlineRoom.state.matchId');
-  await putRider(guest,districtStart.x,districtStart.z-44);
+  await putRider(guest,...runnerLead);
   await wait(host,`${serverNow}>=${districtGoAt}+${districtChaseRules.headStartMs}`,'first hunter unlocks without recording');
   await putRider(guest,trigger.x,trigger.z);
   await wait(host,`__FORZERO__.onlineRoom.state.round.chase.trigger?.id===${JSON.stringify(trigger.id)}`,'district trigger without recording');
@@ -923,7 +1009,7 @@ try {
   await reopenDistrict();
   await setDistrictRecording(true);
   async function settleFirstDistrictRound() {
-    await putRider(guest,districtStart.x,districtStart.z-44);
+    await putRider(guest,...runnerLead);
     await wait(host,`${serverNow}>=${districtGoAt}+${districtChaseRules.headStartMs}`,'district first-round head start');
     await putRider(guest,trigger.x,trigger.z);
     await wait(host,`__FORZERO__.onlineRoom.state.round.chase.trigger?.id===${JSON.stringify(trigger.id)}`, 'district first-round trigger');

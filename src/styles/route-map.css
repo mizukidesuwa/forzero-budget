@@ -86,3 +86,29 @@
   .map-foot,.references { margin:0; padding:0; font-size:.72rem; }
   .route-builder-panel { margin:0; padding:0 0 6px; }
 }
+
+  /* The delivery receipt can still be visible when the rider reaches
+     a stop. Keep the boarding button below it during that transition. */
+  .stage[data-campus="yuehai"]:has(> #rideBanner:not([hidden])) > #schoolBoard {
+    top:calc(var(--safe-top) + 72px);
+  }
+  @media (max-width:640px) and (orientation:portrait) {
+    /* On a narrow phone, let the station controls use a second row. */
+    .stage[data-campus="yuehai"]:has(> :is(#rideBanner,#schoolBoard):not([hidden])) .hud-navigation {
+      top:max(calc(var(--hud-info-top) + 66px),116px);
+    }
+    .stage[data-campus="yuehai"]:has(#rideBanner:not([hidden]) #schoolTrip:not([hidden])) .hud-navigation {
+      top:max(calc(var(--hud-info-top) + 112px),164px);
+    }
+    .stage[data-campus="yuehai"]:has(> #rideBanner:not([hidden])) > #schoolBoard {
+      top:max(calc(var(--hud-info-top) + 64px),123px);
+    }
+    .stage[data-campus="yuehai"]:has(> #rideBanner:not([hidden])):has(> #schoolBoard:not([hidden])) .hud-navigation {
+      top:max(calc(var(--hud-info-top) + 117px),175px);
+    }
+  }
+  @media (max-width:560px) and (orientation:landscape) {
+    .stage[data-campus="yuehai"]:has(> :is(#rideBanner,#schoolBoard):not([hidden])) .route-hud {
+      top:115px;
+    }
+  }

@@ -47,7 +47,7 @@ export function loftRings(mesh,rings,colorAt) {
 /**
  * Append a trusted local mesh, preserving hard edges, vertex colours and UV tags.
  * Positive uniform scale only. Source and destination must have independent storage.
- * @param {Pick<Shape,'vertices'|'indices'|'vertex'>} target
+ * @param {Pick<Shape,'indices'|'vertex'> & {vertices:ArrayLike<number>}} target
  * @param {Pick<Shape,'vertices'|'indices'>} source
  * @param {import('./local-model.js').Site} site @returns {void}
  */
@@ -61,5 +61,8 @@ export function appendModel(target,source,site) {
     target.vertex([x+k*u,y+k*v,z+k*w],direction(vertices[i+3],vertices[i+4],vertices[i+5]),
       [vertices[i+6],vertices[i+7],vertices[i+8]],vertices[i+9],vertices[i+10]);
   }
-  for(const index of indices) target.indices.push(base+index);
+  // A streamed scene exposes a fresh prefix view after each push. Keep the
+  // bound writer across this copy instead of asking for every intermediate view.
+  const destination=target.indices;
+  for(const index of indices) destination.push(base+index);
 }

@@ -1,0 +1,5 @@
+{
+  "extends": "../../jsconfig.json",
+  "include": ["*.js", "*.mjs"],
+  "exclude": ["node_modules", "dist"]
+}

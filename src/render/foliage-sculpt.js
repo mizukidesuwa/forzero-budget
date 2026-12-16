@@ -212,13 +212,89 @@ function permuteFoliage(prefix,remap) {
   }
 }
 
+/** Stagger the shoulders of broadleaf crowns. Low resolution ellipsoids
+ * have two identical rings, so the original side walls are vertical. Keep
+ * the same ring addresses for distant indices and the same branch centre.
+ * @param {Float32Array | Float64Array} vertices
+ * @param {number} first First component of the top pole
+ * @param {number} lon
+ */
+function shapeBranchCrown(vertices, first, lon) {
+  const stride = (lon+1)*11, bottom = first+3*stride;
+  const x = (vertices[first]+vertices[bottom])*.5;
+  const y = (vertices[first+1]+vertices[bottom+1])*.5;
+  const z = (vertices[first+2]+vertices[bottom+2])*.5;
+  const ry = vertices[first+1]-y;
+  if (ry < .38 || ry > 8) return;
+  const phase = x*2.73-z*1.26+y*1.43;
+  const heading = Math.sin(phase)*Math.PI, c=Math.cos(heading), s=Math.sin(heading);
+  const warm = .5+.5*Math.sin(x*.285+z*.197);
+  const radius = Math.hypot(vertices[first+stride]-x, vertices[first+stride+2]-z);
+  const tall = Math.min(1,ry/Math.max(radius,.01));
+  const lean = radius*(.12+.14*Math.sin(phase*1.4));
+  for (let j=0;j<4;j++) {
+    const pole = j===0 || j===3;
+    const upper = j<2;
+    const twist = (upper ? .24 : -.19)*TAU/lon;
+    const ca = Math.cos(twist), sa = Math.sin(twist);
+    const offset = lean*[1,.67,-.12,-.28][j];
+    for (let i=0;i<=lon;i++) {
+      const at=first+j*stride+i*11;
+      const u=vertices[at]-x, v=vertices[at+2]-z;
+      const angle = (i%lon)*TAU/lon+twist;
+      const tilt = .16*Math.sin(angle+phase)+.073*Math.cos(angle*2-phase);
+      const spread = 1+.094*Math.cos(2*angle+phase)+.055*Math.cos(3*angle-2*phase);
+      const f = (upper ? .82+.13*(1-tall) : 1.11)*spread;
+      const t = pole ? (upper ? .95 : -.88) : (upper ? .55 : -.26)+tilt;
+      vertices[at]   = x+offset*c+(u*ca-v*sa)*f;
+      vertices[at+1] = y+ry*t;
+      vertices[at+2] = z+offset*s+(v*ca+u*sa)*f;
+      const nx = vertices[at+3], ny = vertices[at+4]+(pole ? 0 : .13+tilt*.63), nz=vertices[at+5];
+      const inv = 1/Math.max(1e-6,Math.hypot(nx,ny,nz));
+      vertices[at+3] = (nx*ca-nz*sa)*inv;
+      vertices[at+4] = ny*inv;
+      vertices[at+5] = (nz*ca+nx*sa)*inv;
+      // Adjacent trees share a continuous band of warm or shaded foliage.
+      vertices[at+6] = Math.min(1,vertices[at+6]*(.93+.23*warm+.062*t));
+      vertices[at+7] = Math.min(1,vertices[at+7]*(.99+.084*warm-.015*t));
+      vertices[at+8] = Math.min(1,vertices[at+8]*(1.02-.17*warm-.064*t));
+    }
+  }
+}
+
+/** Reuse the open side of a fork for a small overlapping crown on tall trees.
+ * Work on the final vertex stream so deferred and immediate emitters agree.
+ * @param {SceneShape} out
+ * @param {{start:number,lon:number,lat:number}[]} rings
+ */
+function fillTallForks(out,rings) {
+  const count = rings.length;
+  for (let i=0;i<count-2;i++) {
+    const tree = rings[i], left = rings[i+1], right = rings[i+2];
+    if (tree.lon!==7 || tree.lat!==3 || left.lon!==5 || left.lat!==3 || right.lon!==5 || right.lat!==3 ||
+        left.start!==tree.start+32 || right.start!==left.start+24) continue;
+    const v=out.vertices, at=tree.start*11, edge=at+8*11, base=at+24*11;
+    const x=(v[at]+v[base])*.5,y=(v[at+1]+v[base+1])*.5,z=(v[at+2]+v[base+2])*.5;
+    const h=v[at+1]-y, r=Math.hypot(v[edge]-x,v[edge+2]-z);
+    if (h<1.1 || h<r*.91 || r<.65 || v[at+7]<v[at+6]) continue;
+    const l=left.start*11,b=right.start*11;
+    const angle=Math.atan2(2*z-v[l+2]-v[b+2],2*x-v[l]-v[b])+.45*Math.cos(x+z);
+    const c=Math.cos(angle),s=Math.sin(angle);
+    const color=[v[at+6]*.96,v[at+7]*.96,v[at+8]*1.01];
+    emitSoftPuff(out,[x+c*r*.91,y+h*.22,z+s*r*.91],[r*.84,h*.52,r*.72],
+      [x,y,z],y,h,color,5,4,.19*c,angle);
+    i+=2;
+  }
+}
+
 /**
  * Replace lone spherical mountain/lollipop crowns with multi-hue sculpted cloud clusters
  * and reconstruct floating palm triangles into solid arched fronds.
  * @param {(SceneShape | import('../core/shape.js').Shape) & { lodEllipsoids?: Array<{ start: number, lon: number, lat: number }> }} source
  * @param {boolean} [consume] Exclusive scene upload may overwrite its input.
+ * @param {boolean} [branchCrowns] Sculpt low-poly tree masses during native scene upload.
  */
-export function sculptFoliageShape(source, consume = false) {
+export function sculptFoliageShape(source, consume = false, branchCrowns = false) {
   /** @type {Array<{ start: number, lon: number, lat: number }>} */
   const keptLods = [];
   const verts = source.vertices;
@@ -350,6 +426,9 @@ export function sculptFoliageShape(source, consume = false) {
     }
     if (ring.spanY) {
       const first = (out === source ? ring.start : newStart) * 11;
+      if (branchCrowns && ring.lat === 3 && (ring.lon === 7 || ring.lon === 5)) {
+        shapeBranchCrown(prefix, first, ring.lon);
+      }
       for (let p=first,end=first+count*11; p<end; p+=11) {
         const t = Math.max(0, Math.min(1, (prefix[p+1] - ring.minY) / ring.spanY));
         prefix[p+6] = Math.min(1, prefix[p+6] * (0.76 + 0.34 * t));
@@ -395,6 +474,7 @@ export function sculptFoliageShape(source, consume = false) {
     emitSolidPalmFrond(out, currentFrond, frondIdx);
   }
 
+  if (branchCrowns) fillTallForks(out,keptLods);
   for (const crown of targetsByStart.values()) {
     const seed = (((Math.round(crown.cx * 10) * 73856093) ^ (Math.round(crown.cz * 10) * 19349663)) >>> 0) || 1;
     const rand = randomSource(seed);

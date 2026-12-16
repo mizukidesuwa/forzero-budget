@@ -1,5 +1,7 @@
 # FORZERO 地图制作指南
 
+6.0 深圳大学重制版从 [yuehai.js](yuehai.js) 注册，见[粤海校区底图、赛道与复测](campus-plan/YUEHAI.md)。下文以 `szu` 和 `ucl` 为路径的旧例只供历史对照。
+
 先用一条短赛道跑通进图、自由骑行、计时和路线码，再扩展地图范围和所需玩法。本文用 `harbor`（港湾）作为新地图的示例 ID，并用深大、UCL、顺峰山的现有实现作为参考。项目开发规则见 [AGENTS.md](../../../AGENTS.md)。
 
 通过设置导入独立的 JSON 地图时，参阅 [地图内容包制作](UGC.md)。用 `node scripts/build-map-author-kit.mjs` 生成含同版本资产目录、建模源码和离线摆放器的套件。

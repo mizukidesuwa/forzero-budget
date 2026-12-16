@@ -57,6 +57,8 @@ jobs:
           cache: ${{ (needs.scope.outputs.lint == 'true' || needs.scope.outputs.build == 'true' || needs.scope.outputs.tools == 'true') && 'npm' || '' }}
       - if: needs.scope.outputs.lint == 'true' || needs.scope.outputs.build == 'true' || needs.scope.outputs.tools == 'true'
         run: npm ci
+      - if: contains(fromJSON(needs.scope.outputs.node), 'six-physics')
+        run: npm ci --prefix lab/physics
       - if: needs.scope.outputs.lint == 'true'
         run: |
           npm run lint:ast

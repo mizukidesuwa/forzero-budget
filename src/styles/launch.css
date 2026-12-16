@@ -18,6 +18,9 @@ body { overflow:hidden; }
 #menuButton { left:calc(var(--hud-inset) + var(--safe-left)); top:calc(var(--hud-inset) + var(--safe-top)); }
 #menuButton svg { color:var(--accent-ink); }
 #stationShortcut { bottom:calc(var(--hud-inset) + var(--safe-bottom)); left:50%; transform:translateX(-50%); color:var(--signal); }
+@media (pointer:coarse) and (orientation:portrait) and (max-width:520px) {
+  #stationShortcut { bottom:calc(var(--touch-hud-bottom) + 4px); max-width:54%; white-space:normal; }
+}
 .stage:has(#mapScreen:not([hidden])) :is(#menuButton,#stationShortcut,.stage-controls),
 .stage:has(#gameMenu[open]) > :is(#sceneHud,#menuButton,#stationShortcut,.stage-controls,.touch,#callout,#phoneToggle,#rideBanner,#schoolBoard,#schoolTrip,#rideStatus) { visibility:hidden; }
 .stage:has(#timing:not([hidden]),#activityHud:not([hidden])) #menuButton {

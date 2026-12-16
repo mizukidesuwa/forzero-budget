@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#112631">
+<title>两轮试验场 · FORZERO 6.0</title>
+<link rel="stylesheet" href="./style.css">
+<link rel="icon" href="data:,">
+<script type="importmap">{"imports":{"jolt-physics/wasm":"./jolt-physics.wasm.js"}}</script>
+<body>
+<header>
+  <a href="/" aria-label="返回开发入口">‹ &nbsp; FORZERO <em>06</em></a>
+  <strong>两轮试验场</strong>
+  <select id="motor" aria-label="物理方案"><option value="jolt">Jolt · WASM</option><option value="stock">原版 · v7</option></select>
+  <select id="track" aria-label="试验路段"></select>
+  <button id="rain" aria-pressed="false">晴天</button>
+  <button id="camera">追尾视角</button>
+  <button id="fullscreen">全屏</button>
+</header>
+<main>
+  <canvas aria-label="摩托车试验道路"></canvas>
+  <section id="dial">
+    <span id="mode">加载物理引擎</span>
+    <div><b id="speed">0</b> km/h</div>
+    <meter min="0" max="90" value="0"></meter>
+    <p><span>前轮 <i id="front"></i></span><span>后轮 <i id="rear"></i></span></p>
+    <p>倾角 <output id="lean"></output></p><p>侧向速度 <output id="lateral"></output></p>
+  </section>
+  <section id="trace"><span>纵向位移</span><output id="position">0 m</output><span>行驶时间</span><output id="time">0.00 s</output><span>本次制动</span><output id="stop">—</output></section>
+  <div id="notice" role="status">加载试车场…</div>
+  <div id="touch"><div><button data-key="KeyA" aria-label="左转">◀</button><button data-key="KeyD" aria-label="右转">▶</button></div>
+    <div><button data-key="KeyS">制动</button><button data-key="KeyW">加速</button></div></div>
+</main>
+<footer>
+  <span>W 加速　S 制动　A D 转向　V 换视角</span>
+  <button id="auto">自动试跑</button>
+  <button id="pause">P　暂停</button>
+  <button id="reset">R　重新发车</button>
+</footer>
+<script type="module" src="./app.js"></script>
+</body>
+</html>
