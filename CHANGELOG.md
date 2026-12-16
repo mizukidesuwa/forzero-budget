@@ -2,6 +2,49 @@
 
 ## 6.0.0 · 伦敦 UCL 与深圳大学粤海校区
 
+- 从香港大潭笃水塘出发，通过「站点旅行」前往伦敦 UCL 主庭院、13 个车站入口或深圳大学图书馆南馆。桌面版和手机离线版均内置两座校园，八张官方地图共 50 条固定赛道。
+- 伦敦有 12 条赛线，支持街边投递与英镑账单。粤海校区有 8 条赛线，可乘荔园小巴、沿文山湖骑行，或挑战 4.76 公里的荔园环城耐力赛。
+- 路线工坊按弯道和里程设置检查点，支持最长 20 公里的单圈路线。旧路线码仍可使用。恢复自由骑行后，车辆会停在存档位置，踩油门或刹车即可出发。
+- 进阶和专业驾驶支持弯前制动、入弯松刹和出弯补油。键盘和触屏踏板按住越久，制动力越强。摇杆和扳机按行程控制。骑手会自动调整姿态，已移除手动重心操作。
+
+## 2026-12-16 · 6.0.0 发行检查
+
+- `package.json`、`src/data/maps.cjs` 与下载入口核对为 6.0.0、粤海 P6 和伦敦 P6。`npm run build:release:win`、`npm run lint`、`npm run typecheck`、`node scripts/verify-runtime-architecture.mjs`、`node scripts/verify-route-builder-chase.mjs` 通过，包含广工三圈 57.59 公里模拟完赛。未修改基线。
+
+## 2026-12-16 · 6.0.0 进阶与专业驾驶的制动和过弯
+
+- 急弯前稳住刹力，入弯逐步松刹，沿出口回正补油。进阶和专业按轮载分配制动力，结合转向、侧滑、锁轮和实际转角调整弯中抓地与出弯动力。锁轮和严重侧滑会失去优势。标准驾驶、平路极速、预算分组和驾驶规则 v8 保持不变。涉及 `src/data/{dynamics,ride-controls}.js`、`src/ride/{control-state,dynamics,physics}.js`。
+- `src/ui/drive-input.js` 和 `src/simulation/step.js` 区分按键与模拟刹车。键盘与触屏踏板按住逐渐加深，摇杆和扳机随行程控制。同步 `src/ui/settings-dialog.js`、`src/data/english-text.js`、`README.md` 与 `FORZERO-WORK-GUIDE.md`。未新增按键。
+- 原装自行车在香港抽水站跨线天桥按 120 Hz 模拟，无风、无车流、无冲刺。取各组同范围试跑中按序过门且未碰墙的最快用时。晴天模拟键盘转向与刹车，标准、进阶、专业分别为 14.397、13.904、13.654 秒，雨天分别为 15.206、14.975、14.848 秒。仅作本地调校参考，未新增断言或改动回归基线。
+- `npm run build -- --out=dist-v2/ride-cornering/final` 后以该目录为 `FORZERO_BUILD_DIR`。对上述源码和文档执行 `node scripts/verify-all.mjs --skip-build --file=… --summary` 通过 16 项，含 lint、typecheck、ride-controls 和 runtime-architecture。追加 `--checks=browser,ride-presentation` 及 `--checks=data,replay-record,drafting-ai,save,multiplayer-network` 两组共 7 项通过。Chrome 159 验证窗口、全屏、离线触屏和中英文设置提示。
+
+## 2026-12-16 · 6.0.0 移除手动重心控制
+
+- 三种驾驶模式均移除前倾和后移操作。I、K 可重新绑定，手柄右摇杆不参与驾驶。触屏摇杆模式保留独立冲刺或技能键，与摇杆中心等高，支持左右互换。轮载表仅在详细 HUD 显示。同步 `src/index.html`、`src/ui/{drive-input,settings-dialog}.js`、`src/data/{key-bindings,english-text}.js`、`src/styles/{hud-compact,ride-instruments}.css`、`README.md` 和 `FORZERO-WORK-GUIDE.md`。
+- `src/simulation/step.js`、`src/data/{dynamics,ride-presentation}.js`、`src/ride/{physics,dynamics,ride-feedback,suspension-pose,models}.js`、`src/render/{bicycle-presentation,pose-stream,ride-camera,rider-view}.js`、`src/ui/app.js` 与 `src/replay/ride-clip.js` 删除手动重心输入及姿态通道。保留加减速载荷转移、悬挂、自动伏身与站姿踩踏、起跳调姿和空中特技。沿用驾驶规则 v8，未变更成绩分组或回归基线。
+- `npm run lint`、`npm run typecheck`、`npm run build -- --out=dist-v2/ride-no-shift/current`、`node scripts/verify-ci-scope.mjs` 通过。按文件选测后分组运行 `node scripts/verify-all.mjs --skip-build --checks=… --summary`，驾驶、运行时、画面、回放、地图、赛事、浏览器、联机等 42 项通过。另跑 `node scripts/verify-ui.mjs --screenshots`、`node scripts/verify-browser.mjs --mobile-only` 和 `node scripts/verify-campuses.mjs --browser --platform=mobile --build=dist-v2/ride-no-shift/current --out=dist-v2/ride-no-shift/campus` 通过。Chrome 159 模拟触屏，覆盖横竖屏、150% 缩放、换手、双指取消、双键踏板及加速与制动时的轮载变化。
+
+## 2026-12-16 · 6.0.0 开发脚本与旧实验清理
+
+- 移除 `scripts/build-whut-preview.mjs`、`scripts/fixtures/whut-play.html`、`lab/report.mjs`、`scripts/lib/verification-experiment.mjs` 和 `src/world/maps/campus-plan/TASKS.md`。校园交付依据保留在 `DELIVERY.md`。更新同目录指南、`FORZERO-WORK-GUIDE.md`、`src/runtime/PLAN.md` 和 `src/render/README.md`，由 `scripts/verify-hygiene.mjs` 校验校园文档链接和锚点。
+- `scripts/verification-catalog.mjs` 直接调用美术、物理和移动端检查。`scripts/capture-six.mjs` 与 `lab/gallery.mjs` 共用场景清单，5 组常规对照与 12 组香港对照分目录保存。`lab/verify-geometry.mjs` 覆盖 8 张地图。武理与手机浏览器检查默认读取当前构建，`mobile/ride.mjs` 验证摇杆、冲刺、悬挂和松手复位。
+- `npm run lint`、`npm run typecheck`、`npm run build` 通过。`node scripts/verify-all.mjs` 按文件检查通过 `ci-scope` 和 `hygiene`，隔离构建通过其余 33 项快速检查及 `--skip-build --checks=six,six-art,six-physics,six-mobile,six-preview,six-hlod --summary`。另跑 `node lab/verify-geometry.mjs`、`node scripts/capture-six.mjs`、`node lab/gallery.mjs` 和桌面、触屏两端的 `verify-whut-motion.mjs --quick`、`verify-whut-browser.mjs --bump`、`verify-phone-browser.mjs`（含 `--story`），均通过。未变更性能基线。
+
+## 2026-12-16 · 6.0.0 路线工坊检查点与长距离比赛
+
+- **选线与过弯**　`src/data/routes.js`、`src/world/{workshop-course,route-builder,seed-courses}.js` 和 `src/race/course-variants.js` 按赛线里程、弯道与绕行距离选门。六图工坊的中途门至少相隔 45 米，正反向分别选出弯位置，首尾各留 40 米。伦敦 Whitfield Street 至 Montague Place 的 34 段道路由 33 个中途门减为 6 个。固定赛、种子赛及周赛保留原布局。旧 R1 可重建原路，门位变化的成绩和影子按布局区分。
+- **工坊地图**　`src/index.html`、`src/ui/{map-controls,map-navigation,minimap,course-preview,seed-dialog,app}.js`、`src/styles/route-map.css` 及中英文词条按缩放显示路口，区分选点、实际门位和起终线。可核对比赛里程、检查点数、分享码与发车时限。使用「看选线」后转屏可重新取景。
+- **长距离**　`src/data/shared-rules.cjs`、`src/online/room-session.js`、`server/{server.mjs,room-rules.cjs}`、`src/race/{time-trial,records,personal-results,record-settlement,budget-challenge}.js`、`src/replay/{replay-core,ghost}.js`、`src/ui/{race-hud,save-sync-engine}.js` 支持 20 公里、1024 段和 12288 字符。整场按时速 18 公里计算时限，最少 60 分钟，三圈最长 200 分钟。长录像优先保留转弯和复位，联机支持超过 50 公里的行程和位置序号回绕。栖霭湖仍限单机工坊。
+- **验证**　`npm run lint`、`npm run typecheck`、`npm run build -- --out=dist-v2/workshop-check/final` 通过。指定该构建为 `FORZERO_BUILD_DIR` 后，`node scripts/verify-all.mjs --skip-build --checks=runtime-architecture,route-builder-chase,budget-challenge,personal-results,replay-record,save,online,campuses,whut,maps-shunde2,yuehai-routes,bloomsbury,deterministic-race,runtime-parity --summary` 通过 14 项。另验 `--checks=route-builder-chase,properties,mutations`、`--checks=multiplayer-network,desktop-start`、`--checks=campus-browser`、`node scripts/verify-ui.mjs --screenshots` 和 `node scripts/verify-campuses.mjs --browser --platform=mobile` 通过。广工三圈约 57.59 公里模拟完赛，成绩及影子回读通过。Chrome 159 窗口、全屏和离线触屏模拟核对伦敦选线、门位与转屏。未测手机真机，未更新性能或固定赛道基线。
+
+## 2026-12-16 · 6.0.0 开发指引与离线触屏验收
+
+- 修复 `AGENTS.md`、`FORZERO-WORK-GUIDE.md`、`src/runtime/PLAN.md`、`src/render/README.md` 的 9 处失效链接，历史记录中停用的文件改用原名标注。`scripts/lib/source-contracts.mjs` 与 `scripts/verify-hygiene.mjs` 检查本地文件和标题锚点。`eslint.config.mjs` 与 `scripts/verify-lint.mjs` 补验类型错误压制指令。
+- `.dsh/skills/verify-forzero/` 合并三份操作说明。`verify.mjs` 从默认摇杆切换到双键，分开启动各组转向手势。`frames.mjs` 核对采样间隔、菜单时钟、发车、按键高亮与实际输入。9 次隔离对照中，完整、领域、最小指引的 17 项探针中位数分别为 17、17、14。回收 7 份临时开发构建及 65 个缓存目录，保留候选包、原始证据和基线。
+- `node scripts/verify-all.mjs --file=eslint.config.mjs --file=scripts/lib/source-contracts.mjs --file=scripts/verify-lint.mjs --file=scripts/verify-hygiene.mjs --file=AGENTS.md --file=FORZERO-WORK-GUIDE.md --file=src/runtime/PLAN.md --file=src/render/README.md --summary` 通过 4 项。`npm run build -- --out=dist-v2/ride-work/build` 后以该目录为 `FORZERO_BUILD_DIR`，`node scripts/verify-all.mjs --skip-build --checks=release-staging,runtime-architecture,ride-controls,ui,browser --summary` 通过 5 项。Chrome 159 下 `node .dsh/skills/verify-forzero/verify.mjs` 的 `doctor`、`menu`、`trial`、`steering` 和 `steering --portrait` 通过，核对 38 张截图，拒绝 32 个实录变异样本。未改游戏逻辑或性能基线。
+
+## 2026-12-16 · 两校打包与离线验收
+
 - `node scripts/verify-ride-audio.mjs` 与 `node scripts/verify-four-player.mjs --host-render-only` 通过。落地音效在渲染提交后采满观察窗口，四人碰撞按新接收的对手位置推进固定步并核对前车收到的冲量消息。
 - 从香港大潭笃水塘出发，通过「站点旅行」前往伦敦 UCL 主庭院、13 个车站入口或深圳大学图书馆南馆。两座校园均内置于桌面版和手机离线版，共新增 20 条固定赛线。
 - 伦敦支持街边投递与英镑账单。粤海校区可乘荔园小巴，沿文山湖骑行或挑战 4.76 公里的荔园环城耐力赛。
@@ -96,7 +139,7 @@
 
 - `src/render/{atmosphere,shaders,frontage-material,webgl-renderer,post-process,render-graph}.js` 和 `src/data/lighting-field.js` 在原生光照路径保留低多边形切面和原场景摆放。晴天调整天光、近影与远景柔化。雨天移除道路细碎高光、草坡和树冠斑点，按材质区分泥地湿痕与沥青倒影，减弱远处反光和路灯亮斑。`src/render/{tire-particles,tire-effects}.js` 缩短水雾可见的距离。
 - `src/data/ride-controls.js`、`src/ride/{ride-feedback,models}.js`、`src/render/rider-view.js`、`src/ui/app.js` 读取模拟已有的前轮载荷并校正坡度。制动和驱动影响骑姿，减少动态效果时关闭此反馈。保留物理步进、赛道、地图修订、存档及发行基线。
-- `lab/{hong-kong,ride,dashboard}.js`、`lab/index.html`、`scripts/{build-six,start-six,capture-six,compare-ride-rendering,verify-player-performance}.mjs` 及 `lab/gallery.mjs` 共用香港试骑起点。详情见[香港晴雨与受力反馈](SIX.md#香港晴雨与受力反馈)。`node scripts/build-six.mjs` 生成晴雨两个独立试骑页，F2 切换四段。运行 `node scripts/capture-six.mjs --hk` 和 `node lab/gallery.mjs --hk` 时传入本轮改动前的原生对照 `--baseline=dist-v2/six/solar/reference/native`。已核验七组香港画面、独立雨景页的拖动和逐帧操作。
+- `lab/{hong-kong,ride,dashboard}.js`、`lab/index.html`、`scripts/{build-six,start-six,capture-six,compare-ride-rendering,verify-player-performance}.mjs` 及 `lab/gallery.mjs` 共用香港试骑起点。详情见[香港晴雨对照](FORZERO-WORK-GUIDE.md#60-开发台与晴雨对照)。`node scripts/build-six.mjs` 生成晴雨两个独立试骑页，F2 切换四段。运行 `node scripts/capture-six.mjs --hk` 和 `node lab/gallery.mjs --hk` 时传入本轮改动前的原生对照 `--baseline=dist-v2/six/solar/reference/native`。已核验七组香港画面、独立雨景页的拖动和逐帧操作。
 - `scripts/{verification-modules,verify-ride-controls,verify-six}.mjs` 和 `lab/smoke.mjs` 扩展检查。`node scripts/verify-all.mjs --summary --file=…` 首轮 20 项通过，雨景及独立入口改动后重新选测 13 项通过。完整报告在 `dist-v2/verification/` 下的 `1797436761599-P5yujR`、`1797437541003-ETuWYg`。`node scripts/verify-runtime-architecture.mjs` 通过。覆盖八图、四车型、全屏、离线触屏模拟及 WebGL 恢复。两个独立页实测键盘加速、转向和制动通过。手机真机未测。
 - 香港柏架山 290 米起，关闭车流。RTX 5070 Ti Laptop，Chrome 159。晴雨分别运行 `node scripts/compare-ride-rendering.mjs --gate`，1600 × 900 每版各六轮，九项回归检查均通过。雨天 GPU 0.533 → 0.531 ms，晴天 0.588 → 0.618 ms。两版绘制次数及三角形数一致。`node scripts/verify-player-performance.mjs --six --hardware --desktop-only --require-target` 在 1280 × 720 视窗、960 × 540 画布通过，雨天输入响应 P95 为 7.9 ms，晴天 8.4 ms。各测 360 帧及八次输入。原始结果在 `dist-v2/six/{hk-ridge,hk-rain,solar/input-day.json,solar/input-rain.json}`。
 - `node scripts/score-six.mjs` 的同版校准未通过。对照版 `solar/cal-rain` 三帧中分别有 2、1、0 个像素不同，最大单通道差 1。晴天 `solar/cal-day` 分别为 419、26、0 个，最大差 8。保留逐像素一致的判定，未据此宣称提速。雨天 `--motion` 的 60 帧采样及局部亮度统计在 `dist-v2/six/solar/hk-moving-rain/`。仅用于检查近处路面颗粒和运动变化。
@@ -105,19 +148,19 @@
 
 ## 未发布 — 6.0 帧图、混合光照与地图远景
 
-[开发交接](SIX-HANDOFF.md) 汇总交付范围、[部分实现与待验证](SIX-HANDOFF.md#部分实现与待验证)、实测边界和已停止的优化方向。
+当时的本地交接记录 `SIX-HANDOFF.md` 汇总交付范围、部分实现与待验证项、实测边界和已停止的优化方向。
 
 - `src/render/{render-graph,frame-plan,webgl-renderer,post-process}.js` 按依赖调度主相机和后处理。标准雨天复用局部遮蔽和单级泛光，SwiftShader 的多采样回写改走 FXAA。独显保留 MSAA。双上下文切换未观测到 WebGL 错误。
 - `src/render/{lighting-field,radiance-grid,radiance-volume,shaders,atmosphere,frontage-material,local-lights}.js`、`src/data/lighting-field.js` 与 `lab/ride.js` 接入稀疏体素、两次间接光传播、湿路窗光和 F3 数据。`src/render/{scene-upload,bounds,distant-detail,hlod}.js` 为建筑、树冠与规则地形共用近景顶点，八图近景对拍通过。未改模拟、地图修订、发行标识或正式基线。
 - `node scripts/verify-all.mjs --file=…` 按文件选测 14 项通过，含 lint、typecheck、build、six-hlod、six-preview、map-assets-perf 和 mobile-lifecycle。另通过 `node scripts/verify-runtime-architecture.mjs`、`node scripts/verify-shunde2.mjs`、`node lab/verify-geometry.mjs`、硬件及软件 `node lab/transfers.mjs`、`node scripts/capture-six.mjs` 与 `node lab/gallery.mjs`。`FORZERO_BROWSER_GPU=hardware` 下 `node scripts/verify-four-player.mjs --shunde2 --six` 通过四客户端模拟完赛和回放。触屏为浏览器模拟。
-- [硬件复测命令](SIX.md) 对应 `dist-v2/six/{repeat,rain2,g6test,g6reverse}`、`player.json`、`memory.json` 与 `performance.md`。RTX 5070 Ti Laptop、Chrome 159、约 300 Hz，深大雨天 1600 × 900，固定帧同版逐像素一致。对冻结的上一版，GPU 正序 0.415 → 0.419 ms，反序 0.423 → 0.402 ms，两次回归通过，未证实稳定提速。相对经典版绘制调用减少 29.25%，三角形减少 24.74%。八图单次旅行切图中位数 181 → 290 ms，浏览器 GPU 已提交峰值 245 → 322 MiB。保留既有门槛与历史报告。
+- 当时的硬件复测记录对应 `dist-v2/six/{repeat,rain2,g6test,g6reverse}`、`player.json`、`memory.json` 与 `performance.md`。RTX 5070 Ti Laptop、Chrome 159、约 300 Hz，深大雨天 1600 × 900，固定帧同版逐像素一致。对冻结的上一版，GPU 正序 0.415 → 0.419 ms，反序 0.423 → 0.402 ms，两次回归通过，未证实稳定提速。相对经典版绘制调用减少 29.25%，三角形减少 24.74%。八图单次旅行切图中位数 181 → 290 ms，浏览器 GPU 已提交峰值 245 → 322 MiB。保留既有门槛与历史报告。
 
 ## 未发布 — 6.0 原生光照可玩验证
 
 - 在独立开发树 `D:\FORZERO-6` 通过 `FORZERO-6.cmd` 试骑。`src/render/{lighting-field,wet-view,frame-plan,webgl-renderer,shaders,atmosphere,post-process}.js` 与 `src/data/lighting-field.js` 增加局部高度及颜色缓存、雨天湿路取景、漫射遮蔽、分档调度与抗锯齿解析目标绑定。F3 显示实际路径。保留经典开发对照与 5.x 主工程，不切换正式默认值。
 - 移除 Three.js 候选及共享依赖，模型工坊与两轮试车场复用 `lab/preview.js`。`lab/art/` 离线编解码静态 glTF/GLB，`lab/verify-geometry.mjs` 通过原生绘制范围核对八图，保留旧对照报告。`scripts/lib/runtime-packages.mjs`、ESLint 与 hygiene 用锁定包和导入边界检查替代全局零依赖断言。未新增正式运行时包。
 - 按文件运行 `node scripts/verify-all.mjs --file=…`，渲染、实验、验证及导入规则共 18 项通过，含 lint、typecheck、build、six-preview、map-assets-perf、mobile-lifecycle、ride-presentation、multiplayer-network 和 multiplayer-host。另通过 `node scripts/verify-runtime-architecture.mjs`、`node scripts/verify-shunde2.mjs`、`node lab/verify-geometry.mjs`、`node lab/art/verify.mjs` 和 `node lab/physics/verify-browser.mjs`。`node scripts/verify-four-player.mjs --shunde2 --six` 以 FORZERO_BROWSER_GPU=hardware 通过四客户端模拟完赛和回放。软件渲染全开时片区三米锁定超时，额外插桩的多采样复制仍观测到 WebGL 1282。触屏由浏览器模拟，移动真机与核显未验。
-- [命令及目标](SIX.md) 记录 `scripts/compare-ride-rendering.mjs --gate --bend --start=160`、`scripts/verify-player-performance.mjs --six --hardware --desktop-only --require-target`、`scripts/verify-performance.mjs --six --hardware --route --memory --gpu-memory` 及 `scripts/score-six.mjs`。RTX 5070 Ti Laptop、Chrome 159，栖霭湖雨天 720p 帧间隔 P95 为 16.8 ms、键盘输入响应 P95 为 16.6 ms，八图旅行及内存通过。深大雨天 1600×900 交错六轮，绘制调用从 27.275 降到 22.281，首次回归未通过，反序通过，无法证明 GPU 提速。同版自对照弯心画面 RGB 绝对差之和为 1，严格校准及挑战判定返回非零。未修改现有门槛、基线与发行版本。
+- 当时的 `SIX.md` 记录 `scripts/compare-ride-rendering.mjs --gate --bend --start=160`、`scripts/verify-player-performance.mjs --six --hardware --desktop-only --require-target`、`scripts/verify-performance.mjs --six --hardware --route --memory --gpu-memory` 及 `scripts/score-six.mjs`。RTX 5070 Ti Laptop、Chrome 159，栖霭湖雨天 720p 帧间隔 P95 为 16.8 ms、键盘输入响应 P95 为 16.6 ms，八图旅行及内存通过。深大雨天 1600×900 交错六轮，绘制调用从 27.275 降到 22.281，首次回归未通过，反序通过，无法证明 GPU 提速。同版自对照弯心画面 RGB 绝对差之和为 1，严格校准及挑战判定返回非零。未修改现有门槛、基线与发行版本。
 - `node scripts/capture-six.mjs`、`node lab/gallery.mjs` 生成五组固定画面与 60 帧动态分屏。`node lab/report.mjs` 保存未通过校准的实测报告并保留失败状态。结果位于 `dist-v2/six/`。
 
 ## 未发布 — 6.0 技术调查与架构规划
@@ -380,7 +423,7 @@
 ## 5.7.0 — 游戏手机、剧情工坊与《武理的一天》
 
 - **随骑随查**　自由骑行按 T 或点触屏手机图标，查看仪表和原大地图。剧情按需提供消息、日程和路面提示，× 只收起当前提示。游戏手机在 `src/ui/phone/` 注册，阅读和地图切换保留本局暂停归属。现场对话使用画面下方的对话框。
-- **剧情包**　`forzero-story` schema 2 支持联系人、会话、延后回复、到达任务与分支结算。沿用 `src/race/career-runner.js`、原个人与试演档案和地图修订查询。保留 schema 1。作者套件新增可导入的 [摄影社邀约](scripts/fixtures/phone-story.json) 和接口示例，地图包验证同步核对新增文件内容。浏览器发行检查增加手机离线导入，专项总数由 11 增至 12。
+- **剧情包**　`forzero-story` schema 2 支持联系人、会话、延后回复、到达任务与分支结算。沿用 `src/race/career-runner.js`、原个人与试演档案和地图修订查询。保留 schema 1。作者套件新增可导入的 「摄影社邀约」（当时的 `scripts/fixtures/phone-story.json`） 和接口示例，地图包验证同步核对新增文件内容。浏览器发行检查增加手机离线导入，专项总数由 11 增至 12。
 - **武理的一天**　工坊与原彩蛋共用正式进度，作品修订 3 迁移修订 1、2。07:56 直接出发，08:00 鉴湖主楼上课，08:05 点名截止。无需打开手机。上课结束仍是早上，来信、换楼、帮带午饭、次日早餐与休息按日程和实际选择推进。保留四站校车、滴蜡 DX 和 23:00 宿舍断电。见 `src/data/whut-agenda.js` 和 `src/ui/whut-phone.js`。
 - **桌面存档**　Windows 短时占用文件时，启动器在原写入队列内有限重试原子替换，保持上次存档与修订校验。
 - **验证**　npm run lint、typecheck、build、build:release 通过。运行 scripts 下的 verify-phone、verify-phone-browser、verify-whut、verify-whut-browser、verify-career、verify-career-browser、verify-save、verify-runtime-architecture、verify-data、verify-shunde2、verify-four-player --shunde2、verify-ui、verify-map-packages、verify-release-staging、verify-ci-scope 和 verify-esm-parity。Chrome 桌面与手机离线触屏模拟完成深大及 UCL 两种结局，武理覆盖不开手机到课、错过、改道、乘车、跨日与旧档。未重采地图、渲染或物理基线。

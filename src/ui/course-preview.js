@@ -1,4 +1,5 @@
 // @ts-check
+import { workshopDurationMs } from '../data/routes.js';
 import { getPreferences } from '../core/state.js';
 import { knownWeather, rideWeather } from '../data/weather.js';
 import { vehicleBenchmark } from '../race/records.js';
@@ -47,7 +48,8 @@ export function createCoursePreview(race, timeLabel, refresh) {
     setText(el('rcCourseTitle').firstElementChild, courseTitle(base));
     setText(el('rcCourseTitle').lastElementChild, courseTitle(event).slice(courseTitle(base).length));
     setText(el('courseBrief'), courseDescription(event));
-    setText(el('courseFacts'), event.stages ? message`${(event.length/1000).toFixed(2)} 公里` : message`${Math.round(event.length)} 游戏米`);
+    setText(el('courseFacts'), event.networkEdges ?
+      message`${(event.length/1000).toFixed(2)} 公里 · 限时 ${workshopDurationMs(event.length)/60000} 分钟` : event.stages ? message`${(event.length/1000).toFixed(2)} 公里` : message`${Math.round(event.length)} 游戏米`);
     setText(el('goldGoal'), event.stages ? message`${count} 个赛段，金牌 ${gold}` : message`${count} 个检查点，金牌 ${gold}`);
     setText(el('best'), best == null ? '—' : timeLabel(best));
     drawTrace(el('courseTrace'), event);

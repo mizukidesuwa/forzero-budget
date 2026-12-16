@@ -332,12 +332,18 @@ function assertRoute(route, installedMaps, hostedMap) {
   if (!canonical || (route.code !== undefined && route.code !== canonical)) {
     throw new RoomError('路线代码与赛道字段不一致。', 400);
   }
-  const { campus, id, layout, seed } = route;
+  const { campus, id, layout, seed, raceMetres } = route;
+  const rules = sharedRules.ROUTE_RULES;
+  if (candidate.networkRevision && (candidate.variant.laps > rules.workshopLaps ||
+      (raceMetres !== undefined && (!Number.isFinite(raceMetres) || raceMetres <= 0 ||
+        raceMetres > rules.maxWorkshopLength * candidate.variant.laps)))) {
+    throw new RoomError('工坊比赛里程无效。', 400);
+  }
   return {
     campus, id, layout, seed, mapRevision: map.mapRevision,
     ...(map.mapHash && { mapHash: map.mapHash }),
     variant: candidate.variant,
-    ...(candidate.networkRevision ? { networkRevision: candidate.networkRevision, edges: candidate.edges } : {}),
+    ...(candidate.networkRevision ? { networkRevision: candidate.networkRevision, edges: candidate.edges, raceMetres } : {}),
     code: canonical,
   };
 }

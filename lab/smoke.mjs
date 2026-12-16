@@ -77,6 +77,7 @@ try {
     ['shunde2','bike','sunset','third'],['whut','chair','night','first'],
     ['zzu','bike','day','third'],['gdut','trail','rain','first'],
     ['yuehai','bike','sunset','third'],['yuehai','ebike','rain','first'],
+    ['bloomsbury','bike','day','third'],
     ['tai-tam-tuk','bike','day','side'],
     ['tai-tam-tuk','bike','day','third'],
     ['tai-tam-tuk','bike','cycle','third'],
@@ -126,24 +127,26 @@ try {
   await shot(join(out,'portrait.png'));
   await resize(844,390,true);
   await check('wide');
-  const [stick,weight] = await evaluate(`['.touch-stick','.touch-weight'].map((selector,id)=>{
+  const [stick,skill] = await evaluate(`['.touch-stick','[data-drive=sprint]'].map((selector,id)=>{
     const el=document.querySelector(selector), r=el.getBoundingClientRect();
     const x=r.left+r.width/2, y=r.top+r.height/2;
     if (!r.width || !r.height || !el.contains(document.elementFromPoint(x,y))) throw Error(selector+' unavailable');
     return {x,y,id:id+1};
   })`);
   const touch=(type,touchPoints)=>call('Input.dispatchTouchEvent',{type,touchPoints});
-  await touch('touchStart',[stick,weight]);
+  assert.ok(Math.abs(stick.y-skill.y)<1);
+  await touch('touchStart',[stick]);
   try {
-    await wait('!f.updateDrive().gas && !f.updateDrive().brake && f.updateDrive().steering===0 && f.updateDrive().weightShift===0');
-    await touch('touchMove',[{...stick,y:stick.y-36},{...weight,x:weight.x+28}]);
-    await wait('f.updateDrive().gas && f.updateDrive().steering===0 && f.race.rider.speed>1 && f.race.rider.suspension?.weightShift>.2');
-    await touch('touchMove',[{...stick,y:stick.y+30},{...weight,x:weight.x-28}]);
-    await wait('f.updateDrive().brake && !f.updateDrive().gas && f.updateDrive().steering===0 && f.updateDrive().weightShift<0');
+    await wait('!f.updateDrive().gas && !f.updateDrive().brake && f.updateDrive().steering===0 && !f.updateDrive().sprint');
+    await touch('touchStart',[stick,skill]);
+    await touch('touchMove',[{...stick,y:stick.y-36},skill]);
+    await wait('f.updateDrive().gas && f.updateDrive().steering===0 && f.race.rider.speed>1 && f.updateDrive().sprint && f.race.rider.suspension.front.travel<0');
+    await touch('touchMove',[{...stick,y:stick.y+30},skill]);
+    await wait('f.updateDrive().brake && !f.updateDrive().gas && f.updateDrive().steering===0 && f.updateDrive().sprint && f.race.rider.suspension.front.travel>0');
   } finally {
     await touch('touchEnd',[]);
   }
-  await wait('!f.updateDrive().gas && !f.updateDrive().brake && f.updateDrive().steering===0 && f.updateDrive().weightShift===0');
+  await wait('!f.updateDrive().gas && !f.updateDrive().brake && f.updateDrive().steering===0 && !f.updateDrive().sprint');
   await shot(join(out,'landscape.png'));
   await evaluate("window.loss=f.canvas.getContext('webgl2').getExtension('WEBGL_lose_context');loss.loseContext()");
   await wait("f.canvas.getContext('webgl2').isContextLost()");

@@ -3,6 +3,7 @@ import { routeNetworkRevision, routeRules } from '../data/routes.js';
 import { encodeRouteCode } from '../race/route-code.js';
 import { validateRouteRef } from '../race/route-validation.js';
 import { along, joinTrack } from './geometry.js';
+import { workshopLayout } from './workshop-course.js';
 import { networkForCampus } from './seed-courses.js';
 
 /** Return a readable Chinese/local label for a road-network intersection id. */
@@ -15,10 +16,11 @@ export function networkNodeLabel(network, nodeId) {
 }
 
 /** Find the closest road-network intersection node within maxDist meters. */
-export function nearestNetworkNode(network, x, z, maxDist = 28) {
+export function nearestNetworkNode(network, x, z, maxDist = 28, visible = null) {
   if (!network?.points) return null;
   let best = null, bestD2 = maxDist * maxDist;
   for (const [id, pt] of Object.entries(network.points)) {
+    if (visible && !visible.has(id)) continue;
     const outgoing = network.edges?.get(id);
     if (!outgoing?.length) continue;
     const dx = pt[0] - x, dz = pt[1] - z;
@@ -170,14 +172,6 @@ export function buildCustomNetworkRoute(campus, waypointIds, network = networkFo
   }
 
   const edges = stitched.map(edge => ({ id: edge.id, direction: 1 }));
-  const polyline = [];
-  for (const edge of stitched) {
-    for (const pt of sampleEdgePolyline(edge)) {
-      const prev = polyline.at(-1);
-      if (!prev || Math.hypot(pt[0] - prev[0], pt[1] - prev[1]) > 0.5) polyline.push(pt);
-    }
-  }
-
   const routeSpec = {
     schemaVersion: 1,
     campus,
@@ -188,19 +182,35 @@ export function buildCustomNetworkRoute(campus, waypointIds, network = networkFo
   };
   const validation = validateRouteRef(routeSpec, { networkFor: () => network });
   // The joined path accounts for the bends between road edges.
+  const layout = validation.valid && network.approach ? workshopLayout(stitched,network,false) : null;
   const length = validation.valid
-    ? joinTrack(stitched).length
+    ? layout?.path.length ?? joinTrack(stitched).length
     : stitched.reduce((sum, edge) => sum + edge.span, 0);
+  const polyline = [];
+  if (layout) {
+    const rows=layout.path.rows;
+    for(let i=0;i<rows.length;i++) {
+      if(i%5 && i!==rows.length-1) continue;
+      const [x,,z]=rows[i].p;
+      polyline.push([x,z]);
+    }
+  } else {
+    for (const edge of stitched) for (const pt of sampleEdgePolyline(edge)) {
+      const prev = polyline.at(-1);
+      if (!prev || Math.hypot(pt[0] - prev[0], pt[1] - prev[1]) > 0.5) polyline.push(pt);
+    }
+  }
   const totalLength = Math.round(length);
   let formatError = null;
   if (edges.length > routeRules.maxEdges) {
     formatError = format => format`当前路线有 ${edges.length} 段道路（上限 ${routeRules.maxEdges} 段），请撤销几段。`;
-  } else if (length < network.minimum) {
+  } else if (!layout && length < network.minimum) {
     formatError = format => format`当前路线仅 ${Math.floor(length)} 米（需至少 ${network.minimum} 米），请继续选点。`;
   } else if (length > network.maximum) {
     formatError = format => format`当前路线 ${Math.ceil(length)} 米超出上限（${network.maximum} 米），请撤销几段。`;
   }
   let error = formatError ? formatError(String.raw) : validation.error;
+  if (!error && network.approach && !layout) error='路线长度超出道路网络范围。';
   const code = !error ? encodeRouteCode(validation.route) : null;
   if (!error && !code) error = '路线太长，减少拐点后再生成分享码。';
 
@@ -214,6 +224,10 @@ export function buildCustomNetworkRoute(campus, waypointIds, network = networkFo
     totalLength,
     minimum: network.minimum,
     maximum: network.maximum,
+    preview: layout && !error ? {
+      loop:layout.loop,
+      gates:layout.forward.map(([distance])=>along(layout.path,distance)),
+    } : null,
     route: validation.route,
     code,
     polyline,

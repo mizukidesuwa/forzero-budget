@@ -23,7 +23,7 @@ export function describeRaceNavigation(race, { timed, freeRiding, now, touch, on
       mapHint = checkpointLabel(leg?.name ?? label) + ' ' + checkpointLabel(gate.name);
       if (race.phase !== 'count') {
         const [x, , z] = race.rider.position;
-        const distance = leg && race.onGuide ? Math.max(0, Math.round(gate.distance - race.progressEstimate)) :
+        const distance = (leg || event.networkEdges) && race.onGuide ? Math.max(0, Math.round(gate.distance - race.progressEstimate)) :
           Math.round(Math.hypot(gate.p[0] - x, gate.p[2] - z));
         route = mapHint + ' ' + message`${distance} 米`;
       }
@@ -34,6 +34,9 @@ export function describeRaceNavigation(race, { timed, freeRiding, now, touch, on
       const number = translate(gate.number);
       warning = touch ? (online ? message`漏过检查点 ${number}，从设置回赛道` : message`漏过检查点 ${number}，从菜单回赛道`) :
         message`漏过检查点 ${number}（${checkpointLabel(gate.name)}） 按 F 回赛道`;
+    } else if (race.phase==='race' && event.networkEdges && !online && !race.practice && race.recordRules &&
+        race.recordRules.limit-race.elapsed<=60000) {
+      warning=message`工坊比赛剩余 ${Math.ceil((race.recordRules.limit-race.elapsed)/1000)} 秒`;
     }
   } else if (freeRiding && race.freeHazardNotice && now < race.freeHazardNotice.until) {
     warning = translate(race.freeHazardNotice.text);

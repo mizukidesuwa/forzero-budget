@@ -12,7 +12,7 @@ import { firstPersonGrip, speedDial } from '../data/ride-presentation.js';
  * airPitch?:number, airYaw?:number, chairRoll?:number, edgeRoll?:number, frontLift?:number, rearLift?:number,
  * tuck?:number, stand?:number,
  * pedalPhase?:number, slideAngle?:number, accel?:number}} Rider
- * @typedef {{steering:number,vibration:number,brakePitch:number,compression:number,frontTravel?:number,rearTravel?:number,weightShift?:number}} Motion
+ * @typedef {{steering:number,vibration:number,brakePitch:number,compression:number,frontTravel?:number,rearTravel?:number}} Motion
  * @typedef {{eye:number[],back:number[],up:number[],right:number[],tangent:number[]}} Camera
  * @typedef {{look?:{category:string,trim:keyof typeof bicycleTrim},paint?:keyof typeof bicyclePaints,grip:number[]}} Rig
  * @typedef {Readonly<import('../ride/rider-skin.js').SkinSpec>} Skin
@@ -187,13 +187,12 @@ export function createRiderView(gpu) {
     const size = Math.min(1, tx * (portrait ? .34 / parts.width : 1.26));
     const basis = new Float32Array([...scale(camera.back,-size),0,...scale(camera.up,size),0,
       ...scale(camera.right,size),0,...camera.eye,1]);
-    const shift = reduced ? 0 : (motion.weightShift ?? 0) * (chair ? .4 : 1);
     const stroke = reduced ? 0 : clamp((motion.frontTravel ?? 0) - (motion.rearTravel ?? 0),-.08,.08);
-    const heave = reduced ? 0 : motion.compression * .64 - motion.brakePitch * .48 - stroke*.26 + shift*.012 +
+    const heave = reduced ? 0 : motion.compression * .64 - motion.brakePitch * .48 - stroke*.26 +
       (rider.tuck ?? 0)*.016 - (rider.stand ?? 0)*.018 + (rider.frontLift ?? 0)*.12 + motion.vibration*.4;
     const roll = reduced ? 0 : clamp(rider.lean*.17 + (rider.chairRoll ?? 0)*.26,-.12,.12);
     const offsetY = (portrait ? -.174 : -.247)*ty/.56;
-    const root = multiply(basis,placement([(.67-shift*.042)/size,offsetY/size+heave,0],roll));
+    const root = multiply(basis,placement([.67/size,offsetY/size+heave,0],roll));
     const turn = chair ? root : multiply(root,placement([0,0,0],0,-motion.steering*.27));
     /** @type {[Mesh,Float32Array][]} */
     const result = [[parts.frame,root]];
@@ -218,7 +217,7 @@ export function createRiderView(gpu) {
       if (s.arm) {
         // Open the elbows under braking and flex on impact, rotating at the
         // same palm as the throttle instead of sliding the wrist off the grip.
-        const flex = reduced ? 0 : shift*.17 - motion.brakePitch*4.5 + motion.compression*3 + stroke*.72;
+        const flex = reduced ? 0 : -motion.brakePitch*4.5 + motion.compression*3 + stroke*.72;
         const bend = placement(firstPersonGrip.palm,0,0,flex-twist);
         const socket = multiply(bend,placement(scale(firstPersonGrip.palm,-1)));
         result.push([s.arm,multiply(hand,socket)]);

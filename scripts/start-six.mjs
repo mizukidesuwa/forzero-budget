@@ -3,7 +3,7 @@ import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { join, extname, resolve, relative, isAbsolute } from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { comparisonDirectory, comparisonShots as hkShots } from '../lab/comparison-output.mjs';
+import { comparisonDirectory, comparisonShots as hkShots, routeShots } from '../lab/comparison-output.mjs';
 
 const root=resolve(import.meta.dirname,'..');
 const dir=join(root,'dist-v2/six');
@@ -14,8 +14,7 @@ const routes={
   physics:join(root,'lab/physics/dist'),art:join(root,'lab/art/dist'),
 };
 const labFiles=new Set(['index.html','dashboard.css','dashboard.js']);
-const reports=['repeat','rain2','reverse','day','motion','lake','whut','reservoir','avenue','fallback'];
-reports.unshift(...hkShots.map(row=>row.name));
+const reports=new Map([...hkShots,...routeShots].map(({name,label})=>[name,label]));
 function hashOf(backend) {
   const path=join(dir,backend,'identity.json');
   return existsSync(path)?JSON.parse(readFileSync(path)).files['game.js'].sha256:null;
@@ -24,14 +23,13 @@ function hashOf(backend) {
 function data() {
   const result={};
   const current=hashOf('native'),classic=hashOf('classic');
-  const screenshots=comparisonDirectory(dir);
-  for(const name of reports) {
-    const path=join(name.startsWith('hk-')?screenshots:dir,name,'comparison.json');
+  const hk=comparisonDirectory(dir), routesDir=comparisonDirectory(dir,false);
+  for(const [name,label] of reports) {
+    const path=join(name.startsWith('hk-')?hk:routesDir,name,'comparison.json');
     if(!existsSync(path)) continue;
     const {browser,settings,results,comparison,capture,imageRuns,campus,scenario,bundleSha256}=JSON.parse(readFileSync(path));
     if(!current || bundleSha256?.after!==current) continue;
     const reference=bundleSha256.before===classic?'经典 WebGL':'6.0 · '+bundleSha256.before.slice(0,10);
-    const label=hkShots.find(row=>row.name===name)?.label;
     result[name]={browser,settings,reference,label,comparison,frames:capture.frames,canvas:imageRuns.after.canvas,campus,scenario,
       runs:results.length,device:imageRuns.after.renderer};
   }
@@ -47,9 +45,11 @@ export function serve(port=6160) {
     res.setHeader('Cache-Control','no-store');
     try {
       const path=new URL(req.url,'http://127.0.0.1').pathname.slice(1)||'index.html';
-      if(path==='compare.html' && existsSync(join(comparisonDirectory(dir),'compare.html'))) {
+      if(path==='compare.html') {
+        const page=[true,false].map(hk=>join(comparisonDirectory(dir,hk),'compare.html')).find(file=>existsSync(file));
+        if (!page) return end(404,'No gallery for this build');
         res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});
-        res.end(readFileSync(join(comparisonDirectory(dir),'compare.html')));
+        res.end(readFileSync(page));
         return;
       }
       if(path==='reports.json') {
@@ -61,8 +61,8 @@ export function serve(port=6160) {
       let base=Object.hasOwn(routes,folder)?routes[folder]:null;
       let file=parts.join('/')||'index.html';
       if(labFiles.has(path)) {base=join(root,'lab');file=path;}
-      if(reports.includes(folder) && /^(before|after)-[0-9]+\.png$/.test(file))
-        base=join(folder.startsWith('hk-')?comparisonDirectory(dir):dir,folder);
+      if(reports.has(folder) && /^(before|after)-[0-9]+\.png$/.test(file))
+        base=join(comparisonDirectory(dir,folder.startsWith('hk-')),folder);
       if(!base || !/^[\w.-]+$/.test(file) || !Object.hasOwn(mime,extname(file))) return end(404,'Unknown resource');
       const source=realpathSync(join(base,file));
       const local=relative(realpathSync(base),source);

@@ -23,6 +23,7 @@ export function settlePersonalRecord({ event, launch, run, limit, bestRun, stora
   const standardCourse = !event.variant || (event.variant.direction !== 'reverse' && (event.variant.laps ?? 1) === 1);
   run.score = Object.freeze({
     schemaVersion: 1, personalEligible: true, attemptId, mapId, mapRevision, routeKey, routeRef, layout, environmentKey, vehicle, parts, rulesRevision,
+    ...(event.networkEdges ? {raceMetres:event.length} : {}),
     budgetClass, medalEnvironmentKey, ...(typeof gameVersion === 'string' ? { gameVersion } : {}),
   });
   const medal = standardCourse ? earnedMedal(attemptId, time, courseMedalThresholds(event, vehicle)) : null;

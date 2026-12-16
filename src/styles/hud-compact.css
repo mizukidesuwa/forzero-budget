@@ -326,7 +326,7 @@
   --touch-brake-w:max(50px,calc(var(--touch-steer-w) * .94));
   --touch-gas-w:max(60px,calc(var(--touch-steer-w) * 1.15));
   --touch-sprint-h:max(34px,calc(var(--touch-sprint-base) * var(--touch-scale)));
-  --touch-gas-h:max(46px,calc(var(--touch-gas-base) * var(--touch-scale)));
+  --touch-hud-bottom:calc(var(--touch-bottom) + var(--touch-steer-h) + var(--touch-hit) + 5px);
 }
 .stage:not([data-touch-buttons]) .touch-steer button,
 .stage[data-touch-buttons] .touch-stick { display:none; }
@@ -367,31 +367,20 @@
 .touch button[data-drive]::after { inset:calc(-1 * max(9px, 10px * var(--touch-scale))); }
 .stage[data-swap-hands] .touch { flex-direction:row-reverse; }
 .stage:not([data-touch-buttons]) .touch [data-drive="gas"],
-.stage:not([data-touch-buttons]) .touch [data-drive="brake"],
-.stage[data-touch-buttons] .touch-weight { display:none; }
+.stage:not([data-touch-buttons]) .touch [data-drive="brake"] { display:none; }
+.stage:not([data-touch-buttons]) .touch-pedals {
+  grid-template-areas:". sprint";
+  grid-template-rows:var(--touch-steer-h);
+  align-items:center;
+}
 .stage:not([data-touch-buttons]) .touch-pedals button {
   background:#0c1929a8; border:1px solid #ffffff69; border-radius:999px;
   font-weight:600; box-shadow:0 2px 6px #0614211f;
 }
 .stage:not([data-touch-buttons]) .touch-pedals button.active { background:var(--signal); color:var(--bg); }
 .stage[data-swap-hands]:not([data-touch-buttons]) .touch-pedals {
-  grid-template-columns:var(--touch-gas-w) var(--touch-brake-w); grid-template-areas:"sprint ." "gas brake";
+  grid-template-columns:var(--touch-gas-w) var(--touch-brake-w); grid-template-areas:"sprint .";
 }
-.touch-weight {
-  grid-area:2 / 1 / 3 / 3; height:var(--touch-gas-h); width:100%;
-  padding:0 7%; display:grid; grid-template-columns:27% 1fr 27%; align-items:center;
-  position:relative; pointer-events:auto; touch-action:none; user-select:none; -webkit-touch-callout:none;
-  color:white; font:600 clamp(9px,calc(11px * var(--touch-scale)),calc(var(--touch-steer-w) / 5.4))/1 system-ui;
-}
-.touch-weight::before {
-  content:""; position:absolute; inset:14% 0; background:#0c1929a8;
-  border:1px solid #ffffff52; border-radius:999px; box-shadow:0 2px 6px #0614211f;
-}
-.touch-weight > * { position:relative; pointer-events:none; }
-html[lang="en"] .touch-weight { grid-template-columns:30% 1fr 30%; }
-.touch-weight span:last-child { text-align:right; }
-.touch-weight i { --load:calc(50% + var(--shift,0) * 50%); --knob:clamp(10px,calc(15px * var(--touch-scale)),min(20px,calc(var(--touch-steer-w) * .24))); }
-.touch-weight.active::before { border-color:#ffffffa8; }
 @media (pointer:coarse) {
   .stage[data-swap-hands] .speedometer { bottom:var(--touch-hud-bottom); }
   .stage[data-swap-hands] { --touch-side-clear:calc(var(--touch-inset) + 2 * var(--touch-steer-w) + var(--touch-gap) + var(--touch-hit) + 8px); }

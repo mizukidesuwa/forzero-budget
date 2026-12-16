@@ -31,13 +31,13 @@
 
 ## 验收复现
 
-从仓库根目录构建并运行。桌面和手机脚本分别打开本地 index 与手机单文件，浏览器使用临时资料目录。固定路段性能检查用相同的雨天、标准画质和高峰车流，取南湖赶早八起点后 44 米及 924 米，环境变量 FORZERO_BUILD_DIR 指向同一预览目录。
+从仓库根目录构建并运行。桌面和手机脚本分别打开本地 index 与手机单文件，浏览器使用临时资料目录。固定路段性能检查用相同的雨天、标准画质和高峰车流，取南湖赶早八起点后 44 米及 924 米，默认使用 `dist-v2/`。另测预览时让各命令的 `--build` 和性能检查的 `FORZERO_BUILD_DIR` 指向同一目录。
 
 ```powershell
-npm run build -- --pages --out=dist-v2/whut2-preview
+npm run build -- --pages
 node scripts/verify-whut.mjs
-node scripts/verify-campuses.mjs --whut --out=dist-v2/whut2-evidence
-node scripts/verify-campuses.mjs --whut --browser --exchange --build=dist-v2/whut2-preview --out=dist-v2/whut2-evidence
+node scripts/verify-campuses.mjs --whut
+node scripts/verify-campuses.mjs --whut --browser --exchange
 node scripts/verify-whut-browser.mjs --day
 node scripts/verify-whut-browser.mjs --branches
 node scripts/verify-whut-browser.mjs --platform=mobile

@@ -16,7 +16,7 @@ import { createRiderView, rideTransform } from '../src/render/rider-view.js';
 import { rideCamera } from '../src/render/ride-camera.js';
 import { createRideFeedback } from '../src/ride/ride-feedback.js';
 import { createRideClip } from '../src/replay/ride-clip.js';
-import { bicyclePresentation, bicycleRenderPose } from '../src/render/bicycle-presentation.js';
+import { bicyclePresentation, bicycleRenderPose, bicycleRiderOptions } from '../src/render/bicycle-presentation.js';
 import { tireContactPoint, tireEffectRates } from '../src/render/tire-effects.js';
 import { readBuildManifest } from './build-manifest.mjs';
 import { openTestBrowser } from './browser-runner.mjs';
@@ -49,8 +49,8 @@ function verifySuspension() {
   const show = createRiderView(gpu);
   const camera = {eye:[0,0,0],back:[-1,0,0],up:[0,1,0],right:[0,0,1],tangent:[.30,.65]};
   const neutral = {steering:.72,brakePitch:0,compression:0,vibration:0,travel:2};
-  const braking = {...neutral,frontTravel:.024,rearTravel:-.018,weightShift:-.64,brakePitch:.035,compression:.024};
-  const landing = {...neutral,frontTravel:.02,rearTravel:.02,weightShift:.4,compression:.02};
+  const braking = {...neutral,frontTravel:.024,rearTravel:-.018,brakePitch:.035,compression:.024};
+  const landing = {...neutral,frontTravel:.02,rearTravel:.02,compression:.02};
   let last = [];
   for (const vehicle of ['bike','trail','ebike','chair']) {
     const rider = {vehicle,position:[1,2,3],heading:.41,lean:.12,brake:.8,throttle:.61,speed:13};
@@ -58,10 +58,10 @@ function verifySuspension() {
     assert.deepEqual(root(braking),root(neutral),vehicle+' contact space is independent of suspension');
     const front = {travel:.023}, rear = {travel:-.005};
     const feedback = createRideFeedback(true);
-    const state = {...rider,steering:.1,suspension:{front,rear,weightShift:.45}};
+    const state = {...rider,steering:.1,suspension:{front,rear}};
     for (const reduced of [true,false]) {
       const pose = feedback(state,.6,.05,reduced);
-      assert.deepEqual([pose.frontTravel,pose.rearTravel,pose.weightShift],reduced ? [0,0,0] : [.023,-.005,.45]);
+      assert.deepEqual([pose.frontTravel,pose.rearTravel],reduced ? [0,0] : [.023,-.005]);
     }
     const nearRig = {grip:[.43,1.05,.23]};
     const draw = (pose,speed) => show(camera,{...rider,speed},pose,nearRig,everydayRider,false);
@@ -115,13 +115,16 @@ function verifySuspension() {
       assert.notDeepEqual(moving.frame,rest.frame,vehicle+' sprung frame moves independently');
     }
   }
-  const hip = weightShift => transform(bicycleBodyTransform({tuck:0,stand:.5,bob:0,weightShift}),[-.222,.99,0]);
-  assert.ok(hip(1)[0]-hip(-1)[0]>.15,'moving the hips changes reach');
+  const hip = (rider,visual) => transform(bicycleBodyTransform({bob:0,...bicycleRiderOptions(rider,visual,0)}),[-.222,.99,0]);
+  const seated = hip({},neutral);
+  assert.ok(hip({tuck:1},neutral)[0]-hip({},braking)[0]>.15,'tuck and brake change the rider’s reach');
+  assert.ok(hip({stand:1},neutral)[1]>seated[1] && hip({},landing)[1]<seated[1],'stand lifts the hips and landing flexes the legs');
   const worldQuery = {buildingAt:()=>null,cityWallAt:()=>false,rideElevation:()=>0,terrainMeshHeight:()=>0};
   const ride = {worldQuery,phase:'free',moved:true,rider:{vehicle:'trail',position:[0,0,0],speed:12,heading:0}};
   const first = (pose,reduced=false) => rideCamera(ride,1.5,null,.5,'first',reduced,true,pose);
   assert.ok(first(landing).eye[1]<first(neutral).eye[1] && first(landing).right[1]===0,'eyes absorb landings without rolling');
-  assert.ok(first(landing).eye[0]>first(braking).eye[0],'the eye follows forward and rearward shifts');
+  assert.equal(first(landing).eye[0],first(braking).eye[0],'suspension never pushes the camera through the bars');
+  assert.ok(first(braking).eye[1]<first(neutral).eye[1],'the eye follows brake dive');
   assert.deepEqual(first(landing,true).eye,first(neutral).eye,'reduced motion suppresses head travel');
   const clip = createRideClip();
   for (const v of [braking,landing]) {
@@ -129,7 +132,8 @@ function verifySuspension() {
     clip.push({...v,...ride.rider,lean:0,stand:0,tuck:0,pedalPhase:0,sceneTime:0,trafficTime:0});
   }
   const halfway = clip.sample(.1);
-  near([halfway.frontTravel,halfway.rearTravel,halfway.weightShift],[.022,.001,-.12],'replay blends signed strokes and rider shift');
+  near([halfway.frontTravel,halfway.rearTravel,halfway.brakePitch],[.022,.001,.0175],'replay blends signed strokes and brake pitch');
+  assert.equal('weightShift' in halfway,false);
 }
 verifySuspension();
 

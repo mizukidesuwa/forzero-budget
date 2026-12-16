@@ -17,7 +17,7 @@ import { openCampusBuild } from './lib/campus-browser.mjs';
 
 const option=(name,fallback)=>process.argv.find(arg=>arg.startsWith('--'+name+'='))?.split('=')[1]??fallback;
 const out=resolve(option('out','dist-v2/phone-evidence'));
-const root=resolve(option('build','dist-v2/whut-phone-preview'));
+const root=resolve(option('build',process.env.FORZERO_BUILD_DIR || 'dist-v2'));
 const platform=option('platform','desktop');
 const mobile=platform==='mobile';
 const storagePlatform=platform==='desktop'?'desktop-6':'mobile-6';

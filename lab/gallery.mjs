@@ -2,20 +2,17 @@
 import {readFile,stat,writeFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import assert from 'node:assert/strict';
-import {comparisonDirectory, comparisonShots as hkShots} from './comparison-output.mjs';
+import {comparisonDirectory, comparisonShots as hkShots, routeShots} from './comparison-output.mjs';
 
 /** @param {string} root Six build directory. @param {string[]} args Gallery CLI options. */
 export async function buildGallery(root,args) {
   const hk=args.includes('--hk');
-  const dir=hk?comparisonDirectory(root):root;
-  const scenes=hk?hkShots.map(({name,label})=>[name,label]):[
-    ['rain2','雨天 · 杜鹃山'],['day','晴天 · 杜鹃山'],['lake','黄昏 · 栖霭湖'],
-    ['whut','夜间 · 武理'],['reservoir','晴天 · 香港'],['motion','动态 · 杜鹃山'],
-  ];
+  const dir=comparisonDirectory(root,hk);
+  const scenes=hk?hkShots:routeShots;
   const reference=args.find(arg=>arg.startsWith('--baseline='))?.slice(11);
   const [classic,native]=await Promise.all([reference??join(root,'classic'),join(root,'native')].map(async folder=>
     JSON.parse(await readFile(join(folder,'identity.json'),'utf8'))));
-  const sets=await Promise.all(scenes.map(async ([folder,title])=>{
+  const sets=await Promise.all(scenes.map(async ({name:folder,label:title})=>{
     const r=JSON.parse(await readFile(join(dir,folder,'comparison.json'),'utf8'));
     assert.equal(r.bundleSha256.before,classic.files['game.js'].sha256);
     assert.equal(r.bundleSha256.after,native.files['game.js'].sha256);

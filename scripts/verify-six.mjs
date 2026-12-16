@@ -16,7 +16,7 @@ import { score } from './score-six.mjs';
 import { climateAt, cycleSeconds, rideWeather } from '../src/data/weather.js';
 import { currentWeather, previewLight, sampleAtmosphere, setActiveWeather } from '../src/render/atmosphere.js';
 import { readGrade } from '../lab/scene-tools.js';
-import { comparisonDirectory, comparisonShots } from '../lab/comparison-output.mjs';
+import { comparisonDirectory, comparisonShots, routeShots } from '../lab/comparison-output.mjs';
 import { buildGallery } from '../lab/gallery.mjs';
 import { graphicsPresets } from '../src/data/display-resolution.js';
 
@@ -71,6 +71,23 @@ try {
     assert.ok(embedded.includes(label));
     assert.equal(wet.includes(label),weather==='rain');
   }
+  assert.deepEqual(routeShots.map(shot=>shot.name),['day','lake','whut','reservoir','motion']);
+  const routeDir=comparisonDirectory(sandbox,false);
+  assert.notEqual(dir,routeDir);
+  for(const {name} of routeShots) {
+    const folder=join(routeDir,name);
+    mkdirSync(folder,{recursive:true});
+    writeFileSync(join(folder,'comparison.json'),JSON.stringify(report));
+    for(const side of ['before','after']) writeFileSync(join(folder,side+'-1.png'),side);
+  }
+  const routes=await buildGallery(sandbox,['--baseline='+join(sandbox,'baseline')]);
+  assert.equal(routes.count,5);
+  assert.equal(readFileSync(local,'utf8'),linked);
+  const page=readFileSync(routes.name,'utf8');
+  for(const {name,label} of routeShots) {
+    assert.ok(page.includes(label) && page.includes('./'+name+'/after-1.png'));
+  }
+  assert.doesNotMatch(page,/杜鹃山|rain2/);
 } finally {
   assert.equal(dirname(sandbox),resolve(tmpdir()));
   rmSync(sandbox,{recursive:true,maxRetries:3});

@@ -59,7 +59,7 @@ export const verificationModules = [
   module('shunde2', /^(?:src\/world\/maps\/shunde2(?:\/|\.js$)|src\/data\/shunde2-(?:places|road)\.js$)/, ['maps-shunde2']),
   module('world', /^(?:src\/world\/(?:collision-index|foliage-layer|geometry|ground-paving|mesh-surface|query|registry|scene-builder|spatial-grid)\.js|src\/data\/maps\.(?:cjs|js))$/,
     ['maps', 'maps-shunde2', 'map-registration', 'map-packages', 'runtime-parity'], ['harbor-browser', 'map-contract-browser']),
-  module('routes', /^(?:src\/world\/(?:route-(?:builder|resolver)|road-guidance|courier-directions|road-network|seed-courses)\.js|src\/race\/(?:route-[^/]+|seed-code|course-variants|course-rules)\.js|src\/data\/(?:routes|navigation)\.js|src\/ui\/(?:seed-dialog|map-controls|map-viewport|map-navigation|race-options)\.js)$/,
+  module('routes', /^(?:src\/world\/(?:route-(?:builder|resolver)|workshop-course|road-guidance|courier-directions|road-network|seed-courses)\.js|src\/race\/(?:route-[^/]+|seed-code|course-variants|course-rules)\.js|src\/data\/(?:routes|navigation)\.js|src\/ui\/(?:seed-dialog|map-controls|map-viewport|map-navigation|race-options)\.js)$/,
     ['route-builder-chase', 'map-registration'], ['harbor-browser']),
   module('controls', /^(?:src\/ride\/control-state\.js|src\/race\/ride-rewind\.js|src\/data\/(?:ride-controls|key-bindings)\.js|src\/ui\/(?:drive-input|keyboard-settings)\.js)$/,
     ['ride-controls', 'runtime-parity', 'browser-startup'], ['browser', 'player-performance']),
@@ -117,15 +117,14 @@ export const verificationModules = [
     [], ['pages-pwa']),
 ];
 
-// Experiments have their own lockfiles and are absent from the 5.x export.
-// Select them by input path, never as implicit dependencies of a production build.
+// Opt in by input path. Production builds do not require the lab or mobile dependencies.
 export const developmentModules = [
   module('bloomsbury', /^(?:src\/(?:world\/maps|data)\/bloomsbury(?:-[a-z]+)?\.(?:js|json)|src\/ui\/travel-stops\.js|scripts\/(?:fixtures\/bloomsbury-courses\.json|(?:build-bloomsbury|verify-bloomsbury(?:-browser|-release)?|lib\/bloomsbury-(?:guide|routes|rivals))\.mjs)|lab\/art\/bloomsbury\/[a-z]+\.py)$/,
     ['bloomsbury','bloomsbury-browser','bloomsbury-release','runtime-architecture']),
   module('six', /^(?:src\/(?:render\/(?:lighting-field|wet-view|frame-plan|render-graph|hlod|radiance-grid|radiance-volume)|data\/lighting-field)\.js$|lab\/(?!(?:physics|art)\/)|scripts\/[^/]+-six\.mjs$|FORZERO-6\.cmd$)/, ['six','player-performance','performance']),
   module('six-hlod', /^(?:src\/render\/(?:hlod|bounds|scene-upload|distant-detail|radiance-grid)\.js|lab\/verify-hlod\.mjs)$/, ['six-hlod']),
   module('six-preview', /^lab\/(?:smoke|transfers)\.mjs$/, ['six-preview']),
-  module('six-art', /^(?:lab\/(?:art\/|preview\.js$|geometry\.js$|package(?:-lock)?\.json$)|scripts\/lib\/verification-experiment\.mjs$)/, ['six-art']),
-  module('six-physics', /^(?:lab\/(?:physics\/|preview\.js$|package(?:-lock)?\.json$)|scripts\/lib\/verification-experiment\.mjs$)/, ['six-physics']),
-  module('six-mobile', /^(?:mobile\/|scripts\/lib\/verification-experiment\.mjs$)/, ['six-mobile']),
+  module('six-art', /^lab\/(?:art\/|preview\.js$|geometry\.js$|package(?:-lock)?\.json$)/, ['six-art']),
+  module('six-physics', /^lab\/(?:physics\/|preview\.js$|package(?:-lock)?\.json$)/, ['six-physics']),
+  module('six-mobile', /^mobile\//, ['six-mobile']),
 ];

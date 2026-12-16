@@ -39,7 +39,7 @@ export function readRecord(event, key, vehicle = 'bike', environment = null, sto
     const score = group && readGroupedPersonalResult(raw, key, event);
     const r = group ? score?.run : JSON.parse(raw);
     if (!r || r.unranked || r.blind || score?.reason || !validResultTiming(r.time, r.splits, event.gates.length, group ? 0 : null) ||
-        r.time > recordingRules(vehicle,Boolean(event.networkEdges)).limit) return null;
+        r.time > recordingRules(vehicle,Boolean(event.networkEdges),event.length).limit) return null;
     if (environment !== null && (trafficGroup(r.environment) !== trafficGroup(environment) || r.vehicle !== vehicle)) return null;
     if (!group && !validReplay(r, event.gates.length)) return null;
     const result = { ...r, ...(score && { medals: score.medals }) };
@@ -100,7 +100,7 @@ export function personalResultHistory(event, vehicle, environment, storage = bin
     try {
       const run = JSON.parse(storage.getItem(key));
       if (run && !run.unranked && !run.blind && (!run.vehicle || run.vehicle === vehicle) &&
-          validResultTiming(run.time, run.splits, undefined, null) && run.time <= recordingRules(vehicle,Boolean(event.networkEdges)).limit) {
+          validResultTiming(run.time, run.splits, undefined, null) && run.time <= recordingRules(vehicle,Boolean(event.networkEdges),event.length).limit) {
         rows.push({ run, conditions: null, medals: [], reason: '规则未核实' });
       }
     } catch {}

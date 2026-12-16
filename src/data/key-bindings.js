@@ -5,7 +5,6 @@
 export const bindingRows = [
   ['加速','Accelerate','KeyW','ArrowUp'], ['刹车 / 倒车','Brake / reverse','KeyS','ArrowDown'],
   ['左转','Turn left','KeyA','ArrowLeft'], ['右转','Turn right','KeyD','ArrowRight'],
-  ['前倾','Lean forward','KeyI'], ['重心后移','Shift back','KeyK'],
   ['冲刺 / 技能','Sprint / skill','ShiftLeft','ShiftRight'], ['切换视角','Camera','KeyV'],
   ['地图','Map','KeyM'], ['手机','Phone','KeyT'], ['地点互动','Interact','KeyE'],
   ['发车 / 重试','Start / retry','KeyR'], ['暂停','Pause','KeyP'], ['倒回','Rewind','KeyX'],

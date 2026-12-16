@@ -104,8 +104,8 @@
       <aside class="map-side">
         <h3 id="mapCourse">计时赛路线</h3>
         <div class="route-builder-panel" id="routeBuilderPanel" hidden>
-          <p class="route-builder-status" id="routeBuilderStatus"></p>
-          <progress id="routeMeter" aria-label="路线里程" value="0" max="6000"></progress>
+          <p class="route-builder-status" id="routeBuilderStatus" aria-live="polite"></p>
+          <progress id="routeMeter" aria-label="路线里程" value="0"></progress>
           <div class="route-builder-actions">
             <button class="action" id="routeBuildUndo" type="button">撤销</button>
             <button class="action" id="routeBuildLoop" type="button">闭环</button>
@@ -113,7 +113,12 @@
             <button class="action primary" id="routeBuildApply" type="button" disabled>生成赛道</button>
             <button class="action" id="routeBuildCopy" type="button" disabled>复制分享码</button>
           </div>
-          <output class="route-builder-code" id="routeBuilderCode" hidden></output>
+          <div class="route-legend"><span>起点</span><span>手动选点</span><span>检查点</span><span>终点</span></div>
+          <details class="route-details" id="routeDetails" hidden>
+            <summary>道路段数与分享码</summary>
+            <div id="routeSegments"></div>
+            <output class="route-builder-code" id="routeBuilderCode" hidden></output>
+          </details>
         </div>
         <figure class="elevation-panel" id="elevationPanel" hidden>
           <figcaption id="elevationStats"></figcaption>
@@ -432,7 +437,7 @@
             <div class="scale-control"><input id="settingsHudScale" type="range" min="50" max="150" step="5" value="100"><output id="settingsHudScaleValue" for="settingsHudScale">自动</output><button id="settingsHudAuto" class="action" type="button" aria-pressed="true">自动</button></div>
           </div>
           <div class="setting-line">
-            <label for="settingsTouchStick">触屏摇杆<small>上推加速，下拉刹车，左右转向。重心条左后右前。关闭后用双键和踏板。</small></label>
+            <label for="settingsTouchStick">触屏摇杆<small>上推加速，下拉刹车，左右转向。关闭后用双键和踏板。</small></label>
             <input id="settingsTouchStick" type="checkbox" checked>
           </div>
           <div class="setting-line">
@@ -492,9 +497,8 @@
           <h3>操控与触屏</h3>
           <ul>
             <li>键盘默认按键：<code>W A S D</code> 或方向键骑行，<code>Shift</code> 冲刺，<code>F</code> 回赛道（+2 秒），<code>M</code> 俯视地图，<code>P</code> 暂停，<code>B / H</code> 摇车铃。</li>
-            <li>重心随加速和刹车自然变化。默认按 I 前倾、K 后移，或上下推手柄右摇杆。</li>
             <li>自由骑行和区间单练时，按 X 或在设置中倒回最多 5 秒。使用倒回的单练不刷新最佳成绩。</li>
-            <li>摇杆上推加速，下拉刹车，左右转向。重心横条向左拖后移、向右拖前倾，松手回中。可在设置中互换左右手。</li>
+            <li>摇杆上推加速，下拉刹车，左右转向。按技能键冲刺或使用当前车型的技能。可在设置中互换左右手。</li>
             <li>设置里可分别缩放 HUD 和触屏按键（50%–150%）。</li>
             <li>点右上角视角键或按 V 循环切换。选 SIDE 可在骑行中保持侧面跟拍。</li>
           </ul>
@@ -885,9 +889,6 @@
       <div class="touch-pedals">
         <button type="button" id="touchBell" class="touch-bell" hidden>静默滑行</button>
         <button type="button" data-drive="sprint">冲刺</button>
-        <div class="touch-weight" role="group" aria-label="重心">
-          <span>后移</span><i aria-hidden="true"><b></b></i><span>前倾</span>
-        </div>
         <button type="button" data-drive="brake" title="刹停后松开，再长按倒车">刹车</button>
         <button type="button" class="accent" data-drive="gas">加速</button>
       </div>

@@ -10,6 +10,7 @@ import { message, setLabel as setText, setText as setRawText } from './language.
 export function createSeedDialogController({
   ui,
   race,
+  previewCourse = () => race.event,
   clearInput,
   focusStage,
   populateCoursePicker,
@@ -34,7 +35,8 @@ export function createSeedDialogController({
     ui.seedInput.placeholder = seed ? seed.prefix + seed.version + '-326' : 'R1…';
     ui.seedInput.value = seed ? worldState.seedCourses[campus]?.seed ?? remembered : '';
     ui.weeklyCode.value = seed ? weeklySeed(campus) : '';
-    ui.currentRouteCode.value = routeRefForCourse(race.event)?.code ?? '';
+    const selected = previewCourse();
+    ui.currentRouteCode.value = routeRefForCourse(selected.networkEdges ? selected : race.event)?.code ?? '';
     ui.currentRouteSection.hidden = !ui.currentRouteCode.value;
     setText(ui.seedStatus, seed ? '在同一地图输入种子码或 R1 路线码，重建赛道。' :
       '输入当前地图的 R1 路线代码，或复制当前赛道。');

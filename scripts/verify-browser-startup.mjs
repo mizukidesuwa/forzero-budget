@@ -84,11 +84,11 @@ try {
         type, touchPoints: [{ x:stick.x, y:stick.y+dy, id:1 }],
       }, sessionId);
       await move('touchStart',0);
-      assert.deepEqual(await evaluate('(() => { const d=__FORZERO__.updateDrive(); return [d.gas,d.brake,d.steering,d.weightShift]; })()'),
-        [false,false,0,0], 'Placing a thumb must not change direction or speed');
+      assert.deepEqual(await evaluate('(() => { const d=__FORZERO__.updateDrive(); return [d.gas,d.brake,d.steering,d.sprint]; })()'),
+        [false,false,0,false], 'Placing a thumb must not change direction or speed');
       await move('touchMove',-40);
-      assert.deepEqual(await evaluate('(() => { const d=__FORZERO__.updateDrive(); return [d.gasPressure,d.brake,d.steering,d.weightShift]; })()'),
-        [1,false,0,0], 'Pushing up must accelerate straight ahead');
+      assert.deepEqual(await evaluate('(() => { const d=__FORZERO__.updateDrive(); return [d.gasPressure,d.brake,d.steering,d.sprint]; })()'),
+        [1,false,0,false], 'Pushing up must accelerate straight ahead');
       await rpc('Input.dispatchTouchEvent', { type:'touchEnd', touchPoints:[] }, sessionId);
       assert.equal(await evaluate('__FORZERO__.updateDrive().gas'),false,'Touch stick must release');
       const toggleStick = () => evaluate(`(() => {

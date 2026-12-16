@@ -6,7 +6,7 @@ import { moveCyclist } from '../ride/physics.js';
 /** @typedef {ReturnType<typeof import('../world/query.js').createWorldQuery>} WorldQuery */
 /** @typedef {import('../world/ride-environment.js').RideEnvironment} RideEnvironment */
 /** @typedef {ReturnType<typeof import('../ride/physics.js').makeCyclist>} Rider */
-/** @typedef {{gas?:boolean, brake?:boolean, left?:boolean, right?:boolean, sprint?:boolean, steering?:number, weightShift?:number, brakePressure?:number}} DriveInput */
+/** @typedef {{gas?:boolean, brake?:boolean, left?:boolean, right?:boolean, sprint?:boolean, steering?:number, gasPressure?:number, brakePressure?:number, digitalBrake?:boolean, brakePress?:number}} DriveInput */
 
 /** One authoritative tick for live play and batch simulation.
  * @param {Rider} rider @param {DriveInput} input @param {WorldQuery} query

@@ -486,8 +486,10 @@ function checkCornerCuts(id) {
       const junction=game.pointDistance(base.path,survey.nodes[node]);
       for(const direction of ['forward','reverse']) {
         const event=getCourseVariant(base,{direction}),reverse=direction==='reverse';
-        const gate=event.gates.at(reverse?-1-index:index);
         const d=reverse?event.length-junction:junction;
+        // A workshop gate follows a bend, independent of how many survey nodes preceded it.
+        const gate=base===fixed?event.gates.at(reverse?-1-index:index):event.gates.find(g=>g.distance>=d);
+        assert.ok(gate && gate.index<event.gates.length-1);
         const old={...game.courseFrame(event.path,d),half:gate.half,rise:0};
         assert.ok(gate.distance>d+18,course+' '+direction+' needs room to rejoin');
         const from=game.along(event.path,d-reach),to=game.along(event.path,d+reach);
@@ -688,7 +690,7 @@ if (process.argv.includes('--activities')) {
   await writeFile(resolve(out,'rides.json'),JSON.stringify(results,null,2));
 } else {
   const platform=process.argv.find(arg=>arg.startsWith('--platform='))?.slice(11)??'desktop';
-  const root=resolve(process.argv.find(arg=>arg.startsWith('--build='))?.slice(8)??'dist-v2');
+  const root=resolve(process.argv.find(arg=>arg.startsWith('--build='))?.slice(8)??process.env.FORZERO_BUILD_DIR??'dist-v2');
   const {rpc,close}=await openTestBrowser({timeoutMs:60000});
   const build=await openCampusBuild(platform,root);
   try {

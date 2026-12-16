@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { ESLint } from 'eslint';
 import { resolve } from 'node:path';
-import { liveDependencyPath, messageSlots, missingTranslations, staticSpecifiers } from './lib/source-contracts.mjs';
+import { brokenGuideLinks, liveDependencyPath, messageSlots, missingTranslations, staticSpecifiers } from './lib/source-contracts.mjs';
+
+const guides = new Map([['src/PLAN.md', '# 6.0 开发台\r\n'], ['AGENTS.md', '## 入口\n']]);
+assert.deepEqual(brokenGuideLinks('src/PLAN.md',
+  '[本页](#60-开发台) [规则](../AGENTS.md#入口) [外链](https://example.org/) [旧版](../SIX.md) [旧节](#已移除)',
+  file => guides.has(file), file => guides.get(file)), ['../SIX.md', '#已移除']);
 
 assert.deepEqual(staticSpecifiers([
   "import './boot.js';", "import {", "  clock,", "} from './clock.js';",
@@ -78,6 +83,7 @@ const cases = [
   [phone, 'export const show = (el, text) => { el.textContent = text }'],
   ['src/ui/phone/install.js', "export { worldState } from '../../core/state.js'"],
   ['src/runtime/probe.js', '// @ts-ignore\nexport const x = 1', 'no-warning-comments'],
+  ['src/data/probe.js', '// @ts-expect-error\nexport const value = 1', 'no-warning-comments'],
   ['src/ui/app.js', '// @ts-nocheck\nexport const x = 1', 'no-warning-comments'],
   ['src/ui/app.js', 'export const x = missingValue', 'no-undef'],
   ['src/data/probe.js', "export const note = 'do not use @ts-ignore'"],

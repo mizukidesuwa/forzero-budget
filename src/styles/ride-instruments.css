@@ -13,25 +13,26 @@
 .drive-meter { border-radius:2px; }
 .drive-meter i { border-radius:inherit; }
 .speedometer .drive-gauge:not([data-skill-active]) #sprintMeter i { background:#ff925d; }
-.road-climate,.axle-load { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.road-climate { display:flex; }
+.road-climate,.axle-load { align-items:center; justify-content:space-between; gap:8px; }
 .road-climate { border-bottom:1px solid #adcdde2b; padding-bottom:7px; margin-bottom:6px; font-size:.71rem; color:#ebf8fc; }
 .road-climate time { display:flex; align-items:center; gap:6px; font:700 .78rem var(--mono); }
 .road-climate time::before { content:"";width:7px;height:7px;border-radius:50%;background:#ffc67d; }
 .road-climate:is([data-tone="rain"],[data-tone="drying"]) time::before { background:#87d5ff; }
 .road-climate[data-tone="night"] time::before { background:#c7c0ff; }
 .road-climate i { width:35px; height:8px; background:linear-gradient(to right,#8bdfff var(--saturation),#ffffff35 0);mask:repeating-linear-gradient(110deg,#000 0px 4px,transparent 4px 7px); }
-.axle-load { color:#c6dde2; font:600 .65rem/1.2 var(--mono); margin-top:8px; }
-/* Rear at left, front at right. The bar shows measured load, the control shows thumb travel. */
-.axle-load i,.touch-weight i {
+.axle-load { display:none; color:#c6dde2; font:600 .65rem/1.2 var(--mono); margin-top:8px; }
+/* Rear at left, front at right. Only the detailed HUD shows measured axle load. */
+.axle-load i {
   position:relative; height:3px; border-radius:2px; background:#e8f4ff55;
 }
 .axle-load i { flex:1; --knob:7px; }
-.axle-load i::before,.touch-weight i::before {
+.axle-load i::before {
   content:""; position:absolute; inset:0; border-radius:inherit;
   background:linear-gradient(to right,#ffab84 50%,var(--signal) 50%);
   clip-path:inset(0 calc(100% - max(50%,var(--load))) 0 min(50%,var(--load)));
 }
-.axle-load b,.touch-weight b {
+.axle-load b {
   position:absolute; top:50%; left:var(--load); transform:translate(-50%,-50%);
   width:var(--knob); aspect-ratio:1; border-radius:50%; background:white; box-shadow:0 1px 4px #06142152;
 }
@@ -47,7 +48,6 @@
   .mini span::after { content:var(--map-shortcut,'M'); float:right; font:700 11px var(--mono); border:1px solid #afc6d751; padding:0 4px; border-radius:3px; }
 }
 @media (max-width:640px), (max-height:500px), (pointer:coarse) {
-  .axle-load {display:none}
   .road-climate {gap:3px; padding:0; margin:0 0 3px; border:0; font-size:.61rem}
   .road-climate time {font-size:.61rem}
   .road-climate i {display:none}
@@ -56,7 +56,7 @@
   .road-climate {display:none}
 }
 /* Density is independent of the HUD scale and the input device. */
-.stage[data-hud-detail="compact"] .speedometer :is(.road-climate,.axle-load,.drive-road-name,.drive-grade,.drive-gauge-value) { display:none; }
+.stage[data-hud-detail="compact"] .speedometer :is(.road-climate,.drive-road-name,.drive-grade,.drive-gauge-value) { display:none; }
 .stage[data-hud-detail="compact"] .speedometer { width:120px; padding:5px 7px; }
 .stage[data-hud-detail="compact"] .drive-gauge { grid-template-columns:1fr; }
 .stage[data-hud-detail="compact"] :is(.time-checkpoints .dots,.timing .coach-feedback,.timing .split) {display:none}

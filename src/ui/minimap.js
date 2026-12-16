@@ -621,18 +621,34 @@ export function renderCampusMap(element,race,compact,focused=false,overlay=null,
       }
       ctx.lineWidth=3.2;ctx.strokeStyle='#13797fbb';ctx.stroke();
     }
+    // In a dense overview, pick only displayed junctions. At street level
+    // every node is selectable. Selected and adjacent points always survive.
+    const selected=new Set(rb.waypoints);
+    const occupied=new Set();
+    const dense=rb.network.edges.size>mapNavigation.denseNetwork;
+    layout.workshopNodes=dense&&camera.zoom<mapNavigation.junctionZoom?new Set():null;
+    const detailed=camera.zoom>=mapNavigation.detailZoom;
+    const grid=detailed?mapNavigation.detailGrid:mapNavigation.junctionGrid;
     for (const [id, pt] of Object.entries(rb.network.points)) {
       if (!rb.network.edges?.get(id)?.length) continue;
       const [nx, ny] = layout.project([pt[0], 0, pt[1]]);
       if(nx< -20||ny< -20||nx>width+20||ny>height+20) continue;
       const named = Boolean(rb.network.endpoints?.[id]);
       const near=connected.has(id),hover=id===rb.hover;
+      if(!hover&&!near&&!selected.has(id)&&camera.zoom<mapNavigation.junctionZoom) {
+        const links=rb.network.edges.get(id);
+        if(!detailed&&links.length<3&&(dense||!named)) continue;
+        const cell=Math.floor(ny/grid)*(Math.ceil(width/grid)+2)+Math.floor(nx/grid);
+        if(occupied.has(cell)) continue;
+        occupied.add(cell);
+      }
+      layout.workshopNodes?.add(id);
       if(hover) {
         ctx.beginPath();ctx.arc(nx,ny,14,0,TAU);ctx.strokeStyle='#103f4d';ctx.lineWidth=2.5;ctx.stroke();
       }
       ctx.beginPath();
-      ctx.arc(nx,ny,near||hover?6.4:named?4.4:camera.zoom>2?4:2.8,0,TAU);
-      ctx.fillStyle = near||hover?'#6affdf':named ? '#ffe088b8' : '#90dfbab0';
+      ctx.arc(nx,ny,near||hover?6.4:dense?3:named?4.4:camera.zoom>2?4:2.8,0,TAU);
+      ctx.fillStyle = near||hover?'#6affdf':dense?'#fff8e6bd':named ? '#ffe088b8' : '#90dfbab0';
       ctx.strokeStyle = '#14261ec8';
       ctx.lineWidth = 1.2;
       ctx.fill();
@@ -646,6 +662,9 @@ export function renderCampusMap(element,race,compact,focused=false,overlay=null,
         if (idx) ctx.lineTo(px, py);
         else ctx.moveTo(px, py);
       });
+      ctx.strokeStyle='#102c39dc';
+      ctx.lineWidth=7;
+      ctx.stroke();
       ctx.strokeStyle = rb.draft.valid ? '#7ef3a8' : '#f4b86a';
       ctx.lineWidth = 4.2;
       ctx.lineJoin = 'round';
@@ -653,7 +672,22 @@ export function renderCampusMap(element,race,compact,focused=false,overlay=null,
       ctx.stroke();
       ctx.restore();
     }
+    const preview=rb.draft?.preview;
+    if(preview) {
+      ctx.save();
+      for(const p of preview.gates.slice(1,-1)) {
+        const [x,y]=layout.project(p);
+        if(x< -8||y< -8||x>width+8||y>height+8) continue;
+        const r=detailed?6:4.5;
+        ctx.beginPath();
+        ctx.moveTo(x,y-r);ctx.lineTo(x+r,y);ctx.lineTo(x,y+r);ctx.lineTo(x-r,y);ctx.closePath();
+        ctx.fillStyle='#43c2ff'; ctx.fill();
+        ctx.strokeStyle='#0b3958'; ctx.lineWidth=1.6; ctx.stroke();
+      }
+      ctx.restore();
+    }
     rb.waypoints?.forEach((id, idx) => {
+      if(preview?.loop&&idx===rb.waypoints.length-1) return;
       const pt = rb.network.points[id];
       if (!pt) return;
       const [wx, wy] = layout.project([pt[0], 0, pt[1]]);
@@ -670,6 +704,24 @@ export function renderCampusMap(element,race,compact,focused=false,overlay=null,
       ctx.fillStyle = '#182b22';
       ctx.fillText(String(idx + 1), wx, wy + .3);
     });
+    if(preview) {
+      const [sx,sy]=layout.project(preview.gates[0]);
+      const [fx,fy]=layout.project(preview.gates.at(-1));
+      ctx.save();
+      ctx.beginPath();ctx.arc(sx,sy,10,0,TAU);
+      ctx.strokeStyle='#0f302a';ctx.lineWidth=4;ctx.stroke();
+      ctx.strokeStyle='#64ffbb';ctx.lineWidth=2.3;ctx.stroke();
+      // Anchor the flag at the actual finish rather than the picked junction.
+      ctx.translate(fx,fy);
+      if(fy<28) ctx.scale(1,-1);
+      if(fx>width-19) ctx.scale(-1,1);
+      ctx.fillStyle='#10202c';ctx.fillRect(-1.5,-25,3,25);ctx.fillRect(0,-25,18,14);
+      for(let j=0;j<3;j++) for(let i=0;i<4;i++) {
+        ctx.fillStyle=(i+j)%2?'#162631':'#fff';
+        ctx.fillRect(1+i*4,-24+j*4,4,4);
+      }
+      ctx.restore();
+    }
   }
   if(!replay && !rb?.active) mapPin(ctx,layout.project,race.rider,compact);
 }

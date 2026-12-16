@@ -6,7 +6,7 @@ import path from 'node:path';
 import { buildIdentity, stampBuildIdentity } from './build-manifest.mjs';
 import { playerDownloads } from './sync-release-version.mjs';
 import { englishText } from '../src/data/english-text.js';
-import { liveDependencyPath, messageSlots, missingTranslations, staticSpecifiers } from './lib/source-contracts.mjs';
+import { brokenGuideLinks, liveDependencyPath, messageSlots, missingTranslations, staticSpecifiers } from './lib/source-contracts.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const require = createRequire(import.meta.url);
@@ -201,7 +201,19 @@ for (const [job, workflow] of [['pages',pagesWorkflow],['release',releaseWorkflo
     `${job} must depend on verification of the exact reviewed source tree`);
 }
 
-const workGuide = fs.readFileSync(path.join(ROOT, 'FORZERO-WORK-GUIDE.md'), 'utf8');
+const readGuide = file => fs.readFileSync(path.join(ROOT, file), 'utf8');
+const guides = ['AGENTS.md', 'FORZERO-WORK-GUIDE.md', 'CONTRIBUTING.md', 'src/runtime/PLAN.md',
+  'src/ui/README.md', 'src/render/README.md', 'src/world/maps/README.md', 'src/world/maps/UGC.md'];
+const campusGuides = 'src/world/maps/campus-plan';
+for (const name of fs.readdirSync(path.join(ROOT, campusGuides))) {
+  if (name.endsWith('.md') && name !== 'GOAL.md') guides.push(campusGuides + '/' + name);
+}
+const touchSkill = '.dsh/skills/verify-forzero';
+if (fs.existsSync(path.join(ROOT, touchSkill))) guides.push(touchSkill + '/SKILL.md', touchSkill + '/features/README.md');
+const broken = guides.flatMap(file => brokenGuideLinks(file, readGuide(file),
+  target => fs.existsSync(path.join(ROOT, target)), readGuide).map(link => file + ' -> ' + link));
+assert.deepEqual(broken, [], 'Update guide links to existing source files or headings: ' + broken.join(', '));
+const workGuide = readGuide('FORZERO-WORK-GUIDE.md');
 for (const retiredScript of ['verify-210.mjs', 'verify-212.mjs']) {
   assert(!workGuide.includes(retiredScript), `FORZERO-WORK-GUIDE.md must not reference retired script ${retiredScript}`);
 }

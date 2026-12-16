@@ -1,6 +1,6 @@
 # 郑州大学 · 主校区
 
-[总计划](README.md) · [执行进度](TASKS.md) · [验收](VERIFY.md) · [记录模板](EVIDENCE.md)
+[双校资料](README.md) · [交付记录](DELIVERY.md) · [验收](VERIFY.md) · [记录模板](EVIDENCE.md)
 
 **校区已确认**　按 [郑州大学学校简介](https://www.zzu.edu.cn/xxgk/xxjj.htm) 选择郑州市科学大道 100 号主校区，地图 ID 为 `zzu`，修订 `zzu-1`。照片检索时核对校区，尤其区分“主校区南门”和“南校区”。优先还原钟楼、图书馆与核心教学区的空间关系。
 

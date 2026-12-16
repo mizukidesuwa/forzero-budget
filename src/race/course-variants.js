@@ -21,13 +21,15 @@ function buildVariant(base, variant) {
   for (let lap = 1; lap < count; lap++) repeated.push(...positions.slice(1));
   const path = travelTable(repeated, base.path.width);
   const scaled = path.length / (length * count);
-  const inputGates = reverse ? base.gates.slice().reverse() : base.gates;
+  const reverseSpec = reverse && base.reverseWorkshopGates;
+  const inputGates = reverseSpec ? reverseSpec.map(([distance,name,half])=>({distance,name,half})) :
+    reverse ? base.gates.slice().reverse() : base.gates;
   const sourceGates = [];
   const spec = [];
   for (let lap = 0; lap < count; lap++) {
     for (const [i, gate] of inputGates.entries()) {
       if (lap && i === 0) continue;
-      const station = reverse ? (base.reverseGateDistances?.[gate.index] ?? length - gate.distance) : gate.distance;
+      const station = reverse && !reverseSpec ? (base.reverseGateDistances?.[gate.index] ?? length - gate.distance) : gate.distance;
       const distance = (station + lap * length) * scaled;
       const lapGate = count > 1 && i === inputGates.length - 1;
       spec.push([distance, lapGate ? `第 ${lap + 1} 圈` : gate.name, gate.half]);
@@ -76,7 +78,7 @@ function buildVariant(base, variant) {
     };
   }
   if (count > 1) {
-    const intervals = base.gates.length - 1;
+    const intervals = inputGates.length - 1;
     derived.stages = Array.from({ length: count }, (_, index) => {
       const startGate = index * intervals, finishGate = startGate + intervals;
       return { index, startGate, finishGate, name: `第 ${index + 1} 圈`,

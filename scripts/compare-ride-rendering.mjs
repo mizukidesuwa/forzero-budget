@@ -11,6 +11,7 @@ import { cpus, platform, release } from 'node:os';
 import { compareRides } from './lib/ride-comparison.mjs';
 import { openTestBrowser, isSoftwareRenderer } from './browser-runner.mjs';
 import { weatherChoices } from '../src/render/atmosphere.js';
+import { isRetiredMapId, mapDefinition } from '../src/data/maps.js';
 
 const option = name => process.argv.find(arg => arg.startsWith('--'+name+'='))?.slice(name.length+3);
 assert.ok(option('baseline'), 'Supply --baseline=<previous desktop directory>');
@@ -45,7 +46,7 @@ if (option('pack-before') || option('pack-after')) {
 }
 const campus = option('map') ?? mapPackages.before?.id ?? 'shunde2';
 if (mapPackages.before) assert.equal(campus, mapPackages.before.id);
-else assert.ok(['szu', 'ucl', 'shunde', 'shunde2', 'gdut', 'zzu', 'whut','tai-tam-tuk'].includes(campus), 'Choose an installed map');
+else assert.ok(campus === 'tai-tam-tuk' || mapDefinition(campus) || isRetiredMapId(campus), 'Choose an installed map');
 assert.ok(['rain', 'day', 'sunset', 'night'].includes(weather), 'Use --weather=rain, day, sunset or night');
 const targetCourse = option('course');
 const trafficSeed=option('traffic-seed');

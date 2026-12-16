@@ -44,7 +44,7 @@ export function createRideFeedback(axleFeedback=false) {
    * @param {number} target
    * @param {number} dt
    * @param {boolean} reducedMotion
-   * @returns {{ steering: number, brakePitch: number, vibration: number, compression: number, frontTravel: number, rearTravel: number, weightShift: number }}
+   * @returns {{ steering: number, brakePitch: number, vibration: number, compression: number, frontTravel: number, rearTravel: number }}
    */
   return (rider, target, dt, reducedMotion) => {
     if (rider !== previousRider) {
@@ -73,7 +73,6 @@ export function createRideFeedback(axleFeedback=false) {
     const posture = reducedMotion ? undefined : spring;
     return { steering, brakePitch, vibration: Math.sin(phase) * (vibration + pulse),
       frontTravel: posture?.front.travel ?? 0, rearTravel: posture?.rear.travel ?? 0,
-      weightShift: posture?.weightShift ?? 0,
       compression: reducedMotion ? 0 : compression * impact.compressionMax };
   };
 }

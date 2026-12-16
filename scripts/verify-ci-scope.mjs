@@ -32,7 +32,7 @@ for (const file of ['lab/dashboard.js','scripts/score-six.mjs','scripts/verify-s
   assert.deepEqual(scope.localPerformance, ['player-performance','performance']);
   planned([file], [], {release:true});
 }
-planned(['SIX.json','SIX.md'], []);
+planned(['AGENTS.md','FORZERO-WORK-GUIDE.md'], []);
 planned(['scripts/lib/runtime-packages.mjs'], ['lint-rules']);
 planned(['lab/smoke.mjs'],['six','six-preview']);
 planned(['lab/verify-hlod.mjs'],['six','six-hlod']);
@@ -41,7 +41,10 @@ planned(['lab/physics/jolt.js'], ['six-physics']);
 assert.equal(planned(['lab/art/bench.js'], ['six-art']).tools,true);
 const mobile = planned(['mobile/package.json'], ['six-mobile']);
 assert.ok(mobile.browser.includes('six-mobile') && mobile.build && mobile.tools);
-planned(['scripts/lib/verification-experiment.mjs'], ['six-art','six-physics','six-mobile']);
+planned(['lab/art/build.mjs','lab/physics/verify.mjs','mobile/verify.mjs'], ['six-art','six-physics','six-mobile']);
+assert.deepEqual(checks['six-art'].args, ['lab/art/build.mjs']);
+assert.deepEqual(checks['six-physics'].args, ['lab/physics/verify.mjs']);
+assert.deepEqual(checks['six-mobile'].args, ['mobile/verify.mjs','--all']);
 planned(['lab/preview.js'], ['six','six-art','six-physics']);
 planned(['lab/package-lock.json'], ['six','six-art','six-physics']);
 planned(['lab/art/build.mjs','lab/physics/jolt.js','mobile/verify.mjs'], [], {release:true});
@@ -139,7 +142,7 @@ assert.ok(fullSource.windows.includes('desktop-start') && !fullSource.node.inclu
 assert.ok(fullSource.browser.includes('multiplayer-network') && !fullSource.browser.includes('browser-startup'));
 assert.ok(fullSource.browser.includes('map-published-browser') && fullSource.browser.includes('ui'));
 assert.ok(fullSource.lint && fullSource.tools && fullSource.build);
-for (const file of ['src/future-module/new-contract.js', 'scripts/build.mjs']) {
+for (const file of ['src/future-module/new-contract.js', 'scripts/build.mjs', 'SIX.json']) {
   const fallback = filePlan([file]);
   assert.deepEqual(fallback.unknown, [file]);
   assert.equal(fallback.full, true);

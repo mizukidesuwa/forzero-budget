@@ -19,20 +19,18 @@ form.addEventListener('submit',event=>{
   if(studio)query.set('studio','1');
   location.href='/'+(studio?'native':event.submitter.value)+'/index.html?'+query;
 });
-const labels={rain2:'杜鹃山 · 雨天',reverse:'杜鹃山 · 反序复测',day:'杜鹃山 · 晴天',motion:'杜鹃山 · 动态',avenue:'深圳大学 · 林荫路',lake:'栖霭湖 · 山道',whut:'武汉理工 · 校道',reservoir:'香港 · 水库',repeat:'A/A · 两次旧版',fallback:'禁用 multi-draw'};
 const names={meanMs:'平均帧时 ms',p95:'P95 ms',p99:'P99 ms',gpuMs:'GPU ms',callbackMs:'主线程回调 ms',low1Fps:'1% 低帧 FPS',draws:'绘制调用 / 帧',triangles:'三角形 / 帧',travelMs:'切图 ms'};
 const menu=byId('set'),tick=byId('tick'),auto=byId('auto');
 let timer;
 function pause(){clearInterval(timer);timer=null;auto.textContent='播放';}
 fetch('reports.json').then(r=>r.json()).then(data=>{
-  if ([data['hk-rain'],data.rain2].some(entry=>entry?.comparison?.some(row=>row.pass===false))) {
+  if (data['hk-rain']?.comparison?.some(row=>row.pass===false)) {
     const status=byId('status');
     status.className='warn';
     status.textContent='原生光照仍在测试，雨天高分辨率可能掉帧。';
     status.hidden=false;
   }
-  for(const [id,row] of Object.entries(data)) if(row.label) menu.add(new Option(row.label,id));
-  for(const [id,label] of Object.entries(labels)) if(data[id]) menu.add(new Option(label,id));
+  for(const [id,row] of Object.entries(data)) menu.add(new Option(row.label,id));
   if(!menu.value){document.getElementById('compare').hidden=true;return;}
   if(data['hk-ridge'])byId('cover').src='/hk-ridge/after-2.png';
   function show() {
@@ -45,7 +43,6 @@ fetch('reports.json').then(r=>r.json()).then(data=>{
     pause();const row=data[menu.value];
     byId('reference').textContent=row.reference||'经典 WebGL';
     tick.max=row.frames.length;tick.value=1;
-    byId('candidate').textContent=menu.value==='repeat'?'5.10.4　WebGL':'6.0　原生光照';
     byId('condition').textContent=[row.browser,row.canvas.join(' × '),row.settings,row.runs?'每版 '+row.runs/2+' 轮':'仅截图',row.device].join('　·　');
     const table=document.createElement('table');
     for(const record of [{metric:'',before:'对照',after:'候选',limit:'限制'},...row.comparison]) {

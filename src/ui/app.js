@@ -34,7 +34,7 @@ import { setActiveWeather, subscribeWeather } from '../world/weather.js';
 import { createRideClipControls } from './ride-clip-controls.js';
 import { createRoadsideCamera, rideCamera } from '../render/ride-camera.js';
 import { courseDecor, disposeRidingScene, uploadRidingScene } from '../render/scene-upload.js';
-import { bicyclePresentation, bicycleRenderPose } from '../render/bicycle-presentation.js';
+import { bicyclePresentation, bicycleRenderPose, bicycleRiderOptions } from '../render/bicycle-presentation.js';
 import { renderer } from '../render/webgl-renderer.js';
 import { GhostFileError, loadFriendGhost } from '../replay/ghost.js';
 import { soloBudget } from '../ride/budget.js';
@@ -686,6 +686,7 @@ function rewindRide() {
 
 const seedAvailable = () => currentLocks().seedAvailable;
 const { initSeedDialog } = createSeedDialogController({
+  previewCourse: () => preview.event,
   ui,
   race,
   clearInput,
@@ -1191,20 +1192,17 @@ async function run() {
     } else if (firstPerson) riderMeshes = noRoute;
     else if (bicycle) {
       const angle = -.253 * (visual.steering + visual.vibration);
-      const phase=rider.pedalPhase??0, tuck=Math.round((rider.tuck??0)*256)/256, stand=Math.round((rider.stand??0)*256)/256;
-      const brakePitch=Math.round(visual.brakePitch*1024)/1024;
+      const options = bicycleRiderOptions(rider, visual, bicycle.bodyRoll);
       riderMeshes = bicycleRenderPose(ownBicycle, limbs, root, {
         turn: angle, travel: poseVisual.travel, skin: skinEntry.skin, body: skinEntry.bikeBodyMesh, forkTravel: bicycle.forkTravel,
-        options: { pedalPhase: phase, tuck, stand, footStep: rider.footStep, brakePitch, bodyRoll: bicycle.bodyRoll,
-          weightShift:Math.round((visual.weightShift ?? 0)*256)/256,
-          impact:Math.round(Math.max(0,Math.min(visual.frontTravel ?? 0,visual.rearTravel ?? 0))*1024)/1024 },
+        options,
       }).items;
-      tagHeight+=stand*.11-tuck*.16;
+      tagHeight+=options.stand*.11-options.tuck*.16;
     } else {
       const steer=visual.steering+visual.vibration;
       const rig=models.motorRigs.get(rider.vehicle);
       riderMeshes=poweredRiderPose(rig,root,{ steering:steer, brakePitch:visual.brakePitch,
-        frontTravel:visual.frontTravel, rearTravel:visual.rearTravel, weightShift:visual.weightShift,
+        frontTravel:visual.frontTravel, rearTravel:visual.rearTravel,
         travel:poseVisual.travel, footStep:rider.footStep, wheelTurn:rider.wheelTurn },skinEntry,limbs);
       tagHeight=rig.tagHeight;
     }

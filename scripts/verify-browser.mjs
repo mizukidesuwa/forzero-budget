@@ -282,6 +282,10 @@ try {
     })()`);
     for (const point of pixels) await click(point);
     assert.equal(await evaluate('__FORZERO__.ui.routeBuilderCode.value'), draft.code);
+    const preview = await evaluate('[__FORZERO__.ui.routeBuilderStatus.textContent, document.getElementById("routeMeter").max]');
+    assert.ok(preview[0].includes((draft.totalLength/1000).toFixed(2)));
+    assert.ok(preview[0].includes(String(draft.preview.gates.length-2)));
+    assert.equal(Number(preview[1]),20000);
     await evaluate('__FORZERO__.ui.routeBuildCopy.scrollIntoView({block:"nearest"})');
     await click(await evaluate(`(() => {
       const { x, y, width, height } = __FORZERO__.ui.routeBuildCopy.getBoundingClientRect();
@@ -332,8 +336,8 @@ try {
     },sessionId);
     const tap = async code => { await key(code,true); await key(code,false); };
     const bindings = () => evaluate(`(() => {
-      const {KeyI='KeyI',KeyK='KeyK'}=__FORZERO__.preferences.bindings ?? {};
-      return [KeyI,KeyK];
+      const {KeyW='KeyW',KeyS='KeyS'}=__FORZERO__.preferences.bindings ?? {};
+      return [KeyW,KeyS];
     })()`);
     const open = () => evaluate(`(() => {
       const f=__FORZERO__;
@@ -342,70 +346,76 @@ try {
       if (!panel.open) panel.querySelector('summary').click();
       if (!panel.open || !panel.getClientRects().length) throw Error('Keyboard bindings are unavailable');
     })()`);
-    const selectForward = () => evaluate(`(() => {
-      const button=document.querySelector('#bindingGrid button[data-binding=KeyI]');
-      if (!button.getClientRects().length || button.disabled) throw Error('Forward weight key cannot be selected');
+    const selectAccelerator = () => evaluate(`(() => {
+      if (document.querySelector('#bindingGrid [data-binding=KeyI], #bindingGrid [data-binding=KeyK]')) throw Error('Removed controls in keyboard bindings');
+      const button=document.querySelector('#bindingGrid button[data-binding=KeyW]');
+      if (!button.getClientRects().length || button.disabled) throw Error('Acceleration key cannot be selected');
       button.scrollIntoView({block:'center'});
       button.focus();
       button.click();
     })()`);
     const closePanel = () => evaluate('__FORZERO__.closeSettings()');
-    const drive = async (code,shift) => {
+    const drive = async (code,expected) => {
+      const state = () => evaluate(`(() => {
+        const d=__FORZERO__.updateDrive();
+        return [d.gas,d.brake,d.steering,d.sprint,'weightShift' in d];
+      })()`);
       await key(code,true);
       try {
-        assert.equal(await evaluate('__FORZERO__.updateDrive().weightShift'),shift,'Weight input from '+code);
+        assert.deepEqual(await state(),[expected===1,expected===-1,0,false,false],'Drive input from '+code);
       } finally { await key(code,false); }
-      assert.equal(await evaluate('__FORZERO__.updateDrive().weightShift'),0,'Weight releases with '+code);
+      assert.deepEqual(await state(),[false,false,0,false,false],'Release '+code);
     };
-    assert.deepEqual(await bindings(),['KeyI','KeyK']);
+    assert.deepEqual(await bindings(),['KeyW','KeyS']);
     await open();
     try {
-      await selectForward();
+      await selectAccelerator();
       await tap('KeyU');
-      assert.deepEqual(await bindings(),['KeyU','KeyK']);
+      assert.deepEqual(await bindings(),['KeyU','KeyS']);
       await closePanel();
       await reload();
-      assert.deepEqual(await bindings(),['KeyU','KeyK'],'Custom keyboard controls must survive reload');
+      assert.deepEqual(await bindings(),['KeyU','KeyS'],'Custom keyboard controls must survive reload');
       await evaluate('__FORZERO__.stage.focus()');
-      await drive('KeyI',0);
-      await key('KeyW',true);
+      await drive('KeyW',0);
       await key('KeyA',true);
       try {
-        await wait('__FORZERO__.updateDrive().gas && __FORZERO__.updateDrive().steering<0','W+A did not engage');
+        await wait('!__FORZERO__.updateDrive().gas && __FORZERO__.updateDrive().steering<0','A should only steer');
         await key('KeyU',true);
         assert.deepEqual(await evaluate(`(() => {
-          const d=__FORZERO__.updateDrive(); return [d.gas,d.steering<0,d.weightShift];
-        })()`),[true,true,1],'Remapped weight must work during a powered left turn');
+          const d=__FORZERO__.updateDrive(); return [d.gas,d.steering<0,d.gasPressure];
+        })()`),[true,true,1],'Remapped throttle must work during a powered left turn');
       } finally {
-        for (const code of ['KeyU','KeyA','KeyW']) await key(code,false);
+        for (const code of ['KeyU','KeyA']) await key(code,false);
       }
       await open();
-      await selectForward();
+      await selectAccelerator();
       await tap('Escape');
       await tap('KeyJ');
       assert.equal(await evaluate('__FORZERO__.ui.settingsDialog.open'),true,'Escape cancels capture only');
-      assert.deepEqual(await bindings(),['KeyU','KeyK'],'A cancelled capture must ignore the next key');
-      await selectForward();
-      await tap('KeyK');
+      assert.deepEqual(await bindings(),['KeyU','KeyS'],'A cancelled capture must ignore the next key');
+      await selectAccelerator();
+      await tap('KeyS');
       assert.ok(await evaluate('document.getElementById("swapBinding").getClientRects().length>0'),'Conflict must offer a swap');
-      assert.deepEqual(await bindings(),['KeyU','KeyK'],'Do not swap before confirmation');
+      assert.deepEqual(await bindings(),['KeyU','KeyS'],'Do not swap before confirmation');
       await evaluate('document.getElementById("swapBinding").click()');
-      assert.deepEqual(await bindings(),['KeyK','KeyU'],'The two actions must exchange bindings');
+      assert.deepEqual(await bindings(),['KeyS','KeyU'],'The two actions must exchange bindings');
       await closePanel();
-      await drive('KeyK',1);
+      await drive('KeyS',1);
       await drive('KeyU',-1);
     } finally {
       await open();
       await evaluate('document.getElementById("resetBindings").click()');
       await closePanel();
     }
-    assert.deepEqual(await bindings(),['KeyI','KeyK']);
+    assert.deepEqual(await bindings(),['KeyW','KeyS']);
     await reload();
-    assert.deepEqual(await bindings(),['KeyI','KeyK'],'Default bindings must persist after reset');
+    assert.deepEqual(await bindings(),['KeyW','KeyS'],'Default bindings must persist after reset');
     await evaluate('__FORZERO__.stage.focus()');
     await drive('KeyU',0);
-    await drive('KeyI',1);
-    await drive('KeyK',-1);
+    await drive('KeyW',1);
+    await drive('KeyS',-1);
+    await drive('KeyI',0);
+    await drive('KeyK',0);
     console.log('Keyboard rebinding, powered turns, cancellation, conflict swap and persisted reset passed.');
   }
 
@@ -560,16 +570,21 @@ try {
   const padInput = await evaluate(`(async () => {
     const { race, updateDrive, updateHud } = __FORZERO__;
     const buttons = Array.from({ length: 8 }, () => ({ pressed: false, value: 0 }));
-    buttons[6].value = .25;
-    buttons[7].value = .5;
+    const axes = [0,0,0,1];
     const read = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(updateDrive()))));
     Object.defineProperty(navigator, 'getGamepads', { configurable: true,
-      value: () => [{ mapping: 'standard', axes: [.56], buttons }] });
+      value: () => [{ mapping: 'standard', axes, buttons }] });
     try {
+      const idle = await read();
+      axes[0] = .56;
+      axes[3] = -1;
+      buttons[6].value = .25;
+      buttons[7].value = .5;
       const engaged = await read();
       delete navigator.getGamepads;
       const released = await read();
-      return [Math.round(engaged.steering * 100), engaged.gasPressure, engaged.brakePressure,
+      return [idle.steering, idle.gas, idle.brake, idle.sprint, 'weightShift' in idle || 'weightShift' in engaged,
+        Math.round(engaged.steering * 100), engaged.gasPressure, engaged.brakePressure,
         released.steering, released.gas, released.brake];
     } finally {
       delete navigator.getGamepads;
@@ -578,7 +593,8 @@ try {
     }
   })()`);
   await rpc('Emulation.setFocusEmulationEnabled', { enabled: false }, sessionId);
-  assert.deepEqual(padInput, [50, .5, .25, 0, false, false], 'Standard gamepad axes, analog triggers and disconnect');
+  assert.deepEqual(padInput, [0,false,false,false,false,50,.5,.25,0,false,false],
+    'Right stick stays idle, left stick and analog triggers engage then release on disconnect');
   await evaluate('__FORZERO__.race.freeRide();__FORZERO__.stage.focus()');
   await rpc('Input.dispatchKeyEvent', { type:'keyDown', key:'w', code:'KeyW' }, sessionId);
   try {
@@ -1625,7 +1641,7 @@ try {
       assert.equal(await evaluate("document.getElementById('hospitalRoute') === null"), true);
       assert.equal(await evaluate('__FORZERO__.ui.mapRouteBuild.hidden'), false);
       await evaluate('__FORZERO__.ui.mapRouteBuild.click()');
-      assert.match(await evaluate('__FORZERO__.ui.routeBuilderStatus.textContent'), /max 6000 m and 96 road segments/);
+      assert.match(await evaluate('__FORZERO__.ui.routeBuilderStatus.textContent'), /max 20000 m and 1024 road segments/);
       assert.equal(await evaluate('__FORZERO__.ui.routeBuildApply.disabled'), true);
       await evaluate('__FORZERO__.ui.mapReturn.click();__FORZERO__.ui.seedButton.click();__FORZERO__.ui.seedInput.select()');
       assert.equal(await evaluate('__FORZERO__.ui.seedInput.maxLength'), saveRules.ROUTE_RULES.maxCodeLength);
@@ -2329,11 +2345,11 @@ try {
     async function verifyTouchLayout(stick) {
       const mode = await evaluate(`(() => {
         const shown = selector => document.querySelector(selector).getClientRects().length > 0;
-        return [__FORZERO__.preferences.touchStick, shown('.touch-stick'), shown('.touch-weight'),
+        return [__FORZERO__.preferences.touchStick, shown('.touch-stick'), !!document.querySelector('.touch-weight'),
           ...['left','right','gas','brake','sprint'].map(name => shown('[data-drive='+name+']'))];
       })()`);
-      assert.deepEqual(mode,[stick,stick,stick,!stick,!stick,!stick,!stick,true],
-        'The stick and weight slider replace both direction buttons and both pedals while retaining the skill');
+      assert.deepEqual(mode,[stick,stick,false,!stick,!stick,!stick,!stick,true],
+        'Only the stick and skill should be present in stick mode');
     }
     async function switchTouchLayout(stick) {
       const state = await evaluate(`(async() => {
@@ -2455,8 +2471,7 @@ try {
         await globalThis.qaSceneReady();
       })()`);
     }
-    async function readTouchLoad(direction) {
-      await wait(`__FORZERO__.race.rider.suspension?.weightShift * ${direction} > .8`, 'Weight shift did not reach the rider');
+    async function readTouchLoad() {
       const state = await evaluate(`(() => {
         const f = __FORZERO__;
         f.updateHud();
@@ -2467,59 +2482,43 @@ try {
             right.getBoundingClientRect().left >= rail.right - 1)) throw Error('Hidden or reversed meter '+selector);
           return {labels:[left.textContent,right.textContent], position:knob.left+knob.width/2-rail.left, width:rail.width};
         };
-        return {en:document.documentElement.lang==='en', slider:bar('.touch-weight'), meter:bar('#axleLoad'),
+        return {en:document.documentElement.lang==='en', meter:bar('#axleLoad'),
           load:Math.round(100*f.race.rider.frontLoad), css:document.getElementById('axleLoad').style.getPropertyValue('--load')};
       })()`);
-      const {en, slider, meter, load, css} = state;
-      assert.deepEqual(slider.labels,en ? ['Back','Fwd'] : ['后移','前倾']);
-      assert.ok((slider.position-slider.width/2)*direction>0,'Weight slider must move with the thumb');
+      const {en, meter, load, css} = state;
       assert.deepEqual(meter.labels,[(en?'R ':'后 ')+(100-load)+'%',(en?'F ':'前 ')+load+'%']);
       assert.equal(css,load+'%');
       assert.ok(Math.abs(meter.position-meter.width*load/100)<1,'Load pointer must indicate the measured front load');
       return {load, pointer:meter.position/meter.width};
     }
     async function verifyTouchStick(straight) {
-      const {start, second, bar, position, heading} = await evaluate(`(() => {
+      const {start, second, skill, position, heading} = await evaluate(`(() => {
         const point = (selector,x,y,id) => {
           const area = document.querySelector(selector), rect = area.getBoundingClientRect();
           const p = {x:rect.left+rect.width*x,y:rect.top+rect.height*y,id};
           if (!area.contains(document.elementFromPoint(p.x,p.y))) throw Error(selector+' is obstructed');
           return p;
         };
-        const slider = document.querySelector('.touch-weight').getBoundingClientRect();
-        if (slider.width <= slider.height) throw Error('Weight control must be horizontal');
+        const skill = point('[data-drive=sprint]',.5,.5,32);
+        const center = point('.touch-stick',.5,.5,31);
+        if (Math.abs(center.y-skill.y)>1) throw Error('Skill and stick must be level');
         const rider = __FORZERO__.race.rider;
         return {start:point('.touch-stick',.64,.33,31),second:point('.touch-stick',.31,.64,31),
-          bar:point('.touch-weight',.5,.5,32),position:rider.position,heading:rider.heading};
+          skill,position:rider.position,heading:rider.heading};
       })()`);
       const touch = (type, touchPoints) => rpc('Input.dispatchTouchEvent',{type,touchPoints},sessionId);
       const move = (point,dx,dy=0) => ({...point,x:point.x+dx,y:point.y+dy});
-      const check = (steer,gas,brake,weight,label) => wait(`(() => {
+      const check = (steer,gas,brake,sprint,label) => wait(`(() => {
         const d = __FORZERO__.updateDrive();
         const match = (value,expected) => expected===0 ? value===0 : Math.abs(value-expected)<.08;
-        return match(d.steering,${steer}) && match(d.weightShift,${weight}) &&
+        return match(d.steering,${steer}) && d.sprint===Boolean(${sprint}) &&
           match(d.gasPressure,${gas}) && match(d.brakePressure,${brake}) &&
-          d.gas===${gas>0} && d.brake===${brake>0} && !d.sprint;
+          d.gas===${gas>0} && d.brake===${brake>0} && !('weightShift' in d);
       })()`, 'Touch stick: '+label);
       const remember = (selector,key) => evaluate(`document.querySelector('${selector}').addEventListener('touchstart',event=>{
         globalThis.${key}=Array.from(event.changedTouches).find(t=>event.currentTarget.contains(t.target));
       },{once:true,capture:true})`);
       const cancel = key => evaluate(`window.dispatchEvent(new TouchEvent('touchcancel',{changedTouches:[globalThis.${key}]}))`);
-
-      await touch('touchStart',[bar]);
-      await check(0,0,0,0,'pressing the weight bar starts at neutral');
-      await touch('touchMove',[move(bar,0,-36)]);
-      await check(0,0,0,0,'a vertical swipe on the weight bar must not change any input');
-      await touch('touchMove',[move(bar,-40)]);
-      await check(0,0,0,-1,'moving back alone must not brake or turn');
-      const rearward = await readTouchLoad(-1);
-      await touch('touchMove',[move(bar,40)]);
-      await check(0,0,0,1,'leaning forward alone must not accelerate or turn');
-      const forwardLoad = await readTouchLoad(1);
-      assert.ok(rearward.load<forwardLoad.load && rearward.pointer<forwardLoad.pointer,
-        'Dragging right from rear to front must increase front load and move the meter to the right');
-      await touch('touchEnd',[]);
-      await check(0,0,0,0,'lifting the right thumb returns weight to center');
 
       await touch('touchStart',[start]);
       await check(0,0,0,0,'an off-center press must start at neutral');
@@ -2527,50 +2526,54 @@ try {
       await evaluate('globalThis.qaSceneReady()');
       await check(0,0,0,0,'thumb jitter must leave both axes centered');
       await touch('touchMove',[move(start,0,-18)]);
-      await check(0,.5,0,0,'partial upward travel gives half throttle without shifting weight');
+      await check(0,.5,0,0,'partial upward travel gives half throttle without sprinting');
       const forward = move(start,2,-40);
       await touch('touchMove',[forward]);
       await check(0,1,0,0,'the left thumb alone can ride straight at full throttle');
-      await remember('.touch-weight','qaWeightTouch');
-      await touch('touchStart',[forward,bar]);
-      await check(0,1,0,0,'adding the other thumb must not disturb acceleration');
-      await touch('touchMove',[forward,move(bar,40)]);
-      await check(0,1,0,1,'lean forward without turning');
-      if (straight) await wait('__FORZERO__.race.rider.suspension?.weightShift>.35','Forward input did not reach the rider');
-      await touch('touchMove',[forward,move(bar,-40)]);
-      await check(0,1,0,-1,'move rearward without turning');
+      await remember('[data-drive=sprint]','qaSkillTouch');
+      await touch('touchStart',[forward,skill]);
+      await check(0,1,0,1,'sprinting must not disturb straight acceleration');
+      await wait('__FORZERO__.race.rider.speed>2.5','Sprint must move the rider');
+      const accelerating = await readTouchLoad();
       if (straight) {
-        await wait('__FORZERO__.race.rider.suspension?.weightShift<-.35','Rearward input did not reach the rider');
         const rider = await evaluate(`(() => {
           const {position,heading,steering} = __FORZERO__.race.rider;
           return {position,heading,steering};
         })()`);
         const x = rider.position[0]-position[0], z = rider.position[2]-position[2];
-        assert.equal(rider.steering,0,'Moving weight alone must not steer the front wheel');
+        assert.equal(rider.steering,0,'Sprinting alone must not steer the front wheel');
         assert.ok(Math.abs(Math.sin(rider.heading-heading))<.001 && x*Math.cos(heading)+z*Math.sin(heading)>0 &&
-          Math.abs(z*Math.cos(heading)-x*Math.sin(heading))<.01,'The rider should travel straight under power during both shifts');
+          Math.abs(z*Math.cos(heading)-x*Math.sin(heading))<.01,'The rider should travel straight under power with both thumbs down');
       }
-      await touch('touchMove',[move(start,22,-18),move(bar,22)]);
-      await check(.5,.5,0,.5,'intermediate travel gives independent analog input');
-      await touch('touchMove',[move(start,50),bar]);
-      await check(1,0,0,0,'horizontal turn without changing speed or weight');
-      await touch('touchMove',[move(start,0,18),bar]);
+      await touch('touchMove',[move(start,0,34),skill]);
+      await check(0,0,1,1,'braking takes priority over sprint throttle');
+      await wait('__FORZERO__.race.rider.frontLoad>'+(accelerating.load+5)/100,'Braking must load the front wheel');
+      const braking = await readTouchLoad();
+      assert.ok(braking.load>accelerating.load && braking.pointer>accelerating.pointer,
+        'The load meter must move toward the front wheel under braking');
+      await touch('touchMove',[move(start,-44,-40),skill]);
+      await check(-1,1,0,1,'combine a left turn and throttle with sprint');
+      await cancel('qaSkillTouch');
+      await check(-1,1,0,0,'cancelling the skill preserves steering and throttle');
+      await touch('touchMove',[move(start,22,-18),skill]);
+      await check(.5,.5,0,0,'intermediate travel gives independent analog input');
+      await touch('touchMove',[move(start,50),skill]);
+      await check(1,0,0,0,'horizontal turn without changing speed');
+      await touch('touchMove',[move(start,0,18),skill]);
       await check(0,0,.5,0,'partial downward travel gives half brake');
-      await touch('touchMove',[move(start,0,34),bar]);
-      await check(0,0,1,0,'pulling down brakes without changing weight');
-      await touch('touchMove',[move(start,-44,-40),move(bar,40)]);
-      await check(-1,1,0,1,'combine a left turn and throttle with a forward shift');
-      await cancel('qaWeightTouch');
-      await check(-1,1,0,0,'cancelling the slider preserves steering and throttle');
+      await touch('touchMove',[move(start,0,34),skill]);
+      await check(0,0,1,0,'pulling down gives full brake');
       await touch('touchEnd',[]);
       await check(0,0,0,0,'lifting both fingers clears all inputs');
       await remember('.touch-stick','qaStickTouch');
-      await touch('touchStart',[second,bar]);
+      await touch('touchStart',[second]);
       await check(0,0,0,0,'each new press sets its own origin');
-      await touch('touchMove',[move(second,48,-38),move(bar,40)]);
-      await check(1,1,0,1,'combine a right turn and throttle with a forward shift');
+      await touch('touchStart',[second,skill]);
+      await check(0,1,0,1,'skill supplies throttle with a neutral stick');
+      await touch('touchMove',[move(second,48,-38),skill]);
+      await check(1,1,0,1,'combine a right turn and throttle with sprint');
       await cancel('qaStickTouch');
-      await check(0,0,0,1,'cancelling the stick preserves the weight input alone');
+      await check(0,1,0,1,'cancelling the stick preserves the skill alone');
       await touch('touchEnd',[]);
       await check(0,0,0,0,'releasing the other thumb returns to neutral');
     }
@@ -2609,9 +2612,9 @@ try {
       vertical[0].y -= 80;
       await touch('touchMove',vertical);
       assert.deepEqual(await evaluate(`(() => {
-        const {steering,weightShift,gas} = __FORZERO__.updateDrive();
-        return [steering,weightShift,gas];
-      })()`),[-1,0,true],'Dragging a direction button vertically must not shift weight');
+        const {steering,sprint,gas} = __FORZERO__.updateDrive();
+        return [steering,sprint,gas];
+      })()`),[-1,false,true],'Dragging a direction button vertically must not sprint');
       await touch('touchMove',both(0));
       await touch('touchMove', both(2));
       assert.equal(await evaluate('__FORZERO__.updateDrive().steering'), -1, 'Small finger movement stays in the dead zone');

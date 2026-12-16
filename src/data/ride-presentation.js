@@ -11,8 +11,6 @@ export const bicycleMotion = Object.freeze({
   standRise: .165,
   brakeShift: .080,
   brakeRelief: .16,
-  shiftReach: .084,
-  shiftPitch: -.135,
   landingFlex: 1.35,
   fullBrakePitch: rideFeedback.brakePitchMax,
 });

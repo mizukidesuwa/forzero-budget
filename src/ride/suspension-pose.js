@@ -2,16 +2,15 @@
 import { clamp, multiply, placement, scale, subtract, transform } from '../core/math.js';
 import { suspension } from '../data/dynamics.js';
 
-/** @typedef {{brakePitch?:number, frontTravel?:number, rearTravel?:number, weightShift?:number}} Motion
+/** @typedef {{brakePitch?:number, frontTravel?:number, rearTravel?:number}} Motion
  * @typedef {'trail'|'ebike'|'chair'} PoweredKind */
 
 /** Pitch about the foot supports. The hands are fitted to the inverse pose.
  * @param {PoweredKind} kind @param {Motion} motion */
 export function supportMotion(kind, motion) {
   if (kind === 'chair') return 0;
-  const shift = suspension[kind].bodyShift * (motion.weightShift ?? 0);
   const landing = Math.max(0, Math.min(motion.frontTravel ?? 0, motion.rearTravel ?? 0));
-  return clamp((motion.brakePitch ?? 0) + shift + landing * .6, -.155, .165);
+  return clamp((motion.brakePitch ?? 0) + landing * .6, -.155, .165);
 }
 
 /** The hubs and lower fork stay in contact space. Rotate the sprung frame

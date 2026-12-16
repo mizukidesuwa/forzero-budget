@@ -385,7 +385,8 @@ try {
   const hk=JSON.parse(await readFile(join(import.meta.dirname,'../src/world/maps/packs/tai-tam-tuk.json'),'utf8'));
   registerBundledMapPackage(hk);
   const maps=mapDefinitions();
-  assert.deepEqual(maps.map(m=>m.id).sort(),['gdut','shunde','shunde2','tai-tam-tuk','whut','zzu'],'6.0 official map IDs');
+  assert.deepEqual(maps.map(m=>m.id).sort(),
+    ['bloomsbury','gdut','shunde','shunde2','tai-tam-tuk','whut','yuehai','zzu'],'6.0 official map IDs');
   report.rollback=interruptedUpload(maps[0].id);
   for (const map of maps) {
     report.current=map.id;

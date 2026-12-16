@@ -110,7 +110,7 @@ export function planVerification(files, read = () => [null, null], { release = f
   let sourceChanged = false;
   let lint = false;
   for (const file of files) {
-    if (docsOrConfig.test(file) || file === 'SIX.json' || planFiles.has(file) || versionOnly(file, files, read)) continue;
+    if (docsOrConfig.test(file) || planFiles.has(file) || versionOnly(file, files, read)) continue;
     if (lintSettings.test(file)) {
       lint = true;
       if (!release) selected.add('lint-rules');

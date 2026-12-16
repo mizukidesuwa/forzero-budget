@@ -477,13 +477,12 @@ export function bicycleBodyTransform(pose) {
   const hip = [-.222, .99, 0];
   // The signed pitch already travels through limb fitting and local replays.
   const brake = clamp((pose.brakePitch ?? 0) / bicycleMotion.fullBrakePitch, -.5, 1);
-  const weight = pose.weightShift ?? 0, flex = (pose.impact ?? 0) * bicycleMotion.landingFlex;
-  const shift = [pose.tuck * bicycleMotion.tuckReach + pose.stand * .070 - brake * bicycleMotion.brakeShift + weight * bicycleMotion.shiftReach,
+  const flex = (pose.impact ?? 0) * bicycleMotion.landingFlex;
+  const shift = [pose.tuck * bicycleMotion.tuckReach + pose.stand * .070 - brake * bicycleMotion.brakeShift,
     pose.bob + pose.stand * bicycleMotion.standRise - flex * (.32 + pose.stand * .68), 0];
   return multiply(
     placement(add(hip, shift), pose.bodyRoll ?? 0, 0,
-      bicycleMotion.tuckPitch * pose.tuck + .055 * pose.stand + brake * bicycleMotion.brakeRelief +
-      weight * bicycleMotion.shiftPitch - flex * 1.7),
+      bicycleMotion.tuckPitch * pose.tuck + .055 * pose.stand + brake * bicycleMotion.brakeRelief - flex * 1.7),
     placement(scale(hip, -1)),
   );
 }
@@ -913,7 +912,7 @@ export function movingParts(distance, steerTransform, grip = grips, rider, shape
   const tuck = rider?.tuck ?? 0, stand = rider?.stand ?? 0;
   const bob = .009 * Math.cos(spin * 2) + stand * .012 * Math.sin(spin);
   const bodyPose = bicycleBodyTransform({ tuck, stand, bob, brakePitch: rider?.brakePitch, bodyRoll: rider?.bodyRoll,
-    weightShift: rider?.weightShift, impact: rider?.impact });
+    impact: rider?.impact });
   const standard = !rider?.skin || isEverydayRider(rider.skin);
   if (standard || rider.skin.model?.parts?.length) {
     emitBicycleCranks(shape, spin);

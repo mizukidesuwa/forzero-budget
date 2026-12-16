@@ -4,8 +4,9 @@
 
 ## 先骑哪一段
 
-- [独立伦敦版](../../../../dist-v2/bloomsbury/index.html)从 UCL 主庭院出发，存储前缀为 `lab-6-bloomsbury-p6`。[常规版](../../../../dist-v2/desktop/index.html)从香港出发，站旁选「伦敦 UCL」，可选择主庭院或 13 个地面车站。返程记住上次出发站。按 M 看地图，按 V 切换视角。
-- 去「菜单 → 赛事中心」选择单人计时。[A/B 双线导览](../../../../dist-v2/bloomsbury/guide.svg)右下角放大了 Malet Place 街口。B 线经过 Chenies Mews，在 Torrington Place 左转进铁校门。工程部玻璃门在左手边，沿路直行。穿过铁门后只走室外。
+- 在仓库根目录运行 `npm run build`，打开 `dist-v2/desktop/index.html` 从香港出发。站旁选「伦敦 UCL」，可选择主庭院或 13 个地面车站。返程记住上次出发站。按 M 看地图，按 V 切换视角。
+- 运行 [独立伦敦版构建脚本](../../../../scripts/build-bloomsbury.mjs) `node scripts/build-bloomsbury.mjs` 后，打开 `dist-v2/bloomsbury/index.html` 从 UCL 主庭院出发，存储前缀为 `lab-6-bloomsbury-p6`。
+- 去「菜单 → 赛事中心」选择单人计时。构建生成的 A/B 双线导览 `dist-v2/bloomsbury/guide.svg` 右下角放大了 Malet Place 街口。B 线经过 Chenies Mews，在 Torrington Place 左转进铁校门。工程部玻璃门在左手边，沿路直行。穿过铁门后只走室外。
 - 车站和楼宇禁用室内穿行。初版 `mews` 穿楼赛线已经撤销。新路线使用独立 ID `malet`，旧路线码不会被解读为新赛线。路灯、门柱、站口围栏和树干有碰撞。下雨仍按全局天气渲染，雨棚下不承诺实现局部遮雨。
 
 | 导览 | 路线 | 长度和门数 | 试骑码 |

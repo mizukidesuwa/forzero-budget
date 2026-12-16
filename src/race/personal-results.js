@@ -16,7 +16,7 @@ import { canonicalRouteKey } from './route-key.js';
 /** @typedef {'author'|'gold'|'silver'|'bronze'} AwardTier */
 /** @typedef {Record<AwardTier, number>} AwardThresholds */
 /** @typedef {{ attemptId: string, time: number, tier: AwardTier, thresholds: AwardThresholds, revision: string }} RaceMedal */
-/** @typedef {CompetitionConditions & { schemaVersion: 1, routeRef: RouteRef, attemptId: string, parts: Record<string, string>, personalEligible: true, medalEnvironmentKey: string }} ScoreEvidence */
+/** @typedef {CompetitionConditions & { schemaVersion: 1, routeRef: RouteRef, attemptId: string, parts: Record<string, string>, personalEligible: true, raceMetres?: number, medalEnvironmentKey: string }} ScoreEvidence */
 /** @typedef {{ time: number, splits: number[], samples: number[][], vehicle: string, environment: string, score: ScoreEvidence, medals: RaceMedal[], [key: string]: any }} ScoredRun */
 /** @typedef {{ run: ScoredRun, conditions: CompetitionConditions, reason: string, medals: RaceMedal[] }} ReadScore */
 
@@ -120,9 +120,11 @@ export function readGroupedPersonalResult(raw, key, currentEvent) {
   try {
     const run = /** @type {ScoredRun} */ (JSON.parse(raw));
     const score = run?.score;
+    const workshop = score?.routeRef?.source==='network';
+    const limit = recordingRules(conditions.vehicle,workshop,score?.raceMetres).limit;
     if (!score || score.schemaVersion !== 1 || score.personalEligible !== true || !score.attemptId ||
         run.unranked || run.blind || run.vehicle !== conditions.vehicle || run.environment !== score.environmentKey ||
-        !Object.hasOwn(tuning.prices, conditions.vehicle) || run.time > recordingRules(conditions.vehicle,score.routeRef?.source==='network').limit ||
+        !Object.hasOwn(tuning.prices, conditions.vehicle) || !(run.time <= limit) ||
         score.budgetClass !== undefined && !isBudgetClass(score.budgetClass) ||
         scoreGroupKey('personal', score) !== scoreGroupKey('personal', conditions) ||
         !validResultTiming(run.time, run.splits) || !Array.isArray(run.samples) ||
@@ -137,7 +139,7 @@ export function readGroupedPersonalResult(raw, key, currentEvent) {
     if (!ref || ref.campus !== conditions.mapId || ref.mapRevision !== conditions.mapRevision || ref.layout !== conditions.layout) return null;
     const allowedMedals = !reason && score.medalEnvironmentKey === score.environmentKey && Array.isArray(run.medals)
       ? mergeRaceMedals(run.medals.filter(receipt => receipt?.time >= run.time &&
-          receipt.time <= recordingRules(conditions.vehicle,score.routeRef?.source==='network').limit &&
+          receipt.time <= limit &&
           awardTier(receipt.time, receipt.thresholds) === receipt.tier))
       : [];
     if (!mapDefinition(conditions.mapId, conditions.mapRevision)) reason ||= '地图修订未安装';
@@ -151,6 +153,7 @@ export function readGroupedPersonalResult(raw, key, currentEvent) {
       }
       if (!event) reason ||= '赛道布局未核实';
       else {
+        if (workshop && run.time > recordingRules(conditions.vehicle,true,event.length).limit) return null;
         if (!validResultTiming(run.time,run.splits,event.gates.length)) return null;
         if (verifiedHistoricalTraffic(event,conditions.environmentKey)) reason||='旧版车流';
         else if (!rideEnvironmentFromKey(event,score.environmentKey)) return null;

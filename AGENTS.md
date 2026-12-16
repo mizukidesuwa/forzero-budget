@@ -1,6 +1,6 @@
 # FORZERO 开发指导
 
-本文件是唯一强制指导。6.0 使用 JS 和自研 WebGL2，5.x 留作对照。先按任务查[工程索引](FORZERO-WORK-GUIDE.md)相关行。玩家功能读 README.md，追溯决策查[架构规划](src/runtime/PLAN.md)，近期回归、兼容或发行按关键词查 CHANGELOG.md。
+本文件是唯一强制指导。6.0 沿用 JS 和自研 WebGL2，5.x 只作对照。先按任务查[工程索引](FORZERO-WORK-GUIDE.md)。玩家功能查 [README](README.md)，决策查[架构规划](src/runtime/PLAN.md)，回归、兼容和发行查 [CHANGELOG](CHANGELOG.md)。
 
 ## 阅读范围
 
@@ -8,7 +8,7 @@
 
 ## 修改原则
 
-- 保持 JS。新增或大改纯规则、状态机和协议时首行写 `// @ts-check`，用 JSDoc 定义公开契约。不得移除检查、压制类型错误、弱化断言或重采基线掩盖差异。
+- 新增或大改纯规则、状态机和协议时用 JSDoc 定义公开契约。未纳入 [lint](eslint.config.mjs) 的这类模块也要在首行写 `// @ts-check`。不得移除检查、压制类型错误、弱化断言或重采基线掩盖差异。
 - 参数与两端共享规则放 src/data/。跨模块传受限接口。入口只装配和调度，业务不放 worldState.hooks。改 src/ui/app.js 按职责增量抽取并验浏览器。地图和联机大文件按收益拆分。界面按玩家路径验窗口、全屏和触屏。
 
 ## 按任务查阅
@@ -20,5 +20,5 @@
 ## 验收与收尾
 
 - [按文件选测](FORZERO-WORK-GUIDE.md#按文件运行检查)，补验调用入口和共享契约。源码跑 lint、typecheck、build，运行时加 runtime-architecture。仅文档、工作流或版本标识做相应静态检查。共享构建链或影响不明时扩大回归。
-- 能判定的约束交给脚本，按[验证摘要](FORZERO-WORK-GUIDE.md#验证摘要)取结果。性能和基线变更按[性能对照](FORZERO-WORK-GUIDE.md#性能对照)。验后在 CHANGELOG.md 顶部记路径、命令、结果及基线变化原因，不写调试过程。新增目录、玩法或验证脚本同步索引。
-- [发行与存档](FORZERO-WORK-GUIDE.md#发行与存档)按白名单导出，公开同步前核对 remote 和暂存清单。不得覆盖或上传 save/、player-data.json、旧链归档、调试和临时构建。
+- 按[验证摘要](FORZERO-WORK-GUIDE.md#验证摘要)取结果。性能和基线变更按[性能对照](FORZERO-WORK-GUIDE.md#性能对照)。验后在 CHANGELOG.md 顶部记路径、命令、结果及基线变化原因，不写调试过程。新增目录、玩法或验证脚本同步索引。
+- [发行与存档](FORZERO-WORK-GUIDE.md#发行与存档)按白名单导出。公开同步前执行维护者流程，核对 remote 和暂存清单。不得覆盖或上传 save/、player-data.json、旧链归档、调试和临时构建。

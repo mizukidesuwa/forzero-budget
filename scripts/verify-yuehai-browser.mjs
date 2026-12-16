@@ -43,7 +43,7 @@ async function capture(name, campus = 'yuehai') {
   const controls = name === 'map' ? ['#mapReturn', '#mapLocate'] :
     name === 'race-setup' ? ['#startTrial'] : state.phase === 'free' ? ['#miniButton', '#menuButton'] : [];
   if (['desktop', 'fullscreen', 'travel-yuehai', 'portrait'].includes(name)) controls.push('#stationShortcut');
-  if (['portrait', 'landscape', 'resume'].includes(name)) controls.push('.touch-stick', '.touch-weight');
+  if (['portrait', 'landscape', 'resume'].includes(name)) controls.push('.touch-stick', '[data-drive=sprint]');
   await checkInterface(name, controls);
   await shot(join(out, name + '.png'));
   checks.push({ name, ...state });
@@ -239,7 +239,7 @@ async function touchRide() {
   await capture('portrait');
   await resize(844, 390, true);
   await wait('innerWidth > innerHeight');
-  await checkInterface('landscape station', ['#stationShortcut', '#miniButton', '.touch-stick', '.touch-weight']);
+  await checkInterface('landscape station', ['#stationShortcut', '#miniButton', '.touch-stick', '[data-drive=sprint]']);
   const stick = await evaluate(`(() => {
     window.originPoint = f.race.rider.position.slice();
     const el = document.querySelector('.touch-stick'), r = el.getBoundingClientRect();

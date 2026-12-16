@@ -1,19 +1,46 @@
 // @ts-check
-import { routeRules } from '../data/routes.js';
+import { workshopDurationMs } from '../data/routes.js';
 import { MAX_RUN_MS, SAMPLE_MS } from '../core/clock.js';
 import { dot, lerpPoint, mix, subtract } from '../core/math.js';
 import { maxBikeSpeed, vehicleChoices } from '../ride/vehicles.js';
 import { rideElevation } from '../world/query.js';
+import { poseJump } from './pose-jump.js';
 
 export const MAX_REPLAY_SAMPLES = 8200;
 
-/** @param {string} vehicle @param {boolean} [workshop] */
-export function recordingRules(vehicle,workshop=false) {
+/** Prefer interpolating straights over losing direction changes. Remove only
+ * non-adjacent poses in one pass so that both interpolation anchors survive.
+ * @param {number[][]} frames Chronological packed workshop poses.
+ * @returns {number[][]} Always retains the first and the latest pose.
+ */
+export function compactWorkshopReplay(frames) {
+  const candidates=[];
+  for(let i=1;i<frames.length-1;i++) {
+    const a=frames[i-1],b=frames[i],c=frames[i+1];
+    const span=c[0]-a[0], t=(b[0]-a[0])/span;
+    const dx=b[1]-mix(a[1],c[1],t), dz=b[3]-mix(a[3],c[3],t);
+    const speed=b[5]-mix(a[5],c[5],t);
+    const error=dx*dx+dz*dz+.01*speed*speed+(span/4000)**2+
+      (poseJump(a,b)||poseJump(b,c)?1e6:0);
+    candidates.push({i,error});
+  }
+  candidates.sort((a,b)=>a.error-b.error);
+  const remove=new Uint8Array(frames.length);
+  let remaining=Math.floor(frames.length/3);
+  for(const {i} of candidates) {
+    if(!remaining) break;
+    if(!remove[i-1]&&!remove[i+1]) { remove[i]=1; remaining--; }
+  }
+  return frames.filter((_,i)=>!remove[i]);
+}
+
+/** @param {string} vehicle @param {boolean} [workshop] @param {number} [metres] Total race distance, including all laps. */
+export function recordingRules(vehicle,workshop=false,metres=0) {
   const choice = /** @type {{ recordLimit?: number, recordInterval?: number } | undefined} */ (
     /** @type {Record<string, any>} */ (vehicleChoices)[vehicle]
   );
   return {
-    limit: workshop ? routeRules.workshopTimeMs : choice?.recordLimit ?? MAX_RUN_MS,
+    limit: workshop ? workshopDurationMs(metres) : choice?.recordLimit ?? MAX_RUN_MS,
     interval: choice?.recordInterval ?? SAMPLE_MS,
   };
 }
@@ -104,7 +131,13 @@ export function referenceCornerScores(event, record, vehicle = 'bike') {
     const earliest = (record.splits[i - 1] ?? 0) - 350;
     const latest = record.splits[i] + 350;
     const samples = record.samples;
-    for (let j = 1; j < samples.length; j++) {
+    let lo=1,hi=samples.length;
+    while(lo<hi) {
+      const mid=(lo+hi)>>>1;
+      if(samples[mid][0]<earliest) lo=mid+1;
+      else hi=mid;
+    }
+    for (let j = lo; j < samples.length; j++) {
       const a = samples[j - 1], b = samples[j];
       if (b[0] < earliest) continue;
       if (a[0] > latest) break;

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { driveFixedCourse } from './lib/drive-fixed-course.mjs';
 import * as game from '../src/test-exports.js';
 import { Readable, Writable } from 'node:stream';
-import { routeRules } from '../src/data/routes.js';
+import { workshopDurationMs, routeRules } from '../src/data/routes.js';
 import { districtChaseRules, districtScene } from '../src/data/modes.js';
 import { districtChaseContact, evaluateDistrictChase } from '../src/race/district-chase.js';
 import { advanceOnlineChaseLock } from '../src/race/online-chase.js';
@@ -32,10 +32,13 @@ import {
   makeNetworkCourse,
   makeSeedCourse,
 } from '../src/test-exports.js';
+import { onlineRoutePayload, findOnlineCourse, encodeOnlinePose, receiveOnlinePose } from '../src/online/room-session.js';
+import { MAX_REPLAY_SAMPLES } from '../src/replay/replay-core.js';
 import { createRideServer } from '../server/server.mjs';
 import serverRouteRules from '../server/route-rules.cjs';
 import { getCourseVariant } from '../src/race/course-variants.js';
 import { ghostCourseKey, loadFriendGhost, makeGhostFile, readGhostFile } from '../src/replay/ghost.js';
+import { workshopStations } from '../src/world/workshop-course.js';
 import { createWorldQuery } from '../src/world/query.js';
 
 const backing = new Map();
@@ -246,11 +249,55 @@ setStorage({
   }
 }
 
+// A dense survey must not dictate the split count. Endpoints and preview use
+// the same joined path as the race. Guard both directions of a sharp exit.
+{
+  const options={networkFor:networkForCampus,makeNetworkCourse};
+  const draft=buildCustomNetworkRoute('bloomsbury',['-262,236.5','295,437.8']);
+  assert.equal(draft.edges.length,34);
+  const {event}=resolveRouteRef(draft.code,options);
+  assert.equal(Math.round(event.length),draft.totalLength);
+  assert.deepEqual(draft.preview.gates,event.gates.map(g=>g.p));
+  assert.equal(event.gates.length,8);
+  const exit=event.gates.filter(g=>g.distance>420 && g.distance<480);
+  assert.equal(exit.length,1);
+  assert.ok(exit[0].distance>=450 && exit[0].distance<=466);
+  const london=buildCustomNetworkRoute('bloomsbury',
+    '-551.7,876.8 -727.5,10.2 741.2,-751.2 1500.3,648 182.6,843.8 557,102.4 -551.7,876.8'.split(' '));
+  assert.ok(london.valid && london.totalLength>8500 && london.edges.length>250 && london.code.length>2048);
+  assert.equal(serverRouteRules.encodeRoute(serverRouteRules.parseRouteCode(london.code)),london.code);
+  const base=resolveRouteRef(london.code,options).event;
+  for(const direction of ['forward','reverse']) {
+    const race=getCourseVariant(base,{direction});
+    assert.equal(race.gates.length,london.preview.gates.length);
+    for(const [i,g] of race.gates.entries()) {
+      if(!i) continue;
+      const gap=g.distance-race.gates[i-1].distance;
+      assert.ok(gap>=(i===1 || i===race.gates.length-1?40:45) && gap<=250);
+      if(i===race.gates.length-1) continue;
+      const a=game.courseFrame(race.path,g.distance-4).f,b=game.courseFrame(race.path,g.distance+4).f;
+      assert.ok(a[0]*b[0]+a[2]*b[2]>Math.cos(Math.PI/12),'gate in bend '+i);
+    }
+  }
+  const straight=travelTable([[0,0,0],[510,0,0]]);
+  assert.equal(workshopStations(straight,1).length,5);
+  const corner=travelTable([[0,0,0],[100,0,0],[100,0,120]]);
+  const forward=workshopStations(corner,1),backward=workshopStations(corner,-1,forward);
+  assert.ok(forward[1]>=115&&forward[1]<=125 && backward[1]>=135&&backward[1]<=145);
+  const bends=travelTable([[0,0,0],[100,0,0],[100,0,10],[225,0,10]]);
+  const gates=workshopStations(bends,1);
+  assert.ok(gates.length===3 && gates[1]>120);
+  const block=travelTable([[0,0,0],[120,0,0],[120,0,80],[0,0,80]]);
+  assert.ok(workshopStations(block,1).some(d=>d>120&&d<200),'missing gate on the far side of the block');
+}
+
 // Long workshop routes need to fit both the map bounds and the shared R1 limits.
 const szuLoop = ['eastTeach', 'eastHosp', 'eastCentre', 'hospital', 'eastSpine'];
 const longWaypoints = Array.from({ length: routeRules.maxEdges + 2 }, (_, i) => szuLoop[i % szuLoop.length]);
-const longDraft = buildCustomNetworkRoute('szu', longWaypoints.slice(0, -1));
-assert.equal(longDraft.maximum, 6000);
+const longDraft = buildCustomNetworkRoute('szu', longWaypoints.slice(0, 97));
+assert.equal(longDraft.maximum, 20000);
+assert.equal(routeRules.maxEdges,1024);
+assert.equal(routeRules.maxCodeLength,12288);
 assert.equal(longDraft.edges.length, 96);
 assert.ok(longDraft.valid && longDraft.totalLength > 1080 && longDraft.code.length > 256, longDraft.error);
 assert.deepEqual(parseRouteCode(longDraft.code).edges, longDraft.edges);
@@ -262,16 +309,47 @@ assert.equal(Math.round(longCourse.event.length), longDraft.totalLength);
 const tooManyEdges = buildCustomNetworkRoute('szu', longWaypoints);
 assert.equal(tooManyEdges.valid, false);
 assert.equal(tooManyEdges.code, null);
-assert.match(tooManyEdges.error, /97.*96/);
+assert.match(tooManyEdges.error, /1025.*1024/);
 
 const uclLoop = ['endsleighGordon', 'endsleighTaviton', 'endsleighStreetN', 'gordonNE', 'tavitonGordon', 'gordonNW'];
-const tooFar = buildCustomNetworkRoute('ucl', [...Array.from({ length: 14 }, () => uclLoop).flat(), uclLoop[0]]);
+const tooFar = buildCustomNetworkRoute('ucl', [...Array.from({ length: 48 }, () => uclLoop).flat(), uclLoop[0]]);
 assert.equal(tooFar.valid, false);
 assert.equal(tooFar.code, null);
-assert.match(tooFar.error, /超出上限（6000 米）/);
+assert.match(tooFar.error, /超出上限（20000 米）/);
 assert.ok(tooFar.edges.length < routeRules.maxEdges, 'Mileage must be checked even within the edge budget');
 
-const oversizedEdges = longDraft.edges.map(edge => ({ ...edge, id: edge.id.padEnd(32, 'x') }));
+// A square split into exactly 1024 edges hits the two limits independently.
+for(const perimeter of [20000,20001]) {
+  const side=perimeter/4, points={};
+  for(let i=0;i<1024;i++) {
+    const d=i*perimeter/1024;
+    points['j'+i]=d<side?[d,0]:d<2*side?[side,d-side]:d<3*side?[3*side-d,side]:[0,perimeter-d];
+  }
+  const nodes=[...Object.keys(points),'j0'];
+  const roads=nodes.slice(1).map((id,i)=>{
+    const path=travelTable([points[nodes[i]],points[id]].map(([x,z])=>[x,0,z]),3.5);
+    return [path,'Street',nodes[i],id];
+  });
+  const network={...seedRoadNetwork(points,roads,{},160,routeRules.maxWorkshopLength),
+    revision:'bloomsbury-network-v1',approach:{gateInset:8,rollIn:5.2}};
+  const draft=buildCustomNetworkRoute('bloomsbury',nodes,network);
+  assert.equal(draft.edges.length,1024);
+  assert.equal(draft.valid,perimeter===20000);
+  if(draft.valid) {
+    assert.equal(workshopDurationMs(draft.totalLength*3),200*60000);
+    assert.ok(draft.preview.loop && draft.preview.gates.length<180);
+    assert.deepEqual(serverRouteRules.parseRouteCode(draft.code).edges,draft.edges);
+  } else assert.match(draft.error,/20001.*20000/);
+}
+
+const maxChain = Array.from({length:1024},()=>({id:'e4348r',direction:-1}));
+const maxCode = encodeRouteCode({...longDraft.route,edges:maxChain});
+assert.ok(maxCode && maxCode.length > 10000);
+assert.deepEqual(serverRouteRules.parseRouteCode(maxCode).edges,maxChain);
+assert.deepEqual(parseRouteCode(maxCode).edges,maxChain);
+assert.equal(serverRouteRules.parseRouteCode(maxCode+',e0~1'),null);
+assert.equal(parseRouteCode(maxCode+',e0~1'),null);
+const oversizedEdges = Array.from({length:routeRules.maxEdges},(_,i)=>longDraft.edges[i%longDraft.edges.length]).map(edge => ({ ...edge, id: edge.id.padEnd(32, 'x') }));
 const oversizedCode = longDraft.code.slice(0, longDraft.code.lastIndexOf('.') + 1) +
   oversizedEdges.map(edge => `${edge.id}~${edge.direction}`).join(',');
 assert.ok(oversizedCode.length > routeRules.maxCodeLength);
@@ -351,6 +429,27 @@ assert.equal(serverRouteRules.parseRouteCode(oversizedCode), null);
     const longRoom = await reqJson('POST', '/online/rooms', { name: '长路线验收', protocol: tuning190.protocol, format: 'bo1', route: longRoute });
     assert.equal(longRoom.room.route.code, longDraft.code);
     assert.deepEqual(longRoom.room.route.edges, longDraft.edges);
+
+    // Exercise an actual three-lap room, including the server deadline and re-import.
+    const stops=('south outerA east metro westJoin cricket culture cs '.repeat(3)+'south').split(' ');
+    const extra=buildCustomNetworkRoute('gdut',stops);
+    const race=getCourseVariant(makeNetworkCourse(extra.route),{direction:'forward',laps:3});
+    const payload=onlineRoutePayload(race);
+    const create={name:'Endurance',protocol:tuning190.protocol,format:'bo1',route:payload};
+    await reqJson('POST','/online/rooms',{...create,route:{...payload,raceMetres:60001}},null,400);
+    const host=await reqJson('POST','/online/rooms',create);
+    const url='/online/rooms/'+host.room.code;
+    const stream=player=>emitReq('GET',url+'/events?id='+player.id+'&token='+player.token);
+    const client=stream(host);
+    const guest=await reqJson('POST','/online/rooms',{name:'Visitor',protocol:tuning190.protocol,code:host.room.code});
+    stream(guest);
+    const send=(player,action)=>reqJson('POST',url+'/command?id='+player.id,{action,ready:true},player.token);
+    await send(host,'ready');
+    await send(guest,'ready');
+    await send(host,'start');
+    const snapshot=client.state();
+    assert.equal(snapshot.round.deadline-snapshot.round.goAt,192*60000);
+    assert.equal(findOnlineCourse(snapshot.route).length,race.length);
 
     const route = { campus: 'szu', id: 'ring', seed: null, layout: '0123abcd' };
     const p1 = await reqJson('POST', '/online/rooms', { name: '追击甲', protocol: tuning190.protocol, format: 'chase', route });
@@ -473,12 +572,18 @@ assert.equal(serverRouteRules.parseRouteCode(oversizedCode), null);
   }
 }
 
-for(const [id,chain] of [['gdut','south outerA east metro westJoin cricket culture cs south'],
+for(const [metres,minutes] of [[18000,60],[20000,67],[30000,100],[40000,134],[60000,200]])
+  assert.equal(workshopDurationMs(metres),minutes*60000);
+
+for(const [id,chain,endurance] of [['gdut','south outerA east metro westJoin cricket culture cs south'],
+                         ['gdut','south outerA east metro westJoin cricket culture cs '.repeat(3)+'south',true],
                          ['zzu','southL pine north med southR southL']]) {
   setActiveCampus(id);
   buildRidingScene(id);
   const draft=buildCustomNetworkRoute(id,chain.split(' '),networkForCampus(id));
-  assert.ok(draft.valid && draft.totalLength>4000 && draft.totalLength<=6000);
+  assert.ok(draft.valid);
+  if(endurance) assert.ok(draft.totalLength>19000 && draft.totalLength<=20000 && draft.edges.length>96);
+  else assert.ok(draft.totalLength>4000 && draft.totalLength<=6000);
   const ref=resolveRouteRef(draft.code,{networkFor:networkForCampus,makeNetworkCourse});
   const event=getCourseVariant(ref.event,{direction:'forward',laps:3});
   const trial=new game.TimeTrial(event,game.stockBike,'bike',createWorldQuery(id));
@@ -487,7 +592,35 @@ for(const [id,chain] of [['gdut','south outerA east metro westJoin cricket cultu
   assert.equal(trial.phase,'done');
   assert.equal(trial.lastRejoin,-Infinity);
   assert.equal(run.splits.length,event.gates.length);
-  assert.ok(run.time>15*60_000 && run.time<=routeRules.workshopTimeMs);
+  if(endurance) {
+    assert.ok(run.time>73*60_000 && run.time<=trial.recordRules.limit);
+    assert.equal(trial.recordRules.limit,192*60_000);
+    assert.ok(run.samples.length<=MAX_REPLAY_SAMPLES && run.samples.length>MAX_REPLAY_SAMPLES/2);
+    assert.equal(run.samples[0][0],0);
+    assert.ok(Math.abs(run.samples.at(-1)[0]-run.time)<.001);
+    const route=onlineRoutePayload(event);
+    assert.equal(findOnlineCourse(route).length,event.length);
+    assert.throws(()=>findOnlineCourse({...route,raceMetres:100}),/不一致/);
+    const round={number:1,poseNumber:1,id:'long:1'};
+    const session={state:{phase:'race',route,round},course:event};
+    const peer={samples:[]};
+    const receive=sequence=>receiveOnlinePose(session,peer,encodeOnlinePose(
+      {...trial.rider,travel:55000},event.length,round,sequence,0));
+    assert.ok(receive(65534)&&receive(65535)&&receive(65536));
+    assert.equal(receive(65535),undefined);
+    assert.equal(receive(65536),undefined);
+    assert.ok(receive(65537));
+    assert.equal(peer.samples.at(-1).travel,55000);
+    const late=new game.TimeTrial(event,game.stockBike,'bike',createWorldQuery(id));
+    late.start();
+    while(late.phase==='count') late.step();
+    late.elapsed=late.recordRules.limit;
+    late.step({gas:true});
+    assert.equal(late.phase,'free');
+    assert.equal(late.gameplay.active,null);
+    assert.match(late.freeHazardNotice.text,/超时/);
+    assert.equal(late.lastRun,null);
+  } else assert.ok(run.time>15*60_000 && run.time<=routeRules.workshopTimeMs);
   assert.equal(game.loadBest(event,'bike',run.environment)?.time,run.time);
   const file=readGhostFile(JSON.stringify(makeGhostFile(event,run,{name:'Long ride'})));
   assert.equal(loadFriendGhost(file,id).event.length,event.length);

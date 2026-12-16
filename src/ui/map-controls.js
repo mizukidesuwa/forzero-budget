@@ -121,12 +121,24 @@ export function createMapControls({
     meter.classList.toggle('over',builder.draft?.totalLength>meter.max);
 
     const draft = builder.draft;
+    const details = get('routeDetails');
+    details.hidden = !draft?.code;
+    if (details.hidden) details.open = false;
     if (ui.routeBuilderStatus) {
       if (draft?.valid) {
-        setRawText(ui.routeBuilderStatus, message`${builder.waypoints.length} 点 ${draft.totalLength}/${draft.maximum} 米 ${draft.edges.length}/${routeRules.maxEdges} 段`);
+        const km = (draft.totalLength / 1000).toFixed(2);
+        const ratio = Math.round(draft.totalLength / draft.maximum * 100);
+        const type = translate(draft.preview?.loop ? '闭环' : '开放路线');
+        const stops = builder.waypoints.length;
+        const count = Math.max(0, (draft.preview?.gates.length ?? 2) - 2);
+        const status = message`${km} / ${draft.maximum / 1000} 公里 · ${ratio}%` + '\n' +
+          message`${type} · ${stops} 个选点 · ${count} 个检查点`;
+        const edges = message`道路段数 ${draft.edges.length} / ${routeRules.maxEdges}`;
+        setRawText(get('routeSegments'), edges);
+        setRawText(ui.routeBuilderStatus, draft.edges.length >= routeRules.maxEdges * .9 ? status + '\n' + edges : status);
       } else {
         const status = draft?.formatError?.(message) ?? translate(draft?.error ?? '点选路口连成赛道');
-        setRawText(ui.routeBuilderStatus, status);
+        setRawText(ui.routeBuilderStatus, builder.waypoints.length ? status : status + '\n' + translate('放大地图可选更多路口。'));
       }
     }
     if (ui.routeBuilderCode) {
@@ -215,7 +227,7 @@ export function createMapControls({
     const [a,b]=layout.project([x,0,z]),[c,d]=layout.project([x+1,0,z]);
     const radius=event.pointerType==='touch'||event.sourceCapabilities?.firesTouchEvents?
       mapNavigation.touchRadius:mapNavigation.mouseRadius;
-    return nearestNetworkNode(builder.network,x,z,radius/Math.hypot(c-a,d-b));
+    return nearestNetworkNode(builder.network,x,z,radius/Math.hypot(c-a,d-b),layout.workshopNodes);
   }
 
   function pickVenue(layout, event) {
@@ -407,6 +419,7 @@ export function createMapControls({
         await navigator.clipboard.writeText(code);
         if (ui.routeBuilderStatus) setText(ui.routeBuilderStatus, '已复制分享码。');
       } catch {
+        get('routeDetails').open=true;
         if (ui.routeBuilderStatus) setText(ui.routeBuilderStatus, '选中并复制下方分享码。');
       }
     });

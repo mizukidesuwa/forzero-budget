@@ -1,7 +1,7 @@
 // @ts-check
 const {randomBytes,randomInt}=require('node:crypto');
 const tuning190=require('./tuning-190.cjs');
-const {ROOM_ROUNDS,ALL_ROUND_VEHICLES,canChangeRoomPhase,ONLINE_CHASE_RULES,DISTRICT_CHASE_RULES,isChaseFormat,ROUTE_RULES}=require('./shared-rules.cjs');
+const {ROOM_ROUNDS,ALL_ROUND_VEHICLES,canChangeRoomPhase,ONLINE_CHASE_RULES,DISTRICT_CHASE_RULES,isChaseFormat,workshopDurationMs}=require('./shared-rules.cjs');
 const {districtChaseResults,tallyDistrictChase}=require('./district-chase.cjs');
 /**
  * @typedef {import('../src/data/shared-rules.cjs').RoomPhase} RoomPhase
@@ -26,7 +26,7 @@ const {districtChaseResults,tallyDistrictChase}=require('./district-chase.cjs');
  *   tuning:{seconds:number,endsAt:number,seed:number,budget:number|null}|null}} RoomSettings
  * @typedef {RoomSettings & {matchId:string,roundSerial:number,format:RoomFormat,windMode:string,tuningSeconds:number,
  *   players:Map<string,Player>,roster:Rider[],history:Round[],standing:Standing[],winners:string[],
- *   route:{campus:string,mapRevision:string,networkRevision?:string},districtRules?:typeof DISTRICT_CHASE_RULES}} Room
+ *   route:{campus:string,mapRevision:string,networkRevision?:string,raceMetres?:number},districtRules?:typeof DISTRICT_CHASE_RULES}} Room
  * @typedef {'escaped'|'caught'|'timeout'|'retired'} DistrictResult
  */
 
@@ -338,7 +338,7 @@ function beginRoomRound(room,now) {
   const number = room.history.length+1;
   room.roundSerial = (room.roundSerial ?? 0) + 1;
   const poseNumber = players.every(player=>player.roundIdentity) ? room.roundSerial & 0xffff : number;
-  room.round = {number,id:`${room.matchId}:${number}`,poseNumber,goAt,deadline:goAt+(isChase?chaseRules.durationMs:room.route?.networkRevision?ROUTE_RULES.workshopTimeMs:20*60_000),
+  room.round = {number,id:`${room.matchId}:${number}`,poseNumber,goAt,deadline:goAt+(isChase?chaseRules.durationMs:room.route?.networkRevision?workshopDurationMs(room.route.raceMetres):20*60_000),
     trafficSeed:randomBytes(4).readUInt32LE(),
     trafficMinute:new Date(goAt).getHours()*60+new Date(goAt).getMinutes(),
     windSeed:randomBytes(4).readUInt32LE(),windMode:room.windMode,budget,blindSeed,

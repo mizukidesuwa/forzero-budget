@@ -19,7 +19,7 @@ const commonRules = {
   'use-isnan': 'error',
   'valid-typeof': 'error',
   'no-unused-vars': ['error', { args: 'none', caughtErrors: 'none' }],
-  'no-warning-comments': ['error', { terms: ['@ts-ignore', '@ts-nocheck'], location: 'start' }],
+  'no-warning-comments': ['error', { terms: ['@ts-ignore', '@ts-nocheck', '@ts-expect-error'], location: 'start' }],
 };
 
 const sharedRandom = new Set(['random', 'range', 'choose', 'getRandom', 'setRandom', 'withRandom']);

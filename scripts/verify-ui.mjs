@@ -61,6 +61,7 @@ try {
       await interfaceSetting("change('settingsHudDetail','"+level+"')");
       assert.deepEqual(await evaluate(`[f.stage.dataset.hudDetail,q('settingsHudDetail').value,visible('#velocity'),
         getComputedStyle(document.querySelector('.speedometer')).scale]`),[level,level,true,scale],label+' detail independent of HUD scale');
+      assert.equal(await evaluate("visible('.axle-load')"),level==='detailed',label+' wheel loads only in detailed mode');
       if (level!=='auto') {
         const details = await evaluate("['.axle-load','.road-climate','#gripValue','#sprintValue'].map(visible)");
         assert.deepEqual(details,Array(4).fill(level==='detailed'),label+' '+level+' ride information');
@@ -74,7 +75,9 @@ try {
     for (const swapped of [false,true]) {
       if (swapped) await interfaceSetting("click('settingsSwapHands')");
       const geometry = await evaluate(`(() => {
-        const zones=${JSON.stringify(stick ? ['.touch-stick','.touch-weight'] : ['[data-drive=left]','[data-drive=gas]'])};
+        const zones=${JSON.stringify(stick ? ['.touch-stick','[data-drive=sprint]'] : ['[data-drive=left]','[data-drive=gas]'])};
+        const centerY = selector => box(selector).top+box(selector).height/2;
+        if (${stick} && Math.abs(centerY(zones[0])-centerY(zones[1]))>1) throw Error('Skill height differs from stick');
         return [q('settingsSwapHands').checked, box('.touch-steer').left>box('.touch-pedals').left,
           separate('.touch-steer','.touch-pedals'), zones.every(selector=>{
             const r=box(selector), hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
@@ -394,9 +397,9 @@ try {
   for (const [width,height] of screens) {
     await size(width,height,true);
     assert.deepEqual(await evaluate(`(() => {
-      const panels=['#menuButton','.speedometer','#miniButton','.stage-controls','.touch-stick','.touch-weight','[data-drive=sprint]'];
+      const panels=['#menuButton','.speedometer','#miniButton','.stage-controls','.touch-stick','[data-drive=sprint]'];
       return panels.flatMap((a,i)=> !visible(a) ? [[a,'outside']] : panels.slice(i+1).filter(b=> !separate(a,b)).map(b=>[a,b]));
-    })()`),[], width+'×'+height+' joystick and weight controls at 150%');
+    })()`),[], width+'×'+height+' joystick and skill controls at 150%');
   }
   await interfaceSetting("click('settingsTouchStick')");
   await swapHands(false);

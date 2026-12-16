@@ -35,11 +35,13 @@ assert.deepEqual(['0', '87', '88', '200', '80px'].map(knownHudScale), [50, 85, 9
 assert.deepEqual([-1, 12.5, 125, '25'].map(knownSoundVolume), [0, 13, 100, 100]);
 assert.deepEqual(['first', 'second', 'third', 'side'].map(knownCameraView), ['first', 'second', 'third', 'side']);
 {
-  const {knownBindings,keySlot,keyOwner}=await import('../src/data/key-bindings.js');
-  const shifted=knownBindings({KeyW:'KeyU',KeyI:'KeyW'});
-  assert.equal(keySlot(shifted,'KeyU'),'KeyW');
-  assert.equal(keySlot(shifted,'KeyW'),'KeyI');
-  assert.equal(keyOwner(shifted,'KeyI'),null);
+  const {knownBindings,keySlot,keyOwner,bindingRows}=await import('../src/data/key-bindings.js');
+  assert.equal(bindingRows.length,14);
+  for(const code of ['KeyI','KeyK']) assert.equal(keyOwner({},code),null);
+  const shifted=knownBindings({KeyW:'KeyI',KeyA:'KeyW'});
+  assert.equal(keySlot(shifted,'KeyI'),'KeyW');
+  assert.equal(keySlot(shifted,'KeyW'),'KeyA');
+  assert.equal(keyOwner(shifted,'KeyA'),null);
   for(const bad of [{KeyW:'Escape'},{KeyW:'KeyS'},{KeyW:'KeyQ',KeyD:'KeyQ'},{KeyA:42},null]) {
     assert.deepEqual(knownBindings(bad),{});
   }

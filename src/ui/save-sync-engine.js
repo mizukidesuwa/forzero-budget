@@ -257,7 +257,7 @@ export function createSaveSyncEngine({
       return record && validResultTiming(record.time, record.splits, gateCount, null) &&
         (!record.samples?.length || validReplay(record, gateCount ?? record.splits.length)) && !record.unranked && !record.blind &&
         (!environment || record.environment === environment) &&
-        record.time > recordRules.minTime && record.time <= recordingRules(knownVehicle(record.vehicle), record.score?.routeRef?.source === 'network').limit ? record : null;
+        record.time > recordRules.minTime && record.time <= recordingRules(knownVehicle(record.vehicle), record.score?.routeRef?.source === 'network',record.score?.raceMetres).limit ? record : null;
     } catch { return null; }
   }
 

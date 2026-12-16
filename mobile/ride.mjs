@@ -35,7 +35,7 @@ export function controls(call) {
     assert.equal(await evaluate('Boolean(f.canvas.getContext("webgl2"))'), true);
   }
   async function drive() {
-    const [stick, weight] = await evaluate(`['.touch-steer .touch-stick','.touch-weight'].map((selector,index)=>{
+    const [stick, skill] = await evaluate(`['.touch-steer .touch-stick','[data-drive=sprint]'].map((selector,index)=>{
       const control=document.querySelector(selector);
       const rect=control?.getBoundingClientRect();
       if (!rect?.width || !rect.height) throw Error('Missing touch control '+selector);
@@ -44,21 +44,22 @@ export function controls(call) {
       return {id:index+1,x,y};
     })`);
     const original = await evaluate('[...f.race.rider.position]');
-    await call('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[stick,weight]});
+    assert.ok(Math.abs(stick.y-skill.y)<1, 'Stick and skill centres must align');
+    await call('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[stick]});
     try {
-      await wait('!f.updateDrive().gas && !f.updateDrive().brake && f.updateDrive().steering===0 && f.updateDrive().weightShift===0');
+      await wait('!f.updateDrive().gas && !f.updateDrive().brake && f.updateDrive().steering===0 && !f.updateDrive().sprint');
       const forward = {...stick,y:stick.y-36};
-      await call('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[forward,weight]});
-      await wait('f.updateDrive().gas && f.updateDrive().steering===0 && f.updateDrive().weightShift===0 && f.race.rider.speed>1');
-      await call('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[forward,{...weight,x:weight.x+24}]});
-      await wait('f.updateDrive().gas && f.updateDrive().steering===0 && f.updateDrive().weightShift>0 && f.race.rider.suspension?.weightShift>.1');
-      await call('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{...forward,x:stick.x+36},{...weight,x:weight.x-24}]});
-      await wait('f.updateDrive().gas && f.updateDrive().steering>0 && f.updateDrive().weightShift<0 && f.race.rider.speed>1');
+      await call('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[forward]});
+      await wait('f.updateDrive().gas && f.updateDrive().steering===0 && !f.updateDrive().sprint && f.race.rider.speed>1');
+      await call('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[forward,skill]});
+      await wait('f.updateDrive().gas && f.updateDrive().steering===0 && f.updateDrive().sprint && f.race.rider.suspension.front.travel<0');
+      await call('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{...forward,x:stick.x+36},skill]});
+      await wait('f.updateDrive().gas && f.updateDrive().steering>0 && f.updateDrive().sprint && f.race.rider.speed>1');
       await wait('Math.hypot(...f.race.rider.position.map((x,i)=>x-'+JSON.stringify(original)+'[i])) > 0.5');
       return await evaluate('f.race.rider.speed');
     } finally {
       await call('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
-      await wait('!f.updateDrive().gas && !f.updateDrive().brake && f.updateDrive().steering===0 && f.updateDrive().weightShift===0');
+      await wait('!f.updateDrive().gas && !f.updateDrive().brake && f.updateDrive().steering===0 && !f.updateDrive().sprint');
     }
   }
   /** @param {string} marker */

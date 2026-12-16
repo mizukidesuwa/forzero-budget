@@ -178,22 +178,19 @@ async function verifySelectableHandling() {
   assert.equal(selectedRideMode({advancedRide:true,rideMode:'standard'}),'standard');
   const controls = createDriveInput(null,{enabled:()=>true,touchSize:()=>100});
   const key = code => ({code,timeStamp:performance.now()});
-  for (const code of ['KeyQ','KeyZ']) assert.equal(controls.hasKey(code),false);
+  for (const code of ['KeyQ','KeyZ','KeyI','KeyK']) assert.equal(controls.hasKey(code),false);
   controls.press(key('KeyW'));
   controls.press(key('KeyA'));
-  controls.press(key('KeyI'));
-  assert.equal(controls.current().weightShift,1);
-  assert.ok(controls.current().gas && controls.at(performance.now()+250).steering<0);
-  controls.press(key('KeyK'));
-  assert.equal(controls.current().weightShift,0);
-  controls.release(key('KeyI'));
-  assert.equal(controls.current().weightShift,-1);
-  assert.ok(controls.current().gas && controls.at(performance.now()+250).steering<0);
+  controls.press(key('ShiftLeft'));
+  assert.ok(controls.current().gas && controls.current().sprint && controls.at(performance.now()+250).steering<0);
+  controls.release(key('ShiftLeft'));
+  assert.ok(!controls.current().sprint && controls.current().gas && controls.at(performance.now()+250).steering<0);
   controls.release(key('KeyA'));
   controls.press(key('KeyD'));
-  assert.ok(controls.current().gas && controls.at(performance.now()+250).steering>0 && controls.current().weightShift===-1);
+  assert.ok(controls.current().gas && controls.at(performance.now()+250).steering>0);
   controls.clear();
-  assert.equal(controls.current().weightShift,0);
+  assert.ok(!controls.current().gas && !controls.current().sprint && controls.current().steering===0);
+  assert.equal('weightShift' in controls.current(),false);
 
   const modes=['standard','advanced','pro'];
   const environment = (rideMode, rule, weather='rain') =>
@@ -209,7 +206,7 @@ async function verifySelectableHandling() {
     simulation.rider.speed=10;
     return simulation;
   };
-  const controlsFor = tick => tick<70 ? {gas:true, steering:.60, weightShift:-.4}
+  const controlsFor = tick => tick<70 ? {gas:true, steering:.60}
     : tick<99 ? {brake:true, steering:.68, brakePressure:.88} : tick<126 ? {steering:-.48} : {};
   const comparison=[];
   for(const vehicle of vehicles) {
@@ -229,9 +226,15 @@ async function verifySelectableHandling() {
     live.speed=10;
     for (let tick=0;tick<360;tick++) game.moveCyclist(live,controlsFor(tick),step,false,null,tick*step,[],query,pro.environment);
     assert.deepEqual(live,pro.rider,vehicle+' live and standalone professional handling must agree');
-    const [forward, back] = [make('pro',vehicle),make('pro',vehicle)];
-    forward.advance(.45,{weightShift:1}); back.advance(.45,{weightShift:-1});
-    assert.ok(forward.rider.frontLoad > back.rider.frontLoad && forward.rider.suspension.front.travel > back.rider.suspension.front.travel);
+    for (const mode of modes) {
+      const braking = make(mode,vehicle), coasting = make(mode,vehicle);
+      braking.advance(.25,{brake:true});
+      coasting.advance(.25,{});
+      assert.ok(braking.rider.frontLoad > coasting.rider.frontLoad,vehicle+' brakes load the front axle in '+mode);
+      assert.ok(braking.rider.suspension.front.travel > coasting.rider.suspension.front.travel &&
+        braking.rider.suspension.rear.travel < coasting.rider.suspension.rear.travel,vehicle+' independent strokes in '+mode);
+      assert.equal('weightShift' in braking.rider.suspension,false);
+    }
     const hard = make('pro',vehicle), light = make('pro',vehicle);
     hard.rider.speed=light.rider.speed=14;
     hard.advance(.4,{brake:true, steering:1});
@@ -250,7 +253,7 @@ async function verifySelectableHandling() {
   const soft=make('pro','trail','day',{suspension:'soft'}), stiff=make('pro','trail','day',{suspension:'stiff'});
   soft.advance(.35,braking); stiff.advance(.35,braking);
   assert.ok(soft.rider.suspension.front.travel>stiff.rider.suspension.front.travel,'fork compression responds to spring selection');
-  console.log('Handling v8: frozen solo and room choices, manual load transfer, tyre saturation, wet brakes, spring rates and interleaved four-vehicle parity passed.');
+  console.log('Handling v8: frozen solo and room choices, automatic load transfer, tyre saturation, wet brakes, spring rates and interleaved four-vehicle parity passed.');
 }
 async function verifyRideRewind() {
   const {createRideRewind} = await import('../src/race/ride-rewind.js');
@@ -271,16 +274,16 @@ async function verifyRideRewind() {
       }
     };
     assert.equal(buffer.restore(),false);
-    move(240,{gas:true,weightShift:-.65});
+    move(240,{gas:true});
     const checkpoint = structuredClone(trial.rider), firstClock = trial.freeClock;
-    move(600,{brake:true,steering:-.4,weightShift:.5});
+    move(600,{brake:true,steering:-.4});
     const after = structuredClone(trial.rider);
     assert.equal(buffer.restore(), true);
     assert.deepEqual(trial.rider, checkpoint);
     assert.equal(trial.freeClock,firstClock);
     assert.equal(trial.rider.terrainContact.position,trial.rider.position);
     assert.equal(buffer.restore(),false,'The abandoned branch must not be reachable twice');
-    move(600,{brake:true,steering:-.4,weightShift:.5});
+    move(600,{brake:true,steering:-.4});
     assert.deepEqual(trial.rider, after);
     available = false;
     assert.equal(buffer.restore(),false);

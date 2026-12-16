@@ -20,11 +20,27 @@ export function bicyclePresentation(feedback, lean, reducedMotion) {
   };
 }
 
+/** Quantize continuous pose inputs for the rider mesh cache in live rides and replays.
+ * @param {{pedalPhase?:number, tuck?:number, stand?:number, footStep?:number}} rider
+ * @param {{brakePitch:number, frontTravel?:number, rearTravel?:number}} feedback
+ * @param {number} bodyRoll
+ */
+export function bicycleRiderOptions(rider, feedback, bodyRoll) {
+  const impact = Math.max(0, Math.min(feedback.frontTravel ?? 0, feedback.rearTravel ?? 0));
+  return {
+    pedalPhase: rider.pedalPhase ?? 0, footStep: rider.footStep, bodyRoll,
+    tuck: Math.round((rider.tuck ?? 0) * 256) / 256,
+    stand: Math.round((rider.stand ?? 0) * 256) / 256,
+    brakePitch: Math.round(feedback.brakePitch * 1024) / 1024,
+    impact: Math.round(impact * 1024) / 1024,
+  };
+}
+
 /**
  * @param {ReturnType<ReturnType<typeof import('../ride/models.js').bicycleRigCache>['prepare']>} rig
  * @param {ReturnType<typeof import('./pose-stream.js').createRiderPoseMesh>} limbs
  * @param {Float32Array} root
- * @param {{ turn: number, travel: number, skin?: any, body?: any, options?: {pedalPhase?: number, tuck?: number, stand?: number, footStep?: number, brakePitch?: number, bodyRoll?: number, weightShift?: number, impact?:number}, forkTravel?: number }} pose
+ * @param {{ turn: number, travel: number, skin?: any, body?: any, options?: Partial<ReturnType<typeof bicycleRiderOptions>>, forkTravel?: number }} pose
  */
 export function bicycleRenderPose(rig, limbs, root, { turn, travel, skin, body, options, forkTravel = 0 }) {
   const fork = placement(rig.pivot, 0, turn);

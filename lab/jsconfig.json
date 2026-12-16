@@ -6,7 +6,7 @@
     "preview.js",
     "gallery.mjs",
     "art/*.*js",
-    "report.mjs"
+    "comparison-output.mjs"
   ],
   "exclude": [
     "node_modules",

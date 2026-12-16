@@ -7,13 +7,13 @@ export const chassis = Object.freeze({
   chair: { mass: 112, front: .31, cog: .46, pivot: 3.14, response: 18, slide: .91, wheelie: 6.8, stop: 10.8 },
 });
 
-// Axle travel and rider movement in metres. Angular frequency (rad/s) and
+// Axle travel in metres. Angular frequency (rad/s) and
 // damping ratio are for the effective suspension including the rider and tyres.
 export const suspension = Object.freeze({
-  bike:  { travel:.075, omega:35, damping:.71, bodyShift:.145, brakeBias:.70 },
-  ebike: { travel:.062, omega:39, damping:.81, bodyShift:.095, brakeBias:.69 },
-  trail: { travel:.165, omega:25, damping:.64, bodyShift:.115, brakeBias:.73 },
-  chair: { travel:.040, omega:42, damping:.85, bodyShift:.045, brakeBias:.40 },
+  bike:  { travel:.075, omega:35, damping:.71, brakeBias:.70 },
+  ebike: { travel:.062, omega:39, damping:.81, brakeBias:.69 },
+  trail: { travel:.165, omega:25, damping:.64, brakeBias:.73 },
+  chair: { travel:.040, omega:42, damping:.85, brakeBias:.40 },
 });
 
 export const rideAssists = Object.freeze({
@@ -22,8 +22,21 @@ export const rideAssists = Object.freeze({
   pro:      { airReturn:0,   brakeLock:1,   slipRate:11, yawGain:.77, selfAlign:0,    damping:3.3, loose:2.7, powerSlide:8.2, tipAngle:.53, gripBlend:1 },
 });
 
+// Gains scale with control earned under braking. Speeds in m/s, times in
+// seconds, exitAngle in radians. No changes to the vehicle speed governor.
+export const cornerControl = Object.freeze({
+  advanced: { brakeGain:.26, gripGain:.32, yawGain:.14, driveGain:.32, responseGain:.36, slipLimit:.56 },
+  pro:      { brakeGain:.53, gripGain:.72, yawGain:.43, driveGain:.78, responseGain:1.12, slipLimit:.48 },
+  minSpeed: 3, fullSpeed: 5, minPressure:.12, fullPressure:.30,
+  firmPressure:.73, lockPressure:.94, balanceLimit:.84,
+  loadStart:.025, loadFull:.12, slipStart:.20,
+  response:16, releaseSeconds:.95, cornerSeconds:1.25, loadedDecay:.16,
+  turnStart:.10, turnFull:.34, exitStart:1, exitFull:.54,
+  lateralLimit:.95, driveLimit:.92, exitAngle:.40, liftAllowance:.52,
+});
+
 export const axleRules = Object.freeze({
-  shiftRate:9, standingRise:.095, tuckedDrop:.14,
+  standingRise:.095, tuckedDrop:.14,
   stiffRate:1.23, softRate:.81, brakingStiffness:.44,
   brakeSlideLoss:.18, lockThreshold:.96,
   travelLoss:.32, maxDampingLoss:.24, maxCompressionGain:.08,

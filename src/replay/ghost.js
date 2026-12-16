@@ -178,6 +178,9 @@ export function resolveFriendGhostCourse(course, gateCount) {
 
 export function loadFriendGhost({ course, rider, run }, activeCampus = getActiveCampus()) {
   const event = course.campus === activeCampus ? resolveFriendGhostCourse(course, run.splits.length) : null;
+  if (event?.networkEdges && run.time > recordingRules(rider.vehicle,true,event.length).limit) {
+    throw new GhostFileError('工坊比赛已超时');
+  }
   if (!event) {
     throw new GhostFileError('影子的赛道布局与当前版本不同。');
   }

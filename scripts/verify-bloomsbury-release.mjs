@@ -168,7 +168,7 @@ async function verify(mobile){
       const conflicts=await evaluate(`(()=>{
         const bounds=ui.stationShortcut.getBoundingClientRect();
         if(!bounds.width||!bounds.height)return ['unavailable'];
-        return [...document.querySelectorAll('.touch-weight,.touch-stick')].filter(el=>{
+        return [...document.querySelectorAll('[data-drive=sprint],.touch-stick')].filter(el=>{
           const r=el.getBoundingClientRect();
           return r.width>0&&r.height>0&&Math.min(bounds.right,r.right)>Math.max(bounds.left,r.left)
             &&Math.min(bounds.bottom,r.bottom)>Math.max(bounds.top,r.top);

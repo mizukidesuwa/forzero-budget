@@ -10,7 +10,7 @@ const arg=(name,fallback)=>process.argv.find(a=>a.startsWith('--'+name+'='))?.sp
 const platform=arg('platform','desktop'),mobile=platform==='mobile';
 const out=resolve(arg('out','dist-v2/phone-evidence'));
 await mkdir(out,{recursive:true});
-const build=await openCampusBuild(platform,resolve(arg('build','dist-v2/whut-phone-preview')));
+const build=await openCampusBuild(platform,resolve(arg('build',process.env.FORZERO_BUILD_DIR || 'dist-v2')));
 const {rpc,close}=await openTestBrowser({timeoutMs:60000,hardwarePreferred:true});
 const {targetId}=await rpc('Target.createTarget',{url:'about:blank'});
 const {sessionId}=await rpc('Target.attachToTarget',{targetId,flatten:true});
@@ -202,8 +202,13 @@ async function standalone(){
   await key('KeyM');await wait('!mapScreen.hidden');await key('KeyM');
   await wait('mapScreen.hidden');
   await click('#menuButton');await click('#settingsButton');
-  await key('KeyT');assert.ok(await evaluate('!phone.open'));await key('Escape');
-  assert.ok(await evaluate('gameMenu.open&&!settingsDialog.open'));await click('#menuClose');
+  await key('KeyT');assert.ok(await evaluate('!phone.open&&settingsDialog.open'));
+  await click('#settingsContinue');
+  assert.ok(await evaluate('gameMenu.open&&!settingsDialog.open'));
+  await click('#settingsButton');
+  assert.ok(await evaluate('gameMenu.open&&settingsDialog.open'));
+  await key('Escape');
+  await wait('!gameMenu.open&&!settingsDialog.open&&!phone.open&&document.activeElement===f.stage');
   await key('KeyW',true);await wait('f.race.rider.travel>'+ (pos[2]+2));await key('KeyW',false);
   await click('#menuButton');await click('#raceCenter');await click('#startTrial');
   await wait('f.race.phase==="count"');

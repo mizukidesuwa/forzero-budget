@@ -172,7 +172,6 @@ function trackingCamera(race, aspect, prior, dt, reducedMotion, probes) {
 
 export function rideCamera(race, aspect, prior, dt, mode, reducedMotion, cameraMotion = false, motion) {
   const rider = race.rider;
-  const shift = reducedMotion ? 0 : motion?.weightShift ?? 0;
   const settle = reducedMotion ? 0 : clamp((motion?.frontTravel ?? 0) * .55 + (motion?.rearTravel ?? 0) * .35 +
     (motion?.brakePitch ?? 0) * .40, -.045, .06);
   const probes = probesFor(race.worldQuery);
@@ -190,17 +189,15 @@ export function rideCamera(race, aspect, prior, dt, mode, reducedMotion, cameraM
     const gaze = mix(prior?.gaze ?? slope, slope, response);
     const turning = clamp((rider.yawRate ?? 0) * rules.leadSeconds, -rules.maxLead, rules.maxLead);
     const lead = reducedMotion ? 0 : mix(prior?.lead ?? 0, turning * clamp(rider.speed / rules.leadSpeed, 0, 1), response);
-    const posture = (rider.stand ?? 0) * rules.standRise - (rider.tuck ?? 0) * rules.tuckDrop -
-      settle - Math.max(0,shift) * .038;
+    const posture = (rider.stand ?? 0) * rules.standRise - (rider.tuck ?? 0) * rules.tuckDrop - settle;
     const lift = reducedMotion ? 0 : mix(prior?.lift ?? 0, posture, response);
     const origin = add(p, [0, (heights[rider.vehicle] ?? heights.bike) + lift, 0]);
-    const reach = reducedMotion ? 0 : mix(prior?.reach ?? 0, shift * (rider.vehicle === 'chair' ? .032 : .095), response);
-    const eye = avoidObstacle(origin, add(origin, scale(f, forward+reach)),probes.obstacle);
+    const eye = avoidObstacle(origin, add(origin, scale(f, forward)),probes.obstacle);
     const drift = clamp((rider.slideAngle ?? 0) * .35, -.23, .23);
     const travel = reducedMotion ? 0 : mix(prior?.travel ?? drift, drift, response);
     const target = add(eye, scale(headingVector(rider.heading + lead + travel), look));
     target[1] += Math.tan(gaze - rules.gazeDown) * look;
-    return { ...cameraProjection(eye, target, aspect, portrait ? rules.portraitFov : rules.fov, near, false), gaze, lead, lift, reach, travel };
+    return { ...cameraProjection(eye, target, aspect, portrait ? rules.portraitFov : rules.fov, near, false), gaze, lead, lift, travel };
   }
   let eye, target, roll = 0, elastic = 0;
   if (mode === 'second') {
@@ -231,7 +228,7 @@ export function rideCamera(race, aspect, prior, dt, mode, reducedMotion, cameraM
       const response = 1 - Math.exp(-rules.motionResponse * dt);
       roll = mix(prior?.roll ?? 0, -turn * rules.maxRoll, response);
       elastic = mix(prior?.elastic ?? 0, clamp(acceleration / rules.elasticAcceleration, -1, 1) * rules.maxElasticOffset, response);
-      eye = add(eye, scale(f, -elastic + shift * .105));
+      eye = add(eye, scale(f, -elastic));
       eye[1] -= settle * .68;
       target[1] -= settle * .85;
       target = add(target, scale(s, turn * rules.apexOffset));

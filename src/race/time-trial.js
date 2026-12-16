@@ -7,6 +7,7 @@ import { driverAppearance, hasOnlineRoom, onlineRoundBuild, playRideSound, refre
   reportRecordCommit, reportSaveFailure, scheduleSave } from '../core/ride-services.js';
 import { bindGameplayProfile, getGameplayProfileId } from '../core/gameplay-profiles.js';
 import { MAX_REPLAY_SAMPLES, crossesGate, packPose, recordingRules, replayAt } from '../replay/ghost.js';
+import { compactWorkshopReplay } from '../replay/replay-core.js';
 import { replayFromTimedAttempt } from '../replay/timed-replay.js';
 import { clearMotion } from '../ride/dynamics.js';
 import { selectedBudgetClass } from '../ride/budget.js';
@@ -173,7 +174,7 @@ export class TimeTrial {
     this.recordBudget = budgetClass;
     this.recordVehicle = vehicle;
     this.recordProfileId = profile.id;
-    this.recordRules = recordingRules(vehicle,Boolean(this.event.networkEdges));
+    this.recordRules = recordingRules(vehicle,Boolean(this.event.networkEdges),this.event.length);
     this.bestRun = this.challengeRun ? null : this.recordsForProfile(profile.id).get(key) ??
       loadBest(this.event, vehicle, environment, profile.storage, true, budgetClass);
     this.best = this.bestRun?.time ?? null;
@@ -497,16 +498,32 @@ export class TimeTrial {
       return;
     }
     if (this.frames.length >= MAX_REPLAY_SAMPLES) {
-      this.frames = this.frames.filter((_sample, i) => i % 2 === 0 || i === this.frames.length - 1);
-      this.replayInterval *= 2;
+      if (this.event.networkEdges) {
+        this.frames = compactWorkshopReplay(this.frames);
+        this.replayInterval = Math.min(this.replayInterval * 1.5, 250);
+      } else {
+        this.frames = this.frames.filter((_sample, i) => i % 2 === 0 || i === this.frames.length - 1);
+        this.replayInterval *= 2;
+      }
     }
     this.frames.push(frame);
+  }
+
+  /** The room owns its clock. Local workshop rides expire without recording a finish.
+   * @param {number} time Elapsed simulation time in milliseconds. */
+  expireWorkshop(time) {
+    if (!this.event.networkEdges || this.online || this.practice || time <= this.recordRules.limit) return false;
+    this.freeRide('workshop-timeout');
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    this.freeHazardNotice = { text: '工坊比赛已超时，已返回自由骑行。', until: now + 4000 };
+    return true;
   }
 
   finishAt(time, attemptId = this.attemptId) {
     if (!attemptId) return null;
     if (attemptId !== this.gameplay.active?.attemptId || attemptId !== this.attemptId) return this.gameplay.getResult(attemptId);
     if (!Number.isFinite(time) || time <= 0 || !nextTrialPhase(this.phase, 'finish')) return null;
+    if (this.expireWorkshop(time)) return null;
     this.transition('finish');
     this.elapsed = time;
     this.onGuide = false;
@@ -691,6 +708,7 @@ export class TimeTrial {
     this.measureCorner(previous, speedBefore, this.routeAnchor);
     if (this.recordCheckpoint(previous)) return;
     this.elapsed += STEP_MS;
+    if (this.expireWorkshop(this.elapsed)) return;
     if (this.elapsed >= this.nextRecording) {
       this.saveReplayFrame(this.elapsed);
       this.nextRecording = this.elapsed + this.replayInterval;

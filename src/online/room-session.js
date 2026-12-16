@@ -121,7 +121,7 @@ export function onlineRoutePayload(event) {
     code: ref.code,
     variant: ref.route.variant,
     mapRevision: ref.route.mapRevision,
-    ...(ref.route.networkRevision ? { networkRevision: ref.route.networkRevision, edges: ref.route.edges } : {}),
+    ...(ref.route.networkRevision ? { networkRevision: ref.route.networkRevision, edges: ref.route.edges, raceMetres: Math.round(event.length * 1000) / 1000 } : {}),
   } : null;
 }
 
@@ -199,19 +199,24 @@ export function receiveOnlinePose(
   const round = roundIdentity(active);
   if (poseNumber !== (active.poseNumber ?? active.number)) return;
   const last = peer.samples.at(-1);
-  if (last?.round === round && sequence <= last.sequence) return;
+  // Compare modulo the 16-bit wire counter. A three-hour ride wraps twice.
+  if (last?.round === round) {
+    const advance = (sequence - last.sequence) & 0xffff;
+    if (advance === 0 || advance >= 0x8000) return;
+  }
   const pose = Array.from({ length: 6 }, (_, index) => view.getFloat32(8 + index * 4));
   const route = session.state?.route;
   const bounds = (route?.campus ? getMapBounds(route.campus, route.mapRevision) : null) ??
     session.bounds ?? session.course?.bounds ?? null;
   const [x, y, z, heading, speed, travel] = pose;
+  const travelLimit = route?.networkRevision ? Math.max(50_000, (session.course?.length ?? 0) * 1.5) : 50_000;
   const inHorizontalBounds = bounds
     ? x >= bounds.minX - POSE_BOUNDS_MARGIN && x <= bounds.maxX + POSE_BOUNDS_MARGIN &&
       z >= bounds.minZ - POSE_BOUNDS_MARGIN && z <= bounds.maxZ + POSE_BOUNDS_MARGIN
     : Math.abs(x) <= mapAuthoringLimits.mapCoordinate + POSE_BOUNDS_MARGIN &&
       Math.abs(z) <= mapAuthoringLimits.mapCoordinate + POSE_BOUNDS_MARGIN;
   if (pose.some(value => !Number.isFinite(value)) || !inHorizontalBounds || Math.abs(y) > MAX_POSE_HEIGHT ||
-      Math.abs(heading) > Math.PI + 0.01 || Math.abs(speed) > 30 || Math.abs(travel) > 50_000) return;
+      Math.abs(heading) > Math.PI + 0.01 || Math.abs(speed) > 30 || Math.abs(travel) > travelLimit) return;
   if (last?.round !== round || last.epoch !== epoch) peer.samples.length = 0;
   const distance = packet.byteLength === ONLINE_PROGRESS_POSE_BYTES ? view.getFloat32(ONLINE_POSE_BYTES) : NaN;
   const length = session.course?.length;
@@ -344,7 +349,10 @@ export function findOnlineCourse(route) {
   const resolved = resolveRouteRef(route, {
     coursesByCampus, makeSeedCourse, networkFor: networkForCampus, makeNetworkCourse,
   });
-  if (!resolved || (route.id && resolved.event.id !== route.id)) {
+  if (!resolved || (route.id && resolved.event.id !== route.id) ||
+      (route.networkRevision && (route.raceMetres === undefined
+        ? sharedRules.workshopDurationMs(resolved.event.length) > sharedRules.ROUTE_RULES.workshopTimeMs
+        : route.raceMetres !== Math.round(resolved.event.length * 1000) / 1000))) {
     throw new Error('房间赛道与本机版本不一致。');
   }
   return resolved.event;

@@ -115,6 +115,14 @@ export const wallSlidePhysics = Object.freeze({
 
 export const brakingControls = Object.freeze({
   engageRate: 18,
+  // Keep the initial bite. Digital brakes in the two manual modes can then
+  // be feathered before pressure builds to the normal emergency stop.
+  digitalLightRate: 2.5,
+  digitalFirmRate: 8.5,
+  digitalThresholdRate: 1.0,
+  digitalLightEnd: .38,
+  digitalFirmEnd: .66,
+  digitalThresholdEnd: .80,
   releaseRate: 24,
   initialBite: .24,
   forwardStopSpeed: .03,
