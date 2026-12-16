@@ -656,15 +656,30 @@ try {
     const {race}=__FORZERO__;
     Object.assign(race.rider,{speed:0,collisionCount:0,contactDrift:null,riderContactUntil:null});
     globalThis.qaContactPackets=0;
-    race.paused=false;
   })()`)));
-  await host.evalPage('__FORZERO__.race.rider.speed=7');
+  // Use the same fixed-step driver as the course tests. Keep automatic
+  // advancement paused until both ends have observed this single impact.
+  // A slow host draw can otherwise outlive the received pose's validity.
+  await host.evalPage(`(async()=>{
+    const {race,onlineRoom}=__FORZERO__;
+    const peer=onlineRoom.peers.get(${JSON.stringify(guestId)});
+    const before=peer.samples.at(-1);
+    const deadline=performance.now()+10000;
+    while(peer.samples.at(-1)===before) {
+      if(performance.now()>deadline)throw Error('Missing fresh guest pose for contact');
+      await new Promise(resolve=>setTimeout(resolve,10));
+    }
+    race.rider.speed=7;
+    for(let i=0;i<48;i++)race.step({gas:false,brake:false,left:false,right:false,sprint:false});
+  })()`);
   await Promise.all([
     wait(host,'__FORZERO__.race.rider.collisionCount===1 && __FORZERO__.race.rider.speed<6','trailing rider receives recoil',10_000),
     wait(guest,'__FORZERO__.race.rider.collisionCount===1 && __FORZERO__.race.rider.speed>0.5','leading rider receives momentum',10_000),
   ]);
   const contactPackets=await Promise.all([host,guest].map(page=>page.evalPage('qaContactPackets')));
   assert.ok(contactPackets.some(count=>count>0),'A rider impulse crossed the reliable peer channel');
+  assert.ok(contactPackets[1]>0,'The leading rider must receive the host impact');
+  await Promise.all(pages.map(page=>page.evalPage('__FORZERO__.race.paused=false')));
   console.log('PASS: riders separated at launch, then one impact slowed the trailing rider and moved the leading rider over WebRTC');
   const staleFinish = await pages[0].evalPage(`(async()=>{const s=__FORZERO__.onlineRoom;const r=await fetch(s.url+'/command?id='+s.id,{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+s.token},body:JSON.stringify({action:'finish',round:1,roundId:${JSON.stringify(original.roundId)},ms:35000})});return r.ok})()`);
   assert.equal(staleFinish,false,'A delayed finish for round 1 must not settle the next match');

@@ -161,6 +161,12 @@ function tapAudio() {
       const samples = new Float32Array(channels[0][1].fftSize);
       await Promise.all([meter(freehub, 'start'), meter(landing, 'start')]);
       trigger?.();
+      // The game submits the impact gain from its render callback. Keep the
+      // meters armed through that callback before timing the full PCM window.
+      if (trigger) {
+        await new Promise(resolve => globalThis.requestAnimationFrame(resolve));
+        await new Promise(resolve => globalThis.requestAnimationFrame(resolve));
+      }
       // The game schedules ticks on render updates. Give it time to emit
       // several under load, then read the latched PCM rather than a snapshot.
       let observedFrames = 0;
