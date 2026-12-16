@@ -4,6 +4,7 @@
 
 - 从香港大潭笃水塘出发，通过「站点旅行」前往伦敦 UCL 主庭院、13 个车站入口或深圳大学图书馆南馆。两座校园均内置于桌面版和手机离线版，共新增 20 条固定赛线。
 - 伦敦支持街边投递与英镑账单。粤海校区可乘荔园小巴，沿文山湖骑行或挑战 4.76 公里的荔园环城耐力赛。
+- 恢复自由骑行时，车辆停在存档位置，踩油门或刹车后解除驻车。`src/runtime/resume-ride.js`、`src/race/time-trial.js` 经 `node scripts/verify-runtime-architecture.mjs` 验证，连续 240 步静止后可起步。`node scripts/verify-yuehai-browser.mjs` 和 `node scripts/verify-browser.mjs --mobile-only` 通过，覆盖横屏切换、右转加速、反打与恢复存档。
 - `src/data/lighting-field.js` 将按需分配的间接光数据上限调至 16 MiB，覆盖粤海的 7,989 块和 UCL 的 7,781 块。`node lab/verify-hlod.mjs` 和 `node scripts/verify-six.mjs` 通过，八图光照数据有效，近景几何一致。
 - `scripts/verify-map-author-editor.mjs` 逐项核对八张内置地图，`lab/browser.mjs` 在页面切换后核对目标地址。编辑器、`node lab/smoke.mjs`、`node scripts/verify-ride-presentation.mjs`、`node scripts/verify-bloomsbury-release.mjs --all-stations`、本机两项性能检查及隔离导出 35 项检查通过。
 - `scripts/stage-release.mjs` 按白名单导出 6.0 验证工具，`.github/workflows/` 安装对应依赖。`npm run build:release:win`、`npm run lint`、`npm run typecheck` 与 `node scripts/verify-runtime-architecture.mjs` 通过。两校 `verify-bloomsbury.mjs`、`verify-yuehai.mjs` 和 `verify-yuehai-races.mjs` 通过，发行打包未改基线。

@@ -39,7 +39,7 @@ export function resumeStop(trial, stop) {
       q.campus!==stop.map || q.mapRevision!==stop.revision || mapDefinition(stop.map)?.mapRevision!==stop.revision)return false;
   const [x,y,z]=stop.position;
   if(!q.safeToRide(x,z) || q.buildingAt(x,z,.38,y+1) || Math.abs(y-q.rideElevation(x,z))>1)return false;
-  Object.assign(trial.rider,{position:[x,y,z],heading:stop.heading,speed:0,terrainContact:undefined});
+  Object.assign(trial.rider,{position:[x,y,z],heading:stop.heading,speed:0,terrainContact:undefined,parkedOnResume:true});
   trial.previousRiderPose=null;
   trial.freeClock=stop.clock;
   trial.moved=true;

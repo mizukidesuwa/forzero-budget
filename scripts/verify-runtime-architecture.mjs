@@ -71,6 +71,13 @@ game.setStorage({ getItem:key => store.get(key) ?? null, setItem:(key, value) =>
   assert.ok(resumeStop(trial, stop));
   assert.equal(trial.rider.speed, 0);
   assert.equal(trial.freeClock, 85);
+  for (let i=0;i<240;i++) trial.step({});
+  assert.deepEqual(trial.rider.position,stop.position);
+  assert.equal(trial.rider.speed,0);
+  assert.ok(trial.freeClock>85);
+  trial.step({gas:true});
+  assert.equal(trial.rider.parkedOnResume,false);
+  assert.ok(trial.rider.throttle>0);
   const saved=raw;
   trial.phase='race';
   trial.freeClock=18;

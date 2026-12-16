@@ -2577,7 +2577,11 @@ try {
     async function verifyTouchSteering() {
       const { steer, gas, width, buttonWidth, leftEdge, rightEdge, top, brake, sprint, gasLeft, gasTop } = await evaluate(`(() => {
         const center = action => {
-          const rect = document.querySelector('[data-drive=' + action + ']').getBoundingClientRect();
+          const button = document.querySelector('[data-drive=' + action + ']');
+          const rect = button.getBoundingClientRect();
+          if (!rect.width || !button.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2))) {
+            throw Error('Touch target unavailable: '+action+', paused='+__FORZERO__.race.paused);
+          }
           return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
         };
         const recordSteeringTouch = event => {
@@ -2660,7 +2664,11 @@ try {
     async function verifyTouchRightToLeft() {
       const { left, right, gas } = await evaluate(`(() => {
         const center = action => {
-          const rect = document.querySelector('[data-drive=' + action + ']').getBoundingClientRect();
+          const button = document.querySelector('[data-drive=' + action + ']');
+          const rect = button.getBoundingClientRect();
+          if (!rect.width || !button.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2))) {
+            throw Error('Touch target unavailable: '+action+', paused='+__FORZERO__.race.paused);
+          }
           return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
         };
         globalThis.qaIgnoreTouchPointerMove = event => {
@@ -2794,6 +2802,11 @@ try {
         // Keep the resize gap inside the pause, before steering and accelerating together.
         await globalThis.qaSceneReady();
         ui.pause.click();
+        if (race.paused) throw Error('Resume button failed after resize');
+        // The first unpaused frame also reallocates the driving view on slow GPUs.
+        // Let the player resume after any automatic pause before measuring controls.
+        await globalThis.qaSceneReady();
+        if (race.paused) ui.pause.click();
         return [...state,race.paused];
       })()`);
       assert.deepEqual(pausedControls,[true,'paused',true,true,false], 'Paused touch controls at ' + width);

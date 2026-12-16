@@ -613,7 +613,14 @@ export class TimeTrial {
       }
       return;
     }
-    if (this.phase === 'free') this.freeClock += PHYSICS_STEP;
+    if (this.phase === 'free') {
+      this.freeClock += PHYSICS_STEP;
+      // A saved stop may be on a slope. Keep it parked until the first pedal input.
+      if (this.rider.parkedOnResume) {
+        if (!input?.gas && !input?.brake && !this.gameplay.active && !this.online && this.rider.speed === 0) return;
+        this.rider.parkedOnResume = false;
+      }
+    }
     if (this.phase === 'race') {
       this.trafficElapsed = (this.trafficElapsed ?? 0) + PHYSICS_STEP;
       stepRivals(this, PHYSICS_STEP);
