@@ -17,6 +17,7 @@ export const mapLod = Object.freeze({
 
 // 64 × 64 × 16 probes in a 4 × 4 texture atlas. Bricks are built once per map.
 export const radianceGrid=Object.freeze({
-  cell:4, width:64, slices:16, columns:4, brick:8, maxBricks:3072,
+  // Yuehai P6 uses 7,989 bricks and Bloomsbury P6 uses 7,781. Allocate on demand up to 16 MiB.
+  cell:4, width:64, slices:16, columns:4, brick:8, maxBricks:8192,
   heightSnap:16, maxSamples:4000000, maxEdgeSteps:64,
 });
