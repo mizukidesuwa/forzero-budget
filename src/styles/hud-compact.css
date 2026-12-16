@@ -328,6 +328,7 @@
 .touch .touch-pedals [data-drive="gas"] { grid-area:gas; width:100%; height:var(--touch-gas-h); min-width:0; min-height:0; }
 .touch button { position:relative; padding:0 1px; border-radius:calc(5px * var(--touch-scale)); font-size:clamp(.55rem,calc(.88rem * var(--touch-scale)),calc(var(--touch-steer-w) / 4.4)); touch-action:none; }
 .touch button::after { content:""; position:absolute; inset:calc(-1 * var(--touch-hit)); pointer-events:auto; touch-action:none; }
+.touch button[data-drive]::after { inset:calc(-1 * max(9px, 10px * var(--touch-scale))); }
 #mapScreen:not([hidden]) ~ .touch,
 #callout:not([hidden])[data-mode="paused"] ~ .touch,
 #callout:not([hidden])[data-mode="done"] ~ .touch { display:none !important; }

@@ -2255,7 +2255,7 @@ try {
     await rpc('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }, sessionId);
     await wait("!document.querySelector('[data-drive=gas]').classList.contains('active')", 'Touch did not release');
     async function verifyTouchSteering() {
-      const { steer, gas, width } = await evaluate(`(() => {
+      const { steer, gas, width, buttonWidth, leftEdge, rightEdge, top, brake, sprint, gasLeft, gasTop } = await evaluate(`(() => {
         const center = action => {
           const rect = document.querySelector('[data-drive=' + action + ']').getBoundingClientRect();
           return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
@@ -2267,8 +2267,13 @@ try {
           window.removeEventListener('touchstart', recordSteeringTouch, true);
         };
         window.addEventListener('touchstart', recordSteeringTouch, true);
+        const left = document.querySelector('[data-drive=left]').getBoundingClientRect();
+        const right = document.querySelector('[data-drive=right]').getBoundingClientRect();
+        const pedal = document.querySelector('[data-drive=gas]').getBoundingClientRect();
         return {
           steer: center('left'), gas: center('gas'),
+          brake: center('brake'), sprint: center('sprint'), gasLeft: pedal.left, gasTop: pedal.top,
+          buttonWidth: left.width, leftEdge: left.right, rightEdge: right.left, top: left.top,
           width: document.querySelector('.touch-steer').getBoundingClientRect().width,
         };
       })()`);
@@ -2278,19 +2283,51 @@ try {
       await wait('__FORZERO__.updateDrive().steering===-1 && __FORZERO__.updateDrive().gas', 'Two-finger acceleration and full steering did not register');
       await touch('touchMove', both(2));
       assert.equal(await evaluate('__FORZERO__.updateDrive().steering'), -1, 'Small finger movement stays in the dead zone');
+      await touch('touchMove', both(10));
+      assert.equal(await evaluate('__FORZERO__.updateDrive().steering'), -1, 'Thumb drift must not reverse a held left button');
       await touch('touchMove', both(width * .15));
+      await wait('__FORZERO__.updateDrive().steering < 0', 'Moving inside Left must not turn right');
+      const gap = (leftEdge + rightEdge) / 2;
+      const slideTo = x => touch('touchMove', both(x - steer.x));
+      await slideTo(leftEdge - buttonWidth * .09);
+      await wait('__FORZERO__.updateDrive().steering < -.25 && __FORZERO__.updateDrive().steering > -.35', 'Left must fade towards the gap');
+      await slideTo(gap);
+      await wait('__FORZERO__.updateDrive().steering === 0 && __FORZERO__.updateDrive().gas', 'The gap must center steering without releasing gas');
+      await slideTo(gap + 2);
+      assert.equal(await evaluate('__FORZERO__.updateDrive().steering'), 0, 'The neutral gap must absorb jitter');
+      await slideTo(rightEdge + buttonWidth * .09);
       await wait('__FORZERO__.updateDrive().steering > .25 && __FORZERO__.updateDrive().steering < .35', 'Touch did not enter proportional steering across center');
       await touch('touchMove', both(width * .55));
       await wait('__FORZERO__.updateDrive().steering === 1', 'Large drag does not reach full steering');
+      await slideTo(gap);
+      await wait('__FORZERO__.updateDrive().steering === 0 && __FORZERO__.updateDrive().gas', 'Returning to the gap did not center the steering');
+      await slideTo(leftEdge - buttonWidth * .06);
+      await wait('__FORZERO__.updateDrive().steering < -.15 && __FORZERO__.updateDrive().steering > -.25', 'Crossing the gap did not reverse the steering');
       await touch('touchMove', both(0));
-      await wait('__FORZERO__.updateDrive().steering === 0 && __FORZERO__.updateDrive().gas', 'Returning to the touch origin did not center the steering');
-      await touch('touchMove', both(-width * .1));
-      await wait('__FORZERO__.updateDrive().steering < -.15 && __FORZERO__.updateDrive().steering > -.25', 'Crossing the origin did not reverse the steering');
+      await wait('__FORZERO__.updateDrive().steering === -1', 'Returning to the Left button must restore full left');
+      const outside = { ...steer, x: gap, y: top - 30, id: 11 };
+      for (const [point, expected] of [
+        [{ ...gas, y: gasTop - 2 }, 'gas'], [sprint, 'sprint'], [{ ...gas, y: gasTop - 2 }, 'sprint'],
+        [gas, 'gas'], [{ ...gas, x: gasLeft - 2 }, 'gas'], [brake, 'brake'],
+        [{ ...gas, x: gasLeft - 2 }, 'brake'], [gas, 'gas'],
+      ]) {
+        await touch('touchMove', [outside, { ...point, id: 12 }]);
+        await wait(`(() => {
+          const d=__FORZERO__.updateDrive();
+          return d.steering === -1 && d.gas === ${expected !== 'brake'} && d.brake === ${expected === 'brake'}
+            && d.sprint === ${expected === 'sprint'} && !!document.querySelector('[data-drive=${expected}].active');
+        })()`, 'Pedal slide or steering outside button failed at ' + expected);
+      }
       await evaluate("window.dispatchEvent(new TouchEvent('touchcancel',{changedTouches:[globalThis.qaSteeringTouch]}))");
       await wait('__FORZERO__.updateDrive().steering === 0 && __FORZERO__.updateDrive().gas', 'Steering cancellation did not retain the other finger');
       await evaluate("window.dispatchEvent(new Event('blur'))");
       await wait('__FORZERO__.updateDrive().steering === 0 && !__FORZERO__.updateDrive().gas', 'Losing focus did not clear both hands');
       await touch('touchEnd', []);
+      for (const [x, y, sign] of [[steer.x, top - 7, -1], [gap - 1, steer.y, -1], [gap + 1, steer.y, 1]]) {
+        await touch('touchStart', [{ x, y, id: 13 }]);
+        await wait('__FORZERO__.updateDrive().steering === ' + sign, 'Touch margin or nearest direction missed');
+        await touch('touchEnd', []);
+      }
     }
     async function verifyTouchRightToLeft() {
       const { left, right, gas } = await evaluate(`(() => {
@@ -2308,7 +2345,10 @@ try {
       try {
         await rpc('Input.dispatchTouchEvent', {type:'touchStart', touchPoints:[{...right,id:21}, accelerator]}, sessionId);
         await wait('__FORZERO__.updateDrive().steering === 1 && __FORZERO__.updateDrive().gas', 'Right steering and acceleration did not start');
+        assert.equal(await evaluate('__FORZERO__.updateDrive().tap.fullMs'), 155, 'Normal presses keep gradual steering');
         await delay(300);
+        await rpc('Input.dispatchTouchEvent', {type:'touchMove', touchPoints:[{...right,x:right.x-10,id:21}, accelerator]}, sessionId);
+        assert.equal(await evaluate('__FORZERO__.updateDrive().steering'), 1, 'Thumb drift must not reverse a held right button');
         await rpc('Input.dispatchTouchEvent', {type:'touchMove', touchPoints:[{...left,id:21}, accelerator]}, sessionId);
         await wait('__FORZERO__.updateDrive().steering === -1 && __FORZERO__.updateDrive().gas',
           'The same held touch must reverse at the left button without a touch pointermove');
@@ -2317,6 +2357,43 @@ try {
         await rpc('Input.dispatchTouchEvent', {type:'touchEnd', touchPoints:[]}, sessionId);
       }
       await wait('__FORZERO__.updateDrive().steering === 0 && !__FORZERO__.updateDrive().gas', 'Both touches did not release');
+      const first = { ...right, id: 31 }, second = { ...left, id: 32 };
+      await rpc('Input.dispatchTouchEvent', { type:'touchStart', touchPoints:[first] }, sessionId);
+      await wait('__FORZERO__.updateDrive().steering === 1', 'First direction did not engage');
+      await evaluate(`window.addEventListener('touchstart', event => {
+        globalThis.qaLastDirection = event.changedTouches[0];
+      }, { capture: true, once: true })`);
+      await rpc('Input.dispatchTouchEvent', { type:'touchStart', touchPoints:[first, second] }, sessionId);
+      await wait(`__FORZERO__.updateDrive().steering === -1 && document.querySelector('[data-drive=left].active')
+        && !document.querySelector('[data-drive=right].active')`, 'Overlapping buttons must follow the newest direction');
+      assert.equal(await evaluate('__FORZERO__.updateDrive().tap.fullMs'), 70, 'Countersteering must build faster');
+      await evaluate("window.dispatchEvent(new TouchEvent('touchcancel',{changedTouches:[globalThis.qaLastDirection]}))");
+      await wait(`__FORZERO__.updateDrive().steering === 1 && document.querySelector('[data-drive=right].active')
+        && !document.querySelector('[data-drive=left].active')`, 'Cancelling the newer touch must restore the held direction');
+      await rpc('Input.dispatchTouchEvent', { type:'touchEnd', touchPoints:[] }, sessionId);
+      await wait('__FORZERO__.updateDrive().steering === 0', 'Releasing both directions must center steering');
+      // Deliver a backlog in one task. Only the second reversal was fast at the source.
+      const ramps = await evaluate(`(() => {
+        const start = performance.now() - 500;
+        const finger = (type, side, id, offset) => {
+          const target = document.querySelector('[data-drive=' + side + ']');
+          const r = target.getBoundingClientRect();
+          const contact = new Touch({identifier:id, target, clientX:r.x+r.width/2, clientY:r.y+r.height/2});
+          const event = new TouchEvent(type, {bubbles:true,cancelable:true,changedTouches:[contact]});
+          Object.defineProperty(event, 'timeStamp', {value:start+offset});
+          target.dispatchEvent(event);
+          return __FORZERO__.updateDrive().tap?.fullMs;
+        };
+        window.dispatchEvent(new Event('blur'));
+        finger('touchstart','left',41,0);
+        finger('touchend','left',41,80);
+        const normal = finger('touchstart','right',42,260);
+        finger('touchend','right',42,350);
+        const fast = finger('touchstart','left',43,410);
+        finger('touchend','left',43,470);
+        return [normal,fast,__FORZERO__.updateDrive().steering];
+      })()`);
+      assert.deepEqual(ramps, [155,70,0], 'Delayed delivery must preserve physical press intervals');
     }
     await scaleHud(100, 100);
     await verifyTouchRightToLeft();

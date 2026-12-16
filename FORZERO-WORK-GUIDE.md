@@ -21,6 +21,8 @@ node scripts/verify-all.mjs --module=rule-contracts
 
 ### 触屏旅行与资源回收
 
+- 手机实骑验收见 本地维护者的 `verify-forzero` 和功能地图（仅本地工作区，公开仓库使用 `node scripts/verify-browser.mjs`）。构建后运行 `node .dsh/skills/verify-forzero/verify.mjs steering`，追加 `--portrait` 验竖屏。核对油门、左右按键轻移和换指时的高亮与车把方向。用 `menu`、`trial` 分别验菜单暂停和赛事发车。截图和读数保存在 `dist-v2/verify-forzero/`。转向阈值见 `src/data/ride-controls.js`，触点归属见 `src/ui/drive-input.js`，`node scripts/verify-browser.mjs` 另验缩放、横拖和取消。
+
 - [移动端稳定性实测](src/render/mobile-stability.md) 记录分配口径、同机对照和真机排查。画布改尺寸走 `src/core/canvas-size.js`，触屏布局合并走 `src/render/viewport.js`。前后台与上下文事件共用 `src/ui/render-loop.js` 的帧调度，重建时保留 `src/runtime/world-lifecycle.js` 的当前索引和车流，骑手与车身资源按上下文重新创建，见 `src/render/ride-models.js`。
 - 构建后用 `node scripts/verify-mobile-lifecycle.mjs --rounds=10` 在离线触屏包上执行七图十轮、四天气、分辨率和抗锯齿切换、页面冻结与 WebGL 丢失恢复。报告写入构建目录下的 `mobile-lifecycle.json`。选测 `node scripts/verify-all.mjs --skip-build --check=mobile-lifecycle` 跑一轮。旧构建加 `--build=<目录> --measure-only` 只采集共同指标。
 - `node scripts/compare-scene-queries.mjs --baseline=<修改前含 src 的目录> --uploads` 对比七图首次和再次建图的独占顶点容量，核对打包后顶点及近远景索引摘要。去掉 `--uploads` 验高程、地表及跟车相机。

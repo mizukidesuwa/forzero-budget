@@ -1,5 +1,19 @@
 # 更新日志（CHANGELOG）
 
+## 5.10.4 — 手机方向键与踏板滑动
+
+- 修复按住方向键时拇指稍微偏移就可能反向的问题。滑到两键之间逐渐回正，滑入另一键后换向。左右同时按住时优先响应后按的方向，松开后恢复仍按住的方向。
+- 扩大触屏按键的有效范围，加快连续过弯时的反打响应。右手从加速滑到冲刺或刹车时，经过按键间隙仍保留原操作。车辆物理和成绩规则保持不变。
+- 从 5.10.2 更新的玩家还可体验武理地点与消费账单、手机地图导航和旅行选线改进。桌面版保留旧版存档兼容。
+
+## 5.10.4 验收记录
+
+- `npm version patch --no-git-tag-version` 同步下载链接和桌面存档版本。通过 `npm run build:release -- --bundle-node`、`npm run release:stage -- --skip-build` 和 `node scripts/verify-release-staging.mjs`。两份桌面 ZIP 解压后均通过 `node scripts/verify-desktop-start.mjs`（完整版加 `--portable`），正式手机 HTML 通过横竖屏转向验收。
+
+- `src/ui/drive-input.js`、`src/data/ride-controls.js`、`src/styles/hud-compact.css` 扩大触摸范围。按住方向键时轻微偏移或滑出外侧保留转向，横滑到两键之间逐渐回正，滑入对侧再换向。重叠按键以后按的方向为准，松开恢复仍按住的方向。普通按键用 155 毫秒达到最大输入，重叠反打或松手后 100 毫秒内反打用 70 毫秒，按触摸事件时间判定。滑过踏板间隙保留原操作。同步 `README.md`。
+- `scripts/verify-browser.mjs` 按实际按钮边界核对比例转向、按键缩放、触点取消、延迟送达和踏板切换。新增本地 `.dsh/skills/verify-forzero/` 与 `FORZERO-WORK-GUIDE.md` 入口。Chrome 159 下 `node .dsh/skills/verify-forzero/verify.mjs` 的 `doctor`、`steering`、`steering --portrait`、`menu`、`trial` 均通过，另验持续加速中连续横滑换向 12 次和菜单中断恢复。
+- 通过 `npm run build`、`node scripts/verify-runtime-architecture.mjs` 和 `node scripts/verify-all.mjs --skip-build --file=src/ui/drive-input.js --file=src/data/ride-controls.js --file=src/styles/hud-compact.css --file=scripts/verify-browser.mjs` 的 9 项检查，含 lint、typecheck、驾驶轨迹、浏览器和界面。未改车辆物理与基线。触屏为浏览器模拟，真机手感待验。
+
 ## 未发布 — 触屏自动分辨率验证
 
 - `scripts/lib/display-resolution-check.mjs` 通过 WebGL 的屏幕输出核对设置中显示的渲染尺寸。只允许触屏双自动模式将半宽半高的场景放大至完整画布。全尺寸绘制时清除上次的放大记录，保留原生、固定和设备上限检查。同步 `AGENTS.md`。
