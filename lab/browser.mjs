@@ -30,7 +30,12 @@ export async function open() {
   const wait=async (expr,timeout=18000)=>{
     const end=Date.now()+timeout;
     while(Date.now()<end) {
-      const {ok,error}=await evaluate('({ok:Boolean('+expr+'),error:globalThis.issues?.[0]})');
+      // A dashboard click or F2 can replace the document during this read.
+      // Retry only the readiness probe, never replay the input.
+      const {ok,error}=await evaluate('({ok:Boolean('+expr+'),error:globalThis.issues?.[0]})').catch(err=>{
+        if(!/^(Inspected target navigated or closed|Execution context was destroyed\.?|Cannot find context with specified id)$/.test(err.message))throw err;
+        return {ok:false};
+      });
       if(error)throw Error(error);
       if(ok)return;
       await sleep(80);
@@ -38,8 +43,9 @@ export async function open() {
     throw Error('Timeout '+expr+' '+await evaluate('document.body.innerText.slice(0,350)'));
   };
   const navigate=async (url,ready='globalThis.__SIX_READY__')=>{
-    await call('Page.navigate',{url});
-    await wait(ready,40000);
+    const {errorText}=await call('Page.navigate',{url});
+    if(errorText)throw Error(url+' '+errorText);
+    await wait('location.href==='+JSON.stringify(new URL(url).href)+' && ('+ready+')',40000);
     await sleep(400);
     await wait('document.readyState==="complete"');
   };

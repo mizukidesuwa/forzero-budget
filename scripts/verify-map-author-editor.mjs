@@ -200,7 +200,8 @@ try {
   const assets = await loadStaticAssets(pathToFileURL(resolve(process.env.FORZERO_RELEASE_DIR ?? 'dist-v2/desktop','index.html')));
   const hosted = prepareHostedMap(JSON.stringify(exported));
   const builtIn = mapDefinitions().filter(map => map.id!==hosted.id && !isRetiredMapId(map.id));
-  assert.equal(builtIn.length,6);
+  assert.deepEqual(builtIn.map(map => map.id).sort(),
+    ['bloomsbury','gdut','shunde','shunde2','tai-tam-tuk','whut','yuehai','zzu']);
   const storedMaps = `localStorage.getItem(${JSON.stringify(installStoragePrefix('desktop-6')+installedMapPackagesKey)})`;
   server = createRideServer({assets,maps:builtIn,iceServers:[]});
   server.listen(0,'127.0.0.1');
