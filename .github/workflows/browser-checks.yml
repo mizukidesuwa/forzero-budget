@@ -51,6 +51,10 @@ jobs:
         run: npm ci
       - if: matrix.check == 'six-mobile'
         run: npm ci --prefix mobile
+      - if: matrix.check == 'six-preview'
+        run: node scripts/build-six.mjs
+      - if: matrix.check == 'yuehai-interactions' || matrix.check == 'yuehai-atlas'
+        run: node scripts/build-yuehai.mjs
       - name: Locate Chrome or Chromium binary
         run: |
           CHROME=$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser)
