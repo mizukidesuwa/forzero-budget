@@ -21,14 +21,15 @@ export function bicyclePresentation(feedback, lean, reducedMotion) {
 }
 
 /** Quantize continuous pose inputs for the rider mesh cache in live rides and replays.
- * @param {{pedalPhase?:number, tuck?:number, stand?:number, footStep?:number}} rider
+ * @param {{pedalPhase?:number, tuck?:number, stand?:number, footStep?:number, speed?:number, airtime?:number}} rider
  * @param {{brakePitch:number, frontTravel?:number, rearTravel?:number}} feedback
  * @param {number} bodyRoll
  */
 export function bicycleRiderOptions(rider, feedback, bodyRoll) {
   const impact = Math.max(0, Math.min(feedback.frontTravel ?? 0, feedback.rearTravel ?? 0));
+  const reverse = rider.airtime ? 0 : clamp(-(rider.speed ?? 0) / .4, 0, 1);
   return {
-    pedalPhase: rider.pedalPhase ?? 0, footStep: rider.footStep, bodyRoll,
+    pedalPhase: rider.pedalPhase ?? 0, footStep: reverse || rider.footStep, reversing: reverse > 0, bodyRoll,
     tuck: Math.round((rider.tuck ?? 0) * 256) / 256,
     stand: Math.round((rider.stand ?? 0) * 256) / 256,
     brakePitch: Math.round(feedback.brakePitch * 1024) / 1024,

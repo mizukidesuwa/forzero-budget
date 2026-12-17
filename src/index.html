@@ -812,6 +812,11 @@
         <button class="action" id="onlineClose" type="button">返回</button>
       </header>
       <div id="onlineSetup">
+        <div class="setting-index" id="onlineTabs">
+          <button id="onlineCreateTab" type="button" aria-pressed="true" aria-controls="onlineCreatePanel">创建房间</button>
+          <button id="onlineJoinTab" type="button" aria-pressed="false" aria-controls="onlineJoinForm">加入房间</button>
+        </div>
+        <section id="onlineCreatePanel" aria-labelledby="onlineCreateTab">
         <div class="online-create">
           <label for="onlineFormat">赛制</label>
           <select id="onlineFormat">
@@ -823,7 +828,6 @@
             <option value="chase">联机捉人 1 追 N，3 轮轮换</option>
             <option value="district-chase">街区捉人 1 对 1</option>
           </select>
-          <button class="action primary" id="onlineCreate" type="button">创建房间</button>
         </div>
         <div class="online-create" id="onlineDistrictRow" hidden>
           <label for="onlineDistrictScene">街区场景</label>
@@ -835,6 +839,15 @@
           </select>
         </div>
         <p class="bike-note" id="onlineDistrictHelp" hidden>在所选街区骑过一个触发区，再选一个出口撤离。</p>
+        <div class="online-rules-grid" id="onlineRouteFields">
+          <label>地图<select id="onlineLobbyCampus"></select></label>
+          <label>赛道<select id="onlineLobbyCourse"></select></label>
+          <div class="online-wide online-route-import">
+            <input id="onlineRouteCode" aria-label="路线代码" placeholder="粘贴 R1 路线码" autocomplete="off" spellcheck="false">
+            <button class="action" id="onlineRouteImport" type="button">导入路线</button>
+          </div>
+          <button class="action online-wide" id="onlineLobbySeed" type="button" hidden>摇新种子</button>
+        </div>
         <div id="onlineSetupRules">
           <div id="onlineRuleFields" class="online-rules-grid">
             <label>车型<select id="onlineVehicleRule">
@@ -842,13 +855,16 @@
               <option value="ebike">统一新国标电动车</option><option value="chair">统一电动轮椅</option>
               <option value="any">自由混选</option>
             </select></label>
-            <label>改车时间（秒）<input id="onlineTuningTime" type="number" min="0" max="180" step="1" value="30"></label>
             <label class="online-handling">驾驶模式<select id="onlineRideModeRule">
               <option value="free">玩家自选</option>
               <option value="standard">标准驾驶</option>
               <option value="advanced">进阶驾驶</option>
               <option value="pro">专业驾驶</option>
             </select></label>
+            <details class="online-details online-wide" id="onlineRaceRules">
+              <summary>比赛规则</summary>
+              <div class="online-rules-grid">
+            <label>改车时间（秒）<input id="onlineTuningTime" type="number" min="0" max="180" step="1" value="30"></label>
             <label>预算上限<select id="onlineBudget">
               <option value="open">不限预算</option>
               <option value="300">固定 ¥300</option><option value="400">固定 ¥400</option><option value="700">固定 ¥700</option>
@@ -861,10 +877,12 @@
               <button class="action online-wide" id="onlineBudgetApply" type="button" hidden>应用预算</button>
             </div>
             <label class="online-toggle online-wide"><input id="onlineAllowIllegal" type="checkbox">允许违禁配件</label>
-            <label class="online-toggle online-wide"><input id="onlineCollision" type="checkbox">车辆碰撞箱</label>
+              </div>
+            </details>
             <details class="online-details online-wide" id="onlineEnvironment">
               <summary>环境设置</summary>
               <div class="online-rules-grid">
+                <label class="online-toggle online-wide"><input id="onlineCollision" type="checkbox">车辆碰撞箱</label>
                 <label class="online-toggle sky-rule"><input id="onlineTimeFlow" type="checkbox" checked>时间流动</label>
                 <label class="sky-rule">骑行时刻<input id="onlineTime" type="time" value="12:00" required></label>
                 <label class="sky-rule">昼夜周期<select id="onlinePeriod">
@@ -887,42 +905,64 @@
             </details>
           </div>
         </div>
-        <form class="online-join" id="onlineJoinForm">
+        <button class="action primary" id="onlineCreate" type="button">创建房间</button>
+        </section>
+        <form class="online-join" id="onlineJoinForm" aria-labelledby="onlineJoinTab" hidden>
           <label class="online-wide">房主地址<input id="onlineHostInput" placeholder="加入时填房主 IP（如 26.1.2.3）" autocomplete="off" spellcheck="false"></label>
           <label>房间码<input id="onlineCodeInput" maxlength="8" placeholder="8 位房间码" autocomplete="off" spellcheck="false" autocapitalize="characters"></label>
-          <button class="action" id="onlineJoin" type="submit">加入房间</button>
+          <button class="action primary" id="onlineJoin" type="submit">加入房间</button>
         </form>
       </div>
       <section id="onlineLobby" hidden>
-        <div class="online-room-head"><h3 id="onlineTitle"></h3><output id="onlineCode" aria-label="房间码"></output></div>
-        <p id="onlineBike" class="bike-note"></p>
-        <p id="onlineHostHint" class="bike-note online-host-hint" hidden></p>
-        <div class="online-tuning-banner" id="onlineTuningBanner" hidden></div>
-        <ul class="online-list" id="onlinePlayers" aria-label="房内骑手"></ul>
-        <div class="setting-line">
-          <label for="onlinePersonalRideMode">我的驾驶模式</label>
-          <select id="onlinePersonalRideMode">
-            <option value="standard">标准驾驶</option><option value="advanced">进阶驾驶</option><option value="pro">专业驾驶</option>
-          </select>
+        <div class="online-room-head">
+          <label for="onlineCode">房间码</label>
+          <output id="onlineCode"></output>
+          <button class="action" id="onlineInvite" type="button" aria-live="polite">复制邀请链接</button>
         </div>
-        <div class="settings-actions online-actions">
-          <button class="action primary" id="onlineReady" type="button">准备</button>
-          <button class="action primary" id="onlineStart" type="button">发车</button>
-          <button class="action" id="onlineGarage" type="button">车库改装</button>
-          <button class="action" id="onlineInvite" type="button">复制邀请</button>
-          <button class="action exit" id="onlineLeave" type="button">退出房间</button>
+        <div class="online-address">
+          <label for="onlineAddress">房主地址</label>
+          <select id="onlineAddress"></select>
+          <input id="onlineCustomAddress" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="自定义地址" placeholder="IP、域名或完整地址" hidden>
+          <button class="action" id="onlineCopyIP" type="button" aria-live="polite">复制 IP</button>
+          <button class="action" id="onlineCopyAddress" type="button" aria-live="polite">复制地址</button>
         </div>
+        <p id="onlineHostHint" class="bike-note" hidden></p>
+        <p id="onlineInviteFallback" class="bike-note" role="status" hidden></p>
+        <div class="online-course">
+          <div><h3 id="onlineTitle"></h3><p id="onlineFormatInfo" class="bike-note"></p></div>
+          <button id="onlineChangeRoute" class="action" type="button" aria-expanded="false" aria-controls="onlineLobbyRoute">更换赛道</button>
+        </div>
+        <div id="onlineLobbyRoute" hidden></div>
         <details class="online-details" id="onlineHostControls" hidden>
-          <summary>房间设置</summary>
-          <div class="online-rules-grid">
-            <label>地图<select id="onlineLobbyCampus"></select></label>
-            <label>赛道<select id="onlineLobbyCourse"></select></label>
-            <button class="action online-wide" id="onlineLobbySeed" type="button">摇新种子</button>
-          </div>
+          <summary>房间规则</summary>
           <div id="onlineLobbyRules"></div>
         </details>
+        <details class="online-details" id="onlineReadOnly" hidden>
+          <summary>房间规则</summary>
+          <div id="onlineRuleSummary">
+            <p id="onlineBike" class="bike-note"></p>
+          </div>
+        </details>
+        <div class="online-tuning-banner" id="onlineTuningBanner" hidden></div>
+        <div class="online-roster-head"><strong>房间成员</strong><span id="onlineMemberCount"></span></div>
+        <ul class="online-list" id="onlinePlayers" aria-label="房内骑手"></ul>
+        <div class="online-personal">
+          <div><span>我的车辆</span><strong id="onlineMyVehicle"></strong></div>
+          <label>我的驾驶模式<select id="onlinePersonalRideMode">
+            <option value="standard">标准驾驶</option><option value="advanced">进阶驾驶</option><option value="pro">专业驾驶</option>
+          </select></label>
+          <button class="action" id="onlineGarage" type="button">车库改装</button>
+        </div>
         <ol class="online-list online-standing" id="onlineStanding" aria-label="总排名" hidden></ol>
         <ol class="online-list" id="onlineRounds" aria-label="各轮成绩" hidden></ol>
+        <footer class="online-footer">
+          <p id="onlineProgress" role="status"></p>
+          <div class="settings-actions online-actions" id="onlineActions">
+            <button class="action exit" id="onlineLeave" type="button">退出房间</button>
+            <button class="action primary" id="onlineReady" type="button">准备</button>
+            <button class="action primary" id="onlineStart" type="button">发车</button>
+          </div>
+        </footer>
       </section>
       <label id="districtReplayRecordingRow" hidden><input id="districtReplayRecording" type="checkbox" checked>记录联机捉人走线</label>
       <div class="settings-actions" id="districtReplayArchive" hidden>

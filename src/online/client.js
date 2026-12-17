@@ -9,7 +9,8 @@ import { flushLocalSave, hydrateLocalSave } from '../ui/save-sync.js';
 import { translate } from '../ui/language.js';
 import { createDesktopHostLeases } from './desktop-host.js';
 import { hostedMapFields, readMapTransferBody, verifyTransferredMap } from './map-package-transfer.js';
-import { createOnlineRoomDialog, loadOnlineHost, normalizeOnlineHost, onlineSite, saveOnlineHost } from './room-dialog.js';
+import { createOnlineRoomDialog, loadOnlineHost, onlineSite, saveOnlineHost } from './room-dialog.js';
+import { normalizeOnlineHost } from './room-invite.js';
 import { createOnlineRoomRulesForm } from './room-rules-ui.js';
 import {
   createOnlineSessionEngine,
@@ -180,14 +181,15 @@ const engine = createOnlineSessionEngine({
   },
 });
 
-async function joinOnline(code) {
+async function joinOnline(code, selectedCourse) {
   if (engine.getBusy() || engine.getRoom() || !window.RTCPeerConnection) return;
   if (!code && !platform.localServices) return;
   const creatingLocal = !code && onlineAppMode;
   let origin = '', ownedHost = false, initialAddresses = [], hostLease = null;
   if (!creatingLocal) {
     try {
-      origin = normalizeOnlineHost(worldState.ui.onlineHostInput.value);
+      origin = code ? normalizeOnlineHost(worldState.ui.onlineHostInput.value) : '';
+      if (!onlineAppMode && origin === location.origin) origin = '';
       if (!origin && (onlineAppMode || !onlineSite())) {
         throw new Error(code ? '请输入房主 IP 地址。' : '请通过「启动游戏.bat」打开游戏后再创建房间，或输入房主 IP 加入。');
       }
@@ -218,6 +220,7 @@ async function joinOnline(code) {
       hostLease,
       format,
       rulesSettings: settings,
+      selectedCourse,
       selectedDistrictScene: district ? selectedScene : null,
       selectedDistrictRef: district ? selectedRef : null,
     });

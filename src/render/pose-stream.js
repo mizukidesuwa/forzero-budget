@@ -162,7 +162,7 @@ class PoseStream extends Shape {
   }
 }
 
-/** @typedef {{pedalPhase?:number, tuck?:number, stand?:number, brakePitch?:number, bodyRoll?:number, footStep?:number, impact?:number}} PoseOptions */
+/** @typedef {{pedalPhase?:number, tuck?:number, stand?:number, brakePitch?:number, bodyRoll?:number, footStep?:number, reversing?:boolean, impact?:number}} PoseOptions */
 /** Each rider owns the animated stream for one GPU context. Callers that
  * change rigs or skin geometry must supply the new rig or skin instance.
  * @template {{update:(shape:Shape,changesTopology:boolean)=>void,updatePositions:(data:Float32Array)=>void}} Mesh
@@ -202,7 +202,8 @@ export function createRiderPoseMesh(gpu) {
     /** @param {{grip:Vec}} rig @param {Skin} skin @param {number} turn
      * @param {Float32Array} steer @param {number} distance @param {PoseOptions} [options] */
     bicycle(rig,skin,turn,steer,distance,options={}) {
-      return update(rig,skin,turn,options.pedalPhase??distance,options.tuck,options.stand,options.brakePitch,options.bodyRoll,
+      const phase = options.reversing ? distance : options.pedalPhase ?? distance;
+      return update(rig,skin,turn,phase,options.tuck,options.stand,options.brakePitch,options.bodyRoll,
         shape=>movingParts(distance,steer,rig.grip,{...options,skin},shape), options.footStep, options.impact);
     },
     /** @param {ReturnType<typeof import('../ride/models.js').uploadPoweredRig>} rig
