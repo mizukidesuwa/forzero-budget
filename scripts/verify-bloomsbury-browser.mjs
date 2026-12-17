@@ -4,10 +4,12 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { open } from '../lab/browser.mjs';
+import { browserPart } from './lib/ci-browser.mjs';
 import { driveFixedCourse } from './lib/drive-fixed-course.mjs';
 import { PERFORMANCE_BUDGET, isSoftwareRenderer } from './lib/performance-budget.mjs';
 import { output, previewFile, previewId } from './build-bloomsbury.mjs';
 
+const part=browserPart('bloomsbury-browser');
 const {navigate,resize,wait,call,evaluate,close,shot}=await open();
 /** @type {Array<{name:string, campus:string, phase:string, position:number[], width:number, height:number}>} */
 const samples=[];
@@ -47,6 +49,7 @@ async function capture(name) {
     !/OpenStreetMap|ODbL|Mapzen Terrain Tiles|地形参考/i.test(f.stage.textContent)`),name+' has no source panel or link');
   samples.push({name,...state});
   await shot(join(output,name+'.png'));
+  console.log('Bloomsbury capture',samples.length,name);
 }
 
 /** @param {string} map @param {string} [stop] */
@@ -258,8 +261,7 @@ async function mobile(){
   }finally{await call('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});}
   await wait('!f.updateDrive().gas');
 }
-try{
-  await launch();
+async function verifyRide(){
   await capture('quad');
   assert(await evaluate(`(() => {
     const button=ui.stationShortcut,r=button.getBoundingClientRect();
@@ -286,13 +288,19 @@ try{
   assert(await evaluate('Math.hypot(f.race.rider.position[0]+96.65,f.race.rider.position[2]+40.93)<.5'));
   await streetActivities();
   if(process.argv.includes('--measure'))await measure();
-  await gallery();
+  if(!part)await gallery();
   const run=await race();
   await mobile();
+  return run;
+}
+try{
+  await launch();
+  const run=part==='gallery'?await gallery():await verifyRide();
   const keys=await evaluate('Object.keys(localStorage)');
-  assert(keys.some((/** @type {string} */ k)=>k.includes('checkpoints:') && k.includes('malet')));
+  if(part!=='gallery')assert(keys.some((/** @type {string} */ k)=>k.includes('checkpoints:') && k.includes('malet')));
   for(const k of keys)assert(k.startsWith('forzero-install:'+previewId+':'),k);
-  await writeFile(join(output,'browser.json'),JSON.stringify({run,samples},null,2)+'\n');
+  const report=part?'browser-'+part+'.json':'browser.json';
+  await writeFile(join(output,report),JSON.stringify({run,samples},null,2)+'\n');
   console.log(samples.length,'offline WebGL samples',run);
 } catch(error){
   await shot(join(output,'failure.png')).catch(()=>{});

@@ -8,7 +8,10 @@ import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { openTestBrowser } from './browser-runner.mjs';
 
-const output = resolve(process.env.FORZERO_BUILD_DIR ?? 'dist-v2');
+// A standalone Pages build also writes a desktop and a development manifest.
+// Keep it out of the release candidate consumed by subsequent checks.
+const root = resolve(process.env.FORZERO_BUILD_DIR ?? 'dist-v2');
+const output = process.argv.includes('--prebuilt') ? root : join(root,'pwa-check');
 if (!process.argv.includes('--prebuilt')) {
   const build = spawnSync(process.execPath,['scripts/build.mjs','--pages','--out='+output],{ cwd:resolve(import.meta.dirname,'..'),stdio:'inherit' });
   assert.equal(build.status,0);

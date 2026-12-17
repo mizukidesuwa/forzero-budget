@@ -17,7 +17,8 @@ function reproduction(check) {
   if (check.npm) return 'npm ' + check.args.join(' ');
   const id = check.id === 'four-player' && check.args === checks['multiplayer-host'].args ? 'multiplayer-host' : check.id;
   if (!Object.hasOwn(checks, id) || check.args.includes('--hardware')) return 'node ' + check.args.join(' ');
-  return 'node scripts/verify-all.mjs --skip-build --check=' + id;
+  const part = check.args.find(arg => arg.startsWith('--part='));
+  return 'node scripts/verify-all.mjs --skip-build --check=' + id + (part ? ' ' + part : '');
 }
 
 /** @param {string} output @param {number|null} code @param {Error|undefined} error */
@@ -94,6 +95,7 @@ export function runVerification(root, args, prepare) {
     }
     const reuse = identity && previous ? previousResults(parent, previous, identity) : new Map();
     if (!dry) for (const check of suite.plan) {
+      if (!brief) console.log('[RUN ' + (results.length + 1) + '/' + suite.plan.length + '] ' + check.id);
       /** @type {Result} */
       const row = reuse.has(check.id) ? {id:check.id, status:'reused', log:reuse.get(check.id)} : execute(root, check, directory);
       results.push(row);

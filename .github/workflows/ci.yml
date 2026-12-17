@@ -26,6 +26,9 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       node: ${{ steps.select.outputs.node }}
+      batches: ${{ steps.select.outputs.batches }}
+      started: ${{ steps.select.outputs.started }}
+      budget: ${{ steps.select.outputs.budget }}
       browser: ${{ steps.select.outputs.browser }}
       windows: ${{ steps.select.outputs.windows }}
       lint: ${{ steps.select.outputs.lint }}
@@ -43,30 +46,19 @@ jobs:
       - run: node scripts/verify-ci-scope.mjs
       - run: node scripts/verify-hygiene.mjs
 
-  source:
+  build:
     needs: scope
-    if: >-
-      needs.scope.outputs.lint == 'true' || needs.scope.outputs.build == 'true' ||
-      needs.scope.outputs.node != '[]' || needs.scope.outputs.browser != '[]'
+    if: needs.scope.outputs.build == 'true' || needs.scope.outputs.browser != '[]'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: ${{ (needs.scope.outputs.lint == 'true' || needs.scope.outputs.build == 'true' || needs.scope.outputs.tools == 'true') && 'npm' || '' }}
-      - if: needs.scope.outputs.lint == 'true' || needs.scope.outputs.build == 'true' || needs.scope.outputs.tools == 'true'
-        run: npm ci
-      - if: contains(fromJSON(needs.scope.outputs.node), 'six-physics')
-        run: npm ci --prefix lab/physics
-      - if: needs.scope.outputs.lint == 'true'
-        run: |
-          npm run lint:ast
-          npm run typecheck
-      - if: needs.scope.outputs.build == 'true' || needs.scope.outputs.browser != '[]'
-        run: npm run build
-      - if: needs.scope.outputs.browser != '[]'
-        uses: actions/upload-artifact@v4
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
         with:
           name: forzero-ci-build
           if-no-files-found: error
@@ -75,16 +67,48 @@ jobs:
             dist-v2/desktop/
             dist-v2/build-manifest.json
             dist-v2/forzero-budget-mobile.html
-      - if: needs.scope.outputs.node != '[]'
+
+  source:
+    name: Source / ${{ matrix.suite }}
+    needs: [scope, build]
+    if: >-
+      ${{ !cancelled() && needs.scope.result == 'success' &&
+      (needs.build.result == 'success' || needs.build.result == 'skipped') &&
+      (needs.scope.outputs.lint == 'true' || needs.scope.outputs.node != '[]') }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.scope.outputs.batches) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: ${{ needs.scope.outputs.tools == 'true' && 'npm' || '' }}
+      - if: needs.scope.outputs.tools == 'true'
+        run: npm ci
+      - if: contains(matrix.checks, 'six-physics')
+        run: npm ci --prefix lab/physics
+      - if: needs.scope.outputs.lint == 'true' && strategy.job-index == 0
+        run: |
+          npm run lint:ast
+          npm run typecheck
+      - if: needs.build.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: forzero-ci-build
+          path: dist-v2
+      - if: matrix.checks[0] != null
         run: node scripts/verify-all.mjs --skip-build --checks="$CHECKS"
         env:
-          CHECKS: ${{ join(fromJSON(needs.scope.outputs.node), ',') }}
+          CHECKS: ${{ join(matrix.checks, ',') }}
 
   browser:
-    needs: [scope, source]
+    needs: [scope, build]
     if: >-
       ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.browser != '[]' &&
-          (needs.source.result == 'success' || needs.source.result == 'skipped') }}
+          needs.build.result == 'success' }}
     uses: ./.github/workflows/browser-checks.yml
     with:
       checks: ${{ needs.scope.outputs.browser }}
@@ -108,7 +132,7 @@ jobs:
   acceptance:
     name: Required checks
     if: ${{ always() }}
-    needs: [scope, source, browser, windows]
+    needs: [scope, build, source, browser, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -119,10 +143,10 @@ jobs:
         if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && !inputs.release_tag)
         env:
           PLAN: ${{ needs.scope.result }}
+          BUILD: ${{ needs.build.result }}
+          BUILD_SELECTED: ${{ needs.scope.outputs.build == 'true' || needs.scope.outputs.browser != '[]' }}
           SOURCE: ${{ needs.source.result }}
-          SOURCE_SELECTED: >-
-            ${{ needs.scope.outputs.lint == 'true' || needs.scope.outputs.build == 'true' ||
-                needs.scope.outputs.node != '[]' || needs.scope.outputs.browser != '[]' }}
+          SOURCE_SELECTED: ${{ needs.scope.outputs.lint == 'true' || needs.scope.outputs.node != '[]' }}
           BROWSER: ${{ needs.browser.result }}
           BROWSER_SELECTED: ${{ needs.scope.outputs.browser != '[]' }}
           WINDOWS: ${{ needs.windows.result }}
@@ -136,9 +160,19 @@ jobs:
               test "$2" = skipped
             fi
           }
+          require_result "$BUILD_SELECTED" "$BUILD"
           require_result "$SOURCE_SELECTED" "$SOURCE"
           require_result "$BROWSER_SELECTED" "$BROWSER"
           require_result "$WINDOWS_SELECTED" "$WINDOWS"
+      - name: Report time from test selection to the PR verdict
+        if: always() && needs.scope.outputs.started != ''
+        env:
+          STARTED: ${{ needs.scope.outputs.started }}
+          BUDGET: ${{ needs.scope.outputs.budget }}
+        run: |
+          elapsed=$(( $(date +%s) - STARTED ))
+          echo "PR verification took ${elapsed}s. Target ${BUDGET} min." >> "$GITHUB_STEP_SUMMARY"
+          if (( elapsed > BUDGET * 60 )); then echo "::warning::PR verification exceeded ${BUDGET} min (${elapsed}s)."; fi
       - uses: actions/checkout@v4
         if: github.event_name == 'push' || inputs.release_tag
         with:

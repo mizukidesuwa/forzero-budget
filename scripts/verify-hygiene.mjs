@@ -173,7 +173,8 @@ for (const token of ['workflow_call:', 'npm run build:release', 'npm run release
 assert(!releaseWorkflow.includes('--clobber'), 'Release uploads must preserve existing attachments');
 
 const browserWorkflow = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'browser-checks.yml'), 'utf8');
-for (const token of ['workflow_call:', 'fromJSON(inputs.checks)', 'actions/download-artifact@v4',
+for (const token of ['workflow_call:', 'include: ${{ fromJSON(inputs.checks) }}', 'actions/download-artifact@v4',
+  'fail-fast: false', 'CHECK: ${{ matrix.check }}', 'PART: ${{ matrix.part }}', '--part=$PART', '"${args[@]}"',
   'git diff --exit-code', 'sourceCommit', 'FORZERO_BROWSER_FUNCTIONAL_ONLY', 'verify-all.mjs --skip-build --check=']) {
   assert(browserWorkflow.includes(token), 'Browser workflow missing ' + token);
 }
@@ -181,12 +182,21 @@ assert(!browserWorkflow.includes('npm run build'), 'Browser jobs must share the 
 
 const ciWorkflow = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
 for (const token of ['windows-latest', 'npm run lint:ast', 'npm run typecheck', 'npm run build', 'node scripts/ci-scope.mjs',
+  'include: ${{ fromJSON(needs.scope.outputs.batches) }}', "join(matrix.checks, ',')", 'fail-fast: false',
+  'strategy.job-index == 0', 'needs.scope.outputs.budget', 'GITHUB_STEP_SUMMARY',
   'node scripts/verify-ci-scope.mjs', 'node scripts/verify-all.mjs --skip-build --checks=',
   'needs.scope.outputs.tools', 'forzero-ci-build', 'uses: ./.github/workflows/browser-checks.yml']) {
   assert(ciWorkflow.includes(token), '.github/workflows/ci.yml missing ' + token);
 }
+for (const job of ['source','browser']) {
+  const block = ciWorkflow.split('\n  ' + job + ':')[1]?.split(/\n  \w+:/)[0] ?? '';
+  assert(block.includes('needs: [scope, build]') && block.includes("needs.build.result == 'success'") &&
+    block.includes('forzero-ci-build'), job + ' must use the shared build independently');
+}
+assert.equal(ciWorkflow.match(/run: npm run build\b/g)?.length, 1, 'Build only once for Linux checks');
 const acceptance = ciWorkflow.match(/^  acceptance:\r?\n((?:    [^\r\n]*\r?\n)+)/m)?.[1] ?? '';
-for (const token of ['name: Required checks', 'always()', 'needs: [scope, source, browser, windows]',
+for (const token of ['name: Required checks', 'always()', 'needs: [scope, build, source, browser, windows]',
+  'needs.build.result', 'require_result "$BUILD_SELECTED" "$BUILD"',
   'needs.scope.result', 'needs.source.result', 'needs.browser.result', 'needs.windows.result', 'test "$PLAN" = success',
   'test "$2" = success', 'test "$2" = skipped', 'require_result "$SOURCE_SELECTED" "$SOURCE"',
   'require_result "$BROWSER_SELECTED" "$BROWSER"', 'require_result "$WINDOWS_SELECTED" "$WINDOWS"',

@@ -56,6 +56,10 @@ try {
     artifacts:(portable ? [windowsZip, ...standardFiles] : standardFiles).map(file => describeBuildFile(buildDir, file)),
   });
   write(`dist-v2/${buildManifestName}`,JSON.stringify(buildManifest(true)));
+  const invalidPin = stage(retainPortable, '--skip-build', '--candidate=main');
+  assert.notEqual(invalidPin.status, 0);
+  assert.match(invalidPin.stderr, /Expected a full source commit SHA/);
+  assert.ok(!existsSync(retainPortable));
   const portable = stage(retainPortable,'--skip-build');
   assert.equal(portable.status,0,portable.stderr);
   assert.ok(existsSync(join(retainPortable,windowsZip)));

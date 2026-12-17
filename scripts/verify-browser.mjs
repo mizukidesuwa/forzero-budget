@@ -10,6 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { inflateSync } from 'node:zlib';
 import { openTestBrowser } from './browser-runner.mjs';
 import { verifyDisplaySettings } from './lib/display-resolution-check.mjs';
+import { browserPart } from './lib/ci-browser.mjs';
 import { checkBuildFile, readBuildManifest } from './build-manifest.mjs';
 import { createAppShell, loadStaticAssets } from '../server/server.mjs';
 import { createPrefixedStorage, installStoragePrefix } from '../src/core/browser-storage.js';
@@ -94,10 +95,12 @@ const mobile = resolve(process.env.FORZERO_MOBILE_HTML || join(buildDir,mobileEn
 assert.ok(statSync(mobile,{throwIfNoEntry:false})?.isFile(), `Missing mobile build: ${mobile}`);
 if (mobileEntry) checkBuildFile(buildDir,mobileEntry);
 const fixtures = JSON.parse(await readFile(new URL('./fixtures/map-regression.json', import.meta.url), 'utf8'));
-const mobileOnly = process.argv.includes('--mobile-only');
+const part = browserPart('browser') ?? (process.argv.includes('--mobile-only') ? 'mobile' : undefined);
 const { rpc, close } = await openTestBrowser();
 try {
-  if (!mobileOnly) await verifyDisplaySettings(rpc, join(desktop, 'index.html'), mobile);
+  if (!part || part.startsWith('display-')) {
+    await verifyDisplaySettings(rpc, join(desktop, 'index.html'), mobile, part);
+  }
   const { targetId } = await rpc('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await rpc('Target.attachToTarget', { targetId, flatten: true });
   await rpc('Page.enable', {}, sessionId);
@@ -170,7 +173,15 @@ try {
     async function wait(expression, label, targetSession = defaultSession) {
       const until = Date.now() + 35_000;
       while (!await evaluate(expression, targetSession)) {
-        if (Date.now() >= until) throw Error(label);
+        if (Date.now() >= until) {
+          const state = await evaluate(`(() => {
+            const f=globalThis.__FORZERO__, r=f?.race;
+            return { viewport:[innerWidth,innerHeight], campus:f?.activeCampus, phase:r?.phase, paused:r?.paused,
+              speed:r?.rider?.speed, position:r?.rider?.position, visibility:document.visibilityState,
+              dialog:document.querySelector('dialog[open]')?.id, errors:globalThis.qaErrors?.slice(-2) };
+          })()`, targetSession).catch(() => null);
+          throw Error(label + ' ' + JSON.stringify(state));
+        }
         await delay(100);
       }
     }
@@ -462,15 +473,17 @@ try {
     })()`);
   }
 
-  if (!mobileOnly) await verifyDesktop();
-  async function verifyDesktop() {
-  const nav = await rpc('Page.navigate', { url: pathToFileURL(join(desktop, 'index.html')).href }, sessionId);
-  assert.ok(!nav.errorText, nav.errorText);
-  await wait('globalThis.__FORZERO__?.ready===true', 'Game initialization timed out');
+  const {course:archiveCourse,rider:archiveRider,run:archiveRun} = fixtures.shunde.ghost;
   const rocketSave = {
     'szu-litchi-driver-1': JSON.stringify({ name: 'Saved rocket rider', vehicle: 'chair' }),
     'szu-litchi-tuning-1': JSON.stringify({ chair: { motor: 'rocket' } }),
   };
+  if (!part || part === 'desktop') await verifyDesktop();
+  if (!part || part === 'launcher') await verifyLauncher();
+  async function verifyDesktop() {
+  const nav = await rpc('Page.navigate', { url: pathToFileURL(join(desktop, 'index.html')).href }, sessionId);
+  assert.ok(!nav.errorText, nav.errorText);
+  await wait('globalThis.__FORZERO__?.ready===true', 'Game initialization timed out');
   const previousGarage = await evaluate(`(() => Object.entries(${JSON.stringify(rocketSave)}).map(([key, value]) => {
     const previous = qaPlayerStorage.getItem(key);
     qaPlayerStorage.setItem(key, value);
@@ -1866,7 +1879,6 @@ try {
 
   assert.deepEqual(await evaluate('qaErrors'), [], 'desktop errors');
 
-  const {course:archiveCourse,rider:archiveRider,run:archiveRun} = fixtures.shunde.ghost;
   const exported = await evaluate(`(async()=>{
     const f=__FORZERO__, course=${JSON.stringify(archiveCourse)}, rider=${JSON.stringify(archiveRider)};
     const time=${archiveRun.time}, pose=${JSON.stringify(archiveRun.samples[0].slice(1))};
@@ -1900,8 +1912,9 @@ try {
   assert.equal(exported.friends,null);
   assert.equal(exported.status,'友人对战档案太大，只导出了个人成绩、车库和皮肤库。');
   assert.deepEqual(await evaluate('qaErrors'), [], 'desktop save export errors');
+  }
 
-  {
+  async function verifyLauncher() {
     const temp = await mkdtemp(join(tmpdir(),'forzero-install-saves-'));
     const assets = await loadStaticAssets(new URL('./',pathToFileURL(join(desktop,'index.html'))));
     const driver = 'szu-litchi-driver-1';
@@ -2331,9 +2344,8 @@ try {
       await rm(temp,{recursive:true,force:true});
     }
   }
-  }
 
-  {
+  if (!part || part === 'mobile') {
     await rpc('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true }, sessionId);
     await rpc('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 }, sessionId);
     const navMobile = await rpc('Page.navigate', { url: pathToFileURL(mobile).href }, sessionId);
@@ -2492,6 +2504,7 @@ try {
       return {load, pointer:meter.position/meter.width};
     }
     async function verifyTouchStick() {
+      console.log('Touch stick and sprint', await evaluate('[innerWidth,innerHeight]'));
       // Each orientation needs the same clear run-up. The previous gesture
       // ends with a powered turn whose travel depends on render latency.
       await evaluate(`(async()=>{
@@ -2958,7 +2971,7 @@ try {
     console.log('Shunde2 mobile travel, English map, course selector and start passed.');
     assert.deepEqual(await evaluate('qaErrors'), [], 'mobile errors');
   }
-  console.log(mobileOnly ? 'Mobile English touch controls passed.' : 'Desktop language persistence, race UI and mobile English touch controls passed.');
+  console.log(part ? 'Browser session passed: ' + part : 'Desktop language persistence, race UI and mobile English touch controls passed.');
 } finally {
   await close();
 }

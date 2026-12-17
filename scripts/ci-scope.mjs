@@ -3,6 +3,7 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { checkTypeDirectives } from './lib/source-contracts.mjs';
+import { browserJobs } from './lib/ci-browser.mjs';
 import { allChecks, checks, distinctChecks, localPerformanceChecks, releaseBrowserChecks, staticChecks } from './verification-catalog.mjs';
 import { developmentModules, verificationModules } from './verification-modules.mjs';
 
@@ -31,6 +32,11 @@ for (const id of allChecks) {
   testFiles.set(file, entries);
 }
 for (const [file, ids] of Object.entries({
+  'scripts/lib/ci-browser.mjs': ['verification-summary', 'browser', 'bloomsbury-browser', 'yuehai-browser'],
+  'scripts/fixtures/phone-story.json': ['phone', 'phone-browser'],
+  'scripts/fixtures/whut-play.html': ['whut', 'whut-browser'],
+  'scripts/build-whut-preview.mjs': ['whut', 'whut-browser'],
+  'scripts/verify-whut-motion.mjs': ['whut', 'whut-browser', 'touch-travel'],
   'scripts/verify-properties.mjs': ['properties', 'mutations'],
   'scripts/verify-data.mjs': ['data'],
   'scripts/verify-maps.mjs': ['maps'],
@@ -224,7 +230,26 @@ export function workTreeScope(ref = 'HEAD') {
   return gitScope(git('rev-parse', '--verify', '--end-of-options', ref + '^{commit}').trim(), undefined, false, false);
 }
 
+/**
+ * Keep small diffs in one process. Large plans fan out by independent suites
+ * so a failing group can be rerun without replaying unrelated simulations.
+ * @param {string[]} node @returns {{suite:string, checks:string[]}[]}
+ */
+export function sourceBatches(node) {
+  if (node.length < 16) return [{suite:'source', checks:node}];
+  const suites = new Map();
+  for (const id of node) {
+    const suite = /^(?:yuehai(?:-|$)|bloomsbury$|six-hlod$)/.test(id) ? 'cities' :
+      /^(?:campus|whut|dynamic-campus$)/.test(id) ? 'campuses' :
+      /^(?:map|assets?$|asset-authoring$|tai-tam-tuk$|render-visibility$)/.test(id) ? 'maps' : 'source';
+    if (!suites.has(suite)) suites.set(suite, []);
+    suites.get(suite).push(id);
+  }
+  return Array.from(suites, ([suite, checks]) => ({suite, checks}));
+}
+
 async function main() {
+  const started = Math.floor(Date.now() / 1000);
   const args = process.argv.slice(2);
   const local = args.find(arg => arg.startsWith('--base='))?.slice('--base='.length);
   const tag = process.env.FORZERO_RELEASE_TAG;
@@ -244,7 +269,21 @@ async function main() {
   console.log(JSON.stringify(plan, null, 2));
   const output = process.env.GITHUB_OUTPUT;
   if (output) {
-    for (const name of ['node', 'browser', 'windows', 'build', 'lint', 'tools']) {
+    const sessions = browserJobs(plan.browser);
+    const batches = sourceBatches(plan.node);
+    const budget = tag ? 20 : plan.full || plan.node.length >= 16 || plan.browser.length >= 8 ? 15 : 5;
+    appendFileSync(output, 'started=' + started + '\nbudget=' + budget + '\n');
+    appendFileSync(output, 'browser=' + JSON.stringify(sessions) + '\n');
+    appendFileSync(output, 'batches=' + JSON.stringify(batches) + '\n');
+    if (process.env.GITHUB_STEP_SUMMARY) {
+      appendFileSync(process.env.GITHUB_STEP_SUMMARY, [
+        '### 验证计划',
+        `目标 ${budget} 分钟 · Node ${plan.node.length} 项 · 浏览器 ${plan.browser.length} 项分为 ${sessions.length} 组 · Windows ${plan.windows.length} 项`,
+        plan.full ? `全量检查，${plan.unknown.length} 个未登记路径。详见选测日志。` : '按变更文件选测。',
+        '',
+      ].join('\n'));
+    }
+    for (const name of ['node', 'windows', 'build', 'lint', 'tools']) {
       appendFileSync(output, name + '=' + JSON.stringify(plan[name]) + '\n');
     }
   }

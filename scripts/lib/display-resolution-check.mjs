@@ -118,9 +118,9 @@ async function simulateTouchOverload() {
   }
 }
 
-export async function verifyDisplaySettings(rpc, desktopFile, mobileFile) {
+export async function verifyDisplaySettings(rpc, desktopFile, mobileFile, part) {
   const results = [];
-  for (const mobile of [false, true]) {
+  for (const mobile of part ? [part === 'display-mobile'] : [false, true]) {
     const { browserContextId } = await rpc('Target.createBrowserContext', {});
     try {
       const { targetId } = await rpc('Target.createTarget', { url: 'about:blank', browserContextId });
@@ -279,6 +279,6 @@ export async function verifyDisplaySettings(rpc, desktopFile, mobileFile) {
       await rpc('Target.disposeBrowserContext', { browserContextId });
     }
   }
-  console.log('Desktop and offline mobile graphics presets, post-process draws and texture release, five sizes, resize, legacy settings and persistence passed.');
+  console.log(part ?? 'Desktop and offline mobile', 'graphics presets, post-process draws and texture release, five sizes, resize, legacy settings and persistence passed.');
   return results;
 }

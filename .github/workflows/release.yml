@@ -15,6 +15,8 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       browser: ${{ steps.select.outputs.browser }}
+      started: ${{ steps.select.outputs.started }}
+      budget: ${{ steps.select.outputs.budget }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -77,7 +79,7 @@ jobs:
           Expand-Archive -LiteralPath $archive -DestinationPath $env:RUNNER_TEMP -Force
           "FORZERO_NODE_EXE=$(Join-Path $env:RUNNER_TEMP "$distribution/node.exe")" >> $env:GITHUB_ENV
       - run: npm run build:release -- --bundle-node
-      - run: npm run release:stage -- --skip-build
+      - run: npm run release:stage -- --skip-build --candidate="$FORZERO_SOURCE_COMMIT"
       - name: Smoke-test both staged desktop ZIPs
         shell: pwsh
         env:
@@ -135,3 +137,12 @@ jobs:
           FORZERO_RELEASE_TAG: ${{ inputs.release_tag }}
           VERSION: ${{ needs.build.outputs.version }}
         run: node scripts/publish-release.mjs "dist-v2/release/v$VERSION"
+      - name: Report verified release time
+        if: always()
+        env:
+          STARTED: ${{ needs.scope.outputs.started }}
+          BUDGET: ${{ needs.scope.outputs.budget }}
+        run: |
+          elapsed=$(( $(date +%s) - STARTED ))
+          echo "Release took ${elapsed}s. Target ${BUDGET} min." >> "$GITHUB_STEP_SUMMARY"
+          if (( elapsed > BUDGET * 60 )); then echo "::warning::Release exceeded ${BUDGET} min (${elapsed}s)."; fi

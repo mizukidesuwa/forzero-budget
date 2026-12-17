@@ -1,5 +1,12 @@
 # 更新日志（CHANGELOG）
 
+## 2026-12-17 · CI 并行验收与发行候选保护
+
+- `scripts/verify-mobile-lifecycle.mjs` 读取构建目录与浏览器通信时限，按地图输出切换、像素读取、冻结、唤醒和 WebGL 恢复进度。托管软件渲染单次通信上限 120 秒，任务上限 30 分钟。对 Windows 发行构建执行 `node scripts/verify-all.mjs --skip-build --check=mobile-lifecycle --summary` 通过，8 次旅行、3 次上下文恢复，隐藏页的目标缓冲区均已释放。保留原分辨率和全部断言。
+- `.github/workflows/{ci,browser-checks,release}.yml`、`scripts/{ci-scope,verification-modules,verify-ci-scope,verify-hygiene}.mjs` 让源码和浏览器共用一次 Linux 构建，所有选中分组仍须通过。按 6.0 候选与主分支的差异核对，50 个 Node 检查分为 4 组，28 个浏览器专项分为 36 个任务。普通、全量与发行耗时分别按 5、15、20 分钟提醒。
+- `scripts/lib/{ci-browser,display-resolution-check,verification-summary}.mjs`、`scripts/verify-{all,browser,yuehai-browser,bloomsbury-browser,pages-pwa}.mjs` 支持独立复现触屏、桌面、存档、画质和校园场景，Pages 构建隔离。新增 `scripts/stage-release.mjs --candidate=<完整提交号>`，更新 `scripts/verify-release-staging.mjs` 和 `FORZERO-WORK-GUIDE.md`。
+- 本地 `npm run lint`、`npm run typecheck`、`npm run build -- --out=dist-v2/ci-checks-8d7abf8/final`、`node scripts/verify-ci-scope.mjs` 与 actionlint 通过。`node scripts/verify-all.mjs --skip-build --fast --summary` 通过 34 项，另验 `verification-summary,release-staging,runtime-architecture`、`pages-pwa` 和 11 个 `--check=… --part=…` 分组。Chrome 159 覆盖窗口、全屏和横竖屏触控，粤海 71 项与伦敦 38 项采样名和原完整报告一致。隔离检出验证候选暂存与复用成功，拒绝错误提交和工作树漂移。未更改游戏或回归基线。
+
 ## 6.0.0 · 伦敦 UCL 与深圳大学粤海校区
 
 - 从香港大潭笃水塘出发，通过「站点旅行」前往伦敦 UCL 主庭院、13 个车站入口或深圳大学图书馆南馆。桌面版和手机离线版均内置两座校园，八张官方地图共 50 条固定赛道。

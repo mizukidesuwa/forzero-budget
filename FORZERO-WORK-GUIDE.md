@@ -20,10 +20,21 @@ node scripts/verify-all.mjs --changed --summary
 | 路线往返、预算边界、固定步长、成绩与活动归属 | [固定种子属性测试](scripts/verify-properties.mjs)、[进程隔离的变异测试](scripts/verify-mutations.mjs) | `node scripts/verify-mutations.mjs` 先跑原版，再要求每处变异命中指定断言。两项都进 `npm test` |
 | 依赖环、纯规则间接读取实时状态、共享规则、词条及占位符、版本和工作流 | [源码检查](scripts/lib/source-contracts.mjs)、[安装前源码检查](scripts/verify-hygiene.mjs) | `npm run verify:hygiene` |
 | 文件归属、共享检查、构建需求 | [模块](scripts/verification-modules.mjs)、[检查清单](scripts/verification-catalog.mjs)、[调度](scripts/verify-all.mjs) | `node scripts/verify-ci-scope.mjs` |
+| 托管并行检查和复跑 | [源码分组](scripts/ci-scope.mjs)、[浏览器分组](scripts/lib/ci-browser.mjs)、[CI](.github/workflows/ci.yml) | `node scripts/verify-all.mjs --skip-build --check=browser --part=mobile --summary` |
 
 ### 验证摘要
 
 成功只回传摘要，失败按 `failure.reproduce` 定位日志，修复后复验。保留 `dist-v2/verification/` 的[报告和日志](scripts/lib/verification-summary.mjs)。仅在输入与条件一致时用 `--reuse=<report.json>` 复用[允许的检查](scripts/lib/verification-inputs.mjs)。`hardware` 项另在实机验。
+
+GitHub 上先看 Scope 摘要的选测原因和分组数。Linux 构建一次，源码检查与浏览器共用产物并行执行。16 项及以上的 Node 计划分为最多四组，静态检查在首组执行。Windows 独立验证。每个入选分组都必须通过。同一提交只重跑失败任务，源码、构建或工作流变化后按新提交重新选测。耗时从选测起算，普通 PR 目标 5 分钟，全量或大范围变更 15 分钟，正式发行 20 分钟，超预算在 Actions 提醒。记录耗时与断言结果分开处理。
+
+已有匹配构建时用 `node scripts/verify-all.mjs --skip-build --check=<检查> --part=<分组> --summary` 复现。省略 `--part` 保留本地完整流程。浏览器分组只用于独立场景，单组通过不能代替整项验收。
+
+| 检查 | 分组 |
+| --- | --- |
+| `browser` | `mobile` 触屏、`desktop` 桌面骑行、`launcher` 启动与存档、`display-desktop` 和 `display-mobile` 画质 |
+| `yuehai-browser` | `ride` 旅行、比赛与恢复存档，`views-1`、`views-2`、`views-3` 按顺序覆盖全部机位 |
+| `bloomsbury-browser` | `ride` 旅行、街边活动、比赛与触屏，`gallery` 覆盖全部机位 |
 
 ### 触屏旅行与资源回收
 
@@ -260,6 +271,7 @@ node scripts/verify-all.mjs --changed --summary
 - `npm run build -- --pages` 生成 `dist-v2/pages/`。Pages 工作流上传此目录，内容哈希绑定离线入口、脚本和样式。Service Worker 在线时优先请求最新入口，网络不可用时使用同一构建的缓存。新缓存安装完成后立即生效，已打开的游戏页面继续运行。
 - `npm run release:stage` 将归档和校验清单暂存到 `dist-v2/release/v<构建标识>/`。`npm run release:github` 默认按完整正式发布（含 Windows ZIP 与 Node 22 运行时）生成 `github-upload-<构建标识>/repo/` 和 `release-assets/`；仅生成无便携执行器的轻量对照包时显式传入 `--light`（`npm run release:github:light`）。
 - GitHub 导出先校验候选源码，再在隔离副本中运行 `npm ci` 和 `npm test`。验证通过后才替换旧导出，测试生成的依赖和构建文件留在隔离目录。
+- 进入验收后记下候选完整提交号，在独立干净检出中用 `npm run release:github -- --candidate=<完整提交号> --out github-upload-<版本>-<短提交号>` 固定源码与构建。导出前后核对当前提交和工作树，复用构建还要核对清单的 `sourceCommit`。候选只接收阻断发行的修复，修复后登记新提交。其他功能在开发分支继续，不混入已验收的候选。Pages 专项自行构建时使用 `pwa-check/` 子目录，保留候选的发行清单。
 - 用 `node scripts/ci-scope.mjs --base=origin/main` 预览与上游的差异。`node scripts/verify-all.mjs --list` 列出验证入口，`--module=<模块>` 验模块，`--check=<检查>` 复现单项。日常用 `--daily`，整版用 `--release-all`，硬件用 `--hardware`。见[按文件选测](#按文件运行检查)。
 - PR 按差异做静态、源码、Windows 和托管 `.github/workflows/browser-checks.yml` 专项。各 Chrome 检查从同一次构建下载产物，独立执行并汇总为 Required checks。`scripts/verify-reviewed-source.mjs` 核对合并源码树和通过记录，供 Pages 与发行复用。
 - 版本标签与最近可核对的正式发布提交比较，按差异验收，另验两种桌面 ZIP 的启动及附件。`localPerformance` 列出本机检查。可用 `node scripts/verify-all.mjs --skip-build --checks=player-performance,performance` 验已构建的候选。

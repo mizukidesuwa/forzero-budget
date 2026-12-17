@@ -1,12 +1,28 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { buildIdentity, checkBuildFile, readBuildManifest, releaseMapPacks } from './build-manifest.mjs';
+import { buildIdentity, checkBuildFile, readBuildManifest, readSourceCommit, releaseMapPacks } from './build-manifest.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const argv = process.argv.slice(2);
+const pins = argv.filter(arg => arg === '--candidate' || arg.startsWith('--candidate='));
+assert(pins.length <= 1, 'Provide exactly one --candidate=<commit>');
+const candidateCommit = readSourceCommit(pins[0]?.slice('--candidate='.length));
+
+/** A pinned export must finish on the clean checkout that started it.
+ * @param {string} [temporaryExport] Only the temporary directory created by this invocation. */
+function checkCandidate(temporaryExport) {
+  if (!candidateCommit) return;
+  const git = (...args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8' }).trim();
+  assert.equal(git('rev-parse', 'HEAD'), candidateCommit, 'Candidate commit changed');
+  const relative = temporaryExport && path.relative(ROOT, temporaryExport);
+  const ignore = relative && !path.isAbsolute(relative) && !relative.startsWith('..' + path.sep)
+    ? [':(exclude,literal)' + relative.split(path.sep).join('/')] : [];
+  assert.equal(git('status', '--porcelain', '--untracked-files=normal', '--', '.', ...ignore), '', 'Candidate checkout changed');
+}
+checkCandidate();
 const skipBuild = argv.includes('--skip-build');
 const githubMode = argv.includes('--github');
 const lightMode = argv.includes('--light');
@@ -30,6 +46,7 @@ if (!skipBuild) {
   if (requireWindows || argv.includes('--bundle-node')) buildArgs.push('--bundle-node');
   const buildResult = spawnSync(process.execPath, buildArgs, {
     cwd: ROOT,
+    env: candidateCommit ? { ...process.env, FORZERO_SOURCE_COMMIT: candidateCommit } : process.env,
     stdio: 'inherit',
   });
   if (buildResult.status !== 0) process.exit(buildResult.status ?? 1);
@@ -66,6 +83,10 @@ const requiredReleaseFiles = [
 ];
 const winZipFile = `forzero-budget-windows-x64-${version}.zip`;
 const build = readBuildManifest(buildDir,pkg);
+if (candidateCommit) {
+  checkCandidate();
+  assert.equal(build.sourceCommit, candidateCommit, 'Build does not belong to the frozen candidate');
+}
 assert.equal(build.kind,'release','Staging requires a completed release build.');
 const releaseFiles = build.artifacts.map(entry=>entry.file);
 if (requireWindows && !releaseFiles.includes(winZipFile)) {
@@ -361,6 +382,7 @@ function publishGitHubExport(target) {
     const candidate = path.join(temp, 'candidate');
     const previous = path.join(temp, 'previous');
     const stats = buildGitHubExport(candidate);
+    checkCandidate(temp);
     const replacing = checkExistingExport(target);
     if (replacing) fs.renameSync(target, previous);
     try {

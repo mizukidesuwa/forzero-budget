@@ -4,9 +4,11 @@ import { writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { open } from '../lab/browser.mjs';
+import { browserPart, yuehaiViews } from './lib/ci-browser.mjs';
 import { driveFixedCourse } from './lib/drive-fixed-course.mjs';
 import './build-yuehai.mjs';
 
+const part = browserPart('yuehai-browser');
 const out = resolve(import.meta.dirname, '../dist-v2/yuehai-p6');
 const page = join(out, 'index.html');
 const { call, close, evaluate, navigate, resize, shot, wait } = await open();
@@ -165,7 +167,8 @@ async function views() {
     ['south-campus', 244.9, 499.9, -.32],
     ['lixiang-park', -661.5, -558.4, 2.02],
   ];
-  for (const [name, x, z, heading, weather = 'day', camera = 'third'] of spots) {
+  const selected = part ? yuehaiViews(spots, part) : spots;
+  for (const [name, x, z, heading, weather = 'day', camera = 'third'] of selected) {
     for(let i=0;i<4 && await evaluate('f.preferences.cameraView')!==camera;i++)
       await click('#cameraToggle');
     assert.equal(await evaluate('f.preferences.cameraView'),camera);
@@ -279,8 +282,7 @@ async function resumeRide() {
   await capture('resume');
 }
 
-try {
-  await launch();
+async function verifyRide() {
   await capture('desktop');
   await click('#expand');
   await wait('document.fullscreenElement === f.stage');
@@ -306,15 +308,24 @@ try {
   }
   await travel('tai-tam-tuk');
   await travel('yuehai');
-  await views();
+  if (!part) await views();
   const trial = await timeTrial();
   await touchRide();
   await resumeRide();
+  return trial;
+}
+
+try {
+  await launch();
+  const trial = part?.startsWith('views-') ? await views() : await verifyRide();
   const keys = await evaluate('Object.keys(localStorage)');
-  assert.ok(keys.some((/** @type {string} */ key) => key.includes('checkpoints:') && key.includes('wenshan')));
+  if (!part || part === 'ride') {
+    assert.ok(keys.some((/** @type {string} */ key) => key.includes('checkpoints:') && key.includes('wenshan')));
+    console.log('Yuehai offline desktop, fullscreen, travel, timed ride, R1 import, touch and resume passed.', trial);
+  }
   for (const key of keys) assert.ok(key.startsWith('forzero-install:lab-6-yuehai-p6:'), 'Unscoped storage key ' + key);
-  await writeFile(join(out, 'browser.json'), JSON.stringify({ trial, checks }, null, 2) + '\n');
-  console.log('Yuehai offline desktop, fullscreen, travel, timed ride, R1 import, touch and resume passed.', trial);
+  const report = part ? 'browser-' + part + '.json' : 'browser.json';
+  await writeFile(join(out, report), JSON.stringify({ trial, checks }, null, 2) + '\n');
 } catch (error) {
   await shot(join(out, 'failure.png')).catch(() => {});
   throw error;

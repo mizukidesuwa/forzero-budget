@@ -21,11 +21,11 @@ jobs:
     timeout-minutes: >-
       ${{ (matrix.check == 'multiplayer-host' || matrix.check == 'yuehai-browser') && 40 ||
           (matrix.check == 'bloomsbury-browser' || matrix.check == 'six-preview' ||
-           matrix.check == 'browser' || matrix.check == 'whut-browser') && 30 || 15 }}
+           matrix.check == 'browser' || matrix.check == 'mobile-lifecycle' || matrix.check == 'whut-browser') && 30 || 15 }}
     strategy:
       fail-fast: false
       matrix:
-        check: ${{ fromJSON(inputs.checks) }}
+        include: ${{ fromJSON(inputs.checks) }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -63,8 +63,17 @@ jobs:
           CHROME=$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser)
           test -x "$CHROME"
           echo "CHROME_PATH=$CHROME" >> "$GITHUB_ENV"
-      - run: node scripts/verify-all.mjs --skip-build --check="$CHECK"
+      - name: Run the selected browser session
+        shell: bash
+        run: |
+          args=()
+          if [[ -n "$PART" ]]; then args+=("--part=$PART"); fi
+          node scripts/verify-all.mjs --skip-build --check="$CHECK" "${args[@]}"
         env:
           CHECK: ${{ matrix.check }}
+          PART: ${{ matrix.part }}
           FORZERO_BROWSER_FUNCTIONAL_ONLY: '1'
-          FORZERO_BROWSER_RPC_TIMEOUT_MS: ${{ (inputs.release_tag != '' || matrix.check == 'ui' || matrix.check == 'browser' || matrix.check == 'ride-presentation' || matrix.check == 'multiplayer-host' || startsWith(matrix.check, 'map-')) && '120000' || '20000' }}
+          FORZERO_BROWSER_RPC_TIMEOUT_MS: >-
+            ${{ (inputs.release_tag != '' || matrix.check == 'ui' || matrix.check == 'browser' ||
+                matrix.check == 'mobile-lifecycle' || matrix.check == 'ride-presentation' ||
+                matrix.check == 'multiplayer-host' || startsWith(matrix.check, 'map-')) && '120000' || '20000' }}
