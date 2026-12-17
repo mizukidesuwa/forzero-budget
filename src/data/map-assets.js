@@ -179,6 +179,12 @@ export const groundMeshBatching = Object.freeze({ minTriangles: 8192, cellWidth:
 // Grow owned staging stores in small increments on engines that can extend
 // them in place. This is a reservation limit, not a limit on map geometry.
 export const sceneStorage = Object.freeze({ blockVertices: 8192, reserveVertices: 393216, visualReserve: 1048576 });
+// Safe boundaries between independent models. Packed capacity is a growth
+// hint, in vertices, for the first upload of the current survey revision.
+export const solidPages = Object.freeze({
+  batch: 32768, pagesPerStep: 4,
+  capacity: {bloomsbury:801280, yuehai:956032, gdut:266240, zzu:301056, whut:237568},
+});
 // First-visit allocation hints in 8K-vertex blocks. The three solid writers
 // are masonry, scenery and urban. Surface capacity includes paving and water.
 export const surveyStorage = Object.freeze({

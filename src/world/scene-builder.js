@@ -1,10 +1,10 @@
-import { withRandom } from '../core/math.js';
+import { randomSource, withRandom } from '../core/math.js';
 import { worldState } from '../core/state.js';
 import { deferCourseBenchmarks } from '../race/records.js';
 import { indexRidingObstacles, resetStreetIndex } from './collision-index.js';
 import { getCampusProvider } from './registry.js';
 import { buildCommute } from './commute.js';
-import { clearWorldShapes, commuters, foliage, masonry, road, scenery, terrain, urban, sceneLists, worldShapes } from './geometry.js';
+import { clearWorldShapes, commuters, foliage, masonry, road, scenery, terrain, urban, sceneLists, withSolidModels, worldShapes } from './geometry.js';
 import { SceneShape } from '../core/shape.js';
 import { sceneStorage, surveyStorage } from '../data/map-assets.js';
 import { mapDefinition, mapDefinitions, startingMapId } from '../data/maps.js';
@@ -74,7 +74,17 @@ function solidStorage(sizes, hint) {
   }));
 }
 
-export function buildRidingScene(campus, { legacyUclFence = false, geometryOnly = false, upload = false } = {}) {
+/** @typedef {{legacyUclFence?:boolean,geometryOnly?:boolean,upload?:boolean,flushSolids?:()=>boolean}} BuildOptions */
+/** @param {string} campus @param {BuildOptions} [options] */
+export function buildRidingScene(campus,options) {
+  const steps=buildRidingSteps(campus,options);
+  while(!steps.next().done) { /* synchronous scene */ }
+}
+
+/** Restore the caller's random stream and writer before returning to the
+ * frame loop. Only the destination's random sequence advances on resume.
+ * @param {string} campus @param {BuildOptions} [options] */
+export function* buildRidingSteps(campus, { legacyUclFence = false, geometryOnly = false, upload = false, flushSolids } = {}) {
   const definition = mapDefinition(campus);
   const provider = getCampusProvider(campus, definition?.mapRevision);
   if (!provider?.buildScene) throw new Error('Missing map provider: ' + campus);
@@ -91,12 +101,13 @@ export function buildRidingScene(campus, { legacyUclFence = false, geometryOnly 
       hint ? hint.surfaces * sceneStorage.blockVertices : 0);
     terrain.beginUpload(sizes?.terrain?.vertices ?? 0, sizes?.terrain?.indices, provider.floatTerrain === true);
   }
-  const shared = upload && provider.visualSolids === true ? solidStorage(sizes,hint) : null;
+  const paged = upload && provider.visualSolids === true && provider.buildSteps && flushSolids;
+  const shared = !paged && upload && provider.visualSolids === true ? solidStorage(sizes,hint) : null;
   stagedLayers.forEach((shape, i) => {
-    const size = sizes?.layers?.[i];
+    const solid=provider.visualSolids === true && (shape === masonry || shape === scenery || shape === urban);
+    const size = paged && solid ? null : sizes?.layers?.[i];
     // Foliage is permuted in place. Use fixed buffers for that hot pass.
-    if (upload) shape.beginUpload(size?.vertices ?? 0,
-      provider.visualSolids === true && (shape === masonry || shape === scenery || shape === urban),
+    if (upload) shape.beginUpload(size?.vertices ?? 0, solid,
       size?.indices, shape === foliage, shared?.get(shape));
     else if (size) shape.resizeVertices(0, size.vertices);
   });
@@ -104,8 +115,14 @@ export function buildRidingScene(campus, { legacyUclFence = false, geometryOnly 
   // SZU raises already emitted vertices to the campus hill before upload.
   if (upload && provider.visualSolids === true) foliage.deferPrimitives();
   for (const items of sceneLists) items.length = 0;
-  withRandom(definition?.sceneSeed ?? 30986, () => {
-    provider.buildScene({ legacyUclFence });
+  const random=randomSource(definition?.sceneSeed ?? 30986);
+  if (paged) {
+    const steps=provider.buildSteps();
+    const next=()=>withSolidModels(paged,()=>steps.next());
+    while(!withRandom(random,next).done) yield;
+  }
+  withRandom(random, () => {
+    if (!paged) provider.buildScene({ legacyUclFence });
     if (geometryOnly) return;
     provider?.buildTraffic?.();
     commuters.push(...buildCommute(campus,provider));
@@ -117,6 +134,9 @@ export function buildRidingScene(campus, { legacyUclFence = false, geometryOnly 
   if (!legacyUclFence) {
     const capacity = shape => shape.borrowedGeometry ? null : { vertices: shape.vertices.length / 11, indices: shape.indices.length };
     // Deferred surfaces cache both portions when the last one is materialized.
-    layerSizes.set(provider, { layers: stagedLayers.map(capacity), road: road.prefix ? null : capacity(road), terrain: capacity(terrain) });
+    const layers = stagedLayers.map((shape,i)=>paged && [masonry,scenery,urban].includes(shape)
+      ? sizes?.layers?.[i] : capacity(shape));
+    layerSizes.set(provider, { layers, road: road.prefix ? null : capacity(road),
+      terrain: terrain.prefix ? null : capacity(terrain) });
   }
 }

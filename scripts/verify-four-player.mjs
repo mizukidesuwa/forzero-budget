@@ -7,7 +7,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { openTestBrowser } from './browser-runner.mjs';
 import { districtChaseRules, districtScene, districtSceneForMap } from '../src/data/modes.js';
 import { districtReplayRules } from '../src/data/district-replay.js';
-import { skinSpecHash } from '../src/ride/rider-skin.js';
+import { normalizeSkinSpec, skinSpecHash } from '../src/ride/rider-skin.js';
 import tuning190 from '../server/tuning-190.cjs';
 import { lanRiderSkin } from './fixtures/lan-rider-skin.mjs';
 
@@ -416,8 +416,7 @@ try {
 
   const skins = pages.map((_,i)=>lanRiderSkin(`lan-rider-qa-${i+1}`,i===3?'':`LAN QA Rider ${i+1}`));
   const skinHashes = skins.map(skinSpecHash);
-  for (const [index,page] of pages.entries()) {
-    const spec = skins[index];
+  async function sendAppearance(page,spec) {
     const status = await page.evalPage(`(async()=>{
       const s=__FORZERO__.onlineRoom;
       const self=s.state.players.find(player=>player.id===s.id);
@@ -428,6 +427,16 @@ try {
     })()`);
     assert.equal(status,200);
   }
+  const studio=['animal','human','robot','alien'].map((kind,i)=>normalizeSkinSpec({
+    schemaVersion:2,id:'qss-room-'+i,base:{kind,species:'red-panda',outfit:'jacket'},
+  }));
+  assert.ok(studio.every(Boolean));
+  for(const [i,page] of pages.entries())await sendAppearance(page,studio[i]);
+  const studioHashes=studio.map(skinSpecHash);
+  for(const page of pages)await wait(page,`${JSON.stringify(studioHashes)}.every(hash=>__FORZERO__.onlineRoom.remoteSkins.get(hash)?.schemaVersion===2)`,
+    'four canonical QSS 2 skins');
+  console.log('PASS: all four clients validated four distinct QSS 2 skins before switching to legacy skins');
+  for(const [i,page] of pages.entries())await sendAppearance(page,skins[i]);
   for (const [index,page] of pages.entries()) {
     await wait(page,`${JSON.stringify(skinHashes)}.every(hash=>__FORZERO__.onlineRoom.remoteSkins.get(hash)?.model.parts.length===72)`,
       'four verified room skins');

@@ -49,10 +49,33 @@ const portableNode = release && bundleNode ? portableNodeInputs() : null;
 const t0 = performance.now();
 if (esbuild.version !== '0.28.2') throw new Error(`Expected esbuild 0.28.2, found ${esbuild.version}`);
 
+// Keep route metadata directly available. Large survey columns are inline
+// strings in the offline bundle, decoded once on their first synchronous read.
+const lazySurveys = {
+  name:'survey-columns',
+  setup(bundler) {
+    bundler.onLoad({filter:/(bloomsbury|yuehai)-survey\.json$/},({path})=>{
+      const data=JSON.parse(readFileSync(path,'utf8'));
+      const delayed=['walk','pavement','grass','parks','trees'];
+      if(path.endsWith('bloomsbury-survey.json'))delayed.push('blocks');
+      const fields=Object.entries(data).map(([key,value])=>{
+        const encoded=JSON.stringify(value);
+        return delayed.includes(key)
+          ? `get ${key}(){return cache.${key} ??= JSON.parse(${JSON.stringify(encoded)});}`
+          : JSON.stringify(key)+':'+encoded;
+      });
+      return {loader:'js',contents:'const cache={}; export default {'+fields.join(',')+'};'};
+    });
+  },
+};
+
 // 1. Bundle client ESM entry via esbuild
 const jsResult = await esbuild.build({
+  plugins:!release && !pages && args.has('--lazy-surveys') ? [lazySurveys] : [],
   stdin: { contents: "import { startRuntime } from './src/runtime.js'; startRuntime(forzeroRuntime);", resolveDir: root },
-  define: { 'import.meta.forzeroSix': 'true', 'import.meta.forzeroStudio':'false', 'import.meta.mapEditorPage': JSON.stringify(await makeMapEditorPage({ compact:true })) },
+  define: { 'import.meta.forzeroSix': 'true', 'import.meta.forzeroStudio':'false',
+    'import.meta.forzeroPassProbe': String(!release && !pages && args.has('--profile-passes')),
+    'import.meta.mapEditorPage': JSON.stringify(await makeMapEditorPage({ compact:true })) },
   banner: { js: '(function forzeroRuntime() {' },
   footer: { js: '})();' },
   bundle: true,
@@ -101,7 +124,7 @@ for (const [srcName, dstName, eol] of serverCopies) {
   const text = srcName === 'README.md' ? stampBuildIdentity(source, build, { labels: 2, ids: 1, file: 'server/README.md' }) : source;
   desktopFiles.set(dstName, eol === '\r\n' ? text.replace(/\n/g, '\r\n') : text);
 }
-for (const name of ['tuning-190.cjs', 'shared-rules.cjs', 'maps.cjs', 'district-rules.cjs', 'district-scenes.cjs']) {
+for (const name of ['tuning-190.cjs', 'shared-rules.cjs', 'maps.cjs', 'district-rules.cjs', 'district-scenes.cjs', 'skin-v2.cjs', 'skin-bases.cjs', 'skin-surfaces.cjs']) {
   desktopFiles.set(name, readText(join(srcDir, 'data', name)));
 }
 const hostedMaps = await esbuild.build({

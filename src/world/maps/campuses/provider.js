@@ -4,7 +4,7 @@ import { campusGeometry } from '../../../data/campus-survey.js';
 import { mapDefinition } from '../../../data/maps.js';
 import { OBSTACLE_MARGIN, treeBlocks } from '../../collision-index.js';
 import { closeToBlock, streetCell } from '../../geometry.js';
-import { registerCampus } from '../../registry.js';
+import { registerCampus, stagedScene } from '../../registry.js';
 import { campusLayout, fixedCourses } from './layout.js';
 import { buildCampusTraffic } from './grounds.js';
 import { buildCampusScene } from './scene.js';
@@ -38,7 +38,7 @@ export function installCampus(id,survey) {
   }
   registerCampus(id,{
     visualSolids: true, visualRoads: true,
-    buildScene() { solids=buildCampusScene(layout,bounds); },
+    ...stagedScene(function*(){ solids=yield* buildCampusScene(layout,bounds); }),
     buildNetwork:()=>({...layout.graph}),
     timingSpan:(_frame,_cityAccess,fallback,minimum)=>({half:Math.max(minimum,Math.min(campusGeometry.gateHalf,fallback))}),
     getBuildings:()=>solids,

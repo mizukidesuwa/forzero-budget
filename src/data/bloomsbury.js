@@ -7,9 +7,14 @@ import { mapDefinition } from './maps.js';
  * @typedef {Sheet & {id:number,levels:number,height:number,walls:number[][][],name:string,kind:string}} Block
  * @typedef {[number,'path'|'street'|'city',number,number[][],string]} Line
  * @typedef {{bounds:{minX:number,minZ:number,maxX:number,maxZ:number}, lines:Line[],blocks:Block[],
- *   trees:number[][], parks:number[][][], grass:Sheet, pavement:Sheet,walk:Sheet}} Survey */
+ *   trees:number[][], parks:number[][][], grass:Sheet, pavement:Sheet,walk:Sheet} &
+ *   Pick<typeof data,'origin'|'metresPerDegree'|'copyright'>} Survey */
 /** @type {Survey} */
-export const survey = { ...data, lines: data.lines.map(([id,kind,half,points,name])=>{
+export const survey = { bounds:data.bounds,
+  origin:data.origin, metresPerDegree:data.metresPerDegree, copyright:data.copyright,
+  get blocks(){return data.blocks;}, get parks(){return data.parks;}, get trees(){return data.trees;},
+  get grass(){return data.grass;}, get pavement(){return data.pavement;}, get walk(){return data.walk;},
+  lines: data.lines.map(([id,kind,half,points,name])=>{
   if(typeof id!=='number'||(kind!=='city'&&kind!=='street'&&kind!=='path')||
     typeof half!=='number'||half<=0||!Array.isArray(points)||points.length<2||typeof name!=='string')
     throw new Error('Invalid Bloomsbury street '+id);

@@ -1,5 +1,43 @@
 // @ts-check
 
+/** Only stage the same travel request once. Defer drawing while the old
+ * targets are gone and through the callback that uploads the new map.
+ * @param {ReturnType<typeof import('../runtime/ride-journal.js').createRideJournal>|null} journal
+ * @param {()=>void} release */
+export function createTravelFrames(journal, release) {
+  /** @type {{destination:string}|null} */
+  let staged = null;
+  let first = '';
+  return {
+    /** @param {{destination:string}|null} trip @param {number} now */
+    defer(trip,now) {
+      if (!trip) staged = null;
+      if (!journal || !trip || staged === trip) return false;
+      staged = trip;
+      first = '';
+      journal.record(now, 'travel');
+      journal.travel(performance.now(),trip.destination,'prepare');
+      release();
+      return true;
+    },
+    reset() { staged = null; },
+    /** @param {string} map */
+    uploaded(map) {
+      staged = null;
+      first = map;
+      journal?.travel(performance.now(),map,'uploaded');
+    },
+    beforeDraw() {
+      if (first) journal?.travel(performance.now(),first,'first-draw');
+    },
+    submitted() {
+      if (!first) return;
+      journal?.record(performance.now(),'submitted');
+      first = '';
+    },
+  };
+}
+
 /** Own the sole scheduled frame. Context recovery may arrive before pageshow
  * or while hidden. Rebuild only when both the context and page are usable.
  * @param {HTMLCanvasElement} canvas

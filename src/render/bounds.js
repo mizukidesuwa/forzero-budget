@@ -80,7 +80,8 @@ function stageVertices(sources, lengths, consume) {
       for (let i = 0; i < data.length; i++) narrow[i] = data[i];
     }
     // WebGL uploads need a fixed backing store.
-    vertices = buffer.resizable || buffer.byteLength < total * 4
+    const trim = sources[owner].exclusive && data instanceof Float64Array && buffer.transferToFixedLength && buffer.byteLength > total * 4;
+    vertices = trim || buffer.resizable || buffer.byteLength < total * 4
       ? new Float32Array(buffer.transferToFixedLength(total * 4))
       : new Float32Array(buffer, 0, total);
     if (owner) vertices.copyWithin(lengths.slice(0, owner).reduce((a,b) => a+b, 0), 0, lengths[owner]);
@@ -133,6 +134,8 @@ function countCells(vertices, indices, base, span, panorama, layerKey, cellsByKe
   return triangle;
 }
 
+/** @param {{solid?:boolean,detail?:object,model?:Float32Array,terrainStep?:number|'auto'}|null} [lod]
+ * @param {import('../core/shape.js').Shape|null} [horizon] */
 export function meshCells(gpu, shapes, material = 0, cellWidth = 32, lod = null, consume = false, horizon = null) {
   const cellsByKey = new Map();
   const cells = [];
@@ -153,9 +156,9 @@ export function meshCells(gpu, shapes, material = 0, cellWidth = 32, lod = null,
       base += lengths[i] / 11;
     }
   }
+  const vertices = stageVertices(sources, lengths, consume);
   const combined = crowns.size || lod?.terrainStep || lod?.solid ? new Uint32Array(count * 2) : null;
   const packedIndices = combined ? combined.subarray(0, count) : new Uint32Array(count);
-  const vertices = stageVertices(sources, lengths, consume);
   const triangleCells = new Uint32Array(count / 3);
   let position = 0, triangle = 0;
   const span = 3 * cellWidth;
@@ -168,7 +171,8 @@ export function meshCells(gpu, shapes, material = 0, cellWidth = 32, lod = null,
       cellsByKey, cells, triangleCells, triangle);
   }
   let first = 0;
-  const ranges = cells.slice().sort((a, b) => a.key - b.key).map(cell => {
+  const ordered = cells.slice().sort((a,b)=>a.key-b.key);
+  const ranges = ordered.map(cell => {
     const { count, bounds } = cell;
     cell.cursor = first;
     const range = { offset: first * Uint32Array.BYTES_PER_ELEMENT, count, bounds };
@@ -192,11 +196,20 @@ export function meshCells(gpu, shapes, material = 0, cellWidth = 32, lod = null,
   if(gpu.radiance&&(material===0||material===6)){
     const end=horizon&&ranges.at(-1)?.bounds&&cellsByKey.has(Infinity)?ranges.at(-1).offset/4:count;
     gpu.radiance.rasterize(vertices,packedIndices,end,material);
+    if (gpu.radianceOnly) {
+      releaseStaging(vertices);
+      releaseStaging(packedIndices);
+      return [];
+    }
   }
   const step=lod?.terrainStep==='auto'?terrainSpacing(vertices,packedIndices):lod?.terrainStep;
-  const buffers=lod?.solid ? solidProxies(vertices,packedIndices,ranges,combined,detail,!!horizon) : combined
+  const buffers=lod?.solid ? solidProxies(vertices,packedIndices,ranges,combined,detail,!!horizon,!!gpu.collectPage) : combined
     ? distantIndexBuffer(vertices, packedIndices, ranges, crowns, step ?? 0, combined,detail)
     : { indices: packedIndices, distant: new Map() };
+  if (gpu.collectPage) {
+    gpu.collectPage(vertices,buffers,ranges,ordered);
+    return [];
+  }
   const owner = new gpu.Mesh({ vertices, indices: buffers.indices, cellBuffer: true, layers }, material);
   const { vao, texture } = owner;
   return ranges.map(range => {

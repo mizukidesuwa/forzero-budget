@@ -1,5 +1,5 @@
 // @ts-check
-import { add, clamp, dot, length, lerpPoint, scale, subtract, transform } from '../core/math.js';
+import { add, clamp, cross, dot, length, lerpPoint, normalize, rgb, scale, subtract, transform } from '../core/math.js';
 import { firstPersonGrip } from '../data/ride-presentation.js';
 import { skinBoxBevelFraction } from '../data/rider-skins.js';
 import { RIDER_SKIN_HIP as RIDER_HIP } from '../data/vehicles.js';
@@ -14,7 +14,7 @@ import { RIDER_SKIN_HIP as RIDER_HIP } from '../data/vehicles.js';
  * @typedef {{
  *   id: string,
  *   primitive: 'ellipsoid' | 'tube' | 'box' | 'bevel-box',
- *   material: string,
+ *   material: string, sides?: number, bind?:string, finish?:string, intensity?:number, geometry?:any, chain?:any[], palette?:Readonly<Record<string,string>>,
  *   color: string,
  *   anchor: string | null,
  *   role: SkinLimbRole | null,
@@ -28,7 +28,7 @@ import { RIDER_SKIN_HIP as RIDER_HIP } from '../data/vehicles.js';
  *   radius2?: number,
  * }} ScaledSkinPart
  * @typedef {{
- *   staticParts: ScaledSkinPart[],
+ *   staticParts: ScaledSkinPart[], moving?: ScaledSkinPart[],
  *   armParts: { left: ScaledSkinPart[], right: ScaledSkinPart[] },
  *   legParts: { left: ScaledSkinPart[], right: ScaledSkinPart[] },
  *   armSpan: { left: { minX: number, maxX: number, spanX: number }, right: { minX: number, maxX: number, spanX: number } },
@@ -90,7 +90,7 @@ export function scaleSkinPart(part, proportions, palette) {
     value[2] * width,
   ];
   const color = palette[part.material] ?? (part.material.startsWith('#') ? part.material : palette.body ?? DEFAULT_SHIRT);
-  const role = skinPartLimbRole(part);
+  const role = part.v2 && !['leftHand','rightHand','leftFoot','rightFoot'].includes(part.anchor??'') ? null : skinPartLimbRole(part);
   /** @type {ScaledSkinPart} */
   const scaled = {
     id: part.id,
@@ -99,10 +99,16 @@ export function scaleSkinPart(part, proportions, palette) {
     color,
     anchor: part.anchor ?? null,
     role,
+    ...(part.v2 ? {sides:part.sides,geometry:part.geometry,chain:part.chain,finish:part.finish,intensity:part.intensity,bind:part.bind,palette}:{}),
     yaw: part.yaw ?? 0,
     roll: part.roll ?? 0,
   };
-  if (part.primitive === 'tube') {
+  if (part.geometry) {
+    const points=/** @type {number[][]} */ (part.geometry.vertices);
+    const rows=[0,1,2].map(i=>points.map(p=>p[i]));
+    scaled.center=/** @type {[number,number,number]} */ (rows.map(r=>(Math.max(...r)+Math.min(...r))*.5));
+    scaled.size=/** @type {[number,number,number]} */ (rows.map(r=>Math.max(...r)-Math.min(...r)));
+  } else if (part.primitive === 'tube') {
     const baseRadius = part.radius ?? 0;
     scaled.from = point(part.from ?? [0, 0, 0]);
     scaled.to = point(part.to ?? [0, 0, 0]);
@@ -182,7 +188,7 @@ export function analyzeSkinLimbs(spec) {
 
   /** @type {SkinLimbAnalysis} */
   const result = {
-    staticParts,
+    staticParts, moving:staticParts.filter(p=>p.chain?.length),
     armParts,
     legParts,
     armSpan: { left: armSpanFor(armParts.left), right: armSpanFor(armParts.right) },
@@ -205,8 +211,24 @@ export function analyzeSkinLimbs(spec) {
  * @param {SkinTube | null} [drawTube]
  */
 function emitPartGeometry(mesh, part, center, from, to, yaw = part.yaw, roll = part.roll, drawTube = null) {
-  if (part.primitive === 'ellipsoid') {
-    mesh.ellipsoid(center ?? part.center, part.size, part.color, 16, 10, roll, yaw);
+  const start=mesh.vertices.length;
+  if (part.geometry) {
+    const source=part.geometry, palette=part.palette??{};
+    const shift=center&&part.center?subtract(center,part.center):null;
+    const points=shift?source.vertices.map(/** @param {number[]} p */ p=>add(p,shift)):source.vertices;
+    for(let i=0;i<source.faces.length;i++){
+      const face=source.faces[i],a=points[face[0]],b=points[face[1]],c=points[face[2]];
+      const normal=normalize(cross(subtract(b,a),subtract(c,a)));
+      mesh.triangle(a,b,c,palette[source.colors[i]],normal);
+      if(source.tint.length&&mesh.vertices.length){
+        for(let j=0;j<3;j++){
+          const color=rgb(palette[source.tint[face[j]]]), offset=mesh.vertices.length-33+j*11+6;
+          for(let k=0;k<3;k++)mesh.vertices[offset+k]=color[k];
+        }
+      }
+    }
+  } else if (part.primitive === 'ellipsoid') {
+    mesh.ellipsoid(center ?? part.center, part.size, part.color, part.sides??16, part.sides?Math.ceil(part.sides*.6):10, roll, yaw);
   } else if (part.primitive === 'box') {
     mesh.box(center ?? part.center, part.size, part.color, yaw, roll);
   } else if (part.primitive === 'bevel-box') {
@@ -214,7 +236,11 @@ function emitPartGeometry(mesh, part, center, from, to, yaw = part.yaw, roll = p
   } else if (part.primitive === 'tube' && part.from && part.to) {
     const a = from ?? part.from, b = to ?? part.to;
     if (drawTube) drawTube(mesh, a, b, part.radius ?? 0, part.radius2 ?? 0, part.color, part);
-    else mesh.tube(a, b, part.radius, part.radius2, part.color, 10);
+    else mesh.tube(a, b, part.radius, part.radius2, part.color, part.sides??10);
+  }
+  if(part.finish&&part.finish!=='matte'){
+    const tag=part.finish==='glow'?-17:part.finish==='glass'?-18:-19;
+    for(let i=start;i<mesh.vertices.length;i+=11){mesh.vertices[i+9]=tag;mesh.vertices[i+10]=part.intensity??.375;}
   }
 }
 
@@ -283,6 +309,7 @@ export function emitStaticSkinParts(mesh, spec, excludeLimbs = 'none', partEmitt
   const analysis = analyzeSkinLimbs(spec);
   /** @param {ScaledSkinPart} part */
   const emit = part => {
+    if(part.chain?.length&&(fits||excludeLimbs!=='none'))return;
     const fit = part.role && fits?.[part.role];
     if (fit) {
       /** @param {number[] | undefined} p */
@@ -314,8 +341,8 @@ export function emitStaticSkinParts(mesh, spec, excludeLimbs = 'none', partEmitt
  * @param {Readonly<SkinSpec> | null | undefined} spec
  * @param {{
  *   bodyPose: Float32Array | number[] | null,
- *   steerTransform: Float32Array | number[],
- *   grip: readonly number[],
+ *   steerTransform: Float32Array | number[] | null,
+ *   grip: readonly number[] | null,
  *   spin: number,
  *   mode?: 'bike' | 'powered',
  *   crankRadius?: number,
@@ -340,6 +367,22 @@ export function emitAnimatedSkinLimbs(mesh, spec, {
   if (!spec?.model?.parts?.length) return;
   const info = analyzeSkinLimbs(spec);
 
+  if(info.moving?.length)for(const part of info.moving) {
+    /** @param {number[]} p @returns {[number,number,number]} */
+    const point=p=>{
+      const out=p.slice();
+      for(const joint of part.chain??[]){
+        const i=(1+'xyz'.indexOf(joint.axis))%3,j=(i+1)%3;
+        const theta=Math.sin(spin+joint.phase)*joint.amount;
+        const a=out[i]-joint.pivot[i],b=out[j]-joint.pivot[j];
+        out[i]=joint.pivot[i]+a*Math.cos(theta)-b*Math.sin(theta);
+        out[j]=joint.pivot[j]+a*Math.sin(theta)+b*Math.cos(theta);
+      }
+      return /** @type {[number,number,number]} */ (bodyPose?transform(bodyPose,out).slice(0,3):out);
+    };
+    if(part.geometry)emitPartGeometry(mesh,{...part,geometry:{...part.geometry,vertices:part.geometry.vertices.map(point)}});
+    else emitPartGeometry(mesh,part,part.center&&point(part.center),part.from&&point(part.from),part.to&&point(part.to));
+  }
   const skinScale = skinTransform ? Math.max(1e-4, skinTransform[0]) : 1;
   for (let side=-1;side<=1;side+=2) {
     const sideKey=side<0?'left':'right';

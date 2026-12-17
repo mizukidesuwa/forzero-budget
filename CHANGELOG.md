@@ -1,5 +1,60 @@
 # 更新日志（CHANGELOG）
 
+## 6.0.2 · QSS 2 骑手皮肤与触屏加载优化
+
+- 打开「车库 → 骑手皮肤」，从人形、Q 版、动物、毛绒、机器人和异形六种基础模型中选一款，点「生成草稿」就能试穿。极低自由度只需填写外观参数，低、中、高仍可自由建模。旧版皮肤和提示词继续可用。
+- QSS 2 支持曲面、图案、局部材质和关节动作。想只改一处时，先点「记住原稿」，锁定要保留的零件，再复制局部精修提示词。导入改稿后可以对照两版，或导出六视图。
+- 车库和联机服务都会校验模型。你可以隐藏指定玩家或所有人的自定义皮肤。联机沿用协议 v9，建议房主和加入者都升级到 6.0.2，以便看到新皮肤。桌面版可从 6.0.1 迁移存档。
+- 触屏单人旅行分批加载场景，减少切换地图时的长时间停顿，降低伦敦和粤海加载建筑时的临时内存占用。在「设置 → 常规与画面」可选自动、固定或不限帧率。
+
+## 2026-12-17 · 6.0.2 本地测试版 · QSS 2 骑手皮肤
+
+- 基于 6.0.1 第二轮触屏与跨图优化后的工作树。车库新增极低自由度和六种自动基础款，低、中、高均可自由建模，保留 v1 导入、提示词、存档、影子和转换副本。支持任意零件锁定、局部精修、固定动作对照、六视图导出和隐藏联机皮肤。入口见 [创作规范](FORZERO-ROUTE-SKIN-DESIGN.md#qss-2-骑手皮肤)、`src/ui/{settings-dialog,workshop-skin-import,workshop-skin-preview}.js`、`src/data/rider-skin-prompt.js` 与 `scripts/skin-studio.mjs`。
+- `src/data/skin-{v2,bases,surfaces}.cjs`、`shared-rules.cjs`、`src/ride/{rider-skin,skin-studio,skin-animation,models}.js`、`src/render/{workshop-preview,preview-mesh,shaders,pose-stream,ride-models}.js` 与 `server/server.mjs` 接入连续截面、曲线、网格、调色板图案、局部材质、关节和远景简化。新规范上限 192 件、64 色、128 KiB、6,000 面，动态部分至多 1,800 面。维持 v1 原预算。发光按总面积限亮，玻璃限制覆盖。跨端重算几何与规范哈希。未更改物理、成绩、地图快照或历史性能基线。
+- 六道文字题 × 三档模型 × 两代高自由度提示词共 36 份独立创作，首轮旧版通过 12/18，新版 11/18。修正发光和躯干判断后重放原始回复，新版通过 15/18。修正后在同一候选渲染器定格并随机分行，三位独立评委按多数票选出新版 12 胜 6 负，弱、中、强档各 2、4、6 胜。极低档另验 6/6。弱档新增三题，修订提示词首稿 3/3，原提示词 0/3，补正原稿后匿名复评三题均选修订版。仅反映本地样本。原稿、修改记录和报告留在 `dist-v2/skin-602/`。
+- `npm version --no-git-tag-version 6.0.2` 同步版本和存档兼容清单。`npm run lint`、`npm run typecheck`、`npm run build`、`node scripts/verify-runtime-architecture.mjs`、`node scripts/verify-all.mjs --skip-build --fast --summary`（34 项）、`node scripts/verify-rider-skins.mjs`、`node scripts/verify-browser.mjs`、`node scripts/verify-ride-presentation.mjs`、`node scripts/verify-save.mjs`、`node scripts/verify-release-staging.mjs` 和 `node server/verify.mjs` 通过。设置 `FORZERO_BROWSER_GPU=hardware` 后执行 `node scripts/verify-four-player.mjs`，四端 v2 互验、切回 v1、断线重连、WebRTC 比赛与离房清理通过。
+- `node scripts/skin-studio.mjs views <文件> --all` 输出四车合图。`node scripts/verify-skin-studio.mjs` 传四个 `--sample`，桌面窗口、全屏与 `--mobile=dist-v2/forzero-budget-mobile.html` 离线触屏模拟分别通过。实骑四份作品共 21,682 面，另测四份各 6,000 面、活动部分各 1,792–1,796 面的合成负载，第一和第三人称均正常。8,000 面仅作独立几何比较。未做手机真机帧率或长期内存结论。
+
+## 2026-12-17 · 6.0.1 本地测试版 · 伦敦与粤海建筑加载峰值
+
+- [运行时计划](src/runtime/PLAN.md#ios-骑行与跨图性能计划)更新 P0-B、P1-B，并区分 P2 独立分区。[建筑内存对照](src/render/solid-memory-6.0.1.md)记录八图、各步前后数据、代价及复测命令。本轮以首轮完成后的工作树为原版，保留 `dist-v2/solid-peak-617/before`、分项报告和最终 `checked`。测试断言和历史基线未改。
+- `src/world/scene-builder.js`、`src/world/maps/{bloomsbury*,yuehai*,campuses/*}.js`、`src/runtime/world-lifecycle.js`、`src/ui/riding-scenes.js`、`src/render/{solid-pages,bounds,distant-detail,scene-upload,webgl-renderer}.js` 在五图触屏单人标准和节能档分帧建图，按完整模型写入同一顶点缓冲，保留原近远景、遮挡、原生尺寸和模拟。粤海复用原高程格。`src/core/shape.js` 和 `src/world/foliage-layer.js` 复用独占树木、道路存储。固定预分配试验增加三图建筑峰值，未采用。
+- `node scripts/measure-scene-transfer.mjs --baseline=dist-v2/solid-peak-617/before --touch-standard --overlap --pages` 实测首访建筑阶段几何暂存采样峰值，伦敦 56.65 → 21.02 MiB，粤海 104.45 → 51.78 MiB。模拟无数组转移能力时粤海首访建筑峰值保留约 52.1%。正常路径八图树木打包均下降。粤海重访全程 98.25 → 50.01 MiB。用 `scripts/measure-touch-travel.mjs` 分开测时间和 `--working-set --upload-memory`。Chrome 首访建筑阶段 JS 峰值伦敦 184.38 → 145.17、粤海 263.26 → 199.10 MiB。最长回调间隔分别 228.7 → 126.7、321.5 → 251.7 ms。伦敦首帧提交晚 85.5 ms，冷启动及提交后堆有上升，进程工作集未证实稳定下降。
+- `npm run lint`、`npm run typecheck`、`npm run build`、`node scripts/verify-runtime-architecture.mjs`、`node scripts/verify-all.mjs --skip-build --fast --summary`（34 项）、15 项定向回归及 touch-travel、mobile-lifecycle 通过。新增 [solid-pages](scripts/verify-solid-pages.mjs) 对拍五图逐索引属性。另过 `scripts/compare-scene-queries.mjs --uploads --active --lighting-cycle` 八图及缓冲转移不可用路径、`scripts/verify-map-assets-perf.mjs --uploads --harbor`。用 `scripts/compare-ride-rendering.mjs` 固定标准车流，伦敦晴与粤海雨共六帧逐像素一致。
+- `scripts/verify-mobile-lifecycle.mjs` 通过首块与分批中途失败回滚、取消、重试、十轮 80 次旅行和 3 次 WebGL 恢复。手机和平板视口各跑八图原生骑行，手机 P99 提交间隔 18.2 → 20.2 ms，平板 18.3 → 18.3 ms。未证实持续帧率提升。以上为 Windows Chrome 与 Node，iPhone 13 Pro、iPad Pro M1 的 Safari 和 Chrome 仍待验证实际内存、白屏或重载、长骑和恢复。
+
+## 2026-12-17 · 6.0.1 本地测试版 · 八图触屏加载和骑行
+
+- [性能计划](src/runtime/PLAN.md#ios-骑行与跨图性能计划)更新 P0、P1、P2 进度。[分项报告](src/render/ios-performance-6.0.1.md)列出逐图数据、构建身份、未采用的试验和复测命令。原工作树、客户端、JSON、日志和对拍图保存在 `dist-v2/ios-plan-617/`，原测试断言和基线保持不变。
+- `src/data/display-resolution.js`、`src/render/{scene-upload,bounds,webgl-renderer}.js` 和 `src/ui/riding-scenes.js` 让触屏标准和所有节能档跳过体素，升档重建光照，降档回收。八图首访、重访、跳过与补建对拍通过。用 `scripts/measure-scene-transfer.mjs` 记录分层暂存、释放和失败回滚。粤海与伦敦最大暂存仍在建筑打包时。
+- `src/runtime/world-lifecycle.js` 和 `src/ui/app.js` 按批上传触屏单人旅行场景，批间保留旧图查询和车流。`node scripts/measure-touch-travel.mjs` 同机三轮对照，手机视口标准原生，香港直达伦敦首帧提交 902 → 744 ms，粤海首次 1197 → 1025 ms。两段最长回调间隔分别 860 → 302、1173 → 402 ms。启动堆中位数上升，进程工作集峰值未证实下降。
+- `src/render/frame-plan.js` 和渲染器分别判断触屏标准档镜头平移与转向。`scripts/measure-touch-passes.mjs` 测得香港晴雨反射 GPU 用时下降，手机八图提交间隔 P95 17.5 → 17.4 ms、P99 均 18.1 ms，最长 19.4 → 21.2 ms。`scripts/compare-ride-rendering.mjs` 晴雨桌面弯道六帧一致，触屏运动 120 帧差异见报告。
+- `scripts/build.mjs --lazy-surveys` 仅用于开发验证，启动堆下降但伦敦重访变慢。`node lab/measure-partitions.mjs` 对拍三图植被，验证哈希、修订回退和独立释放。香港近景仍有迟到，正式包不加预编译分片。保留原画质、原生像素、完整几何和模拟时钟。
+- `npm run lint`、`npm run typecheck`、`npm run build`、`node node_modules/typescript/bin/tsc -p lab/jsconfig.json --noEmit`、`node scripts/verify-all.mjs --skip-build --fast --summary`（34 项）和 13 项定向回归通过，含 runtime-architecture、six、six-hlod、地图和渲染。另过 touch-travel、mobile-lifecycle、伦敦和粤海 ride、browser 的 desktop、mobile 和 display-mobile。`scripts/verify-mobile-lifecycle.mjs` 通过香港至伦敦失败回滚、取消和重试、手机与平板八图实骑、十轮 80 次旅行和 3 次上下文恢复。
+- 以上为 Windows Chrome 与 Node。iPhone 13 Pro、iPad Pro M1 的 Safari 和 Chrome 均待实测，尤其是实际可控、白屏或重载、长时帧率、系统内存与前后台恢复。
+
+## 2026-12-17 · 6.0.1 · iOS 骑行与跨图性能计划
+
+- [架构计划](src/runtime/PLAN.md#ios-骑行与跨图性能计划)新增七项待办，分别覆盖进图计算与内存、持续骑行、静态资源预编译和分区加载。[工程索引](FORZERO-WORK-GUIDE.md#触屏旅行与资源回收)增加接手入口。仅更新文档，未改变游戏行为、默认画质或性能基线。
+- `node scripts/verify-all.mjs --file=src/runtime/PLAN.md --file=FORZERO-WORK-GUIDE.md --file=CHANGELOG.md --summary` 通过 `ci-scope` 和 `hygiene` 两项检查。三份文档的 `git diff --check` 通过。
+
+## 2026-12-17 · 6.0.1 本地测试版 · 触屏切图复测 2
+
+- `src/ui/render-loop.js`、`src/ui/app.js`、`src/runtime/world-lifecycle.js` 和 `src/render/webgl-renderer.js` 在触屏旅行时收缩画布。单人旅行复核成功后先归还旧图可重建的大网格缓冲，保留原索引和车流，目的地上传成功后再提交场景，下一帧恢复绘制。上传失败重建原图。`src/render/radiance-grid.js` 将体素临时颜色改为按行分配。
+- `src/runtime/ride-journal.js` 和 `src/render/scene-upload.js` 在测试设备本地记录目的地、建图和分层上传进度、首帧绘制及提交。`scripts/serve-ios.mjs` 测试页标记为「切图复测 2」。香港前往伦敦途中白屏的真机原因尚未确认。
+- `node scripts/verify-mobile-lifecycle.mjs --london --resolution=auto --ride-seconds=6 --fail-upload` 验证失败后香港画面、骑手、静态顶点缓冲和再次出发。`--london --resolution=auto --ride-seconds=5 --all-maps`、`--london --tablet --ride-seconds=7` 和 `--rounds=10` 通过，含 80 次切图和 3 次 WebGL 恢复。另过 `--check=touch-travel` 和 `--check=bloomsbury-browser --part=ride`。
+- 同机触屏模拟首次上传伦敦大顶点缓冲时，香港同类缓冲从 5.1 MiB 降为零。伦敦体素临时数组从 15.3 降至 7.2 MiB。两项统计独立，不能相加估算 iOS 内存。`node scripts/compare-scene-queries.mjs --baseline=dist-v2/ucl-switch/before --uploads --active` 通过，禁用 WeakRef 和 ArrayBuffer 扩容与转移接口复验一致。见 [八图对照](src/render/memory-6.0.1.md)。未重采基线。
+- `npm run build`、`npm run lint`、`npm run typecheck`、`node scripts/verify-runtime-architecture.mjs` 和 `node scripts/verify-all.mjs --skip-build --file=<改动路径> --summary` 的 19 项检查通过，含地图资源、触屏旅行、桌面与触屏浏览器、骑行表现及联机回归。
+
+## 2026-12-17 · 6.0.1 本地测试版 · 八图触屏骑行与异常记录
+
+- `src/render/webgl-renderer.js` 在触屏初始化时准备路灯和车流程序，首遇灯光时复用。原生档的自动抗锯齿使用 FXAA，超 95 万像素的触屏画布也不自动升到 MSAA。标准档使用较小的近影和精简后处理，过载时降低远景和特效负担，保留路面积水涟漪。原生和指定尺寸仍按玩家设置，自动分辨率上限从 168 万提高到 260 万像素。见 `src/data/display-resolution.js`。
+- `src/runtime/frame-pacing.js`、`src/data/frame-timing.js`、`src/ui/app.js`、`src/ui/settings-dialog.js` 和 `src/index.html` 增加自动、30、60 和不限制四项触屏帧率上限。输入和模拟沿用原有时钟。旅行分帧释放渲染目标和准备目的地，保留旧图至上传成功。开启续骑后定期保存安全停车位置。`src/runtime/ride-journal.js` 记录近期帧间隔、地图、画质、暂停、恢复和上下文事件，保留最近两次运行的摘要，不参与成绩和存档导出。
+- 运行 `npm run build` 后用 `node scripts/serve-ios.mjs` 提供同一局域网真机测试入口。回环地址测试通过原生与自动入口、30 FPS、重载后查看暂停记录及非游戏路径拒绝。见 [真机步骤与专项入口](FORZERO-WORK-GUIDE.md#触屏旅行与资源回收)。
+- 同机 Chrome 159、RTX 5070 Ti Laptop 触屏模拟，`node scripts/verify-mobile-lifecycle.mjs --ride-seconds=12`，平板加 `--tablet`，对照加 `--build=dist-v2/ios601/before --measure-only`。从香港到粤海南馆，标准、原生、自动抗锯齿，从落点直骑并人为暂停后继续。1170 × 2532 最长 WebGL 提交间隔从 1898.8 降到 20.2 ms，2388 × 1668 从 1908.9 降到 25.6 ms。所跟踪的纹理与渲染缓冲峰值分别从 141.2 到 46.9 MiB、124.5 到 59.4 MiB。指标不含全部驱动或进程内存。
+- `node scripts/verify-mobile-lifecycle.mjs --ride-seconds=8 --all-maps` 手机与平板共 16 组通过。`--rounds=10` 完成 80 次跨图、80 次前后台和 3 次 WebGL 恢复。报告保留在 `dist-v2/ios601/after`。`node scripts/verify-player-performance.mjs --hardware --touch-auto --soak --map=yuehai --weather=rain` 的 1800 个有效绘制间隔平均 16.67 ms，最长 20 ms。桌面 `--hardware --desktop-only --require-target` 和 `node scripts/verify-performance.mjs --hardware --route --cycles=2` 通过。
+- 运行 `npm run lint`、`npm run typecheck`、`npm run build`、`node scripts/verify-ci-scope.mjs`、`node scripts/verify-runtime-architecture.mjs` 和 `node scripts/verify-all.mjs --skip-build --file=<改动路径> --summary` 的选测，分批通过浏览器、画质、骑行表现、资源回收、界面、联机及规则检查。限帧后的图像与特效测试按实际提交帧取样，未重采基线。未连接 iOS 真机，自动暂停和白屏重启的原因、30 分钟持续游玩仍待实机确认。未公开发布。
+
 ## 6.0.1 · 自选时间与天气、平板摇杆和跨图内存优化
 
 - 在「设置 → 骑行环境」中按分钟选择出发时刻，支持定格天色或让时间流动。六种天气可以与任意时刻组合，伦敦自由骑行还能跟随当地时间。

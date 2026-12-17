@@ -207,8 +207,8 @@ export function createRiderPoseMesh(gpu) {
     },
     /** @param {ReturnType<typeof import('../ride/models.js').uploadPoweredRig>} rig
      * @param {Skin} skin @param {number} turn */
-    arms(rig,skin,turn,brakePitch=0) {
-      update(rig,skin,turn,null,null,null,brakePitch,null,shape=>({ shape:movingPoweredSkinArms(skin,rig,turn,shape,brakePitch) }));
+    arms(rig,skin,turn,brakePitch=0,phase=0) {
+      update(rig,skin,turn,phase,null,null,brakePitch,null,shape=>({ shape:movingPoweredSkinArms(skin,rig,turn,shape,brakePitch,phase) }));
     },
   };
 }

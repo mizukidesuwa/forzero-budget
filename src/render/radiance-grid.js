@@ -15,9 +15,12 @@ function key(x,y,z){return (y*65536+z)*65536+x;}
 export function createRadianceGrid(){
   /** @type {Map<number,number>} */
   const pages=new Map();
-  // Use direct addressing while triangle coverage competes for a voxel.
-  // Grow by whole groups of bricks, without moving earlier samples.
-  const batch=N;
+  // A facade or a lamp touches only a small part of an 8³ brick.
+  // Reserve rows on first write. Zero offsets denote untouched rows.
+  const batch=N, rowsPerBlock=batch*slice;
+  /** @type {Uint32Array[]} */
+  const offsets=[];
+  let rows=0;
   /** @type {Uint32Array[]} */
   const blocks=[];
   /** @type {Uint32Array | null} */
@@ -25,8 +28,11 @@ export function createRadianceGrid(){
   let samples=0,occupied=0,overflow=false,finished=false;
   function releaseBlocks(){
     for(const block of blocks)releaseStaging(block);
+    for(const table of offsets)releaseStaging(table);
+    offsets.length=0;
     blocks.length=0;
   }
+  function stagingBytes(){return (offsets.length*rowsPerBlock+blocks.length*batch*volume)*4;}
   function discard(){
     releaseBlocks();
     if(packed)releaseStaging(packed);
@@ -44,11 +50,17 @@ export function createRadianceGrid(){
     if(index===undefined){
       if(pages.size>=grid.maxBricks){discard();return;}
       index=pages.size;
-      if(index%batch===0)blocks.push(new Uint32Array(batch*volume));
+      if(index%batch===0)offsets.push(new Uint32Array(rowsPerBlock));
       pages.set(id,index);
     }
-    const page=blocks[Math.floor(index/batch)];
-    const i=index%batch*volume+((y-b*B)*B+z-c*B)*B+x-a*B;
+    const table=offsets[Math.floor(index/batch)], slot=index%batch*slice+(y-b*B)*B+z-c*B;
+    let row=table[slot]-1;
+    if(row<0){
+      row=rows++;
+      if(row%rowsPerBlock===0)blocks.push(new Uint32Array(batch*volume));
+      table[slot]=row+1;
+    }
+    const page=blocks[Math.floor(row/rowsPerBlock)],i=row%rowsPerBlock*B+x-a*B;
     if((page[i]>>>24)<(word>>>24)){
       if(!page[i])occupied++;
       page[i]=word;
@@ -115,24 +127,29 @@ export function createRadianceGrid(){
   }
   /** Freeze the grid after the last lamp. Each horizontal slice has a
    * starting word and occupancy bits, followed by only its nonzero colors.
-   * Keep dense storage if a custom map fills almost every voxel. */
+   * Keep rows if a custom map fills almost every voxel. */
   function finish(){
     if(finished||!pages.size)return;
     finished=true;
     const used=pages.size*header+occupied;
-    if(used>=blocks.length*batch*volume)return;
+    if(used*4>=stagingBytes())return;
     packed=new Uint32Array(used);
     let cursor=pages.size*header;
     for(let index=0;index<pages.size;index++){
-      const page=blocks[Math.floor(index/batch)];
+      const table=offsets[Math.floor(index/batch)];
       for(let y=0;y<B;y++){
-        const at=index*header+y*(1+masks),start=index%batch*volume+y*slice;
+        const at=index*header+y*(1+masks),start=index%batch*slice+y*B;
         packed[at]=cursor;
-        for(let k=0;k<slice;k++){
-          const word=page[start+k];
-          if(!word)continue;
-          packed[at+1+(k>>>5)]|=1<<(k&31);
-          packed[cursor++]=word;
+        for(let z=0;z<B;z++){
+          const row=table[start+z]-1;
+          if(row<0)continue;
+          const page=blocks[Math.floor(row/rowsPerBlock)],base=row%rowsPerBlock*B;
+          for(let x=0;x<B;x++){
+            const word=page[base+x],k=z*B+x;
+            if(!word)continue;
+            packed[at+1+(k>>>5)]|=1<<(k&31);
+            packed[cursor++]=word;
+          }
         }
       }
     }
@@ -165,14 +182,17 @@ export function createRadianceGrid(){
           }
           continue;
         }
-        const page=blocks[Math.floor(index/batch)],start=index%batch*volume+layer*slice;
+        const table=offsets[Math.floor(index/batch)],start=index%batch*slice+layer*B;
         for(let r=0;r<B;r++){
+          const row=table[start+r]-1;
+          if(row<0)continue;
+          const page=blocks[Math.floor(row/rowsPerBlock)],offset=row%rowsPerBlock*B;
           const out=base+(k+r)*N*C+i;
-          for(let q=0;q<B;q++)dest[out+q]=page[start+r*B+q];
+          for(let q=0;q<B;q++)dest[out+q]=page[offset+q];
         }
       }
     }
   }
   return {rasterize,lamps,finish,extract,dispose:discard,get valid(){return !overflow&&pages.size>0;},
-    get bytes(){return packed?.byteLength??blocks.length*batch*volume*4;},get samples(){return samples;}};
+    get bytes(){return packed?.byteLength??stagingBytes();},get samples(){return samples;}};
 }

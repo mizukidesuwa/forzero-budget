@@ -7,7 +7,7 @@ import { visibilityMargin } from '../data/map-assets.js';
 // Incomplete coverage or an eye near a doorway always keeps the object.
 const columns=512, scale=columns/4, half=columns/2;
 
-/** @param {import('../core/shape.js').Shape[]} shapes */
+/** @param {(import('../core/shape.js').Shape|import('../core/shape.js').SceneShape)[]} shapes */
 export function collectWalls(shapes) {
   const walls=[];
   for(const shape of shapes) {

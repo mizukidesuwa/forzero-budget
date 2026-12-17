@@ -560,6 +560,7 @@ function parseSkinSpec(input) {
   const raw = /** @type {Record<string, any>} */ (input);
   /** @type {SkinDiagnostic[]} */
   const errors = [];
+  if (raw.schemaVersion===2) return sharedRules.parseSkinV2(raw);
   const schemaVersion = raw.schemaVersion ?? riderSkinRules.schemaVersion;
   if (schemaVersion !== riderSkinRules.schemaVersion) errors.push(error('schemaVersion', '版本不支持'));
   const id = typeof raw.id === 'string' ? raw.id.trim().toLowerCase() : '';

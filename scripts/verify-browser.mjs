@@ -1197,7 +1197,7 @@ try {
       document.getElementById('riderSkinRefineFace').click();
       await Promise.resolve();
       const manual = document.getElementById('riderSkinManualPrompt');
-      if (!manual?.readOnly || manual.value !== copied[3] || f.ui.riderSkinImport.value !== originalDraft)
+      if (!manual?.readOnly || manual.value !== copied[4] || f.ui.riderSkinImport.value !== originalDraft)
         throw Error('Manual prompt copying must keep the refinement draft intact');
       f.ui.riderSkinClear.click();
       if (document.getElementById('riderSkinManualPrompt')) throw Error('Stale prompt after clearing');
@@ -1207,16 +1207,16 @@ try {
       return [
         Array.from(selector.options, option => option.textContent),
         new Set(copied).size,
-        copied.slice(0, 3).every((prompt, index) => prompt.includes(selector.options[index].textContent)),
-        copied[3].includes('"id":"draft-qa"') && copied[4].includes('"id":"draft-qa"'),
-        f.ui.riderSkinImport.value === copied[2],
+        copied.slice(0, 4).every((prompt, index) => prompt.includes(selector.options[index].textContent)),
+        copied[4].includes('"id":"draft-qa"') && copied[5].includes('"id":"draft-qa"'),
+        f.ui.riderSkinImport.value === copied[3],
       ];
     } finally {
       if (originalClipboard) Object.defineProperty(navigator, 'clipboard', originalClipboard);
       else delete navigator.clipboard;
       f.ui.riderSkinImport.value = '';
     }
-  })()`), [['Low freedom', 'Medium freedom', 'High freedom'], 5, true, true, true]);
+  })()`), [['Very low freedom', 'Low freedom', 'Medium freedom', 'High freedom'], 6, true, true, true]);
   await evaluate(`(()=>{
     const f=__FORZERO__, r=f.race;
     globalThis.finishBackupTrial = time => {

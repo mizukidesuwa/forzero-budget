@@ -2,20 +2,28 @@ const vertex = `#version 300 es
 layout(location = 0) in vec3 p;
 layout(location = 1) in vec3 n;
 layout(location = 2) in vec3 c;
+layout(location = 3) in vec2 uv;
+flat out float finishTag;
 uniform mat4 vp;
 uniform mat4 model;
 out vec3 color;
 void main() {
   vec3 normal = normalize(mat3(model) * n);
   float light = .61 + .39 * max(0., dot(normal, normalize(vec3(.5, 1., .62))));
+  finishTag = uv.x;
   color = c * light;
+  if(uv.x == -17.) color+=c*.28*uv.y;
+  if(uv.x == -19.) color+=vec3(.26)*pow(max(0.,normal.y),10.);
   gl_Position = vp * model * vec4(p, 1.);
 }`;
 const fragment = `#version 300 es
 precision mediump float;
 in vec3 color;
+flat in float finishTag;
 out vec4 pixel;
-void main() { pixel = vec4(color, 1.); }`;
+void main() {
+  if(finishTag == -18. && mod(gl_FragCoord.x+gl_FragCoord.y*2.,3.)<1.) discard;
+  pixel = vec4(color, 1.); }`;
 
 export function createPreviewRenderer(canvas, shaders = {vertex,fragment}) {
   const gl = canvas.getContext('webgl2', { alpha:false, antialias:true, powerPreference:'low-power' });
@@ -50,6 +58,8 @@ export function createPreviewRenderer(canvas, shaders = {vertex,fragment}) {
         gl.enableVertexAttribArray(i);
         gl.vertexAttribPointer(i,3,gl.FLOAT,false,44,i*12);
       }
+      gl.enableVertexAttribArray(3);
+      gl.vertexAttribPointer(3,2,gl.FLOAT,false,44,36);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,this.index);
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint32Array(shape.indices),gl.STATIC_DRAW);
       this.count = shape.indices.length;

@@ -201,6 +201,17 @@ export async function verifyDisplaySettings(rpc, desktopFile, mobileFile, part) 
       await waitForGame(0);
       await evaluate('__FORZERO__.openSettings()');
       await sample('auto');
+      assert.equal(await evaluate("document.getElementById('frameLimitRow').hidden"), !mobile);
+      if (mobile) {
+        assert.equal(await evaluate('__FORZERO__.preferences.frameLimit'),'auto');
+        for (const limit of ['60','unlimited','30']) {
+          await change('settingsFrameLimit',limit);
+          assert.equal(await evaluate('__FORZERO__.preferences.frameLimit'),limit);
+        }
+        await reload();
+        assert.equal(await evaluate('__FORZERO__.ui.settingsFrameLimit.value'),'30');
+        await change('settingsFrameLimit','auto');
+      }
       const old = mobile ? 'fast' : 'sharp';
       const prefKey = installStoragePrefix(mobile ? 'mobile-6' : 'desktop-6') + await evaluate('__FORZERO__.PREF_KEY');
       await evaluate(`localStorage.setItem(${JSON.stringify(prefKey)}, JSON.stringify({resolution:'${old}',aa:'fxaa',soundVolume:37}))`);

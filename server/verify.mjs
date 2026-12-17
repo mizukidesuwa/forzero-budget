@@ -253,6 +253,17 @@ try {
   await command(b,'profile',{skinId:malformed.id,skinSpec:malformed});
   assert.equal(a.stream.state().players.find(player=>player.id===b.id).skinId,'default');
 
+  const second=validateSkinSpec({schemaVersion:2,id:'v2-lan',base:{kind:'animal',species:'red-panda',outfit:'raincoat'}}).spec;
+  assert.ok(second);
+  await command(b,'profile',{skinId:second.id,skinSpec:second,skinSpecHash:'ignored'});
+  const received=a.stream.state().players.find(p=>p.id===b.id);
+  assert.equal(received.skinVersion,2);
+  assert.deepEqual(received.skinSpec,second);
+  assert.equal(received.skinSpecHash,skinSpecHash(second));
+  const invalidV2=structuredClone(second);
+  invalidV2.model.parts[0].sections[1][0]=10;
+  await command(b,'profile',{skinId:second.id,skinSpec:invalidV2});
+  assert.equal(a.stream.state().players.find(p=>p.id===b.id).skinId,'default');
   const { maxSpecBytes } = sharedRules.SKIN_CONSTANTS;
   // Optional authoring metadata contributes to the upload size and is stripped from the room model.
   const fullSkin = { ...lanRiderSkin('lan-large-qa', 'Large QA rider'), authorNotes: '测'.repeat(6000) };

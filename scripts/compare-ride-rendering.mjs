@@ -17,8 +17,10 @@ const option = name => process.argv.find(arg => arg.startsWith('--'+name+'='))?.
 assert.ok(option('baseline'), 'Supply --baseline=<previous desktop directory>');
 const riders = Number(option('riders') ?? 1);
 assert.ok(riders===1 || riders===4, 'Use --riders=1 or --riders=4');
-const resolution = option('resolution') ?? 'sharp';
-assert.ok(['fast','sharp'].includes(resolution), 'Use --resolution=fast or sharp');
+const touchImages=process.argv.includes('--touch-images');
+const resolution = touchImages ? 'native' : option('resolution') ?? 'sharp';
+if (touchImages) assert.ok(process.argv.includes('--images-only') && !option('resolution'), 'Touch image pairs use native resolution');
+else assert.ok(['fast','sharp'].includes(resolution), 'Use --resolution=fast or sharp');
 const traffic={before:option('traffic'),after:option('after-traffic')??option('traffic')};
 for(const value of Object.values(traffic)) assert.ok(!value||['off','sparse','standard','rush'].includes(value));
 const weather = option('weather') ?? 'rain';
@@ -295,7 +297,9 @@ function ride(capture,riderCount,scenario,epoch) {
   // Starting the team trial may reset the game clock after the last rAF.
   // A stale first timestamp is rejected by the frame loop and cannot advance
   // this draw-driven sequence. Wall intervals still come from the native rAF.
-  const origin=capture ? epoch : Math.max(lab.lastTimestamp, performance.now())+1000/60;
+  // A fixed touch prelude has just presented. Start the image sequence
+  // one display interval later so the first draw is due on a capped device.
+  const origin=capture ? epoch+(navigator.maxTouchPoints>0?1000/60:0) : Math.max(lab.lastTimestamp, performance.now())+1000/60;
   Object.assign(lab,{active:true,gl,timer:gl.getExtension('EXT_disjoint_timer_query_webgl2'),pending:[],rows:[],images:[],
     sequence:0,origin,lastWall:performance.now(),capture,samples:[]});
   const advance=race.advance;
@@ -362,7 +366,10 @@ async function openRidePage() {
     while (!await evaluate(condition)) {if(Date.now()>deadline)throw Error('Timed out: '+condition);await delay(40);}
   };
   await call('Page.enable');
-  await call('Emulation.setDeviceMetricsOverride',{width:1280,height:720,mobile:false,deviceScaleFactor:1});
+  if (touchImages) await call('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:5});
+  await call('Emulation.setDeviceMetricsOverride',touchImages
+    ? {width:390,height:669,mobile:true,deviceScaleFactor:3}
+    : {width:1280,height:720,mobile:false,deviceScaleFactor:1});
   await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
   await call('Page.addScriptToEvaluateOnNewDocument',{source:`(${instrument})(${JSON.stringify(campus)},${auditMultiDraw},${disableMultiDraw},${profile},${fixedPrelude ? captureOriginMs : 0})`});
   await rpc('Target.activateTarget',{targetId});
@@ -519,7 +526,7 @@ try {
     }
   }
   const comparison = results.length ? compareRides(results) : [];
-  await writeFile(join(output,'comparison.json'),JSON.stringify({host,browser,traffic,reuseTab,disableMultiDraw,profile,uncapped,captureOriginMs,fixedPrelude,vehicle:'bike',qualityPreset,comparison,bundleSha256,identities,observed,mapPackages,riders,campus,scenario,capture,imageRuns,viewport:[1280,720],settings:weather + ', ' + resolution + ', FXAA, third person',results,quality},null,2)+'\n');
+  await writeFile(join(output,'comparison.json'),JSON.stringify({host,browser,traffic,reuseTab,disableMultiDraw,profile,uncapped,captureOriginMs,fixedPrelude,vehicle:'bike',qualityPreset,comparison,bundleSha256,identities,observed,mapPackages,riders,campus,scenario,capture,imageRuns,viewport:touchImages?[390,669]:[1280,720],settings:weather + ', ' + resolution + ', FXAA, third person',results,quality},null,2)+'\n');
   if (gate) {
     console.table(comparison);
     if (!comparison.some(row=>row.metric==='gpuMs')) console.warn('GPU timer unavailable. GPU acceptance pending.');

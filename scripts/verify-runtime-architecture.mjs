@@ -8,7 +8,9 @@ import { createViewport } from '../src/render/viewport.js';
 import { trafficSources } from '../src/world/geometry.js';
 import { frameTime, advanceRideFrame } from '../src/runtime/ride-frame.js';
 import { createFrameDiagnostics } from '../src/runtime/frame-diagnostics.js';
-import { createAdaptiveQuality, requestedRenderScale } from '../src/data/display-resolution.js';
+import { createAdaptiveQuality, requestedRenderScale, allowAutoSamples, ridingPreset, graphicsPresets } from '../src/data/display-resolution.js';
+import { createFramePacing } from '../src/runtime/frame-pacing.js';
+import { createRideJournal, rideJournalKey, previousRideKey } from '../src/runtime/ride-journal.js';
 import { presentationUpdates } from '../src/ui/presentation-updates.js';
 import { captureSimulationWorld } from '../src/world/simulation-world.js';
 import { createRideSimulation } from '../src/simulation/ride.js';
@@ -198,6 +200,48 @@ assert.deepEqual(disposed, []);
 assert.equal(game.worldState.ridingObstacles, previous);
 assert.equal(game.worldState.seededLayout, layout);
 assert.equal(game.getActiveCampus(), 'szu');
+{
+  const calls = [];
+  const local = createWorldLifecycle({
+    initial,
+    evictGeometry(scene) { calls.push('evict-' + scene.campus); },
+    upload(campus) {
+      calls.push('upload-' + campus);
+      if(campus==='ucl') throw Error('destination rejected');
+      return {campus};
+    },
+    dispose(scene) { calls.push('dispose-' + scene.campus); },
+  });
+  assert.throws(()=>local.travel('ucl',false,undefined,true),/destination rejected/);
+  assert.deepEqual(calls,['evict-szu','upload-ucl','upload-szu','dispose-szu']);
+  assert.ok(local.drawable);
+  assert.notEqual(local.current,initial);
+  assert.equal(local.current.campus,'szu');
+  const job={destination:'ucl'};
+  let freed=0;
+  function* layers(id) {
+    assert.equal(game.getActiveCampus(),id);
+    try { yield; throw Error('second layer failed'); }
+    finally { freed++; }
+  }
+  for(const cancel of [true,false]) {
+    assert.equal(local.advanceLocal(job,layers),undefined);
+    assert.equal(local.advanceLocal(job,layers),undefined);
+    assert.equal(game.getActiveCampus(),'szu');
+    assert.equal(game.worldState.ridingObstacles,previous);
+    assert.equal(local.drawable,false);
+    assert.throws(()=>local.advanceLocal({...job},layers),/Stale travel/);
+    if(cancel)local.cancelLocal();
+    else assert.throws(()=>local.advanceLocal(job,layers),/second layer failed/);
+    assert.ok(local.drawable && !local.pending);
+    assert.equal(local.current.campus,'szu');
+  }
+  assert.equal(freed,2);
+  assert.equal(game.worldState.ridingObstacles,previous);
+  assert.equal(game.worldState.trafficSceneRevision,priorRevision);
+  assert.equal(game.worldState.seededLayout,layout);
+  for (const [i,actor] of trafficSources().entries()) assert.equal(actor,actorsBefore[i]);
+}
 rejectUpload = false;
 scenes.travel('ucl', false);
 assert.deepEqual(disposed, [initial]);
@@ -340,6 +384,73 @@ assert.deepEqual(frameTime(2000, 0), {wallTime:2, dt:.16});
   for (let i = 0; i < 30; i++) desktop.sample(.2, false, 'auto', 'auto');
   assert.equal(desktop.sceneScale, 1, 'Touch overload handling does not apply to desktop');
   console.log('Uncapped slow frames, pause boundaries, previous callback attribution and touch recovery passed.');
+}
+{
+  for (const hz of [60,90,120,144]) {
+    for (const [limit, rate] of [['auto',60],['60',60],['30',30],['unlimited',hz]]) {
+      const clock = createFramePacing(true);
+      let draws = 0;
+      for (let i=0;i<hz*10;i++) if(clock.next(i*1000/hz,limit,true,false)>=0) draws++;
+      assert.equal(draws,rate*10,`${hz} Hz / ${limit}`);
+      assert.equal(clock.limited,false);
+    }
+  }
+  const clock = createFramePacing(true);
+  let now=0;
+  function feed(ms, count) { for(let i=0;i<count;i++) clock.next(now+=ms,'auto',true,false); }
+  feed(1000/60,60);
+  feed(2000,1);
+  feed(1000/60,120);
+  assert.equal(clock.target,60);
+  assert.equal(clock.limited,false);
+  feed(32,100);
+  assert.equal(clock.target,30);
+  assert.equal(clock.limited,true);
+  feed(1000/60,480);
+  assert.equal(clock.target,30);
+  assert.equal(clock.next(now+=60000,'auto',false,false),0);
+  feed(1000/60,420);
+  assert.equal(clock.target,30,'A pause must not satisfy the recovery window');
+  feed(1000/60,420);
+  assert.equal(clock.target,60);
+  assert.equal(clock.limited,true,'Restore cadence before effects');
+  feed(1000/60,480);
+  assert.equal(clock.limited,false);
+  const desktop=createFramePacing(false);
+  for(let i=0;i<120;i++) assert.ok(desktop.next(i*1000/120,'30',true,false)>=0);
+  const quality=createAdaptiveQuality({touch:true,pixelRatio:3});
+  for(let i=0;i<2000;i++) quality.sample(1/60,false,'auto','native',allowAutoSamples(true,'native',100000));
+  assert.equal(quality.aa,'fxaa');
+  assert.equal(allowAutoSamples(true,'auto',2600000),false);
+  assert.equal(allowAutoSamples(false,'native',4000000),true);
+  assert.equal(requestedRenderScale('native',540,390,844,3,.64,true),3);
+  assert.ok(requestedRenderScale('auto',540,390,844,3,.64,true)>=1.5);
+  assert.equal(requestedRenderScale('auto',540,390,844,3,1,true),2.4);
+  assert.deepEqual(ridingPreset('standard',true,4000000,true),{...graphicsPresets.economy,ripples:true});
+  assert.equal(ridingPreset('standard',false,4000000,true),graphicsPresets.standard);
+  const monitor = createFrameDiagnostics();
+  const state=()=>({map:'yuehai',phase:'free',resolution:'native',display:'1170 × 2532 FXAA',limited:false,target:60});
+  const saved=new Map(), store={getItem:k=>saved.get(k),setItem:(k,v)=>saved.set(k,v)};
+  const journal=createRideJournal(store,monitor,state);
+  journal.record(10,'pause/stall');
+  assert.equal(journal.sample(1000),false);
+  journal.record(1100,'resume/controls');
+  assert.equal(saved.size,1);
+  const reloaded=createRideJournal(store,monitor,state);
+  assert.match(reloaded.previous,/pause\/stall.*yuehai.*\n.*resume\/controls/);
+  for(let i=0;i<100;i++) journal.sample(10000*i);
+  assert.equal(saved.size,2);
+  assert.equal(saved.get(previousRideKey),reloaded.previous);
+  assert.equal(saved.get(rideJournalKey).split('\n').length,8);
+  journal.record(1000100,'travel');
+  journal.travel(1000110,'bloomsbury','prepare');
+  journal.travel(1000200,'bloomsbury','build');
+  journal.travel(1000500,'bloomsbury','buildings');
+  assert.match(saved.get(rideJournalKey),/travel yuehai.*\n.*→ bloomsbury buildings$/);
+  assert.equal(saved.get(rideJournalKey).split('\n').length,8);
+  assert.ok(!saved.get(rideJournalKey).includes('prepare'));
+  assert.doesNotThrow(()=>createRideJournal({...store,setItem(){throw Error('quota');}},monitor,state).sample(10));
+  console.log('Touch frame caps, overload recovery, native AA and local ride diagnostics passed.');
 }
 const deadlines = { now:35, lastHud:0, lastMapAt:0, targetChanged:false, progressChanged:false,
   graphicsChanged:false, settingsOpen:false, mapOpen:false };

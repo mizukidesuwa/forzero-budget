@@ -26,6 +26,56 @@
 
 旧 `litchi-ghost` 文件仍可导入。缺少皮肤字段时使用默认骑手。已有赛线布局与可用地图修订匹配时，可正常复跑。只有档案数据可用时，友人回放保留原用时和分段。皮肤字段独立于路线、成绩和环境标识。
 
+## QSS 2 骑手皮肤
+
+6.0.2 的车库默认生成第二代 JSON，仍可选 v1。下文第 3、4 节的格式上限与固定人体要求只适用于 v1。两代都使用米制骑手局部坐标，+X 朝前、+Y 向上、+Z 为骑手右侧。车型只改变挂点和姿态，皮肤不改变驾驶物理。
+
+### 从短配方开始
+
+```json
+{
+  "schemaVersion": 2, "id": "reed", "label": "苇岸",
+  "base": {"kind":"animal","species":"red-panda","outfit":"raincoat","ears":"fold-right","tail":"rings"},
+  "palette": {"coat":"#E8B146","trim":"#FFF2B3"},
+  "paint": {"left_shoe":"trim","right_shoe":"trim"},
+  "parts": [
+    {"id":"bead","primitive":"ellipsoid","anchor":"head","material":"trim","center":[0.085,1.71,-0.15],"size":[0.015,0.018,0.015],"sides":8}
+  ]
+}
+```
+
+- `node scripts/skin-studio.mjs bases` 列出选项。human、chibi、animal、plush、robot 和 alien 为六类起点。species 调整部分毛色、面部和耳尾特征，多种动物共享轮廓。custom 只生成手脚链。可用 limbs 选择 full、arms、legs 或 none。省略 base 时完全自行建模。
+- `palette` 是颜色名到不透明 #RRGGBB 的映射。未覆盖的基础颜色保留。使用 `omit` 数组移除基础零件。根级 parts 中同 ID 完整替换基础件，新 ID 增加部件。可加 `mirror` 指定镜像的新 ID，沿 Z 轴对称并交换左右挂点。最后 `paint` 按 ID 重设已有部件的材质。局部编辑前宜先展开，查看具体 ID、坐标与颜色。
+- `node scripts/skin-studio.mjs prompt auto` 打印极低档提示词，另有 low、medium、high，可追加 en。档位提供建模建议，全部使用相同的导入标准。AI 可以直接写 JSON，也可以用外部建模程序生成。游戏只执行自身的几何构建逻辑。
+- `node scripts/skin-studio.mjs check reed.json` 显示件数、实际面数、四肢绑定和字节数。用 `node scripts/skin-studio.mjs expand reed.json` 获得完整模型。先构建，再执行 `node scripts/skin-studio.mjs views reed.json --all --out=dist-v2/reed` 输出四车六视图。可一次传入多份文件，避免使用同名文件。浏览器只打开本地开发构建。
+- 车库保存、影子和联机会使用展开后的 `class="model"`、`rig="shared-rider-v2"`、`model={version:2,parts,joints}`。导入接受裸规范或带 confidence 的旧式 spec 包装。需使用同代客户端才能展示 v2。转换 v1 时烘焙缩放、保留挂点并生成 -v2 后缀副本。无法通过新版安全范围的 v1 作品仍可使用原格式。
+
+### 几何和动作
+
+每件给出 id、primitive、material。anchor 取 body、head、back、neck、leftHand、rightHand、leftFoot、rightFoot。可选 finish 取 matte、metal、glow 或 glass。金属用固定高光，发光按总投影包络限亮，玻璃采用有限覆盖的网点透视。车库和道路光照不同，最终效果需实骑复核。表中所有点共享原点。
+
+| 形状 | 参数 |
+| --- | --- |
+| box、bevel-box、ellipsoid | center、size，盒为全尺寸，椭球为半径。椭球 sides 5–24，纬度段数为 sides × 0.6 向上取整。roll 绕 Z 再 yaw 绕 Y。 |
+| tube、cylinder、cone、prism、capsule | from、to、radius、可选 radius2、sides 3–24。prism 取较少侧面。 |
+| ring、arc | center、radius、width 管半径，span 是弧度，steps 是路径段数。默认在 XY 平面，支持 roll 和 yaw。 |
+| sweep | path 为 2–48 行 [x,y,z,半径,第二半径,扭角]，最后两项可省略。steps 1–6 细分平滑路径，最多 64 段。截面沿切线连续旋转。 |
+| loft | sections 自下向上给 2–32 行 [x,y,z,X半径,Z半径,倾斜高度,扭角]，最后两项可省略。sweep 与 loft 默认封端，capped=false 可开放。 |
+| wedge、extrude | center 和 size。extrude 的 outline 是按边界顺序给出的凸 XY 轮廓，单位尺寸乘以 size，沿 Z 挤出。 |
+| patch、decal | 依次给出 corners 四角，bend 控制中心偏移。可用 pixels 指定最多 32 × 32 的内嵌色键矩阵，按格构建色面。贴花需手工贴近表面。 |
+| mesh | vertices 为局部三维点，faces 为零起始三角形索引。按绕序计算面法线，vertexColors 可逐顶点指定调色板键。每件至多 1,152 个输入顶点、2,048 面。 |
+
+曲面支持 bands 色键列表及 pattern 为 bands、stripe、check 的分区。原始网格按面序取色。沿相同肢体挂点用两段 tube 和末端盒分别指定 bind 为 upper、lower、end，沿用第 4.3 节接点和方向要求。未命中链时使用通用动作，缺肢不强制补齐。独立造型只需保留位于座位上方且有足够厚度的不透明躯干，可将头身合一。
+
+装饰可加 `"motion":{"axis":"z","pivot":[-0.12,1.4,0],"amount":0.08,"phase":0}`，按骑行相位摆动。也可按父节点在先的顺序提供 joints，每项在 motion 的字段上增加 id 及可选 parent，部件用 joint 引用。最多 24 个节点、5 层、单节点 0.25 弧度，累计位移余量不超过 0.19 米。关节装饰使用身体、头、背或颈挂点。动画是受限的程序化运动。
+
+### 验收与预算
+
+- 可见骑手空间按 XYZ 取 [−0.86, 0.72]、[0.14, 2.16]、[−0.64, 0.64]，总深最多 1.36 米、总宽最多 1.2 米。姿态由四车控制，旋转后几何和装饰运动余量均计入。手脚件另限跨度和高度。
+- 输入与展开的单个模型各限 128 KiB，最多 192 件、64 色、6,000 面，其中活动零件最多 1,800 面，像素图案合计 2,048 格。表面图案和镜像计入预算。玻璃各部件的最大轴向投影包围面积之和至多 0.14 平方米。发光超过该面积按比例减弱。远处对手按 24 米、节能档按 12 米降低可简化曲面的径向采样，显式网格保持原样。
+- 桌面和服务端复用 [skin-v2.cjs](src/data/skin-v2.cjs)。服务端只接收展开模型，重算规范哈希。对异常模型回退默认骑手。可隐藏联机对手的自制皮肤。校验不判断造型的语义。
+- `node scripts/verify-rider-skins.mjs` 覆盖两代协议，`node scripts/verify-skin-studio.mjs` 验创作界面、锁定、对照、四骑画面和第一人称。追加 `--mobile=dist-v2/forzero-budget-mobile.html --out=dist-v2/studio-touch` 验触屏模拟。配合 `node server/verify.mjs` 验真实房间的 v2 接收和拒绝。
+
 ## 3. 皮肤创作与接入
 
 在车库的骑手皮肤区复制提示词，导入 JSON 文本或模型文件并预览。共享白名单与规范哈希（`computeSkinSpecHash`，统一将缺失的 `unlock` 归一为 `null`）位于 `src/data/shared-rules.cjs`；`src/ride/rider-skin.js` 与 `server/server.mjs` 复用同一单源哈希函数，`src/ride/rider-skin.js` 还负责校验与本地注册，`src/ride/models.js` 与 `src/ride/skin-animation.js` 负责网格、四种载具挂点和四肢姿态。游戏内三档双语提示词由 `src/data/rider-skin-prompt.js` 提供。

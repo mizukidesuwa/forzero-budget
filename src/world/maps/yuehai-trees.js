@@ -1,7 +1,7 @@
 // @ts-check
 import { TAU, add, cross, lerpPoint, normalize, randomSource, rgb, scale, subtract, tint } from '../../core/math.js';
 import { emitGatePalm } from '../assets/index.js';
-import { foliage, scenery } from '../geometry.js';
+import { finishSolidModels, foliage, scenery } from '../geometry.js';
 import { elevation } from './yuehai-terrain.js';
 
 /** @typedef {'banyan'|'camphor'|'lychee'|'willow'|'flame'|'palm'|'bamboo'} Species */
@@ -171,6 +171,7 @@ export function emitShrubs(x,z,seed) {
 
 /** @param {Tree} tree @param {Paved} paved */
 export function emitTree({x,z,h,kind,seed,detail},paved) {
+  finishSolidModels();
   const rand=randomSource(seed), a=rand()*TAU;
   const y=elevation(x,z), root=[x,y-.16,z];
   if(kind==='bamboo') return bamboo(root,h,rand);

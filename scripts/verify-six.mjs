@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { buildSix } from './build-six.mjs';
 import { auditedPackages,bundledImport } from './lib/runtime-packages.mjs';
-import { planFrame } from '../src/render/frame-plan.js';
+import { mirrorViewTurned, planFrame } from '../src/render/frame-plan.js';
 import { needsLightingUpdate,lightingOrigin } from '../src/render/lighting-field.js';
 import {compileGraph,sceneGraph,presentationGraph} from '../src/render/render-graph.js';
 import {createRadianceGrid} from '../src/render/radiance-grid.js';
@@ -18,7 +18,7 @@ import { currentWeather, previewLight, sampleAtmosphere, setActiveWeather } from
 import { readGrade } from '../lab/scene-tools.js';
 import { comparisonDirectory, comparisonShots, routeShots } from '../lab/comparison-output.mjs';
 import { buildGallery } from '../lab/gallery.mjs';
-import { graphicsPresets } from '../src/data/display-resolution.js';
+import { graphicsPresets, usesRadiance } from '../src/data/display-resolution.js';
 
 execFileSync(process.execPath,['node_modules/typescript/bin/tsc','-p','lab/jsconfig.json','--noEmit'],{stdio:'inherit'});
 const pkg=JSON.parse(readFileSync('lab/package.json','utf8'));
@@ -93,6 +93,18 @@ try {
   rmSync(sandbox,{recursive:true,maxRetries:3});
 }
 
+for (const [quality, preset] of Object.entries(graphicsPresets)) {
+  assert.equal(usesRadiance(true,preset.effects),quality==='clear'||quality==='ultra');
+  assert.equal(usesRadiance(false,preset.effects),quality!=='economy');
+}
+{
+  const before=new Float32Array(16), after=before.slice();
+  after[12]=.15;
+  assert.ok(!mirrorViewTurned(after,before,true));
+  assert.ok(mirrorViewTurned(after,before,false));
+  after[8]=.06;
+  assert.ok(mirrorViewTurned(after,before,true));
+}
 for(const rain of [true,false])for(const field of [true,false])for(const reduced of [true,false]){
   const args={rain,field,reduced,advanced:true};
   const standard=planFrame({...args,effects:'auto'});

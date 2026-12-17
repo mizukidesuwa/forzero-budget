@@ -273,8 +273,9 @@ function supportPitch(kind, pitch) {
 export function poweredRiderPose(rig, root, rider, entry, limbs) {
   const pushing = rider.footStep > 0 && rig.kind !== 'chair' && entry.hasLegs;
   const body = entry.mounted(rig.kind, pushing ? Math.ceil(rider.footStep * 5) : 0);
-  const armed = rig.kind !== 'chair' && entry.hasArms;
-  if (armed) limbs.arms(rig, entry.skin, rider.steering ?? 0, entry.fitted ? supportMotion(rig.kind,rider) : 0);
+  const armed = (rig.kind !== 'chair' && entry.hasArms) || entry.animated;
+  if (armed) limbs.arms(rig, entry.skin, rider.steering ?? 0, entry.fitted ? supportMotion(rig.kind,rider) : 0,
+    entry.animated ? (rider.travel??0)*1.4 : 0);
   return poweredPose(rig,root,rider,body,armed ? limbs.mesh : null,entry.fitted);
 }
 
@@ -414,16 +415,16 @@ export function riderSkinBodyCache(gpu, capacity = 8) {
         const standard=isEverydayRider(skin);
         const precise = standard || fittedSkinChains(info);
         entry = {
-          skin, hash, hasArms:info.hasArms, hasLegs:info.hasLegs, fitted:Boolean(precise),
+          skin, hash, animated:!!info.moving?.length, hasArms:info.hasArms, hasLegs:info.hasLegs, fitted:Boolean(precise),
           get mesh() { return meshFor('none'); },
           // The default torso is already part of the packed bicycle. A null
           // override selects rig.body without uploading a second copy.
           get bikeBodyMesh() {
-            return standard && gpu.rigMeshes ? null : meshFor(info.hasArms || info.hasLegs ? 'all' : 'none');
+            return standard && gpu.rigMeshes ? null : meshFor(info.hasArms || info.hasLegs || info.moving?.length ? 'all' : 'none');
           },
-          get poweredBodyMesh() { return meshFor(info.hasArms ? 'arms' : 'none'); },
+          get poweredBodyMesh() { return meshFor(info.hasArms || info.moving?.length ? 'arms' : 'none'); },
           mounted(vehicle, foot = 0) {
-            if (precise && riderContacts[vehicle]) return meshFor(null, vehicle,foot);
+            if ((precise || info.moving?.length) && riderContacts[vehicle]) return meshFor(null, vehicle,foot);
             return vehicle === 'chair' ? this.mesh : this.poweredBodyMesh;
           },
           dispose() { for (const mesh of meshes.values()) mesh.dispose?.(); },
@@ -656,7 +657,10 @@ function fittedChain(parts, side, arm) {
   if (fittedChains.has(parts)) return fittedChains.get(parts);
   const name = side < 0 ? 'left' : 'right';
   const anchor = name + (arm ? 'Hand' : 'Foot');
-  const find = suffix => parts.find(p => p.anchor === anchor && p.id === name+'_'+suffix);
+  const find = suffix => {
+    const bind = ['sleeve','upper_leg'].includes(suffix) ? 'upper' : ['forearm','lower_leg'].includes(suffix) ? 'lower' : 'end';
+    return parts.find(p=>p.anchor===anchor&&p.bind===bind) ?? parts.find(p=>p.anchor===anchor&&p.id===name+'_'+suffix);
+  };
   const first = find(arm ? 'sleeve' : 'upper_leg');
   const second = find(arm ? 'forearm' : 'lower_leg');
   const end = find(arm ? 'hand' : 'shoe');
@@ -886,7 +890,11 @@ function emitBicycleCranks(shape, spin) {
   }
 }
 
-export function movingPoweredSkinArms(skinSpec, rig, steering = 0, shape = new Shape(), brakePitch = 0) {
+export function movingPoweredSkinArms(skinSpec, rig, steering = 0, shape = new Shape(), brakePitch = 0, phase = 0) {
+  if (rig.kind==='chair' && skinSpec?.schemaVersion===2) {
+    emitAnimatedSkinLimbs(shape,skinSpec,{bodyPose:null,steerTransform:null,grip:null,spin:phase,mode:'powered'});
+    return shape;
+  }
   const standard = isEverydayRider(skinSpec);
   if ((!standard && !skinSpec?.model?.parts?.length) || !rig?.steering || !rig?.grip) return shape;
   const angle = -.25 * steering;
@@ -899,7 +907,7 @@ export function movingPoweredSkinArms(skinSpec, rig, steering = 0, shape = new S
     bodyPose: standard ? seatedTorso(rig.kind) : null,
     steerTransform: brakePitch ? multiply(supportPitch(rig.kind,brakePitch),steer) : steer,
     grip: rig.grip,
-    spin: 0,
+    spin: phase,
     mode: 'powered',
     skinTransform: rig.skinTransform ?? vehicleSkinTransform(rig.kind),
   });

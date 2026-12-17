@@ -11,7 +11,7 @@ import { ROAD_CELL, streetCell } from './spatial-grid.js';
  * @typedef {{positions: Float64Array, offsets: Uint32Array | null, hardEnd: number, cells: Map<number, number[]>, largeFaces: number[]}} PreparedIndex
  * @typedef {{mesh:{vertices:ArrayLike<number>,indices:ArrayLike<number>},from:number,to:number}} SurfaceSpan
  * @typedef {{height:number,hard:boolean}} SurfaceHit
- * @typedef {{west:number,north:number,dx:number,dz:number,cols:number,rows:number,heights:Float64Array}} HeightGrid
+ * @typedef {{west:number,north:number,dx:number,dz:number,cols:number,rows:number,heights:Float64Array|Float32Array}} HeightGrid
  */
 
 /** @type {readonly SurfaceTriangle[]} */
