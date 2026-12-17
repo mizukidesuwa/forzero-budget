@@ -14,8 +14,15 @@ const steerValue = action => Number(action === 'right') - Number(action === 'lef
 const neutralPad = { steering: 0, brake: 0, gas: 0, sprint: false };
 
 /** @typedef {number | string} ContactId */
-/** @typedef {{start: number, startTime: number, fullMs: number, value: number, sliding: boolean}} SteeringContact */
+/** @typedef {{start: number, startY:number, pedal:number, startTime: number, fullMs: number, value: number, sliding: boolean, stickScale?: number}} SteeringContact */
 /** @typedef {{collisionCount?: number, gripLoad: number, surfaceKind: string, speed: number}} FeedbackRider */
+
+/** @param {number} delta @param {number} travel */
+function stickAxis(delta, travel) {
+  const dead = touchSteering.stick.deadZone;
+  if (Math.abs(delta) <= dead) return 0;
+  return Math.sign(delta) * clamp((Math.abs(delta) - dead) / (travel - dead), 0, 1);
+}
 
 /**
  * @param {HTMLElement | null} touchPad
@@ -25,6 +32,7 @@ export function createDriveInput(touchPad, { enabled, touchSize }) {
   const buttons = Array.from(touchPad?.querySelectorAll('[data-drive]') ?? []).filter(button => button instanceof HTMLButtonElement);
   const leftButton = buttons.find(button => button.dataset.drive === 'left');
   const rightButton = buttons.find(button => button.dataset.drive === 'right');
+  const stick = touchPad?.querySelector('.touch-stick');
   /** @type {Map<ContactId, string | null>} */
   const touches = new Map();
   /** @type {Map<ContactId, SteeringContact>} */
@@ -65,11 +73,13 @@ export function createDriveInput(touchPad, { enabled, touchSize }) {
     const steering = pad.steering + (touch?.sliding ? touch.value : 0);
     const tap = touch && !touch.sliding ? { value: touch.value, startTime: touch.startTime, fullMs: touch.fullMs } : null;
     const sprint = actions.has('sprint') || pad.sprint;
-    const gasPressure = actions.has('gas') || sprint ? 1 : pad.gas;
-    const brakePressure = actions.has('brake') ? 1 : pad.brake;
+    const pedal = touch?.pedal ?? 0;
+    const digitalBrake = actions.has('brake');
+    const brakePressure = digitalBrake ? 1 : Math.max(pad.brake,-pedal);
+    const gasPressure = actions.has('gas') || (sprint && !brakePressure) ? 1 : Math.max(pad.gas,pedal);
     return {
       gas: gasPressure > 0, gasPressure,
-      brake: brakePressure > 0, brakePressure,
+      brake: brakePressure > 0, brakePressure, digitalBrake,
       steering, keyboardAxis, steerSince, sprint, tap,
       brakePress,
     };
@@ -146,8 +156,18 @@ export function createDriveInput(touchPad, { enabled, touchSize }) {
   }
 
   function syncTouchButtons() {
-    const { held } = activeTouches();
+    const { held, steering } = activeTouches();
     for (const button of buttons) button.classList.toggle('active', held.has(button.dataset.drive));
+    if (stick && stick instanceof HTMLElement && (steering?.stickScale || stick.classList.contains('active'))) {
+      const active = Boolean(steering?.stickScale);
+      stick.classList.toggle('active',active);
+      // Limit only the visible thumb to the circle. Both driving axes still reach full travel together.
+      const x = steering?.value ?? 0, y = steering?.pedal ?? 0;
+      const radius = Math.max(1, Math.hypot(x, y));
+      stick.style.setProperty('--stick-x',String(active ? x / radius : 0));
+      stick.style.setProperty('--stick-y',String(active ? y / radius : 0));
+      stick.classList.toggle('braking',!!active && (steering?.pedal ?? 0)<0);
+    }
   }
 
   /** @param {number} x @param {number} y @param {string | null} [pedal] */
@@ -192,6 +212,20 @@ export function createDriveInput(touchPad, { enabled, touchSize }) {
     function startContact(id, clientX, clientY, target, event) {
       if (!enabled()) return;
       const point = Number.isFinite(clientX) && Number.isFinite(clientY);
+      if (point && stick && target instanceof Element && stick.contains(target)) {
+        event.preventDefault();
+        // Keep ownership until lift or cancel. A second finger can work the
+        // pedals but cannot move the origin of an active stick.
+        if (activeTouches().steering?.stickScale) return;
+        const {minScale,maxScale} = touchSteering.stick;
+        const stickScale = clamp(touchSize()/100, minScale, maxScale);
+        touches.set(id, null);
+        steeringTouches.set(id,{start:clientX, startY:clientY, pedal:0,
+          startTime:inputTime(event), fullMs:touchSteering.fullMs, value:0, sliding:true, stickScale});
+        syncTouchButtons();
+        queue(event);
+        return;
+      }
       const act = (point ? touchDriveAt(clientX, clientY) : null) ??
         (target instanceof Element ? target.closest('[data-drive]')?.getAttribute('data-drive') : null);
       if (!act) return;
@@ -203,7 +237,7 @@ export function createDriveInput(touchPad, { enabled, touchSize }) {
         const prior = activeTouches().steering?.value ??
           (startTime - releasedAt <= touchSteering.reverseWindowMs ? lastDirection : 0);
         const fullMs = prior * value < 0 ? touchSteering.reverseMs : touchSteering.fullMs;
-        steeringTouches.set(id, { start: clientX, startTime, fullMs, value, sliding: false });
+        steeringTouches.set(id, { start: clientX, startY:clientY, pedal:0, startTime, fullMs, value, sliding: false });
       }
       syncTouchButtons();
       queue(event);
@@ -215,8 +249,12 @@ export function createDriveInput(touchPad, { enabled, touchSize }) {
       const steering = steeringTouches.get(id);
       let action;
       if (steering) {
-        const value = slideSteering(steering, clientX, clientY);
-        if (steering.value === value) return;
+        const {stickScale} = steering;
+        const value = stickScale ? stickAxis((clientX-steering.start)/stickScale, touchSteering.stick.horizontal)
+          : slideSteering(steering, clientX, clientY);
+        const pedal = stickScale ? stickAxis((steering.startY-clientY)/stickScale, touchSteering.stick.vertical) : 0;
+        if (steering.value === value && steering.pedal === pedal) return;
+        steering.pedal = pedal;
         steering.value = value;
         action = value < 0 ? 'left' : value > 0 ? 'right' : null;
       } else {
@@ -231,7 +269,7 @@ export function createDriveInput(touchPad, { enabled, touchSize }) {
     /** @param {ContactId} id @param {Event} event */
     function releaseContact(id, event) {
       const contact = steeringTouches.get(id);
-      if (contact && contact === activeTouches().steering) {
+      if (contact && !contact.stickScale && contact === activeTouches().steering) {
         lastDirection = event.type.endsWith('cancel') ? 0 : contact.value;
         releasedAt = inputTime(event);
       }
@@ -293,14 +331,14 @@ export function createDriveInput(touchPad, { enabled, touchSize }) {
     pollGamepad,
     /** @param {string} code */
     hasKey: code => driveCodes.has(code),
-    /** @param {KeyboardEvent} event */
+    /** @param {Pick<KeyboardEvent, "code"|"repeat"|"timeStamp">} event */
     press(event) {
       if (keys.has(event.code) || event.repeat&&(blockedKeys.has(event.code)||driveCodes.get(event.code)==='sprint')) return;
       blockedKeys.delete(event.code);
       keys.add(event.code);
       queue(event);
     },
-    /** @param {KeyboardEvent} event */
+    /** @param {Pick<KeyboardEvent, "code"|"timeStamp">} event */
     release(event) {
       blockedKeys.delete(event.code);
       if (keys.delete(event.code)) queue(event);

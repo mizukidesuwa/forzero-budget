@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b0d0f">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 340 340'%3E%3Crect width='340' height='340' rx='52' fill='%230b0d0f'/%3E%3Cg transform='translate(0,116)'%3E%3Cg transform='translate(14,0) skewX(-10)' font-family='Arial Black, Arial, sans-serif'%3E%3Ctext x='10' y='65' font-size='59' font-weight='950' letter-spacing='-2' fill='%23ffffff'%3EFOR%3Ctspan fill='%23ff6433'%3EZERO%3C/tspan%3E:%3C/text%3E%3Ctext x='15' y='96' font-size='26' font-weight='900' letter-spacing='9' fill='%23ff6433'%3EBUDGET%3C/text%3E%3C/g%3E%3C/g%3E%3C/svg%3E">
-<meta name="description" content="FORZERO: BUDGET（有限竞速：地贫线）— 在深圳大学、广东工业大学大学城校区、郑州大学主校区、武汉理工大学、伦敦 UCL、顺峰山、栖霭湖山道和香港大潭笃水塘与柏架山道参加三维计时竞速。">
+<meta name="description" content="FORZERO: BUDGET（有限竞速：地贫线）— 在广东工业大学大学城校区、郑州大学主校区、武汉理工大学、顺峰山、栖霭湖山道和香港大潭笃水塘与柏架山道参加三维计时竞速。">
 <title>FORZERO: BUDGET 有限竞速：地贫线 {{FORZERO_BUILD_VERSION}}</title>
 <!-- @style -->
 </head>
@@ -35,12 +35,14 @@
         </section>
       </div>
       <div class="hud-panel speedometer">
+        <div class="road-climate" id="roadClimate" hidden><time></time><span></span><i aria-hidden="true"></i></div>
         <div class="speed-readout"><strong id="velocity">0</strong><small>km/h</small></div>
         <div class="drive-road-row">
           <span class="speed-mat" id="surfaceType" data-surface="paved">柏油路面</span>
           <div class="drive-grade"><span id="slopeLabel">坡度</span> <output id="slopeGrade" aria-labelledby="slopeLabel" aria-live="off">0.0%</output></div>
         </div>
         <span class="drive-road-name" id="roadName" hidden></span>
+        <div class="axle-load" id="axleLoad" hidden><span></span><i><b></b></i><span></span></div>
         <div class="drive-gauges">
           <div class="drive-gauge">
             <span class="drive-gauge-label" id="gripLabel">抓地余量</span><span class="drive-gauge-value" id="gripValue" aria-hidden="true">100%</span>
@@ -102,8 +104,8 @@
       <aside class="map-side">
         <h3 id="mapCourse">计时赛路线</h3>
         <div class="route-builder-panel" id="routeBuilderPanel" hidden>
-          <p class="route-builder-status" id="routeBuilderStatus"></p>
-          <progress id="routeMeter" aria-label="路线里程" value="0" max="6000"></progress>
+          <p class="route-builder-status" id="routeBuilderStatus" aria-live="polite"></p>
+          <progress id="routeMeter" aria-label="路线里程" value="0"></progress>
           <div class="route-builder-actions">
             <button class="action" id="routeBuildUndo" type="button">撤销</button>
             <button class="action" id="routeBuildLoop" type="button">闭环</button>
@@ -111,18 +113,23 @@
             <button class="action primary" id="routeBuildApply" type="button" disabled>生成赛道</button>
             <button class="action" id="routeBuildCopy" type="button" disabled>复制分享码</button>
           </div>
-          <output class="route-builder-code" id="routeBuilderCode" hidden></output>
+          <div class="route-legend"><span>起点</span><span>手动选点</span><span>检查点</span><span>终点</span></div>
+          <details class="route-details" id="routeDetails" hidden>
+            <summary>道路段数与分享码</summary>
+            <div id="routeSegments"></div>
+            <output class="route-builder-code" id="routeBuilderCode" hidden></output>
+          </details>
         </div>
         <figure class="elevation-panel" id="elevationPanel" hidden>
           <figcaption id="elevationStats"></figcaption>
           <canvas id="elevationChart" width="300" height="66" role="img" aria-label="赛道坡度剖面"></canvas>
         </figure>
         <ol id="stationList"></ol>
-        <div class="map-foot"><span id="mapClock" class="map-time"></span><span id="mapNext"></span><div class="references"><span id="szuReferences"><a href="https://www.szu.edu.cn/xxgk/xydt.htm" rel="noopener noreferrer" target="_blank">校方地图</a> <a href="https://www.thepaper.cn/newsDetail_forward_18845502" rel="noopener noreferrer" target="_blank">楼宇实景</a> <a href="https://www.lib.szu.edu.cn/about/floor-plan" rel="noopener noreferrer" target="_blank">图书馆</a></span><span id="uclReference" hidden><a href="https://maps.ucl.ac.uk/downloads/" rel="noopener noreferrer" target="_blank">UCL 校园地图</a> <a href="https://www.nicholashare.co.uk/projects/view/new-student-centre-ucl" rel="noopener noreferrer" target="_blank">学生中心实景</a> <a href="https://www.london.ac.uk/about/history/history-senate-house/senate-house-architecture-design" rel="noopener noreferrer" target="_blank">Senate House</a> <a href="https://www.ucl.ac.uk/ioe/about-ioe/contact-ioe/visitor-accessibility" rel="noopener noreferrer" target="_blank">IOE</a> <a href="https://tfl.gov.uk/maps/track/tube" rel="noopener noreferrer" target="_blank">TfL</a></span></div></div>
+        <div class="map-foot"><span id="mapClock" class="map-time"></span><span id="mapNext"></span></div>
       </aside>
     </section>
     <button id="phoneToggle" type="button" hidden aria-keyshortcuts="T" aria-controls="phone" aria-label="手机 (T)">
-      <svg width="22" height="25" viewBox="0 0 22 26" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="1" width="16" height="24" rx="4"/><path d="M8 5h6M9 21h4"/></svg><span>T</span><b hidden></b>
+      <svg width="22" height="25" viewBox="0 0 22 26" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="1" width="16" height="24" rx="4"/><path d="M8 5h6M9 21h4"/></svg><span data-key-slot="KeyT">T</span><b hidden></b>
     </button>
     <button id="phoneAlert" type="button" hidden aria-live="polite"></button>
     <dialog class="settings-dialog" id="storyScene" aria-label="现场对话"></dialog>
@@ -187,7 +194,7 @@
         <button class="menu-back" id="menuBack" type="button" hidden><svg class="menu-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg>返回</button>
         <div class="menu-brand"><b>FOR<i>ZERO</i></b><small>BUDGET</small></div>
         <h1 id="menuTitle">主菜单</h1>
-        <span class="location" id="campusName">深圳大学</span>
+        <span class="location" id="campusName">香港 · 大潭笃水塘</span>
         <button id="menuClose" type="button"><span>返回骑行</span><svg class="menu-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M6 18L18 6"/></svg></button>
       </header>
       <p id="roomWarning" hidden>联机中，比赛不会暂停</p>
@@ -251,7 +258,7 @@
         </section>
         <section id="rcExplore" class="menu-list" hidden>
           <button class="action" type="button" id="rcMap">俯视地图</button>
-<button class="action travel" id="travel" type="button" aria-haspopup="dialog" aria-controls="travelDialog">到深大站</button>
+<button class="action travel" id="travel" type="button" aria-haspopup="dialog" aria-controls="travelDialog">前往旅行站</button>
           <button class="action" type="button" id="rcRoute">路线工坊</button>
           <p id="routeAvailability" hidden></p>
         </section>
@@ -284,15 +291,15 @@
       <footer class="menu-footer">
         <button type="button" id="menuGuide">玩法说明</button>
         <div class="menu-keys">
-      <span class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 或方向键骑行</span>
-      <span class="keys discard"><span id="sprintKeys"><kbd>Shift</kbd> 冲刺 </span><kbd>Esc</kbd> 菜单</span>
+      <span class="keys"><kbd data-key-slot="KeyW">W</kbd><kbd data-key-slot="KeyA">A</kbd><kbd data-key-slot="KeyS">S</kbd><kbd data-key-slot="KeyD">D</kbd> 或方向键骑行</span>
+      <span class="keys discard"><span id="sprintKeys"><kbd data-key-slot="ShiftLeft">Shift</kbd> 冲刺 </span><kbd>Esc</kbd> 菜单</span>
         </div>
         <small lang="en">{{FORZERO_BUILD_VERSION}}</small>
       </footer>
     </dialog>
     <div class="stage-controls">
       <button class="float-button" hidden id="pause" type="button" aria-keyshortcuts="P">暂停</button>
-      <button class="float-button" id="cameraToggle" type="button" aria-keyshortcuts="V" aria-label="切换视角，当前第三人称" title="切换视角，当前第三人称"><span id="cameraModeTag">3P</span><kbd>V</kbd></button>
+      <button class="float-button" id="cameraToggle" type="button" aria-keyshortcuts="V" aria-label="切换视角，当前第三人称" title="切换视角，当前第三人称"><span id="cameraModeTag">3P</span><kbd data-key-slot="KeyV">V</kbd></button>
       <button class="float-button icon" id="expand" type="button" aria-label="全屏" title="全屏"><i class="corners" aria-hidden="true"></i></button>
     </div>
     <div class="hud-panel callout" id="callout" hidden>
@@ -352,7 +359,7 @@
             <input id="driverName" type="text" maxlength="24" value="player" autocomplete="off" placeholder="player">
           </div>
           <div class="setting-line"><label for="settingsGraphicsQuality">画质</label><select id="settingsGraphicsQuality">
-            <option value="economy">节能</option><option value="standard" selected>标准（推荐）</option><option value="clear">清晰</option>
+            <option value="economy">节能</option><option value="standard" selected>标准（推荐）</option><option value="clear">清晰</option><option value="ultra">极致</option>
           </select></div>
           <div class="setting-line"><label for="settingsResolution">渲染分辨率</label><select id="settingsResolution">
             <option value="auto">自动（推荐）</option><option value="native">原生</option><option value="fixed">指定分辨率</option>
@@ -373,7 +380,11 @@
         </section>
         <section id="settingsRide" hidden>
           <div class="setting-line"><label for="settingsWeather">时段与天气</label><select id="settingsWeather">
-            <option value="day">正午晴天</option><option value="sunset">黄昏日落</option><option value="night">夜间灯光</option><option value="rain">小雨湿地</option>
+            <option value="cycle">动态晴雨</option><option value="day">正午晴天</option><option value="sunset">黄昏日落</option><option value="night">夜间灯光</option><option value="rain">小雨湿地</option>
+          </select></div>
+          <div class="setting-line" id="londonDayRow" hidden><label for="londonDay">伦敦昼夜周期<small>单人自由骑行 · 动态晴雨</small></label><select id="londonDay">
+            <option value="6">6 min</option><option value="24">24 min</option><option selected value="48">48 min</option><option value="96">96 min</option>
+            <option value="real">伦敦当地时间</option><option value="fixed">固定正午</option>
           </select></div>
           <div class="setting-line"><label for="settingsWindSpeed">地图风速（m/s）<small>0–15 m/s，周赛自带风场时无效</small></label><input id="settingsWindSpeed" type="number" min="0" max="15" step="0.5" value="0"></div>
           <div class="setting-line"><label for="settingsWindMode">风场模式</label><select id="settingsWindMode"><option value="gust">阵风</option><option value="steady">恒定</option></select></div>
@@ -394,13 +405,18 @@
         <section id="settingsInterface" hidden>
           <div class="setting-line"><label for="settingsGhost">显示竞赛影子</label><input id="settingsGhost" type="checkbox" checked></div>
           <div class="setting-line"><label for="settingsFps">显示 FPS</label><input id="settingsFps" type="checkbox" checked></div>
+          <div class="setting-line"><label for="settingsResume">下次从自由骑行停留处出发</label><input id="settingsResume" type="checkbox"></div>
           <div class="setting-line">
             <label for="settingsBrakeLine">刹车线<small>绿加速 黄收力 红减速</small></label>
             <input id="settingsBrakeLine" type="checkbox" checked>
           </div>
           <div class="setting-line">
-            <label for="settingsAdvancedRide">进阶驾驶<small>平时减少防滑和空中辅助，比赛用标准辅助</small></label>
-            <input id="settingsAdvancedRide" type="checkbox">
+            <label for="settingsRideMode">驾驶模式<small id="rideModeHint">自动防滑，空中辅助回正</small></label>
+            <select id="settingsRideMode" aria-describedby="rideModeHint">
+              <option value="standard">标准驾驶</option>
+              <option value="advanced">进阶驾驶</option>
+              <option value="pro">专业驾驶</option>
+            </select>
           </div>
           <div class="setting-line">
             <label for="settingsCameraMotion">动态视角随动<small>转弯时镜头倾斜，加减速时前后移动。易晕请关闭。</small></label>
@@ -413,9 +429,31 @@
           <div class="setting-line scale-setting"><label for="soundVolume">音效音量</label>
             <div class="scale-control"><input id="soundVolume" type="range" min="0" max="100" step="1" value="100"><output id="soundVolumeValue" for="soundVolume">100%</output></div>
           </div>
+          <div class="setting-line">
+            <label for="settingsHudDetail">HUD 信息量<small>详细模式显示路况、前后轮载荷和抓地读数。</small></label>
+            <select id="settingsHudDetail"><option value="auto">自动（推荐）</option><option value="compact">简略</option><option value="detailed">详细</option></select>
+          </div>
           <div class="setting-line scale-setting"><label for="settingsHudScale">HUD 缩放<small>计时、速度、小地图和赛道提示</small></label>
             <div class="scale-control"><input id="settingsHudScale" type="range" min="50" max="150" step="5" value="100"><output id="settingsHudScaleValue" for="settingsHudScale">自动</output><button id="settingsHudAuto" class="action" type="button" aria-pressed="true">自动</button></div>
           </div>
+          <div class="setting-line">
+            <label for="settingsTouchStick">触屏摇杆<small>上推加速，下拉刹车，左右转向。关闭后用双键和踏板。</small></label>
+            <input id="settingsTouchStick" type="checkbox" checked>
+          </div>
+          <div class="setting-line">
+            <label for="settingsSwapHands">左右手互换<small>对调两侧操作区，保持操作方向不变。</small></label>
+            <input id="settingsSwapHands" type="checkbox">
+          </div>
+          <details id="keyBindings">
+            <summary>键盘按键设置</summary>
+            <p>点选按键后按下新键，Esc 取消。</p>
+            <div id="bindingGrid"></div>
+            <div class="key-actions">
+              <span id="bindingStatus" role="status"></span>
+              <button id="swapBinding" type="button" class="action" hidden>交换按键</button>
+              <button id="resetBindings" type="button" class="action">恢复默认按键</button>
+            </div>
+          </details>
           <div class="setting-line scale-setting"><label for="settingsTouchSize">触屏按键和热区大小</label>
             <div class="scale-control"><input id="settingsTouchSize" type="range" min="50" max="150" step="5" value="100"><output id="settingsTouchSizeValue" for="settingsTouchSize">100%</output></div>
           </div>
@@ -458,10 +496,11 @@
         <section class="guide-card">
           <h3>操控与触屏</h3>
           <ul>
-            <li>电脑：<code>W A S D</code> 或方向键骑行，<code>Shift</code> 冲刺，<code>F</code> 回赛道（+2 秒），<code>M</code> 俯视地图，<code>P</code> 暂停，<code>B / H</code> 摇车铃。</li>
-            <li>手机上，左右滑动切换转向。从加速键上滑冲刺，左滑刹车。</li>
+            <li>键盘默认按键：<code>W A S D</code> 或方向键骑行，<code>Shift</code> 冲刺，<code>F</code> 回赛道（+2 秒），<code>M</code> 俯视地图，<code>P</code> 暂停，<code>B / H</code> 摇车铃。</li>
+            <li>自由骑行和区间单练时，按 X 或在设置中倒回最多 5 秒。使用倒回的单练不刷新最佳成绩。</li>
+            <li>摇杆上推加速，下拉刹车，左右转向。按技能键冲刺或使用当前车型的技能。可在设置中互换左右手。</li>
             <li>设置里可分别缩放 HUD 和触屏按键（50%–150%）。</li>
-            <li>点 1P、2P、3P 或按 V 切换骑手、回看和跟随视角。</li>
+            <li>点右上角视角键或按 V 循环切换。选 SIDE 可在骑行中保持侧面跟拍。</li>
           </ul>
         </section>
         <section class="guide-card">
@@ -618,7 +657,9 @@
       </div>
       <footer class="settings-actions">
         <button class="action" id="budgetChallengePauseResult" type="button" hidden>下载上一场成绩单</button>
-        <button class="action primary" id="settingsContinue" type="button">返回骑行</button>
+        <button class="action primary" id="settingsContinue" type="button">返回主菜单</button>
+        <span id="settingsEscapeHint" hidden><kbd>Esc</kbd> 返回骑行</span>
+        <button class="action" id="rewindRide" type="button" aria-keyshortcuts="X" title="自由骑行或区间单练可用，倒回后不计本段最佳" hidden>倒回 5 秒 · X</button>
         <button class="action" id="recover" type="button" aria-keyshortcuts="F" hidden>回到赛道（加 2 秒）</button>
         <button class="action exit" id="settingsExit" type="button" hidden>退出比赛</button>
         <button class="action" id="settingsUnfullscreen" type="button" hidden>退出全屏</button>
@@ -646,7 +687,7 @@
           <div class="setting-line"><label for="budgetChallengeVehicle">挑战车型</label>
             <select id="budgetChallengeVehicle"><option value="bike">自行车</option><option value="ebike">新国标电动车</option><option value="chair">轮椅</option><option value="trail">越野车</option></select></div>
           <div class="setting-line"><label for="budgetChallengeWeather">挑战天气</label>
-            <select id="budgetChallengeWeather"><option value="day">晴天</option><option value="rain">雨天</option><option value="sunset">黄昏</option><option value="night">夜晚</option></select></div>
+            <select id="budgetChallengeWeather"><option value="day">晴天</option><option value="cycle">动态晴雨</option><option value="rain">雨天</option><option value="sunset">黄昏</option><option value="night">夜晚</option></select></div>
           <div class="setting-line"><label for="budgetChallengeLimit">配车预算</label>
             <select id="budgetChallengeLimit"><option value="400">¥400</option><option value="700">¥700</option></select></div>
           <div class="settings-actions seed-actions">
@@ -725,8 +766,6 @@
         <div class="online-create" id="onlineDistrictRow" hidden>
           <label for="onlineDistrictScene">街区场景</label>
           <select id="onlineDistrictScene">
-            <option value="ucl-district-chase">UCL 街区 Bloomsbury</option>
-            <option value="szu-district-chase">深圳大学 荔园街区</option>
             <option value="shunde2-district-chase">栖霭湖山道 环湖街区</option>
             <option value="gdut-district-chase">广东工业大学 工学馆街区</option>
             <option value="zzu-district-chase">郑州大学 元和广场街区</option>
@@ -742,7 +781,13 @@
               <option value="any">自由混选</option>
             </select></label>
             <label>改车时间（秒）<input id="onlineTuningTime" type="number" min="0" max="180" step="1" value="30"></label>
-            <label class="online-wide">预算上限<select id="onlineBudget">
+            <label class="online-handling">驾驶模式<select id="onlineRideModeRule">
+              <option value="free">玩家自选</option>
+              <option value="standard">标准驾驶</option>
+              <option value="advanced">进阶驾驶</option>
+              <option value="pro">专业驾驶</option>
+            </select></label>
+            <label>预算上限<select id="onlineBudget">
               <option value="open">不限预算</option>
               <option value="300">固定 ¥300</option><option value="400">固定 ¥400</option><option value="700">固定 ¥700</option>
               <option value="0-300">每轮随机 ¥0–¥300</option><option value="300-700">每轮随机 ¥300–¥700</option>
@@ -761,6 +806,7 @@
                 <label>天气<select id="onlineWeather">
                   <option value="day">正午晴天</option><option value="sunset">黄昏日落</option>
                   <option value="night">夜间灯光</option><option value="rain">小雨湿地</option>
+                  <option value="cycle">动态晴雨</option>
                 </select></label>
                 <label>车流密度<select id="onlineTraffic"><option value="auto">按房主当前时间</option>
                   <option value="off">关闭</option><option value="sparse" selected>稀疏</option><option value="standard">标准</option><option value="rush">高峰</option>
@@ -789,6 +835,12 @@
         <p id="onlineHostHint" class="bike-note online-host-hint" hidden></p>
         <div class="online-tuning-banner" id="onlineTuningBanner" hidden></div>
         <ul class="online-list" id="onlinePlayers" aria-label="房内骑手"></ul>
+        <div class="setting-line">
+          <label for="onlinePersonalRideMode">我的驾驶模式</label>
+          <select id="onlinePersonalRideMode">
+            <option value="standard">标准驾驶</option><option value="advanced">进阶驾驶</option><option value="pro">专业驾驶</option>
+          </select>
+        </div>
         <div class="settings-actions online-actions">
           <button class="action primary" id="onlineReady" type="button">准备</button>
           <button class="action primary" id="onlineStart" type="button">发车</button>
@@ -830,8 +882,16 @@
       <div class="medal-scroll" id="medalSections" role="region" aria-label="已登记路线勋章"></div>
     </dialog>
     <div class="touch" aria-label="触屏骑行控制">
-      <div class="touch-steer"><button type="button" data-drive="left">左转</button><button type="button" data-drive="right">右转</button></div>
-      <div class="touch-pedals"><button type="button" id="touchBell" class="touch-bell" hidden>静默滑行</button><button type="button" data-drive="sprint">冲刺</button><button type="button" data-drive="brake" title="刹停后松开，再长按倒车">刹车</button><button type="button" class="accent" data-drive="gas">加速</button></div>
+      <div class="touch-steer">
+        <div class="touch-stick" role="group" aria-label="上推加速，下拉刹车，左右转向"><i aria-hidden="true"></i><b aria-hidden="true"></b></div>
+        <button type="button" data-drive="left">左转</button><button type="button" data-drive="right">右转</button>
+      </div>
+      <div class="touch-pedals">
+        <button type="button" id="touchBell" class="touch-bell" hidden>静默滑行</button>
+        <button type="button" data-drive="sprint">冲刺</button>
+        <button type="button" data-drive="brake" title="刹停后松开，再长按倒车">刹车</button>
+        <button type="button" class="accent" data-drive="gas">加速</button>
+      </div>
     </div>
   </section>
 </main>

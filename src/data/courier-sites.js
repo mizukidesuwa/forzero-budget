@@ -1,10 +1,15 @@
 // @ts-check
 import { legacyShunde2CourierNames, shunde2Names as names } from './shunde2-places.js';
+import { yuehaiVenues } from './yuehai-life.js';
+import { londonVenues } from './bloomsbury-life.js';
 
 /** @typedef {{ id: string, name: string, district: string, courseId: string, gateIndex: number, storyNode?: string }} CourierSite */
+/** @typedef {CourierSite | { id:string, name:string, district:string, entry:readonly [number,number] }} DeliverySite */
 
-/** @type {Readonly<Record<string, readonly CourierSite[]>>} */
+/** @type {Readonly<Record<string, readonly DeliverySite[]>>} */
 export const COURIER_SITE_SPECS = {
+  bloomsbury: londonVenues.map(({id,name,district,entry})=>({id,name,district,entry})),
+  yuehai: yuehaiVenues.map(({id,name,district,entry})=>({id,name,district,entry})),
   whut: [
     {id:'dorm',name:'智园',courseId:'morning',gateIndex:0,district:'南湖南院'},
     {id:'canteen',name:'智苑食堂',courseId:'morning',gateIndex:1,district:'南湖南院'},
@@ -99,7 +104,7 @@ export const COURIER_SITE_SPECS = {
   ],
 };
 
-/** @param {string} mapId @param {string} value @param {readonly CourierSite[]} [sites] */
+/** @param {string} mapId @param {string} value @param {readonly DeliverySite[]} [sites] */
 export function courierProgressId(mapId, value, sites = COURIER_SITE_SPECS[mapId] ?? []) {
   const oldName = mapId === 'shunde2' && Object.hasOwn(legacyShunde2CourierNames, value)
     ? legacyShunde2CourierNames[/** @type {keyof typeof legacyShunde2CourierNames} */ (value)]

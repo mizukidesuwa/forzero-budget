@@ -27,9 +27,16 @@ try {
   for (const dir of ['scripts', 'src', 'dist-v2/desktop']) mkdirSync(join(root, dir), { recursive: true });
   copyFileSync(new URL('./stage-release.mjs', import.meta.url), stageScript);
   copyFileSync(new URL('./build-manifest.mjs', import.meta.url), join(root,'scripts','build-manifest.mjs'));
-  for (const file of ['.editorconfig', '.gitattributes', '.gitignore', 'AGENTS.md', 'CHANGELOG.md', 'CONTRIBUTING.md',
+  for (const file of ['.editorconfig', '.gitattributes', '.gitignore', 'CHANGELOG.md', 'CONTRIBUTING.md',
     'FORZERO-ROUTE-SKIN-DESIGN.md', 'FORZERO-WORK-GUIDE.md', 'HISTORY.md', 'LICENSE', 'README.md', 'SECURITY.md',
     'eslint.config.mjs', 'jsconfig.json']) write(file);
+  const guidance = readFileSync(new URL('../AGENTS.md', import.meta.url), 'utf8');
+  write('AGENTS.md', guidance + '\n<!-- LOCAL-ONLY-START -->\nprivate sentinel\n<!-- LOCAL-ONLY-END -->\npublic sentinel\n');
+  write('SIX-HANDOFF.md', 'local maintainer instructions');
+  mkdirSync(join(root,'lab/dist'),{recursive:true});
+  write('lab/smoke.mjs');
+  write('lab/verify-hlod.mjs');
+  write('lab/dist/private.js');
   const metadata = { name: 'forzero-budget', version };
   write('package.json', JSON.stringify({...metadata,scripts:{test:'node scripts/test-export.mjs'}}));
   write('package-lock.json', JSON.stringify({...metadata,lockfileVersion:3,packages:{'':metadata}}));
@@ -49,6 +56,10 @@ try {
     artifacts:(portable ? [windowsZip, ...standardFiles] : standardFiles).map(file => describeBuildFile(buildDir, file)),
   });
   write(`dist-v2/${buildManifestName}`,JSON.stringify(buildManifest(true)));
+  const invalidPin = stage(retainPortable, '--skip-build', '--candidate=main');
+  assert.notEqual(invalidPin.status, 0);
+  assert.match(invalidPin.stderr, /Expected a full source commit SHA/);
+  assert.ok(!existsSync(retainPortable));
   const portable = stage(retainPortable,'--skip-build');
   assert.equal(portable.status,0,portable.stderr);
   assert.ok(existsSync(join(retainPortable,windowsZip)));
@@ -92,6 +103,11 @@ try {
 
   const first = run(output);
   assert.equal(first.status, 0, first.stderr);
+  const publicGuidance = readFileSync(join(output, 'repo', 'AGENTS.md'), 'utf8');
+  assert.match(publicGuidance, /public sentinel/);
+  assert.doesNotMatch(publicGuidance, /LOCAL-ONLY|private sentinel|SIX-HANDOFF\.md|\]\(SIX\.md/);
+  assert.ok(!existsSync(join(output, 'repo', 'SIX-HANDOFF.md')));
+  assert.deepEqual(readdirSync(join(output,'repo','lab')).sort(),['smoke.mjs','verify-hlod.mjs']);
   assert.equal(existsSync(join(output,'repo',campusPlan,'GOAL.md')),false);
   assert.equal(readFileSync(join(output,'repo',campusPlan,'SURVEY.md'),'utf8'),'public survey');
   const before = readFileSync(manifest, 'utf8');

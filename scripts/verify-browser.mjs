@@ -10,22 +10,25 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { inflateSync } from 'node:zlib';
 import { openTestBrowser } from './browser-runner.mjs';
 import { verifyDisplaySettings } from './lib/display-resolution-check.mjs';
+import { browserPart } from './lib/ci-browser.mjs';
 import { checkBuildFile, readBuildManifest } from './build-manifest.mjs';
 import { createAppShell, loadStaticAssets } from '../server/server.mjs';
+import { createPrefixedStorage, installStoragePrefix } from '../src/core/browser-storage.js';
+import '../src/world/bundled-maps.js';
 import { defaultRiderSkin } from '../src/data/rider-skins.js';
 import { park2Bounds } from '../src/world/maps/shunde2/layout.js';
 import saveRules from '../src/data/shared-rules.cjs';
 import { getCourseVariant } from '../src/race/course-variants.js';
 import { makeGhostFile } from '../src/replay/ghost.js';
 import { archivedNightProgressKey } from '../src/race/night-results.js';
-import { buildCustomNetworkRoute, buildRidingScene, captureRideEnvironment, courseGround, coursesByCampus, createWorldQuery,
+import { buildCustomNetworkRoute, buildRidingScene, captureRideEnvironment, coursesByCampus, createWorldQuery,
   getPreferences, makeNetworkCourse, networkForCampus, raceEnvironmentKey, setActiveCampus, setPreferences } from '../src/test-exports.js';
 
 function roadHudSample(campus, courseId, gateName) {
   const course = coursesByCampus[campus].find(item => item.id === courseId);
   const gate = course.gates.find(item => item.name === gateName);
   const query = createWorldQuery(campus);
-  const position = courseGround(course, gate.p);
+  const position = query.courseGround(course, gate.p, gate.rise);
   const [x, , z] = position;
   return {
     position,
@@ -35,8 +38,8 @@ function roadHudSample(campus, courseId, gateName) {
   };
 }
 
-const dujuanStart = roadHudSample('szu', 'dujuan-climb', '立德门内侧');
-const dujuanSlope = roadHudSample('szu', 'dujuan-climb', '坡脚入口');
+const reservoirStart = roadHudSample('tai-tam-tuk', 'tai-tam-endurance', '坝上发车');
+const reservoirSlope = roadHudSample('tai-tam-tuk', 'tai-tam-endurance', '山腰别舍');
 const shenbuGravel = roadHudSample('shunde', 'shenbu-climb', '林中折返');
 
 function pngColorCount(base64Png) {
@@ -92,14 +95,26 @@ const mobile = resolve(process.env.FORZERO_MOBILE_HTML || join(buildDir,mobileEn
 assert.ok(statSync(mobile,{throwIfNoEntry:false})?.isFile(), `Missing mobile build: ${mobile}`);
 if (mobileEntry) checkBuildFile(buildDir,mobileEntry);
 const fixtures = JSON.parse(await readFile(new URL('./fixtures/map-regression.json', import.meta.url), 'utf8'));
+const part = browserPart('browser') ?? (process.argv.includes('--mobile-only') ? 'mobile' : undefined);
 const { rpc, close } = await openTestBrowser();
 try {
-  await verifyDisplaySettings(rpc, join(desktop, 'index.html'), mobile);
+  if (!part || part.startsWith('display-')) {
+    await verifyDisplaySettings(rpc, join(desktop, 'index.html'), mobile, part);
+  }
   const { targetId } = await rpc('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await rpc('Target.attachToTarget', { targetId, flatten: true });
   await rpc('Page.enable', {}, sessionId);
   await rpc('Page.addScriptToEvaluateOnNewDocument', { source: `
     globalThis.qaErrors = [];
+    (() => {
+      const installStoragePrefix = ${installStoragePrefix.toString()};
+      const scoped = ${createPrefixedStorage.toString()};
+      Object.defineProperty(globalThis, 'qaPlayerStorage', {get() {
+        const platform = document.querySelector('meta[name="forzero-platform"]')?.content;
+        const id = document.querySelector('meta[name="forzero-installation"]')?.content;
+        return scoped(localStorage, id ? platform + '-' + id : platform);
+      }});
+    })();
     globalThis.qaTrafficDraws = 0;
     // A queued rAF can predate the new race or viewport and be ignored by
     // the game. Wait for the first fresh frame and the interval after it.
@@ -147,8 +162,6 @@ try {
     const error = console.error;
     console.error = (...args) => { qaErrors.push(args.join(' ')); error(...args); };
   ` }, sessionId);
-  const nav = await rpc('Page.navigate', { url: pathToFileURL(join(desktop, 'index.html')).href }, sessionId);
-  assert.ok(!nav.errorText, nav.errorText);
 
   function pageTools(send, defaultSession) {
     async function evaluate(expression, targetSession = defaultSession) {
@@ -160,7 +173,15 @@ try {
     async function wait(expression, label, targetSession = defaultSession) {
       const until = Date.now() + 35_000;
       while (!await evaluate(expression, targetSession)) {
-        if (Date.now() >= until) throw Error(label);
+        if (Date.now() >= until) {
+          const state = await evaluate(`(() => {
+            const f=globalThis.__FORZERO__, r=f?.race;
+            return { viewport:[innerWidth,innerHeight], campus:f?.activeCampus, phase:r?.phase, paused:r?.paused,
+              speed:r?.rider?.speed, position:r?.rider?.position, visibility:document.visibilityState,
+              dialog:document.querySelector('dialog[open]')?.id, errors:globalThis.qaErrors?.slice(-2) };
+          })()`, targetSession).catch(() => null);
+          throw Error(label + ' ' + JSON.stringify(state));
+        }
         await delay(100);
       }
     }
@@ -180,11 +201,9 @@ try {
       race.splits = race.event.gates.map((_, index) => time * index / (race.event.gates.length - 1));
       race.finishAt(time);
       updateHud();
-      const installId = document.querySelector('meta[name="forzero-installation"]')?.content;
-      const storageKey = installId ? 'forzero-install:' + installId + ':' + key : key;
       return { preview, attempt, unranked: race.lastRun.unranked, record: race.record,
         medals: race.lastRun.medals ?? [], exportHidden: ui.friendExport.hidden,
-        stored: localStorage.getItem(storageKey) !== null };
+        stored: qaPlayerStorage.getItem(key) !== null };
     })()`);
     assert.deepEqual(result, {
       preview: { motor: 'rocket', warning: '娱乐改装不计榜', canStart: true },
@@ -274,6 +293,10 @@ try {
     })()`);
     for (const point of pixels) await click(point);
     assert.equal(await evaluate('__FORZERO__.ui.routeBuilderCode.value'), draft.code);
+    const preview = await evaluate('[__FORZERO__.ui.routeBuilderStatus.textContent, document.getElementById("routeMeter").max]');
+    assert.ok(preview[0].includes((draft.totalLength/1000).toFixed(2)));
+    assert.ok(preview[0].includes(String(draft.preview.gates.length-2)));
+    assert.equal(Number(preview[1]),20000);
     await evaluate('__FORZERO__.ui.routeBuildCopy.scrollIntoView({block:"nearest"})');
     await click(await evaluate(`(() => {
       const { x, y, width, height } = __FORZERO__.ui.routeBuildCopy.getBoundingClientRect();
@@ -305,6 +328,108 @@ try {
     assert.equal(await evaluate('document.documentElement.lang'), language);
   }
 
+  async function verifySideCamera(label) {
+    const view = await evaluate(`(async()=>{
+      await globalThis.qaSceneReady();
+      const { stage, preferences, ui, canvas } = __FORZERO__;
+      const toggle = ui.cameraToggle;
+      return [stage.dataset.cameraView, preferences.cameraView, ui.cameraModeTag.textContent,
+        toggle.getAttribute('aria-label'), toggle.title, canvas.getContext('webgl2').getError()];
+    })()`);
+    assert.deepEqual(view,['side','side','SIDE',label,label,0],'Side tracking view must render and identify itself');
+  }
+
+  async function verifyKeyboardBindings(reload) {
+    const key = (code,down) => rpc('Input.dispatchKeyEvent', {
+      type:down?'rawKeyDown':'keyUp', code,
+      key:code==='Escape'?'Escape':code.slice(3).toLowerCase(),
+      windowsVirtualKeyCode:code==='Escape'?27:code.charCodeAt(3),
+    },sessionId);
+    const tap = async code => { await key(code,true); await key(code,false); };
+    const bindings = () => evaluate(`(() => {
+      const {KeyW='KeyW',KeyS='KeyS'}=__FORZERO__.preferences.bindings ?? {};
+      return [KeyW,KeyS];
+    })()`);
+    const open = () => evaluate(`(() => {
+      const f=__FORZERO__;
+      if (!f.ui.settingsDialog.open) f.openSettings('display','settingsInterface');
+      const panel=document.querySelector('details#keyBindings');
+      if (!panel.open) panel.querySelector('summary').click();
+      if (!panel.open || !panel.getClientRects().length) throw Error('Keyboard bindings are unavailable');
+    })()`);
+    const selectAccelerator = () => evaluate(`(() => {
+      if (document.querySelector('#bindingGrid [data-binding=KeyI], #bindingGrid [data-binding=KeyK]')) throw Error('Removed controls in keyboard bindings');
+      const button=document.querySelector('#bindingGrid button[data-binding=KeyW]');
+      if (!button.getClientRects().length || button.disabled) throw Error('Acceleration key cannot be selected');
+      button.scrollIntoView({block:'center'});
+      button.focus();
+      button.click();
+    })()`);
+    const closePanel = () => evaluate('__FORZERO__.closeSettings()');
+    const drive = async (code,expected) => {
+      const state = () => evaluate(`(() => {
+        const d=__FORZERO__.updateDrive();
+        return [d.gas,d.brake,d.steering,d.sprint,'weightShift' in d];
+      })()`);
+      await key(code,true);
+      try {
+        assert.deepEqual(await state(),[expected===1,expected===-1,0,false,false],'Drive input from '+code);
+      } finally { await key(code,false); }
+      assert.deepEqual(await state(),[false,false,0,false,false],'Release '+code);
+    };
+    assert.deepEqual(await bindings(),['KeyW','KeyS']);
+    await open();
+    try {
+      await selectAccelerator();
+      await tap('KeyU');
+      assert.deepEqual(await bindings(),['KeyU','KeyS']);
+      await closePanel();
+      await reload();
+      assert.deepEqual(await bindings(),['KeyU','KeyS'],'Custom keyboard controls must survive reload');
+      await evaluate('__FORZERO__.stage.focus()');
+      await drive('KeyW',0);
+      await key('KeyA',true);
+      try {
+        await wait('!__FORZERO__.updateDrive().gas && __FORZERO__.updateDrive().steering<0','A should only steer');
+        await key('KeyU',true);
+        assert.deepEqual(await evaluate(`(() => {
+          const d=__FORZERO__.updateDrive(); return [d.gas,d.steering<0,d.gasPressure];
+        })()`),[true,true,1],'Remapped throttle must work during a powered left turn');
+      } finally {
+        for (const code of ['KeyU','KeyA']) await key(code,false);
+      }
+      await open();
+      await selectAccelerator();
+      await tap('Escape');
+      await tap('KeyJ');
+      assert.equal(await evaluate('__FORZERO__.ui.settingsDialog.open'),true,'Escape cancels capture only');
+      assert.deepEqual(await bindings(),['KeyU','KeyS'],'A cancelled capture must ignore the next key');
+      await selectAccelerator();
+      await tap('KeyS');
+      assert.ok(await evaluate('document.getElementById("swapBinding").getClientRects().length>0'),'Conflict must offer a swap');
+      assert.deepEqual(await bindings(),['KeyU','KeyS'],'Do not swap before confirmation');
+      await evaluate('document.getElementById("swapBinding").click()');
+      assert.deepEqual(await bindings(),['KeyS','KeyU'],'The two actions must exchange bindings');
+      await closePanel();
+      await drive('KeyS',1);
+      await drive('KeyU',-1);
+    } finally {
+      await open();
+      await evaluate('document.getElementById("resetBindings").click()');
+      await closePanel();
+    }
+    assert.deepEqual(await bindings(),['KeyW','KeyS']);
+    await reload();
+    assert.deepEqual(await bindings(),['KeyW','KeyS'],'Default bindings must persist after reset');
+    await evaluate('__FORZERO__.stage.focus()');
+    await drive('KeyU',0);
+    await drive('KeyW',1);
+    await drive('KeyS',-1);
+    await drive('KeyI',0);
+    await drive('KeyK',0);
+    console.log('Keyboard rebinding, powered turns, cancellation, conflict swap and persisted reset passed.');
+  }
+
   async function scaleHud(hud, touch) {
     await evaluate(`(()=>{const f=__FORZERO__;f.openSettings();for (const [control,value] of [[f.ui.settingsHudScale,${hud}],[f.ui.settingsTouchSize,${touch}]]) {
       control.value=value;control.dispatchEvent(new Event('input'));control.dispatchEvent(new Event('change'));
@@ -312,14 +437,26 @@ try {
   }
 
   async function verifyRideInterfaceCopy() {
-    const removedLabels = await evaluate(`(() => {
+    const launch = await evaluate(`(() => {
       const main = document.querySelector('main');
-      const labels = [...main.querySelectorAll('[title], [aria-label]')].flatMap(element =>
-        [element.getAttribute('title'), element.getAttribute('aria-label')]);
-      labels.push(main.textContent, document.querySelector('meta[name="description"]').content);
-      return labels.flatMap(label => label?.match(/自由骑行|free ride/gi) ?? []);
+      const rewind = main.querySelector('#rewindRide');
+      const help = [...main.querySelectorAll('#guideSettings li')].find(node => /倒回|rewind/i.test(node.textContent));
+      if (!rewind || !help || !/单练|sector practice/i.test(rewind.title) || !/单练|sector practice/i.test(help.textContent) ||
+          !/最佳|record/i.test(rewind.title) || !/最佳|record/i.test(help.textContent)) throw Error('Rewind eligibility missing');
+      const {ui,preferences,race}=__FORZERO__;
+      const toggle=ui.settingsResume;
+      const label=toggle.labels[0].textContent.trim();
+      if (!/自由骑行|free ride/i.test(label) || !/停留处|last.*location/i.test(label)) throw Error('Missing resume location label');
+      const before=Boolean(preferences.resumeRide);
+      const saved=toggle.checked;
+      toggle.click();
+      const changed=preferences.resumeRide===!before && toggle.checked===!saved;
+      toggle.click();
+      const launchers=[...main.querySelectorAll('button,[role=button],option')].filter(node=>
+        [node.textContent,node.title,node.getAttribute('aria-label')].some(text=>/^(自由骑行|free ride)$/i.test(text?.trim())));
+      return [race.phase,Boolean(race.gameplay.active),saved===before,changed,preferences.resumeRide===before,launchers.length];
     })()`);
-    assert.deepEqual(removedLabels, [], 'The ride interface should not advertise a Free Ride mode');
+    assert.deepEqual(launch, ['free',false,true,true,true,0], 'Ride opens directly and toggling resume must leave the rider free');
     assert.equal(await evaluate("document.querySelector('#rcGuideBtn, #rcRideGuide')"), null, 'The first-turn guide must be absent');
     assert.equal(await evaluate('__FORZERO__.canvas.parentElement === __FORZERO__.stage'), true, 'The riding canvas belongs to the stage');
     assert.equal(await evaluate('__FORZERO__.ui.exitActivity.hidden'), true, 'An idle rider should not see an activity exit');
@@ -336,14 +473,20 @@ try {
     })()`);
   }
 
-  await wait('globalThis.__FORZERO__?.ready===true', 'Game initialization timed out');
+  const {course:archiveCourse,rider:archiveRider,run:archiveRun} = fixtures.shunde.ghost;
   const rocketSave = {
     'szu-litchi-driver-1': JSON.stringify({ name: 'Saved rocket rider', vehicle: 'chair' }),
     'szu-litchi-tuning-1': JSON.stringify({ chair: { motor: 'rocket' } }),
   };
+  if (!part || part === 'desktop') await verifyDesktop();
+  if (!part || part === 'launcher') await verifyLauncher();
+  async function verifyDesktop() {
+  const nav = await rpc('Page.navigate', { url: pathToFileURL(join(desktop, 'index.html')).href }, sessionId);
+  assert.ok(!nav.errorText, nav.errorText);
+  await wait('globalThis.__FORZERO__?.ready===true', 'Game initialization timed out');
   const previousGarage = await evaluate(`(() => Object.entries(${JSON.stringify(rocketSave)}).map(([key, value]) => {
-    const previous = localStorage.getItem(key);
-    localStorage.setItem(key, value);
+    const previous = qaPlayerStorage.getItem(key);
+    qaPlayerStorage.setItem(key, value);
     return [key, previous];
   }))()`);
   async function reloadGarage() {
@@ -356,10 +499,11 @@ try {
     await verifyRestoredEntertainment();
   } finally {
     await evaluate(`${JSON.stringify(previousGarage)}.forEach(([key, value]) =>
-      value === null ? localStorage.removeItem(key) : localStorage.setItem(key, value))`);
+      value === null ? qaPlayerStorage.removeItem(key) : qaPlayerStorage.setItem(key, value))`);
     await reloadGarage();
   }
   console.log('Saved powered loadout is ready before the first browser race and cannot write a ranked result.');
+  await verifyKeyboardBindings(reloadGarage);
   assert.equal(await evaluate('__FORZERO__.ui.startTrial.disabled'), false, 'The default course can start directly');
   assert.equal(await evaluate(`Array.from(__FORZERO__.ui.raceMode.options, option => option.value).join(',')`),
     'solo,team,chase', 'One-off AI races use the team count selector');
@@ -439,16 +583,21 @@ try {
   const padInput = await evaluate(`(async () => {
     const { race, updateDrive, updateHud } = __FORZERO__;
     const buttons = Array.from({ length: 8 }, () => ({ pressed: false, value: 0 }));
-    buttons[6].value = .25;
-    buttons[7].value = .5;
+    const axes = [0,0,0,1];
     const read = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(updateDrive()))));
     Object.defineProperty(navigator, 'getGamepads', { configurable: true,
-      value: () => [{ mapping: 'standard', axes: [.56], buttons }] });
+      value: () => [{ mapping: 'standard', axes, buttons }] });
     try {
+      const idle = await read();
+      axes[0] = .56;
+      axes[3] = -1;
+      buttons[6].value = .25;
+      buttons[7].value = .5;
       const engaged = await read();
       delete navigator.getGamepads;
       const released = await read();
-      return [Math.round(engaged.steering * 100), engaged.gasPressure, engaged.brakePressure,
+      return [idle.steering, idle.gas, idle.brake, idle.sprint, 'weightShift' in idle || 'weightShift' in engaged,
+        Math.round(engaged.steering * 100), engaged.gasPressure, engaged.brakePressure,
         released.steering, released.gas, released.brake];
     } finally {
       delete navigator.getGamepads;
@@ -457,7 +606,8 @@ try {
     }
   })()`);
   await rpc('Emulation.setFocusEmulationEnabled', { enabled: false }, sessionId);
-  assert.deepEqual(padInput, [50, .5, .25, 0, false, false], 'Standard gamepad axes, analog triggers and disconnect');
+  assert.deepEqual(padInput, [0,false,false,false,false,50,.5,.25,0,false,false],
+    'Right stick stays idle, left stick and analog triggers engage then release on disconnect');
   await evaluate('__FORZERO__.race.freeRide();__FORZERO__.stage.focus()');
   await rpc('Input.dispatchKeyEvent', { type:'keyDown', key:'w', code:'KeyW' }, sessionId);
   try {
@@ -478,16 +628,16 @@ try {
   await verifyRideInterfaceCopy();
   await evaluate(`(()=>{
     const f=__FORZERO__, driver='szu-litchi-driver-1', bike='szu-litchi-bike-1';
-    const previous=[localStorage.getItem(driver),localStorage.getItem(bike)];
-    localStorage.setItem(driver,JSON.stringify({name:'Original QA Rider'}));
-    localStorage.setItem(bike,JSON.stringify({tyres:'stock'}));
+    const previous=[qaPlayerStorage.getItem(driver),qaPlayerStorage.getItem(bike)];
+    qaPlayerStorage.setItem(driver,JSON.stringify({name:'Original QA Rider'}));
+    qaPlayerStorage.setItem(bike,JSON.stringify({tyres:'stock'}));
     const setItem=Storage.prototype.setItem;
     Storage.prototype.setItem=function(key,value) {
-      if (key===bike && JSON.parse(value).tyres==='race') throw new DOMException('QA quota','QuotaExceededError');
+      if (key.endsWith(':'+bike) && JSON.parse(value).tyres==='race') throw new DOMException('QA quota','QuotaExceededError');
       return setItem.call(this,key,value);
     };
     const upload=new DataTransfer();
-    upload.items.add(new File([JSON.stringify({format:'litchi-save',version:1,storage:{
+    upload.items.add(new File([JSON.stringify({format:'forzero-6-save',version:1,storage:{
       [driver]:JSON.stringify({name:'Imported QA Rider'}),[bike]:JSON.stringify({tyres:'race'}),
     }})],'quota-backup.json'));
     f.openSettings();
@@ -495,21 +645,21 @@ try {
     f.ui.saveFile.dispatchEvent(new Event('change'));
     globalThis.restoreQaStorage=()=>{
       Storage.prototype.setItem=setItem;
-      [driver,bike].forEach((key,i)=>previous[i]===null?localStorage.removeItem(key):localStorage.setItem(key,previous[i]));
+      [driver,bike].forEach((key,i)=>previous[i]===null?qaPlayerStorage.removeItem(key):qaPlayerStorage.setItem(key,previous[i]));
       f.closeSettings();
     };
   })()`);
   await wait("__FORZERO__.ui.saveStatus.textContent==='无法写入浏览器存档。'", 'Quota error did not surface');
   assert.deepEqual(await evaluate(`[
-    JSON.parse(localStorage.getItem('szu-litchi-driver-1')).name,
-    JSON.parse(localStorage.getItem('szu-litchi-bike-1')).tyres,
+    JSON.parse(qaPlayerStorage.getItem('szu-litchi-driver-1')).name,
+    JSON.parse(qaPlayerStorage.getItem('szu-litchi-bike-1')).tyres,
   ]`), ['Original QA Rider','stock'], 'A quota error rolled back the earlier driver write');
   await evaluate('restoreQaStorage()');
 
   const garage = await evaluate(`(()=>{
     const f=__FORZERO__, u=f.ui;
     const keys=['szu-litchi-driver-1','szu-litchi-bike-1','szu-litchi-tuning-1',f.PREF_KEY];
-    const saved=keys.map(key=>localStorage.getItem(key));
+    const saved=keys.map(key=>qaPlayerStorage.getItem(key));
     const select=(control,value)=>{
       control.value=value;
       control.dispatchEvent(new Event('change',{bubbles:true}));
@@ -521,7 +671,7 @@ try {
     const labels=['雨地抓地','雨地带刹抓地','雨地直线制动'];
     const poweredParts=()=>Array.from(u.vehSlots.querySelectorAll('select'));
     const choosePowered=(key,value)=>select(u.vehSlots.querySelector('select[name="'+key+'"]'),value);
-    const start=${JSON.stringify(dujuanStart)}, slope=${JSON.stringify(dujuanSlope)};
+    const start=${JSON.stringify(reservoirStart)}, slope=${JSON.stringify(reservoirSlope)};
     const readRoadHud=(rider,sample,heading=sample.heading)=>{
       Object.assign(rider,sample,{heading});
       f.updateHud();
@@ -627,7 +777,7 @@ try {
       const geometry=u.vehSlots.querySelector('select[name=geometry]');
       select(geometry,'shortWheelbase');
       const geometrySaved=f.race.rider.tuning.parts.geometry==='shortWheelbase' &&
-        JSON.parse(localStorage.getItem('szu-litchi-tuning-1')).ebike.geometry==='shortWheelbase' && geometry.isConnected;
+        JSON.parse(qaPlayerStorage.getItem('szu-litchi-tuning-1')).ebike.geometry==='shortWheelbase' && geometry.isConnected;
       select(geometry,'stock');
       choosePowered('motor','standard');
       choosePowered('thermal','regenTuning');
@@ -667,7 +817,7 @@ try {
       select(u.vehiclePicker,'bike');
       configure(bikeParts,initialBike);
       select(u.vehiclePicker,initialVehicle);
-      keys.forEach((key,index)=>saved[index]===null?localStorage.removeItem(key):localStorage.setItem(key,saved[index]));
+      keys.forEach((key,index)=>saved[index]===null?qaPlayerStorage.removeItem(key):qaPlayerStorage.setItem(key,saved[index]));
       f.closeSettings();
     }
   })()`);
@@ -690,9 +840,9 @@ try {
     assert.deepEqual(labels.slice(0, sharedStats.length), sharedStats, vehicle + ' shared garage stats');
     assert.deepEqual(slots, expectedSlots[vehicle], vehicle + ' powered tuning slots');
     assert.ok(hud && responsive, vehicle + ' shared grip HUD did not respond to turning');
-    assert.deepEqual(road, ['+5.5%','−5.5%','0.0%'].map(asphalt), vehicle + ' Dujuan uphill/downhill/flat HUD');
+    assert.deepEqual(road, ['+7.5%','−7.5%','0.0%'].map(asphalt), vehicle + ' Hong Kong uphill/downhill/flat HUD');
   }
-  assert.deepEqual(timedRoad, asphalt('+5.5%'), 'Timed and free riding share the same surface and grade row');
+  assert.deepEqual(timedRoad, asphalt('+7.5%'), 'Timed and free riding share the same surface and grade row');
   assert.ok(freeWind && timedWind, 'Wind is visible in the main instrument in free and timed riding');
   assert.match(budget.at710, /¥710.*¥700.*¥10/);
   assert.match(budget.at660, /¥660.*¥700/);
@@ -704,7 +854,7 @@ try {
     const f=__FORZERO__, u=f.ui, r=f.race;
     const controls=[[u.settingsWeather,'weather'],[u.settingsWindSpeed,'windSpeed'],
       [u.settingsWindMode,'windMode'],[u.settingsWindDir,'windDir']];
-    const saved=localStorage.getItem(f.PREF_KEY);
+    const saved=qaPlayerStorage.getItem(f.PREF_KEY);
     const settings=controls.map(([,key])=>f.preferences[key]);
     const change=(control,value)=>{control.value=String(value);control.dispatchEvent(new Event('change'));};
     const edit=values=>{
@@ -735,8 +885,8 @@ try {
     } finally {
       if(r.phase!=='free') u.exitActivity.click();
       edit(settings);
-      if(saved===null) localStorage.removeItem(f.PREF_KEY);
-      else localStorage.setItem(f.PREF_KEY,saved);
+      if(saved===null) qaPlayerStorage.removeItem(f.PREF_KEY);
+      else qaPlayerStorage.setItem(f.PREF_KEY,saved);
     }
   })()`);
   assert.deepEqual(environment.initial,{phase:'count',environment:environment.initial.environment,wind:'',dry:true});
@@ -833,13 +983,13 @@ try {
     const key = 'szu-litchi-budget-challenges-v1';
     const identity = 'szu-litchi-budget-participant-v1';
     const recent = 'szu-litchi-budget-last-result-v1';
-    const keys = [key, identity, recent], previous = keys.map(name => localStorage.getItem(name));
+    const keys = [key, identity, recent], previous = keys.map(name => qaPlayerStorage.getItem(name));
     const originalBike = r.bike, originalCourse = r.event.id;
     const element = id => document.getElementById(id);
-    const archive = () => JSON.parse(localStorage.getItem(key));
+    const archive = () => JSON.parse(qaPlayerStorage.getItem(key));
     const choose = (control, value) => { control.value = value; control.dispatchEvent(new Event('change')); };
     const open = () => {
-      u.seedButton.click();
+      (u.seedButton.hidden ? u.routeCodeButton : u.seedButton).click();
       element('budgetChallengePanel').open = true;
     };
     function finish() {
@@ -853,7 +1003,7 @@ try {
       if (r.phase !== 'done') throw Error('Challenge checkpoint sequence did not finish');
     }
     try {
-      choose(u.coursePicker, 'dujuan-climb');
+      choose(u.coursePicker, 'pumping-station-flyover');
       r.setBike({ ...r.bike, tyres: 'stock', gears: 'short', brakes: 'stock', frame: 'stock', sprint: 'burst' });
       open();
       choose(element('budgetChallengeWeather'), 'rain');
@@ -883,7 +1033,7 @@ try {
       const cancelled = r.gameplay.getResult(retry.attemptId).status;
       const immutablePrior = JSON.stringify(archive().entries[0].results[0]) === JSON.stringify(before);
       const originalBackup = await f.buildSaveSnapshot();
-      localStorage.removeItem(key);
+      qaPlayerStorage.removeItem(key);
       await f.applySaveSnapshot(originalBackup, { preferIncoming: true });
       await f.applySaveSnapshot(originalBackup, { preferIncoming: true });
       return {
@@ -896,12 +1046,12 @@ try {
       if (r.phase !== 'free') u.exitActivity.click();
       r.setBike(originalBike);
       choose(u.coursePicker, originalCourse);
-      keys.forEach((name, index) => previous[index] === null ? localStorage.removeItem(name) : localStorage.setItem(name, previous[index]));
+      keys.forEach((name, index) => previous[index] === null ? qaPlayerStorage.removeItem(name) : qaPlayerStorage.setItem(name, previous[index]));
       element('budgetChallengeRecordReplay').checked = true;
     }
   })()`);
   assert.deepEqual(budgetExchange, {
-    layout:'10f1945d', launched:['rain','short','burst'], resultExits:['关闭成绩','关闭成绩',false], before:'burst', archived:1,
+    layout:'55a7fb92', launched:['rain','short','burst'], resultExits:['关闭成绩','关闭成绩',false], before:'burst', archived:1,
     splitCount:budgetExchange.gateCount, gateCount:budgetExchange.gateCount, noTrack:true,
     retry:true, cancelled:'cancelled', priorAvailable:true, immutablePrior:true,
   });
@@ -935,13 +1085,14 @@ try {
   assert.equal(await evaluate('__FORZERO__.updateDrive().gas'), false, 'KeyW inside driverName input must not engage throttle');
   await evaluate("__FORZERO__.closeSettings(); document.getElementById('menuClose').click()");
 
+  await travelTo('shunde2');
   await evaluate(`(()=>{
     const f=__FORZERO__,u=f.ui,r=f.race;
     const originalCourse=u.coursePicker.value;
-    u.coursePicker.value='endurance';u.coursePicker.dispatchEvent(new Event('change'));
+    u.coursePicker.value='shunde2-grand';u.coursePicker.dispatchEvent(new Event('change'));
     u.miniButton.click();
     const start=u.stationList.querySelector('.practice-btn');
-    if (!start || r.event.id!=='endurance' || !r.event.stages?.length) throw Error('Endurance map practice is missing');
+    if (!start || r.event.id!=='shunde2-grand' || !r.event.stages?.length) throw Error('Endurance map practice is missing');
     start.click();
     if (r.phase!=='count' || r.practice?.fromGate!==0 || r.practice?.toGate!==1) throw Error('First segment did not start');
     // Run the real countdown and physics with fixed steps so a slow renderer cannot pause practice.
@@ -987,8 +1138,19 @@ try {
     u.coursePicker.dispatchEvent(new Event('change'));
   })()`);
   console.log('Endurance map practice finished through physics and the game continued running.');
+  await travelTo('tai-tam-tuk');
   const originalCourse = await evaluate('__FORZERO__.race.event.name');
   const originalKey = await evaluate('__FORZERO__.checkpointRecordKey(__FORZERO__.race.event,__FORZERO__.race.rider.vehicle)');
+  const clickCamera = () => evaluate(`(() => {
+    const { ui, stage } = __FORZERO__;
+    ui.cameraToggle.click();
+    return [stage.dataset.cameraView, ui.cameraModeTag.textContent];
+  })()`);
+  assert.deepEqual(await clickCamera(), ['first','1P']);
+  assert.deepEqual(await clickCamera(), ['second','2P']);
+  assert.deepEqual(await clickCamera(), ['side','SIDE']);
+  await verifySideCamera('切换视角，当前侧面跟拍');
+  assert.deepEqual(await clickCamera(), ['third','3P']);
   await chooseLanguage('en');
   await verifyRideInterfaceCopy();
   assert.equal(await evaluate('__FORZERO__.ui.settingsTitle.textContent'), 'Settings');
@@ -1066,11 +1228,11 @@ try {
     r.start();
     f.openSettings();
     const key=f.checkpointRecordKey(r.event, r.rider.vehicle, r.environmentKey);
-    const previous=JSON.parse(localStorage.getItem(key));
+    const previous=JSON.parse(qaPlayerStorage.getItem(key));
     const restored={...previous, time:100000, splits:previous.splits.map(t=>t*5/6),
       score:{...previous.score,attemptId:'imported-faster-finish'},
       samples:previous.samples.map(([t,...pose])=>[t*5/6,...pose])};
-    const backup={format:'litchi-save', version:1, storage:{
+    const backup={format:'forzero-6-save', version:1, storage:{
       [key]:JSON.stringify(restored), 'szu-litchi-bike-1':JSON.stringify({tyres:'traction'})
     }};
     const upload=new DataTransfer();
@@ -1086,14 +1248,14 @@ try {
   await evaluate('finishBackupTrial(110000);__FORZERO__.closeSettings()');
   assert.deepEqual(await evaluate(`(()=>{
     const f=__FORZERO__,r=f.race;
-    return [r.record,JSON.parse(localStorage.getItem(f.checkpointRecordKey(r.event,r.rider.vehicle,r.environmentKey))).time,r.rider.bike.tyres];
+    return [r.record,JSON.parse(qaPlayerStorage.getItem(f.checkpointRecordKey(r.event,r.rider.vehicle,r.environmentKey))).time,r.rider.bike.tyres];
   })()`), [false, 100000, 'stock']);
   await evaluate('__FORZERO__.ui.exitActivity.click()');
   await wait("__FORZERO__.race.phase==='free' && __FORZERO__.race.rider.bike.tyres==='traction'", 'Restored tyres did not apply after returning to free ride');
   await evaluate(`(async()=>{
     const f=__FORZERO__,r=f.race;
     r.start(); f.openSettings();
-    await f.applySaveSnapshot({format:'litchi-save',version:1,storage:{'szu-litchi-bike-1':'{"tyres":"race"}'}},{preferIncoming:true});
+    await f.applySaveSnapshot({format:'forzero-6-save',version:1,storage:{'szu-litchi-bike-1':'{"tyres":"race"}'}},{preferIncoming:true});
     if(r.rider.bike.tyres!=='traction') throw Error('Active setup changed on restore');
     finishBackupTrial(110000);
     f.closeSettings();
@@ -1179,7 +1341,7 @@ try {
     })()`);
     assert.equal(await evaluate('__FORZERO__.ui.riderSkin.value'), proposal.spec.id, 'The ' + tier + ' reference-generated skin did not apply');
   }
-  const savedDriver = "JSON.parse(localStorage.getItem('szu-litchi-driver-1'))";
+  const savedDriver = "JSON.parse(qaPlayerStorage.getItem('szu-litchi-driver-1'))";
   const managedSkin = await evaluate(`(() => {
     const f = __FORZERO__, name = document.getElementById('riderSkinName');
     const before = ${savedDriver}.skinSpecHash;
@@ -1339,14 +1501,14 @@ try {
   assert.deepEqual(await evaluate(`(async()=>{
     const f=__FORZERO__, model=${JSON.stringify(model)}, extra={...model,id:'qa_second_skin'};
     const library='forzero-rider-skins-v1', driver='szu-litchi-driver-1';
-    const snapshot=storage=>({format:'litchi-save',version:1,storage});
+    const snapshot=storage=>({format:'forzero-6-save',version:1,storage});
     const options=()=>Array.from(f.ui.riderSkin.options,option=>option.value);
-    localStorage.removeItem(library);
+    qaPlayerStorage.removeItem(library);
     await f.applySaveSnapshot(snapshot({[driver]:JSON.stringify({skinId:model.id,skinSpec:model})}),{preferIncoming:true});
     const embedded=[f.ui.riderSkin.value,options().includes(model.id)];
     await f.applySaveSnapshot(snapshot({[library]:JSON.stringify([model,extra]),[driver]:JSON.stringify({skinId:extra.id})}),{preferIncoming:true});
     const saved=await f.buildSaveSnapshot();
-    localStorage.removeItem(library);localStorage.removeItem(driver);
+    qaPlayerStorage.removeItem(library);qaPlayerStorage.removeItem(driver);
     await f.applySaveSnapshot(saved,{preferIncoming:true});
     const restored=[f.ui.riderSkin.value,JSON.parse(saved.storage[library]).length,options().includes(model.id)];
     return [embedded,restored];
@@ -1385,9 +1547,13 @@ try {
   await evaluate("window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyV'}))");
   assert.deepEqual(await evaluate('[__FORZERO__.stage.dataset.cameraView,__FORZERO__.ui.cameraModeTag.textContent]'), ['second', '2P']);
   assert.equal(await evaluate("document.fullscreenElement===__FORZERO__.stage||__FORZERO__.stage.classList.contains('expanded')"), true);
+  await evaluate("window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyV'}))");
+  await verifySideCamera('Switch camera, current: Side tracking');
+  assert.ok(await onStage('cameraToggle'),'Side tracking keeps the fullscreen camera toggle reachable');
   await evaluate("window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyV'}));__FORZERO__.ui.expand.click()");
   await wait("!document.fullscreenElement&&!__FORZERO__.stage.classList.contains('expanded')", 'Stage did not leave fullscreen');
   assert.equal(await evaluate('__FORZERO__.stage.dataset.cameraView'), 'third');
+  assert.deepEqual(await evaluate('[__FORZERO__.preferences.cameraView,__FORZERO__.ui.cameraModeTag.textContent]'), ['third','3P']);
 
   await evaluate(`(()=>{
     const f=__FORZERO__,u=f.ui;
@@ -1399,9 +1565,11 @@ try {
     u.settingsCollision.checked=false;u.settingsCollision.dispatchEvent(new Event('change'));
     f.closeSettings();
   })()`);
-  const calmCourse = coursesByCampus.szu.find(event=>event.id===fixtures.szu.ghost.course.id);
-  const windyGhost = environmentGhost(calmCourse,{...fixtures.szu.ghost.run,vehicle:fixtures.szu.ghost.rider.vehicle},
-    {...fixtures.szu.ghost.rider,name:'Wind QA'},{ windSpeed:15 });
+  // Check the four fixed choices before adding a weekly race and a workshop route to the same picker.
+  await verifyShunde2Ui({ workshop: true });
+  const calmCourse = coursesByCampus.shunde.find(event=>event.id===fixtures.shunde.ghost.course.id);
+  const windyGhost = environmentGhost(calmCourse,{...fixtures.shunde.ghost.run,vehicle:fixtures.shunde.ghost.rider.vehicle},
+    {...fixtures.shunde.ghost.rider,name:'Wind QA'},{ windSpeed:15 });
   await uploadGhost(windyGhost);
   await wait(`__FORZERO__.ui.friendStatus.textContent==='Ghost conditions differ from the current settings. The ghost was archived.'`,
     'Different wind did not report an incompatible ghost');
@@ -1412,7 +1580,7 @@ try {
   await evaluate('__FORZERO__.ui.friendClose.click()');
 
   const added=JSON.parse(await readFile(new URL('./fixtures/map-registered-regression.json',import.meta.url),'utf8'));
-  for (const campus of ['szu', 'ucl','gdut','zzu','shunde']) {
+  for (const campus of ['gdut','zzu','whut','shunde2','shunde']) {
     const ghost = (fixtures[campus]??added[campus]).ghost;
     await uploadGhost(ghost);
     await wait(`__FORZERO__.ui.friendStatus.textContent==='Ghost conditions are unverified. The ghost was archived.'`,
@@ -1433,7 +1601,7 @@ try {
     assert.equal(await evaluate('__FORZERO__.race.opponent.environment'),verified.course.environment);
     assert.equal(await evaluate(`/[\\p{Script=Han}]/u.test(__FORZERO__.ui.courseBrief.textContent + __FORZERO__.ui.stationList.textContent + __FORZERO__.ui.campusName.textContent)`), false, `${campus} course copy or checkpoint names`);
     console.log(campus, 'unverified ghost archived and matching ghost accepted through the packaged browser UI');
-    if (campus === 'szu') {
+    if (campus === 'gdut') {
       const roomGhost = environmentGhost(legacyEvent, {...ghost.run, vehicle:ghost.rider.vehicle},
         {...ghost.rider, name:'Room Seed QA'}, { trafficSeed:2318273997 });
       await uploadGhost(roomGhost);
@@ -1448,14 +1616,12 @@ try {
         'solo race did not use the recorded room formation');
       await evaluate('__FORZERO__.ui.exitActivity.click()');
     }
-    if (campus === 'ucl') {
-      await evaluate("Object.assign(__FORZERO__.race.rider, { position: [-245, .043, -119], heading: 0 })");
-      await wait('qaTrafficDraws > 0', 'UCL traffic instancing was not exercised');
-      console.log('UCL traffic drew through WebGL instancing.');
+    if (campus === 'zzu') {
+      await wait('qaTrafficDraws > 0', 'Traffic instancing was not exercised');
+      console.log('Traffic drew through WebGL instancing.');
     }
     if (campus === 'shunde') {
-      await verifyShunde2Ui({ workshop: true });
-      await travelTo('shunde');
+      await evaluate('__FORZERO__.ui.exitActivity.click()');
       await evaluate("__FORZERO__.ui.menuButton.click();document.getElementById('rcNav-explore').click()");
       assert.equal(await evaluate("document.getElementById('rcRoute').disabled"), true, 'Shunde without workshop network must disable route workshop shortcut');
       await evaluate("document.getElementById('menuClose').click()");
@@ -1463,7 +1629,7 @@ try {
       continue;
     }
     const weeklyCode = await evaluate('__FORZERO__.ui.seedButton.click();__FORZERO__.ui.weeklyCode.value');
-    const seedPrefix={szu:'S2',ucl:'U2',gdut:'G1',zzu:'Z1'}[campus];
+    const seedPrefix={gdut:'G1',zzu:'Z1',whut:'W1',shunde2:'Q1'}[campus];
     assert.match(weeklyCode,new RegExp(`^${seedPrefix}-W\\d{8}$`));
     await evaluate('__FORZERO__.ui.weeklyPlay.click()');
     await wait(`__FORZERO__.race.event.seed===${JSON.stringify(weeklyCode)} && !__FORZERO__.ui.seedDialog.open`, `${campus} weekly route was not selected`);
@@ -1477,31 +1643,27 @@ try {
     setActiveCampus(campus);
     buildRidingScene(campus);
     const network = networkForCampus(campus);
-    let waypoints = {gdut:['south','cs','east'],zzu:['southR','towerE','east']}[campus] ??
+    const waypoints = {gdut:['south','cs','east','cs','south','cs','east'],zzu:['southR','towerE','east'],whut:['dorm','west','east']}[campus] ??
       Object.keys(network.endpoints).slice(0, 3);
-    if (campus === 'ucl') {
-      const loop = ['endsleighGordon', 'endsleighTaviton', 'endsleighStreetN', 'gordonNE', 'tavitonGordon', 'gordonNW'];
-      waypoints = [...Array.from({ length: 6 }, () => loop).flat(), loop[0]];
-    }
     const route = buildCustomNetworkRoute(campus, waypoints, network);
     assert.equal(route.valid, true);
     const event = makeNetworkCourse(route.route, network);
-    if (campus === 'ucl') {
+    if (campus === 'gdut') {
       assert.ok(route.totalLength > 1280 && route.code.length > 256);
       await evaluate('__FORZERO__.ui.miniButton.click()');
       assert.equal(await evaluate("document.getElementById('hospitalRoute') === null"), true);
       assert.equal(await evaluate('__FORZERO__.ui.mapRouteBuild.hidden'), false);
       await evaluate('__FORZERO__.ui.mapRouteBuild.click()');
-      assert.match(await evaluate('__FORZERO__.ui.routeBuilderStatus.textContent'), /max 6000 m and 96 road segments/);
+      assert.match(await evaluate('__FORZERO__.ui.routeBuilderStatus.textContent'), /max 20000 m and 1024 road segments/);
       assert.equal(await evaluate('__FORZERO__.ui.routeBuildApply.disabled'), true);
       await evaluate('__FORZERO__.ui.mapReturn.click();__FORZERO__.ui.seedButton.click();__FORZERO__.ui.seedInput.select()');
       assert.equal(await evaluate('__FORZERO__.ui.seedInput.maxLength'), saveRules.ROUTE_RULES.maxCodeLength);
       await rpc('Input.insertText', { text: route.code }, sessionId);
       assert.equal(await evaluate('__FORZERO__.ui.seedInput.value'), route.code);
       await evaluate('__FORZERO__.ui.seedForm.requestSubmit()');
-      await wait(`!__FORZERO__.ui.seedDialog.open && __FORZERO__.race.event.id===${JSON.stringify(event.id)}`, 'UCL long workshop code did not import');
+      await wait(`!__FORZERO__.ui.seedDialog.open && __FORZERO__.race.event.id===${JSON.stringify(event.id)}`, 'GDUT long workshop code did not import');
       await evaluate('__FORZERO__.ui.startTrial.click()');
-      await wait("__FORZERO__.race.phase==='count'||__FORZERO__.race.phase==='race'", 'UCL long workshop route did not start');
+      await wait("__FORZERO__.race.phase==='count'||__FORZERO__.race.phase==='race'", 'GDUT long workshop route did not start');
       await evaluate('__FORZERO__.ui.exitActivity.click()');
     }
     const networkGhost = environmentGhost(event, { ...event.benchmark, vehicle: 'bike' }, { name: 'Workshop QA', paint: 'classic' });
@@ -1600,15 +1762,15 @@ try {
     const savedMode = u.raceMode.value;
     const savedDirection = u.courseDirection.value;
     const savedLaps = u.courseLaps.value;
-    const savedCheckpoints = Object.entries(localStorage).filter(([k]) => k.startsWith('checkpoints:'));
+    const savedCheckpoints = qaPlayerStorage.keys().map(key => [key,qaPlayerStorage.getItem(key)]).filter(([k]) => k.startsWith('checkpoints:'));
     try {
       const stageRows = [...u.sectorRows.querySelectorAll('tr')];
       if (r.event.stages && (stageRows.length !== r.event.stages.length || stageRows.some(tr => !tr.querySelector('.practice-btn')))) {
         throw Error('Staged race review practice buttons missing');
       }
       u.exitActivity.click();
-      for (const k of Object.keys(localStorage)) {
-        if (k.startsWith('checkpoints:')) localStorage.removeItem(k);
+      for (const k of qaPlayerStorage.keys()) {
+        if (k.startsWith('checkpoints:')) qaPlayerStorage.removeItem(k);
       }
       u.raceMode.value = 'solo';
       u.raceMode.dispatchEvent(new Event('change'));
@@ -1698,10 +1860,10 @@ try {
     } finally {
       if (r.phase !== 'free') r.abandon();
       if (!u.mapScreen.hidden) u.mapReturn.click();
-      for (const k of Object.keys(localStorage)) {
-        if (k.startsWith('checkpoints:')) localStorage.removeItem(k);
+      for (const k of qaPlayerStorage.keys()) {
+        if (k.startsWith('checkpoints:')) qaPlayerStorage.removeItem(k);
       }
-      for (const [k, v] of savedCheckpoints) localStorage.setItem(k, v);
+      for (const [k, v] of savedCheckpoints) qaPlayerStorage.setItem(k, v);
       u.raceMode.value = savedMode;
       u.raceMode.dispatchEvent(new Event('change'));
       u.coursePicker.value = savedCourse;
@@ -1717,7 +1879,6 @@ try {
 
   assert.deepEqual(await evaluate('qaErrors'), [], 'desktop errors');
 
-  const {course:archiveCourse,rider:archiveRider,run:archiveRun} = fixtures.szu.ghost;
   const exported = await evaluate(`(async()=>{
     const f=__FORZERO__, course=${JSON.stringify(archiveCourse)}, rider=${JSON.stringify(archiveRider)};
     const time=${archiveRun.time}, pose=${JSON.stringify(archiveRun.samples[0].slice(1))};
@@ -1728,7 +1889,7 @@ try {
       return {score:{campus:course.campus,courseId:course.id,seed:course.seed,layout:course.layout,name,vehicle:rider.vehicle,time},
         replay:JSON.stringify({format:'litchi-ghost',version:1,course,rider:{...rider,name},run:{time,splits,samples}})};
     });
-    await f.applySaveSnapshot({format:'litchi-save',version:1,storage:{},friends});
+    await f.applySaveSnapshot({format:'forzero-6-save',version:1,storage:{},friends});
     f.openSettings();
     const create=URL.createObjectURL, click=HTMLAnchorElement.prototype.click;
     let blob;
@@ -1747,12 +1908,13 @@ try {
     }
   })()`);
   assert.ok(exported.size>0 && exported.size<=saveRules.MAX_SAVE_BYTES);
-  assert.equal(exported.format,'litchi-save');
+  assert.equal(exported.format,'forzero-6-save');
   assert.equal(exported.friends,null);
   assert.equal(exported.status,'友人对战档案太大，只导出了个人成绩、车库和皮肤库。');
   assert.deepEqual(await evaluate('qaErrors'), [], 'desktop save export errors');
+  }
 
-  {
+  async function verifyLauncher() {
     const temp = await mkdtemp(join(tmpdir(),'forzero-install-saves-'));
     const assets = await loadStaticAssets(new URL('./',pathToFileURL(join(desktop,'index.html'))));
     const driver = 'szu-litchi-driver-1';
@@ -1795,10 +1957,10 @@ try {
       const file = join(saveDir,'player-data.json');
       const instanceId = createHash('sha256').update(saveDir).digest('hex');
       const snapshot = {
-        format:'litchi-save',version:1,updatedAt:'2000-01-01T00:00:00Z',
+        format:'forzero-6-save',version:1,updatedAt:'2000-01-01T00:00:00Z',
         storage:{[driver]:JSON.stringify({name}), ...progress},
         friends:[{score:{campus:archiveCourse.campus,courseId:archiveCourse.id,layout:archiveCourse.layout,
-          name,vehicle:archiveRider.vehicle,time:archiveRun.time},replay:JSON.stringify(fixtures.szu.ghost)}],
+          name,vehicle:archiveRider.vehicle,time:archiveRun.time},replay:JSON.stringify(fixtures.shunde.ghost)}],
       };
       await mkdir(saveDir);
       await writeFile(file,JSON.stringify(snapshot));
@@ -1861,7 +2023,7 @@ try {
         await send('Emulation.setDeviceMetricsOverride',{width:640,height:360,deviceScaleFactor:1,mobile:false},tabSession);
         await send('Page.addScriptToEvaluateOnNewDocument',{source:`
           globalThis.qaSaveStatuses = [];
-          globalThis.qaExplorerAtDocumentStart = localStorage.getItem(${JSON.stringify(`forzero-install:${install.instanceId}:${explorerKey}`)});
+          globalThis.qaExplorerAtDocumentStart = localStorage.getItem(${JSON.stringify(`forzero-install:desktop-6-${install.instanceId}:${explorerKey}`)});
           const requestSave = fetch.bind(globalThis);
           globalThis.fetch = async (url, options) => {
             const response = await requestSave(url, options);
@@ -1885,7 +2047,7 @@ try {
         return { targetId, tabSession };
       }
       async function importDeliveries(tab, count, status = '存档已导入') {
-        const backup = {format:'litchi-save',version:1,storage:{[explorerKey]:explorerProgress(count)}};
+        const backup = {format:'forzero-6-save',version:1,storage:{[explorerKey]:explorerProgress(count)}};
         await evaluate(`(()=>{
           const f=__FORZERO__, upload=new DataTransfer();
           f.openSettings();
@@ -2132,7 +2294,7 @@ try {
           return setItem.call(this,key,value);
         };
         try {
-          await __FORZERO__.applySaveSnapshot({format:'litchi-save',version:1,storage:{
+          await __FORZERO__.applySaveSnapshot({format:'forzero-6-save',version:1,storage:{
             [driver]:JSON.stringify({name:'Failed import'}),[bike]:JSON.stringify({tyres:'race'}),
           }},{preferIncoming:true});
         } finally { Storage.prototype.setItem=setItem; }
@@ -2159,7 +2321,7 @@ try {
       await openInstall(url,'Driver C');
       await waitForAutosave(reverse,'Driver C');
       for (const [key, time] of [[historyKey, 110000], [recordKey, 90000], [historyKey, 110000]]) {
-        const data = { format:'litchi-save', version:1, storage:{ [key]:savedA.storage[key] } };
+        const data = { format:'forzero-6-save', version:1, storage:{ [key]:savedA.storage[key] } };
         await evaluate(`(()=>{
           const input=__FORZERO__.ui.saveFile;
           const upload=new DataTransfer();
@@ -2183,7 +2345,7 @@ try {
     }
   }
 
-  {
+  if (!part || part === 'mobile') {
     await rpc('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true }, sessionId);
     await rpc('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 }, sessionId);
     const navMobile = await rpc('Page.navigate', { url: pathToFileURL(mobile).href }, sessionId);
@@ -2192,7 +2354,30 @@ try {
     await chooseLanguage('en');
     await evaluate('__FORZERO__.closeSettings()');
     await verifyRideInterfaceCopy();
-    assert.equal(await evaluate("document.querySelector('[data-drive=gas]').textContent"), 'Accelerate');
+    async function verifyTouchLayout(stick) {
+      const mode = await evaluate(`(() => {
+        const shown = selector => document.querySelector(selector).getClientRects().length > 0;
+        return [__FORZERO__.preferences.touchStick, shown('.touch-stick'), !!document.querySelector('.touch-weight'),
+          ...['left','right','gas','brake','sprint'].map(name => shown('[data-drive='+name+']'))];
+      })()`);
+      assert.deepEqual(mode,[stick,stick,false,!stick,!stick,!stick,!stick,true],
+        'Only the stick and skill should be present in stick mode');
+    }
+    async function switchTouchLayout(stick) {
+      const state = await evaluate(`(async() => {
+        const f = __FORZERO__;
+        f.openSettings('display','settingsInterface');
+        const option = document.getElementById('settingsTouchStick');
+        const before = [option.type, option.checked, option.getClientRects().length > 0, !option.disabled];
+        option.click();
+        f.closeSettings();
+        await globalThis.qaSceneReady();
+        return [...before, option.checked];
+      })()`);
+      assert.deepEqual(state,['checkbox',!stick,true,true,stick],'The interface checkbox switches between the stick and two buttons');
+      await verifyTouchLayout(stick);
+    }
+    await verifyTouchLayout(true);
     const mobileSlots = await evaluate(`(()=>{
       const f=__FORZERO__, u=f.ui;
       f.openSettings('bike');
@@ -2230,6 +2415,40 @@ try {
       }
     })()`);
     assert.deepEqual(mobileSlots, {slotCount:5,localized:true,inView:true,previewVisible:true}, 'Powered workshop fifth slot in English on mobile');
+    const laps = await evaluate(`(() => {
+      const {race, ui} = __FORZERO__;
+      const select = id => {
+        ui.coursePicker.value = id;
+        ui.coursePicker.dispatchEvent(new Event('change'));
+        return [race.event.id, ui.courseLaps.hidden];
+      };
+      return [[race.event.id, ui.courseLaps.hidden], select('pumping-station-flyover'), select('tai-tam-endurance')];
+    })()`);
+    assert.deepEqual(laps, [['tai-tam-endurance',false], ['pumping-station-flyover',true], ['tai-tam-endurance',false]],
+      'Only the Hong Kong loop should offer extra laps');
+    await scaleHud(100, 100);
+    const originalDetail = await evaluate('__FORZERO__.preferences.hudDetail');
+    await setTouchDetail('detailed');
+    await verifyTouchStick();
+    for (const [width,height] of [[844,390],[390,844]]) {
+      await rpc('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:2,mobile:true},sessionId);
+      await wait(`innerWidth===${width} && innerHeight===${height}`, 'Stick viewport did not resize');
+      await evaluate(`(async()=>{
+        await globalThis.qaSceneReady();
+        if (__FORZERO__.race.paused) __FORZERO__.ui.pause.click();
+      })()`);
+      await verifyTouchLayout(true);
+      if (width===844) {
+        await chooseLanguage('zh-CN');
+        await evaluate('__FORZERO__.closeSettings()');
+        await verifyTouchStick();
+        await chooseLanguage('en');
+        await evaluate('__FORZERO__.closeSettings()');
+      }
+    }
+    await setTouchDetail(originalDetail);
+    await switchTouchLayout(false);
+    assert.equal(await evaluate("document.querySelector('[data-drive=gas]').textContent"), 'Accelerate');
     const info = await evaluate(`(()=>{
       const button = document.querySelector('[data-drive="gas"]');
       const input = document.querySelector('input[type="text"], textarea');
@@ -2244,7 +2463,7 @@ try {
           !button.dispatchEvent(new Event(type, {bubbles:true,cancelable:true}))),
       };
     })()`);
-    assert.ok(info.width > 30 && info.height > 30 && !info.overflow && info.lapsHidden, JSON.stringify(info));
+    assert.ok(info.width > 30 && info.height > 30 && !info.overflow && !info.lapsHidden, JSON.stringify(info));
     assert.equal(info.select, 'none');
     assert.equal(info.inputSelect, 'text');
     assert.deepEqual(info.blocked, [true, true, true]);
@@ -2254,10 +2473,140 @@ try {
     assert.equal(await evaluate('getSelection().toString()'), '');
     await rpc('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }, sessionId);
     await wait("!document.querySelector('[data-drive=gas]').classList.contains('active')", 'Touch did not release');
+    async function setTouchDetail(detail) {
+      await evaluate(`(async () => {
+        const f = __FORZERO__, option = f.ui.settingsHudDetail;
+        f.openSettings('display','settingsInterface');
+        option.value = ${JSON.stringify(detail)};
+        option.dispatchEvent(new Event('change'));
+        f.closeSettings();
+        await globalThis.qaSceneReady();
+      })()`);
+    }
+    async function readTouchLoad() {
+      const state = await evaluate(`(() => {
+        const f = __FORZERO__;
+        f.updateHud();
+        const bar = selector => {
+          const root = document.querySelector(selector), [left,right] = root.querySelectorAll('span');
+          const rail = root.querySelector('i').getBoundingClientRect(), knob = root.querySelector('i>b').getBoundingClientRect();
+          if (!(rail.width && knob.width && left.getBoundingClientRect().right <= rail.left + 1 &&
+            right.getBoundingClientRect().left >= rail.right - 1)) throw Error('Hidden or reversed meter '+selector);
+          return {labels:[left.textContent,right.textContent], position:knob.left+knob.width/2-rail.left, width:rail.width};
+        };
+        return {en:document.documentElement.lang==='en', meter:bar('#axleLoad'),
+          load:Math.round(100*f.race.rider.frontLoad), css:document.getElementById('axleLoad').style.getPropertyValue('--load')};
+      })()`);
+      const {en, meter, load, css} = state;
+      assert.deepEqual(meter.labels,[(en?'R ':'后 ')+(100-load)+'%',(en?'F ':'前 ')+load+'%']);
+      assert.equal(css,load+'%');
+      assert.ok(Math.abs(meter.position-meter.width*load/100)<1,'Load pointer must indicate the measured front load');
+      return {load, pointer:meter.position/meter.width};
+    }
+    async function verifyTouchStick() {
+      console.log('Touch stick and sprint', await evaluate('[innerWidth,innerHeight]'));
+      // Each orientation needs the same clear run-up. The previous gesture
+      // ends with a powered turn whose travel depends on render latency.
+      await evaluate(`(async()=>{
+        const f=__FORZERO__;
+        if(f.race.phase!=='free')throw Error('Expected free ride for stick input');
+        f.race.abandon();
+        f.updateHud();
+        await globalThis.qaSceneReady();
+      })()`);
+      const {start, second, skill, position, heading} = await evaluate(`(() => {
+        const point = (selector,x,y,id) => {
+          const area = document.querySelector(selector), rect = area.getBoundingClientRect();
+          const p = {x:rect.left+rect.width*x,y:rect.top+rect.height*y,id};
+          if (!area.contains(document.elementFromPoint(p.x,p.y))) throw Error(selector+' is obstructed');
+          return p;
+        };
+        const skill = point('[data-drive=sprint]',.5,.5,32);
+        const center = point('.touch-stick',.5,.5,31);
+        if (Math.abs(center.y-skill.y)>1) throw Error('Skill and stick must be level');
+        const rider = __FORZERO__.race.rider;
+        return {start:point('.touch-stick',.64,.33,31),second:point('.touch-stick',.31,.64,31),
+          skill,position:rider.position,heading:rider.heading};
+      })()`);
+      const touch = (type, touchPoints) => rpc('Input.dispatchTouchEvent',{type,touchPoints},sessionId);
+      const move = (point,dx,dy=0) => ({...point,x:point.x+dx,y:point.y+dy});
+      const check = (steer,gas,brake,sprint,label) => wait(`(() => {
+        const d = __FORZERO__.updateDrive();
+        const match = (value,expected) => expected===0 ? value===0 : Math.abs(value-expected)<.08;
+        return match(d.steering,${steer}) && d.sprint===Boolean(${sprint}) &&
+          match(d.gasPressure,${gas}) && match(d.brakePressure,${brake}) &&
+          d.gas===${gas>0} && d.brake===${brake>0} && !('weightShift' in d);
+      })()`, 'Touch stick: '+label);
+      const remember = (selector,key) => evaluate(`document.querySelector('${selector}').addEventListener('touchstart',event=>{
+        globalThis.${key}=Array.from(event.changedTouches).find(t=>event.currentTarget.contains(t.target));
+      },{once:true,capture:true})`);
+      const cancel = key => evaluate(`window.dispatchEvent(new TouchEvent('touchcancel',{changedTouches:[globalThis.${key}]}))`);
+
+      await touch('touchStart',[start]);
+      await check(0,0,0,0,'an off-center press must start at neutral');
+      await touch('touchMove',[move(start,-2,2)]);
+      await evaluate('globalThis.qaSceneReady()');
+      await check(0,0,0,0,'thumb jitter must leave both axes centered');
+      await touch('touchMove',[move(start,0,-18)]);
+      await check(0,.5,0,0,'partial upward travel gives half throttle without sprinting');
+      const forward = move(start,2,-40);
+      await touch('touchMove',[forward]);
+      await check(0,1,0,0,'the left thumb alone can ride straight at full throttle');
+      await remember('[data-drive=sprint]','qaSkillTouch');
+      await touch('touchStart',[forward,skill]);
+      await check(0,1,0,1,'sprinting must not disturb straight acceleration');
+      await wait('__FORZERO__.race.rider.speed>2.5','Sprint must move the rider');
+      const accelerating = await readTouchLoad();
+      {
+        const rider = await evaluate(`(() => {
+          const {position,heading,steering} = __FORZERO__.race.rider;
+          return {position,heading,steering};
+        })()`);
+        const x = rider.position[0]-position[0], z = rider.position[2]-position[2];
+        assert.equal(rider.steering,0,'Sprinting alone must not steer the front wheel');
+        assert.ok(Math.abs(Math.sin(rider.heading-heading))<.001 && x*Math.cos(heading)+z*Math.sin(heading)>0 &&
+          Math.abs(z*Math.cos(heading)-x*Math.sin(heading))<.01,'The rider should travel straight under power with both thumbs down');
+      }
+      await touch('touchMove',[move(start,0,34),skill]);
+      await check(0,0,1,1,'braking takes priority over sprint throttle');
+      await wait('__FORZERO__.race.rider.frontLoad>'+(accelerating.load+5)/100,'Braking must load the front wheel');
+      const braking = await readTouchLoad();
+      assert.ok(braking.load>accelerating.load && braking.pointer>accelerating.pointer,
+        'The load meter must move toward the front wheel under braking');
+      await touch('touchMove',[move(start,-44,-40),skill]);
+      await check(-1,1,0,1,'combine a left turn and throttle with sprint');
+      await cancel('qaSkillTouch');
+      await check(-1,1,0,0,'cancelling the skill preserves steering and throttle');
+      await touch('touchMove',[move(start,22,-18),skill]);
+      await check(.5,.5,0,0,'intermediate travel gives independent analog input');
+      await touch('touchMove',[move(start,50),skill]);
+      await check(1,0,0,0,'horizontal turn without changing speed');
+      await touch('touchMove',[move(start,0,18),skill]);
+      await check(0,0,.5,0,'partial downward travel gives half brake');
+      await touch('touchMove',[move(start,0,34),skill]);
+      await check(0,0,1,0,'pulling down gives full brake');
+      await touch('touchEnd',[]);
+      await check(0,0,0,0,'lifting both fingers clears all inputs');
+      await remember('.touch-stick','qaStickTouch');
+      await touch('touchStart',[second]);
+      await check(0,0,0,0,'each new press sets its own origin');
+      await touch('touchStart',[second,skill]);
+      await check(0,1,0,1,'skill supplies throttle with a neutral stick');
+      await touch('touchMove',[move(second,48,-38),skill]);
+      await check(1,1,0,1,'combine a right turn and throttle with sprint');
+      await cancel('qaStickTouch');
+      await check(0,1,0,1,'cancelling the stick preserves the skill alone');
+      await touch('touchEnd',[]);
+      await check(0,0,0,0,'releasing the other thumb returns to neutral');
+    }
     async function verifyTouchSteering() {
       const { steer, gas, width, buttonWidth, leftEdge, rightEdge, top, brake, sprint, gasLeft, gasTop } = await evaluate(`(() => {
         const center = action => {
-          const rect = document.querySelector('[data-drive=' + action + ']').getBoundingClientRect();
+          const button = document.querySelector('[data-drive=' + action + ']');
+          const rect = button.getBoundingClientRect();
+          if (!rect.width || !button.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2))) {
+            throw Error('Touch target unavailable: '+action+', paused='+__FORZERO__.race.paused);
+          }
           return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
         };
         const recordSteeringTouch = event => {
@@ -2281,6 +2630,14 @@ try {
       const both = offset => [{ ...steer, x: steer.x + offset, id: 11 }, { ...gas, id: 12 }];
       await touch('touchStart', both(0));
       await wait('__FORZERO__.updateDrive().steering===-1 && __FORZERO__.updateDrive().gas', 'Two-finger acceleration and full steering did not register');
+      const vertical = both(0);
+      vertical[0].y -= 80;
+      await touch('touchMove',vertical);
+      assert.deepEqual(await evaluate(`(() => {
+        const {steering,sprint,gas} = __FORZERO__.updateDrive();
+        return [steering,sprint,gas];
+      })()`),[-1,false,true],'Dragging a direction button vertically must not sprint');
+      await touch('touchMove',both(0));
       await touch('touchMove', both(2));
       assert.equal(await evaluate('__FORZERO__.updateDrive().steering'), -1, 'Small finger movement stays in the dead zone');
       await touch('touchMove', both(10));
@@ -2332,7 +2689,11 @@ try {
     async function verifyTouchRightToLeft() {
       const { left, right, gas } = await evaluate(`(() => {
         const center = action => {
-          const rect = document.querySelector('[data-drive=' + action + ']').getBoundingClientRect();
+          const button = document.querySelector('[data-drive=' + action + ']');
+          const rect = button.getBoundingClientRect();
+          if (!rect.width || !button.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2))) {
+            throw Error('Touch target unavailable: '+action+', paused='+__FORZERO__.race.paused);
+          }
           return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
         };
         globalThis.qaIgnoreTouchPointerMove = event => {
@@ -2395,7 +2756,6 @@ try {
       })()`);
       assert.deepEqual(ramps, [155,70,0], 'Delayed delivery must preserve physical press intervals');
     }
-    await scaleHud(100, 100);
     await verifyTouchRightToLeft();
     const normalHeight = await evaluate("document.querySelector('[data-drive=gas]').getBoundingClientRect().height");
     await scaleHud(50, 50);
@@ -2467,6 +2827,11 @@ try {
         // Keep the resize gap inside the pause, before steering and accelerating together.
         await globalThis.qaSceneReady();
         ui.pause.click();
+        if (race.paused) throw Error('Resume button failed after resize');
+        // The first unpaused frame also reallocates the driving view on slow GPUs.
+        // Let the player resume after any automatic pause before measuring controls.
+        await globalThis.qaSceneReady();
+        if (race.paused) ui.pause.click();
         return [...state,race.paused];
       })()`);
       assert.deepEqual(pausedControls,[true,'paused',true,true,false], 'Paused touch controls at ' + width);
@@ -2539,10 +2904,17 @@ try {
     const timeOrigin = await evaluate('performance.timeOrigin');
     await rpc('Page.reload',{},sessionId);
     await wait(`performance.timeOrigin!==${timeOrigin} && globalThis.__FORZERO__?.ready===true && __FORZERO__.preferences.hudScale===150 && __FORZERO__.preferences.touchSize===150`, 'Custom scales did not survive reload');
+    await verifyTouchLayout(false);
+    await switchTouchLayout(true);
+    const restoredOrigin = await evaluate('performance.timeOrigin');
+    assert.deepEqual(await evaluate('qaErrors'), [], 'mobile two-button layout errors');
+    await rpc('Page.reload',{},sessionId);
+    await wait(`performance.timeOrigin!==${restoredOrigin} && globalThis.__FORZERO__?.ready===true`, 'Touch stick layout did not reload');
+    await verifyTouchLayout(true);
     const mobileNight = await evaluate(`(() => {
       const { ui, race, preferences, updateHud, courseGround, setActiveWeather } = __FORZERO__;
       const key = ${JSON.stringify(archivedNightProgressKey)};
-      const archive = localStorage.getItem(key);
+      const archive = qaPlayerStorage.getItem(key);
       const previousWeather = preferences.weather;
       const previousMode = ui.raceMode.value;
       const modes = Array.from(ui.raceMode.options, option => option.value);
@@ -2567,7 +2939,7 @@ try {
         for (let index = 0; index < 10; index++) updateHud();
         return { modes, weather, timing, cloak, crossed, completed: result?.status === 'completed',
           stable: result === race.gameplay.getResult(attemptId) && race.lastRun?.time === result?.facts.timeMs,
-          archived: localStorage.getItem(key) === archive };
+          archived: qaPlayerStorage.getItem(key) === archive };
       } finally {
         ui.exitActivity.click();
         preferences.weather = previousWeather;
@@ -2599,7 +2971,7 @@ try {
     console.log('Shunde2 mobile travel, English map, course selector and start passed.');
     assert.deepEqual(await evaluate('qaErrors'), [], 'mobile errors');
   }
-  console.log('Desktop language persistence, race UI and mobile English touch controls passed.');
+  console.log(part ? 'Browser session passed: ' + part : 'Desktop language persistence, race UI and mobile English touch controls passed.');
 } finally {
   await close();
 }

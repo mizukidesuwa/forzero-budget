@@ -15,9 +15,11 @@ const UCL_DISTRICT_SCENE = Object.freeze({ sceneId: 'ucl-district-chase', sceneR
 const SZU_DISTRICT_SCENE = Object.freeze({ sceneId: 'szu-district-chase', sceneRevision: '1' });
 const SHUNDE2_DISTRICT_SCENE = Object.freeze({ sceneId: 'shunde2-district-chase', sceneRevision: '1' });
 const sceneToken = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
+/** @type {{sceneId:string, sceneRevision:string}} */
+let defaultScene = SHUNDE2_DISTRICT_SCENE;
 
-/** @param {DistrictScene} scene @returns {Readonly<DistrictScene>} */
-function registerDistrictScene(scene) {
+/** @param {DistrictScene} scene @param {{starting?:boolean}} [options] @returns {Readonly<DistrictScene>} */
+function registerDistrictScene(scene, {starting = false} = {}) {
   const { sceneId, sceneRevision, mapId, mapRevision, courseId, rulesId, rulesRevision, start, zones } = scene;
   const key = sceneId + '@' + sceneRevision;
   const map = mapDefinition(mapId, mapRevision);
@@ -35,11 +37,12 @@ function registerDistrictScene(scene) {
   const registered = Object.freeze({ ...scene, start: Object.freeze({ ...start }),
     zones: Object.freeze(zones.map(zone => Object.freeze({ ...zone }))) });
   scenes.set(key, registered);
+  if (starting) defaultScene = registered;
   return registered;
 }
 
 /** @param {{sceneId: string, sceneRevision: string}} [ref] @returns {Readonly<DistrictScene> | null} */
-function districtScene(ref = UCL_DISTRICT_SCENE) {
+function districtScene(ref = defaultScene) {
   return scenes.get(ref.sceneId + '@' + ref.sceneRevision) ?? null;
 }
 
@@ -63,32 +66,6 @@ function districtScenes() {
 function districtSceneForMap(mapId) {
   return [...scenes.values()].find(scene => scene.mapId === mapId) ?? null;
 }
-
-registerDistrictScene({
-  ...UCL_DISTRICT_SCENE,
-  mapId: 'ucl', mapRevision: '2.6.6', courseId: 'square-circuit',
-  rulesId: 'district-chase', rulesRevision: '1',
-  start: { x: 120, z: 180, heading: -Math.PI / 2 },
-  zones: [
-    { id: '1', kind: 'trigger', name: 'Gordon Square 西北角', x: 120, z: 79, radius: 8 },
-    { id: '2', kind: 'trigger', name: 'Gordon Square 东北角', x: 213, z: 79, radius: 8 },
-    { id: 'A', kind: 'exit', name: 'Gower Place 西口', x: 1, z: -81, radius: 8 },
-    { id: 'B', kind: 'exit', name: 'Upper Woburn Place 东口', x: 335, z: -51, radius: 8 },
-  ],
-});
-
-registerDistrictScene({
-  ...SZU_DISTRICT_SCENE,
-  mapId: 'szu', mapRevision: '2.6.6', courseId: 'libraries',
-  rulesId: 'district-chase', rulesRevision: '1',
-  start: { x: -52, z: 15, heading: -0.23 },
-  zones: [
-    { id: '1', kind: 'trigger', name: '汇智楼南侧广场', x: -2, z: 91, radius: 9 },
-    { id: '2', kind: 'trigger', name: '中部教学路', x: 78, z: -23, radius: 9 },
-    { id: 'A', kind: 'exit', name: '东侧联络道口', x: 139, z: 53, radius: 9 },
-    { id: 'B', kind: 'exit', name: '立德门内侧口', x: -92, z: 39, radius: 9 },
-  ],
-});
 
 registerDistrictScene({
   ...SHUNDE2_DISTRICT_SCENE,
@@ -138,6 +115,30 @@ registerDistrictScene({
     {id:'2',kind:'trigger',name:'鉴湖站',x:242.08,z:-35.36,radius:9},
     {id:'A',kind:'exit',name:'北院球场',x:380.8,z:-227.12,radius:10},
     {id:'B',kind:'exit',name:'鉴湖大门',x:365.84,z:121.04,radius:9},
+  ],
+});
+
+registerDistrictScene({
+  sceneId:'yuehai-district-chase',sceneRevision:'1',mapId:'yuehai',mapRevision:'yuehai-p6',courseId:'wenshan',
+  rulesId:'district-chase',rulesRevision:'1',
+  start:{x:-61.9,z:33.7,heading:2.99},
+  zones:[
+    {id:'1',kind:'trigger',name:'文山湖北岸',x:-175.3,z:49.5,radius:10},
+    {id:'2',kind:'trigger',name:'南馆东路口',x:49.2,z:12.8,radius:10},
+    {id:'A',kind:'exit',name:'杜鹃山西坡',x:-109.4,z:165.5,radius:10},
+    {id:'B',kind:'exit',name:'汇智楼东',x:153.3,z:-24.7,radius:10},
+  ],
+});
+
+registerDistrictScene({
+  sceneId:'bloomsbury-district-chase',sceneRevision:'1',mapId:'bloomsbury',mapRevision:'bloomsbury-p6',courseId:'quad',
+  rulesId:'district-chase',rulesRevision:'1',
+  start:{x:25.8,z:170.2,heading:-.584},
+  zones:[
+    {id:'1',kind:'trigger',name:'UCL 主门',x:-107,z:-27.6,radius:10},
+    {id:'2',kind:'trigger',name:'戈登广场',x:125.2,z:10.4,radius:10},
+    {id:'A',kind:'exit',name:'亨特利街',x:-116.3,z:114,radius:10},
+    {id:'B',kind:'exit',name:'马利特街',x:123.5,z:188.5,radius:10},
   ],
 });
 

@@ -1,4 +1,6 @@
 // @ts-check
+import { yuehaiVenues } from './yuehai-life.js';
+import { londonVenues } from './bloomsbury-life.js';
 
 /** @typedef {'arcade' | 'dining' | 'shop' | 'library' | 'life'} VenueCategory */
 /** @typedef {'morning' | 'noon' | 'evening' | 'night'} VenuePeriod */
@@ -84,6 +86,8 @@ function venue(spec) {
 
 /** @type {Readonly<Record<string, readonly MapVenueSpec[]>>} */
 export const MAP_VENUE_SPECS = Object.freeze({
+  bloomsbury: Object.freeze(londonVenues.map(venue)),
+  yuehai: Object.freeze(yuehaiVenues.map(venue)),
   whut: Object.freeze([
     venue({
       id: 'dila-dx',
@@ -860,15 +864,20 @@ export function recordVenuePurchase(ledger, entry) {
   return ledger;
 }
 
-/** @param {VenueLedger | undefined} ledger @param {boolean} en */
-export function venueLedgerSummary(ledger, en) {
+/** @param {string} mapId @param {number} amount */
+export function venueAmount(mapId,amount){
+  return mapId==='bloomsbury' ? '£'+amount.toFixed(2) : '¥'+amount;
+}
+
+/** @param {VenueLedger | undefined} ledger @param {boolean} en @param {string} [mapId] */
+export function venueLedgerSummary(ledger, en, mapId='') {
   const purchases = ledger?.purchases ?? [];
   const total = purchases.reduce((sum, item) => sum + (Number(item.price) || 0), 0);
   const count = purchases.length;
   const text = !count
     ? ''
     : en
-      ? `Spent ¥${total} today (${count} item${count === 1 ? '' : 's'}).`
-      : `今日消费 ¥${total}（${count} 项）。`;
+      ? `Spent ${venueAmount(mapId,total)} today (${count} item${count === 1 ? '' : 's'}).`
+      : `今日消费 ${venueAmount(mapId,total)}（${count} 项）。`;
   return { count, total, text };
 }

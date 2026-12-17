@@ -1,4 +1,33 @@
 // @ts-check
+import { posix } from 'node:path';
+
+/** Check the local inline links and heading fragments used by the development guides.
+ * @param {string} file
+ * @param {string} markdown
+ * @param {(path:string)=>boolean} exists
+ * @param {(path:string)=>string} read
+ * @returns {string[]}
+ */
+export function brokenGuideLinks(file, markdown, exists, read) {
+  const missing = new Set();
+  const headings = new Map();
+  for (const [, link] of markdown.matchAll(/\]\(([^\s()]+)\)/g)) {
+    if (/^(?:[a-z]+:|\/\/)/i.test(link)) continue;
+    const [name, fragment] = link.split('#');
+    const target = name ? posix.join(posix.dirname(file), name) : file;
+    if (target.startsWith('../') || !exists(target)) {
+      missing.add(link);
+    } else if (fragment && target.endsWith('.md')) {
+      if (!headings.has(target)) {
+        const titles = read(target).matchAll(/^#{1,6} +(.+)$/gm);
+        headings.set(target, new Set(Array.from(titles, ([, title]) =>
+          title.trim().toLowerCase().replace(/[^\p{L}\p{N} _-]/gu, '').replaceAll(' ', '-'))));
+      }
+      if (!headings.get(target).has(fragment)) missing.add(link);
+    }
+  }
+  return [...missing];
+}
 
 /** Preserve individual opt-ins in legacy UI, rendering and map files.
  * @param {string[]} files @param {(file:string)=>[string|null,string|null]} read */

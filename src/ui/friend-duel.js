@@ -1,5 +1,6 @@
 import { getActiveCampus, worldState } from '../core/state.js';
 import { mapDefinition } from '../data/maps.js';
+import { validSoloBuild } from '../data/solo-budget.js';
 import { knownRaceEnvironmentKey, matchRecordedEnvironment, readRaceEnvironmentKey } from '../race/environment-key.js';
 import { hasSeedCourses, isWeeklySeed, weeklySeed } from '../race/seed-code.js';
 import {
@@ -9,11 +10,12 @@ import {
 } from '../replay/ghost.js';
 import { replayFromArchivedGhost } from '../replay/ghost-replay.js';
 import { vehicleChoices } from '../ride/vehicles.js';
+import { selectedBudgetClass } from '../ride/budget.js';
 import { weatherChoices } from '../render/atmosphere.js';
 import { captureRideEnvironment, WIND_LABELS } from '../world/environment.js';
 import { campuses, coursesByCampus } from '../world/scene-builder.js';
 import { courseTitle, message, setLabel as setText, setText as setRawText, translate } from './language.js';
-import { ghostLabel } from './presentation-text.js';
+import { budgetLabel, ghostLabel } from './presentation-text.js';
 
 function friendEnvironmentLabel(key) {
   const { weather, wind, trafficMode, collision } = readRaceEnvironmentKey(key);
@@ -139,7 +141,7 @@ export function createFriendDuelController({
   async function friendScoreConditions(score) {
     const environment = knownRaceEnvironmentKey(score.environment);
     const fallback = {
-      environment, mapRevision: null, rulesRevision: null, rulesIssue: '',
+      environment, mapRevision: null, rulesRevision: null, rulesIssue: '', budgetClass: 'open',
       compatibility: environment ? 'older-layout' : 'unverified',
     };
     try {
@@ -148,8 +150,12 @@ export function createFriendDuelController({
       if (course?.campus !== score.campus || course.id !== score.courseId || course.layout !== score.layout ||
           knownRaceEnvironmentKey(course.environment) !== environment) return fallback;
       const activeRevision = mapDefinition(course.campus)?.mapRevision;
+      if (course.budgetClass !== undefined && !validSoloBuild(score.vehicle, replay.rider?.parts, course.budgetClass)) {
+        return { ...fallback, compatibility: 'incompatible-rules', rulesIssue: '预算未核实' };
+      }
       const conditions = {
         ...fallback,
+        budgetClass: course.budgetClass ?? 'open',
         mapRevision: typeof course.mapRevision === 'string' ? course.mapRevision : activeRevision,
         rulesRevision: typeof course.rulesRevision === 'string' ? course.rulesRevision : null,
         rulesIssue: friendGhostRulesIssue(course.rulesRevision),
@@ -158,6 +164,7 @@ export function createFriendDuelController({
         return { ...conditions, compatibility: 'older-map' };
       }
       if (conditions.rulesIssue) return { ...conditions, compatibility: 'incompatible-rules' };
+      if (conditions.budgetClass !== selectedBudgetClass()) return { ...conditions, compatibility: 'different-budget' };
       if (!environment) return conditions;
       const event = resolveFriendGhostCourse(course, replay.run?.splits?.length);
       if (event) {
@@ -192,7 +199,7 @@ export function createFriendDuelController({
     for (const [index, score] of scores.entries()) {
       const { layout } = score;
       const group = conditions[index];
-      const key = JSON.stringify([layout, group.environment, group.mapRevision, group.rulesRevision, group.compatibility]);
+      const key = JSON.stringify([layout, group.environment, group.mapRevision, group.rulesRevision, group.budgetClass, group.compatibility]);
       if (!groups.has(key)) groups.set(key, { ...group, layout, scores: [] });
       groups.get(key).scores.push(score);
     }
@@ -202,17 +209,19 @@ export function createFriendDuelController({
     const playableIds = new Set(rankedGroups.filter(group => playableEnvironment(group.compatibility)).flatMap(group => group.scores.map(score => score.id)));
     selectedFriendIds = selectedFriendIds.filter(id => playableIds.has(id));
     updateFriendMultiBar();
-    for (const { layout, environment, mapRevision, rulesRevision, rulesIssue, scores: groupScores, compatibility } of rankedGroups) {
+    for (const { layout, environment, mapRevision, rulesRevision, rulesIssue, budgetClass, scores: groupScores, compatibility } of rankedGroups) {
       const title = document.createElement('h3');
       title.textContent = compatibility === 'unverified' ? message`环境未核实 布局 ${layout}` :
         compatibility === 'older-map' ? message`旧版地图修订 ${mapRevision} 布局 ${layout}` :
           compatibility === 'incompatible-rules' ? [translate(rulesIssue), rulesRevision, message`布局 ${layout}`].filter(Boolean).join(' ') :
+            compatibility === 'different-budget' ? translate('请在车库切换预算档') :
             compatibility === 'older-layout' ? message`旧版布局 ${layout}` :
               compatibility === 'matched' ? message`当前环境 布局 ${layout}` :
                 compatibility === 'recorded-seeds' ? message`沿用影子的联机种子 布局 ${layout}` : message`不同环境 布局 ${layout}`;
       if (compatibility !== 'incompatible-rules' && (rulesIssue || rulesRevision === null)) {
         title.textContent += ' ' + translate(rulesIssue || '规则未核实');
       }
+      title.textContent = budgetLabel(budgetClass) + ' · ' + title.textContent;
       if (environment) title.textContent += ' ' + friendEnvironmentLabel(environment);
       ui.friendScores.append(title);
       const list = document.createElement(environment ? 'ol' : 'ul');
@@ -292,6 +301,7 @@ export function createFriendDuelController({
   }
 
   function friendEnvironmentError(event, opponents) {
+    if (opponents.some(opponent => opponent.budgetClass !== selectedBudgetClass())) return '请在车库切换预算档';
     const environment = opponents[0]?.environment;
     if (!environment || opponents.some(opponent => !opponent.environment)) return '影子的环境未核实，无法用于对战。';
     if (opponents.some(opponent => opponent.environment !== environment)) return '群跑需赛道布局、规则和环境一致。';
@@ -342,7 +352,8 @@ export function createFriendDuelController({
 
   function showFriendStartMismatch() {
     openFriendDialog();
-    const label = '环境不同，无法对战。';
+    const label = race.opponent && (race.opponent.budgetClass ?? 'open') !== selectedBudgetClass()
+      ? '请在车库切换预算档' : '环境不同，无法对战。';
     if (ui.friendDialog.open) {
       setText(ui.friendStatus, label);
       return;
@@ -362,6 +373,10 @@ export function createFriendDuelController({
     const error = friendEnvironmentError(primary.event, [primary.opponent, ...extras]);
     if (error) {
       if (!archive) throw new GhostFileError(error);
+      if (primary.opponent.budgetClass !== selectedBudgetClass()) {
+        void archiveUnmatchedGhost(ghost, '影子的预算档不同，已存入档案。请在车库切换预算档。');
+        return;
+      }
       void archiveUnmatchedGhost(ghost, primary.opponent.environment ? '影子的环境与当前设置不同，已存入档案。' : '影子的环境未核实，已存入档案。');
       return;
     }
@@ -467,7 +482,8 @@ export function createFriendDuelController({
     if (race.phase !== 'done' || !race.lastRun || race.lastRun.unranked) return;
     const ghost = makeGhostFile(race.event, race.lastRun, driverProfile);
     const filename = ghost.rider.name.replace(/[<>:"/\\|?*]/g, '_') + '-' +
-      (ghost.course.seed ?? ghost.course.id) + '-' + timeLabel(ghost.run.time).replaceAll(':', '-') + '.ghost.json';
+      (ghost.course.seed ?? ghost.course.id) + '-' + (ghost.course.budgetClass ?? 'open') + '-' +
+      timeLabel(ghost.run.time).replaceAll(':', '-') + '.ghost.json';
     const url = URL.createObjectURL(new Blob([JSON.stringify(ghost)], { type: 'application/json' }));
     const link = document.createElement('a');
     link.href = url;

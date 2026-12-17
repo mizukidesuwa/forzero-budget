@@ -63,7 +63,6 @@ export async function makeMapAuthorKit(version) {
   }
   const html = await makeMapEditorPage();
   const guide=(await readFile(join(root,'src/world/maps/UGC.md'),'utf8'))
-    .replaceAll('../../../scripts/fixtures/phone-story.json','phone-story.json')
     .replaceAll('../../ui/phone/','src/ui/phone/');
   const data = [
     ['README.md',guide],
@@ -74,7 +73,6 @@ export async function makeMapAuthorKit(version) {
     ['package.json', encode({ private: true, type: 'module' })],
   ];
   const sources = [
-    ['phone-story.json','scripts/fixtures/phone-story.json'],
     ['src/ui/phone/shell.js','src/ui/phone/shell.js'],
     ['src/ui/phone/ride-apps.js','src/ui/phone/ride-apps.js'],
     ...releaseMapPacks.map(file => [file, join(releaseMapDirectory, file)]),

@@ -127,7 +127,7 @@ function registerPackage(pack, prepared) {
     },
     fixedCourses: pack.courses.map(course => course.id),
     online: ['fixed'],
-    recordPrefix: key + ':',
+    recordPrefix: key + ':', packageMap: true,
   }, { makeCurrent: !mapDefinition(pack.id) });
   registerCampus(pack.id, scene.provider, pack.mapRevision);
 }

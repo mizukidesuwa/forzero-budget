@@ -63,6 +63,7 @@ export const terrainContactRules = Object.freeze({
   maxPitch: .48,
   contactTravel: .065,
   contactSlop: .002,
+  restHeightEpsilon: 1e-6,
   pavedOffset: ROAD_Y + .002,
   looseOffset: -.006,
   offsetRate: 13,

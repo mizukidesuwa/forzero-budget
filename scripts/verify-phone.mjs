@@ -1,4 +1,4 @@
-import {readFile} from 'node:fs/promises';
+import {visitContract} from './fixtures/visit-contract.mjs';
 import {createCareerStore} from '../src/race/career-store.js';
 import {createCareerRunner} from '../src/race/career-runner.js';
 import {loadStoryPackage} from '../src/race/story-package.js';
@@ -31,9 +31,9 @@ phone.dispose();
 assert.equal(opened,2);
 assert.equal(cleaned,2);
 assert.ok(!live()&&!phone.open({id:'test'}));
-const spec=JSON.parse(await readFile(new URL('./fixtures/phone-story.json',import.meta.url)));
-const content={apps:['map','messages','schedule'],map:(id,rev)=>id==='szu'&&rev==='2.6.6',
-  landmark:p=>p.landmarkId==='huidian-north'};
+const spec=visitContract();
+const content={apps:['map','messages','schedule'],map:(id,rev)=>id==='tai-tam-tuk'&&rev==='4',
+  landmark:p=>p.landmarkId==='pump-hall'};
 const story=loadStoryPackage(spec,content);
 const store=createCareerStore({id:'rehearsal',storage:null});
 const make=runId=>createCareerRunner({story,store,runId,startActivity:()=>({reason:'request-rejected'})});
@@ -61,7 +61,7 @@ for(const [mutate,reason] of [
 assert.throws(()=>loadStoryPackage(whutStory(scheduleDay(0,12)),{...content,map:()=>true,landmark:()=>true}),/校内任务/);
 assert.equal(loadStoryPackage({...spec,id:'whut-day'},content).id,'whut-day');
 const token=runner.readView().viewId;
-assert.ok(runner.readThread(token,'photo'));
+assert.ok(runner.readThread(token,'qa'));
 assert.ok(!runner.reply(token,'invite','yes'));
 const resumed=make('inbox');
 const next=resumed.readView().viewId;
@@ -73,10 +73,10 @@ assert.deepEqual(store.read(),answered);
 const attempt=resumed.preview(resumed.readView().viewId);
 assert.ok(resumed.simulate(attempt.attemptId,'cancelled',{}));
 assert.equal(resumed.readView().nodeId,'retry');
-assert.ok(!resumed.simulate(attempt.attemptId,'completed',{landmarkId:'huidian-north'}));
+assert.ok(!resumed.simulate(attempt.attemptId,'completed',{landmarkId:'pump-hall'}));
 assert.ok(resumed.choose(resumed.readView().viewId,'retry'));
 const retry=resumed.preview(resumed.readView().viewId);
-assert.ok(resumed.simulate(retry.attemptId,'completed',{landmarkId:'huidian-north'}));
+assert.ok(resumed.simulate(retry.attemptId,'completed',{landmarkId:'pump-hall'}));
 assert.equal(resumed.readView().nodeId,'face');
 assert.equal(resumed.readView().mail.letters.filter(m=>m.id==='where').length,1);
 const expired=make('old');

@@ -3,7 +3,8 @@ import { menuMapNames } from '../data/interface.js';
 import { supportsRouteSource } from '../data/maps.js';
 import { courseMedalSummary } from '../race/records.js';
 import { vehicleChoices } from '../ride/vehicles.js';
-import { workshopBudget } from '../ride/budget.js';
+import { selectedBudgetClass, workshopBudget } from '../ride/budget.js';
+import { budgetLabel } from './presentation-text.js';
 import { drawTrace } from './course-trace.js';
 import { bindGroupKeys } from './control-groups.js';
 import { courseTitle, getLanguage, setLabel, setText, translate } from './language.js';
@@ -45,8 +46,7 @@ export function installMenus(race, actions) {
       const hasRoutes = supportsRouteSource(campus, 'network');
       const vehicle = translate(vehicleChoices[/** @type {keyof typeof vehicleChoices} */ (race.rider.vehicle)].name);
       const { total, limit } = workshopBudget(race);
-      const budget = limit === null ? lang('已用 ', 'Spent ') + '¥' + total :
-        lang('剩余 ', 'Left ') + '¥' + (limit - total);
+      const budget = '¥' + total + ' / ' + (limit === null ? lang('不限', 'Open') : '¥' + limit);
       el('roomWarning').hidden = !online;
       button('raceCenter').disabled = locked;
       button('bikeButton').disabled = active;
@@ -76,7 +76,9 @@ export function installMenus(race, actions) {
       setText(el('homeRoom'), online ? lang('房间内', 'In room') : '');
       setText(el('homeStory'), campus === 'whut' ? el('schoolStart').textContent : translate('武理的一天'));
       setText(el('homeCourse'), courseTitle(race.event));
-      setText(el('homeBest'), translate('个人最佳') + '  ' + (race.best == null ? '—' : actions.timeLabel(race.best)));
+      const best = locked ? race.best : race.previewBest()?.time;
+      setText(el('homeBest'), budgetLabel(locked && race.recordBudget ? race.recordBudget : selectedBudgetClass()) + ' · ' +
+        translate('个人最佳') + '  ' + (best == null ? '—' : actions.timeLabel(best)));
       setText(el('rcCurrentBuild').querySelector('b'), vehicle);
       setText(el('rcCurrentBuild').querySelector('small'), budget);
       if (pane === home) {
@@ -153,7 +155,10 @@ export function installMenus(race, actions) {
   }
   for (const group of [home, ...menu.querySelectorAll('.menu-list')]) bindGroupKeys(group, 'button', 'both');
   button('rcCurrentBuild').onclick = () => actions.openGarage();
-  button('menuGuide').onclick = () => actions.openGuide();
+  button('menuGuide').onclick = () => {
+    button('menuGuide').focus({preventScroll:true});
+    actions.openGuide();
+  };
   button('manageContent').onclick = () => actions.openContentFiles();
   button('menuRestart').onclick = () => actions.restartTrial();
   button('menuRecover').onclick = () => { dismiss(); actions.recoverTrial(); };

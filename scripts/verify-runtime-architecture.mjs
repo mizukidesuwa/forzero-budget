@@ -1,5 +1,6 @@
 import { uploadRidingScene } from '../src/render/scene-upload.js';
 import { registerTravelActivity } from '../src/runtime/travel-activity.js';
+import { readStop, rememberStop, resumeStop } from '../src/runtime/resume-ride.js';
 import { activityRoute, mapContent, storyContent } from '../src/runtime/content-catalog.js';
 import { routeRefForCourse } from '../src/world/route-resolver.js';
 import { createWorldLifecycle, rebuildRidingGeometry } from '../src/runtime/world-lifecycle.js';
@@ -52,6 +53,44 @@ import { createModalStack, evaluateStageLocks, routeHotkey } from '../src/ui/sta
 }
 const store = new Map();
 game.setStorage({ getItem:key => store.get(key) ?? null, setItem:(key, value) => store.set(key, value), removeItem:key => store.delete(key) });
+{
+  game.setActiveCampus('whut');
+  game.buildRidingScene('whut');
+  const trial = new game.TimeTrial(game.coursesByCampus.whut[0]);
+  let raw = null;
+  const storage = { getItem: () => raw, setItem: (_,value) => { raw=value; } };
+  trial.freeClock = 445;
+  trial.rider.speed = 8;
+  rememberStop(trial, storage);
+  const stop = readStop(storage);
+  assert.equal(stop?.map, 'whut');
+  assert.equal(stop.clock, 85);
+  assert.equal(resumeStop(trial, { ...stop, revision:'mismatch' }), false);
+  assert.equal(resumeStop(trial, { ...stop, position:[0,99999,0] }), false);
+  assert.equal(trial.rider.speed, 8);
+  assert.ok(resumeStop(trial, stop));
+  assert.equal(trial.rider.speed, 0);
+  assert.equal(trial.freeClock, 85);
+  for (let i=0;i<240;i++) trial.step({});
+  assert.deepEqual(trial.rider.position,stop.position);
+  assert.equal(trial.rider.speed,0);
+  assert.ok(trial.freeClock>85);
+  trial.step({gas:true});
+  assert.equal(trial.rider.parkedOnResume,false);
+  assert.ok(trial.rider.throttle>0);
+  const saved=raw;
+  trial.phase='race';
+  trial.freeClock=18;
+  rememberStop(trial, storage);
+  assert.equal(raw, saved);
+  assert.equal(resumeStop(trial, stop), false);
+  for (const change of [{revision:'mismatch'},{position:[0,0,null]},{clock:-1},{clock:360},{heading:null}]) {
+    raw=JSON.stringify({...stop,...change});
+    assert.equal(readStop(storage), null);
+  }
+  raw='{';
+  assert.equal(readStop(storage),null);
+}
 game.setActiveCampus('szu');
 game.buildRidingScene('szu');
 const event = game.coursesByCampus.szu.find(course => !game.courseIsLoop(course));

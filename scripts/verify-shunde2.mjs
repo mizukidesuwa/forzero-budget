@@ -989,14 +989,18 @@ assert.ok(!foliageVertices.some((nx, i) => i % 11 === 3 && (
   const network = networkForCampus('shunde2');
   const options = { networkFor: () => network, makeNetworkCourse };
   const cases = [
-    [['westEntry', 'westCrossing', 'westPathExit'], 'e11~1,e14~1', 237.5, 3],
+    [['westEntry', 'westCrossing', 'westPathExit'], 'e11~1,e14~1', 237.5, 3, 237.5, 3],
     [['gate', 'westEntry', 'westCrossing', 'westFork', 'dikeVillageFork', 'villageWestMerge', 'villageCrossing', 'villageExit'],
-      'e1~1,e11~1,e12~1,e15~1,e20~1,e18~1,e19~1', 893, 8],
-    [['bridgeNorth', 'eastEntry', 'eastCrossing', 'eastReturn', 'bridgeSouth'], 'e9~1,e22~1,e23~1,e24~1', 212.1, 5],
+      'e1~1,e11~1,e12~1,e15~1,e20~1,e18~1,e19~1', 893, 8, 868, 7],
+    [['bridgeNorth', 'eastEntry', 'eastCrossing', 'eastReturn', 'bridgeSouth'], 'e9~1,e22~1,e23~1,e24~1', 212.1, 5, 199.1, 3],
   ];
-  for (const [nodes, edges, length, gates] of cases) {
+  for (const [nodes, edges, length, gates, workshopLength, workshopCount] of cases) {
     const draft = buildCustomNetworkRoute('shunde2', nodes, network);
     assert.equal(draft.code, 'R1.shunde2.n.shunde2-network-v1.forward.1.' + edges);
+    const published = makeNetworkCourse(draft.route, network, true);
+    assert.ok(Math.abs(published.length-length)<.12);
+    assert.equal(published.gates.length,gates);
+    assert.equal(draft.preview.gates.length,workshopCount);
     for (const direction of ['forward', 'reverse']) {
       const expected = draft.code.replace('.forward.', '.' + direction + '.');
       const decoded = parseRouteCode(expected);
@@ -1006,13 +1010,13 @@ assert.ok(!foliageVertices.some((nx, i) => i % 11 === 3 && (
       assert.equal(routeRefForCourse(event).code, expected);
       assert.equal(resolveRouteRef(route, options).layout, layout);
       assert.equal(resolveRouteRef({ ...route, layout: 'deadbeef' }, options), null);
-      assert.ok(Math.abs(event.length - length) < .12);
-      assert.equal(event.gates.length, gates);
+      assert.ok(Math.abs(event.length - workshopLength) < .12);
+      assert.equal(event.gates.length, workshopCount);
       const run = rideCourse(event, false, 125);
       assert.equal(run.phase, 'done', JSON.stringify(run));
-      assert.equal(run.passed, gates);
+      assert.equal(run.passed, workshopCount);
       console.log('Shunde2 workshop ' + direction + ': ' + event.length.toFixed(1) + ' m, ' +
-        gates + ' gates, ' + (run.elapsed / 1000).toFixed(3) + ' s.');
+        workshopCount + ' gates, ' + (run.elapsed / 1000).toFixed(3) + ' s.');
     }
   }
   for (const [override, error] of [

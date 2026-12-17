@@ -4,6 +4,7 @@ export const MEDAL_LABELS = { author: '紫牌', gold: '金牌', silver: '银牌'
 export const MEDAL_RANKS = { author: 4, gold: 3, silver: 2, bronze: 1, '': 0 };
 
 export const courseVariantRules = { laps: [1, 2, 3], loopTolerance: .6 };
+export const rewindRules = Object.freeze({ seconds:5, samplesPerSecond:10, minimumSeconds:1 });
 
 /** @typedef {'free'|'count'|'race'|'done'} TrialPhase */
 /** @typedef {'reset'|'start'|'go'|'finish'} TrialEvent */
@@ -48,7 +49,6 @@ export const feedbackRules = {
 };
 
 export const workshopAdviceRules = {
-  budget: '400',
   grade: .04,
   minimumDistance: .001,
   minimumShare: { gravel:.20, climb:.18 },

@@ -18,11 +18,14 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ matrix.check == 'multiplayer-host' && 40 || 15 }}
+    timeout-minutes: >-
+      ${{ (matrix.check == 'multiplayer-host' || matrix.check == 'yuehai-browser') && 40 ||
+          (matrix.check == 'bloomsbury-browser' || matrix.check == 'six-preview' ||
+           matrix.check == 'browser' || matrix.check == 'mobile-lifecycle' || matrix.check == 'whut-browser') && 30 || 15 }}
     strategy:
       fail-fast: false
       matrix:
-        check: ${{ fromJSON(inputs.checks) }}
+        include: ${{ fromJSON(inputs.checks) }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -44,16 +47,33 @@ jobs:
           git diff --exit-code "$TAGGED_COMMIT" HEAD -- src server package.json package-lock.json
       - name: Install verification tool dependencies
         if: >-
+          startsWith(matrix.check, 'six-') || startsWith(matrix.check, 'yuehai-') ||
+          startsWith(matrix.check, 'bloomsbury-') ||
           matrix.check == 'harbor-browser' || matrix.check == 'pages-pwa' ||
           matrix.check == 'map-author-editor' || startsWith(matrix.check, 'map-')
         run: npm ci
+      - if: matrix.check == 'six-mobile'
+        run: npm ci --prefix mobile
+      - if: matrix.check == 'six-preview'
+        run: node scripts/build-six.mjs
+      - if: matrix.check == 'yuehai-interactions' || matrix.check == 'yuehai-atlas'
+        run: node scripts/build-yuehai.mjs
       - name: Locate Chrome or Chromium binary
         run: |
           CHROME=$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser)
           test -x "$CHROME"
           echo "CHROME_PATH=$CHROME" >> "$GITHUB_ENV"
-      - run: node scripts/verify-all.mjs --skip-build --check="$CHECK"
+      - name: Run the selected browser session
+        shell: bash
+        run: |
+          args=()
+          if [[ -n "$PART" ]]; then args+=("--part=$PART"); fi
+          node scripts/verify-all.mjs --skip-build --check="$CHECK" "${args[@]}"
         env:
           CHECK: ${{ matrix.check }}
+          PART: ${{ matrix.part }}
           FORZERO_BROWSER_FUNCTIONAL_ONLY: '1'
-          FORZERO_BROWSER_RPC_TIMEOUT_MS: ${{ (inputs.release_tag != '' || matrix.check == 'browser' || matrix.check == 'multiplayer-host' || startsWith(matrix.check, 'map-')) && '120000' || '20000' }}
+          FORZERO_BROWSER_RPC_TIMEOUT_MS: >-
+            ${{ (inputs.release_tag != '' || matrix.check == 'ui' || matrix.check == 'browser' ||
+                matrix.check == 'mobile-lifecycle' || matrix.check == 'ride-presentation' ||
+                matrix.check == 'multiplayer-host' || startsWith(matrix.check, 'map-')) && '120000' || '20000' }}

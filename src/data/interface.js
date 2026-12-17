@@ -17,6 +17,7 @@ export const displayNames = new Map([
   ['碎石连弯 · 提前刹车', '碎石连弯 提前刹车'],
   ['深圳大学 · 粤海校区', '深圳大学粤海校区'],
   ['伦敦 · Bloomsbury', '伦敦 Bloomsbury'],
+  ['伦敦 · UCL', '伦敦 UCL'],
   ['佛山顺德 · 顺峰山公园', '顺峰山公园'],
   ['华南 · 栖霭湖山道', '栖霭湖山道'],
   ['广东工业大学 · 大学城校区', '广东工业大学大学城校区'],
@@ -44,6 +45,10 @@ export const menuMapNames = new Map([
 ]);
 
 export const interfaceScale = Object.freeze({ min: 50, max: 150, step: 5, normal: 100 });
+/** @param {unknown} value */
+export function knownHudDetail(value) {
+  return value==='compact'||value==='detailed'?value:'auto';
+}
 export const soundVolumeRange = Object.freeze({ min: 0, max: 100, step: 1, defaultValue: 100 });
 export const preferredAudioSampleRate = 48000;
 
@@ -60,6 +65,7 @@ export const cameraViews = Object.freeze({
   third: { tag: '3P', label: '第三人称' },
   first: { tag: '1P', label: '第一人称' },
   second: { tag: '2P', label: '第二人称（前方回看）' },
+  side: { tag: 'SIDE', label: '侧面跟拍' },
 });
 
 /** @param {unknown} value @returns {keyof typeof cameraViews} */
@@ -78,6 +84,16 @@ export const alternateCamera = Object.freeze({
     tuckDrop: .12, standRise: .05, response: 10,
   }),
   second: { forward: 6, side: .7, height: 2.65, lookHeight: 1.30 },
+  // The opening still and the tracking shot share one landscape composition.
+  side: Object.freeze({
+    forward: 2.35, distance: 8.9, height: 4.15, lookHeight: 1.64, across: -3.12,
+    lookAhead: -1.05, portraitLookAhead: -.80, fov: .81, portraitFov: .88,
+    lead: 1.32, portraitLead: .33, leadSpeed: 12,
+    turnResponse: 7, maxLag: .28, recovery: 3.2, focusHeight: 1.02, treeMargin: .31,
+    clearanceLift: .8, portraitLift: 2.7,
+    advanceSeconds: .4, advanceLimit: 6, approachRate: 1.85, obstacleMargin: .85,
+    previewDrop: .56, previewMinArm: .40, maxTurnRate: 1.5,
+  }),
   third: Object.freeze({
     distance: 6.3, portraitDistance: 6.7, height: 3.05, shoulder: .94,
     lookAhead: 5.0, lookHeight: 1.82,

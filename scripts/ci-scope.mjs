@@ -3,10 +3,13 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { checkTypeDirectives } from './lib/source-contracts.mjs';
+import { browserJobs } from './lib/ci-browser.mjs';
 import { allChecks, checks, distinctChecks, localPerformanceChecks, releaseBrowserChecks, staticChecks } from './verification-catalog.mjs';
-import { verificationModules } from './verification-modules.mjs';
+import { developmentModules, verificationModules } from './verification-modules.mjs';
 
-const git = (...args) => execFileSync('git', args, { encoding: 'utf8' });
+const git = (...args) => execFileSync('git', args, {
+  cwd: new URL('../', import.meta.url), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+});
 const version = /^\d+\.\d+\.\d+$/;
 const commitHash = /^[a-f0-9]{40}$/;
 const releaseTag = /^v\d+\.\d+\.\d+$/;
@@ -15,9 +18,9 @@ const activeCode = /^(?:src\/.*\.(?:js|cjs|css|html)|server\/(?!verify\.mjs$).*\
 const planFiles = new Set([
   'scripts/ci-scope.mjs', 'scripts/verification-catalog.mjs', 'scripts/verification-modules.mjs',
   'scripts/verify-ci-scope.mjs', 'scripts/verify-hygiene.mjs', 'scripts/verify-reviewed-source.mjs',
-  'scripts/verify-all.mjs', 'scripts/verify-runtime-parity.mjs', 'scripts/serve-phone.mjs',
+  'scripts/verify-runtime-parity.mjs', 'scripts/serve-phone.mjs',
 ]);
-const lintSettings = /^(?:eslint\.config\.mjs|jsconfig\.json|scripts\/lib\/source-contracts\.mjs)$/;
+const lintSettings = /^(?:eslint\.config\.mjs|jsconfig\.json|scripts\/lib\/(?:runtime-packages|source-contracts)\.mjs)$/;
 const packList = /^export const releaseMapPacks = Object\.freeze\(\[(?:'(?:[\w.-]+\.json)'(?:, )?)*\]\);$/m;
 const saveHistory = "const desktopSaveVersions = [";
 
@@ -29,6 +32,11 @@ for (const id of allChecks) {
   testFiles.set(file, entries);
 }
 for (const [file, ids] of Object.entries({
+  'scripts/lib/ci-browser.mjs': ['verification-summary', 'browser', 'bloomsbury-browser', 'yuehai-browser'],
+  'scripts/fixtures/phone-story.json': ['phone', 'phone-browser'],
+  'scripts/fixtures/whut-play.html': ['whut', 'whut-browser'],
+  'scripts/build-whut-preview.mjs': ['whut', 'whut-browser'],
+  'scripts/verify-whut-motion.mjs': ['whut', 'whut-browser', 'touch-travel'],
   'scripts/verify-properties.mjs': ['properties', 'mutations'],
   'scripts/verify-data.mjs': ['data'],
   'scripts/verify-maps.mjs': ['maps'],
@@ -125,12 +133,13 @@ export function planVerification(files, read = () => [null, null], { release = f
     const packListOnly = file === 'scripts/build-manifest.mjs' && matchesAfterRedacting(...read(file), packList);
     const owners = packListOnly ?
       verificationModules.filter(entry => ['map-packs', 'published-maps'].includes(entry.name)) :
-      verificationModules.filter(entry => entry.paths.test(file));
+      [...verificationModules, ...developmentModules].filter(entry => entry.paths.test(file));
     if (owners.length === 0) {
       if (!test && !file.startsWith('.github/')) unknown.push(file);
       continue;
     }
     sourceChanged ||= activeCode.test(file);
+    lint ||= owners.some(entry => developmentModules.includes(entry) || entry.name === 'verification-summary');
     for (const entry of owners) {
       modules.add(entry.name);
       if (release) {
@@ -166,7 +175,7 @@ export function planVerification(files, read = () => [null, null], { release = f
 
 function readAt(ref, file) {
   try {
-    return ref ? git('show', ref + ':' + file) : readFileSync(file, 'utf8');
+    return ref ? git('show', ref + ':' + file) : readFileSync(new URL('../' + file, import.meta.url), 'utf8');
   } catch (error) {
     if (error.status === 128 || error.code === 'ENOENT') return null;
     throw error;
@@ -196,7 +205,51 @@ async function latestPublishedBase(target) {
   return source;
 }
 
+// Both the CI job and local --changed must account for deleted, renamed and untracked files.
+function gitScope(base, target, release, full) {
+  let files = [];
+  if (base) {
+    if (!commitHash.test(base)) throw Error('Invalid comparison commit');
+    files = git('diff', '--no-renames', '--name-only', '-z', base, ...(target ? [target] : []), '--').split('\0').filter(Boolean);
+    if (!release) {
+      const directives = git('diff', '--name-only', '-z', '--diff-filter=M', '-G@ts-check', base, ...(target ? [target] : []),
+        '--', 'src/*.js', 'src/*.cjs', 'server/*.cjs', 'server/*.mjs', 'scripts/*.mjs').split('\0').filter(Boolean);
+      checkTypeDirectives(directives, file => [readAt(base, file), readAt(target, file)]);
+    }
+    if (!target) files.push(...git('ls-files', '--others', '--exclude-standard', '-z').split('\0').filter(Boolean));
+  }
+  const plan = planVerification(files, file => [readAt(base, file), readAt(target, file)], {
+    release, full: !base || full,
+  });
+  return { base, files, plan };
+}
+
+/** @param {string} [ref] */
+export function workTreeScope(ref = 'HEAD') {
+  if (!ref) throw Error('Provide a Git base for the local work tree');
+  return gitScope(git('rev-parse', '--verify', '--end-of-options', ref + '^{commit}').trim(), undefined, false, false);
+}
+
+/**
+ * Keep small diffs in one process. Large plans fan out by independent suites
+ * so a failing group can be rerun without replaying unrelated simulations.
+ * @param {string[]} node @returns {{suite:string, checks:string[]}[]}
+ */
+export function sourceBatches(node) {
+  if (node.length < 16) return [{suite:'source', checks:node}];
+  const suites = new Map();
+  for (const id of node) {
+    const suite = /^(?:yuehai(?:-|$)|bloomsbury$|six-hlod$)/.test(id) ? 'cities' :
+      /^(?:campus|whut|dynamic-campus$)/.test(id) ? 'campuses' :
+      /^(?:map|assets?$|asset-authoring$|tai-tam-tuk$|render-visibility$)/.test(id) ? 'maps' : 'source';
+    if (!suites.has(suite)) suites.set(suite, []);
+    suites.get(suite).push(id);
+  }
+  return Array.from(suites, ([suite, checks]) => ({suite, checks}));
+}
+
 async function main() {
+  const started = Math.floor(Date.now() / 1000);
   const args = process.argv.slice(2);
   const local = args.find(arg => arg.startsWith('--base='))?.slice('--base='.length);
   const tag = process.env.FORZERO_RELEASE_TAG;
@@ -211,25 +264,26 @@ async function main() {
     target = git('rev-parse', 'refs/tags/' + tag + '^{commit}').trim();
     base = await latestPublishedBase(target);
   }
-  let files = [];
-  if (base) {
-    if (!commitHash.test(base)) throw Error('Invalid comparison commit');
-    files = git('diff', '--no-renames', '--name-only', '-z', base, ...(target ? [target] : []), '--').split('\0').filter(Boolean);
-    if (!tag) {
-      const directives = git('diff', '--name-only', '-z', '--diff-filter=M', '-G@ts-check', base, ...(target ? [target] : []),
-        '--', 'src/*.js', 'src/*.cjs', 'server/*.cjs', 'server/*.mjs', 'scripts/*.mjs').split('\0').filter(Boolean);
-      checkTypeDirectives(directives, file => [readAt(base, file), readAt(target, file)]);
-    }
-    if (!target) files.push(...git('ls-files', '--others', '--exclude-standard', '-z').split('\0').filter(Boolean));
-  }
-  const plan = planVerification(files, file => [readAt(base, file), readAt(target, file)], {
-    release: Boolean(tag), full: !base || args.includes('--full'),
-  });
+  const { plan } = gitScope(base, target, Boolean(tag), args.includes('--full'));
   console.log('Verification plan for ' + (target ?? 'working tree') + ' against ' + (base ?? 'no known baseline'));
   console.log(JSON.stringify(plan, null, 2));
   const output = process.env.GITHUB_OUTPUT;
   if (output) {
-    for (const name of ['node', 'browser', 'windows', 'build', 'lint', 'tools']) {
+    const sessions = browserJobs(plan.browser);
+    const batches = sourceBatches(plan.node);
+    const budget = tag ? 20 : plan.full || plan.node.length >= 16 || plan.browser.length >= 8 ? 15 : 5;
+    appendFileSync(output, 'started=' + started + '\nbudget=' + budget + '\n');
+    appendFileSync(output, 'browser=' + JSON.stringify(sessions) + '\n');
+    appendFileSync(output, 'batches=' + JSON.stringify(batches) + '\n');
+    if (process.env.GITHUB_STEP_SUMMARY) {
+      appendFileSync(process.env.GITHUB_STEP_SUMMARY, [
+        '### 验证计划',
+        `目标 ${budget} 分钟 · Node ${plan.node.length} 项 · 浏览器 ${plan.browser.length} 项分为 ${sessions.length} 组 · Windows ${plan.windows.length} 项`,
+        plan.full ? `全量检查，${plan.unknown.length} 个未登记路径。详见选测日志。` : '按变更文件选测。',
+        '',
+      ].join('\n'));
+    }
+    for (const name of ['node', 'windows', 'build', 'lint', 'tools']) {
       appendFileSync(output, name + '=' + JSON.stringify(plan[name]) + '\n');
     }
   }

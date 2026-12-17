@@ -31,9 +31,9 @@ function corridor(graph,via) {
 }
 
 /** @param {string} campus @param {Graph} graph
- * @param {(kind:Kind,distant:Shape)=>Models} makeModels @param {Shape} distant */
-export function buildDistrict(campus,graph,makeModels,distant) {
-  const plan=districts[campus];
+ * @param {(kind:Kind,distant:Shape)=>Models} makeModels @param {Shape} distant
+ * @param {import('../data/campus-events.js').EncounterDistrict} [plan] */
+export function buildDistrict(campus,graph,makeModels,distant,plan=districts[campus]) {
   if(!plan || !graph) return null;
   const cone=new Shape();
   emitCampusSignal({kind:'cone'},{shape:cone});
@@ -50,7 +50,7 @@ export function buildDistrict(campus,graph,makeModels,distant) {
   }
   /** @param {string[]} choices */
   const routes=choices=>choices.map(via=>corridor(graph,via));
-  return {campus,cone,meshes,fleet,sites:plan.sites.map(site=>({...site,...corridor(graph,site.via)})),
+  return {campus,cone,meshes,fleet,leftHand:plan.leftHand,sites:plan.sites.map(site=>({...site,...corridor(graph,site.via)})),
     trips:plan.trips.map(routes),gates:plan.gates.map(routes),deckAt:graph.deckAt};
 }
 
@@ -185,6 +185,13 @@ export function planEvents(district,mode,seed,gates,spawn,countdown) {
     const period=duration+wave.cooldown;
     const groups=Math.max(1,Math.floor(duration/cycle));
     for(let i=0;i<groups;i++) add(batch.map(a=>({...a,action:{...a.action,group:i},timetable:{...a.timetable},start:a.start+i*period/groups})),period);
+  }
+  // Plans use unsigned distances from the centre. Mirror the entire
+  // manoeuvre, including the cone taper and return, for left-hand traffic.
+  if(district.leftHand) for(const actor of fleet) {
+    actor.action.lane=-actor.action.lane;
+    actor.action.shift=-actor.action.shift;
+    actor.offset=actor.action.lane;
   }
   return fleet;
 }

@@ -1,3 +1,4 @@
+import '../../../data/retired-maps.js';
 import { mapDefinition } from '../../../data/maps.js';
 import { indexStreets, street } from '../../geometry.js';
 

@@ -19,11 +19,13 @@ export const graphicsPresets = Object.freeze({
     farShadow: 1536, mirrorScale: .44, mirrorEdge: 640, mirrorHz: 30 }),
   clear: Object.freeze({ effects: 'full', propDistance: 134, propFade: [96, 128], propShadowDistance: 44, propDensity: 1,
     farShadow: 2048, mirrorScale: .625, mirrorEdge: 960, mirrorHz: 60 }),
+  ultra: Object.freeze({ effects: 'full', propDistance: 188, propFade: [142, 182], propShadowDistance: 68, propDensity: 1,
+    nearShadow: 2560, farShadow: 3072, mirrorScale: .875, mirrorEdge: 1600, mirrorHz: 120 }),
 });
 
 /** @param {unknown} value @returns {keyof typeof graphicsPresets} */
 export function knownGraphicsQuality(value) {
-  return value === 'economy' || value === 'clear' ? value : 'standard';
+  return value === 'economy' || value === 'clear' || value === 'ultra' ? value : 'standard';
 }
 
 /** @param {{ resolution?: unknown, fixedShortEdge?: unknown, aa?: unknown, graphicsQuality?: unknown }} [saved] */

@@ -1,9 +1,8 @@
 // @ts-check
+import { workshopDurationMs } from '../data/routes.js';
 import { getPreferences } from '../core/state.js';
 import { knownWeather, rideWeather } from '../data/weather.js';
-import { raceEnvironmentKey } from '../race/environment-key.js';
-import { checkpointRecordKey, loadBest, vehicleBenchmark } from '../race/records.js';
-import { captureRideEnvironment } from '../world/environment.js';
+import { vehicleBenchmark } from '../race/records.js';
 import { drawTrace } from './course-trace.js';
 import { courseDescription, courseTitle, getLanguage, message, setText, translate } from './language.js';
 
@@ -35,10 +34,7 @@ export function createCoursePreview(race, timeLabel, refresh) {
     const en = getLanguage() === 'en', base = event.baseCourse ?? event;
     const vehicle = race.entryVehicle;
     const original = event === race.event;
-    const environment = original ? race.previewEnvironmentKey : raceEnvironmentKey(event, captureRideEnvironment(event));
-    const best = original ? race.best :
-      (race.sessionRecords.get(checkpointRecordKey(event, vehicle, environment)) ??
-        loadBest(event, vehicle, environment, undefined, false))?.time;
+    const best = race.previewBest(event)?.time;
     const gold = timeLabel(original ? race.medalTimes.gold : vehicleBenchmark(event, vehicle).medals.gold);
     const count = event.stages?.length ?? event.gates.length - 2;
     picker.value = event.id;
@@ -47,12 +43,13 @@ export function createCoursePreview(race, timeLabel, refresh) {
       (en ? 'Custom course' : '自选赛道'));
     const weather = knownWeather(event.environment?.weather ?? getPreferences().weather);
     const gain = event.elevation?.gain;
-    setText(el('rcConditions'), translate(rideWeather[weather].name) +
+    setText(el('rcConditions'), (weather === 'cycle' ? (en ? 'Shower at 0:15 · Clears at 1:17' : '约 15 秒起雨 · 1 分 17 秒雨停') : translate(rideWeather[weather].name)) +
       (gain ? (en ? '  Ascent ' : '　爬升 ') + gain.toFixed(1) + ' m' : ''));
     setText(el('rcCourseTitle').firstElementChild, courseTitle(base));
     setText(el('rcCourseTitle').lastElementChild, courseTitle(event).slice(courseTitle(base).length));
     setText(el('courseBrief'), courseDescription(event));
-    setText(el('courseFacts'), event.stages ? message`${(event.length/1000).toFixed(2)} 公里` : message`${Math.round(event.length)} 游戏米`);
+    setText(el('courseFacts'), event.networkEdges ?
+      message`${(event.length/1000).toFixed(2)} 公里 · 限时 ${workshopDurationMs(event.length)/60000} 分钟` : event.stages ? message`${(event.length/1000).toFixed(2)} 公里` : message`${Math.round(event.length)} 游戏米`);
     setText(el('goldGoal'), event.stages ? message`${count} 个赛段，金牌 ${gold}` : message`${count} 个检查点，金牌 ${gold}`);
     setText(el('best'), best == null ? '—' : timeLabel(best));
     drawTrace(el('courseTrace'), event);

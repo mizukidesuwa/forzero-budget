@@ -58,6 +58,32 @@ function riderAt(query, { x, y = ROAD_Y, z = 0, heading = 0, speed = 6, vehicle 
   return rider;
 }
 
+// The chassis is still settling into a changing grade when the wheels stop.
+// Continued brake input must hold the same XYZ even as the pitch filter settles.
+{
+  let rise=0;
+  const road=terrain('test-brake-curve',(x,z)=>.018*x*x+.015*z+rise);
+  const rider=riderAt(road,{x:0,heading:-.15,speed:3,vehicle:'bike'});
+  rider.yawRate=.04;
+  const braking={...drive,gas:false,brake:true};
+  for(let i=0;i<120;i++) step(rider,road,braking);
+  assert.equal(rider.speed,0);
+  assert.ok(rider.position[0]>.1 && rider.terrainContact.groundedSupport);
+  const parked=rider.position.slice();
+  for(let i=0;i<240;i++) {
+    step(rider,road,braking);
+    assert.deepEqual(rider.position,parked,'Parking on a bend must retain the exact support height');
+  }
+  // A genuine half-millimetre change is smaller than contactSlop but
+  // must still move the support. The parking tolerance is far smaller.
+  rise=.0005;
+  step(rider,road,braking);
+  assert.ok(Math.abs(rider.position[1]-parked[1]-rise)<.000002);
+  step(rider,road,{...braking,brake:false});
+  for(let i=0;i<60;i++) step(rider,road,braking);
+  assert.ok(rider.speed<0 && rider.position[0]<parked[0]);
+}
+
 // A real moving traffic body hits the rider at the front of its box.
 {
   const road=terrain('test-traffic',()=>0);

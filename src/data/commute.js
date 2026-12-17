@@ -59,7 +59,7 @@ export function schoolFlow(via,period) {
 }
 
 /** @typedef {keyof typeof commuteRules.shapes} VehicleKind */
-/** @typedef {{via:string|number,kind:VehicleKind,counts:[number,number,number],stop?:number,lane?:number}} Line */
+/** @typedef {{via:string|number,kind:VehicleKind,counts:[number,number,number],stop?:number,lane?:number,oneWay?:boolean}} Line */
 /** @type {Record<string,Line[]>} */
 export const commuteLines={
   whut:[

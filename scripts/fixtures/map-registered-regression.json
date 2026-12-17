@@ -327,5 +327,142 @@
         ]
       }
     }
+  },
+  "yuehai": {
+    "digest": "4da0c34e9cc4bb98111339cdbab9b9f361f2090b8fd18908d07da7ea0b8b83ed",
+    "routes": 8,
+    "roads": 906,
+    "probes": 194400,
+    "ghost": {
+      "format": "litchi-ghost",
+      "version": 1,
+      "course": {
+        "campus": "yuehai",
+        "id": "wenshan",
+        "seed": null,
+        "layout": "3eee79a0",
+        "environment": "env1|yuehai|wenshan|forward:1|traffic=traffic:1:yuehai:wenshan:forward:1:day:none|wind=none"
+      },
+      "rider": {
+        "name": "map-regressi",
+        "vehicle": "bike",
+        "paint": "classic"
+      },
+      "run": {
+        "time": 115262.81896205226,
+        "splits": [
+          1447.144725606621,
+          11819.643298052712,
+          20307.713324304506,
+          30731.55341331347,
+          37117.59500449112,
+          50435.892620143735,
+          68769.05553740037,
+          81604.51816567735,
+          98683.45431577081,
+          115262.81896205226
+        ],
+        "samples": [
+          [
+            0,
+            109.127,
+            0.041,
+            -2.553,
+            2.8548,
+            0,
+            0,
+            0
+          ],
+          [
+            57664,
+            -296.108,
+            0.041,
+            318.312,
+            3.1405,
+            11.541,
+            623.343,
+            0
+          ],
+          [
+            115262.819,
+            -96.473,
+            0.041,
+            39.411,
+            -0.1389,
+            0,
+            1259.553,
+            0
+          ]
+        ]
+      }
+    }
+  },
+  "bloomsbury": {
+    "digest": "836549a067019739f3ca223dc6e8437469353e60bff771b3b0233d3f3112756c",
+    "routes": 12,
+    "roads": 4454,
+    "probes": 212850,
+    "ghost": {
+      "format": "litchi-ghost",
+      "version": 1,
+      "course": {
+        "campus": "bloomsbury",
+        "id": "quad",
+        "seed": null,
+        "layout": "1ee95fd5",
+        "environment": "env1|bloomsbury|quad|forward:1|traffic=traffic:1:bloomsbury:quad:forward:1:day:none|wind=none"
+      },
+      "rider": {
+        "name": "map-regressi",
+        "vehicle": "bike",
+        "paint": "classic"
+      },
+      "run": {
+        "time": 84983.8738872951,
+        "splits": [
+          1445.8459970838753,
+          18566.984802734307,
+          24891.563298341815,
+          36405.53953393496,
+          50105.69666181094,
+          59122.79328235144,
+          67145.31915609445,
+          76875.43991856754,
+          84983.8738872951
+        ],
+        "samples": [
+          [
+            0,
+            -35.942,
+            0.041,
+            -197.379,
+            2.6224,
+            0,
+            0,
+            0
+          ],
+          [
+            42568,
+            5.887,
+            0.041,
+            142.514,
+            0.9798,
+            11.55,
+            469.717,
+            -0.007
+          ],
+          [
+            84983.874,
+            14.786,
+            0.041,
+            -163.479,
+            -2.118,
+            0,
+            941.724,
+            0
+          ]
+        ]
+      }
+    }
   }
 }

@@ -69,10 +69,15 @@ function isRecord(value) {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
+/** @param {unknown} rule @returns {rule is 'free'|'standard'|'advanced'|'pro'} */
+function isRideModeRule(rule) {
+  return rule === 'free' || rule === 'standard' || rule === 'advanced' || rule === 'pro';
+}
+
 /** Check the room envelope before changing local state. Routes and skins have separate validators.
  * @param {unknown} state @param {number} protocol @returns {boolean} */
 function validRoomSnapshot(state, protocol) {
-  if (!isRecord(state) || state.protocol !== protocol ||
+  if (!isRecord(state) || state.protocol !== protocol || !isRideModeRule(state.rideModeRule) ||
       typeof state.phase !== 'string' || !Object.hasOwn(ROOM_TRANSITIONS,state.phase) ||
       typeof state.format !== 'string' || !Object.hasOwn(ROOM_ROUNDS,state.format) ||
       typeof state.matchId !== 'string' || !state.matchId || !isRecord(state.route) ||
@@ -109,9 +114,11 @@ function validRoomSnapshot(state, protocol) {
 const ROUTE_RULES = Object.freeze({
   schemaVersion: 1,
   codePrefix: 'R',
-  maxCodeLength: 2048,
-  maxEdges: 96,
-  maxWorkshopLength: 6000,
+  maxCodeLength: 12288,
+  maxEdges: 1024,
+  maxWorkshopLength: 20000,
+  workshopPaceKph: 18,
+  workshopLaps: 3,
   workshopTimeMs: 60 * 60_000,
   maxEdgeIdLength: 48,
   maxLaps: 9,
@@ -119,6 +126,13 @@ const ROUTE_RULES = Object.freeze({
   maxSeedLength: 16,
   maxNetworkRevisionLength: 40,
 });
+
+/** Full race distance in metres, including repeats. Older rooms have no distance.
+ * @param {number} [metres] @returns {number} Deadline relative to the start, in ms. */
+function workshopDurationMs(metres = 0) {
+  const bounded = Math.min(ROUTE_RULES.maxWorkshopLength * ROUTE_RULES.workshopLaps, Math.max(0, Math.round(metres*1000)/1000));
+  return Math.max(ROUTE_RULES.workshopTimeMs, Math.ceil(bounded * 60 / (1000 * ROUTE_RULES.workshopPaceKph)) * 60_000);
+}
 
 const maps = require('./maps.cjs');
 
@@ -510,11 +524,11 @@ function computeSkinSpecHash(spec) {
 module.exports = {
   MAX_SAVE_BYTES: 10_000_000,
   ONLINE_CHASE_RULES,
-  ROOM_ROUNDS, ALL_ROUND_VEHICLES, canChangeRoomPhase, roundCommandFields, isCurrentRound, validRoomSnapshot,
+  ROOM_ROUNDS, ALL_ROUND_VEHICLES, canChangeRoomPhase, roundCommandFields, isCurrentRound, validRoomSnapshot, isRideModeRule,
   ...districtRuleCatalog,
   ...districtSceneCatalog,
   isChaseFormat,
-  ROUTE_RULES,
+  ROUTE_RULES, workshopDurationMs,
   ROUTE_SOURCE_CODE,
   ROUTE_SOURCE_BY_CODE,
   ROUTE_TOKEN_PATTERN,

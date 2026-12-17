@@ -52,7 +52,7 @@ if (esbuild.version !== '0.28.2') throw new Error(`Expected esbuild 0.28.2, foun
 // 1. Bundle client ESM entry via esbuild
 const jsResult = await esbuild.build({
   stdin: { contents: "import { startRuntime } from './src/runtime.js'; startRuntime(forzeroRuntime);", resolveDir: root },
-  define: { 'import.meta.mapEditorPage': JSON.stringify(await makeMapEditorPage({ compact:true })) },
+  define: { 'import.meta.forzeroSix': 'true', 'import.meta.forzeroStudio':'false', 'import.meta.mapEditorPage': JSON.stringify(await makeMapEditorPage({ compact:true })) },
   banner: { js: '(function forzeroRuntime() {' },
   footer: { js: '})();' },
   bundle: true,
@@ -77,10 +77,12 @@ const styleCss = cssResult.outputFiles[0].text;
 const readText = file => readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
 const htmlTpl = stampBuildIdentity(readText(join(srcDir, 'index.html')), build, { labels: 2, file: 'src/index.html' });
 const desktopHtml = htmlTpl
+  .replace('<head>', '<head>\n<meta name="forzero-platform" content="desktop-6">')
   .replace('<!-- @style -->', () => '<link rel="stylesheet" href="style.css">')
   .replace('<!-- @script -->', () => '<script src="game.js"></script>');
 
 const mobileHtml = htmlTpl
+  .replace('<head>', '<head>\n<meta name="forzero-platform" content="mobile-6">')
   .replace('<!-- @style -->', () => `<style>\n${styleCss.trimEnd()}\n</style>`)
   .replace('<!-- @script -->', () => `<script>\n${gameJs.trimEnd()}\n</script>`);
 

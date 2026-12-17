@@ -31,6 +31,7 @@ function bumpLift({x:cx,z:cz,dx,dz,halfWidth},previous,x,z,speed,dt) {
 }
 /** @typedef {{ position: number[], pitch: number, verticalSpeed: number, floor: number,
  *   front: boolean, rear: boolean, overDeck: boolean, offset: number,
+ *   frontGap:number, rearGap:number,
  *   centerSurface: string, frontSurface: string | null, rearSurface: string | null,
  *   awaitingLanding: boolean, landing: number, groundedSupport?: boolean,
  *   supportHistory?: SupportSample[], historyOverDeck?: boolean }} TerrainContact */
@@ -160,7 +161,12 @@ export function stepTerrainContact({ previous, position, x, z, heading, speed, v
   const frontFloor = frontHeight - frontAxle * tangent + offset;
   const floor = Math.max(frontFloor, rearFloor, center + offset - rules.chassisClearance);
   const touching = predicted <= floor + rules.contactSlop;
-  const y = touching ? floor : predicted;
+  // With both wheels at rest the pitch filter can still move the computed
+  // floor by sub-micron amounts. Keep the parked pose exact
+  // while the suspension settles. Launches and new supports still resolve.
+  const parked = held && !lift && touching && previous?.groundedSupport &&
+    previous.overDeck === overDeck && Math.abs(floor - position[1]) <= rules.restHeightEpsilon;
+  const y = parked ? position[1] : touching ? floor : predicted;
   const rearLoaded = y - rearFloor <= rules.contactTravel;
   const frontLoaded = y - frontFloor <= rules.contactTravel;
   const land = touching && (previous?.awaitingLanding || gravitySpeed < -rules.landingSpeed);
@@ -191,6 +197,7 @@ export function stepTerrainContact({ previous, position, x, z, heading, speed, v
   return {
     position: [x, y, z],
     pitch, offset, floor, overDeck, front: frontLoaded, rear: rearLoaded,
+    frontGap: Math.max(0, y - frontFloor), rearGap: Math.max(0, y - rearFloor),
     centerSurface,
     frontSurface: !frontLoaded ? null : front.height <= maxRise ? materialAt(frontX, frontZ, front.useDeck) : centerSurface,
     rearSurface: !rearLoaded ? null : rear.height <= maxRise ? materialAt(rearX, rearZ, rear.useDeck) : centerSurface,

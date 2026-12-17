@@ -1,0 +1,16 @@
+{
+  "extends": "../jsconfig.json",
+  "include": [
+    "geometry.js",
+    "scene-tools.js",
+    "preview.js",
+    "gallery.mjs",
+    "art/*.*js",
+    "comparison-output.mjs"
+  ],
+  "exclude": [
+    "node_modules",
+    "art/dist",
+    "physics/dist"
+  ]
+}

@@ -44,7 +44,18 @@
 .elevation-panel figcaption { font-size:.8rem; color:var(--signal); margin:0 0 5px; }
 .elevation-panel canvas { display:block; width:100%; height:auto; max-height:66px; }
 .route-builder-panel { margin:6px 0 10px; padding:8px 0 10px; border-block:1px solid var(--line); }
-.route-builder-status { margin:0 0 8px; font-size:.82rem; line-height:1.4; }
+.route-builder-status { margin:0 0 8px; font-size:.82rem; line-height:1.55; white-space:pre-line; font-variant-numeric:tabular-nums; }
+.route-builder-status::first-line { color:var(--ink); font-weight:600; }
+.route-builder-panel:not([hidden]) ~ .map-foot { display:none; }
+.route-legend { display:grid; grid-template-columns:repeat(auto-fit,minmax(80px,1fr)); gap:6px 8px; font-size:.76rem; color:var(--muted); margin-top:12px; }
+.route-legend span { display:inline-flex; gap:5px; align-items:center; }
+.route-legend span::before { content:""; width:9px; height:9px; border-radius:50%; background:#ffd56f; }
+.route-legend span:first-child::before { background:transparent; border:2px solid #64ffbb; }
+.route-legend span:nth-child(3)::before { border-radius:1px; background:#43c2ff; transform:rotate(45deg); }
+.route-legend span:last-child::before { width:12px; height:10px; border-radius:0; background:repeating-conic-gradient(white 0 25%,#162631 0 50%) 0 0 / 6px 6px; }
+.route-details { margin-top:10px; color:var(--muted); font-size:.78rem; line-height:1.6; }
+.route-details summary { cursor:pointer; padding:4px 0; }
+.route-details summary:focus-visible { outline:2px solid var(--signal); }
 .route-builder-actions { display:flex; flex-wrap:wrap; gap:6px; }
 .route-builder-actions .action { min-height:34px; padding:4px 9px; font-size:.78rem; }
 .route-builder-code { display:block; max-height:7em; overflow:auto; margin-top:7px; padding:6px 8px; background:var(--bg); color:var(--signal); font:500 .75rem var(--mono); word-break:break-all; user-select:all; }
@@ -86,3 +97,29 @@
   .map-foot,.references { margin:0; padding:0; font-size:.72rem; }
   .route-builder-panel { margin:0; padding:0 0 6px; }
 }
+
+  /* The delivery receipt can still be visible when the rider reaches
+     a stop. Keep the boarding button below it during that transition. */
+  .stage[data-campus="yuehai"]:has(> #rideBanner:not([hidden])) > #schoolBoard {
+    top:calc(var(--safe-top) + 72px);
+  }
+  @media (max-width:640px) and (orientation:portrait) {
+    /* On a narrow phone, let the station controls use a second row. */
+    .stage[data-campus="yuehai"]:has(> :is(#rideBanner,#schoolBoard):not([hidden])) .hud-navigation {
+      top:max(calc(var(--hud-info-top) + 66px),116px);
+    }
+    .stage[data-campus="yuehai"]:has(#rideBanner:not([hidden]) #schoolTrip:not([hidden])) .hud-navigation {
+      top:max(calc(var(--hud-info-top) + 112px),164px);
+    }
+    .stage[data-campus="yuehai"]:has(> #rideBanner:not([hidden])) > #schoolBoard {
+      top:max(calc(var(--hud-info-top) + 64px),123px);
+    }
+    .stage[data-campus="yuehai"]:has(> #rideBanner:not([hidden])):has(> #schoolBoard:not([hidden])) .hud-navigation {
+      top:max(calc(var(--hud-info-top) + 117px),175px);
+    }
+  }
+  @media (max-width:560px) and (orientation:landscape) {
+    .stage[data-campus="yuehai"]:has(> :is(#rideBanner,#schoolBoard):not([hidden])) .route-hud {
+      top:115px;
+    }
+  }

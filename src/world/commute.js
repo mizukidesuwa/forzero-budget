@@ -16,7 +16,7 @@ import { emitCampusCommuter } from './assets/traffic-vehicles.js';
 /** @typedef {Template & {direction:number,start:number,offset:number}} ScheduledActor */
 
 /** @param {Kind} kind @param {Shape} distantBike @returns {Models} */
-function vehicle(kind,distantBike) {
+export function commuterModels(kind,distantBike) {
   const {paint}=rules.shapes[kind];
   const mesh=(detail=true,phase=1)=>{
     const shape=new Shape();
@@ -27,9 +27,9 @@ function vehicle(kind,distantBike) {
   return {model:mesh(),lodModel:bike?distantBike:mesh(false),pedalModel:bike?mesh(true,-1):undefined};
 }
 
-/** @param {string} campus @param {{getReplayPaths?:()=>Iterable<Path>,buildNetwork?:()=>any}} provider */
-export function buildCommute(campus,provider) {
-  const lines=commuteLines[campus];
+/** @param {string} campus @param {{getReplayPaths?:()=>Iterable<Path>,buildNetwork?:()=>any}} provider
+ * @param {Line[]} [lines] */
+export function buildCommute(campus,provider,lines=commuteLines[campus]) {
   if(!lines) return [];
   const paths=Array.from(provider.getReplayPaths?.()??[]);
   const network=lines.some(line=>typeof line.via==='string')?provider.buildNetwork?.():null;
@@ -37,11 +37,11 @@ export function buildCommute(campus,provider) {
   const meshes=new Map();
   const distantBike=new Shape();
   emitCampusCommuter({kind:'bike',paint:rules.shapes.shared.paint,detail:false},{shape:distantBike});
-  const district=buildDistrict(campus,network,vehicle,distantBike);
-  return lines.map(({via,kind,counts,stop,lane},index)=>{
+  const district=buildDistrict(campus,network,commuterModels,distantBike);
+  return lines.map(({via,kind,counts,stop,lane,oneWay},index)=>{
     const spec=rules.shapes[kind];
     const speed=kind==='car'?motorTrafficSpeed(campus,spec.speed):spec.speed;
-    if(!meshes.has(kind)) meshes.set(kind,vehicle(kind,distantBike));
+    if(!meshes.has(kind)) meshes.set(kind,commuterModels(kind,distantBike));
     /** @type {Path} */
     let path;
     if(typeof via==='number') path=paths[via];
@@ -59,7 +59,7 @@ export function buildCommute(campus,provider) {
     const offset=lane??path.width*(cycling?rules.cycleLane:rules.motorLane);
     const leftHand=campus==='ucl';
     return {schoolLine:campus==='whut'?via:undefined,district:index===0?district:null,...spec,.../** @type {Models} */(meshes.get(kind)),kind,path,counts,
-      speed,timetable:timetable(path,speed,stop),lane:leftHand?-offset:offset,
+      speed,timetable:timetable(path,speed,stop),lane:leftHand?-offset:offset,oneWay,
       terminalFade:rules.fade,reentryDistance:rules.reentry,collisionOpacity:rules.collisionOpacity};
   });
 }
@@ -102,7 +102,7 @@ export function scheduleCommute(templates,mode,random,spawn,countdown,heading,pe
     const flow=periodId&&line.schoolLine?schoolFlow(line.schoolLine,periodId):undefined;
     const count=Math.round(line.counts[mode==='rush'?2:mode==='standard'?1:0]*(flow?.[1]??1));
     const flip=random()<.5?1:-1;
-    const forward=flow?Math.round(count*flow[0]):flip===1?Math.ceil(count/2):Math.floor(count/2);
+    const forward=line.oneWay?count:flow?Math.round(count*flow[0]):flip===1?Math.ceil(count/2):Math.floor(count/2);
     for(const sign of [1,-1]) {
       const direction=sign*flip,n=direction===1?forward:count-forward;
       if(!n) continue;

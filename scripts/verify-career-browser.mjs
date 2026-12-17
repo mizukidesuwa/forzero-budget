@@ -8,17 +8,33 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createAppShell, loadStaticAssets } from '../server/server.mjs';
+import { installStoragePrefix } from '../src/core/browser-storage.js';
 import { gameplaySaveKeyOwner } from '../src/core/gameplay-profiles.js';
 import { careerSaveKey } from '../src/race/career-store.js';
 import { COURIER_KEY, courierLandmarkAt } from '../src/race/courier.js';
-import '../src/world/scene-builder.js';
+import '../src/world/bundled-maps.js';
 import { parseMapPackage } from '../src/world/map-package-format.js';
 import { createMapPackageScene } from '../src/world/map-package-scene.js';
 import { openTestBrowser } from './browser-runner.mjs';
 import { driveFixedCourse } from './lib/drive-fixed-course.mjs';
 
-const story = await readFile(new URL('./fixtures/career-placeholder.json', import.meta.url), 'utf8');
-const target = courierLandmarkAt('szu', 'wenshan-lakeside', '2.6.6');
+// Exercise the original chapter, both choices, retry branches and rewards on installed 6.0 maps.
+// Other verification suites still use the historical fixture unchanged.
+const chapterFixture = JSON.parse(await readFile(new URL('./fixtures/career-placeholder.json', import.meta.url), 'utf8'));
+const home = { mapId:'tai-tam-tuk', mapRevision:'4' };
+const destination = { mapId:'shunde', mapRevision:'2.6.6' };
+const landmarkId = 'pump-hall';
+const courseId = 'pumping-station-flyover';
+const nodes = chapterFixture.chapters[0].nodes;
+const node = id => nodes.find(item => item.id === id);
+node('delivery').parameters = { ...home, landmarkId };
+node('climb').parameters = { ...home, routeCode:`R1.${home.mapId}.f.${courseId}.forward.1` };
+const visit = node('visit-ucl');
+visit.parameters = destination;
+visit.id = visit.fallback = node('climb').branches[0].next = 'visit-shunde';
+const story = JSON.stringify(chapterFixture);
+const target = courierLandmarkAt(home.mapId, landmarkId, home.mapRevision);
+const localCareerKey = installStoragePrefix('desktop-6') + careerSaveKey;
 assert.ok(target, 'Test story target is missing');
 const desktop = resolve(process.env.FORZERO_RELEASE_DIR ?? resolve(process.env.FORZERO_BUILD_DIR ?? 'dist-v2', 'desktop'));
 const browser = await openTestBrowser();
@@ -45,9 +61,10 @@ try {
   }
 
   await wait('globalThis.__FORZERO__?.ready === true', 'Browser did not load the game');
+  assert.equal(await evaluate('__FORZERO__.activeCampus'),home.mapId);
   const standalone = await evaluate(`(() => {
     const f = __FORZERO__;
-    const attempt = f.race.gameplay.request('courier', {landmarkId:'wenshan-lakeside'});
+    const attempt = f.race.gameplay.request('courier', {landmarkId:${JSON.stringify(landmarkId)}});
     f.race.rider.position = ${JSON.stringify(target.p)};
     return attempt?.attemptId;
   })()`);
@@ -86,20 +103,20 @@ try {
     await wait("qaStory.readView().nodeId==='climb'", 'Career courier did not advance a genuine delivery');
     const delivered = await evaluate(`__FORZERO__.race.gameplay.getResult(${JSON.stringify(opened)})`);
     assert.equal(delivered.profileId, profileId);
-    assert.equal(delivered.facts.landmarkId, 'wenshan-lakeside');
+    assert.equal(delivered.facts.landmarkId, landmarkId);
     assert.equal(typeof delivered.facts.timeMs, 'number');
 
     const trial = await evaluate(`(() => {
       const f = __FORZERO__, { race } = f;
       const attempt = qaStory.start(qaStory.readView().viewId);
-      if (!attempt.attemptId || race.phase !== 'count' || race.event.id !== 'dujuan-climb') return null;
+      if (!attempt.attemptId || race.phase !== 'count' || race.event.id !== ${JSON.stringify(courseId)}) return null;
       const run = (${driveFixedCourse.toString()})(race, f);
       return { result: race.gameplay.getResult(attempt.attemptId), medal: run?.medals?.[0] };
     })()`);
     assert.equal(trial?.result?.profileId, profileId, 'Timed story action used a different profile');
     assert.ok(trial.result.facts.timeMs > 0 && trial.result.facts.timeMs < 90000);
     assert.equal(trial.medal?.attemptId, trial.result.attemptId, 'The real finish must earn a medal in the same attempt');
-    assert.equal(await evaluate('qaStory.readView().nodeId'), 'visit-ucl');
+    assert.equal(await evaluate('qaStory.readView().nodeId'), visit.id);
 
     let failed;
     if (checkLoadFailure) {
@@ -111,7 +128,7 @@ try {
         // Inject the failure into the destination upload, never an unrelated draw.
         globalThis.qaFailedDestination=null;
         WebGL2RenderingContext.prototype.createBuffer = function() {
-          if(__FORZERO__.activeCampus!=='ucl') return original.call(this);
+          if(__FORZERO__.activeCampus!==${JSON.stringify(destination.mapId)}) return original.call(this);
           globalThis.qaFailedDestination=__FORZERO__.activeCampus;
           WebGL2RenderingContext.prototype.createBuffer = original;
           throw Error('Career regression: simulated map upload failure');
@@ -120,35 +137,36 @@ try {
       })()`);
       await wait(`__FORZERO__.race.gameplay.getResult(${JSON.stringify(failed.attemptId)})?.status==='failed'`,
         'Failed map upload did not settle story travel');
-      assert.equal(await evaluate('qaFailedDestination'),'ucl');
+      assert.equal(await evaluate('qaFailedDestination'),destination.mapId);
       assert.equal(await evaluate(`__FORZERO__.race.gameplay.getResult(${JSON.stringify(failed.attemptId)}).facts.reason`),'map-load-failed');
       assert.deepEqual(await evaluate(`({node:qaStory.readView().nodeId, campus:__FORZERO__.activeCampus,
         phase:__FORZERO__.race.phase, vehicle:__FORZERO__.race.rider.vehicle})`),
-        { node: 'visit-ucl', campus: 'szu', phase: 'free', vehicle: failed.vehicle });
+        { node: visit.id, campus: home.mapId, phase: 'free', vehicle: failed.vehicle });
     }
     const travel = await evaluate('qaStory.start(qaStory.readView().viewId)');
     assert.equal(travel?.profileId, profileId);
     if (failed) {
       assert.notEqual(travel.attemptId, failed.attemptId);
       const late = await evaluate(`(() => {
-        const old = __FORZERO__.race.gameplay.finish(${JSON.stringify(failed.attemptId)}, 'completed', {mapId:'ucl'});
+        const old = __FORZERO__.race.gameplay.finish(${JSON.stringify(failed.attemptId)}, 'completed', {mapId:${JSON.stringify(destination.mapId)}});
         return {status:old.status, consumed:qaStory.report(old)};
       })()`);
       assert.deepEqual(late, { status: 'failed', consumed: false });
     }
-    await wait("__FORZERO__.activeCampus==='ucl'&&qaStory.readView().finished", 'Career travel did not finish after arrival');
-    assert.equal(await evaluate(`__FORZERO__.race.gameplay.getResult(${JSON.stringify(travel.attemptId)}).facts.mapId`), 'ucl');
+    await wait(`__FORZERO__.activeCampus===${JSON.stringify(destination.mapId)}&&qaStory.readView().finished`, 'Career travel did not finish after arrival');
+    assert.equal(await evaluate(`__FORZERO__.race.gameplay.getResult(${JSON.stringify(travel.attemptId)}).facts.mapId`), destination.mapId);
     const runId = await evaluate('qaStory.id');
     await evaluate('qaStory.close()');
     return { runId, trial: trial.result, delivery: delivered, travel, medal: trial.medal };
   }
 
   const { runId: formalId } = await playStory('personal', 'a', { checkLoadFailure: true });
-  const formalBefore = await evaluate(`localStorage.getItem(${JSON.stringify(careerSaveKey)})`);
-  await evaluate("__FORZERO__.race.gameplay.request('travel', {destination:'szu'})");
-  await wait("__FORZERO__.activeCampus==='szu' && !__FORZERO__.pendingCampus", 'Return to SZU did not complete');
+  const formalBefore = await evaluate(`localStorage.getItem(${JSON.stringify(localCareerKey)})`);
+  assert.equal(JSON.parse(formalBefore).runs[formalId].nodeId, 'end');
+  await evaluate(`__FORZERO__.race.gameplay.request('travel', {destination:${JSON.stringify(home.mapId)}})`);
+  await wait(`__FORZERO__.activeCampus===${JSON.stringify(home.mapId)} && !__FORZERO__.pendingCampus`, 'Return to Hong Kong did not complete');
   const { runId: previewId } = await playStory('rehearsal', 'b');
-  assert.equal(await evaluate(`localStorage.getItem(${JSON.stringify(careerSaveKey)})`), formalBefore);
+  assert.equal(await evaluate(`localStorage.getItem(${JSON.stringify(localCareerKey)})`), formalBefore);
   await rpc('Page.reload', {}, sessionId);
   await wait('globalThis.__FORZERO__?.ready === true', 'Reloaded career session did not start');
   for (const [profileId, runId] of [['personal', formalId], ['rehearsal', previewId]]) {
@@ -164,7 +182,7 @@ try {
 
   const authoredTarget = createMapPackageScene(parseMapPackage(authoredMap)).provider
     .getCourses().find(event=>event.id==='terrace-delivery').gates.at(-1).p;
-  const existingFormal = await evaluate(`localStorage.getItem(${JSON.stringify(careerSaveKey)})`);
+  const existingFormal = await evaluate(`localStorage.getItem(${JSON.stringify(localCareerKey)})`);
   const click = id => evaluate(`document.getElementById(${JSON.stringify(id)}).click()`);
   const choose = label => evaluate(`[...document.querySelectorAll('#storyActions button')].find(btn=>btn.textContent===${JSON.stringify(label)}).click()`);
   async function upload(id,text) {
@@ -227,7 +245,7 @@ try {
   await click('storyContinue');
   await choose('下一句');
   assert.match(await evaluate("document.getElementById('storyDialogue').textContent"),/剧情已完成/);
-  assert.equal(await evaluate(`localStorage.getItem(${JSON.stringify(careerSaveKey)})`),existingFormal);
+  assert.equal(await evaluate(`localStorage.getItem(${JSON.stringify(localCareerKey)})`),existingFormal);
   await rpc('Page.reload',{},sessionId);
   await wait('globalThis.__FORZERO__?.ready === true','Reload the imported story');
   await evaluate("__FORZERO__.openSettings(); document.getElementById('storyWorkshop').open=true");
@@ -244,7 +262,7 @@ try {
     storyB.version = '1.0.1';
     storyB.chapters[0].nodes[0].text = '备份导入后的新对白。';
     await __FORZERO__.applySaveSnapshot({
-      format: 'litchi-save', version: 1,
+      format: 'forzero-6-save', version: 1,
       storage: { 'szu-litchi-story-package-v1': JSON.stringify(storyB) }, friends: [],
     }, { preferIncoming: true });
     if (document.getElementById('storyRehearsal').disabled) {
@@ -262,7 +280,7 @@ try {
   await wait('Boolean(__FORZERO__.race.gameplay.active)', 'Story task did not become active for deferral check');
   await evaluate(`(async () => {
     await __FORZERO__.applySaveSnapshot({
-      format: 'litchi-save', version: 1,
+      format: 'forzero-6-save', version: 1,
       storage: { 'szu-litchi-story-package-v1': ${JSON.stringify(story)} }, friends: [],
     }, { preferIncoming: true });
   })()`);
@@ -290,11 +308,12 @@ try {
       await once(shell.server, 'listening');
       const origin = `http://127.0.0.1:${shell.server.address().port}`;
       await rpc('Page.navigate', { url: origin }, sessionId);
-      await wait(`globalThis.__FORZERO__?.ready && localStorage.getItem(${JSON.stringify(`forzero-install:${instanceId}:${marker}`)})==='hydrated'`, 'Desktop profile did not hydrate');
+      const markerKey = installStoragePrefix('desktop-6-' + instanceId) + marker;
+      await wait(`globalThis.__FORZERO__?.ready && localStorage.getItem(${JSON.stringify(markerKey)})==='hydrated'`, 'Desktop profile did not hydrate');
       return origin;
     }
     try {
-      await writeFile(saveFile, JSON.stringify({ format: 'litchi-save', version: 1, storage: { [marker]: 'hydrated' }, friends: [] }));
+      await writeFile(saveFile, JSON.stringify({ format: 'forzero-6-save', version: 1, storage: { [marker]: 'hydrated' }, friends: [] }));
       const origin = await openDesktop();
       await evaluate(`(() => {
         globalThis.qaPending = [];
@@ -323,10 +342,10 @@ try {
             const quick = __FORZERO__.openCareerPackage(${story}, {profileId:'rehearsal'});
             const view = () => quick.readView().viewId;
             quick.advance(view()); quick.advance(view()); quick.choose(view(), 'a'); quick.advance(view());
-            quick.simulate(quick.preview(view()).attemptId, 'completed', {landmarkId:'wenshan-lakeside', timeMs:21000});
+            quick.simulate(quick.preview(view()).attemptId, 'completed', {landmarkId:${JSON.stringify(landmarkId)}, timeMs:21000});
             quick.simulate(quick.preview(view()).attemptId, 'completed', {timeMs:90000});
             const visit = quick.preview(view());
-            quick.simulate(visit.attemptId, 'completed', {mapId:'ucl'});
+            quick.simulate(visit.attemptId, 'completed', {mapId:${JSON.stringify(destination.mapId)}});
             const { finished } = quick.readView();
             quick.close();
             return { runId: quick.id, attemptId: visit.attemptId, finished };
@@ -367,7 +386,7 @@ try {
         const isolated = Object.entries(storage).map(([key, value]) => [gameplaySaveKeyOwner(key), value])
           .filter(([owner]) => owner?.profileId === 'rehearsal');
         const progress = JSON.parse(isolated.find(([owner]) => owner.key === COURIER_KEY)?.[1] ?? 'null');
-        assert.ok(progress?.discovered.szu.includes(preview.delivery.facts.landmarkId));
+        assert.ok(progress?.discovered[home.mapId].includes(preview.delivery.facts.landmarkId));
         const bestRecords = isolated.filter(([owner]) => owner.key.startsWith('checkpoints:'))
           .map(([, value]) => JSON.parse(value));
         assert.equal(bestRecords.length, 1);
@@ -382,7 +401,7 @@ try {
 
       await rpc('Page.navigate', { url: 'about:blank' }, sessionId);
       await shell.shutdown();
-      await openDesktop();
+      const reopened = await openDesktop();
       for (const profileId of order) {
         const view = await evaluate(`(() => {
           const runner = __FORZERO__.openCareerPackage(${story}, {profileId:${JSON.stringify(profileId)}, runId:${JSON.stringify(runIds[profileId])}});
@@ -394,6 +413,20 @@ try {
       }
       const recovered = await evaluate('__FORZERO__.buildSaveSnapshot()');
       verifyIsolatedProfiles(recovered.storage);
+      // Let the reopened client finish committing its recovered journal before closing the launcher.
+      const deadline = Date.now() + 15_000;
+      for (;;) {
+        const state = await fetch(`${reopened}/app/save`).then(response => response.json());
+        if (state.pendingRevision === null) {
+          const committed = JSON.parse(await readFile(saveFile, 'utf8'));
+          verifyIsolatedProfiles(committed.storage);
+          break;
+        }
+        assert.ok(Date.now() < deadline, 'Recovered profiles were not committed to the desktop save');
+        await delay(100);
+      }
+      await rpc('Page.navigate', { url:'about:blank' }, sessionId);
+      await wait("document.URL==='about:blank'", 'The recovered client did not close');
     } finally {
       await shell?.shutdown();
       await rm(saveDir, { recursive: true, force: true });

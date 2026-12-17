@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { bindGameplayProfile } from '../src/core/gameplay-profiles.js';
 import { LEGACY_RIDE_RULES_REVISION, RIDE_RULES_REVISION } from '../src/data/ride-controls.js';
 import { readGroupedPersonalResult } from '../src/race/personal-results.js';
+import { budgetSwap } from '../src/ride/budget.js';
+import { buildBike } from '../src/ride/vehicles.js';
+import { loadFriendGhost, makeGhostFile, readGhostFile } from '../src/replay/ghost.js';
 import { MAX_RETAINED_RESULTS, createGameplaySession } from '../src/race/gameplay-session.js';
 import {
   bestCourseAchievement, checkpointRecordKey, courseMedalThresholds, coursePaintStats, deferCourseBenchmarks, hasVehicleBenchmark,
@@ -122,7 +125,7 @@ assert.equal(archive.filter(row => row.run.score?.attemptId === unavailable.scor
 assert.equal(archive.find(row => row.run.score?.attemptId === unavailable.score.attemptId).reason, '规则未核实');
 assert.deepEqual(archive.find(row => row.run.score?.attemptId === unavailable.score.attemptId).run.splits, old.splits);
 
-for (const rulesRevision of ['ride-controls-v2', 'ride-controls-v4', 'ride-controls-v5', 'ride-controls-v6']) {
+for (const rulesRevision of ['ride-controls-v2', 'ride-controls-v4', 'ride-controls-v5', 'ride-controls-v6', 'ride-controls-v7']) {
   const attemptId = 'previous-physics-run-' + rulesRevision;
   const previousPhysics = { ...old, score: { ...old.score, rulesRevision, attemptId } };
   const previousPhysicsKey = checkpointRecordKey(course, 'bike', environment, rulesRevision);
@@ -304,6 +307,90 @@ try {
   clearFast.finishAt(83000);
 } finally {
   backing.setItem = baseSetItem;
+  storage.clear();
+}
+
+// Class membership is chosen before launch, independent of spend and of later preference writes.
+{
+  const original = getPreferences();
+  const choose = (soloBudget, rideMode = 'standard') => setPreferences({ ...original, soloBudget, rideMode, weather: 'rain', traffic: 'off', windSpeed: 0 });
+  const sameBike = buildBike('traction', 'short', 'stock', 'usedFrame', 'stock');
+  const costlier = buildBike('race', 'long', 'control', 'stock', 'stock');
+  const times = new Map([['400', course.medalTimes.gold - 1], ['700', course.medalTimes.silver - 1],
+    ['open', course.medalTimes.bronze - 1]]);
+  const groups = new Map();
+  for (const [budgetClass, time] of times) {
+    const mode = { '400':'pro', '700':'advanced', open:'standard' }[budgetClass];
+    choose(budgetClass, mode);
+    const trial = new TimeTrial(course, sameBike);
+    assert.equal(trial.best, null);
+    trial.start();
+    const frozen = trial.gameplay.active.snapshot;
+    assert.equal(frozen.budgetClass, budgetClass);
+    assert.equal(frozen.rulesRevision, RIDE_RULES_REVISION);
+    assert.equal(trial.rideEnvironment.rideMode, mode);
+    const key = checkpointRecordKey(course, 'bike', trial.environmentKey);
+    choose(budgetClass === '400' ? '700' : '400');
+    assert.equal(trial.rideEnvironment.rideMode, mode, 'Changing the next ride must preserve this launch');
+    trial.splits = course.gates.map((_, i, gates) => time * i / (gates.length - 1));
+    trial.finishAt(time);
+    assert.equal(trial.best, time);
+    assert.equal(trial.lastRun.score.budgetClass, budgetClass);
+    const result = readGroupedPersonalResult(storage.get(key), key, course);
+    assert.equal(result.conditions.budgetClass, budgetClass);
+    assert.equal(result.run.score.attemptId, trial.lastRun.score.attemptId);
+    const ghost = makeGhostFile(course, trial.lastRun, { name: 'Budget QA' });
+    const opponent = loadFriendGhost(readGhostFile(JSON.stringify(ghost))).opponent;
+    assert.equal(opponent.budgetClass, budgetClass);
+    assert.deepEqual(opponent.parts, frozen.parts);
+    const duel = empty();
+    duel.select(course, opponent);
+    assert.notEqual(duel.reference, opponent);
+    assert.equal(duel.start(), false, 'Changing class cannot start a duel against a different class');
+    choose(budgetClass);
+    assert.ok(duel.checkStartEnvironment());
+    duel.refreshPreviewRecords();
+    assert.equal(duel.reference, opponent);
+    duel.start();
+    assert.equal(duel.reference.name, opponent.name);
+    duel.abandon();
+    groups.set(budgetClass, { key, result, ghost });
+  }
+  assert.equal(new Set([...groups.values()].map(row => row.key)).size, 3);
+  const saved = await buildSaveSnapshot();
+  storage.clear();
+  await applySaveSnapshot(saved, { fromDisk: true });
+  const probe = empty();
+  for (const [budgetClass, time] of times) {
+    choose(budgetClass);
+    probe.refreshPreviewRecords();
+    assert.equal(probe.best, time);
+    assert.equal(probe.reference.time, time);
+    assert.equal(probe.previewBest().time, time);
+    assert.equal(probe.historicalBest, null);
+    assert.equal(bestCourseAchievement(course).tier, { '400':'gold', '700':'silver', open:'bronze' }[budgetClass]);
+    assert.deepEqual(coursePaintStats({ szu:[course] }), { goldPlus:1, authorCount:0 });
+  }
+  const { key, ghost, result } = groups.get('400');
+  const badParts = { ...ghost.rider.parts, sprint:'burst' };
+  const tampered = { ...result.run, score:{ ...result.run.score, parts:badParts } };
+  assert.equal(readGroupedPersonalResult(JSON.stringify(tampered), key, course), null);
+  assert.equal(readGroupedPersonalResult(JSON.stringify(result.run), groups.get('700').key, course), null);
+  assert.throws(() => readGhostFile(JSON.stringify({ ...ghost, rider:{ ...ghost.rider, parts:badParts } })), /预算未核实/);
+  assert.throws(() => readGhostFile(JSON.stringify({ ...ghost, course:{ ...ghost.course, budgetClass:'party' } })), /预算未核实/);
+  const swap = budgetSwap('bike', badParts, 'sprint', 400);
+  assert.deepEqual(swap.removed, ['tyres', 'frame']);
+  assert.equal(swap.total, 400);
+  assert.equal(swap.parts.sprint, 'burst');
+  assert.equal(badParts.frame, 'usedFrame', 'Swap preview cannot write any equipped slot');
+  choose('400');
+  assert.equal(new TimeTrial(course, costlier).start(), false);
+  const faster = finish(times.get('400') - 100);
+  assert.equal(faster.record, true, 'Other legal parts in the same class compete directly');
+  assert.equal(faster.bestRun.score.parts.tyres, 'stock');
+  assert.equal(probe.previewBest(course, '700').time, times.get('700'));
+  assert.equal(probe.previewBest(course, 'open').time, times.get('open'));
+  setPreferences(original);
   storage.clear();
 }
 

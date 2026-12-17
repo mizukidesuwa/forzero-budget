@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import '../src/test-retired-maps.js';
 import { once } from 'node:events';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
@@ -249,7 +250,9 @@ try {
   assert.equal(await readFile(pendingPath,'utf8'), '{damaged pending');
   assert.equal(JSON.parse(await readFile(pendingCanonicalPath,'utf8')).storage['szu-litchi-courier'], '135');
   console.log('Launcher pending saves recover across relaunch and reject stale writes and consumed residues.');
-  const previous = previousDesktopSaveFiles(new URL(serverUrl),version);
+  const currentFiles = previousDesktopSaveFiles(new URL(serverUrl),version);
+  assert.ok(currentFiles.every(file=>/6\.\d+\.\d+\/save\/6\/player-data\.json$/.test(file.pathname)));
+  const previous = previousDesktopSaveFiles(new URL(serverUrl),'5.10.4');
   const saveDir = join(newDir, 'save');
   const control = await requestSave(createAppShell, saveDir, [pathToFileURL(backup)]);
   assert.deepEqual(control.data, expected, 'The 2.1.0 fixture save must be readable');

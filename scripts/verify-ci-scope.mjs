@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { planVerification } from './ci-scope.mjs';
+import { planVerification, sourceBatches } from './ci-scope.mjs';
+import { browserJobs, browserPart, yuehaiViews } from './lib/ci-browser.mjs';
 import { checkTypeDirectives } from './lib/source-contracts.mjs';
 import { checks, distinctChecks, fastChecks, legacyBrowserChecks, localPerformanceChecks, releaseAllChecks, staticChecks } from './verification-catalog.mjs';
 import { PERFORMANCE_BUDGET, assertPerformanceReport, isSoftwareRenderer } from './lib/performance-budget.mjs';
 import { compareRides } from './lib/ride-comparison.mjs';
-import { verificationModules } from './verification-modules.mjs';
+import { developmentModules, verificationModules } from './verification-modules.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const ids = plan => [...plan.node, ...plan.browser, ...plan.windows].sort();
@@ -20,6 +21,42 @@ const planned = (files, expected, options) => {
 };
 
 planned(['README.md', '.github/workflows/release.yml', 'scripts/verify-ci-scope.mjs'], []);
+for (const path of ['scripts/verify-summary.mjs','scripts/verify-all.mjs','scripts/lib/verification-inputs.mjs','scripts/lib/verification-summary.mjs']) {
+  planned([path], ['verification-summary']);
+  planned([path], [], {release:true});
+}
+planned(['src/core/platform.js'], ['save','personal-results','online','multiplayer-network','desktop-start']);
+planned(['src/core/platform.js'], ['browser-startup','multiplayer-host','map-author-editor'], {release:true});
+for (const file of ['lab/dashboard.js','scripts/score-six.mjs','scripts/verify-six.mjs','FORZERO-6.cmd']) {
+  const scope = planned([file], ['six']);
+  assert.ok(scope.build && scope.tools && scope.lint);
+  assert.deepEqual(scope.localPerformance, ['player-performance','performance']);
+  planned([file], [], {release:true});
+}
+planned(['AGENTS.md','FORZERO-WORK-GUIDE.md'], []);
+planned(['scripts/lib/ci-browser.mjs'], ['verification-summary','browser','yuehai-browser','bloomsbury-browser']);
+planned(['scripts/fixtures/phone-story.json'], ['phone','phone-browser']);
+planned(['scripts/fixtures/whut-play.html','scripts/build-whut-preview.mjs'], ['whut','whut-browser']);
+planned(['scripts/verify-whut-motion.mjs'], ['whut','whut-browser','touch-travel']);
+planned(['scripts/sync-release-version.mjs'], ['release-staging','map-packages','desktop-start']);
+planned(['src/race/chase-evade.js'], ['chase-blind','route-builder-chase','district-chase']);
+planned(['src/ui/workshop-loadouts.js'], ['budget-challenge','browser','ui']);
+planned(['scripts/lib/runtime-packages.mjs'], ['lint-rules']);
+planned(['lab/smoke.mjs'],['six','six-preview']);
+planned(['lab/verify-hlod.mjs'],['six','six-hlod']);
+planned(['lab/transfers.mjs'],['six','six-preview']);
+planned(['lab/physics/jolt.js'], ['six-physics']);
+assert.equal(planned(['lab/art/bench.js'], ['six-art']).tools,true);
+const mobile = planned(['mobile/package.json'], ['six-mobile']);
+assert.ok(mobile.browser.includes('six-mobile') && mobile.build && mobile.tools);
+planned(['lab/art/build.mjs','lab/physics/verify.mjs','mobile/verify.mjs'], ['six-art','six-physics','six-mobile']);
+assert.deepEqual(checks['six-art'].args, ['lab/art/build.mjs']);
+assert.deepEqual(checks['six-physics'].args, ['lab/physics/verify.mjs']);
+assert.deepEqual(checks['six-mobile'].args, ['mobile/verify.mjs','--all']);
+planned(['lab/preview.js'], ['six','six-art','six-physics']);
+planned(['lab/package-lock.json'], ['six','six-art','six-physics']);
+planned(['lab/art/build.mjs','lab/physics/jolt.js','mobile/verify.mjs'], [], {release:true});
+assert.ok(!staticChecks.includes('six') && !releaseAllChecks.includes('six'));
 for (const config of ['eslint.config.mjs', 'jsconfig.json', 'scripts/lib/source-contracts.mjs']) {
   const plan = planned([config], ['lint-rules']);
   assert.equal(plan.lint, true);
@@ -102,6 +139,15 @@ planned(['src/ui/stage-modal-router.js'], ['ui'], {release:true});
 assert.equal(planned(['src/world/assets/quarry-block.js'], ['assets', 'asset-authoring', 'maps', 'maps-shunde2', 'map-assets-perf', 'map-packages']).lint, true);
 
 const fullSource = filePlan([], {}, { full: true });
+const largePlan = filePlan(['src/world/maps/bloomsbury.js','lab/verify-hlod.mjs','scripts/verify-whut-browser.mjs'], {}, {full:true});
+for (const ids of [[], ['properties'], fullSource.node, largePlan.node]) {
+  const batches = sourceBatches(ids);
+  assert.deepEqual(batches.flatMap(batch => batch.checks).sort(), [...ids].sort(), 'Every Node check must be scheduled exactly once');
+  assert.equal(new Set(batches.map(batch => batch.suite)).size, batches.length);
+  if (ids.length < 16) assert.deepEqual(batches, [{suite:'source',checks:ids}]);
+  else assert.ok(batches.length > 1 && batches.every(batch => batch.checks.length));
+}
+assert.deepEqual(sourceBatches(largePlan.node).map(batch => batch.suite).sort(), ['campuses','cities','maps','source']);
 const registeredSource = verificationModules.flatMap(entry => entry.source);
 const registeredWindows = verificationModules.flatMap(entry => entry.windows);
 const sourceIds = [...fullSource.node, ...fullSource.browser, ...fullSource.localPerformance];
@@ -113,7 +159,7 @@ assert.ok(fullSource.windows.includes('desktop-start') && !fullSource.node.inclu
 assert.ok(fullSource.browser.includes('multiplayer-network') && !fullSource.browser.includes('browser-startup'));
 assert.ok(fullSource.browser.includes('map-published-browser') && fullSource.browser.includes('ui'));
 assert.ok(fullSource.lint && fullSource.tools && fullSource.build);
-for (const file of ['src/future-module/new-contract.js', 'scripts/build.mjs']) {
+for (const file of ['src/future-module/new-contract.js', 'scripts/build.mjs', 'SIX.json']) {
   const fallback = filePlan([file]);
   assert.deepEqual(fallback.unknown, [file]);
   assert.equal(fallback.full, true);
@@ -180,13 +226,42 @@ assert.deepEqual(ids(filePlan([manifest], { [manifest]: [mapList, expanded] })),
 assert.deepEqual(ids(filePlan([manifest], { [manifest]: [mapList, expanded] }, { release: true })), ['map-published-browser']);
 assert.ok(ids(filePlan([manifest], { [manifest]: [mapList, expanded + '\notherChange();'] })).includes('release-staging'));
 
-for (const { name, source, release, windows } of verificationModules) {
+for (const { name, source, release, windows } of [...verificationModules,...developmentModules]) {
   for (const id of [...source, ...release, ...windows]) assert.ok(Object.hasOwn(checks, id), name + ': ' + id);
   for (const id of release) assert.ok(checks[id].browser, name + ' release checks must consume the release build');
 }
 for (const [id, check] of Object.entries(checks)) assert.ok(existsSync(resolve(root, check.args[0])), id + ' has no entry point');
 const runner = ['scripts/verify-all.mjs', '--skip-build', '--dry-run'];
 const dryRun = (...options) => JSON.parse(execFileSync(process.execPath, [...runner, ...options], { cwd: root, encoding: 'utf8' }));
+assert.deepEqual(browserJobs([]), []);
+const split = {
+  browser: ['mobile','desktop','launcher','display-desktop','display-mobile'],
+  'yuehai-browser': ['ride','views-1','views-2','views-3'],
+  'bloomsbury-browser': ['ride','gallery'],
+};
+for (const checks of [full.browser, fullSource.browser, ['ui', ...Object.keys(split)]]) {
+  const jobs = browserJobs(checks);
+  assert.deepEqual([...new Set(jobs.map(job => job.check))], checks);
+  for (const check of checks) {
+    assert.deepEqual(jobs.filter(job => job.check === check).map(job => job.part), split[check] ?? ['']);
+  }
+}
+for (const {check,part} of browserJobs(Object.keys(split))) {
+  const flag = '--part=' + part;
+  assert.equal(browserPart(check, [flag]), part);
+  assert.deepEqual(dryRun('--check=' + check, flag), [{id:check,args:[...checks[check].args,flag]}]);
+  assert.throws(() => browserPart(check, [flag, flag]));
+}
+for (const count of [3, 59, 60, 61]) {
+  const views = Array.from({length:count}, (_, i) => i);
+  const groups = split['yuehai-browser'].slice(1).map(name => yuehaiViews(views, name));
+  assert.deepEqual(groups.flat(), views, 'Every viewpoint must run once, in order');
+  assert.ok(groups.every(group => group.length && group.length <= Math.ceil(count / 3)));
+}
+for (const args of [['--part=desktop'], ['--check=browser','--part='], ['--check=browser','--part=ride'],
+  ['--checks=browser,ui','--part=mobile'], ['--check=ui','--part=desktop']]) {
+  assert.notEqual(spawnSync(process.execPath,[...runner,...args],{cwd:root}).status, 0);
+}
 const checkNeedsTools = (entryPath, seen = new Set()) => {
   const fullPath = resolve(root, entryPath);
   if (seen.has(fullPath) || !existsSync(fullPath)) return false;

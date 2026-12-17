@@ -7,6 +7,7 @@ import { setActiveWeather } from './world/weather.js';
 import { applySaveSnapshot, buildSaveSnapshot } from './ui/save-sync.js';
 import { along, courseFrame, plannedSpeed } from './world/geometry.js';
 import { courseGround, createWorldQuery } from './world/query.js';
+import { previewLight } from './render/atmosphere.js';
 
 /**
  * Installs a single namespaced `__FORZERO__` harness bridge on `globalThis`
@@ -48,6 +49,7 @@ export function installDebugBridge(bridge) {
     cameraRevision: { get: bridge.getCameraRevision, set: bridge.setCameraRevision, enumerable: true },
     onlineRoom: { get: getOnlineRoom, enumerable: true },
   });
+  if (import.meta.forzeroStudio) api.previewLight = previewLight;
 
   Object.defineProperty(globalThis, '__FORZERO__', {
     value: api,

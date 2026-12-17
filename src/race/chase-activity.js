@@ -31,7 +31,7 @@ export function registerChaseActivity(race, chase, networkForCampus) {
         race.rider = rider;
         race.moved = true;
         race.attemptProfile = profile;
-        race.freezeEnvironment(environment);
+        race.freezeEnvironment(environment, snapshot.budgetClass);
         race.freeClock = 0;
         const strong = difficulty === 'strong';
         const reference = race.opponent ?? (strong && race.bestRun?.samples?.length ? race.bestRun : run);

@@ -5,7 +5,7 @@ import { clamp, mix } from '../core/math.js';
 
 /** @typedef {{ steering?: number, left?: boolean, right?: boolean }} SteeringInput */
 /** @typedef {{ brake: number, speed: number, stationaryBrake: number, brakeHeldFromMotion?: boolean, brakePress?: number, brakeDeceleration?: number }} BrakeState */
-/** @typedef {{ brake?: boolean, brakePress?: number, brakePressure?: number }} BrakeInput */
+/** @typedef {{ brake?: boolean, brakePress?: number, brakePressure?: number, digitalBrake?: boolean }} BrakeInput */
 
 /** @param {number} axis @param {number} heldMs */
 export function rampKeyboardSteering(axis, heldMs) {
@@ -26,8 +26,9 @@ export function steeringAxis(input) {
  * @param {BrakeState} rider
  * @param {BrakeInput} input
  * @param {number} dt
+ * @param {import('../data/ride-controls.js').RideMode} [mode]
  */
-export function updateBrakePressure(rider, input, dt) {
+export function updateBrakePressure(rider, input, dt, mode = 'standard') {
   const { engageRate, releaseRate, forwardStopSpeed, initialBite } = brakingControls;
   if (!input.brake || (input.brakePress !== undefined && rider.brakePress !== input.brakePress)) {
     rider.brakeHeldFromMotion = false;
@@ -36,7 +37,13 @@ export function updateBrakePressure(rider, input, dt) {
   rider.brakePress = input.brakePress;
   rider.brakeDeceleration = 0;
   const pressure = input.brake ? clamp(input.brakePressure ?? 1, 0, 1) : 0;
-  const rate = input.brake ? engageRate : releaseRate;
+  /** @type {number} */
+  let rate = input.brake ? engageRate : releaseRate;
+  if (mode !== 'standard' && input.brake && input.digitalBrake && rider.speed > forwardStopSpeed) {
+    if (rider.brake < brakingControls.digitalLightEnd) rate = brakingControls.digitalLightRate;
+    else if (rider.brake < brakingControls.digitalFirmEnd) rate = brakingControls.digitalFirmRate;
+    else if (rider.brake < brakingControls.digitalThresholdEnd) rate = brakingControls.digitalThresholdRate;
+  }
   rider.brake = mix(rider.brake, pressure, 1 - Math.exp(-rate * dt));
   if (input.brake && rider.speed > forwardStopSpeed && !rider.brakeHeldFromMotion) {
     rider.brakeHeldFromMotion = true;

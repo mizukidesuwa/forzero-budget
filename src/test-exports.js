@@ -1,3 +1,4 @@
+import './test-retired-maps.js';
 export { trafficSources,commuters } from './world/geometry.js';
 export * from './core/clock.js';
 export * from './core/math.js';
@@ -21,6 +22,8 @@ export * from './world/environment.js';
 export * from './world/spatial-grid.js';
 export * from './world/maps/szu.js';
 export * from './world/maps/ucl.js';
+export * from './world/maps/szu/network.js';
+export * from './world/maps/ucl/network.js';
 export * from './world/maps/shunde.js';
 export * from './world/maps/shunde2.js';
 export * from './world/seed-courses.js';

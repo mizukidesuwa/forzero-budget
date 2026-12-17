@@ -47,7 +47,7 @@
 - 路线点序见 [驾驶验证](../../../../scripts/verify-campuses.mjs) tours，骑行用单次起步后持续输入，未使用游戏导航，驾驶器知道目标点，无法代替熟悉校园的真人独立辨路。测试报告为 dist-v2/campus-evidence/ 下 rides.json 与 opponents.json。命令 `node scripts/verify-campuses.mjs` 和 `node scripts/verify-campuses.mjs --opponents`。10 条固定赛线双向、3 条闭环各增双向 2 与 3 圈共 32 次，均正常冲线，没有自动回赛道。所有固定线双向各三辆 AI，60 名对手逐门完赛。两校各首线四车型、另有 1 人及 2 人 AI。均为 Node 实骑，浏览器首线另验。
 - Chrome 画布取景见 dist-v2/campus-evidence/p3/views.json 及同名 PNG。按 G01 到 G11 依次查 gdut-gate、cube、gongyi、return、teaching、approach、sports、east、west、tunnel、outer。按 Z01 到 Z11 查 zzu-gate 与 admin、clock 与 library、bridge、hill、arts、science、tech、he、song、stadium、east。核心街段以外的抽样不代表所有立面已实拍对照。相机机位全部安全且完成回读。
 
-[校图与原照片编号](SURVEY.md) · [任务状态](TASKS.md) · [用例](VERIFY.md)。下列阶段记录仅代表所测源码。场景变更后另跑候选构建。
+[校图与原照片编号](SURVEY.md) · [交付记录](DELIVERY.md) · [用例](VERIFY.md)。下列阶段记录仅代表所测源码。场景变更后另跑候选构建。
 
 ## P2
 

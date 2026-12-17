@@ -22,14 +22,15 @@ export function playerDownloads(readme, version) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const file = name => new URL('../' + name, import.meta.url);
   const read = name => readFileSync(file(name), 'utf8');
-  const { version } = buildIdentity(JSON.parse(read('package.json')));
+  const pkg = JSON.parse(read('package.json'));
+  const { version } = buildIdentity(pkg);
   const readme = read('README.md');
   const published = readme.match(/\/releases\/tag\/v(\d+\.\d+\.\d+)\)/)?.[1];
   const previous = process.env.npm_old_version ?? published;
   buildIdentity({ version: previous });
-  const updated = playerDownloads(readme, version);
+  const updated = playerDownloads(readme, pkg.publishedVersion ?? version);
   if (previous !== version) {
-    assert.ok(published === previous || published === version, 'Unexpected README release tag');
+    assert.ok(published === (pkg.publishedVersion ?? previous) || published === version, 'Unexpected README release tag');
     assert.deepEqual([previous, version].sort((a, b) => a.localeCompare(b, 'en', { numeric: true })), [previous, version],
       'The next release must follow the previous version');
     const server = read('server/server.mjs');

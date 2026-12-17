@@ -164,7 +164,7 @@ export function evaluateStageLocks(state) {
  */
 
 /**
- * @typedef {'none'|'consume'|'phone-back'|'phone-toggle'|'clip-stop'|'close-map'|'open-map'|'open-menu'|'venue-prompt'|'drive-press'|'cycle-camera'|'start-trial'|'pause-trial'|'recover-trial'|'ring-bell'} HotkeyAction
+ * @typedef {'none'|'consume'|'phone-back'|'phone-toggle'|'clip-stop'|'close-map'|'open-map'|'open-menu'|'venue-prompt'|'drive-press'|'cycle-camera'|'start-trial'|'pause-trial'|'recover-trial'|'rewind-ride'|'ring-bell'} HotkeyAction
  */
 
 /**
@@ -261,6 +261,11 @@ export function routeHotkey(input, state) {
       return { action: 'pause-trial', preventDefault: false, stopPropagation: false };
     case 'KeyF':
       return { action: 'recover-trial', preventDefault: false, stopPropagation: false };
+    case 'KeyX':
+      if (input.isComposing || state.mapOpen || state.phoneOpen || !state.ready) {
+        return { action:'none', preventDefault:false, stopPropagation:false };
+      }
+      return { action: 'rewind-ride', preventDefault: true, stopPropagation: false };
     case 'KeyB':
     case 'KeyH':
       return { action: 'ring-bell', preventDefault: false, stopPropagation: false };

@@ -1,3 +1,4 @@
+import { bundledImport } from './lib/runtime-packages.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
@@ -5,7 +6,7 @@ import path from 'node:path';
 import { buildIdentity, stampBuildIdentity } from './build-manifest.mjs';
 import { playerDownloads } from './sync-release-version.mjs';
 import { englishText } from '../src/data/english-text.js';
-import { liveDependencyPath, messageSlots, missingTranslations, staticSpecifiers } from './lib/source-contracts.mjs';
+import { brokenGuideLinks, liveDependencyPath, messageSlots, missingTranslations, staticSpecifiers } from './lib/source-contracts.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const require = createRequire(import.meta.url);
@@ -21,16 +22,15 @@ function walkFiles(dir, extensions, out = []) {
 }
 
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
-for (const field of ['dependencies', 'optionalDependencies', 'peerDependencies']) {
-  assert.deepEqual(Object.keys(pkg[field] ?? {}), [], 'Keep npm packages in devDependencies only');
-}
 const version = pkg.version;
 const build = buildIdentity(pkg);
 const lock = JSON.parse(fs.readFileSync(path.join(ROOT, 'package-lock.json'), 'utf8'));
 assert.equal(lock.version, version, 'Lockfile version must match package.json');
 assert.equal(lock.packages[''].version, version, 'Locked root package must match package.json');
 const playerReadme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
-assert.equal(playerDownloads(playerReadme, version), playerReadme, 'Player downloads must match package.json');
+const published = pkg.publishedVersion ?? version;
+assert.ok(published.localeCompare(version, 'en', {numeric:true}) <= 0, 'Published version ahead of build');
+assert.equal(playerDownloads(playerReadme, published), playerReadme, 'Player downloads must match published version in package.json');
 
 const indexHtml = fs.readFileSync(path.join(ROOT, 'src', 'index.html'), 'utf8');
 stampBuildIdentity(indexHtml, build, { labels: 2, file: 'src/index.html' });
@@ -100,6 +100,7 @@ for (const file of runtimeFiles) {
   if (specs.has('./shared-rules.cjs')) sharedConsumers.delete(rel);
   const deps = [];
   for (const spec of specs) {
+    if (bundledImport(rel,spec)) continue;
     if (!isSrc && spec.startsWith('node:')) continue;
     assert(/^\.\.?\//.test(spec), rel + ' has a non-local import: ' + spec);
     const dep = path.resolve(path.dirname(file), spec);
@@ -172,7 +173,8 @@ for (const token of ['workflow_call:', 'npm run build:release', 'npm run release
 assert(!releaseWorkflow.includes('--clobber'), 'Release uploads must preserve existing attachments');
 
 const browserWorkflow = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'browser-checks.yml'), 'utf8');
-for (const token of ['workflow_call:', 'fromJSON(inputs.checks)', 'actions/download-artifact@v4',
+for (const token of ['workflow_call:', 'include: ${{ fromJSON(inputs.checks) }}', 'actions/download-artifact@v4',
+  'fail-fast: false', 'CHECK: ${{ matrix.check }}', 'PART: ${{ matrix.part }}', '--part=$PART', '"${args[@]}"',
   'git diff --exit-code', 'sourceCommit', 'FORZERO_BROWSER_FUNCTIONAL_ONLY', 'verify-all.mjs --skip-build --check=']) {
   assert(browserWorkflow.includes(token), 'Browser workflow missing ' + token);
 }
@@ -180,12 +182,21 @@ assert(!browserWorkflow.includes('npm run build'), 'Browser jobs must share the 
 
 const ciWorkflow = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
 for (const token of ['windows-latest', 'npm run lint:ast', 'npm run typecheck', 'npm run build', 'node scripts/ci-scope.mjs',
+  'include: ${{ fromJSON(needs.scope.outputs.batches) }}', "join(matrix.checks, ',')", 'fail-fast: false',
+  'strategy.job-index == 0', 'needs.scope.outputs.budget', 'GITHUB_STEP_SUMMARY',
   'node scripts/verify-ci-scope.mjs', 'node scripts/verify-all.mjs --skip-build --checks=',
   'needs.scope.outputs.tools', 'forzero-ci-build', 'uses: ./.github/workflows/browser-checks.yml']) {
   assert(ciWorkflow.includes(token), '.github/workflows/ci.yml missing ' + token);
 }
+for (const job of ['source','browser']) {
+  const block = ciWorkflow.split('\n  ' + job + ':')[1]?.split(/\n  \w+:/)[0] ?? '';
+  assert(block.includes('needs: [scope, build]') && block.includes("needs.build.result == 'success'") &&
+    block.includes('forzero-ci-build'), job + ' must use the shared build independently');
+}
+assert.equal(ciWorkflow.match(/run: npm run build\b/g)?.length, 1, 'Build only once for Linux checks');
 const acceptance = ciWorkflow.match(/^  acceptance:\r?\n((?:    [^\r\n]*\r?\n)+)/m)?.[1] ?? '';
-for (const token of ['name: Required checks', 'always()', 'needs: [scope, source, browser, windows]',
+for (const token of ['name: Required checks', 'always()', 'needs: [scope, build, source, browser, windows]',
+  'needs.build.result', 'require_result "$BUILD_SELECTED" "$BUILD"',
   'needs.scope.result', 'needs.source.result', 'needs.browser.result', 'needs.windows.result', 'test "$PLAN" = success',
   'test "$2" = success', 'test "$2" = skipped', 'require_result "$SOURCE_SELECTED" "$SOURCE"',
   'require_result "$BROWSER_SELECTED" "$BROWSER"', 'require_result "$WINDOWS_SELECTED" "$WINDOWS"',
@@ -200,7 +211,19 @@ for (const [job, workflow] of [['pages',pagesWorkflow],['release',releaseWorkflo
     `${job} must depend on verification of the exact reviewed source tree`);
 }
 
-const workGuide = fs.readFileSync(path.join(ROOT, 'FORZERO-WORK-GUIDE.md'), 'utf8');
+const readGuide = file => fs.readFileSync(path.join(ROOT, file), 'utf8');
+const guides = ['AGENTS.md', 'FORZERO-WORK-GUIDE.md', 'CONTRIBUTING.md', 'src/runtime/PLAN.md',
+  'src/ui/README.md', 'src/render/README.md', 'src/world/maps/README.md', 'src/world/maps/UGC.md'];
+const campusGuides = 'src/world/maps/campus-plan';
+for (const name of fs.readdirSync(path.join(ROOT, campusGuides))) {
+  if (name.endsWith('.md') && name !== 'GOAL.md') guides.push(campusGuides + '/' + name);
+}
+const touchSkill = '.dsh/skills/verify-forzero';
+if (fs.existsSync(path.join(ROOT, touchSkill))) guides.push(touchSkill + '/SKILL.md', touchSkill + '/features/README.md');
+const broken = guides.flatMap(file => brokenGuideLinks(file, readGuide(file),
+  target => fs.existsSync(path.join(ROOT, target)), readGuide).map(link => file + ' -> ' + link));
+assert.deepEqual(broken, [], 'Update guide links to existing source files or headings: ' + broken.join(', '));
+const workGuide = readGuide('FORZERO-WORK-GUIDE.md');
 for (const retiredScript of ['verify-210.mjs', 'verify-212.mjs']) {
   assert(!workGuide.includes(retiredScript), `FORZERO-WORK-GUIDE.md must not reference retired script ${retiredScript}`);
 }

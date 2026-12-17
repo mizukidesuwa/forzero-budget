@@ -2,7 +2,8 @@ import { getActiveCampus } from '../core/state.js';
 import { ShadowChase } from '../race/chase.js';
 import { raceReviewRows } from '../race/race-review.js';
 import { checkpointLabel, message, setLabel as setText, setText as setRawText, translate } from './language.js';
-import { feedbackLabel, gapTone, ghostLabel, signedSeconds } from './presentation-text.js';
+import { budgetLabel, feedbackLabel, gapTone, ghostLabel, signedSeconds } from './presentation-text.js';
+import tuning from '../ride/tuning-rules.js';
 import { describeBrakeAdvice } from './race-hud.js';
 import { applyPendingSaveVehicle } from './save-sync.js';
 
@@ -70,7 +71,9 @@ export function createRaceReviewController({
   }
 
   function populateRaceReview() {
-    setRawText(ui.reviewReference, message`对比${ghostLabel(race.reference)}`);
+    const score = race.lastRun?.score;
+    const budget = score?.budgetClass ? budgetLabel(score.budgetClass) + ' · ¥' + tuning.summarize(score.vehicle, score.parts).total + ' · ' : '';
+    setRawText(ui.reviewReference, budget + message`对比${ghostLabel(race.reference)}`);
     const rows = raceReviewRows(race).map(({ sector, fromGate, toGate }) => {
       const row = document.createElement('tr');
       const name = document.createElement('th');
@@ -125,7 +128,7 @@ export function createRaceReviewController({
     if (advice && !ui.reviewAdvice.hidden) {
       const { reason, name, share, total, cap, excess } = advice;
       const terrain = reason === 'gravel' ? message`碎石路用时占 ${share}%` : message`上坡用时占 ${share}%`;
-      setRawText(ui.reviewAdviceText, excess
+      setRawText(ui.reviewAdviceText, cap === null ? message`${terrain}，可换「${translate(name)}」，换后配装 ¥${total}。` : excess
         ? message`${terrain}，可换「${translate(name)}」。预算 ¥${cap}，超出 ¥${excess}。`
         : message`${terrain}，可换「${translate(name)}」，换后配装 ¥${total} / ¥${cap}。`);
     }

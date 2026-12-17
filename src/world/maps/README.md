@@ -1,5 +1,7 @@
 # FORZERO 地图制作指南
 
+6.0 深圳大学重制版从 [yuehai.js](yuehai.js) 注册，见[粤海校区底图、赛道与复测](campus-plan/YUEHAI.md)。下文以 `szu` 和 `ucl` 为路径的旧例只供历史对照。
+
 先用一条短赛道跑通进图、自由骑行、计时和路线码，再扩展地图范围和所需玩法。本文用 `harbor`（港湾）作为新地图的示例 ID，并用深大、UCL、顺峰山的现有实现作为参考。项目开发规则见 [AGENTS.md](../../../AGENTS.md)。
 
 通过设置导入独立的 JSON 地图时，参阅 [地图内容包制作](UGC.md)。用 `node scripts/build-map-author-kit.mjs` 生成含同版本资产目录、建模源码和离线摆放器的套件。
@@ -253,7 +255,7 @@ export const harborStraight = makeCourse(
 
 `absolute: true` 表示检查点距离以米为单位。按路线顺序写入 `[距离, 名称, 可选过线半宽]`，由 `makeCourse()` 生成起终点、`01` 等编号、发车位置和朝向。把门布置在能沿正确方向穿过的路段，并在实骑中检查漏过一门时的提示。反向与闭环多圈使用现有赛道变体，开放路线按一圈验收。 [赛道构造](../geometry.js) · [检查点计时](../../race/time-trial.js) · [反向与圈数](../../race/course-variants.js)
 
-武理、广工、郑大的固定赛道和工坊路线通过 [campusGateStations](campuses/checkpoints.js) 给弯内切草留出回线距离。按原编号传入沿途里程，起终点和直道门保留原位。转向达到 5° 时，沿骑行方向在出弯后最多 24 米内选较直的位置，短路段给下一门留出间距。阈值见 [campusGeometry.exitGate](../../data/campus-survey.js)。种子赛和周赛沿用各自的选点结果。
+武理、广工、郑大的固定赛道通过 [campusGateStations](campuses/checkpoints.js) 给弯内切草留出回线距离。按原编号传入沿途里程，起终点和直道门保留原位。转向达到 5° 时，沿骑行方向在出弯后最多 24 米内选较直的位置，短路段给下一门留出间距。阈值见 [campusGeometry.exitGate](../../data/campus-survey.js)。种子赛和周赛沿用各自的选点结果。
 
 `makeCourse` 的可选参数 `gateStations(path, anchors)` 返回按原门序排列的 `forward` 和 `reverse` 两组米数。正向从起点量，反向从终点量。反跑和多圈按对应方向取值，再计算门的朝向、标高和分段。用 `node scripts/verify-campuses.mjs` 和追加 `--whut` 的同一命令检查固定赛与工坊双向切草、过门和整圈完赛。
 
@@ -276,10 +278,12 @@ export const harborStraight = makeCourse(
 ### 路线工坊和种子赛
 
 1. 为实际道路上的路口定义节点 ID，用共享道路中心线和有方向的道路边连成路网。桥上和桥下的路段按真实连接关系设边。链路要能在重建时首尾相接。
-2. 用目录中的 `workshop.revision` 声明工坊，在地图提供者中用 `buildNetwork()` 提供对应路网。种子赛单独声明，工坊在仅开放路网时也可用。工坊上限为 **6000 米、96 段、2048 字符**，最短距离取本地图的路网参数。 [路网和重建](../seed-courses.js) · [边链校验](../../race/route-validation.js) · [共用限制](../../data/shared-rules.cjs)
+2. 用目录中的 `workshop.revision` 声明工坊，在地图提供者中用 `buildNetwork()` 提供对应路网。种子赛单独声明，工坊在仅开放路网时也可用。工坊每圈道路总长最多 **20000 米、1024 段**，R1 码最多 **12288 字符**。最短距离取本地图的路网参数。 [路网和重建](../seed-courses.js) · [边链校验](../../race/route-validation.js) · [共用限制](../../data/shared-rules.cjs)
 3. 保持已发行的边 ID 含义稳定。现有 `seedRoadNetwork()` 按道路声明顺序产生 `e0`、`e0r` 等 ID，插入或重排道路可能让后续旧 ID 指向别处。边的身份、连接或重建几何变化时，同步更新客户端与服务端使用的路网修订号。导入时会比对当前修订号。 [边 ID 生成](../seed-courses.js) · [共享修订号](../../data/shared-rules.cjs)
 
-栖霭湖山道的 `shunde2-network-v1` 直接复用环线、苇汐桥和街巷中心线。道路数组顺序决定已分享的边 ID。开放路线在端点内留出发车距离，闭环在接缝处合拢并沿入弯方向发车。该地图房间仍用固定赛道。 [栖霭湖路网](shunde2/workshop.js) · [道路节点和边顺序](../../data/shunde2-road.js)
+六图工坊由 [workshopLayout](../workshop-course.js) 生成预览和实赛门位。[检查点参数](../../data/routes.js) 定义常规间距、连续转弯合并和出弯距离。手选点决定道路顺序，检查点按实际赛线布置。中途门相隔至少 45 米，首尾各留 40 米，反跑保持门数并重新寻找出弯点。预览和计时使用平滑、内缩后的距离。伦敦、粤海和栖霭湖的种子赛及每周挑战仍按发布时的接缝布门。
+
+栖霭湖山道的 `shunde2-network-v1` 直接复用环线、苇汐桥和街巷中心线。道路数组顺序决定已分享的边 ID。开放路线在端点内留出发车距离，闭环在接缝处合拢，起终线优先落在附近直路。该地图房间仍用固定赛道。 [栖霭湖路网](shunde2/workshop.js) · [道路节点和边顺序](../../data/shunde2-road.js)
 
 ### 每周挑战接入规范
 

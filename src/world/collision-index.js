@@ -7,6 +7,7 @@ import {
 } from './geometry.js';
 import { indexSurfaceTriangles, preparedTerrainIndex } from './mesh-surface.js';
 import { getCampusProvider } from './registry.js';
+import { trunkInCell } from './spatial-grid.js';
 
 export const OBSTACLE_MARGIN = 2;
 
@@ -51,12 +52,12 @@ export function treeBlocks(x, z, margin, scene = worldState) {
   const candidates = scene.ridingObstacles?.region === scene.activeCampus
     ? scene.ridingObstacles.trees.get(streetCell(x, z))
     : treeSites;
-  return candidates?.some(tree => Math.abs(tree.x - x) < margin && Math.abs(tree.z - z) < margin) ?? false;
+  return trunkInCell(candidates, x, z, margin);
 }
 
 export function nearestStreet(x, z, skip = null, scene = worldState) {
   if (!scene.indexedRoads) {
-    const roads = getCampusProvider('szu')?.getRoads?.() ?? [];
+    const roads = getCampusProvider(scene.activeCampus)?.getRoads?.() ?? [];
     scene.indexedRoads = indexStreets(roads);
   }
   const candidates = scene.indexedRoads.get(streetCell(x, z)) ?? [];

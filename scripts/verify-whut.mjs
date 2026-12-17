@@ -30,7 +30,7 @@ import { createVenueLedger, mapVenuesFor, nearbyVenue, recordVenuePurchase, venu
 import { createVenueController } from '../src/ui/venue-controller.js';
 import { localModel } from '../src/world/assets/local-model.js';
 
-const out=resolve(process.argv.find(s=>s.startsWith('--out='))?.slice(6)??'dist-v2/whut-5.6.1-checks');
+const out=resolve(process.argv.find(s=>s.startsWith('--out='))?.slice(6)??'dist-v2/whut-checks');
 const id='whut',provider=game.getCampusProvider(id);
 game.setActiveCampus(id);
 game.buildRidingScene(id);

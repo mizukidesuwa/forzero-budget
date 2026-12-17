@@ -2,6 +2,7 @@ import { clamp } from '../core/math.js';
 import { getStorage } from '../core/state.js';
 import { defaultRiderSkin } from '../data/rider-skins.js';
 import { weatherTraction } from '../data/surfaces.js';
+import { budgetClassFor, validSoloBuild } from '../data/solo-budget.js';
 import { getOnlineRoom, syncOnlineProfile } from '../online/client.js';
 import { coursePaintStats, isPaintUnlocked } from '../race/records.js';
 import { workshopBudget } from '../ride/budget.js';
@@ -44,6 +45,8 @@ function sharedWorkshopAbility(tuning, stock) {
 export function createWorkshopController({
   ui,
   race,
+  timeLabel,
+  previewCourse,
   preferences,
   driverProfile,
   vehicleTunings,
@@ -80,6 +83,14 @@ export function createWorkshopController({
     if (room) syncOnlineProfile();
   }
 
+  function applySoloParts(vehicle, parts) {
+    if (vehicle !== race.rider.vehicle || getOnlineRoom() || race.phase === 'race' || race.phase === 'count' ||
+        !validSoloBuild(vehicle, parts, budgetClassFor(preferences.soloBudget))) return;
+    if (vehicle !== 'bike') { applyPoweredParts(vehicle, parts); return; }
+    for (const [key, control] of bicycleSlots) control.value = parts[key];
+    installBikeParts();
+  }
+
   const loadouts = createWorkshopLoadouts({
     ui,
     race,
@@ -100,7 +111,7 @@ export function createWorkshopController({
     const room = getOnlineRoom()?.state;
     setText(ui.budgetNotice, room && !tuning190.roomAllowsIllegal(room) ? '此房间禁止违禁魔改件' : '违禁改装不计榜');
     ui.budgetPicker.disabled = Boolean(getOnlineRoom()) || race.phase === 'count' || race.phase === 'race';
-    ui.budgetPicker.value = tuning190.normalizeBudget(preferences.soloBudget);
+    ui.budgetPicker.value = budgetClassFor(preferences.soloBudget);
     for (const select of ui.bikeSettings.querySelectorAll('[data-over-budget]')) delete select.dataset.overBudget;
   }
 
@@ -340,7 +351,7 @@ export function createWorkshopController({
 
   function initWorkshop(onSkinRefresh) {
     refreshSkinManagement = onSkinRefresh;
-    refreshGarage = installGarage(race, getOnlineRoom);
+    refreshGarage = installGarage(race, getOnlineRoom, { timeLabel, previewCourse, applySoloParts });
     for (const [slot, select] of bicycleSlots) {
       select.replaceChildren(...Object.entries(bikePartOptions[slot]).map(([key, { name }]) => {
         const option = new Option('', key);
@@ -350,9 +361,12 @@ export function createWorkshopController({
     }
     ui.vehSlots.addEventListener('change', installVehicleTuning);
     ui.budgetPicker.addEventListener('change', () => {
-      preferences.soloBudget = tuning190.normalizeBudget(ui.budgetPicker.value);
+      if (getOnlineRoom() || race.phase === 'count' || race.phase === 'race') return;
+      preferences.soloBudget = budgetClassFor(ui.budgetPicker.value);
       savePreferences();
+      race.refreshPreviewRecords();
       renderWorkshopBudget();
+      loadouts.render(race.rider.vehicle, false);
       refreshGarage();
       updateHud();
     });

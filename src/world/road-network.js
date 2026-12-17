@@ -13,8 +13,9 @@ import { along, section } from './geometry.js';
  * @param {number} minimum
  * @param {number} maximum
  * @param {readonly NetworkRoad[]} [workshopRoads]
+ * @param {number} [minSpan] Minimum span in metres, including short links between paired carriageways.
  */
-export function seedRoadNetwork(points, roadSpecs, endpoints, minimum, maximum, workshopRoads = []) {
+export function seedRoadNetwork(points, roadSpecs, endpoints, minimum, maximum, workshopRoads = [], minSpan = 8) {
   /** @type {Map<string, NetworkEdge[]>} */
   const edges = new Map(Object.keys(points).map(id => [id, []]));
   /** @type {Map<string, NetworkEdge>} */
@@ -28,7 +29,7 @@ export function seedRoadNetwork(points, roadSpecs, endpoints, minimum, maximum, 
       if (!departures || !arrivals) throw new Error('Missing network junction: ' + from + ' → ' + to);
       const { start, end } = section(path, points[from], points[to]);
       const span = Math.abs(end - start);
-      if (span < 8) continue;
+      if (span < minSpan) continue;
       const nearA = normalize(subtract(along(path, mix(start, end, .08)), along(path, start)));
       const nearB = normalize(subtract(along(path, end), along(path, mix(start, end, .92))));
       const forwardId = `e${edgeIndex}`, reverseId = `e${edgeIndex}r`;

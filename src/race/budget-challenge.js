@@ -1,6 +1,6 @@
 // @ts-check
 import { mapDefinition } from '../data/maps.js';
-import { routeRules, routeSources } from '../data/routes.js';
+import { routeRules, routeSources, workshopDurationMs } from '../data/routes.js';
 import { rideEnvironmentFromKey } from './environment-key.js';
 import { normalizeRouteSpec, parseRouteCode } from './route-code.js';
 import { scoreGroupKey } from './score-group.js';
@@ -8,7 +8,7 @@ import { scoreGroupKey } from './score-group.js';
 /**
  * @typedef {import('./route-code.js').RouteRef} RouteRef
  * @typedef {import('./score-group.js').CompetitionConditions} CompetitionConditions
- * @typedef {import('./environment-key.js').RaceCourse & {gates: readonly unknown[]}} ChallengeCourse
+ * @typedef {import('./environment-key.js').RaceCourse & {length?:number, gates: readonly unknown[]}} ChallengeCourse
  * @typedef {Readonly<{
  *   route: Readonly<RouteRef>, event: ChallengeCourse, key: string, layout: string, mapRevision: string
  * }>} ResolvedChallengeRoute
@@ -218,6 +218,9 @@ export function readChallengeResult(verified, value) {
   const { timeMs, splitsMs } = input;
   if (typeof timeMs !== 'number' || !Number.isFinite(timeMs) || timeMs <= 0 || !Number.isSafeInteger(Math.ceil(timeMs))) {
     throw new BudgetChallengeError('timeMs', '完赛用时无效');
+  }
+  if (verified.route.route.source === 'network' && timeMs > workshopDurationMs(verified.route.event.length)) {
+    throw new BudgetChallengeError('timeMs', '工坊比赛已超时');
   }
   if (!Array.isArray(splitsMs) || splitsMs.length !== verified.route.event.gates.length ||
       splitsMs[0] < 0 || splitsMs.at(-1) !== timeMs ||

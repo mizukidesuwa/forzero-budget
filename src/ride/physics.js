@@ -23,8 +23,8 @@ import { bicycleGravelSpeed, buildVehicleTuning, stockBike, wetBrakeScale, wetGr
 
 import { grassSlowdownScale, surfacePhysics, terrainContactRules, terrainStepRules, uphillSpeedScale, windPhysics } from '../data/surfaces.js';
 import { wheelContact } from './wheel-contact.js';
-import { beginFlight, clearMotion, recoverImpact, settleFlight, transmission, wheelDynamics } from './dynamics.js';
-import { chassis, traction } from '../data/dynamics.js';
+import { axleBraking, beginFlight, clearMotion, cornerDrive, recoverImpact, settleFlight, transmission, updateCornerControl, updateSuspension, wheelDynamics } from './dynamics.js';
+import { chassis, cornerControl, rideAssists, traction } from '../data/dynamics.js';
 import { factoryController, factoryMotor, skillPhysics } from '../data/vehicle-skills.js';
 import { poweredDefaults } from '../data/vehicles.js';
 
@@ -37,7 +37,7 @@ export function makeCyclist(event, bike = stockBike, vehicle = 'bike', tuning = 
   const activeTuning = vehicle === 'bike'
     ? null
     : (tuning ?? buildVehicleTuning(vehicle, selectedVehicleParts(vehicle)));
-  const query = worldQuery ?? createWorldQuery(event.campus ?? 'szu', event.mapRevision);
+  const query = worldQuery ?? createWorldQuery(event.campus, event.mapRevision);
   const position = query.courseGround(event, event.spawn);
   const surfaceKind = query.courseSurfaceKind(event, position);
   return {
@@ -218,7 +218,7 @@ export function resolveVehicleCollisions(rider, x, z, y, trafficClock, mayRide, 
 export function moveCyclist(rider, input, dt, exploring = false, wind = null, trafficClock = null, actors = cityVehicles,
   worldQuery = null, environment = null, stepContext = capturePhysicsStep(environment)) {
   const query = worldQuery ?? createWorldQuery();
-  const { weather, onlinePoses, playSound, sendOnlineRiderContact } = stepContext;
+  const { weather, onlinePoses, playSound, sendOnlineRiderContact, rideMode = 'standard' } = stepContext;
   const campus = query.campus;
   const p = rider.position;
   const contact = currentTerrainContact(rider);
@@ -252,8 +252,9 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
   rider.surfaceKind = surfaceKind;
   rider.paved = surfaceKind === 'paved';
   const wheelImpulse = wheelContact(rider, query, contact, exploring, weather.rain, dt);
+  const suspension = updateSuspension(rider, dt, bike.parts?.suspension, contact);
   rider.throttle = mix(rider.throttle, input.gas && !input.brake ? clamp(input.gasPressure ?? 1, 0, 1) : 0, 1 - Math.exp(-12.6 * dt));
-  updateBrakePressure(rider, input, dt);
+  updateBrakePressure(rider, input, dt, rideMode);
   if (heldBrake) {
     // Carry a continuous brake through recovery as a stop, never a reverse request.
     rider.brakeHeldFromMotion = true;
@@ -331,6 +332,9 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
   const driveLimit = (flatLimit + (vehicle === 'trail' ? (rider.boostBonus ?? 0) : 0)) *
     (topSpeedEffect + tuck * clamp(-grade * .27, 0, .032)) * (slingshot ? wakeTuning.burstLimit : rider.drafting ? wakeTuning.draftLimit : 1) * windSpeedScale * (rider.skillLimit ?? 1);
   const limit = factoryMotor(rider) ? Math.min(factoryController.limit, driveLimit) : driveLimit;
+  const steer = steeringAxis(input);
+  const control = updateCornerControl(rider, suspension, rideMode, frontLoaded && rearLoaded, !!input.brake, dt);
+  const profile = rideMode === 'standard' ? null : cornerControl[rideMode];
   const transmissionForce = transmission(rider, dt);
   const gravelDrag = cycling ? mix(bike.rolling, bike.grassRolling, bicycleGravel.rollingBlend) : bike.gravelRolling;
   const grassDrag = mix(bike.rolling, bike.grassRolling ?? poweredDefaults.grassRolling, grassFactor);
@@ -345,7 +349,16 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
   if (!grounded) {
     rider.speed *= Math.exp(-terrainContactRules.airDrag * dt);
   } else if (input.brake) {
-    const deceleration = wheelGrip * (1 - .12 * (rider.brakeLock ?? 0)) * rider.brake * (rider.frontMaterialGrip * .69 + rider.rearMaterialGrip * .31) * handling.brakeBase * (bike.brakePower ?? 1) * wetBrake * (poweredOnGravel ? bike.gravelBrake : 1) + drag + hillAcceleration;
+    const demand = wheelGrip * (1 - .12 * (rider.brakeLock ?? 0)) * rider.brake * (rider.frontMaterialGrip * .69 + rider.rearMaterialGrip * .31) * handling.brakeBase * (bike.brakePower ?? 1) * wetBrake * (poweredOnGravel ? bike.gravelBrake : 1);
+    // Lateral and brake forces draw on each tyre separately. On a boundary,
+    // front and rear can be on different surfaces for a full wheelbase.
+    const tyreGrip = surface => surface === 'paved' ? bike.roadGrip * wetGripScale(bike, weather.gripScale)
+      : surface === 'gravel' ? cycling ? mix(bike.grassGrip, bike.roadGrip, bicycleGravel.gripBlend)
+        : bike.gravelGrip * wetGripScale(bike, weather.gripScale) : bike.grassGrip;
+    const stopping = rideMode === 'standard' ? demand : axleBraking(rider, suspension, rideMode, demand,
+      tyreGrip(turnSurface) * rider.frontMaterialGrip, tyreGrip(driveSurface) * rider.rearMaterialGrip,
+      frontLoaded, rearLoaded);
+    const deceleration = stopping + drag + hillAcceleration;
     // A light brake must not bypass grass resistance. Never stack both losses.
     const grassBrake = grassSlowdown > 0 ? Math.min(grassSlowdown, (rider.speed - limit) / dt) : 0;
     if (rearLoaded || rider.speed > 0) applyBraking(rider, Math.max(deceleration, grassBrake), dt);
@@ -355,8 +368,9 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
     const groundForce = paved ? road.force : gravel ? (cycling ? bicycleGravel.force : bike.gravelForce) : cycling ? grass.bicycleForce : grass.poweredForce;
     const pedalPulse = cycling && rider.sprinting && stand > .1 && (Math.abs(rider.speed) < 3.4 || Math.abs(rider.steering) > .05)
       ? 1 + stand * corneringPhysics.pedalPulseAmp * Math.sin(2 * (rider.pedalPhase ?? 0)) : 1;
-    const force = (rearLoaded ? rider.throttle : 0) * (rider.sprinting ? sprint.force * (bike.sprintForce ?? 1) * (1 + stand * (bike.frame === 'agile' ? sprint.agileStandForce : sprint.standForce)) * (gravel ? bicycleGravel.sprintForceScale : 1) : groundForce) *
+    const drive = (rearLoaded ? rider.throttle : 0) * (rider.sprinting ? sprint.force * (bike.sprintForce ?? 1) * (1 + stand * (bike.frame === 'agile' ? sprint.agileStandForce : sprint.standForce)) * (gravel ? bicycleGravel.sprintForceScale : 1) : groundForce) *
       gearing * transmissionForce * (rider.skillForce ?? 1) * pedalPulse + (slingshot ? rider.throttle * wakeTuning.thrust : 0);
+    const force = input.gas && control ? cornerDrive(rider, drive, rideMode, control, steer) : drive;
     const gravelSlowdown = cycling ? mix(bicycleGravel.slowdownMin, bicycleGravel.slowdownMax,
       clamp((bike.grassSlowdown - bicycleGravel.grassSlowdownMin) / bicycleGravel.grassSlowdownRange, 0, 1)) : bike.gravelSlowdown;
     const extraWind = Math.max(0, windAlong * effectiveWindSpeed - rider.speed);
@@ -372,7 +386,6 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
   }
 
   const forward = rider.speed < -.04 ? -1 : 1, velocity = Math.abs(rider.speed);
-  const steer = steeringAxis(input);
   const speedFactor = clamp(velocity / handling.speedNorm, 0, 1);
   const steerScale = bike.steerScale ?? 1;
   const speedSteerScale = mix(steerScale, bike.highSteerScale ?? steerScale, speedFactor);
@@ -381,7 +394,8 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
   const reverseRate = steer * rider.steering < 0 ? traction.reverseResponse : 1;
   rider.steering = mix(rider.steering, steer, 1 - Math.exp(-steeringRate * reverseRate * dt));
   const low = mix(.55, 1, clamp(velocity / 2.1, 0, 1));
-  const wanted = rider.steering * low * mix(handling.yawLow, handling.yawHigh, speedFactor) * (rider.skillYaw ?? 1);
+  const authority = profile ? 1 + profile.yawGain * control * Math.abs(rider.steering) : 1;
+  const wanted = rider.steering * low * mix(handling.yawLow, handling.yawHigh, speedFactor) * (rider.skillYaw ?? 1) * authority;
   const gravelGrip = cycling ? mix(bike.grassGrip, bike.roadGrip, bicycleGravel.gripBlend) : bike.gravelGrip * wetGrip;
   const roadGrip = bike.roadGrip * wetGrip * mix(1, bike.highRoadGripScale ?? 1, speedFactor);
   const leanRatio = clamp(Math.abs(rider.lean) / corneringPhysics.trailLeanFade, 0, 1);
@@ -411,12 +425,15 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
   const longDemand = !wetActive ? 0 : input.brake
     ? clamp(rider.brake * (.95 - .25 * (bike.wetBrakeMitigate ?? 0)), 0, 1)
     : input.gas ? clamp(rider.throttle * (rider.skill === '降档增压' ? .82 : .42), 0, 1) : 0;
-  const latDemand = clamp(Math.abs(wanted) / Math.max(1e-4, (wheelGrip * baseGrip) / turnSpeed), 0, 1.35);
+  // Wet combined demand and turn saturation share the same contact budget.
+  const grip = profile ? 1 + profile.gripGain * control : 1;
+  const availableGrip = wheelGrip * baseGrip * grip;
+  const latDemand = clamp(Math.abs(wanted) / Math.max(1e-4, availableGrip / turnSpeed), 0, 1.35);
   const combinedLoad = wetActive ? Math.hypot(longDemand * .78, latDemand) : 0;
   const combinedExcess = Math.max(0, combinedLoad - corneringPhysics.wetCombinedStart);
   const wetCircleGrip = wetActive ? 1 - clamp(combinedExcess * corneringPhysics.wetCombinedGripLoss, 0, .35) : 1;
   const wetCircleSlip = wetActive ? clamp(combinedExcess * corneringPhysics.wetCombinedSlipGain * Math.max(weather.wetness, rider.puddleDepth ?? 0), 0, .35) : 0;
-  const turnGrip = wheelGrip * baseGrip * wetCircleGrip;
+  const turnGrip = availableGrip * wetCircleGrip;
   const maxTurn = turnGrip / turnSpeed;
   const load = grounded ? Math.abs(wanted) / maxTurn : 0;
   const flipLean = grounded && (!recovering || velocity > 0) && handling.maxLean > 0 && Math.abs(rider.lean) > corneringPhysics.flipLeanFloor && wanted * rider.lean < 0;
@@ -440,8 +457,8 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
   rider.slip = mix(rider.slip, targetSlip, 1 - Math.exp(-8.6 * dt));
   wheelDynamics(rider, {
     dt, velocity, previousSpeed, grounded, steer, yaw: targetYaw * yawRateGain / handling.yawGain,
-    advanced: stepContext.advancedRide === true,
-    front: turnGrip, rear: gripAt(driveSurface) * (rider.rearMaterialGrip ?? 1) * effectivePuddleGrip * landingDip,
+    rideMode,
+    front: turnGrip, rear: gripAt(driveSurface) * (rider.rearMaterialGrip ?? 1) * effectivePuddleGrip * landingDip * grip,
     gravity: bike.magicGravity, wheelLoad: wheelGrip, boosting: rider.skill === '火箭爆发' || rider.sprinting,
     asymmetry: rider.splitGrip ?? 0, gas: input.gas, brake: input.brake, loose: !paved || weather.rain,
   });
@@ -452,7 +469,11 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
   const overScrub = Math.max(0, load - corneringPhysics.understeerStart) *
     (vehicle === 'chair' ? corneringPhysics.chairOverLimitScrub : corneringPhysics.overLimitScrub);
   if (grounded && velocity > 4.2 && (rider.slip > .04 || overScrub > 0)) {
-    rider.speed -= forward * (rider.slip * (vehicle === 'chair' ? 1.05 : 2.30) + overScrub) * dt;
+    // The axle solver already spends tyre force on braking and cornering.
+    // Avoid double-counting the assisted overspeed penalty as free wet braking.
+    const steerLoss = rider.slip * (vehicle === 'chair' ? 1.05 : 2.30) + overScrub;
+    const transferred = rideAssists[rideMode].gripBlend * rider.brake;
+    rider.speed -= forward * (steerLoss * (1 - transferred)) * dt;
   }
   const bank = handling.maxLean <= 0 ? 0 : clamp(Math.atan2(Math.max(0, rider.speed) * rider.yawRate, handling.leanGravity), -handling.maxLean, handling.maxLean);
   rider.lean = mix(rider.lean, bank, 1 - Math.exp(-leanRateGain * dt));
@@ -582,6 +603,7 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
       }
     }
   }
+  if (wallImpulse) suspension.entry = suspension.turn = suspension.arc = 0;
   rider.hazard = movement === 'water' || movement === 'cliff' ? movement : null;
   if (movement === 'boundary') {
     rider.hazard = 'cliff';

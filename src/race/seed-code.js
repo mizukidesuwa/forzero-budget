@@ -1,7 +1,7 @@
 // @ts-check
 import { randomSource } from '../core/math.js';
 import { WEEKLY_SEED_PATTERN } from '../data/environment.js';
-import { mapDefinition, mapDefinitions } from '../data/maps.js';
+import { mapDefinition, mapDefinitions, startingMapId } from '../data/maps.js';
 
 /** @param {string} campus */
 export function hasSeedCourses(campus) {
@@ -15,7 +15,7 @@ export function hasSeedCourses(campus) {
  * @param {string | null} [mapRevision]
  * @returns {string | null}
  */
-export function readSeedCode(value, campus = 'szu', mapRevision) {
+export function readSeedCode(value, campus = startingMapId(), mapRevision) {
   const seed = mapDefinition(campus, mapRevision)?.seed;
   if (!seed || typeof value !== 'string') return null;
   const code = value.trim().toUpperCase();

@@ -1,7 +1,7 @@
 // @ts-check
 
 export const LEGACY_RIDE_RULES_REVISION = '2.6.6';
-export const RIDE_RULES_REVISION = 'ride-controls-v7';
+export const RIDE_RULES_REVISION = 'ride-controls-v8';
 export const KNOWN_RIDE_RULES_REVISIONS = Object.freeze([
   LEGACY_RIDE_RULES_REVISION,
   'ride-controls-v1',
@@ -10,8 +10,27 @@ export const KNOWN_RIDE_RULES_REVISIONS = Object.freeze([
   'ride-controls-v4',
   'ride-controls-v5',
   'ride-controls-v6',
+  'ride-controls-v7',
   RIDE_RULES_REVISION,
 ]);
+
+export const rideModeNames = Object.freeze({
+  standard: '标准驾驶', advanced: '进阶驾驶', pro: '专业驾驶',
+});
+
+/** @typedef {keyof typeof rideModeNames} RideMode */
+
+/** A host's explicit selection applies for this room only. A saved v7 checkbox
+ * can still be read, but never overrides a driver's explicit three-way choice.
+ * @param {{rideMode?:unknown,advancedRide?:boolean}|null|undefined} preferences
+ * @param {unknown} [rule]
+ * @returns {RideMode} */
+export function selectedRideMode(preferences, rule) {
+  if (rule === 'standard' || rule === 'advanced' || rule === 'pro') return rule;
+  const mode = preferences?.rideMode;
+  if (mode === 'standard' || mode === 'advanced' || mode === 'pro') return mode;
+  return preferences?.advancedRide === true ? 'advanced' : 'standard';
+}
 
 /** @param {unknown} revision */
 export function isKnownRideRulesRevision(revision) {
@@ -96,6 +115,14 @@ export const wallSlidePhysics = Object.freeze({
 
 export const brakingControls = Object.freeze({
   engageRate: 18,
+  // Keep the initial bite. Digital brakes in the two manual modes can then
+  // be feathered before pressure builds to the normal emergency stop.
+  digitalLightRate: 2.5,
+  digitalFirmRate: 8.5,
+  digitalThresholdRate: 1.0,
+  digitalLightEnd: .38,
+  digitalFirmEnd: .66,
+  digitalThresholdEnd: .80,
   releaseRate: 24,
   initialBite: .24,
   forwardStopSpeed: .03,
@@ -109,6 +136,9 @@ export const touchSteering = Object.freeze({
   reverseMs: 70,
   reverseWindowMs: 100,
   driftPx: 10,
+  // Each axis has its own neutral range. A vertical drag never depends
+  // on where within the pad the finger first landed.
+  stick: Object.freeze({ deadZone:8, horizontal:36, vertical:28, minScale:.75, maxScale:1.35 }),
   // Fade only along the inner part of each button. The gap is neutral.
   transitionRatio: .3,
 });
@@ -133,6 +163,8 @@ export const rideFeedback = Object.freeze({
   brakePitchRate: 12,
   brakePitchMax: .04,
   brakeDecelerationAtFullPitch: 8,
+  // Difference from static front axle load, as a fraction of total weight.
+  loadResponse: { deadBand:.022, fullDive:.47, fullDrive:.28, driveLimit:.43, moving:1.5 },
   gravelVibrationRate: 8,
   gravelVibrationMax: .007,
   gravelVibrationFullSpeed: 10,

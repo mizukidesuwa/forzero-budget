@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { createRideServer, loadStaticAssets } from '../server/server.mjs';
+import { installStoragePrefix } from '../src/core/browser-storage.js';
 import { preferredAudioSampleRate } from '../src/data/interface.js';
 import { shunde2Road } from '../src/data/shunde2-road.js';
 import { rideCamera } from '../src/render/ride-camera.js';
@@ -160,6 +161,12 @@ function tapAudio() {
       const samples = new Float32Array(channels[0][1].fftSize);
       await Promise.all([meter(freehub, 'start'), meter(landing, 'start')]);
       trigger?.();
+      // The game submits the impact gain from its render callback. Keep the
+      // meters armed through that callback before timing the full PCM window.
+      if (trigger) {
+        await new Promise(resolve => globalThis.requestAnimationFrame(resolve));
+        await new Promise(resolve => globalThis.requestAnimationFrame(resolve));
+      }
       // The game schedules ticks on render updates. Give it time to emit
       // several under load, then read the latched PCM rather than a snapshot.
       let observedFrames = 0;
@@ -321,7 +328,7 @@ try {
       slider.value = String(volume);
       slider.dispatchEvent(new Event('input', { bubbles: true }));
       if (game.preferences.soundVolume !== volume) throw Error('Sound volume did not update during input');
-      const saved = JSON.parse(localStorage.getItem(game.PREF_KEY));
+      const saved = JSON.parse(localStorage.getItem(${JSON.stringify(installStoragePrefix('desktop-6'))} + game.PREF_KEY));
       if (saved?.soundVolume !== volume) throw Error('Sound volume did not persist without a change event');
     }
     if (enabled !== undefined) {

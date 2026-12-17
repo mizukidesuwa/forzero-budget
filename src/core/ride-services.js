@@ -14,7 +14,7 @@ import { worldState } from './state.js';
 
 /** Only this adapter sees the live objects. Read values at call time across room, profile and map changes.
  * @type {{
- *   race:Trial|null, onlineRoom:{state?:BudgetState & {collision?:boolean}}|null,
+ *   race:Trial|null, onlineRoom:{state?:BudgetState & {collision?:boolean, rideModeRule?:string}}|null,
  *   vehicleTunings:Record<string,Readonly<Record<string,string>>>|null,
  *   driverProfile:ReturnType<typeof import('../ride/vehicles.js').readDriverProfile>|null,
  *   coursesByCampus:CourseIndex|null, campuses:CampusIndex|null,
@@ -43,6 +43,7 @@ export function refreshLiveBicycle(trial) {
 export const hasOnlineRoom = () => Boolean(live.onlineRoom);
 export const onlineRoundBuild = () => live.hooks.onlineRoundBuild?.() ?? null;
 export const roomCollision = () => live.onlineRoom ? Boolean(live.onlineRoom.state?.collision) : null;
+export const roomRideModeRule = () => live.onlineRoom?.state?.rideModeRule;
 export const physicsSound = () => live.hooks.playSound;
 export const contactSender = () => live.hooks.sendOnlineRiderContact ?? undefined;
 /** @param {number} now @param {{phase?:string}|null} [trial] */

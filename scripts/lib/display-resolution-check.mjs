@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
+import { installStoragePrefix } from '../../src/core/browser-storage.js';
 
 function traceQualityEffects() {
   const gl = globalThis.WebGL2RenderingContext.prototype;
@@ -19,7 +20,8 @@ function traceQualityEffects() {
   hook('shaderSource', (_, shader, source) => {
     // One fullscreen invocation may output both filters, each to its own attachment.
     const outputs = [];
-    if (source.includes('sampler2D uDepth;') && source.includes('vec2 uClip;')) outputs.push('ssao');
+    // Both occlusion passes define this filter. Native tone mapping also reads depth for distant softness.
+    if (source.includes('sampler2D uDepth;') && source.includes('vec2 uClip;') && source.includes('vec4 occlusion()')) outputs.push('ssao');
     if (source.includes('sampler2D uSource;') && (source.includes('vec3 uParams;') || source.includes('sampler2D uDetail;'))) {
       outputs.push('bloom');
     }
@@ -116,9 +118,9 @@ async function simulateTouchOverload() {
   }
 }
 
-export async function verifyDisplaySettings(rpc, desktopFile, mobileFile) {
+export async function verifyDisplaySettings(rpc, desktopFile, mobileFile, part) {
   const results = [];
-  for (const mobile of [false, true]) {
+  for (const mobile of part ? [part === 'display-mobile'] : [false, true]) {
     const { browserContextId } = await rpc('Target.createBrowserContext', {});
     try {
       const { targetId } = await rpc('Target.createTarget', { url: 'about:blank', browserContextId });
@@ -200,7 +202,8 @@ export async function verifyDisplaySettings(rpc, desktopFile, mobileFile) {
       await evaluate('__FORZERO__.openSettings()');
       await sample('auto');
       const old = mobile ? 'fast' : 'sharp';
-      await evaluate(`localStorage.setItem('szu-litchi-display-1', JSON.stringify({resolution:'${old}',aa:'fxaa',soundVolume:37}))`);
+      const prefKey = installStoragePrefix(mobile ? 'mobile-6' : 'desktop-6') + await evaluate('__FORZERO__.PREF_KEY');
+      await evaluate(`localStorage.setItem(${JSON.stringify(prefKey)}, JSON.stringify({resolution:'${old}',aa:'fxaa',soundVolume:37}))`);
       await reload();
       assert.equal((await sample(old)).aa, 'fxaa');
       assert.equal(await evaluate('__FORZERO__.ui.settingsGraphicsQuality.value'), 'standard');
@@ -208,7 +211,7 @@ export async function verifyDisplaySettings(rpc, desktopFile, mobileFile) {
         await evaluate('qualityTrace.reset()');
         await change('settingsGraphicsQuality', quality);
         await sample(old);
-        assert.equal(await evaluate('JSON.parse(localStorage.getItem(__FORZERO__.PREF_KEY)).graphicsQuality'), quality);
+        assert.equal(await evaluate(`JSON.parse(localStorage.getItem(${JSON.stringify(prefKey)})).graphicsQuality`), quality);
         return evaluate('qualityTrace.read()');
       };
       const clear = await sampleQuality('clear');
@@ -276,6 +279,6 @@ export async function verifyDisplaySettings(rpc, desktopFile, mobileFile) {
       await rpc('Target.disposeBrowserContext', { browserContextId });
     }
   }
-  console.log('Desktop and offline mobile graphics presets, post-process draws and texture release, five sizes, resize, legacy settings and persistence passed.');
+  console.log(part ?? 'Desktop and offline mobile', 'graphics presets, post-process draws and texture release, five sizes, resize, legacy settings and persistence passed.');
   return results;
 }

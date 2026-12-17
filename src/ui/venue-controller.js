@@ -7,6 +7,7 @@ import {
   mapVenuesFor,
   nearbyVenue,
   recordVenuePurchase,
+  venueAmount,
   venueLedgerSummary,
   venuePeriod,
 } from '../data/map-venues.js';
@@ -61,7 +62,7 @@ import { createPointRoadPlanner } from '../world/road-guidance.js';
  *   isPaused: () => boolean,
  *   isGameplayActive: () => boolean,
  *   getRider: () => { position: number[], speed: number, heading: number },
- *   getWorldQuery: () => { trafficElevation: HeightSampler },
+ *   getWorldQuery: () => { trafficElevation: HeightSampler, rideElevation?:(x:number,z:number)=>number },
  *   isAvailable: () => boolean,
  *   requestVenueAttempt: (mapId: string, venueId: string) => boolean,
  *   finishVenueAttempt: (attemptId: string, status: string, facts: Record<string, unknown>) => void,
@@ -179,6 +180,7 @@ export function createVenueController({
   function promptLabel(venue) {
     if (venue.mode === 'arcade') return en() ? 'Play Dila DX [E]' : '打滴蜡DX [E]';
     const name = en() ? venue.enName : venue.name;
+    if(getMapId()==='bloomsbury')return en() ? `Stop at ${name} [E]` : `${name} · 停靠 [E]`;
     return en() ? `Enter ${name} [E]` : `进入 ${name} [E]`;
   }
 
@@ -205,7 +207,7 @@ export function createVenueController({
     else recordFreePurchase(venue, item);
     const isEn = en();
     const itemLabel = isEn ? item.enName : item.name;
-    const costTag = item.price > 0 ? `¥${item.price}` : (isEn ? 'Free' : '免费');
+    const costTag = item.price > 0 ? venueAmount(getMapId(),item.price) : (isEn ? 'Free' : '免费');
     const reply = isEn ? item.enReply : item.reply;
     session.note = `${itemLabel}（${costTag}）：${reply}`;
     onRenderDialog?.(session);
@@ -276,6 +278,12 @@ export function createVenueController({
     navState = null;
   }
 
+  /** @param {MapVenueSpec} venue */
+  function entrance(venue) {
+    const [x,z]=venue.entry;
+    return [x,ROAD_Y+(getWorldQuery().rideElevation?.(x,z)??0),z];
+  }
+
   /** @param {string} venueId */
   function navigateTo(venueId) {
     const mapId = getMapId();
@@ -283,7 +291,7 @@ export function createVenueController({
     const revision = getMapRevision(mapId);
     if (!venue || !revision || !canFreeRoam()) return false;
     const network = getNetwork(mapId, revision);
-    const dest = [venue.entry[0], ROAD_Y, venue.entry[1]];
+    const dest = entrance(venue);
     const planner = createPointRoadPlanner(network, dest, getWorldQuery().trafficElevation);
     const rider = getRider();
     navState = {
@@ -340,8 +348,8 @@ export function createVenueController({
     const story = getStoryContext();
     const canNav = !story?.active && !isOnline() && getPhase() === 'free' && !isGameplayActive();
     return {
-      place: { mapId, mapRevision: revision, venueId: venue.id, p: [venue.entry[0], ROAD_Y, venue.entry[1]] },
-      arrival: [venue.entry[0], ROAD_Y, venue.entry[1]],
+      place: { mapId, mapRevision: revision, venueId: venue.id, p: entrance(venue) },
+      arrival: entrance(venue),
       label: en() ? venue.enName : venue.name,
       action: canNav ? (en() ? 'Navigate' : '导航') : '',
       warning: '',
@@ -411,7 +419,7 @@ export function createVenueController({
       const bMatch = !b.periods || b.periods.includes(period) ? 0 : 1;
       return aMatch - bMatch;
     });
-    const summary = venueLedgerSummary(activeLedger(), isEn);
+    const summary = venueLedgerSummary(activeLedger(), isEn,getMapId());
     const extras = session?.mode === 'story' && story?.active
       ? story.extraActions(venue, closeSession)
       : [];
@@ -444,7 +452,7 @@ export function createVenueController({
     get line() { return navState && canFreeRoam() ? navState.nav?.line : null; },
     get target() {
       if (!navState || !canFreeRoam()) return null;
-      return [navState.venue.entry[0], ROAD_Y, navState.venue.entry[1]];
+      return entrance(navState.venue);
     },
   };
 }

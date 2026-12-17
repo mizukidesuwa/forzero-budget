@@ -22,6 +22,7 @@ import {
   treeSites, uclFixtures, wallPanel,
 } from '../geometry.js';
 import { registerCampus } from '../registry.js';
+import { londonSeedRoads } from './ucl/network.js';
 import {
   buildUclShortcutVisuals, indexGroundSurfaces, lawnPatch, pavedGroundAt,
   shortcutRibbonContains, uclHighRiskShortcuts,
@@ -2031,6 +2032,12 @@ function londonLantern(x, z) {
 }
 
 registerCampus('ucl', {
+  buildNetwork: londonSeedRoads,
+  refineCourse: refineLondonRace,
+  places: londonPlaces,
+  courseGroup: '伦敦特别赛事',
+  trialLabels: ['伦敦特别赛', '伦敦耐力赛'],
+  courseColor: '#dcc8f3',
   visualSolids: true,
   buildScene: ({ legacyUclFence }) => buildUclWorld(legacyUclFence),
   refineCourses: () => londonCourses.forEach(refineLondonRace),

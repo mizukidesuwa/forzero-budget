@@ -1,7 +1,7 @@
 // @ts-check
 import { getGameplayProfileId } from '../core/gameplay-profiles.js';
 import { getActiveCampus, worldState } from '../core/state.js';
-import { VENUE_CATEGORY_META } from '../data/map-venues.js';
+import { VENUE_CATEGORY_META, venueAmount } from '../data/map-venues.js';
 import { mapContent } from '../runtime/content-catalog.js';
 import { networkForCampus } from '../world/seed-courses.js';
 import { getLanguage, translate } from './language.js';
@@ -79,7 +79,7 @@ export function installMapVenues({
       button.dataset.venueItem = item.id;
       button.textContent = isEn ? item.enName : item.name;
       const priceTag = document.createElement('span');
-      priceTag.textContent = item.price > 0 ? `¥${item.price}` : (isEn ? 'Free' : '免费');
+      priceTag.textContent = item.price > 0 ? venueAmount(getActiveCampus(),item.price) : (isEn ? 'Free' : '免费');
       button.append(priceTag);
       button.onclick = () => {
         if (!controller.session || controller.session.venue.id !== venue.id) return;

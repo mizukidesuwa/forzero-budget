@@ -1,6 +1,6 @@
 # 广东工业大学 · 大学城校区
 
-[总计划](README.md) · [执行进度](TASKS.md) · [验收](VERIFY.md) · [记录模板](EVIDENCE.md)
+[双校资料](README.md) · [交付记录](DELIVERY.md) · [验收](VERIFY.md) · [记录模板](EVIDENCE.md)
 
 **校区已确认**　目标为广州大学城外环西路 100 号，地图 ID 为 `gdut`，修订 `gdut-1`。[广工招生办专业目录](https://zsb.gdut.edu.cn/info/2473/3217.htm) 将计算机科学与技术列在大学城校区，[教务处学院信息](https://jwc.gdut.edu.cn/dbdh/gyjwc/xyjwy.htm) 将计算机学院列在工学 1 号馆。重点还原从校园道路进入工一馆前场的体验。入口朝向、首层通行边界和估计项见[分区实测](FIELD.md)。
 

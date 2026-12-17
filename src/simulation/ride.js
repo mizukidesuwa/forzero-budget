@@ -1,6 +1,7 @@
 // @ts-check
 import { COUNTDOWN_TICKS, PHYSICS_STEP, STEP_MS } from '../core/clock.js';
 import { rideWeather, knownWeather } from '../data/weather.js';
+import { selectedRideMode } from '../data/ride-controls.js';
 import { makeCyclist } from '../ride/physics.js';
 import { buildBike, buildVehicleTuning, stockBike, vehicleChoices } from '../ride/vehicles.js';
 import { gustWind } from '../world/environment.js';
@@ -32,7 +33,7 @@ export function createRideSimulation({ world, event, vehicle, parts, environment
   const actors = makeTrafficFormation(world.actors, trafficMode, trafficSeed, rider.position,
     COUNTDOWN_TICKS * PHYSICS_STEP, rider.heading,event.gates);
   const context = {
-    now: 0, advancedRide: frozen.advancedRide === true, weather: rideWeather[knownWeather(environment.weather)], collision,
+    now: 0, rideMode: selectedRideMode(frozen), weather: rideWeather[knownWeather(environment.weather)], collision,
     onlinePoses: null, sendOnlineRiderContact: undefined, playSound: null,
   };
   let ticks = 0;

@@ -1,5 +1,6 @@
 // @ts-check
 import { gameplaySaveKeyOwner, personalProfileId } from '../core/gameplay-profiles.js';
+import { platform } from '../core/platform.js';
 import { desktopSaveTiming } from '../data/interface.js';
 import { chaseRules } from '../data/modes.js';
 import { recordRules } from '../data/race.js';
@@ -24,7 +25,7 @@ import { DRIVER_KEY, knownVehicle } from '../ride/vehicles.js';
  * }} SaveRestoredInfo */
 /** @typedef {(info: SaveRestoredInfo) => void} SaveRestoredListener */
 
-export const SAVE_FORMAT = 'litchi-save';
+export const SAVE_FORMAT = platform.saveFormat;
 export const SAVE_VERSION = 1;
 export const pendingDesktopSaveKey = 'forzero-pending-desktop-save';
 export const pendingRecordImportKey = 'forzero-pending-record-import';
@@ -256,7 +257,7 @@ export function createSaveSyncEngine({
       return record && validResultTiming(record.time, record.splits, gateCount, null) &&
         (!record.samples?.length || validReplay(record, gateCount ?? record.splits.length)) && !record.unranked && !record.blind &&
         (!environment || record.environment === environment) &&
-        record.time > recordRules.minTime && record.time <= recordingRules(knownVehicle(record.vehicle), record.score?.routeRef?.source === 'network').limit ? record : null;
+        record.time > recordRules.minTime && record.time <= recordingRules(knownVehicle(record.vehicle), record.score?.routeRef?.source === 'network',record.score?.raceMetres).limit ? record : null;
     } catch { return null; }
   }
 

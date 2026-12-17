@@ -107,7 +107,7 @@ function inspectUploads(campus) {
   const instances = world.roadsideProps.batches.reduce((sum, batch) => sum + batch.count, 0);
   assert.equal(instances * 32, instanceBytes);
   assert.equal(allocated, prototypes * 2 + (batches ? 1 : 0));
-  const covers = Number(['szu','shunde2'].includes(campus));
+  const covers = Number(['szu','shunde2','yuehai'].includes(campus));
   assert.equal(textures.size, covers);
   assert.equal(coverBytes, covers * 1024**2);
   disposeRidingScene(world, cars, new Map());

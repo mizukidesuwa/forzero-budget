@@ -1,5 +1,5 @@
 // @ts-check
-import { add, cross, normalize, subtract } from '../core/math.js';
+import { add, cross, multiply, normalize, placement, scale, subtract, transform } from '../core/math.js';
 import { trailKit as kit, trailRiderArt } from '../data/rider-skin-trail.js';
 
 /** @typedef {import('../core/shape.js').Shape} Shape */
@@ -40,14 +40,13 @@ function cutBlock(mesh, rows, colors, place = p => p) {
 }
 
 const tiltCos = Math.cos(trailRiderArt.headPitch), tiltSin = Math.sin(trailRiderArt.headPitch);
-/** @param {Vec} p @returns {Vec} */
-function headPoint([x,y,z]) {
-  const center = trailRiderArt.headCenter;
-  return [center[0] + x * tiltCos - y * tiltSin, center[1] + x * tiltSin + y * tiltCos, center[2] + z];
-}
 
-/** @param {Shape} mesh */
-export function emitTrailHead(mesh) {
+/** @param {Shape} mesh @param {Vec} [center] */
+export function emitTrailHead(mesh,center=trailRiderArt.headCenter) {
+  /** @param {Vec} p @returns {Vec} */
+  function headPoint([x,y,z]) {
+    return [center[0] + x * tiltCos - y * tiltSin, center[1] + x * tiltSin + y * tiltCos, center[2] + z];
+  }
   // The single warm plane between the temple and the squared jaw has no facial features.
   cutBlock(mesh, [
     [.017,-.118,.067,.074,-.009], [.009,-.083,.099,.104,-.004],
@@ -112,8 +111,17 @@ export function emitTrailHead(mesh) {
   }
 }
 
-/** @param {Shape} mesh */
-export function emitTrailBody(mesh, headMesh=mesh) {
+const {waist,seatedPitch} = trailRiderArt;
+const torsoPoses = new Map(Object.entries(seatedPitch).map(([kind,angle]) =>
+  [kind,multiply(placement(waist,0,0,angle),placement(scale(waist,-1)))]));
+
+/** @param {string} kind */
+export function seatedTorso(kind) { return torsoPoses.get(kind); }
+
+/** @param {Shape} mesh @param {Shape} [headMesh] @param {Float32Array} [torso] */
+export function emitTrailBody(mesh, headMesh=mesh, torso) {
+  /** @param {Vec} p */
+  const place = p => torso ? transform(torso,p) : p;
   cutBlock(mesh, [
     [-.244,.935,.094,.131,-.010], [-.218,.986,.135,.162,-.019], [-.184,1.056,.112,.143,-.018],
   ], kit.shorts);
@@ -125,9 +133,9 @@ export function emitTrailBody(mesh, headMesh=mesh) {
     if (j === 0) return kit.hem;
     if (j >= 3) return kit.yoke;
     return i === 1 || i === 5 ? kit.flank : kit.jersey;
-  });
-  cutBlock(mesh, [[.076,1.330,.053,.061,-.024],[.141,1.433,.053,.056,-.021]], kit.skin);
-  emitTrailHead(headMesh);
+  },place);
+  cutBlock(mesh, [[.076,1.330,.053,.061,-.024],[.141,1.433,.053,.056,-.021]], kit.skin,place);
+  emitTrailHead(headMesh,place(trailRiderArt.headCenter));
 }
 
 const sides = 7;

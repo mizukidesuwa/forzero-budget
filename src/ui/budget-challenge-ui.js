@@ -7,7 +7,7 @@ import { raceEnvironmentKey } from '../race/environment-key.js';
 import { GHOST_FORMAT } from '../replay/ghost.js';
 import { selectedParts } from '../ride/budget.js';
 import tuning190 from '../ride/tuning-rules.js';
-import { vehicleChoices } from '../ride/vehicles.js';
+import { bikePartOptions, vehicleChoices, vehicleTuningChoices, workshopPartLabels } from '../ride/vehicles.js';
 import { routeRefForCourse } from '../world/route-resolver.js';
 import { resolveContentRoute } from '../runtime/content-catalog.js';
 import { courseTitle, message, translate } from './language.js';
@@ -47,6 +47,53 @@ export function installBudgetChallenges({ ui, race, selectCourse, startChallenge
   const exportResult = document.getElementById('budgetChallengeResult');
   const recordReplay = document.getElementById('budgetChallengeRecordReplay');
   const pausedExport = document.getElementById('budgetChallengePauseResult');
+  const comparison = document.createElement('details');
+  comparison.id = 'budgetChallengeCompare';
+  comparison.className = 'rcMore';
+  comparison.hidden = true;
+  board.after(comparison);
+
+  function compareParts(review) {
+    const { challenge } = review.verified;
+    const vehicle = challenge.vehicle, rules = review.verified.rules;
+    const mine = rules.sanitize(vehicle, selectedParts(race, vehicle));
+    const slots = vehicle === 'bike' ? Object.entries(bikePartOptions).map(([key, options]) =>
+      ({ key, options, label:workshopPartLabels[key] })) : vehicleTuningChoices[vehicle];
+    const title = document.createElement('summary');
+    title.textContent = translate('对比榜单配装');
+    const choice = document.createElement('select');
+    choice.setAttribute('aria-label', title.textContent);
+    choice.replaceChildren(...review.ranked.map(({ result, place, cost }, index) =>
+      new Option(`${place}. ${result.snapshot.participantId.slice(0,8)} · ${timeLabel(result.timeMs)} · ¥${cost}`, String(index))));
+    const table = document.createElement('table');
+    const render = () => {
+      const target = review.ranked[choice.selectedIndex];
+      if (!target) return;
+      table.replaceChildren();
+      const row = (values, header = false) => {
+        const line = table.insertRow();
+        for (const [index, label] of values.entries()) {
+          const cell = document.createElement(header || !index ? 'th' : 'td');
+          if (header || !index) cell.scope = header ? 'col' : 'row';
+          cell.textContent = label;
+          line.append(cell);
+        }
+        return line;
+      };
+      row([translate('配件'), translate('当前配装'), translate('榜单配装')], true);
+      for (const { key, options, label } of slots) {
+        const part = target.result.snapshot.parts[key];
+        const name = id => translate(options[id].name) + ' · ¥' + rules.prices[vehicle][key][id];
+        const line = row([translate(label), name(mine[key]), name(part)]);
+        if (mine[key] !== part) line.className = 'changed';
+      }
+      row([translate('配装总价'), '¥' + rules.summarize(vehicle, mine).total, '¥' + target.cost]);
+    };
+    choice.addEventListener('change', render);
+    comparison.replaceChildren(title, choice, table);
+    comparison.hidden = false;
+    render();
+  }
 
   function entries(storage = bindGameplayProfile().storage) {
     return readChallengeArchive(storage?.getItem(BUDGET_CHALLENGE_KEY) ?? null).entries;
@@ -89,6 +136,8 @@ export function installBudgetChallenges({ ui, race, selectCourse, startChallenge
     begin.disabled = true;
     refreshExport();
     board.replaceChildren();
+    comparison.hidden = true;
+    comparison.replaceChildren();
     if (!entry) return null;
     const review = reviewChallengeEntry(entry, dependencies);
     if (review.verified) {
@@ -96,8 +145,13 @@ export function installBudgetChallenges({ ui, race, selectCourse, startChallenge
       const { route, environment, challenge } = review.verified;
       const weatherLabel = [...weather.options].find(option => option.value === environment.weather)?.textContent ?? environment.weather;
       const heading = `${courseTitle(route.event)} ${weatherLabel} ¥${challenge.budgetLimit}`;
+      const parts = selectedParts(race, challenge.vehicle);
+      const cost = review.verified.rules.summarize(challenge.vehicle, parts).total;
+      const available = challenge.budgetLimit - cost;
+      const balance = available < 0 ? message`超预算 ¥${-available}` : message`剩余预算 ¥${available}`;
       summary.textContent = begin.disabled ? `${heading} ${translate('所需规则与当前版本不同。')}`
-        : `${heading} ${translate('发车前请在车库选好配件。')}`;
+        : `${heading} · ${translate('当前配装')} ¥${cost} · ${balance}`;
+      if (!begin.disabled && review.ranked.length) compareParts(review);
     } else summary.textContent = review.reason;
     for (const row of [...review.ranked, ...review.unverified]) {
       const item = document.createElement('li');

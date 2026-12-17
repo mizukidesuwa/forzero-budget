@@ -1,4 +1,5 @@
 // @ts-check
+import { isRetiredMapId } from '../data/maps.js';
 import { legacyMapPackageVersion, legacyMapAssetCatalogVersion, mapAssetCatalogVersion, mapAssetDefinitions, mapAuthoringLimits as limits, mapPackageFormat, mapPackageVersion, mapTerrainAppearance } from '../data/map-authoring.js';
 
 /** @typedef {import('../data/maps.cjs').MapBounds} Bounds */
@@ -358,6 +359,7 @@ export function validateMapPackage(input) {
     return fail('assetVersion', 'requires public asset catalogue version 1, 2, 3, 4, 5, 6, 7, 8 or ' + mapAssetCatalogVersion);
   }
   const id = identifier(data.id, 'id');
+  if (isRetiredMapId(id)) fail('id', 'this ID belongs to an installed game map and is reserved');
   const mapRevision = identifier(data.mapRevision, 'mapRevision', /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/, limits.revision);
   const name = label(data.name, 'name');
   const station = label(data.station, 'station');

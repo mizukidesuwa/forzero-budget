@@ -6,6 +6,12 @@ export const WEEKLY_WEATHERS = ['day', 'sunset', 'night', 'rain'];
 
 /** @satisfies {Record<string, [course:string, ...fractions:number[]][]>} */
 export const puddleCourseStations = {
+  bloomsbury:[['quad',.15,.49,.83],['malet',.18,.44,.91],['fitzroy',.24,.59],['russell',.31,.65],
+    ['euston',.16,.57,.79],['museum',.29,.73],['argyle',.17,.48],['holborn',.27,.84],
+    ['woburn',.2,.53,.72],['oxford',.37,.72],['fields',.23,.82],['grays-inn',.32,.59,.85]],
+  'tai-tam-tuk': [['tai-tam-endurance', .014, .18, .36, .52, .79, .92], ['parker-lmd-downhill', .24, .61]],
+  yuehai:[['wenshan',.22,.48,.68,.89],['first-ride',.13,.41,.78],['shuttle-run',.19,.40],
+    ['hill-trail',.21,.76],['dorm-run',.18,.45,.89],['park-loop',.23,.52,.78],['baishi',.14,.37,.61,.86],['endurance',.13,.24,.39,.79,.93]],
   whut:[['morning',.17,.47,.91],['lake-ring',.31,.77],['campus-link',.2,.46,.68],['night-return',.26,.6],['avenue',.24,.64],['bole',.32,.55]],
   gdut: [['gongyi',.13,.35,.54,.79],['tuanknot',.14,.41,.62],['dorm-express',.18,.57,.74],['cricket',.26,.55],['outer-ring',.62,.83]],
   zzu: [['yuanhe',.15,.34,.6,.89],['meihu',.11,.52],['four-gardens',.14,.36,.65,.81],['heyuan',.27,.61],['houshan',.22,.51,.8]],

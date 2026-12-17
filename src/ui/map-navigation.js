@@ -7,7 +7,7 @@ export function bindMapNavigation(canvas,{redraw,select,locate,fit,overview,clea
   const plate=canvas.parentElement;
   const pointers=new Map();
   const get=id=>plate.querySelector('#'+id);
-  let start,dragged=false,queued=0,lastTap=null;
+  let start,dragged=false,queued=0,lastTap=null,fitRoute=false;
   const distance=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
   function update() {
     const {zoom}=mapView(canvas);
@@ -19,11 +19,12 @@ export function bindMapNavigation(canvas,{redraw,select,locate,fit,overview,clea
     queued=0;update();redraw();
   }
   function invalidate() {
+    fitRoute=false;
     clearHover();
     if(!queued) queued=requestAnimationFrame(draw);
   }
   function reset() {
-    pointers.clear();lastTap=null;dragged=false;
+    pointers.clear();lastTap=null;dragged=false;fitRoute=false;
     if(queued) cancelAnimationFrame(queued);
     queued=0;
     positionMap(canvas,1,0,0);update();
@@ -88,7 +89,14 @@ export function bindMapNavigation(canvas,{redraw,select,locate,fit,overview,clea
   get('mapOut').onclick=()=>scaleAt(1/rules.step);
   get('mapHome').onclick=()=>{reset();overview();redraw();};
   get('mapLocate').onclick=()=>{const points=locate();if(points.length){frameMap(canvas,points);invalidate();}};
-  get('mapFit').onclick=()=>{frameMap(canvas,fit());invalidate();};
+  get('mapFit').onclick=()=>{frameMap(canvas,fit());invalidate();fitRoute=true;};
+  // Keep a fitted route in view across orientation and sidebar changes.
+  new ResizeObserver(()=>{
+    if(!fitRoute||!canvas.clientWidth||!canvas.clientHeight||get('mapFit').hidden) return;
+    redraw();
+    frameMap(canvas,fit());
+    draw();
+  }).observe(canvas);
   update();
   return {reset,focus(point){frameMap(canvas,[point]);draw();},dragging:()=>dragged&&pointers.size>0};
 }

@@ -6,5 +6,5 @@
 - [ ] 已运行 `npm run lint`（`verify-hygiene.mjs`）
 - [ ] 已运行 `npm run build`
 - [ ] 已运行 `npm test -- --skip-build`
-- [ ] 未新增第三方运行时依赖，未包含 `save/`、`player-data.json` 或构建归档
+- [ ] 新增运行时依赖已锁定版本、核对许可并验证离线构建，未包含 `save/`、`player-data.json` 或构建归档
 - [ ] 如涉及玩法/基线变更，已同步更新 `CHANGELOG.md`

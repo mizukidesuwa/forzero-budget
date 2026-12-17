@@ -18,6 +18,7 @@
  * @property {readonly RouteSource[]} online
  * @property {number} [sceneSeed]
  * @property {string} [recordPrefix]
+ * @property {boolean} [packageMap]
  */
 
 /** @type {Map<string, Map<string, Readonly<MapDefinition>>>} */
@@ -25,8 +26,15 @@ const revisions = new Map();
 /** @type {Map<string, Readonly<MapDefinition>>} */
 const current = new Map();
 
-/** @param {MapDefinition} definition @param {{makeCurrent?: boolean}} [options] @returns {Readonly<MapDefinition>} */
-function registerMapDefinition(definition, { makeCurrent = true } = {}) {
+let startingMap = 'tai-tam-tuk';
+function startingMapId() { return startingMap; }
+
+/** Retired first-party IDs remain unavailable to imported or room-hosted maps.
+ * @param {string} id */
+function isRetiredMapId(id) { return id === 'szu' || id === 'ucl'; }
+
+/** @param {MapDefinition} definition @param {{makeCurrent?: boolean, starting?: boolean}} [options] @returns {Readonly<MapDefinition>} */
+function registerMapDefinition(definition, { makeCurrent = true, starting = false } = {}) {
   const { id, mapRevision, display, labels, fixedCourses, workshop, seed, online } = definition;
   if (!/^[a-z][a-z0-9-]{0,47}$/.test(id) || !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(mapRevision)) {
     throw new Error('Invalid map identity: ' + id + '@' + mapRevision);
@@ -45,6 +53,7 @@ function registerMapDefinition(definition, { makeCurrent = true } = {}) {
   });
   versions.set(mapRevision, copy);
   if (makeCurrent) current.set(id, copy);
+  if (starting) startingMap = id;
   return copy;
 }
 
@@ -82,24 +91,6 @@ function supportsRouteSource(id, source, mapRevision) {
   return Boolean(map.seed);
 }
 
-registerMapDefinition({
-  id: 'szu', mapRevision: '2.6.6',
-  display: { name: '深圳大学 · 粤海校区', station: '深大站', arrival: [309.29844249539167, .041, -221.60334527996855], heading: 0,
-    bounds: { minX: -448, maxX: 437, minZ: -448, maxZ: 485 } },
-  labels: { title: '校园俯视地图', button: '校园小地图', free: '校内外道路', zoom: '看全校', freeZoom: '看校外', stationHint: '沿校门可接入校外公路' },
-  fixedCourses: ['libraries', 'lakes', 'teaching', 'ring', 'endurance', 'dujuan-climb', 'dujuan-descent', 'lixiang-park', 'canghai-tech'],
-  workshop: { revision: 'szu-network-v1' }, seed: { prefix: 'S', version: 2, generator: 'shenzhen' },
-  online: ['fixed', 'seed', 'network'],
-});
-registerMapDefinition({
-  id: 'ucl', mapRevision: '2.6.6',
-  display: { name: '伦敦 · Bloomsbury', station: 'UCL 旅行站', arrival: [11, .041, 0], heading: 0,
-    bounds: { minX: -273, maxX: 453, minZ: -194, maxZ: 566 } },
-  labels: { title: 'Bloomsbury 地图', button: '街区小地图', free: 'Bloomsbury 街道', zoom: '看街区', stationHint: '旅行站位于 Gower Street 校门旁', rotation: .56 },
-  fixedCourses: ['quad-sprint', 'square-circuit', 'bloomsbury-endurance', 'medical-chicane', 'st-pancras-squares', 'store-museum-gp', 'alleyway-slalom'],
-  workshop: { revision: 'ucl-network-v1' }, seed: { prefix: 'U', version: 2, generator: 'london' },
-  online: ['fixed', 'seed', 'network'], sceneSeed: 248091, recordPrefix: 'london-bloomsbury-2:',
-});
 registerMapDefinition({
   id: 'shunde', mapRevision: '2.6.6',
   display: { name: '佛山顺德 · 顺峰山公园', station: '牌坊广场', arrival: [10, .041, 0], heading: Math.PI,
@@ -147,8 +138,30 @@ registerMapDefinition({
   online:['fixed','seed','network'],sceneSeed:42070,
 });
 
+registerMapDefinition({
+  id:'yuehai', mapRevision:'yuehai-p6', sceneSeed:20260624,
+  display:{name:'深圳大学 · 粤海校区',station:'图书馆南馆站',arrival:[70,21.47325038146973,8.86],heading:2.92,
+    bounds:{minX:-1000,maxX:1300,minZ:-1050,maxZ:1100}},
+  labels:{title:'深圳大学 · 粤海校区',button:'深大小地图',free:'荔园自由骑行',zoom:'看全校',
+    stationHint:'沿南馆前校道向西，馆西左转去杜鹃山，直行到文山湖北岸'},
+  fixedCourses:['wenshan','first-ride','shuttle-run','hill-trail','dorm-run','park-loop','baishi','endurance'],
+  workshop:{revision:'yuehai-network-v1'},seed:{prefix:'Y',version:1,generator:'workshop'},
+  online:['fixed','network','seed'],
+});
+
+registerMapDefinition({
+  id:'bloomsbury', mapRevision:'bloomsbury-p6', sceneSeed:20261216,
+  display:{name:'伦敦 · UCL',station:'UCL 主庭院',arrival:[-96.65,.041,-40.93],heading:-.536,
+    bounds:{minX:-800,minZ:-905,maxX:1530,maxZ:1080}},
+  labels:{title:'伦敦 · Bloomsbury',button:'街区小地图',free:'伦敦自由骑行',zoom:'查看全城',
+    stationHint:'在主庭院、地铁站或火车站门外可以跨图旅行。'},
+  fixedCourses:['quad','malet','fitzroy','russell','euston','museum','argyle','holborn','woburn','oxford','fields','grays-inn'],
+  workshop:{revision:'bloomsbury-network-v1'},seed:{prefix:'B',version:1,generator:'workshop'},
+  online:['fixed','network','seed'],
+});
+
 const CAMPUS_NETWORKS = Object.freeze(Object.fromEntries(mapDefinitions().map(map => [
   map.id, map.workshop?.revision ?? map.legacyNetworkRevision ?? null,
 ])));
 
-module.exports = { CAMPUS_NETWORKS, mapDefinition, mapDefinitions, registerMapDefinition, selectMapRevision, unregisterMapDefinition, supportsRouteSource };
+module.exports = { CAMPUS_NETWORKS, startingMapId, isRetiredMapId, mapDefinition, mapDefinitions, registerMapDefinition, selectMapRevision, unregisterMapDefinition, supportsRouteSource };

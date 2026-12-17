@@ -105,7 +105,7 @@ export function createShadowChase() {
     phase: 'idle',
     event: null,
     environmentKey: /** @type {string | null} */ (null),
-    campus: 'szu',
+    campus: getActiveCampus(),
     vehicle: 'bike',
     difficulty: /** @type {keyof typeof chaseRules.difficulties} */ ('standard'),
     rules: /** @type {(typeof chaseRules.difficulties)[keyof typeof chaseRules.difficulties]} */ (chaseRules.difficulties.standard),

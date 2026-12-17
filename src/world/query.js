@@ -4,6 +4,7 @@ import { CITY_ASPHALT } from '../core/math.js';
 import { getActiveCampus, worldState } from '../core/state.js';
 import { sampleMeshSurface } from './mesh-surface.js';
 import { getCampusProvider } from './registry.js';
+import { streetCell, trunkInCell } from './spatial-grid.js';
 
 /** @typedef {Pick<typeof worldState,'activeCampus'|'indexedRoads'|'groundSurfaces'|'ridingObstacles'> & {fixtures?:unknown[]}} SceneQueries */
 
@@ -76,14 +77,20 @@ export function terrainMeshHeight(x, z, campus = getActiveCampus()) {
 // camera, physics step or another map revision.
 const heightSample={height:0,hard:false};
 
+/** @param {SceneQueries} scene @param {string} campus @param {string | null} revision */
+function revisionObstacles(scene, campus, revision) {
+  const obstacles = /** @type {ReturnType<typeof import('./collision-index.js').indexRidingObstacles> | null} */ (scene.ridingObstacles);
+  return obstacles && obstacles.region === campus && obstacles.mapRevision === revision ? obstacles : null;
+}
+
 /**
  * @param {string} campus @param {string | null} revision @param {number} x @param {number} z
  * @param {ReturnType<typeof getCampusProvider>} provider @param {SceneQueries} [scene]
  * @returns {number | null}
  */
 function revisionMeshHeight(campus, revision, x, z, provider, scene = worldState) {
-  const obstacles = /** @type {ReturnType<typeof import('./collision-index.js').indexRidingObstacles> | null} */ (scene.ridingObstacles);
-  if (obstacles && obstacles.region === campus && obstacles.mapRevision === revision) {
+  const obstacles = revisionObstacles(scene, campus, revision);
+  if (obstacles) {
     return sampleMeshSurface(obstacles.ground, x, z, heightSample)?.height ?? null;
   }
   return provider?.terrainMeshHeight?.(x, z) ?? null;
@@ -145,7 +152,7 @@ export function courseDeckRiseAt(surfaces, [x, , z], event, forward) {
  * @param {number | null | undefined} [rise] @returns {number[]}
  */
 export function courseGround(event, p, rise) {
-  return createWorldQuery(event?.campus ?? 'szu', event?.mapRevision).courseGround(event, p, rise);
+  return createWorldQuery(event?.campus, event?.mapRevision).courseGround(event, p, rise);
 }
 
 /**
@@ -190,6 +197,9 @@ export function createWorldQuery(campus = getActiveCampus(), mapRevision = null,
     buildingAt: (x, z, margin = .38, y = 0) => provider?.buildingAt?.(x, z, margin, y, scene) ?? null,
     /** @param {number} x @param {number} z */
     cityWallAt: (x, z, y = 0) => provider?.cityWallAt?.(x, z, y, scene) ?? false,
+    /** Only the rendered revision has an index of trunks for camera clearance.
+     * @param {number} x @param {number} z @param {number} margin */
+    treeBlocks: (x, z, margin) => trunkInCell(revisionObstacles(scene, campus, revision)?.trees.get(streetCell(x,z)), x, z, margin),
     rideElevation: elevation,
     speedBumpAt: provider?.speedBumpAt,
     /** @param {number} x @param {number} z @param {readonly number[]} forward */

@@ -11,6 +11,7 @@ import { cpus, platform, release } from 'node:os';
 import { compareRides } from './lib/ride-comparison.mjs';
 import { openTestBrowser, isSoftwareRenderer } from './browser-runner.mjs';
 import { weatherChoices } from '../src/render/atmosphere.js';
+import { isRetiredMapId, mapDefinition } from '../src/data/maps.js';
 
 const option = name => process.argv.find(arg => arg.startsWith('--'+name+'='))?.slice(name.length+3);
 assert.ok(option('baseline'), 'Supply --baseline=<previous desktop directory>');
@@ -45,7 +46,7 @@ if (option('pack-before') || option('pack-after')) {
 }
 const campus = option('map') ?? mapPackages.before?.id ?? 'shunde2';
 if (mapPackages.before) assert.equal(campus, mapPackages.before.id);
-else assert.ok(['szu', 'ucl', 'shunde', 'shunde2', 'gdut', 'zzu', 'whut'].includes(campus), 'Choose an installed map');
+else assert.ok(campus === 'tai-tam-tuk' || mapDefinition(campus) || isRetiredMapId(campus), 'Choose an installed map');
 assert.ok(['rain', 'day', 'sunset', 'night'].includes(weather), 'Use --weather=rain, day, sunset or night');
 const targetCourse = option('course');
 const trafficSeed=option('traffic-seed');
@@ -54,9 +55,15 @@ const scenario = weather === 'sunset' || weather === 'night'
   ? { start: 2, metersPerFrame: .016, speed: .96 }
   : { start: 1395, metersPerFrame: .23, speed: 13.8 };
 if(trafficSeed) scenario.trafficSeed=trafficSeed;
+// freeRide retains the previous rider. On gravel that also retains the
+// vibration phase accumulated while waiting for the map to load.
+if(campus==='tai-tam-tuk') scenario.freshRider=true;
 const gate = process.argv.includes('--gate');
+// Hong Kong is the new spawn. Time the same real transfer on both clients,
+// even when the older one would normally leave a different campus at boot.
+if (campus === 'tai-tam-tuk' && !process.argv.includes('--images-only')) scenario.via='whut';
 const qualityPreset = option('quality') ?? 'standard';
-assert.ok(['standard','clear','economy'].includes(qualityPreset));
+assert.ok(['standard','clear','economy','ultra'].includes(qualityPreset));
 const start = option('start') == null ? null : Number(option('start'));
 assert.ok(start == null || Number.isFinite(start) && start >= 0);
 const disableMultiDraw = process.argv.includes('--no-multi-draw');
@@ -65,7 +72,7 @@ assert.ok(!profile || !gate, 'Extra GL instrumentation requires a separate run')
 const imagesOnly = process.argv.includes('--images-only');
 assert.ok(!gate || !imagesOnly, '--gate needs measured runs');
 const motion = process.argv.includes('--motion');
-const visualFrames = motion ? Array.from({length:60}, (_, i) => 60 + 6 * i) : [80,220,370];
+const visualFrames = motion ? Array.from({length:60}, (_, i) => 60 + 6 * i) : process.argv.includes('--bend') ? [233,308,395] : [80,220,370];
 const captureOriginMs = 120000;
 const capture = { frames:visualFrames, maxWidth:motion ? 640 : null };
 const directories = { before: resolve(option('baseline')), after: resolve(option('candidate') ?? 'dist-v2/desktop') };
@@ -78,6 +85,17 @@ async function bundleHash(directory) {
   return hash.digest('hex');
 }
 const bundleSha256 = { before: await bundleHash(directories.before), after: await bundleHash(directories.after) };
+const identities={};
+for (const [side,dir] of Object.entries(directories)) {
+  const raw=await readFile(join(dir,'identity.json'),'utf8').catch(error=>{
+    if (error.code!=='ENOENT') throw error;
+    return null;
+  });
+  if(raw) {
+    identities[side]=JSON.parse(raw);
+    assert.equal(identities[side].files['game.js'].sha256,bundleSha256[side],'Stale development build identity');
+  }
+}
 
 // Sample actual rAF intervals. Drive the camera and physics on a fixed timeline so both builds draw the same poses.
 function instrument(campus, audit, disableMulti, profileGL) {
@@ -96,15 +114,31 @@ function instrument(campus, audit, disableMulti, profileGL) {
   };
   const timeLocations = new WeakSet();
   const sunLocations = new WeakSet();
+  const locations = new WeakMap();
+  let active;
   const proto = WebGL2RenderingContext.prototype;
+  const use=proto.useProgram;
+  proto.useProgram=function(program) {
+    if(this===lab.gl || !lab.gl) active=program;
+    return use.call(this,program);
+  };
   const getLocation = proto.getUniformLocation, uniform = proto.uniform1f;
   proto.getUniformLocation = function(program,name) {
     const location = getLocation.call(this,program,name);
     if (location && name==='uTime') timeLocations.add(location);
     if (location && name==='uSun') sunLocations.add(location);
+    if (location) {
+      if(!locations.has(program)) locations.set(program,Object.create(null));
+      locations.get(program)[name]=location;
+    }
     return location;
   };
   const setVector = proto.uniform3fv;
+  const vector=proto.uniform3f;
+  proto.uniform3f=function(location,x,y,z) {
+    if(location && sunLocations.has(location)) lab.sun=[x,y,z];
+    return vector.call(this,location,x,y,z);
+  };
   proto.uniform3fv = function(location, value, ...rest) {
     if (location && sunLocations.has(location)) lab.sun = value;
     return setVector.call(this, location, value, ...rest);
@@ -114,6 +148,19 @@ function instrument(campus, audit, disableMulti, profileGL) {
     return uniform.call(this,location,value);
   };
   function begin(gl) {
+    // Read the linked scene program only on the untimed image path. Ignore
+    // shadow, sky, post and HUD passes. Record the last main view after mirrors.
+    if(lab.inspect && active && lab.observed!==active) {
+      const loc=locations.get(active);
+      const classic=loc?.uVp && loc.uEye && loc.uSun && loc.uTime;
+      if(classic) {
+        const value=name=>gl.getUniform(active,loc[name]);
+        lab.observed=active;
+        lab.scene={backend:'webgl2',vp:Array.from(value('uVp')),eye:Array.from(value('uEye')),
+          sun:Array.from(value('uSun')),time:value('uTime'),
+          viewport:Array.from(gl.getParameter(gl.VIEWPORT))};
+      }
+    }
     if (!lab.frame.calls && lab.timer && lab.pending.length<32) {
       lab.query=gl.createQuery();
       if (lab.query) gl.beginQuery(lab.timer.TIME_ELAPSED_EXT,lab.query);
@@ -165,6 +212,8 @@ function instrument(campus, audit, disableMulti, profileGL) {
     }
     const row={calls:0,multi:0,streamedBytes:0,triangles:0,meshSubmissions:0,interval:now-lab.lastWall,atMs:clock()};
     lab.frame=row;
+    lab.inspect=lab.capture && lab.capture.frames.includes(lab.sequence);
+    lab.observed=lab.scene=null;
     const gl=lab.gl, ext=lab.timer;
     const start=clock();
     lab.lastTimestamp=lab.origin+lab.sequence*1000/60;
@@ -185,6 +234,10 @@ function instrument(campus, audit, disableMulti, profileGL) {
     lab.lastWall=now;
     if (lab.sequence>=60) lab.rows.push(row);
     if (lab.capture && lab.capture.frames.includes(lab.sequence)) {
+      const {rider,event}=f.race;
+      lab.samples.push({frame:lab.sequence,scene:lab.scene,revision:event.mapRevision,vehicle:rider.vehicle,
+        position:Array.from(rider.position),speed:rider.speed,heading:rider.heading,lean:rider.lean,
+        surface:rider.surfaceKind,travel:rider.travel,pedalPhase:rider.pedalPhase});
       const w=gl.drawingBufferWidth,h=gl.drawingBufferHeight,bytes=new Uint8Array(w*h*4);
       gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,bytes);
       const c=document.createElement('canvas'); c.width=w; c.height=h;
@@ -207,7 +260,8 @@ function ride(capture,riderCount,scenario,epoch) {
   const gl=f.canvas.getContext('webgl2'), info=gl.getExtension('WEBGL_debug_renderer_info');
   const renderer=info && gl.getParameter(info.UNMASKED_RENDERER_WEBGL);
   if (!renderer) throw Error('WebGL renderer unavailable');
-  f.race.freeRide();
+  if(scenario.freshRider) race.abandon();
+  else f.race.freeRide();
   if (riderCount===4) {
     f.ui.raceMode.value='team';
     f.ui.raceMode.dispatchEvent(new Event('change'));
@@ -230,7 +284,7 @@ function ride(capture,riderCount,scenario,epoch) {
   // this draw-driven sequence. Wall intervals still come from the native rAF.
   const origin=capture ? epoch : Math.max(lab.lastTimestamp, performance.now())+1000/60;
   Object.assign(lab,{active:true,gl,timer:gl.getExtension('EXT_disjoint_timer_query_webgl2'),pending:[],rows:[],images:[],
-    sequence:0,origin,lastWall:performance.now(),capture});
+    sequence:0,origin,lastWall:performance.now(),capture,samples:[]});
   const advance=race.advance;
   race.advance=function() {
     this.freeClock = lab.sequence / 60;
@@ -263,7 +317,8 @@ function ride(capture,riderCount,scenario,epoch) {
       meanMs:mean(intervals), low1Fps:1000/mean(slowest), callbackMs:mean(lab.rows.map(r=>r.callbackMs)),
       multi:mean(lab.rows.map(r=>r.multi)), meshSubmissions:mean(lab.rows.map(r=>r.meshSubmissions)), frames:lab.rows,
       gpuMs:gpu.length?mean(gpu):null,gpuSamples:gpu.length,triangles:mean(lab.rows.map(r=>r.triangles)),draws:mean(lab.rows.map(r=>r.calls)),
-      glError:gl.getError(),images:lab.images };
+      glError:gl.getError(),images:lab.images,samples:lab.samples,resources:window.__SIX_FRAME__??null,
+      endHeap:performance.memory?.usedJSHeapSize??null };
     resolveRide(result);
   };});
 }
@@ -274,6 +329,7 @@ if (uncapped) launchArgs.push('--disable-frame-rate-limit', '--disable-gpu-vsync
 const {rpc,close}=await openTestBrowser({hardwarePreferred:true,timeoutMs:120000,launchArgs});
 const results=[], images={before:[],after:[]};
 const imageRuns = {};
+const observed={};
 // Navigations in the same renderer can charge a later build for reclaiming
 // hundreds of MiB from its predecessor. Isolate JS heaps and origin storage
 // while keeping the same browser, driver, GPU process and fixed warmup.
@@ -333,6 +389,15 @@ try {
       assert.match(await evaluate("document.querySelector('#mapPackageStatus').textContent"), /已安装|installed/i);
       await evaluate('__FORZERO__.closeSettings();__FORZERO__.ui.exitActivity.click()');
     }
+    if (scenario.via) {
+      if (await evaluate('__FORZERO__.activeCampus') !== scenario.via) {
+        await evaluate('__FORZERO__.arriveAtStation();__FORZERO__.ui.travel.click()');
+        await wait(`document.querySelector('[data-destination="${scenario.via}"]:not(:disabled)') !== null`);
+        await evaluate(`__FORZERO__.ui.travelChoices.querySelector('[data-destination="${scenario.via}"]').click()`);
+        await wait(`__FORZERO__.activeCampus==='${scenario.via}' && !__FORZERO__.pendingCampus`);
+      }
+      await evaluate('renderComparison.arrivedAt=null');
+    }
     if (await evaluate('__FORZERO__.activeCampus') !== campus) {
       await evaluate('__FORZERO__.arriveAtStation();__FORZERO__.ui.travel.click()');
       await delay(1200);
@@ -340,6 +405,7 @@ try {
     }
     await wait('renderComparison.arrivedAt>0');
     const meta=await evaluate('({startupMs:renderComparison.readyAt,travelMs:renderComparison.clicked ? renderComparison.arrivedAt-renderComparison.clicked : null,workers:renderComparison.workers})');
+    if (scenario.via) assert.ok(meta.travelMs>0,'Missing timed transfer into Hong Kong');
     if (targetCourse) {
       const active = await evaluate(`(() => {
         const f = __FORZERO__, picker = f.ui.coursePicker;
@@ -390,12 +456,31 @@ try {
       assert.equal(visual.images.length, visualFrames.length);
       assert.ok(visual.sun.every((v,i)=>Math.abs(v-weatherChoices[weather].sun[i]) < 1e-5), 'Unexpected weather during image capture');
       const { renderer, canvas, course } = visual;
+      observed[version]=visual.samples;
+      await writeFile(join(output,version+'-frames.json'),JSON.stringify(visual.samples,null,2));
       imageRuns[version] = { renderer, canvas, course };
       images[version]=visual.images;
       for(const [i,png] of visual.images.entries()) await writeFile(join(output,version+'-'+(i+1)+'.png'),Buffer.from(png,'base64'));
     }
   }
   assert.deepEqual(imageRuns.before, imageRuns.after, 'Image captures must match renderer, native canvas and course');
+  if (Object.keys(identities).length || process.argv.includes('--observe')) {
+    for(const side of ['before','after']) for(const [i,item] of observed[side].entries()) {
+      const frame=visualFrames[i],ref=observed.before[i];
+      assert.equal(item.frame,frame);
+      assert.ok(item.scene && ref.scene,'No observable scene program at '+frame);
+      const {scene,...state}=item;
+      const {scene:reference,...control}=ref;
+      assert.deepEqual(state,control,'Rider or revision mismatch at '+frame);
+      assert.deepEqual(scene.viewport,reference.viewport,'Internal render viewport differs');
+      assert.ok(scene.viewport[2]>0 && scene.viewport[3]>0);
+      for(const key of ['vp','eye','sun']) {
+        assert.ok(scene[key].every((v,j)=>Math.abs(v-reference[key][j])<.0002),'Camera or lighting mismatch '+key+' at '+frame);
+      }
+      assert.ok(Math.abs(scene.time-frame/60)<1e-4,'Clock did not reach GPU at '+frame);
+      assert.ok(scene.sun.every((v,j)=>Math.abs(v-weatherChoices[weather].sun[j])<1e-5),'Observed sun mismatch at '+frame);
+    }
+  }
   const {evaluate}=page;
   const quality=[];
   for(let i=0;i<visualFrames.length;i++) {
@@ -421,7 +506,7 @@ try {
     }
   }
   const comparison = results.length ? compareRides(results) : [];
-  await writeFile(join(output,'comparison.json'),JSON.stringify({host,browser,traffic,reuseTab,disableMultiDraw,profile,uncapped,captureOriginMs,vehicle:'bike',qualityPreset,comparison,bundleSha256,mapPackages,riders,campus,scenario,capture,imageRuns,viewport:[1280,720],settings:weather + ', ' + resolution + ', FXAA, third person',results,quality},null,2)+'\n');
+  await writeFile(join(output,'comparison.json'),JSON.stringify({host,browser,traffic,reuseTab,disableMultiDraw,profile,uncapped,captureOriginMs,vehicle:'bike',qualityPreset,comparison,bundleSha256,identities,observed,mapPackages,riders,campus,scenario,capture,imageRuns,viewport:[1280,720],settings:weather + ', ' + resolution + ', FXAA, third person',results,quality},null,2)+'\n');
   if (gate) {
     console.table(comparison);
     if (!comparison.some(row=>row.metric==='gpuMs')) console.warn('GPU timer unavailable. GPU acceptance pending.');

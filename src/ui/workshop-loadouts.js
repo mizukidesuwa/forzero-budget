@@ -1,4 +1,5 @@
 import { getStorage } from '../core/state.js';
+import { workshopBudget } from '../ride/budget.js';
 import {
   LOADOUT_KEY, captureLoadoutSlot, defaultVehicleLoadouts, findMatchingLoadoutIndex,
   loadoutBudgetSummary, readLoadoutLibrary, storeLoadoutLibrary,
@@ -42,10 +43,11 @@ export function createWorkshopLoadouts({
       : { tuning: vehicleTunings[vehicle] ?? race.rider.tuning?.parts };
   }
 
-  function formatSlotCost(vehicle, slot) {
+  function formatSlotCost(vehicle, slot, limit) {
     const { total, illegal } = loadoutBudgetSummary(vehicle, slot);
     const base = total === 0 && !illegal ? `${translate('原厂')} ¥0` : `¥${total}`;
-    return illegal ? `${base} ${translate('违禁')}` : base;
+    const detail = limit !== null && total > limit ? message`超预算 ¥${total - limit}` : '';
+    return [base, illegal && translate('违禁'), detail].filter(Boolean).join(' · ');
   }
 
   function render(vehicle, locked) {
@@ -65,6 +67,7 @@ export function createWorkshopLoadouts({
     const selected = Math.max(0, Math.min(slots.length - 1, selectedIndex[vehicle] ?? 0));
     selectedIndex[vehicle] = selected;
 
+    const { limit } = workshopBudget(race);
     const buttons = slots.map((slot, index) => {
       const button = document.createElement('button');
       button.type = 'button';
@@ -76,7 +79,7 @@ export function createWorkshopLoadouts({
       const title = document.createElement('strong');
       title.textContent = `${index + 1} ${displaySlotName(slot)}`;
       const cost = document.createElement('small');
-      cost.textContent = formatSlotCost(vehicle, slot);
+      cost.textContent = formatSlotCost(vehicle, slot, limit);
       button.append(title, cost);
       return button;
     });

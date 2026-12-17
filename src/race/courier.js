@@ -42,12 +42,12 @@ export function courierLandmarks(campus, coursesMap = courseIndex(), mapRevision
   const cached = resolvedCourierSites.get(events);
   if (cached) return cached;
   const items = landmarkSpecs(campus, provider).flatMap(spec => {
-    const course = events.find(event => event.id === spec.courseId);
-    const gate = course?.gates[spec.gateIndex];
-    if (!gate) return [];
-    const [x, , z] = gate.p;
+    // Built-in venues use their roadside entrance, independent of race gates.
+    const gate = spec.entry ? null : events.find(event => event.id === spec.courseId)?.gates[spec.gateIndex];
+    if (!spec.entry && !gate) return [];
+    const [x, z] = spec.entry ?? [gate.p[0], gate.p[2]];
     const p = Object.freeze([x, provider.rideElevation(x, z) + ROAD_Y, z]);
-    return [Object.freeze({ id: spec.id, name: spec.name, district: spec.district, courseId: spec.courseId, p })];
+    return [Object.freeze({ id: spec.id, name: spec.name, district: spec.district, courseId: spec.courseId ?? '', p })];
   });
   const result = Object.freeze(items);
   resolvedCourierSites.set(events, result);
@@ -98,7 +98,7 @@ function explorerProgressFor(profile) {
 
 export const CampusCourier = {
   active: false,
-  campus: 'szu',
+  campus: getActiveCampus(),
   storyOnly: false,
   /** @type {ReturnType<typeof courierLandmarkAt>} */
   target: null,
@@ -143,7 +143,7 @@ export const CampusCourier = {
       if (!candidatePool.length) break;
       const fallbackSeed = `${this.sessionSeed ?? campus}:${Math.round(pos[0] * 10)}:${Math.round(pos[2] * 10)}:${batch.length}:${[...excluded].join(',')}`;
       const progress = this.profile ? explorerProgressFor(this.profile) : this.progress;
-      const picked = pickCourierTarget(candidatePool, pos, progress.discovered[campus] ?? [], null,
+      const picked = pickCourierTarget(candidatePool, pos, campus==='bloomsbury'?[]:progress.discovered[campus] ?? [], null,
         randomFn ?? randomSource(courierSeedFor(campus, fallbackSeed)));
       if (!picked || excluded.has(picked.id)) break;
       excluded.add(picked.id);
@@ -171,7 +171,7 @@ export const CampusCourier = {
     if (!sites.length) return null;
     const fallbackSeed = `${this.sessionSeed ?? campus}:${Math.round(pos[0] * 10)}:${Math.round(pos[2] * 10)}:${excludeId ?? ''}`;
     const progress = this.profile ? explorerProgressFor(this.profile) : this.progress;
-    const picked = pickCourierTarget(sites, pos, progress.discovered[campus] ?? [], excludeId,
+    const picked = pickCourierTarget(sites, pos, campus==='bloomsbury'?[]:progress.discovered[campus] ?? [], excludeId,
       randomFn ?? randomSource(courierSeedFor(campus, fallbackSeed)));
     if (!picked) return null;
     this.lastLegDist = Math.hypot(picked.p[0] - pos[0], picked.p[2] - pos[2]);
@@ -241,7 +241,8 @@ export const CampusCourier = {
     if (!this.active) return;
     if (showSummary) {
       const progress = explorerProgressFor(this.profile);
-      this.summaryText = `闪送结束 · 完成 ${this.deliveries} 单 · 最高连单 ${progress.bestStreak}（探索 ${progress.discovered[this.campus]?.length ?? 0}/${courierLandmarks(this.campus).length || 10}）`;
+      this.summaryText = `闪送结束 · 完成 ${this.deliveries} 单 · 最高连单 ${progress.bestStreak}`;
+      if(this.campus!=='bloomsbury')this.summaryText+=`（探索 ${progress.discovered[this.campus]?.length ?? 0}/${courierLandmarks(this.campus).length || 10}）`;
       this.summaryUntil = now + 4200;
       playRideSound('rejoin');
     }
@@ -295,8 +296,10 @@ export const CampusCourier = {
         const progress = explorerProgressFor(this.profile);
         progress.totalDeliveries++;
         if (this.streak > progress.bestStreak) progress.bestStreak = this.streak;
-        const list = progress.discovered[campus] ?? (progress.discovered[campus] = []);
-        if (!list.includes(delivered.id)) list.push(delivered.id);
+        if(campus!=='bloomsbury'){
+          const list = progress.discovered[campus] ?? (progress.discovered[campus] = []);
+          if (!list.includes(delivered.id)) list.push(delivered.id);
+        }
         this.saveProgress(this.profile);
       }
       this.summaryText = `已送达 ${delivered.name}`;

@@ -321,6 +321,42 @@
 }
 .touch { align-items:flex-end; left:calc(var(--safe-left) + var(--touch-inset)); right:calc(var(--safe-right) + var(--touch-inset)); bottom:var(--touch-bottom); touch-action:none; }
 .touch .touch-steer { display:flex; align-items:flex-end; gap:var(--touch-gap); touch-action:none; }
+.stage:not([data-touch-buttons]) {
+  --touch-steer-h:clamp(68px,calc(102px * var(--touch-scale)),min(140px,32cqh));
+  --touch-brake-w:max(50px,calc(var(--touch-steer-w) * .94));
+  --touch-gas-w:max(60px,calc(var(--touch-steer-w) * 1.15));
+  --touch-sprint-h:max(34px,calc(var(--touch-sprint-base) * var(--touch-scale)));
+  --touch-hud-bottom:calc(var(--touch-bottom) + var(--touch-steer-h) + var(--touch-hit) + 5px);
+}
+.stage:not([data-touch-buttons]) .touch-steer button,
+.stage[data-touch-buttons] .touch-stick { display:none; }
+.touch-stick {
+  /* Keep the full rectangular hit area around the smaller circular control. */
+  --diameter:min(calc(var(--touch-steer-h) * .9),94%);
+  position:relative; width:min(calc(2 * var(--touch-steer-w) + var(--touch-gap)),calc(var(--touch-steer-h) * 1.26));
+  height:var(--touch-steer-h); display:grid; place-items:center;
+  pointer-events:auto; touch-action:none; user-select:none; -webkit-touch-callout:none;
+}
+.touch-stick > * { grid-area:1 / 1; pointer-events:none; aspect-ratio:1; border-radius:50%; }
+.touch-stick i {
+  position:relative; width:var(--diameter); background:#0c182940;
+  border:1.5px solid #ffffffa8; box-shadow:0 1px 5px #0716252b;
+}
+.touch-stick i::before {
+  content:""; position:absolute; top:10%; left:50%; width:10%; aspect-ratio:1;
+  border:solid #ffffffdf; border-width:2px 2px 0 0; transform:translateX(-50%) rotate(-45deg);
+}
+.touch-stick b {
+  width:calc(var(--diameter) * .38); background:#ffffffc4;
+  border:1.5px solid white; box-shadow:0 2px 6px #06142142;
+  transform:translate(calc(var(--stick-x,0) * 75%),calc(var(--stick-y,0) * -75%));
+  transition:transform .11s ease-out;
+}
+.touch-stick.active i { border-color:#ffffffd9; }
+.touch-stick.active i::before { display:none; }
+.touch-stick.active b { transition:none; background:#f7fffe; }
+.touch-stick.braking b { background:var(--danger); }
+@media (prefers-reduced-motion:reduce) { .touch-stick b { transition:none; } }
 .touch .touch-steer button { width:var(--touch-steer-w); height:var(--touch-steer-h); min-width:0; min-height:0; }
 .touch .touch-pedals { display:grid; grid-template-columns:var(--touch-brake-w) var(--touch-gas-w); grid-template-rows:var(--touch-sprint-h) var(--touch-gas-h); grid-template-areas:". sprint" "brake gas"; align-items:end; gap:var(--touch-gap); touch-action:none; }
 .touch .touch-pedals [data-drive="sprint"] { grid-area:sprint; width:100%; height:var(--touch-sprint-h); min-width:0; min-height:0; }
@@ -329,6 +365,26 @@
 .touch button { position:relative; padding:0 1px; border-radius:calc(5px * var(--touch-scale)); font-size:clamp(.55rem,calc(.88rem * var(--touch-scale)),calc(var(--touch-steer-w) / 4.4)); touch-action:none; }
 .touch button::after { content:""; position:absolute; inset:calc(-1 * var(--touch-hit)); pointer-events:auto; touch-action:none; }
 .touch button[data-drive]::after { inset:calc(-1 * max(9px, 10px * var(--touch-scale))); }
+.stage[data-swap-hands] .touch { flex-direction:row-reverse; }
+.stage:not([data-touch-buttons]) .touch [data-drive="gas"],
+.stage:not([data-touch-buttons]) .touch [data-drive="brake"] { display:none; }
+.stage:not([data-touch-buttons]) .touch-pedals {
+  grid-template-areas:". sprint";
+  grid-template-rows:var(--touch-steer-h);
+  align-items:center;
+}
+.stage:not([data-touch-buttons]) .touch-pedals button {
+  background:#0c1929a8; border:1px solid #ffffff69; border-radius:999px;
+  font-weight:600; box-shadow:0 2px 6px #0614211f;
+}
+.stage:not([data-touch-buttons]) .touch-pedals button.active { background:var(--signal); color:var(--bg); }
+.stage[data-swap-hands]:not([data-touch-buttons]) .touch-pedals {
+  grid-template-columns:var(--touch-gas-w) var(--touch-brake-w); grid-template-areas:"sprint .";
+}
+@media (pointer:coarse) {
+  .stage[data-swap-hands] .speedometer { bottom:var(--touch-hud-bottom); }
+  .stage[data-swap-hands] { --touch-side-clear:calc(var(--touch-inset) + 2 * var(--touch-steer-w) + var(--touch-gap) + var(--touch-hit) + 8px); }
+}
 #mapScreen:not([hidden]) ~ .touch,
 #callout:not([hidden])[data-mode="paused"] ~ .touch,
 #callout:not([hidden])[data-mode="done"] ~ .touch { display:none !important; }

@@ -1,6 +1,6 @@
 # 双校园验收包
 
-[总计划](README.md) · [任务单](TASKS.md) · [实现入口](IMPLEMENTATION.md) · [证据模板](EVIDENCE.md)
+[双校资料](README.md) · [交付记录](DELIVERY.md) · [实现入口](IMPLEMENTATION.md) · [证据模板](EVIDENCE.md)
 
 本次交付见 [候选构建与设备记录](DELIVERY.md)、[分区实拍对照](FIELD.md) 和 [校图校准](SURVEY.md)。状态均按各校的实际输入记录。实骑使用游戏物理与自动驾驶，浏览器通过隔离档操作。手机离线文件在桌面 Chrome 触屏模拟中检查，未测实体手机。缺图立面和地形见逐区估计。
 

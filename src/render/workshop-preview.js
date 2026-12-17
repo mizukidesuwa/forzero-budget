@@ -1,5 +1,6 @@
 import { identity, multiply, perspective, transform, viewAt } from '../core/math.js';
 import { trailRiderArt } from '../data/rider-skin-trail.js';
+import { seatedTorso } from '../ride/everyday-rider-mesh.js';
 import { bicycleRigCache, isEverydayRider, poweredRiderPose, riderSkinBodyCache, uploadPoweredRig } from '../ride/models.js';
 import { bicycleMotion } from '../data/ride-presentation.js';
 import { bicycleRenderPose } from './bicycle-presentation.js';
@@ -49,10 +50,12 @@ export function createWorkshopPreview(canvas) {
     } else {
       if (!powered.has(vehicle)) powered.set(vehicle,uploadPoweredRig(gpu,vehicle));
       const rig = powered.get(vehicle);
-      items = poweredRiderPose(rig,root,{steering,travel,brakePitch},entry,limbs);
+      items = poweredRiderPose(rig,root,{steering,travel,brakePitch,
+        frontTravel:brakePitch*(vehicle==='trail' ? 1 : .4), rearTravel:-brakePitch*.22},entry,limbs);
       bodyMatrix = items[1][1];
     }
-    const focus = view==='face' ? transform(bodyMatrix, head.center) : (vehicle==='chair'?.65:.86);
+    const torso = view==='face' && isEverydayRider(entry.skin) ? seatedTorso(vehicle) : null;
+    const focus = view==='face' ? transform(bodyMatrix, torso ? transform(torso,head.center) : head.center) : (vehicle==='chair'?.65:.86);
     const radius=head.radius;
     const faceView = view === 'face' && Array.isArray(focus);
     const target = faceView ? focus : [0,focus,0];

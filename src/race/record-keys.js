@@ -1,5 +1,6 @@
 // @ts-check
 import { mapDefinition } from '../data/maps.js';
+import { selectedBudgetClass } from '../ride/budget.js';
 import { courseVariantSuffix } from './course-rules.js';
 import { knownRaceEnvironmentKey } from './environment-key.js';
 import { personalConditions, personalGroupConditions, personalGroupStorageKey } from './personal-results.js';
@@ -29,10 +30,11 @@ export function legacyCheckpointRecordKey(event, vehicle, environment = null) {
 /** An omitted environment addresses the historical, unscoped archive.
  * @param {RecordCourse} event @param {string} vehicle @param {string|null} [environment]
  * @param {string} [rulesRevision] @returns {string}
+ * @param {import('../data/solo-budget.js').BudgetClass} [budgetClass]
  */
-export function checkpointRecordKey(event, vehicle, environment = null, rulesRevision) {
+export function checkpointRecordKey(event, vehicle, environment = null, rulesRevision, budgetClass = selectedBudgetClass()) {
   const base = legacyCheckpointRecordKey(event, vehicle);
-  const group = environment && personalConditions(event, vehicle, environment, rulesRevision);
+  const group = environment && personalConditions(event, vehicle, environment, rulesRevision, budgetClass);
   return group ? personalGroupStorageKey(base, group) : legacyCheckpointRecordKey(event, vehicle, environment);
 }
 

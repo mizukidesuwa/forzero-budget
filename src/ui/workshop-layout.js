@@ -1,8 +1,10 @@
-import { bicycleGravelSpeed, bicyclePartKeys, bikePartOptions, buildBike, buildVehicleTuning, stockBike, vehicleTuningChoices, workshopPartLabels } from '../ride/vehicles.js';
-import { surfacePhysics, uphillSpeedScale } from '../data/surfaces.js';
-import { workshopBudget } from '../ride/budget.js';
+import { bicycleGravelSpeed, bicyclePartKeys, bikePartOptions, buildBike, buildVehicleTuning, stockBike, vehicleTuningChoices, workshopPartLabels, wetBrakeScale, wetGripScale } from '../ride/vehicles.js';
+import { surfacePhysics, uphillSpeedScale, weatherTraction } from '../data/surfaces.js';
+import { soloBudgetClasses, validSoloBuild } from '../data/solo-budget.js';
+import { budgetSwap, selectedBudgetClass, workshopBudget } from '../ride/budget.js';
 import tuning from '../data/tuning-190.cjs';
-import { translate } from '../ui/language.js';
+import { courseTitle, translate } from './language.js';
+import { budgetLabel } from './presentation-text.js';
 import { setupVehicleView } from './workshop-vehicle-view.js';
 import { bindGroupKeys } from './control-groups.js';
 const bicycleSlots = bicyclePartKeys.map(key => ({ key, label: workshopPartLabels[key], options: bikePartOptions[key] }));
@@ -11,18 +13,20 @@ const grade = surfacePhysics.uphill.comparisonGrade;
 const uphillSpeed = [`${grade * 100}% 坡极速`, `${grade * 100}% climb`, 'uphillSpeed'];
 const gravelSpeed = ['碎石极速', 'Gravel speed', 'gravelSpeed'];
 const roadGrip = ['铺装抓地', 'Road grip', 'roadGrip'];
+const rainGrip = ['雨地抓地', 'Wet grip', 'wetGrip'];
 const force = ['低速推力', 'Low-speed force', 'force'];
 const brakes = [
   ['直线制动', 'Braking', 'brakePower'],
   ['带刹转向损失', 'Turn loss under braking', 'brakeTurnLoss'],
+  ['雨地直线制动', 'Wet braking', 'wetBrake'],
 ];
 const bikeMetrics = {
-  tyres: [roadSpeed, gravelSpeed, roadGrip], gears: [roadSpeed, uphillSpeed, force], brakes, frame: [roadSpeed, uphillSpeed, force],
+  tyres: [roadSpeed, gravelSpeed, roadGrip, rainGrip], gears: [roadSpeed, uphillSpeed, force], brakes, frame: [roadSpeed, uphillSpeed, force],
   sprint: [['冲刺极速', 'Sprint speed', 'sprintSpeed'], ['冲刺耗能', 'Sprint drain', 'sprintDrain']],
 };
 const gravelGrip = ['碎石抓地', 'Gravel grip', 'gravelGrip'];
 const steering = ['转向响应', 'Steering response', 'steerScale'];
-const wheelMetrics = [gravelSpeed, gravelGrip, ['草地极速', 'Grass speed', 'grassSpeed'], ['铺装滚阻', 'Rolling resistance', 'rolling']];
+const wheelMetrics = [gravelSpeed, gravelGrip, rainGrip, ['草地极速', 'Grass speed', 'grassSpeed'], ['铺装滚阻', 'Rolling resistance', 'rolling']];
 const poweredMetrics = {
   tyres: wheelMetrics, wheels: wheelMetrics, brakes,
   motor: [roadSpeed, uphillSpeed, force, ['高速推力', 'High-speed force', 'highForce']],
@@ -35,6 +39,12 @@ const poweredMetrics = {
   motorSplit: [['低速爆发推力', 'Low-speed boost', 'lowSpeedForce'], ['回充速度', 'Recharge rate', 'recovery']],
 };
 function comparisonValue(build, stock, key) {
+  if (key === 'wetGrip' || key === 'wetBrake') {
+    const wet = vehicle => key === 'wetGrip'
+      ? vehicle.roadGrip * wetGripScale(vehicle, weatherTraction.rain.gripScale) * (vehicle.rainGrip ?? 1)
+      : vehicle.brakePower * wetBrakeScale(vehicle, weatherTraction.rain.brakeScale);
+    return Number((100 * wet(build) / wet(stock)).toFixed(1)) + '%';
+  }
   const value = key === 'uphillSpeed' ? build.roadSpeed * uphillSpeedScale(grade, build.uphillLossScale)
     : key === 'gravelSpeed' ? build.gravelSpeed ?? bicycleGravelSpeed(build)
     : build[key] ?? build.skillTuning?.[key] ?? 1;
@@ -50,7 +60,7 @@ function node(tag, cls, txt) {
   if (txt) el.textContent = txt;
   return el;
 }
-export function installGarage(race, getOnlineRoom) {
+export function installGarage(race, getOnlineRoom, { timeLabel, previewCourse, applySoloParts }) {
   const root = $('bikeSettings'),
     base = $('bikeParts'),
     dialog = $('settingsDialog');
@@ -65,6 +75,58 @@ export function installGarage(race, getOnlineRoom) {
   const speeds = $('bikeTopSpeed').closest('dl'), poweredSpeeds = $('vehTopSpeed').closest('dl');
   const speedTitle = node('div', 'rcSpeedCaption');
   editor.querySelector('.rcWorkLeft').append(speedTitle, speeds, poweredSpeeds);
+  const board = node('section', 'rcBudgetBoard');
+  board.id = 'rcBudgetBoard';
+  const heading = node('h3', ''), classes = node('div', 'rcBudgetClasses');
+  const restore = node('button', 'action'), copyOpponent = node('button', 'action');
+  restore.type = copyOpponent.type = 'button';
+  restore.id = 'rcBestBuild';
+  copyOpponent.id = 'rcOpponentBuild';
+  const classButtons = soloBudgetClasses.map(budgetClass => {
+    const button = node('button', 'action');
+    button.type = 'button';
+    button.dataset.budgetClass = budgetClass;
+    button.onclick = () => {
+      const picker = $('budgetPicker');
+      if (picker.disabled || picker.value === budgetClass) return;
+      picker.value = budgetClass;
+      picker.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    classes.append(button);
+    return button;
+  });
+  bindGroupKeys(classes, 'button');
+  board.append(heading, classes, restore, copyOpponent);
+  editor.querySelector('.rcWorkLeft').append(board);
+  const swap = node('button', 'action');
+  swap.id = 'rcBudgetSwap';
+  swap.type = 'button';
+  $('rcInstall').after(swap);
+  function renderBoard(vehicle, parts) {
+    board.hidden = Boolean(getOnlineRoom()) || race.phase === 'race' || race.phase === 'count';
+    if (board.hidden) return;
+    const course = previewCourse(), selected = selectedBudgetClass();
+    heading.textContent = courseTitle(course) + tr(' · 各档个人最佳', ' · Best by budget');
+    const bests = soloBudgetClasses.map(budgetClass => race.previewBest(course, budgetClass));
+    for (const [i, button] of classButtons.entries()) {
+      const budgetClass = soloBudgetClasses[i], record = bests[i];
+      button.setAttribute('aria-pressed', String(budgetClass === selected));
+      button.replaceChildren(node('small', '', budgetLabel(budgetClass)), node('strong', '', record ? timeLabel(record.time) : '—'));
+    }
+    const offer = (button, build, label) => {
+      button.hidden = !validSoloBuild(vehicle, build, selected);
+      if (button.hidden) { button.onclick = null; return; }
+      const fitted = Object.keys(build).every(slot => build[slot] === parts[slot]);
+      button.disabled = fitted;
+      button.textContent = label + ' · ¥' + tuning.summarize(vehicle, build).total + (fitted ? tr(' 已装', ' Fitted') : '');
+      button.onclick = () => {
+        if (selected === selectedBudgetClass() && course === previewCourse()) applySoloParts(vehicle, build);
+      };
+    };
+    offer(restore, bests[soloBudgetClasses.indexOf(selected)]?.score?.parts, tr('装上本档最佳配装', 'Fit personal best'));
+    const opponent = course === race.event && race.opponent?.budgetClass === selected && race.opponent.vehicle === vehicle ? race.opponent : null;
+    offer(copyOpponent, opponent?.parts, tr('装上对手配装', 'Fit rival build'));
+  }
   const more = node('details', 'rcMore');
   more.id = 'rcMore';
   const summary = node('summary', '');
@@ -124,11 +186,12 @@ export function installGarage(race, getOnlineRoom) {
   }
   const controlFor = (vehicle, key) => $(vehicle === 'bike' ? 'bike' + key[0].toUpperCase() + key.slice(1) : 'vehSlot-' + key);
   const yen = (n) => '¥' + n;
-  function render() {
+  function render(refreshBoard = false) {
     if (root.hidden || !dialog.open) return;
     const vehicle = race.rider.vehicle, isBike = vehicle === 'bike';
     const slots = isBike ? bicycleSlots : vehicleTuningChoices[vehicle];
     if (shownVehicle !== vehicle) {
+      refreshBoard = true;
       slot = slots[0].key;
       candidate = null;
       shownVehicle = vehicle;
@@ -158,6 +221,7 @@ export function installGarage(race, getOnlineRoom) {
     poweredSpeeds.hidden = $('vehAbility').hidden = isBike;
     const installed = isBike ? race.bike : race.rider.tuning;
     const parts = isBike ? installed : installed.parts;
+    if (refreshBoard) renderBoard(vehicle, parts);
     const stock = isBike ? stockBike : buildVehicleTuning(vehicle);
     const { options } = slots.find(({ key }) => key === slot);
     const active = parts[slot];
@@ -241,6 +305,15 @@ export function installGarage(race, getOnlineRoom) {
     $('rcInstall').disabled = control.disabled || candidate === active;
     $('rcInstall').textContent =
       candidate === active ? tr('已安装', 'Installed') : tr('装上', 'Fit ') + translate(options[candidate].name);
+    const suggestion = !control.disabled && !getOnlineRoom() ? budgetSwap(vehicle, chosen, slot, limit) : null;
+    swap.hidden = !suggestion;
+    swap.onclick = null;
+    if (suggestion) {
+      const reset = suggestion.removed.map(key => labels[key]).join(tr('、', ', '));
+      swap.textContent = (candidate === active ? '' : tr('装上并将', 'Fit and reset ')) +
+        (candidate === active ? tr('将', 'Reset ') : '') + reset + tr('换回原厂', ' to stock') + ' · ' + yen(suggestion.total);
+      swap.onclick = () => applySoloParts(vehicle, suggestion.parts);
+    }
     const look = Object.fromEntries(
       [...$('bikeStyles').querySelectorAll('select')].map((s) => [s.name, s.value])
     );
@@ -271,15 +344,15 @@ export function installGarage(race, getOnlineRoom) {
   new MutationObserver(() => {
     if (dialog.open && !root.hidden) {
       candidate = null;
-      render();
+      render(true);
     } else resetHeader();
   }).observe(dialog, { attributes: true, attributeFilter: ['open'] });
   new MutationObserver(() => {
-    if (!root.hidden) render();
+    if (!root.hidden) render(true);
     else resetHeader();
   }).observe(root, { attributes: true, attributeFilter: ['hidden'] });
   return () => {
     candidate = null;
-    render();
+    render(true);
   };
 }

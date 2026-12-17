@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { openTestBrowser } from './browser-runner.mjs';
 import { openCampusBuild } from './lib/campus-browser.mjs';
+import { isRetiredMapId, mapDefinitions } from '../src/data/maps.js';
 
 // Track requested storage only. Neither browser swap chains, in-flight
 // commands, allocator padding nor driver copies are visible to JavaScript.
@@ -66,12 +67,20 @@ function instrument() {
 }
 
 const option = name => process.argv.find(arg => arg.startsWith('--'+name+'='))?.split('=')[1];
-const root = resolve(option('build') ?? 'dist-v2');
+const root = resolve(option('build') ?? process.env.FORZERO_BUILD_DIR ?? 'dist-v2');
 const rounds = Number(option('rounds') ?? 2);
 assert.ok(Number.isSafeInteger(rounds) && rounds > 0);
 const baseline = process.argv.includes('--measure-only');
 const build = await openCampusBuild('mobile', root);
-const { rpc, close } = await openTestBrowser({ hardwarePreferred: true, timeoutMs: 60000 });
+// Native-resolution SwiftShader readback can exceed the local one-minute RPC limit.
+const timeoutMs = Math.max(60000, Number(process.env.FORZERO_BROWSER_RPC_TIMEOUT_MS ?? 60000));
+const { rpc, close } = await openTestBrowser({ hardwarePreferred: true, timeoutMs });
+const started = Date.now();
+let phase = 'startup';
+function progress(label) {
+  phase = label;
+  console.log('[mobile ' + Math.round((Date.now()-started)/1000) + 's]', label);
+}
 try {
   const other = await rpc('Target.createTarget', {url:'about:blank'});
   const {targetId} = await rpc('Target.createTarget', {url:'about:blank'});
@@ -139,6 +148,7 @@ try {
     assert.equal((await sample()).samples,landscape.samples);
   }
   async function forceRecovery(i) {
+    progress('WebGL recovery ' + i);
     if (i===3) await evaluate('f.ui.startTrial.click()');
     const identity=await evaluate(`window.sameRider=f.race.rider;window.sameRace=f.race;window.eventBefore=f.race.event;
       window.lose=gl.getExtension('WEBGL_lose_context'); lose.loseContext();f.activeCampus`);
@@ -160,22 +170,38 @@ try {
     if (i===3) assert.ok(await evaluate("f.race.paused && ['race','count'].includes(f.race.phase)"));
   }
   const travels=[];
-  const maps=['whut','gdut','shunde2','zzu','ucl','shunde','szu'];
+  const choices = await evaluate(`(()=>{
+    f.arriveAtStation();f.ui.travel.click();
+    const ids = Array.from(f.ui.travelChoices.querySelectorAll('[data-destination]'),node=>node.dataset.destination);
+    f.ui.travelClose.click();
+    return ids;
+  })()`);
+  if (!baseline) {
+    const official = mapDefinitions().filter(map=>!map.packageMap && !isRetiredMapId(map.id)).map(map=>map.id);
+    assert.equal(portrait.id,'tai-tam-tuk');
+    assert.deepEqual([...choices].sort(),official.sort(),'All current destinations must be reachable');
+  }
+  const maps = [...choices,portrait.id];
   for(let i=0;i<rounds*maps.length;i++) {
     const id=maps[i%maps.length];
-    await evaluate(`f.preferences.weather=['day','rain','sunset','night'][${i%4}];
+    const step = (i+1) + '/' + (rounds*maps.length) + ' ' + id;
+    progress(step + ' travel');
+    const weather = baseline ? ['day','rain','sunset','night'] : ['day','rain','sunset','night','cycle'];
+    await evaluate(`f.preferences.weather=${JSON.stringify(weather[i%weather.length])};
       f.preferences.resolution=${i%3===0?"'native'":"'auto'"};
       f.preferences.aa=${i%3===0?"'msaa'":"'fxaa'"};
       f.arriveAtStation(); f.ui.travel.click();audit.uploadsAt=[];
       f.ui.travelChoices.querySelector('[data-destination="${id}"]').click()`);
     await resize(...(i%2?[844,390]:[390,844]));
     await wait(`f.activeCampus==='${id}'&&!f.pendingCampus`);
+    progress(step + ' readback');
     const row=await sample();
     const uploads=await evaluate('audit.uploadsAt');
     assert.ok(uploads.length);
     row.uploadPeak=Math.max(...uploads);
     if (!baseline) assert.equal(row.uploadPeak,0,'screen buffers overlap destination upload');
     if (i%2===0) {
+      progress(step + ' map');
       await evaluate("document.querySelector('#phoneToggle').click();document.querySelector('[data-app=map]').click()");
       await wait('!f.ui.mapScreen.hidden');
       await resize(844,390);
@@ -184,6 +210,7 @@ try {
       await wait('f.ui.mapScreen.hidden');
       if (!baseline) assert.equal(await evaluate('f.ui.bigMap.width*f.ui.bigMap.height'),1);
     }
+    progress(step + ' suspend');
     await rpc('Target.activateTarget',other);
     await wait('document.hidden');
     await evaluate('audit.hidden.push(audit.live)');
@@ -191,6 +218,7 @@ try {
     await call('Page.setWebLifecycleState',{state:'active'});
     await call('Page.bringToFront');
     await wait('!document.hidden');
+    progress(step + ' resume');
     assert.equal((await sample()).origin,portrait.origin);
     if (!baseline && i===0) await forceRecovery(1);
     if (!baseline && i===2) await forceRecovery(2);
@@ -205,6 +233,9 @@ try {
   }
   await writeFile(resolve(root,'mobile-lifecycle.json'),JSON.stringify({renderer,portrait,landscape,firstTurn,fxaa,travels,audit},null,2));
   console.log('Trips',travels.length,'peak live target bytes',audit.peak,'hidden bytes',audit.hidden,'restores',audit.restores);
+} catch (error) {
+  console.error('Mobile lifecycle failed during',phase,'(RPC limit '+timeoutMs+'ms)');
+  throw error;
 } finally {
   await close();
   build.close();

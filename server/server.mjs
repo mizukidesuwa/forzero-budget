@@ -24,7 +24,7 @@ const ROOM_LIMIT = 500;
 const RECONNECT = 15_000;
 const VEHICLE_RULES = new Set(['bike','trail','ebike','chair','any']);
 const VEHICLES = new Set(['bike','trail','ebike','chair']);
-const WEATHERS = new Set(['day','sunset','night','rain']);
+const WEATHERS = new Set(['day','sunset','night','rain','cycle']);
 const PAINTS = new Set(['classic','shared','bay','red','white','amethyst','obsidian']);
 const SKIN_CONSTANTS = sharedRules.SKIN_CONSTANTS;
 const SKIN_VERSION = SKIN_CONSTANTS.schemaVersion;
@@ -332,12 +332,18 @@ function assertRoute(route, installedMaps, hostedMap) {
   if (!canonical || (route.code !== undefined && route.code !== canonical)) {
     throw new RoomError('路线代码与赛道字段不一致。', 400);
   }
-  const { campus, id, layout, seed } = route;
+  const { campus, id, layout, seed, raceMetres } = route;
+  const rules = sharedRules.ROUTE_RULES;
+  if (candidate.networkRevision && (candidate.variant.laps > rules.workshopLaps ||
+      (raceMetres !== undefined && (!Number.isFinite(raceMetres) || raceMetres <= 0 ||
+        raceMetres > rules.maxWorkshopLength * candidate.variant.laps)))) {
+    throw new RoomError('工坊比赛里程无效。', 400);
+  }
   return {
     campus, id, layout, seed, mapRevision: map.mapRevision,
     ...(map.mapHash && { mapHash: map.mapHash }),
     variant: candidate.variant,
-    ...(candidate.networkRevision ? { networkRevision: candidate.networkRevision, edges: candidate.edges } : {}),
+    ...(candidate.networkRevision ? { networkRevision: candidate.networkRevision, edges: candidate.edges, raceMetres } : {}),
     code: canonical,
   };
 }
@@ -405,7 +411,7 @@ function roomState(room) {
     ? tuning190.normalizeBudget(budgetRule.mode==='fixed'?budgetRule.limit:'open')
     : (room.budget==='party'?'open':room.budget);
   return {protocol:tuning190.protocol,code:room.code,matchId:room.matchId,host:room.host,route:room.route,format:room.format,
-    vehicleRule:room.vehicleRule,weather:room.weather,phase:room.phase,
+    vehicleRule:room.vehicleRule,rideModeRule:room.rideModeRule,weather:room.weather,phase:room.phase,
     windSpeed:room.windSpeed??0,windDir:room.windDir??0,windMode:room.windMode,windSeed:room.windSeed,
     budget:legacyBudget,blind:budgetRule.mode==='random',budgetRule,allowIllegalParts,
     budgetProblems:room.phase==='race'?[]:roomBudgetProblems(room),
@@ -520,12 +526,14 @@ function applyCommand(room,player,body) {
       }
       const budgets=roomBudgetSettings(body,room);
       const updatedRoute = body.route===undefined ? null : resolveRoomRoute(body,room.installedMaps,room.hostedMap);
-      const {format,vehicleRule,weather} = body;
+      const {format,vehicleRule,rideModeRule,weather} = body;
       if (format!==undefined && (typeof format !== 'string' || !Object.hasOwn(ROOM_ROUNDS,format))) throw new RoomError('赛制无效。',400);
       if (vehicleRule!==undefined && !VEHICLE_RULES.has(vehicleRule)) throw new RoomError('车型规则无效。',400);
+      if (rideModeRule!==undefined && !sharedRules.isRideModeRule(rideModeRule)) throw new RoomError('驾驶模式无效。',400);
       if (weather!==undefined && !WEATHERS.has(weather)) throw new RoomError('天气无效。',400);
       if (format!==undefined) room.format = format;
       if (vehicleRule!==undefined) room.vehicleRule = vehicleRule;
+      if (rideModeRule!==undefined) room.rideModeRule = rideModeRule;
       if (weather!==undefined) room.weather = weather;
       if (updatedRoute) Object.assign(room,updatedRoute);
       if (body.windSpeed!==undefined) room.windSpeed = clampWindSpeed(body.windSpeed,room.windSpeed??0);
@@ -778,7 +786,7 @@ export function createRideServer({page,assets,soundDir,iceServers=[{urls:'stun:s
       }
       if (req.method==='POST' && pathname==='/online/rooms') {
         const body = await readRequest(req,hostedMapRequestBytes);
-        if (body?.protocol!==tuning190.protocol) throw new RoomError('联机版本不匹配，请更新到支持协议 v7 的版本。',400);
+        if (body?.protocol!==tuning190.protocol) throw new RoomError('联机版本不匹配，请更新到支持协议 v8 的版本。',400);
         const joining = typeof body.code==='string';
         let room = joining?rooms.get(body.code):null;
         if (joining && !room) throw new RoomError('找不到房间。',404);
@@ -796,6 +804,8 @@ export function createRideServer({page,assets,soundDir,iceServers=[{urls:'stun:s
           }
           const params = scene ? districtRules(scene.rulesId,scene.rulesRevision) : null;
           const vehicleRule = body.format==='triathlon' ? 'bike' : (body.vehicleRule===undefined ? 'bike' : body.vehicleRule);
+          const rideModeRule = body.rideModeRule===undefined ? 'free' : body.rideModeRule;
+          if (!sharedRules.isRideModeRule(rideModeRule)) throw new RoomError('驾驶模式无效。',400);
           const weather = body.weather===undefined ? 'day' : body.weather;
           const windSpeed = clampWindSpeed(body.windSpeed,0);
           const windDir = clampWindDir(body.windDir,0);
@@ -809,7 +819,7 @@ export function createRideServer({page,assets,soundDir,iceServers=[{urls:'stun:s
           room = {code,matchId:identifier(),roundSerial:0,players:new Map(),format:body.format,route,installedMaps,hostedMap,
             ...roomBudgetSettings(params?.roomSettings??body),
             windMode:normalizeWindMode(body.windMode),windSeed:randomBytes(4).readUInt32LE(),
-            vehicleRule,weather,windSpeed,windDir,tuningSeconds,collision,traffic,tuning:null,phase:'lobby',round:null,roster:[],history:[],standing:[],winners:[],
+            vehicleRule,rideModeRule,weather,windSpeed,windDir,tuningSeconds,collision,traffic,tuning:null,phase:'lobby',round:null,roster:[],history:[],standing:[],winners:[],
             ...(scene && {districtScene:scene,districtRules:params,...params.roomSettings})};
         }
         if (req.destroyed && !req.complete) return;
@@ -938,6 +948,10 @@ export function previousDesktopSaveFiles(entryUrl, version) {
   const portable = /^forzero-budget-windows-x64-/i.test(basename(dirname(fileURLToPath(entryUrl))));
   const prefixes = portable ? ['forzero-budget-windows-x64-','forzero-budget-'] : ['forzero-budget-','forzero-budget-windows-x64-'];
   const previous = desktopSaveVersions.slice(desktopSaveVersions.indexOf(version)+1);
+  if (version?.startsWith('6.')) {
+    return previous.filter(value=>value.startsWith('6.')).flatMap(value=>prefixes.map(
+      prefix=>new URL('../'+prefix+value+'/save/6/player-data.json',entryUrl)));
+  }
   const directories = [...previous.flatMap(value=>prefixes.map(prefix=>prefix+value)),
     ...legacySaveVersions.map(value=>'szu-litchi-loop-'+value)];
   return directories.map(directory=>new URL('../'+directory+'/save/player-data.json',entryUrl));
@@ -958,6 +972,7 @@ async function appInstanceId(saveDir, htmlFile) {
 export function createAppShell({page,assets,soundDir,saveDir,instanceId=null,previousSaveFile,iceServers,turn,mapPackageDir,roomPort=8787,roomHost='0.0.0.0',allowPortFallback=true,idleMs=8000,bootTimeoutMs=60_000,onShutdown}={}) {
   const staticFiles = buildStaticFiles({page,assets,instanceId});
   const version = gameVersion(page, assets);
+  const saveFormat = version?.startsWith('6.') ? 'forzero-6-save' : 'litchi-save';
   const clients = new Set();
   let hostServer = null, hostPort = null, hostOp = Promise.resolve(), saveOp = Promise.resolve(), closing = false;
   let shutdownTimer = null, bootTimer = null;
@@ -973,7 +988,7 @@ export function createAppShell({page,assets,soundDir,saveDir,instanceId=null,pre
     return `"${revision}"`;
   }
   function validSave(data) {
-    return data?.format==='litchi-save' && data.version===1 &&
+    return data?.format===saveFormat && data.version===1 &&
       data.storage && typeof data.storage==='object' && !Array.isArray(data.storage);
   }
   async function readSaveFile() {
@@ -1028,7 +1043,7 @@ export function createAppShell({page,assets,soundDir,saveDir,instanceId=null,pre
   }
   function visibleSave({saved,pending}) {
     const data = pending ? {
-      format:'litchi-save',version:1,updatedAt:pending.updatedAt,
+      format:saveFormat,version:1,updatedAt:pending.updatedAt,
       storage:mergePendingStorage(saved?.storage,pending.storage),friends:saved?.friends ?? [],
     } : saved && {...saved};
     if (data) {
@@ -1091,7 +1106,7 @@ export function createAppShell({page,assets,soundDir,saveDir,instanceId=null,pre
       const storage = incoming.storage ?? prev?.storage ?? {};
       const desktopAppliedPendingRevision = pending?.revision ?? prev?.desktopAppliedPendingRevision;
       const merged = {
-        format: 'litchi-save',
+        format: saveFormat,
         version: 1,
         desktopSaveRevision: randomUUID(),
         ...(desktopAppliedPendingRevision && {desktopAppliedPendingRevision}),
@@ -1308,6 +1323,10 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
   const version = gameVersion(page, assets);
 
   if (process.argv.includes('--app')) {
+    if (saveDir && version?.startsWith('6.')) {
+      saveDir=join(saveDir,'6');
+      await mkdir(dirname(saveDir), {recursive:true});
+    }
     const launch = process.argv.includes('--window') ? openGameWindow :
       process.argv.includes('--open') || process.env.RIDE_OPEN==='1' ? openBrowser : null;
     const appStartPort = Number(process.env.APP_PORT ?? 18787);

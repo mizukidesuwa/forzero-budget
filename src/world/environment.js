@@ -1,4 +1,4 @@
-import { ROAD_Y, TAU, mix } from '../core/math.js';
+import { ROAD_Y, TAU, UP, mix } from '../core/math.js';
 import { Shape } from '../core/shape.js';
 import { getActiveCampus, getPreferences, worldState } from '../core/state.js';
 import { knownWeather, rideWeather } from '../data/weather.js';
@@ -72,7 +72,7 @@ export function rainPuddleShape(campus) {
       outer.push({ p: vertex(ca * or, sa * or, 0), uv: [ca * ou, sa * ou] });
     }
     const pushTri = (a, b, c, uvA, uvB, uvC) => {
-      shape.triangle(a, b, c, tone, [uvA, uvB, uvC]);
+      shape.triangle(a, b, c, tone, UP, [uvA, uvB, uvC]);
     };
     for (let i = 0; i < segments; i++) {
       const next = (i + 1) % segments;

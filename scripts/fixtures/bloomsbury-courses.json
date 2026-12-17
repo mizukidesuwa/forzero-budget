@@ -1,0 +1,1482 @@
+[
+  {
+    "id": "quad",
+    "name": "高尔街与戈登广场",
+    "campus": "bloomsbury",
+    "length": 936.5241,
+    "gatesCount": 9,
+    "gates": [
+      {
+        "index": 0,
+        "name": "Gower Place",
+        "distance": 0,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -40,
+          0.041,
+          -194
+        ]
+      },
+      {
+        "index": 1,
+        "name": "高尔街北口",
+        "distance": 187.3048,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -148.028,
+          0.041,
+          -88.042
+        ]
+      },
+      {
+        "index": 2,
+        "name": "UCL 主门",
+        "distance": 260.3537,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -107.0481,
+          0.041,
+          -27.5721
+        ]
+      },
+      {
+        "index": 3,
+        "name": "达尔文楼",
+        "distance": 393.3401,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -32.9991,
+          0.041,
+          82.891
+        ]
+      },
+      {
+        "index": 4,
+        "name": "Torrington Place",
+        "distance": 543.184,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          65.0186,
+          0.041,
+          145.5525
+        ]
+      },
+      {
+        "index": 5,
+        "name": "Byng Place",
+        "distance": 646.2016,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          139.4161,
+          0.041,
+          79.5035
+        ]
+      },
+      {
+        "index": 6,
+        "name": "戈登广场",
+        "distance": 730.4888,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          125.1548,
+          0.041,
+          10.4352
+        ]
+      },
+      {
+        "index": 7,
+        "name": "学生中心",
+        "distance": 842.8717,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          63.6408,
+          0.041,
+          -83.5987
+        ]
+      },
+      {
+        "index": 8,
+        "name": "戈登街终点",
+        "distance": 936.5241,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          14,
+          0.041,
+          -163
+        ]
+      }
+    ],
+    "medalTimes": {
+      "gold": 79040,
+      "silver": 88380,
+      "bronze": 103680
+    },
+    "benchmarkTime": 84983.87,
+    "stages": null
+  },
+  {
+    "id": "malet",
+    "name": "后巷与工程学院正门",
+    "campus": "bloomsbury",
+    "length": 661.0924,
+    "gatesCount": 7,
+    "gates": [
+      {
+        "index": 0,
+        "name": "高尔街",
+        "distance": 0,
+        "half": 2,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -139,
+          0.041,
+          -75
+        ]
+      },
+      {
+        "index": 1,
+        "name": "大学街",
+        "distance": 125.6076,
+        "half": 2,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -112.7551,
+          0.041,
+          21.5487
+        ]
+      },
+      {
+        "index": 2,
+        "name": "亨特利街",
+        "distance": 221.466,
+        "half": 2,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -134.558,
+          0.041,
+          86.3977
+        ]
+      },
+      {
+        "index": 3,
+        "name": "Chenies Mews",
+        "distance": 350.379,
+        "half": 2,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -50.7709,
+          0.041,
+          146.6869
+        ]
+      },
+      {
+        "index": 4,
+        "name": "托灵顿街",
+        "distance": 473.3422,
+        "half": 2,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          34.4575,
+          0.041,
+          164.789
+        ]
+      },
+      {
+        "index": 5,
+        "name": "工程学院正门",
+        "distance": 546.7234,
+        "half": 2,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          73.7825,
+          0.041,
+          119.4323
+        ]
+      },
+      {
+        "index": 6,
+        "name": "Malet Place",
+        "distance": 661.0924,
+        "half": 2,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          10.3,
+          0.041,
+          24.3
+        ]
+      }
+    ],
+    "medalTimes": {
+      "gold": 59040,
+      "silver": 66030,
+      "bronze": 77450
+    },
+    "benchmarkTime": 63487.12,
+    "stages": null
+  },
+  {
+    "id": "fitzroy",
+    "name": "菲茨罗维亚双巷环赛",
+    "campus": "bloomsbury",
+    "length": 894.2368,
+    "gatesCount": 11,
+    "gates": [
+      {
+        "index": 0,
+        "name": "Whitfield Street",
+        "distance": 0,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -369.6,
+          0.041,
+          79
+        ]
+      },
+      {
+        "index": 1,
+        "name": "Whitfield Place",
+        "distance": 80.4813,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -413.277,
+          0.041,
+          11.4015
+        ]
+      },
+      {
+        "index": 2,
+        "name": "Warren Street",
+        "distance": 138.6067,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -453.6039,
+          0.041,
+          -14.7548
+        ]
+      },
+      {
+        "index": 3,
+        "name": "Grafton Mews",
+        "distance": 250.3863,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -420.4852,
+          0.041,
+          56.9245
+        ]
+      },
+      {
+        "index": 4,
+        "name": "Grafton Way",
+        "distance": 330.8676,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -409.8433,
+          0.041,
+          117.9489
+        ]
+      },
+      {
+        "index": 5,
+        "name": "Fitzroy Street",
+        "distance": 402.4066,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -403.1519,
+          0.041,
+          173.7934
+        ]
+      },
+      {
+        "index": 6,
+        "name": "Maple Street",
+        "distance": 456.0608,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -404.5649,
+          0.041,
+          212.9572
+        ]
+      },
+      {
+        "index": 7,
+        "name": "Cleveland Mews",
+        "distance": 536.5421,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -389.4261,
+          0.041,
+          275.9269
+        ]
+      },
+      {
+        "index": 8,
+        "name": "Howland Street",
+        "distance": 634.9081,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -318.5394,
+          0.041,
+          276.5375
+        ]
+      },
+      {
+        "index": 9,
+        "name": "枫树街北口",
+        "distance": 777.986,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -304.6904,
+          0.041,
+          175.4331
+        ]
+      },
+      {
+        "index": 10,
+        "name": "Whitfield Street",
+        "distance": 894.2368,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -369.6,
+          0.041,
+          79
+        ]
+      }
+    ],
+    "medalTimes": {
+      "gold": 80580,
+      "silver": 90110,
+      "bronze": 105710
+    },
+    "benchmarkTime": 86644.84,
+    "stages": null
+  },
+  {
+    "id": "russell",
+    "name": "罗素广场一圈",
+    "campus": "bloomsbury",
+    "length": 722.8871,
+    "gatesCount": 5,
+    "gates": [
+      {
+        "index": 0,
+        "name": "广场北侧",
+        "distance": 0,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          452.6,
+          0.041,
+          164.4
+        ]
+      },
+      {
+        "index": 1,
+        "name": "Guilford Street",
+        "distance": 151.8063,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          559.6607,
+          0.041,
+          207.1306
+        ]
+      },
+      {
+        "index": 2,
+        "name": "Bedford Place",
+        "distance": 332.528,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          538.3943,
+          0.041,
+          330.4951
+        ]
+      },
+      {
+        "index": 3,
+        "name": "广场西侧",
+        "distance": 527.7075,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          398.0638,
+          0.041,
+          298.201
+        ]
+      },
+      {
+        "index": 4,
+        "name": "广场北侧",
+        "distance": 722.8871,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          452.6,
+          0.041,
+          164.4
+        ]
+      }
+    ],
+    "medalTimes": {
+      "gold": 62030,
+      "silver": 69370,
+      "bronze": 81370
+    },
+    "benchmarkTime": 66698.31,
+    "stages": null
+  },
+  {
+    "id": "euston",
+    "name": "尤斯顿路 · 三站快线",
+    "campus": "bloomsbury",
+    "length": 1123.8395,
+    "gatesCount": 6,
+    "gates": [
+      {
+        "index": 0,
+        "name": "高尔街西口",
+        "distance": 0,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -295.2,
+          0.041,
+          -162.2
+        ]
+      },
+      {
+        "index": 1,
+        "name": "Gordon Street",
+        "distance": 275.3407,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -42.9677,
+          0.041,
+          -267.7801
+        ]
+      },
+      {
+        "index": 2,
+        "name": "尤斯顿站",
+        "distance": 449.5358,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          110.3435,
+          0.041,
+          -350.39
+        ]
+      },
+      {
+        "index": 3,
+        "name": "大英图书馆",
+        "distance": 786.6876,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          401.6918,
+          0.041,
+          -516.5182
+        ]
+      },
+      {
+        "index": 4,
+        "name": "圣潘克拉斯站",
+        "distance": 1022.6939,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          600.1891,
+          0.041,
+          -642.8155
+        ]
+      },
+      {
+        "index": 5,
+        "name": "国王十字站",
+        "distance": 1123.8395,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          681.2,
+          0.041,
+          -702.8
+        ]
+      }
+    ],
+    "medalTimes": {
+      "gold": 92000,
+      "silver": 102890,
+      "bronze": 120690
+    },
+    "benchmarkTime": 98929.14,
+    "stages": null
+  },
+  {
+    "id": "museum",
+    "name": "大英博物馆环线",
+    "campus": "bloomsbury",
+    "length": 1019.1705,
+    "gatesCount": 6,
+    "gates": [
+      {
+        "index": 0,
+        "name": "博物馆正门",
+        "distance": 0,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          475,
+          0.041,
+          642.1
+        ]
+      },
+      {
+        "index": 1,
+        "name": "Montague Street",
+        "distance": 244.6009,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          535.2528,
+          0.041,
+          481.1582
+        ]
+      },
+      {
+        "index": 2,
+        "name": "博物馆北侧",
+        "distance": 499.3935,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          364.7144,
+          0.041,
+          383.9465
+        ]
+      },
+      {
+        "index": 3,
+        "name": "贝德福德广场",
+        "distance": 713.4193,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          267.6693,
+          0.041,
+          525.9947
+        ]
+      },
+      {
+        "index": 4,
+        "name": "Bloomsbury Street",
+        "distance": 851.0073,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          345.0855,
+          0.041,
+          639.7364
+        ]
+      },
+      {
+        "index": 5,
+        "name": "博物馆正门",
+        "distance": 1019.1705,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          475,
+          0.041,
+          642.1
+        ]
+      }
+    ],
+    "medalTimes": {
+      "gold": 86760,
+      "silver": 97020,
+      "bronze": 113820
+    },
+    "benchmarkTime": 93293.03,
+    "stages": null
+  },
+  {
+    "id": "argyle",
+    "name": "国王十字站南巷",
+    "campus": "bloomsbury",
+    "length": 963.3687,
+    "gatesCount": 11,
+    "gates": [
+      {
+        "index": 0,
+        "name": "圣潘克拉斯站",
+        "distance": 0,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          548.9,
+          0.041,
+          -609.2
+        ]
+      },
+      {
+        "index": 1,
+        "name": "国王十字站",
+        "distance": 72.2527,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          608.9366,
+          0.041,
+          -649.4001
+        ]
+      },
+      {
+        "index": 2,
+        "name": "Belgrove Street",
+        "distance": 163.7727,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          672.86,
+          0.041,
+          -625.1732
+        ]
+      },
+      {
+        "index": 3,
+        "name": "阿盖尔北侧",
+        "distance": 231.2085,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          717.6493,
+          0.041,
+          -600.011
+        ]
+      },
+      {
+        "index": 4,
+        "name": "阿盖尔东侧",
+        "distance": 322.7285,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          775.4962,
+          0.041,
+          -556.538
+        ]
+      },
+      {
+        "index": 5,
+        "name": "Argyle Street",
+        "distance": 443.1496,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          723.8213,
+          0.041,
+          -511.2632
+        ]
+      },
+      {
+        "index": 6,
+        "name": "Whidborne Street",
+        "distance": 558.7538,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          674.2801,
+          0.041,
+          -454.0948
+        ]
+      },
+      {
+        "index": 7,
+        "name": "Cromer Street",
+        "distance": 664.7244,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          629.7617,
+          0.041,
+          -392.2569
+        ]
+      },
+      {
+        "index": 8,
+        "name": "Judd Street",
+        "distance": 780.3286,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          616.1941,
+          0.041,
+          -311.7869
+        ]
+      },
+      {
+        "index": 9,
+        "name": "Wakefield Street",
+        "distance": 895.9329,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          677.7091,
+          0.041,
+          -251.9788
+        ]
+      },
+      {
+        "index": 10,
+        "name": "Tavistock Place",
+        "distance": 963.3687,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          741,
+          0.041,
+          -275.2
+        ]
+      }
+    ],
+    "medalTimes": {
+      "gold": 85730,
+      "silver": 95870,
+      "bronze": 112460
+    },
+    "benchmarkTime": 92183.3,
+    "stages": null
+  },
+  {
+    "id": "holborn",
+    "name": "霍尔本长直道",
+    "campus": "bloomsbury",
+    "length": 975.8691,
+    "gatesCount": 5,
+    "gates": [
+      {
+        "index": 0,
+        "name": "Grape Street",
+        "distance": 0,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          526.3,
+          0.041,
+          893.8
+        ]
+      },
+      {
+        "index": 1,
+        "name": "New Oxford Street",
+        "distance": 243.9673,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          723.4688,
+          0.041,
+          753.1706
+        ]
+      },
+      {
+        "index": 2,
+        "name": "Kingsway",
+        "distance": 409.865,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          882.6138,
+          0.041,
+          707.5623
+        ]
+      },
+      {
+        "index": 3,
+        "name": "Red Lion Street",
+        "distance": 683.1083,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          1151.8789,
+          0.041,
+          668.2276
+        ]
+      },
+      {
+        "index": 4,
+        "name": "霍尔本东口",
+        "distance": 975.8691,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          1442,
+          0.041,
+          639.5
+        ]
+      }
+    ],
+    "medalTimes": {
+      "gold": 80550,
+      "silver": 90070,
+      "bronze": 105660
+    },
+    "benchmarkTime": 86610.3,
+    "stages": null
+  },
+  {
+    "id": "woburn",
+    "name": "大学广场串联赛",
+    "campus": "bloomsbury",
+    "length": 1522.5394,
+    "gatesCount": 9,
+    "gates": [
+      {
+        "index": 0,
+        "name": "尤斯顿广场",
+        "distance": 0,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          50.1,
+          0.041,
+          -370.4
+        ]
+      },
+      {
+        "index": 1,
+        "name": "Upper Woburn Place",
+        "distance": 220.7682,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          189.8974,
+          0.041,
+          -319.9245
+        ]
+      },
+      {
+        "index": 2,
+        "name": "塔维斯托克广场",
+        "distance": 441.5364,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          206.3269,
+          0.041,
+          -158.081
+        ]
+      },
+      {
+        "index": 3,
+        "name": "戈登广场",
+        "distance": 624.2412,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          198.7552,
+          0.041,
+          -27.3871
+        ]
+      },
+      {
+        "index": 4,
+        "name": "Byng Place",
+        "distance": 746.0443,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          164.0195,
+          0.041,
+          53.6084
+        ]
+      },
+      {
+        "index": 5,
+        "name": "Malet Street",
+        "distance": 928.7491,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          123.4684,
+          0.041,
+          188.5409
+        ]
+      },
+      {
+        "index": 6,
+        "name": "Keppel Street",
+        "distance": 1141.9046,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          243.4581,
+          0.041,
+          364.7162
+        ]
+      },
+      {
+        "index": 7,
+        "name": "高尔街南口",
+        "distance": 1370.2855,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          180.5143,
+          0.041,
+          518.5717
+        ]
+      },
+      {
+        "index": 8,
+        "name": "贝德福德广场",
+        "distance": 1522.5394,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          171.1,
+          0.041,
+          629.1
+        ]
+      }
+    ],
+    "medalTimes": {
+      "gold": 130390,
+      "silver": 145810,
+      "bronze": 171040
+    },
+    "benchmarkTime": 140199.15,
+    "stages": null
+  },
+  {
+    "id": "oxford",
+    "name": "牛津街转角冲刺",
+    "campus": "bloomsbury",
+    "length": 1229.9433,
+    "gatesCount": 5,
+    "gates": [
+      {
+        "index": 0,
+        "name": "波特兰街",
+        "distance": 0,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -677.7,
+          0.041,
+          423.1
+        ]
+      },
+      {
+        "index": 1,
+        "name": "Mortimer Street",
+        "distance": 295.1864,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -599.5142,
+          0.041,
+          706.9119
+        ]
+      },
+      {
+        "index": 2,
+        "name": "Great Titchfield Street",
+        "distance": 639.5705,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -440.0395,
+          0.041,
+          932.5017
+        ]
+      },
+      {
+        "index": 3,
+        "name": "Newman Street",
+        "distance": 971.6552,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          -111.9634,
+          0.041,
+          881.7053
+        ]
+      },
+      {
+        "index": 4,
+        "name": "牛津街东段",
+        "distance": 1229.9433,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          143.6,
+          0.041,
+          845
+        ]
+      }
+    ],
+    "medalTimes": {
+      "gold": 101730,
+      "silver": 113760,
+      "bronze": 133450
+    },
+    "benchmarkTime": 109387.45,
+    "stages": null
+  },
+  {
+    "id": "fields",
+    "name": "林肯律师学院广场",
+    "campus": "bloomsbury",
+    "length": 773.478,
+    "gatesCount": 6,
+    "gates": [
+      {
+        "index": 0,
+        "name": "花园北侧",
+        "distance": 0,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          1108.1,
+          0.041,
+          784.2
+        ]
+      },
+      {
+        "index": 1,
+        "name": "花园东侧",
+        "distance": 193.3695,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          1244.8835,
+          0.041,
+          821.4716
+        ]
+      },
+      {
+        "index": 2,
+        "name": "花园南侧",
+        "distance": 394.4738,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          1162.2639,
+          0.041,
+          940.9137
+        ]
+      },
+      {
+        "index": 3,
+        "name": "花园西侧",
+        "distance": 572.3737,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          1037.5694,
+          0.041,
+          901.6927
+        ]
+      },
+      {
+        "index": 4,
+        "name": "Gate Street 弯后",
+        "distance": 711.5998,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          1049.8047,
+          0.041,
+          804.9502
+        ]
+      },
+      {
+        "index": 5,
+        "name": "花园北侧",
+        "distance": 773.478,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          1108.1,
+          0.041,
+          784.2
+        ]
+      }
+    ],
+    "medalTimes": {
+      "gold": 67140,
+      "silver": 75090,
+      "bronze": 88080
+    },
+    "benchmarkTime": 72198.09,
+    "stages": null
+  },
+  {
+    "id": "grays-inn",
+    "name": "格雷街与邮局连弯",
+    "campus": "bloomsbury",
+    "length": 1378.9811,
+    "gatesCount": 12,
+    "gates": [
+      {
+        "index": 0,
+        "name": "Gray’s Inn Road",
+        "distance": 0,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          943.8,
+          0.041,
+          -505.3
+        ]
+      },
+      {
+        "index": 1,
+        "name": "Frederick Street",
+        "distance": 137.8981,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          1027.776,
+          0.041,
+          -426.2788
+        ]
+      },
+      {
+        "index": 2,
+        "name": "Ampton Place",
+        "distance": 206.8472,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          1079.4205,
+          0.041,
+          -416.4992
+        ]
+      },
+      {
+        "index": 3,
+        "name": "Ampton Street",
+        "distance": 289.586,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          1138.7476,
+          0.041,
+          -410.6461
+        ]
+      },
+      {
+        "index": 4,
+        "name": "Cubitt Street",
+        "distance": 427.4841,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          1216.4194,
+          0.041,
+          -320.5968
+        ]
+      },
+      {
+        "index": 5,
+        "name": "King’s Cross Road",
+        "distance": 586.067,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          1345.8634,
+          0.041,
+          -287.8163
+        ]
+      },
+      {
+        "index": 6,
+        "name": "Calthorpe Street",
+        "distance": 703.2804,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          1346.0214,
+          0.041,
+          -218.7071
+        ]
+      },
+      {
+        "index": 7,
+        "name": "Phoenix Place",
+        "distance": 896.3377,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          1354.2545,
+          0.041,
+          -52.3436
+        ]
+      },
+      {
+        "index": 8,
+        "name": "Mount Pleasant",
+        "distance": 1082.5002,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          1406.224,
+          0.041,
+          85.0494
+        ]
+      },
+      {
+        "index": 9,
+        "name": "Laystall Street",
+        "distance": 1199.7135,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          1439.4021,
+          0.041,
+          165.165
+        ]
+      },
+      {
+        "index": 10,
+        "name": "Rosebery Avenue",
+        "distance": 1268.6626,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          1446.2458,
+          0.041,
+          211.747
+        ]
+      },
+      {
+        "index": 11,
+        "name": "Theobalds Road",
+        "distance": 1378.9811,
+        "half": 2.9,
+        "minCross": null,
+        "maxCross": null,
+        "rise": 0,
+        "p": [
+          1366.7,
+          0.041,
+          276.1
+        ]
+      }
+    ],
+    "medalTimes": {
+      "gold": 121840,
+      "silver": 136250,
+      "bronze": 159830
+    },
+    "benchmarkTime": 131007.65,
+    "stages": null
+  }
+]

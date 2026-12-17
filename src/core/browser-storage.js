@@ -1,7 +1,10 @@
 // @ts-check
+import { platform } from './platform.js';
 
-const installId = globalThis.document?.querySelector('meta[name="forzero-installation"]')?.getAttribute('content');
+const installId = platform.localServices && globalThis.document?.querySelector('meta[name="forzero-installation"]')?.getAttribute('content');
 export const desktopInstallId = installId && /^[a-f0-9]{64}$/.test(installId) ? installId : null;
+export const storageId = platform.storageId === 'desktop-6' && desktopInstallId
+  ? 'desktop-6-' + desktopInstallId : platform.storageId ?? desktopInstallId;
 
 /** @typedef {Pick<Storage, 'length' | 'key' | 'getItem' | 'setItem' | 'removeItem'> & { keys?: () => string[] }} PlayerStorage */
 
@@ -41,5 +44,5 @@ export function createPrefixedStorage(storage, id) {
 export function browserPlayerStorage() {
   let storage;
   try { storage = globalThis.localStorage; } catch { return null; }
-  return createPrefixedStorage(storage, desktopInstallId);
+  return createPrefixedStorage(storage, storageId);
 }

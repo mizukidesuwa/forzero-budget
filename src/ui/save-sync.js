@@ -1,5 +1,6 @@
-import { desktopInstallId, installStoragePrefix } from '../core/browser-storage.js';
+import { desktopInstallId, installStoragePrefix, storageId } from '../core/browser-storage.js';
 import { gameplaySaveKeyOwner, getGameplayProfileId } from '../core/gameplay-profiles.js';
+import { platform } from '../core/platform.js';
 import { getPreferences, getStorage, worldState } from '../core/state.js';
 import { desktopSaveTiming } from '../data/interface.js';
 import saveRules from '../data/shared-rules.cjs';
@@ -172,14 +173,20 @@ export async function exportSaveFile() {
   let snapshot, output;
   try { snapshot = await buildSaveSnapshot(); output = encodeSaveSnapshot(snapshot); }
   catch (error) { setSaveStatus(error.message); return; }
-  const url = URL.createObjectURL(new Blob([output.body], { type: 'application/json' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `litchi-save-${new Date().toISOString().slice(0, 10)}.json`;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  const filename = `${SAVE_FORMAT}-${new Date().toISOString().slice(0, 10)}.json`;
+  if (platform.storageId === 'mobile-6' && globalThis.forzeroExportSave) {
+    try { await globalThis.forzeroExportSave(filename, output.body); }
+    catch (error) { setSaveStatus(error.message); return; }
+  } else {
+    const url = URL.createObjectURL(new Blob([output.body], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
   setSaveStatus(output.archiveTooLarge
     ? '友人对战档案太大，只导出了个人成绩、车库和皮肤库。'
     : snapshot.friends === null
@@ -209,7 +216,7 @@ worldState.hooks.onRecordCommitted = ({ profileId, key, compacted }) => {
 if (typeof globalThis.addEventListener === 'function') {
   globalThis.addEventListener('storage', event => {
     if (!event.key) return;
-    const prefix = installStoragePrefix(desktopInstallId);
+    const prefix = installStoragePrefix(storageId);
     if (prefix && !event.key.startsWith(prefix)) return;
     const rawKey = prefix ? event.key.slice(prefix.length) : event.key;
     const owner = gameplaySaveKeyOwner(rawKey);

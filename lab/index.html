@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>FORZERO 6.0 · 驾驶开发台</title>
+<link rel="icon" href="data:,"><link href="dashboard.css" rel="stylesheet">
+<script defer src="dashboard.js"></script>
+</head>
+<body>
+<header><div><b>FOR<span>ZERO</span></b><strong>6.0</strong> <small>开发版</small></div><nav><a href="#ride">自由驾驶</a><a href="#compare">画面对照</a><a href="/physics/">两轮试验场 ↗</a><a href="/art/">模型工坊 ↗</a></nav></header>
+<main>
+<section id="ride">
+<div class="hero"><img alt="" id="cover">
+<div class="caption"><small>HONG KONG　/　01</small><h1>柏架山林道速降</h1><p>香港 · 大潭笃水塘　/　晴天实骑</p></div></div>
+<form id="play">
+<h2>自由驾驶</h2>
+<small id="status" hidden></small>
+<label>地图<select name="map">
+<option value="tai-tam-tuk">香港 · 大潭笃水塘</option><option value="whut">武汉理工大学</option><option value="shunde2">栖霭湖山道</option><option value="shunde">顺峰山公园</option><option value="gdut">广东工业大学</option><option value="zzu">郑州大学</option>
+<option value="yuehai">深圳大学 · 粤海校区</option><option value="bloomsbury">伦敦 · UCL</option>
+</select></label>
+<label id="hk">试驾路段<select name="section"><option value="ridge">柏架山 · 鹰嘴弯</option><option value="coast">大潭 · 海滨公路</option><option value="dam">大潭 · 花岗岩坝</option><option value="bridge">抽水站 · 天桥</option></select></label>
+<div class="pair"><label>载具<select name="vehicle"><option value="bike">自行车</option><option value="trail">越野小摩托</option><option value="ebike">新国标电动车</option><option value="chair">电动轮椅</option></select></label>
+<label>环境<select name="weather"><option value="day">晴天</option><option value="rain">雨天</option><option value="sunset">日落</option><option value="night">夜间</option><option value="cycle">动态晴雨</option></select></label></div>
+<div class="pair"><label>机位<select name="view"><option value="third">跟车</option><option value="first">第一人称</option><option value="second">车头回看</option><option value="side">侧面跟拍</option></select></label><label>车流<select name="traffic"><option value="off">关闭</option><option value="on">稀疏</option></select></label></div>
+<button value="native" class="primary">试驾 原生光照 　 →</button><button value="studio">进入实骑调光台　F4</button><button value="classic">使用原版 WebGL</button>
+</form>
+</section>
+<aside><span><kbd>W A S D</kbd> 或方向键驾驶</span><span><kbd>Shift</kbd> 技能</span><span><kbd>V</kbd> 视角</span><span><kbd>Backspace</kbd> 自由驾驶复位</span><span><kbd>F3</kbd> 渲染诊断</span><span><kbd>F2</kbd> 返回开发台</span></aside>
+<section id="compare">
+<div class="heading"><h2>同路段对照</h2><a href="/compare.html" id="split" hidden>拖动分屏 ↗</a><select id="set" aria-label="实测场景"></select></div>
+<div class="twins"><figure><img id="before" alt="旧版实测"><figcaption id="reference">改动前</figcaption></figure><figure><img id="after" alt="候选实测"><figcaption id="candidate">6.0　原生光照</figcaption></figure></div>
+<div class="controls"><button id="auto">播放</button><input type="range" id="tick" min="1" value="1" aria-label="选择帧"><output id="frame"></output></div>
+<p id="condition"></p>
+<div id="metrics"></div>
+<p>截图按固定姿态采集。两版分次独立计时，并排预览不参与性能测量。橙色数值表示超过原有回归限制。</p>
+</section>
+<footer>6.0 本地开发台　·　独立存档</footer>
+</main>
+</body></html>
