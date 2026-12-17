@@ -185,6 +185,10 @@ async function streetActivities(){
   for(const type of ['rawKeyDown','keyUp'])await call('Input.dispatchKeyEvent',{type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
   await wait('!ui.settingsDialog.open');
   if(await evaluate('ui.gameMenu.open'))await click('#menuClose');
+  await wait(`(()=>{
+    const phone=document.querySelector('#phoneToggle'),r=phone.getBoundingClientRect();
+    return !ui.gameMenu.open && r.width>0 && phone.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+  })()`);
   await click('#phoneToggle');
   await click('[data-app="venues"]');
   assert.equal(await evaluate('document.querySelectorAll("[data-venue]").length'),12);

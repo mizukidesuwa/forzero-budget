@@ -10,6 +10,7 @@
 ## 2026-12-16 · 6.0.0 发行检查
 
 - `package.json`、`src/data/maps.cjs` 与下载入口核对为 6.0.0、粤海 P6 和伦敦 P6。`npm run build:release:win`、`npm run lint`、`npm run typecheck`、`node scripts/verify-runtime-architecture.mjs`、`node scripts/verify-route-builder-chase.mjs` 通过，包含广工三圈 57.59 公里模拟完赛。未修改基线。
+- 12 月 17 日复测通过 `node scripts/verify-browser.mjs --mobile-only` 和 `node scripts/verify-bloomsbury-browser.mjs`。横竖屏分别从同一上车点验证直线冲刺、制动与轮载。伦敦关闭设置后核对手机按钮可点击。粤海专项输出各机位进度，保留全部场景和检查条件。
 
 ## 2026-12-16 · 6.0.0 进阶与专业驾驶的制动和过弯
 

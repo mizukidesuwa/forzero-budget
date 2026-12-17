@@ -18,7 +18,10 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ matrix.check == 'multiplayer-host' && 40 || (matrix.check == 'yuehai-browser' || matrix.check == 'bloomsbury-browser' || matrix.check == 'six-preview' || matrix.check == 'browser' || matrix.check == 'whut-browser') && 30 || 15 }}
+    timeout-minutes: >-
+      ${{ (matrix.check == 'multiplayer-host' || matrix.check == 'yuehai-browser') && 40 ||
+          (matrix.check == 'bloomsbury-browser' || matrix.check == 'six-preview' ||
+           matrix.check == 'browser' || matrix.check == 'whut-browser') && 30 || 15 }}
     strategy:
       fail-fast: false
       matrix:

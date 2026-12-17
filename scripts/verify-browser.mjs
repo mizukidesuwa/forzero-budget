@@ -2417,7 +2417,7 @@ try {
     await scaleHud(100, 100);
     const originalDetail = await evaluate('__FORZERO__.preferences.hudDetail');
     await setTouchDetail('detailed');
-    await verifyTouchStick(true);
+    await verifyTouchStick();
     for (const [width,height] of [[844,390],[390,844]]) {
       await rpc('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:2,mobile:true},sessionId);
       await wait(`innerWidth===${width} && innerHeight===${height}`, 'Stick viewport did not resize');
@@ -2429,7 +2429,7 @@ try {
       if (width===844) {
         await chooseLanguage('zh-CN');
         await evaluate('__FORZERO__.closeSettings()');
-        await verifyTouchStick(false);
+        await verifyTouchStick();
         await chooseLanguage('en');
         await evaluate('__FORZERO__.closeSettings()');
       }
@@ -2491,7 +2491,16 @@ try {
       assert.ok(Math.abs(meter.position-meter.width*load/100)<1,'Load pointer must indicate the measured front load');
       return {load, pointer:meter.position/meter.width};
     }
-    async function verifyTouchStick(straight) {
+    async function verifyTouchStick() {
+      // Each orientation needs the same clear run-up. The previous gesture
+      // ends with a powered turn whose travel depends on render latency.
+      await evaluate(`(async()=>{
+        const f=__FORZERO__;
+        if(f.race.phase!=='free')throw Error('Expected free ride for stick input');
+        f.race.abandon();
+        f.updateHud();
+        await globalThis.qaSceneReady();
+      })()`);
       const {start, second, skill, position, heading} = await evaluate(`(() => {
         const point = (selector,x,y,id) => {
           const area = document.querySelector(selector), rect = area.getBoundingClientRect();
@@ -2535,7 +2544,7 @@ try {
       await check(0,1,0,1,'sprinting must not disturb straight acceleration');
       await wait('__FORZERO__.race.rider.speed>2.5','Sprint must move the rider');
       const accelerating = await readTouchLoad();
-      if (straight) {
+      {
         const rider = await evaluate(`(() => {
           const {position,heading,steering} = __FORZERO__.race.rider;
           return {position,heading,steering};

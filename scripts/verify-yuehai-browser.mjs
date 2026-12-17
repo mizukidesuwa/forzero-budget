@@ -47,6 +47,7 @@ async function capture(name, campus = 'yuehai') {
   await checkInterface(name, controls);
   await shot(join(out, name + '.png'));
   checks.push({ name, ...state });
+  console.log('Yuehai capture', checks.length, name, state.weather);
 }
 
 /** Check the entire DOM, including hidden panels. Probe live controls without
