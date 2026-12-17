@@ -20,7 +20,8 @@ async function load(root) {
       await Promise.all(['core/state.js','world/scene-builder.js','world/geometry.js','world/query.js',
         'data/maps.js','data/lighting-field.js','core/shape.js','render/scene-upload.js',
         'render/static-vertices.js','render/mesh-resources.js'].map(module));
-    return {game:{...state,...builder,...layers,...query}, catalog, light, geometry, scene, packing, resources};
+    const lifecycle = await module('runtime/world-lifecycle.js');
+    return {game:{...state,...builder,...layers,...query}, catalog, light, geometry, scene, packing, resources, lifecycle};
   }
   const [game, lake, camera, geometry, scene, packing, resources] = await Promise.all([
     module('test-exports.js'), module('world/maps/shunde2.js'),
@@ -32,7 +33,7 @@ async function load(root) {
 
 // This is a deterministic live-byte count at the end of construction.
 // It excludes JS objects, indices, borrowed layers and driver storage.
-function inspectUpload({game, geometry, scene, packing, resources, catalog, light}, campus) {
+function inspectUpload({game, geometry, scene, packing, resources, catalog, light, lifecycle}, campus, upgrade=false) {
   game.setActiveCampus(campus);
   game.buildRidingScene(campus, {upload:true});
   const layers = game.worldShapes.filter(shape => shape instanceof geometry.SceneShape);
@@ -65,9 +66,17 @@ function inspectUpload({game, geometry, scene, packing, resources, catalog, ligh
       if (active) for (const entry of entries) hash.update(entry.instances);
       return {meshes:entries.map(()=>({})),dispose(){}};
     },
-  }, campus);
+  }, campus, undefined, !upgrade);
   let probes;
   if (active) {
+    if (upgrade) {
+      assert.equal(result.world.radiance,null);
+      const actors=game.trafficSources(), revision=game.worldState.trafficSceneRevision;
+      scene.syncRidingLight(result.world,campus,true,lifecycle.rebuildRidingGeometry);
+      assert.equal(game.worldState.trafficSceneRevision,revision);
+      assert.equal(game.trafficSources().length,actors.length);
+      game.trafficSources().forEach((actor,i)=>assert.equal(actor,actors[i]));
+    }
     const {minX,minZ,maxX,maxZ}=catalog.mapDefinition(campus).display.bounds;
     const query=game.createWorldQuery(campus);
     const heights=new Float64Array(256*256);
@@ -87,6 +96,11 @@ function inspectUpload({game, geometry, scene, packing, resources, catalog, ligh
       }
     }
     probes={terrain:digest(heights),light:voxels.digest('hex'),voxelBytes:radiance.bytes};
+    if (upgrade) {
+      scene.syncRidingLight(result.world,campus,false,lifecycle.rebuildRidingGeometry);
+      assert.equal(result.world.radiance,null);
+      assert.equal(radiance.bytes,0);
+    }
   }
   scene.disposeRidingScene(result.world, result.cars, new Map());
   return {bytes, digest:hash.digest('hex'),probes};
@@ -160,6 +174,11 @@ if (process.argv.includes('--uploads')) {
       if (active) {
         assert.equal(before.probes.terrain,after.probes.terrain,campus+' '+visit+' terrain');
         assert.equal(before.probes.light,after.probes.light,campus+' '+visit+' lighting atlas');
+        if(process.argv.includes('--lighting-cycle')) {
+          const upgraded=inspectUpload(trees[1],campus,true);
+          assert.equal(upgraded.digest,before.digest,campus+' skipped radiance changed geometry');
+          assert.deepEqual(upgraded.probes,after.probes,campus+' restored radiance');
+        }
       }
       results.push({campus,visit,before:before.bytes,after:after.bytes,sha256:after.digest,
         ...(active ? {probes:after.probes,previousVoxelBytes:before.probes.voxelBytes} : {})});

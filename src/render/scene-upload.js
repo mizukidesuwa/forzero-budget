@@ -88,15 +88,34 @@ function releaseShapes(...shapes) {
   }
 }
 
-// Keep resources private until the entire scene has uploaded. meshCells can fail
-// between owners, so record each allocation as soon as it succeeds.
-export function uploadRidingScene(gpu, campus) {
+function finish(steps) {
+  let step;
+  do { step = steps.next(); } while (!step.done);
+  return step.value;
+}
+
+/** @param {(phase:string)=>void} [stage] */
+export function uploadRidingScene(gpu, campus, stage = undefined, lighting = gpu.voxelLight) {
+  return finish(uploadRidingLayers(gpu,campus,stage,lighting));
+}
+
+// Keep resources private until the entire scene has uploaded. Closing the
+// iterator between layers has the same cleanup contract as a failed upload.
+/** @param {(phase:string)=>void} [stage]
+ * @param {ReturnType<typeof import('./solid-pages.js').createSolidPages>} [pages] */
+export function* uploadRidingLayers(gpu, campus, stage = undefined, lighting = gpu.voxelLight, pages = undefined) {
   const owned = new Set();
+  let complete = false;
   const retain = resource => {
     if (resource) owned.add(resource);
     return resource;
   };
   const staging = {
+    finishPages: pages && (mountains => {
+      const result=pages.finish(mountains);
+      retain(result.owner);
+      return result;
+    }),
     Mesh: function (...args) { return retain(new gpu.Mesh(...args)); },
     labels: gpu.labels && (sources => gpu.labels(sources,retain)),
     rigMeshes: gpu.rigMeshes && (shapes => {
@@ -105,36 +124,59 @@ export function uploadRidingScene(gpu, campus) {
       return parts;
     }),
     hlod:gpu.hlod,
-    radiance:gpu.voxelLight?createRadianceGrid():null,
+    radiance:lighting && gpu.voxelLight ? createRadianceGrid() : null,
     bake: casters => gpu.bake(casters),
     groundCover: (...args) => retain(gpu.groundCover?.(...args)),
     instanceMeshes: entries => retain(gpu.instanceMeshes(entries)),
   };
   try {
-    const scene = buildSceneResources(staging, campus);
+    const scene = yield* buildSceneResources(staging, campus, stage);
     // Deferred renderers must commit the scene buffers before travel can
     // dispose the previous world. The owner set is borrowed for this call.
     gpu.checkUpload?.(scene, owned);
+    complete = true;
     return scene;
-  } catch (error) {
-    staging.radiance?.dispose();
-    for (const resource of owned) resource.dispose?.();
-    clearWorldShapes();
-    throw error;
+  } finally {
+    if (!complete) {
+      staging.radiance?.dispose();
+      for (const resource of owned) resource.dispose?.();
+      clearWorldShapes();
+    }
   }
 }
 
-function buildSceneResources(gpu, campus) {
-  const walls = collectWalls([masonry,urban]);
+// A quality upgrade needs the original triangle order and sculpted trees.
+// Re-emit with the same seed, without replacing a single live mesh or actor.
+export function syncRidingLight(world, campus, enabled, rebuild) {
+  if (!enabled) {
+    world.radiance?.dispose();
+    world.radiance = null;
+  } else if (!world.radiance) {
+    const radiance = createRadianceGrid();
+    try {
+      rebuild();
+      finish(buildCasters({radiance, radianceOnly:true}, campus));
+      world.radiance = radiance;
+    } catch (error) {
+      radiance.dispose();
+      throw error;
+    } finally {
+      clearWorldShapes();
+    }
+  }
+}
+
+function* buildCasters(gpu, campus, stage, prepared) {
   // Only the main camera can select a far range. Keep the original topology
   // for contact, the light field, mirrors and both shadow views.
   const solids=gpu.hlod ? {model:IDENTITY,detail:mapLod.solid,solid:true} : null;
-  const land=gpu.hlod ? {model:IDENTITY,detail:mapLod.ground,terrainStep:'auto'} : null;
-  const mountains = ridgelines(campus, !!import.meta.forzeroSix);
+  const mountains = prepared ? prepared.mountains : ridgelines(campus, !!import.meta.forzeroSix);
   const layers = [masonry, scenery, urban];
   if (mountains) layers.push(mountains);
-  const solid = meshCells(gpu, layers, 0, undefined, solids, true,mountains).map(mesh => [mesh, IDENTITY]);
+  const solid = prepared?.solid ?? meshCells(gpu, layers, 0, undefined, solids, true,mountains).map(mesh => [mesh, IDENTITY]);
   releaseShapes(masonry, scenery, urban);
+  yield;
+  stage?.('trees');
   foliage.expand();
   const sculptedFoliage = sculptFoliageShape(foliage, true, !!import.meta.forzeroSix);
   const detail = gpu.hlod ? { model: IDENTITY, detail:mapLod.foliage } : null;
@@ -146,7 +188,17 @@ function buildSceneResources(gpu, campus) {
   // submitted alongside nearby buildings, but never casts a local shadow.
   const horizon = mountains && solid.at(-1);
   const shadowCasters = (horizon ? solid.slice(0,-1) : solid).concat(foliageMeshes);
+  return { solid, foliageMeshes, horizon, shadowCasters };
+}
+
+function* buildSceneResources(gpu, campus, stage) {
+  stage?.('buildings');
+  const prepared=gpu.finishPages?.(ridgelines(campus,!!import.meta.forzeroSix));
+  const walls = prepared?.walls ?? collectWalls([masonry,urban]);
+  const { solid, foliageMeshes, horizon, shadowCasters } = yield* buildCasters(gpu, campus, stage, prepared);
   gpu.bake(shadowCasters);
+  yield;
+  stage?.('ground');
   const labels = gpu.labels?.(signs) ?? signs.map(({ shape, canvas }) => [new gpu.Mesh(shape, 5, canvas), IDENTITY]);
   signs.length = 0;
   const provider = getCampusProvider(campus);
@@ -154,6 +206,7 @@ function buildSceneResources(gpu, campus) {
   // Keep one buffer and refine the visibility ranges within its small domain.
   const groundCellWidth = provider?.groundCover?.size === coverLayout.compactSize
     ? groundMeshBatching.compactCellWidth : groundMeshBatching.cellWidth;
+  const land=gpu.hlod ? {model:IDENTITY,detail:mapLod.ground,terrainStep:'auto'} : null;
   const ground = (readShapeGeometry(terrain).indices.length >= groundMeshBatching.minTriangles * 3
     ? meshCells(gpu, [terrain], 1, groundCellWidth, land, true)
     : [new gpu.Mesh(terrain, 1)]).map(mesh => [mesh, IDENTITY]);
@@ -162,6 +215,8 @@ function buildSceneResources(gpu, campus) {
   const roadsideProps = buildRoadsideProps(gpu, campus, treeSites, layoutKey);
   const groundCover = provider?.groundCover && gpu.groundCover?.(
     provider.groundCover, provider.groundCoverTrees?.() ?? treeSites, readShapeGeometry(road));
+  yield;
+  stage?.('roads');
   const surfaces = meshCells(gpu,[road,pavement,water],8,undefined,null,true).map(mesh=>[mesh,IDENTITY]);
   releaseShapes(road,pavement,water);
   const world = {
@@ -183,6 +238,7 @@ function buildSceneResources(gpu, campus) {
     clearReflectionsOnly: provider?.clearReflectionsOnly === true,
   };
   clearWorldShapes();
+  stage?.('traffic');
   const cars = new Map();
   for(const lateral of [true,false]) {
     const shape=new Shape();

@@ -2,6 +2,8 @@
   "extends": "../jsconfig.json",
   "include": [
     "geometry.js",
+    "partition-cache.js",
+    "measure-partitions.mjs",
     "scene-tools.js",
     "preview.js",
     "gallery.mjs",

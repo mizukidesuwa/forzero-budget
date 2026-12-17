@@ -371,11 +371,19 @@
           <div class="setting-line"><label for="settingsAA">抗锯齿</label><select id="settingsAA">
             <option value="auto">自动</option><option value="fxaa">FXAA</option><option value="msaa">MSAA + FXAA</option><option value="off">关闭</option>
           </select></div>
+          <div class="setting-line" id="frameLimitRow" hidden><label for="settingsFrameLimit">帧率上限</label><select id="settingsFrameLimit">
+            <option value="auto">自动（30 / 60 FPS）</option><option value="30">30 FPS</option><option value="60">60 FPS</option><option value="unlimited">不限制</option>
+          </select></div>
           <details class="workshop-group" id="frameDiagnostics">
             <summary>慢帧诊断</summary>
             <p id="frameReport" role="status"></p>
             <p class="bike-note">只统计前台骑行，切图或刷新清零。回调含绘制提交，不能代表 GPU 耗时。</p>
             <button class="action" type="button" id="resetFrameReport">重新统计</button>
+            <section id="previousRide" hidden>
+              <h4>上次运行记录</h4>
+              <p class="bike-note">仅保存在此浏览器。帧率后是目标上限，向下箭头表示已降低负载。</p>
+              <p id="previousRideReport" dir="ltr"></p>
+            </section>
           </details>
         </section>
         <section id="settingsRide" hidden>
@@ -636,10 +644,22 @@
               <div class="setting-line">
                 <label for="riderSkinPromptFreedom">AI 造型自由度</label>
                 <select id="riderSkinPromptFreedom">
-                  <option value="low">低自由度</option>
+                  <option value="auto">极低自由度</option>
+                  <option value="low" selected>低自由度</option>
                   <option value="medium">中自由度</option>
                   <option value="high">高自由度</option>
                 </select>
+              </div>
+              <div class="settings-actions seed-actions">
+                <label for="skinFormat">皮肤标准</label>
+                <select id="skinFormat"><option value="2">QSS 2</option><option value="1">SkinModelSpec v1</option></select>
+                <label for="skinBaseKind">自动基础模型</label>
+                <select id="skinBaseKind">
+                  <option value="human">人类</option><option value="chibi">卡通</option>
+                  <option value="animal">动物</option><option value="plush">玩偶</option>
+                  <option value="robot">机械</option><option value="alien">异形</option>
+                </select>
+                <button type="button" class="action" id="skinGenerate">生成草稿</button>
               </div>
               <div class="settings-actions seed-actions">
                 <button class="action" type="button" id="riderSkinFile">选择模型文件</button>
@@ -651,9 +671,27 @@
               </div>
               <input id="riderSkinFileInput" type="file" accept="application/json,.json" hidden>
               <p class="bike-note" id="riderSkinStatus" role="status">AI 生成的模型文件只允许白名单图元、比例和挂点。</p>
+              <label><input type="checkbox" id="skinHidePeers"> <span>隐藏其他玩家的自定义皮肤</span></label>
+              <label hidden><span>选择隐藏皮肤的玩家</span><select id="skinPeer" multiple size="3"></select></label>
+              <div id="skinLocks" hidden>
+                <label for="skinLocked">锁定零件</label>
+                <select id="skinLocked" size="5" multiple></select>
+                <div class="settings-actions seed-actions">
+                  <button class="action" type="button" id="skinCopyEdit">复制局部精修提示词</button>
+                  <button class="action" type="button" id="skinRelease">取消对照与锁定</button>
+                </div>
+              </div>
               <ul class="skin-diagnostics" id="riderSkinDiagnostics" hidden></ul>
             </div>
             <section class="skin-preview" id="riderSkinPreview" hidden>
+              <div class="setting-line">
+                <label for="skinAngle">固定视角</label>
+                <select id="skinAngle">
+                  <option value="1.03">斜前</option><option value="0">正面</option><option value="-1.5708">左侧</option>
+                  <option value="1.5708">右侧</option><option value="3.14159">背面</option><option value="2.4">斜后</option>
+                </select>
+                <label><input type="checkbox" id="skinFreeze"> <span>定格动作</span></label>
+              </div>
               <canvas id="riderSkinCanvas" aria-label="骑手动作预览"></canvas>
               <div class="setting-line">
                 <label for="riderSkinPreviewVehicle">预览载具</label><select id="riderSkinPreviewVehicle"></select>
@@ -668,6 +706,10 @@
               <div class="settings-actions seed-actions">
                 <button class="action" type="button" id="riderSkinPreviewRotate">旋转视角</button>
                 <button class="action" type="button" id="riderSkinPreviewFocus">面部特写</button>
+                <button class="action" type="button" id="skinExpand">展开为可编辑模型</button>
+                <button class="action" type="button" id="skinPin">记住原稿</button>
+                <button class="action" type="button" id="skinCompare" disabled>切换对照</button>
+                <button class="action" type="button" id="skinSheet">导出多视图</button>
                 <button class="action primary" type="button" id="riderSkinApply">保存并应用皮肤</button>
               </div>
             </section>

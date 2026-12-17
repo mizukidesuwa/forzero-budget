@@ -2,7 +2,7 @@
 import { ROAD_Y, clamp, mix } from '../../core/math.js';
 import { heightSampleStep, survey, terrainStep as step } from '../../data/yuehai.js';
 import { faceNormal } from '../assets/index.js';
-import { emitTerrain, inOutline, putObstacle, road, streetCell, water } from '../geometry.js';
+import { emitTerrain, inOutline, putObstacle, road, streetCell, terrain, water } from '../geometry.js';
 
 /** @typedef {import('../../data/yuehai.js').Sheet} Sheet */
 /** @typedef {(x:number,z:number)=>number} Elevation */
@@ -11,17 +11,21 @@ const trackCentre=[506,-458];
 // Sidewalks and plazas extend beyond the road centreline buffers.
 // Use the actual paving triangles for both tyres and plant placement.
 /** @type {Map<number,number[][][]>} */
-const plazas=new Map();
-const {points,faces}=survey.walk;
-for(let i=0;i<faces.length;i+=3) {
-  const ring=[points[faces[i]],points[faces[i+1]],points[faces[i+2]]];
-  const xs=ring.map(p=>p[0]),zs=ring.map(p=>p[1]);
-  const l=Math.min(...xs),r=Math.max(...xs),t=Math.min(...zs),b=Math.max(...zs);
-  putObstacle(plazas,ring,(r+l)/2,(t+b)/2,(r-l)/2,(b-t)/2);
+let plazas;
+function indexPlazas() {
+  const index=new Map();
+  const {points,faces}=survey.walk;
+  for(let i=0;i<faces.length;i+=3) {
+    const ring=[points[faces[i]],points[faces[i+1]],points[faces[i+2]]];
+    const xs=ring.map(p=>p[0]),zs=ring.map(p=>p[1]);
+    const l=Math.min(...xs),r=Math.max(...xs),t=Math.min(...zs),b=Math.max(...zs);
+    putObstacle(index,ring,(r+l)/2,(t+b)/2,(r-l)/2,(b-t)/2);
+  }
+  return index;
 }
 
 /** @param {number} x @param {number} z */
-export const onPlaza=(x,z)=>plazas.get(streetCell(x,z))?.some(ring=>inOutline(x,z,ring)) ?? false;
+export const onPlaza=(x,z)=>(plazas??=indexPlazas()).get(streetCell(x,z))?.some(ring=>inOutline(x,z,ring)) ?? false;
 
 const cols = (maxX-minX)/step, rows = (maxZ-minZ)/step;
 const banks = survey.lakes.map(ring => {
@@ -164,8 +168,17 @@ export function drape({points,faces},mesh,color,lift) {
   for(let i=0;i<faces.length;i+=3) split([points[faces[i]],points[faces[i+1]],points[faces[i+2]]],0);
 }
 
-/** Render the same gridded terrain as the physics surface. */
+// The exact same Float32 samples and NW-SE diagonal feed both consumers.
+// Keep the immutable height samples available before visual upload.
+export const terrainGrid = {west:minX,north:minZ,dx:step,dz:step,cols,rows,heights:grid};
+
 export function emitLandscape() {
+  terrain.visualPrefix(drawTerrain);
+  road.visualPrefix(paving);
+  drape(survey.water,water,'#559caa',waterLift);
+}
+
+function drawTerrain() {
   emitTerrain(mesh=>{
     /** @param {number} u @param {number} v */
     const point=(u,v)=>[minX+u*step,grid[key(u,v)],minZ+v*step];
@@ -178,8 +191,6 @@ export function emitLandscape() {
       mesh.triangle(a,c,d,tint,faceNormal(a,c,d));
     }
   });
-  road.visualPrefix(paving);
-  drape(survey.water,water,'#559caa',waterLift);
 }
 
 function paving() {

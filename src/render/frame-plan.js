@@ -13,3 +13,13 @@ export function planFrame({effects,rain,reduced,advanced,field}) {
   const softSky=advanced && field && rain && effects!=='full';
   return {softSky,near:!reduced&&!softSky,wet:advanced&&rain&&!reduced&&effects!=='off'};
 }
+
+/** The VP translation column contains the eye offset, amplified by distance
+ * from the origin. Touch standard already checks the eye in world metres.
+ * @param {ArrayLike<number>} vp @param {ArrayLike<number>} previous
+ * @param {boolean} separateMotion */
+export function mirrorViewTurned(vp, previous, separateMotion) {
+  const end = separateMotion ? 12 : 16;
+  for (let i=0; i<end; i++) if (Math.abs(vp[i]-previous[i]) > .045) return true;
+  return false;
+}

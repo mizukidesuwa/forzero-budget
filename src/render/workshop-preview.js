@@ -12,6 +12,14 @@ import { createPreviewRenderer } from './preview-mesh.js';
 function previewHead(skin) {
   if (isEverydayRider(skin)) return { center:trailRiderArt.headCenter, radius:0 };
   const parts = skin.model.parts.filter(part => part.id === 'head' || part.anchor === 'head');
+  if(skin.schemaVersion===2) {
+    const region=parts.length?parts:skin.model.parts;
+    const boxes=region.map(p=>sharedRules.skinV2.boundsFor(p,{envelope:sharedRules.skinModelEnvelope,defaults:skin.proportions}));
+    const low=[0,1,2].map(k=>Math.min(...boxes.map(b=>b.low[k])));
+    const high=[0,1,2].map(k=>Math.max(...boxes.map(b=>b.high[k])));
+    const center=low.map((v,i)=>(v+high[i])*.5);
+    return {center,radius:Math.hypot(...high.map((v,i)=>v-center[i]))};
+  }
   const {low,high} = sharedRules.skinModelEnvelope(parts,skin.proportions);
   const center = low.map((v,i) => (v+high[i])*.5);
   return { center, radius: Math.hypot(...high.map((v,i) => v-center[i])) };

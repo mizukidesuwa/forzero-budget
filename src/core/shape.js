@@ -314,14 +314,15 @@ export class SceneShape extends Shape {
    * to final float precision for write-only solids. Collision, editing and
    * procedural work always retain double precision.
    * @param {number} count @param {boolean} visualOnly @param {number} [indices] @param {boolean} [fixed]
-   * @param {Float32Array} [slice] Non-overlapping part of the final solid vertex buffer. */
-  beginUpload(count, visualOnly, indices = 0, fixed = false, slice) {
+   * @param {Float32Array} [slice] Non-overlapping part of the final solid vertex buffer.
+   * @param {Float64Array} [owned] Private fixed storage for in-place foliage expansion. */
+  beginUpload(count, visualOnly, indices = 0, fixed = false, slice, owned) {
     const Type = visualOnly ? Float32Array : Float64Array;
     const limit = (visualOnly ? sceneStorage.visualReserve : sceneStorage.reserveVertices) * 11 * Type.BYTES_PER_ELEMENT;
     this.exclusive = !slice;
     this.sharedUpload = slice?.buffer;
     this.indexWriter = new UploadIndices(indices);
-    let storage = slice;
+    let storage = slice ?? owned;
     if (!slice && !count && !fixed && ArrayBuffer.prototype.resize && ArrayBuffer.prototype.transferToFixedLength) {
       // A browser may refuse the virtual reservation before any pages are used.
       try { storage = new Type(new ArrayBuffer(0, { maxByteLength: limit })); }
@@ -468,15 +469,31 @@ export class PreparedShape extends Shape {
     if (!prefix || !suffix) return;
     const {draw, head:combined} = prefix;
     this.prefix = null;
-    const vertices = suffix.vertices, indices = suffix.indices;
+    let vertices = suffix.vertices;
+    const indices = suffix.indices;
     this.uploadLayer = combined;
+    let joined;
     try {
       const size = prefixSizes.get(draw);
       const writer = combined.indexWriter;
       // At this point the solids and trees have already been submitted.
       // Move just the small terrain prefix into a WebGL-compatible store
       // instead of copying the whole draped surface on final upload.
-      if (prefix.capacity && combined.storage.length < prefix.capacity*11) {
+      if (prefix.capacity && suffix.exclusive && vertices.length && vertices.buffer.transferToFixedLength) {
+        // Borrow the end of the final store for the existing suffix. Expose
+        // only the free prefix to the emitter. On overflow growStorage copies
+        // the prefix to private storage and cannot detach the live suffix.
+        const limit=Math.max(prefix.capacity*11-vertices.length,combined.used,(size?.vertices??0)*11);
+        const length=limit+vertices.length;
+        joined=new Float32Array(vertices.buffer.transferToFixedLength(length*4));
+        joined.copyWithin(limit,0,length-limit);
+        vertices=joined.subarray(limit);
+        joined.set(combined.vertices);
+        combined.storage.buffer.transfer?.(0);
+        combined.storage=joined.subarray(0,limit);
+        combined.exclusive=false;
+        combined.view=joined.subarray(0,combined.used);
+      } else if (prefix.capacity && combined.storage.length < prefix.capacity*11) {
         const length = Math.max(prefix.capacity*11,(size?.vertices ?? 0)*11+vertices.length);
         const fixed = new Float32Array(length);
         fixed.set(combined.vertices);
@@ -485,11 +502,12 @@ export class PreparedShape extends Shape {
         combined.view = fixed.subarray(0,combined.used);
       }
       if (size) {
-        const total = size.vertices*11 + vertices.length;
+        const total = size.vertices*11 + (joined ? 0 : vertices.length);
         if (total > combined.storage.length) combined.growStorage(total);
         if (size.indices + indices.length > writer.storage.length) writer.grow(size.indices + indices.length);
       }
       draw();
+      if(joined && combined.storage.buffer===joined.buffer) combined.storage=joined;
       const base = combined.used/11;
       prefixSizes.set(draw, { vertices:base, indices:writer.used, extra:vertices.length/11, elements:indices.length });
       const length = combined.used + vertices.length;
@@ -499,6 +517,10 @@ export class PreparedShape extends Shape {
       if (writer.used + indices.length > writer.storage.length) writer.grow(writer.used + indices.length);
       for (let i=0;i<indices.length;i++) writer.storage[writer.used++] = base + indices[i];
     } finally {
+      if(joined){
+        combined.exclusive=true;
+        if(combined.storage.buffer!==joined.buffer)joined.buffer.transfer?.(0);
+      }
       suffix.clearGeometry();
     }
   }

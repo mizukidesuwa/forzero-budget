@@ -164,15 +164,15 @@ export function distantIndexBuffer(vertices, indices, ranges, crowns, terrainSte
  * unproductive cells and share the fine VBO, materials and transforms.
  * @param {Float32Array} v @param {Uint32Array} indices @param {IndexRange[]} ranges
  * @param {Uint32Array} storage @param {{width:number,minSaving:number}} detail
- * @param {boolean} horizon */
-export function solidProxies(v,indices,ranges,storage,detail,horizon){
+ * @param {boolean} horizon @param {boolean} [partial] Defer thresholds until all pieces of each cell are present. */
+export function solidProxies(v,indices,ranges,storage,detail,horizon,partial=false){
   /** @type {Map<IndexRange,IndexRange>} */
   const distant=new Map();
   let tail=indices.length;
   const threshold=detail.width**2;
   for(let r=0;r<ranges.length-(horizon?1:0);r++){
     const range=ranges[r];
-    if(range.count<36)continue;
+    if(!partial&&range.count<36)continue;
     const start=tail;
     const begin=range.offset/4,end=begin+range.count;
     for(let i=begin;i<end;i+=3){
@@ -187,7 +187,7 @@ export function solidProxies(v,indices,ranges,storage,detail,horizon){
       storage[tail++]=indices[i];storage[tail++]=indices[i+1];storage[tail++]=indices[i+2];
     }
     const count=tail-start;
-    if(count===0||count>range.count*(1-detail.minSaving))tail=start;
+    if(partial ? count===range.count : count===0||count>range.count*(1-detail.minSaving))tail=start;
     else distant.set(range,{count,offset:start*4});
   }
   return {indices:storage.subarray(0,tail),distant};

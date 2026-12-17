@@ -146,6 +146,15 @@ function workshopDurationMs(metres = 0) {
 }
 
 const maps = require('./maps.cjs');
+const skinV2 = require('./skin-v2.cjs');
+
+/** @param {Record<string, any>} source */
+function parseSkinV2(source) {
+  return skinV2.parse(source,{
+    id:new RegExp(SKIN_CONSTANTS.skinIdPattern),retired:SKIN_CONSTANTS.retiredIds,
+    vehicles:SKIN_CONSTANTS.vehicles,defaults:SKIN_CONSTANTS.proportionDefaults,envelope:skinModelEnvelope,
+  });
+}
 
 const SKIN_ID_LIMIT = 48;
 const SKIN_CONSTANTS = Object.freeze({
@@ -238,7 +247,7 @@ const SKIN_CONSTANTS = Object.freeze({
  */
 function skinTriangleCount(parts) {
   const costs = /** @type {Record<string,number>} */ (SKIN_CONSTANTS.modelTriangleCosts);
-  return parts.reduce((sum, p) => sum + costs[p.primitive], 0);
+  return parts.reduce((sum, p) => sum + (Object.hasOwn(p,'v2') ? skinV2.cost(p) : costs[p.primitive]), 0);
 }
 
 /**
@@ -247,6 +256,13 @@ function skinTriangleCount(parts) {
  * @property {string} id
  * @property {SkinPrimitiveKind} primitive
  * @property {string} material
+ * @property {boolean} [v2]
+ * @property {string} [bind]
+ * @property {number} [intensity]
+ * @property {string} [finish]
+ * @property {number} [sides]
+ * @property {any} [geometry]
+ * @property {any[]} [chain]
  * @property {string} [anchor]
  * @property {number[]} [center]
  * @property {number[]} [size]
@@ -555,7 +571,7 @@ module.exports = {
   parseCanonicalRouteCode,
   encodeCanonicalRouteCode,
   ...maps,
-  SKIN_CONSTANTS,
+  SKIN_CONSTANTS, skinV2, parseSkinV2,
   skinTriangleCount,
   skinModelEnvelope,
   canonicalSkinText,

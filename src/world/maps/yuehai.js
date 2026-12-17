@@ -1,12 +1,12 @@
 // @ts-check
 import { onCityPaving } from '../../data/yuehai-city.js';
 import { campusId, lakeCanopy, revision } from '../../data/yuehai.js';
-import { registerCampus } from '../registry.js';
+import { registerCampus, stagedScene } from '../registry.js';
 import { createYuehaiRoutes } from './yuehai-network.js';
 import { buildYuehaiTraffic, yuehaiShuttle } from './yuehai-life.js';
 import { makeLayout, firstRide, lakeRide } from './yuehai-layout.js';
 import { buildYuehai } from './yuehai-scene.js';
-import { elevation, getReflectionBounds, onPlaza } from './yuehai-terrain.js';
+import { elevation, getReflectionBounds, onPlaza, terrainGrid } from './yuehai-terrain.js';
 import { onLibraryPaving } from './yuehai-library.js';
 import { onLakePaving } from './yuehai-lakes.js';
 
@@ -23,14 +23,14 @@ function surfaceAt(x,z) {
 }
 registerCampus(campusId,{
   // The 12.5 m grid uses exact half-metre coordinates and Float32 heights.
-  immutableLayout:true,visualSolids:true,visualRoads:true,floatTerrain:true,groundCover:lakeCanopy,
+  immutableLayout:true,visualSolids:true,visualRoads:true,floatTerrain:true,terrainGrid,groundCover:lakeCanopy,
   shuttle:yuehaiShuttle(layout),buildTraffic:()=>buildYuehaiTraffic(layout),
   buildNetwork:()=>getRoutes().buildNetwork(), getSeedRoutes:()=>getRoutes().getSeedRoutes(),
   /** @param {unknown} _frame @param {boolean} _city @param {number} width @param {number} [min] */
   timingSpan:(_frame,_city,width,min=0)=>({half:Math.max(min,Math.min(4.1,width-.1))}),
   getCourses:()=>courses,getBuildings:()=>layout.lots,getReplayPaths:()=>layout.replay,
   getRoads:()=>layout.paths,getCampusPlan:()=>layout.plan,
-  buildScene:()=>buildYuehai(layout),getReflectionBounds,
+  ...stagedScene(()=>buildYuehai(layout)),getReflectionBounds,
   rideElevation:elevation, safeToRide, inBounds, buildingAt, nearestSafeRoad, waterHazardAt,
   crossings, flyoverAt:crossings.flyoverAt, riderGrade:crossings.riderGrade, deckAligned:crossings.deckAligned,
   surfaceAt,

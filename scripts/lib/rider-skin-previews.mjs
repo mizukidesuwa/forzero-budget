@@ -28,7 +28,7 @@ async function preview(vehicle, action, face) {
 }
 
 // Place three actual model skins on the AI rendering path at fixed offsets for inspection.
-async function fourRiders(skins) {
+export async function fourRiders(skins) {
   const f = __FORZERO__, { race } = f;
   f.closeSettings();
   race.freeRide();

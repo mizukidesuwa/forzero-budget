@@ -2,10 +2,14 @@ import { installKeyboardSettings } from './keyboard-settings.js';
 import { clamp } from '../core/math.js';
 import { getStorage } from '../core/state.js';
 import { cameraViews, knownHudDetail, knownSoundVolume, soundVolumeRange } from '../data/interface.js';
-import { frameTiming } from '../data/frame-timing.js';
+import { frameLimit, frameTiming } from '../data/frame-timing.js';
 import { rideModeNames, selectedRideMode } from '../data/ride-controls.js';
 import { fixedShortEdges, knownGraphicsQuality, knownShortEdge } from '../data/display-resolution.js';
-import { riderSkinPrompt, riderSkinRefinePrompt } from '../data/rider-skin-prompt.js';
+import { peerSkinVisibility } from '../online/room-session.js';
+import sharedSkinRules from '../data/shared-rules.cjs';
+import { skinDocument, studioEditPrompt } from '../ride/skin-studio.js';
+import { inspectSkinImport } from './workshop-skin-import.js';
+import { skinStudioPrompt, riderSkinPrompt, riderSkinRefinePrompt } from '../data/rider-skin-prompt.js';
 import { riderSkinRules, skinDeleteConfirmMs } from '../data/rider-skins.js';
 import { getOnlineRoom, showOnlineDialog, syncOnlineProfile } from '../online/client.js';
 import { ShadowChase } from '../race/chase.js';
@@ -28,6 +32,8 @@ import { installWorkshopSkinPreview } from './workshop-skin-preview.js';
 
 export function createSettingsController({
   frameDiagnostics,
+  touchDevice,
+  previousRide,
   ui,
   race,
   stage,
@@ -180,7 +186,8 @@ export function createSettingsController({
       const spec = selectedSkin();
       if (!spec) return;
       resetSkinDelete();
-      ui.riderSkinImport.value = JSON.stringify(spec, null, 2);
+      skinPreview.release();
+      ui.riderSkinImport.value = skinDocument(spec);
       ui.riderSkinImport.select();
       skinPreview.previewDraft();
     });
@@ -189,7 +196,7 @@ export function createSettingsController({
       const spec = selectedSkin();
       if (!spec) return;
       resetSkinDelete();
-      const url = URL.createObjectURL(new Blob([JSON.stringify(spec, null, 2)], { type: 'application/json' }));
+      const url = URL.createObjectURL(new Blob([skinDocument(spec)], { type: 'application/json' }));
       const link = document.createElement('a');
       link.href = url;
       link.download = `${spec.id}.json`;
@@ -284,6 +291,7 @@ export function createSettingsController({
     refreshBindings?.();
     showResolutionControls();
     ui.settingsGraphicsQuality.value = preferences.graphicsQuality;
+    ui.settingsFrameLimit.value = preferences.frameLimit;
     ui.settingsAA.value = preferences.aa;
     ui.settingsGhost.checked = preferences.ghost;
     ui.settingsResume.checked = preferences.resumeRide === true;
@@ -579,30 +587,64 @@ export function createSettingsController({
         setText(ui.riderSkinStatus, '请手动复制框内提示词。');
       }
     }
+    const skinFormat=document.getElementById('skinFormat');
+    const freedomSelect=document.getElementById('riderSkinPromptFreedom');
+    skinFormat.addEventListener('change',()=>{
+      freedomSelect.options[0].disabled=skinFormat.value==='1';
+      if(freedomSelect.options[0].disabled&&freedomSelect.value==='auto')freedomSelect.value='low';
+    });
+    const hidePeers=document.getElementById('skinHidePeers');
+    const peerList=document.getElementById('skinPeer');
+    hidePeers.addEventListener('change',()=>{
+      peerSkinVisibility.hidden=hidePeers.checked;
+      peerList.disabled=hidePeers.checked;
+    });
+    document.getElementById('riderSkinGroup').addEventListener('toggle',()=>{
+      const room=getOnlineRoom();
+      const peers=(room?.state?.players??[]).filter(p=>p.id!==room.id);
+      peerList.parentElement.hidden=!peers.length;
+      peerList.replaceChildren(...peers.map(p=>new Option(p.name,p.id,false,room.hiddenSkinIds?.has(p.id))));
+    });
+    peerList.addEventListener('change',()=>{
+      const room=getOnlineRoom();
+      if(room)room.hiddenSkinIds=new Set(Array.from(peerList.selectedOptions,o=>o.value));
+    });
+    document.getElementById('skinCopyEdit').addEventListener('click',()=>{
+      const prompt=skinPreview.copyEdit();
+      if(prompt)void copySkinPrompt(prompt,'已复制局部精修提示词。');
+    });
+    const refine=mode=>{
+      const source=ui.riderSkinImport.value;
+      const {spec}=inspectSkinImport(source);
+      if(spec?.schemaVersion!==2)return riderSkinRefinePrompt(getLanguage(),mode,extractSkinJsonText(source));
+      const keep=spec.model.parts.filter(p=>(p.anchor==='head'||p.id==='head')===(mode==='complete-body'));
+      return studioEditPrompt(spec,keep.map(p=>p.id),getLanguage());
+    };
     ui.riderSkinPrompt.addEventListener('click', () => {
       const freedom = document.getElementById('riderSkinPromptFreedom').value;
       void copySkinPrompt(
-        riderSkinPrompt(getLanguage(), freedom),
+        skinFormat.value==='1'?riderSkinPrompt(getLanguage(),freedom):skinStudioPrompt(getLanguage(),freedom),
         '已复制。把提示词和参考图一起发给 AI。',
       );
     });
     document.getElementById('riderSkinRefineFace')?.addEventListener('click', () => {
       void copySkinPrompt(
-        riderSkinRefinePrompt(getLanguage(), 'refine-face', extractSkinJsonText(ui.riderSkinImport.value)),
+        refine('refine-face'),
         '已复制头部精修提示词。有效草稿会附在末尾。',
       );
     });
     document.getElementById('riderSkinCompleteBody')?.addEventListener('click', () => {
       void copySkinPrompt(
-        riderSkinRefinePrompt(getLanguage(), 'complete-body', extractSkinJsonText(ui.riderSkinImport.value)),
+        refine('complete-body'),
         '已复制全身补全提示词。有效草稿会附在末尾。',
       );
     });
     ui.riderSkinFile.addEventListener('click', () => ui.riderSkinFileInput.click());
-    ui.riderSkinClear.addEventListener('click', () => { removeManualPrompt(); skinPreview.reset(); ui.riderSkinImport.value = ''; });
+    ui.riderSkinClear.addEventListener('click', () => { removeManualPrompt(); skinPreview.release(); skinPreview.reset(); ui.riderSkinImport.value = ''; });
     ui.riderSkinFileInput.addEventListener('change', async () => {
       const file = ui.riderSkinFileInput.files?.[0];
       if (!file) return;
+      if(file.size>sharedSkinRules.skinV2.limits.maxBytes){setText(ui.riderSkinStatus,'文件过大，请使用较小的皮肤文件。');return;}
       try {
         const source = await file.text();
         removeManualPrompt();
@@ -655,6 +697,15 @@ export function createSettingsController({
         setSettingsOpen(false); setPriorTimestamp(undefined); clearInput(); focusStage();
         updateHud();
       }
+    });
+    document.getElementById('frameLimitRow').hidden = !touchDevice;
+    if (previousRide) {
+      document.getElementById('previousRide').hidden = false;
+      document.getElementById('previousRideReport').textContent = previousRide;
+    }
+    ui.settingsFrameLimit.addEventListener('change', () => {
+      preferences.frameLimit = frameLimit(ui.settingsFrameLimit.value);
+      savePreferences();
     });
     ui.settingsGraphicsQuality.addEventListener('change', () => {
       preferences.graphicsQuality = knownGraphicsQuality(ui.settingsGraphicsQuality.value);

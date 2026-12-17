@@ -1,7 +1,7 @@
 import { ROAD_Y } from '../../../core/math.js';
 import { campusGeometry as style } from '../../../data/campus-survey.js';
 import { emitWaterBasin,emitUnderpass } from '../../assets/index.js';
-import { addLampSite, campusFootprint, masonry, namedSign, plate, road, scenery, water } from '../../geometry.js';
+import { finishSolidModels, addLampSite, campusFootprint, masonry, namedSign, plate, road, scenery, water } from '../../geometry.js';
 import { landscape, markings } from './grounds.js';
 import { squares, plantAvenues } from './avenues.js';
 import { buildLandmark } from './landmarks.js';
@@ -57,16 +57,20 @@ function layStreets(layout) {
 }
 
 /** @param {import('./layout.js').CampusLayout} layout @param {import('../../../data/maps.cjs').MapBounds} bounds */
-export function buildCampusScene(layout,bounds) {
+export function* buildCampusScene(layout,bounds) {
   const solids=[];
   layStreets(layout);
   for (const bank of layout.survey.lakes) {
     emitWaterBasin({bank,...style},{water,opening:(x,z)=>layout.paved(x,z)?1:0});
   }
   for (const lot of layout.survey.lots) {
+    finishSolidModels();
     buildLandmark(lot,(x,z,w,d,yaw,top)=>solids.push({...campusFootprint(x,z,w,d,yaw,top),name:lot.name}));
   }
+  finishSolidModels();
+  yield;
   landscape(layout,solids,bounds);
+  finishSolidModels();
   markings(layout);
   plantAvenues(layout,solids,bounds);
   return solids;

@@ -26,6 +26,7 @@ export const checks = Object.freeze({
   hygiene: check('scripts/verify-hygiene.mjs'),
   'verification-summary': check('scripts/verify-summary.mjs'),
   six: check('scripts/verify-six.mjs', 'focused', { build:true, tools:true }),
+  'solid-pages': check('scripts/verify-solid-pages.mjs','focused'),
   'six-hlod': check('lab/verify-hlod.mjs','focused',{tools:true}),
   'six-preview': check('lab/smoke.mjs','focused',{browser:true,build:true,tools:true}),
   'bloomsbury': check('scripts/verify-bloomsbury.mjs','focused'),

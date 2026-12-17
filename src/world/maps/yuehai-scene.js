@@ -1,7 +1,7 @@
 // @ts-check
 import { ROAD_Y } from '../../core/math.js';
 import { zebraCrossings } from '../../data/yuehai.js';
-import { courseFrame, namedSign, offsetVertex, plate, road, scenery } from '../geometry.js';
+import { courseFrame, finishSolidModels, namedSign, offsetVertex, plate, road, scenery } from '../geometry.js';
 import { elevation, emitLandscape } from './yuehai-terrain.js';
 import { emitCity } from './yuehai-city.js';
 import { emitAvenues } from './yuehai-avenues.js';
@@ -40,9 +40,13 @@ const boards = [
 ];
 
 /** @param {Layout} layout */
-export function buildYuehai(layout) {
+export function* buildYuehai(layout) {
   emitLandscape();
-  for(const lot of layout.lots) if(lot.block.id!==237484981) emitDistrictBlock(lot);
+  for(const lot of layout.lots) if(lot.block.id!==237484981) {
+    if(finishSolidModels())yield;
+    emitDistrictBlock(lot);
+  }
+  yield;
   streetscape(layout);
   for(const [title,sub,x,z,yaw] of boards) {
     const y=elevation(x,z),w=5.2,skin='#23575c';
@@ -52,11 +56,19 @@ export function buildYuehai(layout) {
   }
   layout.crossings.emit();
   emitSouthLibrary(layout);
+  finishSolidModels();
   emitWenshan(layout);
+  finishSolidModels();
+  yield;
   const sites=emitYuehaiLife(layout);
   emitCampus(layout,sites);
+  finishSolidModels();
+  yield;
   emitCity(layout,sites);
+  finishSolidModels();
   emitCampusStreets(layout,sites);
+  finishSolidModels();
+  yield;
   emitGrove(layout,sites);
   emitAvenues(layout,sites);
 }

@@ -2,7 +2,7 @@
 import { campusId, revision } from '../../data/bloomsbury.js';
 import { stations } from '../../data/bloomsbury-stations.js';
 import { quadContains } from '../../data/bloomsbury-wilkins.js';
-import { registerCampus } from '../registry.js';
+import { registerCampus, stagedScene } from '../registry.js';
 import { makeLayout, makeRides } from './bloomsbury-layout.js';
 import { prepareLondonLine } from './bloomsbury-line.js';
 import { createBloomsburyRoutes } from './bloomsbury-network.js';
@@ -42,7 +42,7 @@ registerCampus(campusId,{
   immutableLayout:true,visualSolids:true,visualRoads:true,
   getCourses:()=>courses,getBuildings:()=>layout().lots,getRoads:()=>layout().paths,
   getReplayPaths:()=>layout().paths,getCampusPlan:()=>layout().plan,
-  buildScene:()=>buildLondon(layout()),buildTraffic:()=>buildLondonTraffic(routes().buildNetwork()),
+  ...stagedScene(()=>buildLondon(layout())),buildTraffic:()=>buildLondonTraffic(routes().buildNetwork()),
   rideElevation:elevation,
   /** @param {Parameters<import('./bloomsbury-layout.js').Layout['buildingAt']>} args */
   buildingAt:(...args)=>layout().buildingAt(...args),

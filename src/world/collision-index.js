@@ -40,14 +40,15 @@ export function indexRidingObstacles(region, mapRevision = null) {
     else indexFootprint(city, b, b, .34);
   }
   const maxCellsPerFace = terrainIndexCellLimit;
-  const geometry = readShapeGeometry(terrain);
+  const grid = terrain.prefix && !terrainSpans.length && !terrain.uploadLayer?.used && provider?.terrainGrid;
+  const geometry = grid ? null : readShapeGeometry(terrain);
   // A cached index is complete. Additional scene spans must be appended to a private index.
-  const ground = terrain.borrowedGeometry && !terrainSpans.length
+  const ground = grid || (terrain.borrowedGeometry && !terrainSpans.length
     ? preparedTerrainIndex(terrain.borrowedGeometry, maxCellsPerFace)
     : indexSceneTerrain([
       { mesh: geometry, from: 0, to: geometry.indices.length },
       ...terrainSpans.map(({mesh, from, to}) => ({ mesh: readShapeGeometry(mesh), from, to })),
-    ], maxCellsPerFace);
+    ], maxCellsPerFace));
   return { region, mapRevision, get buildings() { return buildings ??= indexBuildings(lots); }, trees, fixtures, city, ground };
 }
 

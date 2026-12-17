@@ -10,7 +10,10 @@ import { mapDefinition } from './maps.js';
 // Local east/south metres. OSM way ids are provenance keys, not game route ids.
 // The four negative ids are provisional links between the two paths and ramps.
 export const survey = {
-  ...input,
+  origin:input.origin, metresPerDegree:input.metresPerDegree, copyright:input.copyright,
+  bounds:input.bounds, lakes:input.lakes, islands:input.islands, blocks:input.blocks, heights:input.heights,
+  get pavement(){return input.pavement;}, get walk(){return input.walk;},
+  get water(){return input.water;}, get fields(){return input.fields;},
   lines: /** @type {SurveyLine[]} */ (input.lines),
 };
 export const campusId = 'yuehai';

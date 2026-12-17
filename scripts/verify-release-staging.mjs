@@ -47,7 +47,7 @@ try {
   write(campusPlan+'/GOAL.md','local task');
   write(campusPlan+'/SURVEY.md','public survey');
   write('scripts/verify-hygiene.mjs', '');
-  for (const file of ['index.html', 'style.css', 'game.js', 'server.mjs', 'shared-rules.cjs', 'maps.cjs', 'room-rules.cjs', 'district-chase.cjs', 'district-rules.cjs', 'district-scenes.cjs',
+  for (const file of ['index.html', 'style.css', 'game.js', 'server.mjs', 'shared-rules.cjs', 'maps.cjs', 'room-rules.cjs', 'district-chase.cjs', 'district-rules.cjs', 'district-scenes.cjs', 'skin-v2.cjs', 'skin-bases.cjs', 'skin-surfaces.cjs',
     'route-rules.cjs', 'map-packages.mjs', 'tuning-190.cjs', 'README.md', '启动游戏.bat', 'LICENSE']) write(`dist-v2/desktop/${file}`);
   for (const file of [...standardFiles, windowsZip]) write(`dist-v2/${file}`);
   const retainPortable = join(sandbox,'staged');

@@ -12,6 +12,7 @@ import sharedRules from '../src/data/shared-rules.cjs';
 import { emitAnimatedSkinLimbs } from '../src/ride/skin-animation.js';
 import * as game from '../src/test-exports.js';
 import { pathToFileURL } from 'node:url';
+import { verifySkinStudio } from './lib/rider-skin-studio.mjs';
 import { verifySkinAuthoring } from './lib/rider-skin-authoring.mjs';
 
 function verifyGripMeshes(standard, bare, arms, models) {
@@ -61,6 +62,7 @@ function verifyGripMeshes(standard, bare, arms, models) {
 
 export function verifyRiderSkins() {
   verifySkinAuthoring();
+  verifySkinStudio();
   const event = game.coursesByCampus.szu[0];
   const baseSkin = {
     schemaVersion: 1,

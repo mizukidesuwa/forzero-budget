@@ -54,9 +54,9 @@ const FORBIDDEN_SKIN_PART = new RegExp(SKIN_CONSTANTS.forbiddenPartPattern,'i');
 const SKIN_GEOMETRY_RULES = SKIN_CONSTANTS.geometryRules;
 const RIDER_HIP = SKIN_CONSTANTS.riderHip;
 const MAX_SKIN_SPEC_BYTES = SKIN_CONSTANTS.maxSpecBytes;
-const guestCommandRequestBytes = Math.max(32_768, MAX_SKIN_SPEC_BYTES + 16_384);
+const guestCommandRequestBytes = sharedRules.skinV2.limits.maxBytes + 16_384;
 // A fresh stream can receive a full room of models plus room and signaling data.
-const streamBacklogBytes = LIMIT * MAX_SKIN_SPEC_BYTES + 65_536;
+const streamBacklogBytes = LIMIT * sharedRules.skinV2.limits.maxBytes + 65_536;
 const BICYCLE_LOOK = {
   category:['campus','road','climb','gravel'], rim:['auto','spokes','deep'], sidewall:['black','tan'],
   accessory:['none','bottle','basket','computer'], trim:['coal','brown','orange'],
@@ -73,6 +73,10 @@ function sanitizeSkinSpec(value, requestedId) {
   if (!value || typeof value!=='object' || Array.isArray(value)) return null;
   let json;
   try { json=JSON.stringify(value); } catch { return null; }
+  if (value.schemaVersion===2) {
+    if (value.id!==requestedId || value.model?.version!==2 || value.base!==undefined) return null;
+    return sharedRules.parseSkinV2(value).spec;
+  }
   if (Buffer.byteLength(json)>MAX_SKIN_SPEC_BYTES || value.schemaVersion!==SKIN_VERSION || value.rig!==SKIN_CONSTANTS.rig || value.class!=='model') return null;
   if (typeof value.id!=='string' || !SKIN_ID_PATTERN.test(value.id) || value.id!==requestedId) return null;
   const label=typeof value.label==='string'&&value.label.trim().length<=SKIN_CONSTANTS.maxLabelLength?value.label.trim():value.id;
@@ -192,7 +196,7 @@ function sanitizeProfile(body,rule) {
   return {
     paint: PAINTS.has(body?.paint) ? body.paint : 'classic',
     skinId: customSkin ? requestedSkin : SKIN_IDS.has(body?.skinId) ? body.skinId : 'default',
-    skinVersion: SKIN_VERSION,
+    skinVersion: customSkin?.schemaVersion ?? SKIN_VERSION,
     skinSpec: customSkin,
     // The server always publishes the hash of its canonicalized spec. A client
     // supplied hash is advisory and is never allowed to desynchronize cache keys.
@@ -904,6 +908,8 @@ export function createRideServer({page,assets,soundDir,iceServers=[{urls:'stun:s
       if (match[2]==='command' && req.method==='POST') {
         if (!player || req.headers.authorization!=='Bearer '+player.token) throw new RoomError('房间连接已失效。',403);
         const body = await readRequest(req,room.host===player.id ? hostedMapRequestBytes : guestCommandRequestBytes);
+        if(room.host!==player.id && body?.skinSpec?.schemaVersion!==2 && Buffer.byteLength(JSON.stringify(body))>MAX_SKIN_SPEC_BYTES+16_384)
+          throw new RoomError('请求过大。',413);
         if (rooms.get(room.code)!==room || room.players.get(id)!==player) throw new RoomError('房间连接已失效。',403);
         applyCommand(room,player,body);
         json(res,200,{ok:true});
@@ -974,7 +980,7 @@ async function listenWithFallback(server,host,requestedPort,allowFallback) {
 const gameVersion = (page, assets) => /(?:FORZERO:\s*BUDGET[^<]*?|荔园环骑)\s+([0-9.]+)<\/title>/
   .exec(String(assets?.['/index.html']?.body ?? page))?.[1] ?? null;
 
-const desktopSaveVersions = ['6.0.0','5.10.3','5.10.2','5.10.1','5.10.0','5.9.0','5.8.2','5.8.1','5.8.0','5.7.2','5.7.1','5.7.0','5.6.2','5.6.1','5.6.0','5.5.0','5.4.1','5.4.0','5.3.0','5.2.2','5.2.1','5.2.0','5.1.1','5.1.0','5.0.3','5.0.2','5.0.1','5.0.0','4.1.0','4.0.5','4.0.4','4.0.3','4.0.2','4.0.1','4.0.0','3.1.19','3.1.18','3.1.17','3.1.16','3.1.15','3.1.14','3.1.13','3.1.12','3.1.11','3.1.10','3.1.9','3.1.8','3.1.7','3.1.6','3.1.5','3.1.4','3.1.3','3.1.2','3.1.1','3.1.0','3.0.2','3.0.1','3.0.0','2.6.6fork-b7','2.6.6fork-b6','2.6.6fork-b5','2.6.6','2.6.5','2.6.4','2.6.3','2.6.2','2.6.1','2.6.0','2.5.7','2.5.6','2.5.5','2.5.4','2.5.3','2.5.2','2.5.1.1','2.5.1','2.5.0','2.4.0','2.3.4','2.3.3.1','2.3.3','2.3.2','2.3.1',
+const desktopSaveVersions = ['6.0.1','6.0.0','5.10.3','5.10.2','5.10.1','5.10.0','5.9.0','5.8.2','5.8.1','5.8.0','5.7.2','5.7.1','5.7.0','5.6.2','5.6.1','5.6.0','5.5.0','5.4.1','5.4.0','5.3.0','5.2.2','5.2.1','5.2.0','5.1.1','5.1.0','5.0.3','5.0.2','5.0.1','5.0.0','4.1.0','4.0.5','4.0.4','4.0.3','4.0.2','4.0.1','4.0.0','3.1.19','3.1.18','3.1.17','3.1.16','3.1.15','3.1.14','3.1.13','3.1.12','3.1.11','3.1.10','3.1.9','3.1.8','3.1.7','3.1.6','3.1.5','3.1.4','3.1.3','3.1.2','3.1.1','3.1.0','3.0.2','3.0.1','3.0.0','2.6.6fork-b7','2.6.6fork-b6','2.6.6fork-b5','2.6.6','2.6.5','2.6.4','2.6.3','2.6.2','2.6.1','2.6.0','2.5.7','2.5.6','2.5.5','2.5.4','2.5.3','2.5.2','2.5.1.1','2.5.1','2.5.0','2.4.0','2.3.4','2.3.3.1','2.3.3','2.3.2','2.3.1',
   '2.1.0','2.0.0','1.9.1.1','1.9.1','1.9.0','1.8.8','1.8.7','1.8.6','1.8.5','1.8.1'];
 const legacySaveVersions = ['1.8.0','1.7.0','1.6.6','1.6.5','1.6.4','1.6.3','1.6.2','1.6.1','1.6.0','1.5.0'];
 

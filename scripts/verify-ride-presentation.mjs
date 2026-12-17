@@ -233,6 +233,12 @@ function installProbe() {
   addEventListener('error', event => stats.errors.push(event.message));
   addEventListener('unhandledrejection', event => stats.errors.push(String(event.reason)));
   const proto = WebGL2RenderingContext.prototype;
+  const flush = proto.flush;
+  stats.presented = 0;
+  proto.flush = function() {
+    if (this.canvas.id === 'world') stats.presented++;
+    return flush.call(this);
+  };
   const types = new WeakMap(), streetCounts = new WeakSet(), programs = new WeakMap(), modelMatrices = new WeakSet();
   const tangents = new WeakSet(), rippleUniforms = new WeakSet();
   const { getUniformLocation, getUniformBlockIndex, uniform1f, uniform1i, uniform2fv, uniformMatrix4fv, useProgram, beginTransformFeedback, drawArraysInstanced, drawElements } = proto;
@@ -452,9 +458,11 @@ async function sample(mode, frames) {
     return result;
   };
   try {
+    // Count complete submissions so that 30 and 60 Hz exercise the same number
+    // of water, lighting and particle passes on high-refresh displays.
     await new Promise(resolve => {
       function next() {
-        if (--frames) requestAnimationFrame(next);
+        if (globalThis.presentationStats.presented - before.presented < frames) requestAnimationFrame(next);
         else resolve();
       }
       requestAnimationFrame(next);

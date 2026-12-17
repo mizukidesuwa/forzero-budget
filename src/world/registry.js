@@ -11,7 +11,9 @@ import { mapDefinition } from '../data/maps.js';
  *   inBounds?: (x: number, z: number) => boolean,
  *   detailAt?: (x: number, z: number, kind: string, scene: import('./query.js').SceneQueries) => string | undefined,
  *   visualSolids?: boolean,
+ *   buildSteps?: () => Generator<void,void,void>,
  *   floatTerrain?: boolean,
+ *   terrainGrid?: import('./mesh-surface.js').HeightGrid,
  *   immutableLayout?: boolean,
  *   getReplayPaths?: () => Iterable<ReplayPath>,
  *   roadsideHalfWidth?: (path: ReplayPath, distance: number) => number,
@@ -19,6 +21,16 @@ import { mapDefinition } from '../data/maps.js';
  *   rideElevation?: (x: number, z: number) => number,
  * }} CampusProvider
  */
+/** One deterministic emitter for synchronous callers and resumable travel.
+ * Yield only after completing all references to the last solid batch.
+ * @param {()=>Generator<void,void,void>} buildSteps */
+export function stagedScene(buildSteps) {
+  return {buildSteps, buildScene() {
+    const steps=buildSteps();
+    while(!steps.next().done) { /* synchronous scene */ }
+  }};
+}
+
 const unversioned = '';
 /** @type {Map<string, Map<string, Readonly<CampusProvider>>>} */
 const campusProviders = new Map();

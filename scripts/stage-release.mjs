@@ -62,7 +62,7 @@ const desktopRequired = [
   'room-rules.cjs',
   'district-chase.cjs',
   'district-rules.cjs',
-  'district-scenes.cjs',
+  'district-scenes.cjs', 'skin-v2.cjs', 'skin-bases.cjs', 'skin-surfaces.cjs',
   'route-rules.cjs',
   'map-packages.mjs',
   'tuning-190.cjs',

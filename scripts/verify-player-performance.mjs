@@ -78,7 +78,7 @@ function instrumentRide(frames, touch, bursts, useStick) {
   globalThis.playerAudit = audit;
   const advance = race.advance;
   const draw = gl.drawElements;
-  let pending, previous = null;
+  let pending, previous = null, submitted = false;
   const inputEvent = touch ? 'pointerdown' : 'keydown';
   const markInput = event => {
     // Include the initial contact in stick latency, just as for a button.
@@ -96,6 +96,7 @@ function instrumentRide(frames, touch, bursts, useStick) {
     return result;
   };
   gl.drawElements = function (...args) {
+    submitted = true;
     if (pending?.responseMs !== null && pending?.responseMs !== undefined && pending.firstFrameMs === null) {
       pending.firstFrameMs = performance.now() - pending.inputAt;
       pending = null;
@@ -104,6 +105,13 @@ function instrumentRide(frames, touch, bursts, useStick) {
   };
   const startTravel = race.rider.travel;
   const onFrame = now => {
+    // Input and simulation can run on a faster clock than touch presentation.
+    // A skipped rAF is time spent waiting for the next draw, not an extra frame.
+    if (touch && !submitted) {
+      globalThis.requestAnimationFrame(onFrame);
+      return;
+    }
+    submitted = false;
     if (previous !== null && audit.intervals.length < frames) audit.intervals.push(now - previous);
     const status = globalThis.__FORZERO__.ui.settingsStatus.textContent;
     if (status !== previousStatus) {

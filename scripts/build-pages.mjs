@@ -22,7 +22,10 @@ export function writePagesBuild(output, source, { html, css, script }) {
   };
   const cssFile = `style-${digest(css)}.css`;
   const scriptFile = `game-${digest(script)}.js`;
-  const register = "if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js', { updateViaCache:'none' }).catch(console.warn);";
+  // A changed entry needs a fresh worker even when the browser defers its periodic check.
+  const worker = readFileSync(join(source, 'pages', 'sw.js'), 'utf8');
+  const revision = digest([html, cssFile, scriptFile, worker].join('\n'));
+  const register = `if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js?build=${revision}', { updateViaCache:'none' }).catch(console.warn);`;
   const page = html.replace('href="style.css"', `href="${cssFile}"`)
     .replace('src="game.js"', `src="${scriptFile}"`)
     .replace('</head>', '<link rel="manifest" href="manifest.json">\n<link rel="apple-touch-icon" href="icon-192.png">\n</head>')
@@ -33,7 +36,6 @@ export function writePagesBuild(output, source, { html, css, script }) {
     ['manifest.json', JSON.stringify(manifest, null, 2)],
     ...manifest.icons.map(({ src }) => [src, readFileSync(join(source, 'pages', src))]),
   ]);
-  const worker = readFileSync(join(source, 'pages', 'sw.js'), 'utf8');
   const version = createHash('sha256').update(worker);
   for (const [name, content] of files) version.update(name).update(content);
   files.set('sw.js', worker

@@ -2,7 +2,7 @@ import { createRadianceVolume } from './radiance-volume.js';
 import { lightingField } from '../data/lighting-field.js';
 import { createMapHierarchy } from './hlod.js';
 import { sceneGraph } from './render-graph.js';
-import { planFrame } from './frame-plan.js';
+import { mirrorViewTurned, planFrame } from './frame-plan.js';
 import { createWetView } from './wet-view.js';
 import { createLightingField } from './lighting-field.js';
 import { streetDetail, visibilityMargin } from '../data/map-assets.js';
@@ -11,12 +11,12 @@ import { uploadLabelLayers } from './label-layers.js';
 import { createWallVisibility } from './wall-visibility.js';
 import { createRangeDrawer } from './range-drawer.js';
 import { createRigBatches } from './rig-batches.js';
-import { packStaticMesh, enableStaticAttributes } from './static-vertices.js';
+import { packStaticMesh, enableStaticAttributes, staticStride } from './static-vertices.js';
 import { bakeCloudDensity } from './cloud-texture.js';
 import { uploadGroundCover } from './ground-cover.js';
 import { createTerrainField } from './terrain-field.js';
 import { createLabelTextures, enableShapeAttributes, releaseStaging } from './mesh-resources.js';
-import { graphicsPresets, nearShadowResolution, touchSignWidth } from '../data/display-resolution.js';
+import { graphicsPresets, nearShadowResolution, touchSignWidth, usesRadiance } from '../data/display-resolution.js';
 import { createPostProcess } from './post-process.js';
 import { createWakeLines } from './wake-lines.js';
 import { createSignRasterizer } from '../core/sign-source.js';
@@ -139,14 +139,19 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
       if (u.uLabels) gl.uniform1i(u.uLabels,8);
       return pipeline;
     }
-    const unlit = link(beginProgram(vertex, fragment), surfaceUniforms);
+    // On touch, use one program per material with a zero lamp count outside
+    // the light volume. Queue all links before checking any of their results.
+    // Otherwise the first lamp can synchronously link several large programs.
+    const unlit = touch ? null : link(beginProgram(vertex, fragment), surfaceUniforms);
     let lit, pendingLights;
     function prepareLights() {
       if (!lit && !pendingLights) pendingLights = beginProgram(vertex,
         fragment.replace('precision highp float;', '#define LOCAL_LIGHTS\nprecision highp float;'));
     }
+    if (touch) prepareLights();
     return {
-      unlit, prepareLights,
+      get unlit() { return unlit ?? this.withLights(); },
+      prepareLights,
       withLights() {
         if (!lit) {
           prepareLights();
@@ -174,6 +179,19 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
     propStream.vertex(VERTEX),
     FRAGMENT.replace('precision highp float;', '#define OPAQUE_PASS\n#define PROP_INSTANCES\nprecision highp float;'), true);
   let trafficSurface, drawTrafficBatches;
+  function prepareTrafficSurface() {
+    if (trafficSurface) return;
+    drawTrafficBatches = createTrafficBatchDrawer(gl);
+    const vertex = drawTrafficBatches.vertex(VERTEX);
+    const fragment = FRAGMENT.replace('precision highp float;', '#define OPAQUE_PASS\n#define TRAFFIC_INSTANCES\nprecision highp float;');
+    trafficSurface = surfaceProgram(vertex, fragment);
+  }
+  if (touch) {
+    prepareTrafficSurface();
+    for (const surface of [maskedSurface, opaqueSurface, solidSurface, terrainSurface, foliageSurface, propSurface, trafficSurface]) {
+      surface.withLights();
+    }
+  }
   const clouds = bakeCloudDensity(gl, program);
   const skyFragment = clouds ? SKY_FRAGMENT.replace('precision highp float;', '#define CLOUD_TEXTURE\nprecision highp float;') : SKY_FRAGMENT;
   const sky = program(SKY_VERTEX, skyFragment, ['uCloudDensity', 'uDomain', 'uRight', 'uUp', 'uBack', 'uSun', 'uSkyLow', 'uSkyHigh', 'uCloudColor', 'uSunGlow', 'uTangent', 'uCloudAlpha','uStorm','uNoon', 'uMirror','uTime','uDaylight']);
@@ -232,13 +250,20 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
       this.offset = 0;
       this.vertexCapacity = 0;
       const source = readShapeGeometry(shape);
-      if (!dynamic && !(source.vertices instanceof Float32Array)) this.bounds = shapeBounds(source.vertices);
+      if (!dynamic && !source.solidBuffer && !(source.vertices instanceof Float32Array)) this.bounds = shapeBounds(source.vertices);
       this.vao = gl.createVertexArray();
-      this.vbo = gl.createBuffer();
+      this.vbo = source.solidBuffer ?? gl.createBuffer();
       this.index = gl.createBuffer();
       try {
         if (!this.vao || !this.vbo || !this.index) throw new Error('Cannot allocate scene mesh');
-        this.update(source);
+        if (source.solidBuffer) {
+          gl.bindVertexArray(this.vao);
+          gl.bindBuffer(gl.ARRAY_BUFFER,this.vbo);
+          gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,this.index);
+          gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,source.indices,gl.STATIC_DRAW);
+          this.staticStride=staticStride;
+          this.count=source.indices.length;
+        } else this.update(source);
         if (this.staticStride) enableStaticAttributes(gl, this.staticStride);
         else enableShapeAttributes(gl);
       } catch (error) {
@@ -253,11 +278,17 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
       }
     }
 
-    dispose() {
+    releaseGeometry() {
+      if (!this.vao && !this.vbo && !this.index) return;
       gl.deleteVertexArray(this.vao);
       gl.deleteBuffer(this.vbo);
       gl.deleteBuffer(this.index);
       if (this.positions) gl.deleteBuffer(this.positions);
+      this.vao = this.vbo = this.index = this.positions = null;
+    }
+
+    dispose() {
+      this.releaseGeometry();
       if (this.label) {
         labelTextures.release(this.label);
         this.label = null;
@@ -324,6 +355,53 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
         this.count = shape.indices.length;
       }
     }
+  }
+
+  // One VAO and two buffers per solid layer, as for the full upload. A page
+  // borrows the source bytes only for the duration of bufferSubData.
+  function solidBuffer(vertices) {
+    let capacity=vertices*staticStride, used=0;
+    let buffer=gl.createBuffer();
+    if(!buffer)throw Error('Cannot allocate solid vertex buffer');
+    try {
+      gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+      gl.bufferData(gl.ARRAY_BUFFER,capacity,gl.STATIC_DRAW);
+    } catch(error) {
+      gl.deleteBuffer(buffer);
+      throw error;
+    }
+    return {
+      append(data) {
+        if(used+data.byteLength>capacity){
+          const larger=gl.createBuffer();
+          if(!larger)throw Error('Cannot expand solid vertex buffer');
+          try {
+            capacity=Math.max(capacity+Math.ceil(capacity/4),used+data.byteLength);
+            gl.bindBuffer(gl.COPY_WRITE_BUFFER,larger);
+            gl.bufferData(gl.COPY_WRITE_BUFFER,capacity,gl.STATIC_DRAW);
+            gl.bindBuffer(gl.COPY_READ_BUFFER,buffer);
+            gl.copyBufferSubData(gl.COPY_READ_BUFFER,gl.COPY_WRITE_BUFFER,0,0,used);
+          } catch(error) {
+            gl.deleteBuffer(larger);
+            throw error;
+          } finally {
+            gl.bindBuffer(gl.COPY_WRITE_BUFFER,null);
+            gl.bindBuffer(gl.COPY_READ_BUFFER,null);
+          }
+          gl.deleteBuffer(buffer);
+          buffer=larger;
+        }
+        gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+        gl.bufferSubData(gl.ARRAY_BUFFER,used,data);
+        used+=data.byteLength;
+      },
+      finish(indices) {
+        const solidBuffer=buffer;
+        buffer=null;
+        return new Mesh({solidBuffer,indices});
+      },
+      dispose() { gl.deleteBuffer(buffer);buffer=null; },
+    };
   }
 
   function instanceMeshes(entries) {
@@ -478,11 +556,10 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
     return true;
   }
 
-  function reflectionViewChanged(camera) {
+  function reflectionViewChanged(camera, graphics) {
     if (!reflection.lastEye || !reflection.lastVp) return true;
     const eyeMoved = camera.eye.some((value, index) => Math.abs(value - reflection.lastEye[index]) > .28);
-    const viewTurned = camera.vp.some((value, index) => Math.abs(value - reflection.lastVp[index]) > .045);
-    return eyeMoved || viewTurned;
+    return eyeMoved || mirrorViewTurned(camera.vp, reflection.lastVp, touch && graphics.effects==='auto');
   }
 
   function lightMatrix(center, radius, distance, far, sunDir, texSize = 0) {
@@ -625,7 +702,7 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
       gl.uniform1f(u.uDormBlackout,dormBlackout?1:0);
       pipeline.blackout=dormBlackout;
     }
-    if (useLamps) gl.uniform1i(u.uStreetLightCount, localLights.streetCount);
+    if (u.uStreetLightCount) gl.uniform1i(u.uStreetLightCount, useLamps ? localLights.streetCount : 0);
     if (surface === propSurface) gl.uniform2fv(u.uPropFade, propFade);
     if (surface === terrainSurface) {
       bindTexture(6, terrainField?.texture ?? flatTexture);
@@ -788,7 +865,7 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
     mirrorLevel = level;
     const actors=lists.actors;
     let nearLight=null,reflect=false,target=null,size,lighting,wet=false;
-    const useVolume=!!volume && world.radiance?.valid && graphics.effects!=='off' && (!touch || graphics.effects==='full');
+    const useVolume=!!volume && world.radiance?.valid && usesRadiance(touch, graphics.effects);
     if(!useVolume && volume?.texture) volume.release();
     const graph=import.meta.forzeroSix ? sceneGraph({
       field:!!canopy, volume:useVolume, near:plan.near, mirror:area!==null, wet:plan.wet,
@@ -871,7 +948,7 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
         reflect = area !== null && !!reflection.target;
         if (reflect) {
           const refresh = resized || !reflection.valid || time - reflection.lastAt >= 1 / graphics.mirrorHz ||
-            reflection.lastWorld !== world || reflection.lastWeather !== weather || reflectionViewChanged(camera);
+            reflection.lastWorld !== world || reflection.lastWeather !== weather || reflectionViewChanged(camera, graphics);
           if (refresh) {
             const mirrorSize = [reflection.width, reflection.height];
             reflectionTransform[13] = 2 * mirrorLevel;
@@ -944,12 +1021,7 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
         surfacePass(opaqueSurface, camera.vp, camera.eye, csm.farLight, nearLight, size, time, surfaces, lighting);
         if (ground.length) surfacePass(terrainSurface, camera.vp, camera.eye, csm.farLight, nearLight, size, time, ground, lighting);
         if (trafficBatches?.size) {
-          if (!trafficSurface) {
-            drawTrafficBatches = createTrafficBatchDrawer(gl);
-            const vertex = drawTrafficBatches.vertex(VERTEX);
-            const fragment = FRAGMENT.replace('precision highp float;', '#define OPAQUE_PASS\n#define TRAFFIC_INSTANCES\nprecision highp float;');
-            trafficSurface = surfaceProgram(vertex, fragment);
-          }
+          prepareTrafficSurface();
           surfacePass(trafficSurface, camera.vp, camera.eye, csm.farLight, nearLight, size, time, trafficBatches, lighting);
         }
         if (decals.length) surfacePass(maskedSurface, camera.vp, camera.eye, csm.farLight, nearLight, size, time, decals, lighting);
@@ -969,7 +1041,7 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
           gl.uniform4f(u.uFogParams, scatter[0], scatter[1], scatter[2], weather.fogHeight ?? .055);
           gl.uniform4f(u.uAtmosphere, weather.fogDensity, weather.headlight, weather.wetness, weather.cloudShadow ?? 0);
           gl.uniform1f(u.uTime, time);
-          gl.uniform1f(u.uRipples, graphics.effects === 'off' ? 0 : 1);
+          gl.uniform1f(u.uRipples, graphics.effects !== 'off' || graphics.ripples ? 1 : 0);
           gl.enable(gl.BLEND);
           gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
           gl.depthMask(false);
@@ -1037,7 +1109,9 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
         }
       },
     };
-    if (graph) graph.execute(commands);
+    if (import.meta.forzeroPassProbe && graph && globalThis.forzeroPassProbe) {
+      globalThis.forzeroPassProbe(gl,graph,commands);
+    } else if (graph) graph.execute(commands);
     else {
       commands.visibility();
       commands.farShadow();
@@ -1082,7 +1156,15 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
   }
 
   return {
-    Mesh, draw, instanceMeshes, releaseTargets, hlod:!!mapTree, voxelLight:!!volume,
+    Mesh, draw, instanceMeshes, solidBuffer, releaseTargets, hlod:!!mapTree, voxelLight:!!volume,
+    evictGeometry(world) {
+      // One VAO can back many visibility cells. Release its two buffer stores
+      // once and submit deletions before allocating the destination's staging.
+      for (const layer of [world.solid,world.foliage,world.ground,world.surfaces]) {
+        for (const [mesh] of layer) (mesh.owner ?? mesh).releaseGeometry();
+      }
+      gl.flush();
+    },
     rigMeshes: shapes=>rigs.upload(Mesh,shapes),
     labels: (sources,retain) => uploadLabelLayers(gl,sources,retain,rasterize,anisoExt,maxAniso),
     checkUpload() {

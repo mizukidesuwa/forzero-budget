@@ -796,6 +796,14 @@ void main() {
 #ifdef TRAFFIC_INSTANCES
   if (vColor.r > 0.97 && vColor.b < 0.32) shaded += toLinear(vColor) * 1.45;
 #endif
+  // QSS material marks occupy reserved UVs on the moving, untextured mesh.
+#if !defined(STATIC_SCENE) && !defined(TRAFFIC_INSTANCES) && !defined(PROP_INSTANCES)
+  if (material == 0 && vUv.x < -16.5 && vUv.y>0. && vUv.y<=1.001) {
+    if (abs(vUv.x+17.)<.01) shaded += toLinear(vColor)*(.58*min(1.,vUv.y));
+    if (abs(vUv.x+18.)<.01 && ign(gl_FragCoord.xy)<.32) discard;
+    if (abs(vUv.x+19.)<.01) shaded += vec3(.38)*pow(max(0.,dot(n,normalize(viewDir+uSun))),22.);
+  }
+#endif
   pixel = vec4(fog(shaded,viewDir), 1.0);
 }`;
 

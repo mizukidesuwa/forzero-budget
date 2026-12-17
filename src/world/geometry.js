@@ -24,6 +24,19 @@ export const scenery = new SceneShape();
 export const water = new Shape();
 export const urban = new SceneShape();
 
+// Each checkpoint must end between complete models. Cross-model references
+// (terrain, traffic, tree sites, labels and collision) never use these indices.
+/** @type {(()=>boolean)|undefined} */
+let flushModels;
+export function finishSolidModels() { return flushModels?.(); }
+
+/** @template T @param {()=>boolean} flush @param {()=>T} draw */
+export function withSolidModels(flush,draw) {
+  const previous=flushModels;
+  flushModels=flush;
+  try { return draw(); } finally { flushModels=previous; }
+}
+
 // Visual LOD uses the same vertices as these full-detail solids.
 scenery.lodEllipsoids = [];
 

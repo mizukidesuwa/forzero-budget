@@ -24,6 +24,7 @@ import { chaseReplayState } from './chase-replay-state.js';
 import { createDistrictReplaySession } from './district-replay-session.js';
 import { readRiderContact, riderContactChannel } from './rider-contact-channel.js';
 
+export const peerSkinVisibility={hidden:false};
 export const ONLINE_POSE_BYTES = 32;
 export const ONLINE_PROGRESS_POSE_BYTES = ONLINE_POSE_BYTES + 4;
 export const ONLINE_POSE_INTERVAL = 1000 / 15;
@@ -259,7 +260,7 @@ export function onlineRiderPoses(session, now) {
     const info = session.state.players.find((/** @type {any} */ player) => player.id === id);
     const rule = session.state.vehicleRule ?? 'bike';
     const vehicle = session.state.round.builds?.[id]?.vehicle ?? (rule === 'any' ? knownVehicle(info?.vehicle) : knownVehicle(rule));
-    const spec = onlinePlayerSkin(session.remoteSkins, info);
+    const spec = peerSkinVisibility.hidden || session.hiddenSkinIds?.has(id) ? null : onlinePlayerSkin(session.remoteSkins, info);
     const skin = spec ?? defaultRiderSkin;
     riders.push({
       id, name: info?.name ?? '', paint: knownPaint(info?.paint), vehicle,

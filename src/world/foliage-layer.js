@@ -95,9 +95,19 @@ export class FoliageLayer extends SceneShape {
     this.pending=null;
     if (!primitives) return;
     if (!this.written) return discard(primitives.buffer);
-    const v=this.vertices, q=this.indices;
-    const remap=new Uint32Array(v.length/11);
-    this.beginUpload(remap.length+this.extraVertices,false,q.length+this.extraIndices,true);
+    const original=this.vertices, q=this.indices;
+    const rawLength=original.length, total=rawLength/11+this.extraVertices;
+    const remap=new Uint32Array(rawLength/11);
+    // Keep the original vertices at the end of the expanded store. Each
+    // pending cluster has an exact vertex count, so the forward write cursor
+    // cannot reach any unread raw vertex, even on the final cluster.
+    /** @type {{byteLength:number,transferToFixedLength?:(length:number)=>ArrayBuffer}} */
+    const buffer=original.buffer;
+    const data=this.exclusive && original instanceof Float64Array && buffer.transferToFixedLength
+      ? new Float64Array(buffer.transferToFixedLength(total*11*8)) : null;
+    if(data)data.copyWithin(this.extraVertices*11,0,rawLength);
+    const v=data ? data.subarray(this.extraVertices*11) : original;
+    this.beginUpload(total,false,q.length+this.extraIndices,true,undefined,data??undefined);
     const target=this.indexWriter;
     if (!target) throw new Error('Missing foliage index writer');
     let vi=0, qi=0;
@@ -124,7 +134,7 @@ export class FoliageLayer extends SceneShape {
       else super.tube(p,r,a,b,tint,c,kind===cappedStem);
     }
     discard(primitives.buffer);
-    discard(v.buffer);
+    if(!data)discard(v.buffer);
     discard(q.buffer);
     discard(remap.buffer);
     this.emitters.length=0;

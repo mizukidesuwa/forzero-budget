@@ -38,6 +38,18 @@ GitHub 上先看 Scope 摘要的选测原因和分组数。Linux 构建一次，
 
 ### 触屏旅行与资源回收
 
+- [iOS 骑行与跨图性能计划](src/runtime/PLAN.md#ios-骑行与跨图性能计划)列出按需光照、分阶段上传、持续骑行、静态资源预编译和分区回收的任务编号、依赖与验收方式。
+- [6.0.1 触屏性能报告](src/render/ios-performance-6.0.1.md)列出八图对照和未测项。[场景装配](src/ui/riding-scenes.js)绑定画质、分层上传和回滚。用 `node scripts/compare-scene-queries.mjs --baseline=<原源码目录> --uploads --active --lighting-cycle` 补验同图升降档，另跑 [measure-scene-transfer](scripts/measure-scene-transfer.mjs) 记录暂存和失败回滚。
+- [建筑内存对照](src/render/solid-memory-6.0.1.md)列出八图首访、重访和分项结果。用 `node scripts/measure-scene-transfer.mjs --baseline=<原源码目录> --touch-standard --overlap --pages` 对齐画质，补采树木展开和道路合并。原版也已分批时加 `--baseline-pages`。用 [verify-solid-pages](scripts/verify-solid-pages.mjs) 或 `--check=solid-pages` 对拍五图近远景逐索引属性、墙面、高程和周边图层。
+- [measure-touch-travel](scripts/measure-touch-travel.mjs) 接受输出 JSON 和依次运行的构建目录。Windows 进程工作集另加 `--working-set`。单独测大缓冲上传时的堆读数加 `--upload-memory`。[measure-touch-passes](scripts/measure-touch-passes.mjs) 使用 `--profile-passes` 开发构建，分列 CPU 提交和 GPU 查询。触屏定帧用 [compare-ride-rendering](scripts/compare-ride-rendering.mjs) 加 `--touch-images --images-only --fixed-prelude`。构建试验 `--lazy-surveys` 不进入发行。分区试验 `node lab/measure-partitions.mjs` 仅在 dist-v2/foliage-experiment 生成三个测量页和本地二进制。
+- 用 `node scripts/verify-mobile-lifecycle.mjs --london --ride-seconds=5 --interrupt` 分别在建筑写入中和整层上传后取消，再注入一次上下文丢失，复核旧图和重试。另用 `--fail-upload` 测首块申请失败，`--fail-page` 测部分写入后失败，三种命令分开跑。
+- 在本机执行 `npm run build` 后运行 `node scripts/serve-ios.mjs`。仅提供测试首页与单文件游戏。多个网卡时用 `--host=<电脑的局域网 IPv4>` 指定。测试页只在本浏览器放置测试设置，存档按站点隔离。用 `--host=127.0.0.1` 可在电脑上检查页面，手机需要使用局域网地址。
+- 香港直达伦敦 UCL 使用 `node scripts/verify-mobile-lifecycle.mjs --london --resolution=auto --ride-seconds=6`，手机视口 390 × 669、三倍像素密度。加 `--fail-upload` 在首次上传时注入一次失败，检查香港画面、网格、自由骑行和重试。加 `--all-maps` 继续骑完其余地图。大型静态顶点缓冲按单块至少 1 MiB 统计，不含索引、纹理或浏览器内部开销。
+- 切图时 `→` 后记录目的地和最新进度，依次包括 prepare、build、buildings、trees、ground、roads、traffic、uploaded 和 first-draw。submitted 表示绘制已提交，不能证明屏幕已显示。若页面重启，最后一个进度只能限定排查范围，不能单独认定故障原因。
+- 触屏帧率上限与恢复窗口见 [参数](src/data/frame-timing.js)、[绘制调度](src/runtime/frame-pacing.js)。[运行记录](src/runtime/ride-journal.js) 以 5 秒为间隔，另记切图、暂停、恢复和 WebGL 事件。设置中的「慢帧诊断」可查看上次运行。记录不写入导出存档，浏览器存储不可用时跳过。只有开启续骑且位置安全的个人自由骑行才定期更新停车位置。
+- 构建后运行 `node scripts/verify-mobile-lifecycle.mjs --ride-seconds=8 --all-maps`，加 `--tablet` 换平板视口。首次启动等待 9.5 秒，从香港出发，在八张地图分别从车站落点推摇杆、暂停、点继续并再次推杆。保留车流和碰撞。去掉 `--all-maps` 只测香港到粤海，`--resolution=auto` 测自动分辨率，`--build=<旧构建目录> --measure-only` 留对照。详细提交间隔、纹理与附件申请字节及画面在构建目录的 `ride-*.json` 与 `ride-*.png`。暂停由脚本触发，不能由此判断真机自动暂停的原因。
+- 真机使用同一机型、朝向、天气与路线，先标准原生、自动抗锯齿，再对照自动分辨率。iPad Pro M1 和 iPhone 13 Pro 分别用 Safari 与 Chrome 从香港旅行、直接起步、连续骑行至少 30 分钟，核对卡顿、切后台、继续骑行和是否重载。若异常，先截测试页的记录，标注设备、系统、浏览器、时刻和地图。页面重载不等于已查明系统终止原因。
+
 - 6.0.1 时间与天气见 `src/data/weather.js`、`src/world/traffic.js`、`src/render/atmosphere.js`、`src/ui/settings-dialog.js`。联机协议 v9 见 `src/data/shared-rules.cjs`、`src/online/room-rules-ui.js` 和 `server/server.mjs`。执行 `node scripts/verify-six.mjs`、`node scripts/verify-deterministic-race.mjs`、`node server/verify.mjs`、`node scripts/verify-four-player.mjs` 验时分、天气、成绩兼容和房主同步。手机实骑覆盖平板横竖屏 300% 摇杆。
 - 手机实骑用 `node scripts/verify-browser.mjs --mobile-only` 验横竖屏。默认左摇杆以落指点为原点，横拖精细转向，上推加速、下拉制动，斜推合并两轴。技能键与摇杆中心等高。核对直行按技能时转向维持零、任一指取消时另一指不丢输入。「左右手互换」只调换两侧区域。关闭「触屏摇杆」后验双键与踏板。仅详细 HUD 显示随加速和刹车变化的轮载表。
 - 本地双键验收见 `.dsh/skills/verify-forzero/SKILL.md`。手势在 `verify.mjs`，帧校验在 `frames.mjs`。
@@ -144,7 +156,7 @@ GitHub 上先看 Scope 摘要的选测原因和分组数。Linux 构建一次，
 
 - 实骑与独立模拟共用步进，显式传修订查询、车和冻结环境，对拍独立与交错执行。
 - 活动用 `GameplaySession.register`，异步和清理核对 `attemptId`。新玩法覆盖拒绝、重试、暂停、结束、取消、切换和成绩隔离。
-- 跨图区分已安装和已选修订，异步后重验。上传成功才释放旧场景，失败恢复索引和修订并回收临时资源。保留包格式、哈希、安装所有权、成绩键与存档迁移。
+- 跨图区分已安装和已选修订，异步后重验。上传成功才释放旧场景，失败恢复索引和修订并回收临时资源。触屏单人旅行可提前回收可重建的旧图静态网格缓冲，失败后重建原图并复用旧车流。保留包格式、哈希、安装所有权、成绩键与存档迁移。
 
 | 任务 | 入口 | 定向验证 |
 | --- | --- | --- |
@@ -169,6 +181,8 @@ GitHub 上先看 Scope 摘要的选测原因和分组数。Linux 构建一次，
 | `src/entry.js`、`src/debug-bridge.js`、`src/test-exports.js` | `src/ride/`、`src/world/`、`src/data/`、`scripts/lib/drive-path.js` |
 | `src/ui/language.js`、`src/ui/presentation-text.js`、`src/data/english-text.js` | 设置语言选择、界面词条和动态文案。翻译应用于界面与俯视地图文字。路线身份、记录键及场景招牌沿用原数据　`node scripts/verify-four-player.mjs --drive` |
 | [界面开发](src/ui/README.md)、`src/ui/control-groups.js`、`src/ui/course-trace.js`、`src/ui/projected-labels.js`、`src/styles/{launch,results,route-map}.css` | 发车、赛道概要、结算和路线图，中英文及触屏布局　`node scripts/verify-ui.mjs --screenshots` |
+| [QSS 2](FORZERO-ROUTE-SKIN-DESIGN.md#qss-2-骑手皮肤)、`src/data/skin-{v2,bases,surfaces}.cjs`、`src/ride/skin-studio.js`、`scripts/skin-studio.mjs` | 两端共用的配方展开、几何、材质与预算。用 `node scripts/skin-studio.mjs bases` 查基础选项，`check 文件.json` 检查，`views 文件.json --all` 输出四车六视图。 |
+| `scripts/lib/rider-skin-studio.mjs`、`scripts/verify-skin-studio.mjs` | `node scripts/verify-rider-skins.mjs` 含两代格式的几何、哈希、镜像、锁定和越界断言。构建后 `node scripts/verify-skin-studio.mjs` 检查车库窗口、全屏、四骑和第一人称。追加 `--mobile=dist-v2/forzero-budget-mobile.html --out=dist-v2/studio-touch` 验离线触屏。可传四个 `--sample=文件` 自选骑手。 |
 | [骑手皮肤](FORZERO-ROUTE-SKIN-DESIGN.md)、`src/data/rider-skin-prompt.js`、`scripts/lib/rider-skin-{authoring,previews}.mjs`、`scripts/fixtures/rider-skin-reference.mjs` | 提示词、参考模型、预算和关节验证。预览需先构建，可追加多个 `--sample=<回复文件>` 检查四肢绑定　`node scripts/verify-rider-skins.mjs --desktop=dist-v2/desktop --previews=dist-v2/skin-previews` |
 | `src/ui/app.js`、`friend-duel.js`、`medal-travel.js`、`workshop-ui.js`、`workshop-loadouts.js`、`race-review-ui.js`、`settings-dialog.js` | 主舞台、模块装配与帧循环调度、友人对战弹窗、勋章/站点旅行与海拔图、车库/预算/四载具自定义配装槽/皮肤导入 UI、赛段复盘与单练控制、二级设置面板 |
 | `src/data/interface.js`、`src/ui/hud-controls.js`、`src/styles/ride-instruments.css`、`src/render/ride-camera.js` | 各平台 HUD 信息量（自动、简略、详细）与 HUD 缩放、触屏热区大小分别设置。V 或视角键循环 3P、1P、2P 与 SIDE 侧面跟拍。用 `node scripts/verify-ui.mjs` 和 `node scripts/verify-ride-presentation.mjs` 验布局与镜头 |

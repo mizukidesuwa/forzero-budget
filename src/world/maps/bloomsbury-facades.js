@@ -4,7 +4,7 @@ import { signSource } from '../../core/sign-source.js';
 import { doorPaint, facades, londonLandmarks, shopfronts, shoppingStreet } from '../../data/bloomsbury-facades.js';
 import { frontageMaterial as finish } from '../../data/map-assets.js';
 import { emitCantedBay, emitFanlight, emitFrontageCourse, faceNormal, localModel } from '../assets/index.js';
-import { facadeOf, indexStreets, inOutline, masonry, plate, streetCell } from '../geometry.js';
+import { facadeOf, finishSolidModels, indexStreets, inOutline, masonry, plate, streetCell } from '../geometry.js';
 import { elevation } from './bloomsbury-terrain.js';
 
 /** @typedef {import('../../data/bloomsbury.js').Block} Block
@@ -381,10 +381,11 @@ function facade(face,lot,style,seed,main,centre) {
 /** Draw surveyed walls and roofs in local east/south metres. Rings may have
  * either winding. The first is the exterior and the rest bound open courts.
  * @param {Lot[]} lots @param {Street[]} lines */
-export function drawBlocks(lots,lines=[]) {
+export function* drawBlocks(lots,lines=[]) {
   const streets=streetIndex(lines);
   const {telecom,senate,museum:portico,cruciform:college}=londonLandmarks;
   for(const lot of lots) {
+    if(finishSolidModels())yield;
     const {block,x,z}=lot;
     if(block.id===telecom.id) { telecomTower(lot); continue; }
     const centre=x>-400 && x<470 && z>-360 && z<495;

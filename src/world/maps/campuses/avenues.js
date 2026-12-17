@@ -3,7 +3,7 @@ import { TAU, ROAD_Y, range } from '../../../core/math.js';
 import { campusEdges, campusGeometry as style } from '../../../data/campus-survey.js';
 import { emitPlanter,emitAzaleaBed,emitFloweringTree,emitLowHedgeBorder,transitFootprints, emitCampusArcade, emitCycleShelter, emitMountainTree, emitStreetTreeBed, emitParkBench, emitStreetLamp } from '../../assets/index.js';
 import {
-  addLampSite, campusFootprint, closeToBlock, courseFrame, deciduous, foliage, indexFootprint, offsetVertex,
+  finishSolidModels, addLampSite, campusFootprint, closeToBlock, courseFrame, deciduous, foliage, indexFootprint, offsetVertex,
   palm, pavement, scenery, transitSites, streetCell, treeSites,
 } from '../../geometry.js';
 
@@ -160,6 +160,7 @@ export function plantAvenues(layout,solids,layoutBounds) {
     const featured=wuhan ? campusEdges.whut.boulevards.includes(line.name) : south ? ['知行大道','工学一号馆前场','工学馆东路','环校南路','挑战路'].includes(line.name)
       : ['天健大道','厚德大道','湖滨路','培英路','毓秀路','核心教学区'].includes(line.name);
     const pitch=wuhan?(featured||path.rows[0].p[2]<-360?site.planePitch:style.treePitch):style.treePitch*(featured ? .73:line.kind==='path'?1.5:1.13);
+    finishSolidModels();
     const count=Math.floor(path.length/pitch);
     for(let i=0;i<count;i++) {
       const frame=courseFrame(path,(i+.5)*path.length/count);

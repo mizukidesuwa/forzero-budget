@@ -56,6 +56,7 @@
 .key-actions [role=status] { flex:1 1 140px; color:var(--accent-ink); font-size:.84rem; }
 .resolution-status { font:500 .78rem var(--mono); margin-bottom:5px; }
 #frameReport { margin:0 0 8px; white-space:pre-line; font-size:.86rem; font-variant-numeric:tabular-nums; line-height:1.65; }
+#previousRideReport { margin:0; white-space:pre-line; overflow-wrap:anywhere; font: .79rem/1.6 ui-monospace,monospace; }
 .settings-actions,.save-actions,.skin-actions { display:flex; flex-wrap:wrap; align-items:center; gap:var(--gap); margin-top:12px; }
 .save-actions { margin:0; }
 .save-actions .action { flex:1; padding-inline:5px; }

@@ -25,7 +25,13 @@ const version = 'PWA upgrade test';
 const files = new Map(await Promise.all(['index.html', ...assets].map(async file=>[file,await readFile(join(directory,file))])));
 const firstEntry = assets.find(file=>/^index-[a-f0-9]{20}\.html$/.test(file));
 assert.deepEqual(files.get(firstEntry), files.get('index.html'), 'Offline entry must match the published page');
-const updatedPage = Buffer.from(files.get('index.html').toString('utf8').replace('<title>','<title>'+version+' · '));
+const firstPage = files.get('index.html').toString('utf8');
+const firstWorker = firstPage.match(/\.\/sw\.js\?build=[a-f0-9]{20}/)?.[0];
+assert.ok(firstWorker, 'Published page must identify its worker revision');
+// Simulate both changes made by the Pages builder when the page title changes.
+const secondWorker = './sw.js?build=' + secondHash;
+assert.notEqual(firstWorker, secondWorker);
+const updatedPage = Buffer.from(firstPage.replace('<title>','<title>'+version+' · ').replace(firstWorker,secondWorker));
 const secondEntry = `index-${createHash('sha256').update(updatedPage).digest('hex').slice(0,20)}.html`;
 const updatedFiles = new Map(files).set('index.html', updatedPage).set(secondEntry, updatedPage);
 updatedFiles.delete(firstEntry);
@@ -78,6 +84,7 @@ try {
   const page = await tab();
   await page.navigate(site);
   await page.wait('globalThis.__FORZERO__?.ready && Boolean(navigator.serviceWorker.controller)');
+  assert.equal(await page.evaluate('navigator.serviceWorker.controller.scriptURL'), new URL(firstWorker, site).href);
   const installability = await rpc('Page.getInstallabilityErrors',{},page.sessionId);
   assert.deepEqual(installability.installabilityErrors,[],'Chromium must find the Pages build installable');
   const manifest = await page.evaluate("fetch(new URL('manifest.json',location.href)).then(response=>response.json())");
@@ -126,6 +133,7 @@ try {
   await next.wait(`navigator.serviceWorker.getRegistration().then(async registration=>{
     const keys=await caches.keys();
     return registration.active?.state==='activated' && !registration.waiting &&
+      registration.active.scriptURL===${JSON.stringify(new URL(secondWorker,site).href)} &&
       keys.includes(${JSON.stringify(cache+secondHash)}) && !keys.includes(${JSON.stringify(cache+firstHash)}) &&
       keys.includes('unrelated-app-cache');
   })`);

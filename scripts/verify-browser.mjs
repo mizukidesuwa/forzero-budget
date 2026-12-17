@@ -1197,7 +1197,7 @@ try {
       document.getElementById('riderSkinRefineFace').click();
       await Promise.resolve();
       const manual = document.getElementById('riderSkinManualPrompt');
-      if (!manual?.readOnly || manual.value !== copied[3] || f.ui.riderSkinImport.value !== originalDraft)
+      if (!manual?.readOnly || manual.value !== copied[4] || f.ui.riderSkinImport.value !== originalDraft)
         throw Error('Manual prompt copying must keep the refinement draft intact');
       f.ui.riderSkinClear.click();
       if (document.getElementById('riderSkinManualPrompt')) throw Error('Stale prompt after clearing');
@@ -1207,16 +1207,16 @@ try {
       return [
         Array.from(selector.options, option => option.textContent),
         new Set(copied).size,
-        copied.slice(0, 3).every((prompt, index) => prompt.includes(selector.options[index].textContent)),
-        copied[3].includes('"id":"draft-qa"') && copied[4].includes('"id":"draft-qa"'),
-        f.ui.riderSkinImport.value === copied[2],
+        copied.slice(0, 4).every((prompt, index) => prompt.includes(selector.options[index].textContent)),
+        copied[4].includes('"id":"draft-qa"') && copied[5].includes('"id":"draft-qa"'),
+        f.ui.riderSkinImport.value === copied[3],
       ];
     } finally {
       if (originalClipboard) Object.defineProperty(navigator, 'clipboard', originalClipboard);
       else delete navigator.clipboard;
       f.ui.riderSkinImport.value = '';
     }
-  })()`), [['Low freedom', 'Medium freedom', 'High freedom'], 5, true, true, true]);
+  })()`), [['Very low freedom', 'Low freedom', 'Medium freedom', 'High freedom'], 6, true, true, true]);
   await evaluate(`(()=>{
     const f=__FORZERO__, r=f.race;
     globalThis.finishBackupTrial = time => {
@@ -2900,6 +2900,21 @@ try {
       })()`);
       assert.deepEqual(pausedControls,[true,'paused',true,true,false], 'Paused touch controls at ' + width);
       if (width === 844) {
+        // A landscape resize can queue more than one expensive GPU frame. Require
+        // uninterrupted racing before the first two-finger input. Never replay a touch.
+        await wait(`(async () => {
+          const {race,ui}=__FORZERO__;
+          if (race.phase!=='race') throw Error('Lost race during landscape resize');
+          if (race.paused) {
+            if (ui.callout.dataset.mode!=='paused') throw Error('Missing pause controls after resize');
+            ui.pause.click();
+            if (race.paused) throw Error('Could not resume the landscape race');
+          }
+          await globalThis.qaSceneReady();
+          if (race.paused) return false;
+          await globalThis.qaSceneReady();
+          return !race.paused && race.phase==='race' && innerWidth===844 && innerHeight===390;
+        })()`, 'Race did not settle after landscape resize');
         await verifyTouchRightToLeft();
         await verifyTouchSteering();
         await scaleHud(50, 50);

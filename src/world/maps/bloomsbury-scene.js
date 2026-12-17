@@ -8,7 +8,7 @@ import { buildStations } from './bloomsbury-stations.js';
 import { busFlags, routeNumber } from '../../data/bloomsbury-traffic.js';
 import { quadContains, wilkinsIds } from '../../data/bloomsbury-wilkins.js';
 import { localModel } from '../assets/index.js';
-import { courseFrame, foliage, offsetVertex, road, scenery, treeSites, addLampSite, plate, namedSign } from '../geometry.js';
+import { courseFrame, finishSolidModels, foliage, offsetVertex, road, scenery, treeSites, addLampSite, plate, namedSign } from '../geometry.js';
 import { buildEngineering } from './bloomsbury-engineering.js';
 import { drawBlocks } from './bloomsbury-facades.js';
 import { buildGround, elevation } from './bloomsbury-terrain.js';
@@ -20,6 +20,7 @@ import { buildWilkins } from './bloomsbury-wilkins.js';
 function plantTrees(layout){
   const palette=['#739452','#749c5f','#668947','#739056','#96a655'];
   for(const [i,[x,z]] of survey.trees.entries()){
+    finishSolidModels();
     if(quadContains(x,z)||layout.paved(x,z,.4)||layout.buildingAt(x,z,.8))continue;
     const y=elevation(x,z),s=.84+((i*97)%17)/34, h=5.68*s;
     const central=Math.hypot(x,z)<360;
@@ -112,15 +113,19 @@ function flagStops(){
 }
 
 /** @param {Layout} layout */
-export function buildLondon(layout) {
+export function* buildLondon(layout) {
   buildGround();
-  drawBlocks(layout.lots.filter(({block:{id}})=>!wilkinsIds.has(id) && id!==engineering.front &&
+  yield* drawBlocks(layout.lots.filter(({block:{id}})=>!wilkinsIds.has(id) && id!==engineering.front &&
     !campusIds.has(id) && !stationBlocks.has(id)),layout.lines);
+  yield;
   streets(layout);
   flagStops();
   plantTrees(layout);
+  yield;
   buildWilkins();
+  finishSolidModels();
   buildEngineering();
   buildCampus(layout);
+  finishSolidModels();
   buildStations(layout);
 }
