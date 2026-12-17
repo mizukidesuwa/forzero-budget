@@ -353,10 +353,26 @@ assert.ok(scenery.indices.length > 100 && scenery.vertices.every(Number.isFinite
 const packDir = resolve(root, releaseMapDirectory);
 assert.deepEqual(releaseMapPacks, ['tai-tam-tuk.json'], 'Player downloads must contain only the official Hong Kong map');
 const hongKong = JSON.parse(files.get('tai-tam-tuk.json'));
-assert.deepEqual([hongKong.id, hongKong.mapRevision], ['tai-tam-tuk','4']);
-// Revision 3 (4.1.0) is still installed in existing libraries. Keep its four
-// course definitions and access points, while revision 4 owns its own records.
-const { roads, courses, spawn, resetPoints, courierSites } = hongKong;
+assert.deepEqual([hongKong.id, hongKong.mapRevision], ['tai-tam-tuk','5']);
+// Compare the original gates and the landmarks they serve against the
+// unchanged revision 3 digest. Only the new intermediate gates are omitted.
+const { roads, spawn, resetPoints } = hongKong;
+const coastGates = ['北湾坡道', '东崖直道', '西脊弯道'];
+const forestGates = ['松林山脊', '北坡林径', '西坡林径'];
+const addedGates = [
+  [...coastGates, ...forestGates, '蕨谷', '西湾林隙', '棕榈湾南坡', '回坝路'],
+  coastGates, forestGates, [],
+];
+const courses = hongKong.courses.map((course, i) => {
+  const added = addedGates[i];
+  assert.deepEqual(course.gates.filter(g => added.includes(g.name)).map(g => g.name).sort(), [...added].sort());
+  return { ...course, gates: course.gates.filter(g => !added.includes(g.name)) };
+});
+const courierSites = hongKong.courierSites.map(site => {
+  const i = courses.findIndex(course => course.id === site.courseId);
+  const gate = hongKong.courses[i].gates[site.gateIndex];
+  return { ...site, gateIndex: courses[i].gates.indexOf(gate) };
+});
 assert.equal(createHash('sha256').update(JSON.stringify([roads,courses,spawn,resetPoints,courierSites])).digest('hex'),
   '1b39fe3ffaef574739895075304d82d9fd08c2a2dffb9415e873acb616596be1', 'Tai Tam revision 3 route and station continuity');
 {

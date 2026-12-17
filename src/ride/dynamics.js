@@ -236,7 +236,8 @@ export function wheelDynamics(b, s) {
   const assistedLock = clamp((brakeDemand * 9.4 / Math.max(1, s.front) - .86) * 1.6, 0, 1);
   const lock = mix(assistedLock, clamp((Math.max(frontUse, rearUse) - axleRules.lockThreshold) * 2, 0, 1), speedBlend);
   b.brakeLock = mix(b.brakeLock ?? 0, lock * assist.brakeLock, blend(21, dt));
-  const frontDemand = mix(brakeDemand * (.55 + angle * .45), frontUse, speedBlend) + b.brakeLock * .16;
+  // A rear lock should not spend the front contact's remaining grip.
+  const frontDemand = mix(brakeDemand * (.55 + angle * .45) + b.brakeLock * .16, frontUse, speedBlend);
   const driveSlip = trailPower(b, s.loose, rearPower);
   const rearDemand = mix(brakeDemand * (.43 + b.frontLoad * .29), rearUse, speedBlend) + rearPower * .62 +
     (b.powerSlip ?? 0) + (s.boosting ? .19 * Math.abs(b.steering) : 0);

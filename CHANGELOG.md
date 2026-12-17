@@ -1,5 +1,13 @@
 # 更新日志（CHANGELOG）
 
+## 6.0.5 · 香港赛道与漂移
+
+- 香港大潭山海综合耐力赛、海滨公路竞速、柏架山林道速降分别增加 10、3、3 道检查门，重点覆盖盘山折返、林道和南岬。仍可压草切弯、漂移出弯。抽水站跨线天桥、原有门位、奖牌门槛与八个闪送站位置不变。内置香港地图更新至修订 5，成绩按修订区分。
+- 进阶与专业驾驶降低了大角度漂移的速度损失。轻点 S 或触屏刹车踏板仍能细调刹力，持续按住时制动力建立更快。制动请求提高 6%，受轮胎抓地与抱死约束。标准驾驶、发动机动力和限速保持不变。
+- 香港单人和三对手比赛四线双向均完赛。此前能整段绕过山路的四条走线均漏门，另测三条长赛道的 12 组双向压草切弯，均按序过门且无复位。原厂摩托在五条赛道做 18 组晴雨键盘模拟，每档 1120 次试跑，进阶和专业各组最快成绩均优于标准。另 8 组天桥补测中，专业有两组雨天最快用时比标准多 0.0014 和 0.0379 秒。
+- 地图源与检查见 `scripts/{generate-tai-tam-tuk,verify-map-packages}.mjs`、`src/world/maps/packs/tai-tam-tuk.json`、`src/render/ridgelines.js`。保留原道路、旧门和闪送位置的校验摘要，排除新门后按旧序号核对。驾驶改动见 `src/data/{ride-controls,dynamics}.js`、`src/ride/{physics,dynamics}.js`，未修改驾驶基线。
+- `node scripts/verify-all.mjs --file=src/data/ride-controls.js --file=src/data/dynamics.js --file=src/ride/dynamics.js --file=src/ride/physics.js --summary` 9 项通过，含 lint、typecheck、build。`node scripts/verify-all.mjs --checks=map-packages,phone,career,tai-tam-tuk,ride-controls,runtime-architecture,runtime-parity,terrain-transition,deterministic-race,replay-record,save,data,online --summary` 13 项通过。`node scripts/verify-all.mjs --skip-build --checks=six-art,assets,map-assets-perf,render-visibility,rider-skins --summary` 5 项通过。`node scripts/verify-all.mjs --skip-build --check=player-performance --summary` 独立复测通过。
+
 ## 6.0.4 · 漂移与反打
 
 - 进阶和专业驾驶中，轻带刹车转向时后轮更容易甩出。反打时前轮更早改变实际走线，草地也会拖慢横滑。入弯过快或持续猛给油仍可能滑出弯道。四种车沿用原有动力与限速。

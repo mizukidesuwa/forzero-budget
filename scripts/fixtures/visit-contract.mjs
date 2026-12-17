@@ -3,7 +3,7 @@
  * @param {boolean} alternate */
 export function visitContract(alternate=false) {
   const place=alternate ? {mapId:'whut',mapRevision:'whut-1',landmarkId:'canteen'} :
-    {mapId:'tai-tam-tuk',mapRevision:'4',landmarkId:'pump-hall'};
+    {mapId:'tai-tam-tuk',mapRevision:'5',landmarkId:'pump-hall'};
   const conversation='qa';
   return {
     format:'forzero-story',schemaVersion:2,id:'qa-visit',version:alternate?'2':'1',
