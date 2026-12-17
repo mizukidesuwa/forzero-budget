@@ -65,6 +65,7 @@ export function createOnlineRoomRulesForm(ui, change) {
   }
 
   function reportRange() {
+    ui.onlineRaceRules.open=true;
     if (!min.reportValidity() || !max.reportValidity()) return;
     max.setCustomValidity(translate(budgetError));
     max.reportValidity();
@@ -88,14 +89,16 @@ export function createOnlineRoomRulesForm(ui, change) {
 
   function show(state, {busy,hostEdits,district,allRound}) {
     if (state && !setup) {
-      setup={inputs:controls.map(node=>[node.value,node.checked]),environmentOpen:environment.open};
+      setup={inputs:controls.map(node=>[node.value,node.checked]),environmentOpen:environment.open,rulesOpen:ui.onlineRaceRules.open};
       ui.onlineLobbyRules.append(fields);
+      ui.onlineRaceRules.open=false;
       environment.open=false;
     } else if (!state && setup) {
       ui.onlineSetupRules.append(fields);
       alternateFixed.remove();
       controls.forEach((node,index)=>{ [node.value,node.checked]=setup.inputs[index]; });
       environment.open=setup.environmentOpen;
+      ui.onlineRaceRules.open=setup.rulesOpen;
       setup=null;
       lastBudget='';
       lastSky='';

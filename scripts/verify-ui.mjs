@@ -326,7 +326,9 @@ try {
     return [during, u.travel.disabled];
   })()`), [true, false], 'Closing the garage must restore travel before the next animation frame');
   await evaluate("click('onlineButton')");
-  assert.ok(await evaluate("visible('#onlineJoin') && visible('#onlineCreate') && fits()"));
+  assert.ok(await evaluate(`visible('#onlineCreateTab') && visible('#onlineJoinTab') && u.onlineCreateTab.disabled &&
+    visible('#onlineJoin') && visible('#onlineHostInput') && visible('#onlineCodeInput') && !visible('#onlineCreate') && fits()`),
+  'Offline clients open the join tab with both multiplayer entries visible');
   await capture('online');
   await evaluate("click('onlineClose','medalButton')");
   assert.ok(await evaluate("visible('#medalSections') && fits()"));

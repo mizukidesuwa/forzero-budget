@@ -344,6 +344,20 @@ export function onlineCourseChoices(campus) {
   return availableCourses(campus).filter(event => supported.includes(event.networkRevision ? 'network' : event.seed ? 'seed' : 'fixed'));
 }
 
+/** @param {string} code */
+export function onlineCourseFromCode(code) {
+  const resolved = resolveRouteRef(code.trim(), {
+    coursesByCampus, makeSeedCourse, networkFor: networkForCampus, makeNetworkCourse,
+  });
+  if (!resolved?.route || resolved.mapRevision !== mapDefinition(resolved.route.campus)?.mapRevision) {
+    throw new Error('路线码无效或地图不符。');
+  }
+  if (!mapDefinition(resolved.route.campus)?.online.includes(resolved.route.source)) {
+    throw new Error('当前地图不支持该联机路线类型。');
+  }
+  return resolved.event;
+}
+
 /** @param {any} route */
 export function findOnlineCourse(route) {
   checkOnlineMap(route);
@@ -886,6 +900,7 @@ export function createOnlineSessionEngine({
    *   hostLease?: any,
    *   format: string,
    *   rulesSettings?: Record<string, unknown>,
+   *   selectedCourse?: any,
    *   selectedDistrictScene?: any,
    *   selectedDistrictRef?: any,
    * }} params
@@ -898,6 +913,7 @@ export function createOnlineSessionEngine({
     hostLease = null,
     format,
     rulesSettings = {},
+    selectedCourse = null,
     selectedDistrictScene = null,
     selectedDistrictRef = null,
   }) {
@@ -908,7 +924,7 @@ export function createOnlineSessionEngine({
     let session;
     try {
       const race = host.getRace();
-      const event = race.event;
+      const event = !code && selectedCourse ? selectedCourse : race.event;
       const district = format === districtChaseRules.format;
       const entry = {
         ...profilePayload(),
@@ -918,7 +934,8 @@ export function createOnlineSessionEngine({
         districtChase: true,
         vehicleContact: true,
       };
-      let routeEvent = onlineCourseChoices(event.campus).some(item => item.id === event.id) ? event : coursesByCampus[event.campus][0];
+      let routeEvent = selectedCourse || onlineCourseChoices(event.campus).some(item => item.id === event.id)
+        ? event : coursesByCampus[event.campus][0];
       if (!code && district && selectedDistrictScene) {
         routeEvent = coursesByCampus[selectedDistrictScene.mapId].find((/** @type {any} */ course) => course.id === selectedDistrictScene.courseId);
       } else if (!code && format === 'random') {

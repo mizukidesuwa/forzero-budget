@@ -18,8 +18,9 @@ import { coursesByCampus } from '../world/scene-builder.js';
 import { knownTraffic } from '../world/traffic.js';
 import { courseTitle, message, translate } from '../ui/language.js';
 import { onlineNoticeLabel } from '../ui/presentation-text.js';
+import { createRoomInvite } from './room-invite.js';
 import {
-  ONLINE_FORMAT, ONLINE_VEHICLE_RULE, hasOnlineCourse, onlineCourseChoices, onlineDataLinks,
+  ONLINE_FORMAT, ONLINE_VEHICLE_RULE, hasOnlineCourse, onlineCourseChoices, onlineCourseFromCode, onlineDataLinks, onlineRoutePayload,
   onlinePeerLatency, onlinePlayerSkin, onlineTuningRemainingSec, onlineVehicleForSession,
   tuningRidersMissing,
 } from './room-session.js';
@@ -41,52 +42,6 @@ export function saveOnlineHost(value) {
     if (trimmed) getStorage()?.setItem(ONLINE_HOST_KEY, trimmed);
     else getStorage()?.removeItem(ONLINE_HOST_KEY);
   } catch {}
-}
-
-export function normalizeOnlineHost(raw) {
-  const text = (raw ?? '').trim();
-  if (!text) return '';
-  const hasScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(text);
-  const stripped = hasScheme ? text : text.replace(/\/.*$/, '');
-  const needsPort = !hasScheme && !/:\d+$/.test(stripped) &&
-    (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(stripped) || /^\[[^\]]+\]$/.test(stripped) || stripped.toLowerCase() === 'localhost');
-  const candidate = hasScheme ? text : 'http://' + stripped + (needsPort ? ':8787' : '');
-  let parsed;
-  try { parsed = new URL(candidate); }
-  catch { throw new Error('房主地址格式无效，例如 26.1.2.3 或 192.168.1.5:8787。'); }
-  if (!/^https?:$/.test(parsed.protocol)) throw new Error('房主地址仅支持 http 或 https。');
-  return parsed.origin;
-}
-
-async function copyOnlineText(text) {
-  try {
-    if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(text); return true; }
-  } catch {}
-  try {
-    const box = document.createElement('textarea');
-    box.value = text;
-    box.setAttribute('readonly', '');
-    box.style.cssText = 'position:fixed;opacity:0;pointer-events:none';
-    document.body.append(box);
-    box.select();
-    const ok = document.execCommand('copy');
-    box.remove();
-    return ok;
-  } catch { return false; }
-}
-
-function onlineInviteLink(session) {
-  const hash = '#room=' + session.state.code;
-  if (session.ownedHost && session.hostAddresses?.length) return session.hostAddresses[0].url + '/' + hash;
-  if (session.origin) return session.origin + '/' + hash;
-  if (onlineSite()) {
-    const url = new URL(location.href);
-    const localHost = url.hostname === '127.0.0.1' || url.hostname === 'localhost' || url.hostname === '[::1]';
-    if (localHost && session.hostAddresses?.length) return session.hostAddresses[0].url + '/' + hash;
-    url.hash = 'room=' + session.state.code;
-    return url.href;
-  }
-  return session.state.code;
 }
 
 function roomBudgetLabel(state) {
@@ -123,6 +78,22 @@ function playerGearSummary(player, rule) {
  * Thin browser DOM adapter for the online lobby dialog, tuning banner, and district replay archive.
  */
 export function createOnlineRoomDialog({ ui, districtReplayUi, roomRulesForm, engine, getApp, isAppMode, onJoin }) {
+  let lastRoom, lastRoute, routeChanged = false;
+  const showInvite = createRoomInvite(ui);
+  const canHost = () => isAppMode() || (onlineSite() && !location.hostname.endsWith('.github.io'));
+
+  function selectTab(join) {
+    ui.onlineCreatePanel.hidden = join;
+    ui.onlineJoinForm.hidden = !join;
+    ui.onlineCreateTab.setAttribute('aria-pressed', String(!join));
+    ui.onlineJoinTab.setAttribute('aria-pressed', String(join));
+  }
+
+  function toggleRoute(open) {
+    ui.onlineLobbyRoute.hidden = !open;
+    ui.onlineChangeRoute.setAttribute('aria-expanded', String(open));
+  }
+
   function showMessage(msg) {
     getApp().setText(ui.onlineStatus, onlineNoticeLabel(msg));
   }
@@ -235,7 +206,7 @@ export function createOnlineRoomDialog({ ui, districtReplayUi, roomRulesForm, en
     const phase = session?.state.phase;
     const inProgress = phase === 'race' || phase === 'between' || phase === 'tuning';
     const format = session?.state.format ?? ui.onlineFormat.value;
-    recordingRow.hidden = !(format === 'chase' || format === districtChaseRules.format);
+    recordingRow.hidden = (!session && !ui.onlineJoinForm.hidden) || !(format === 'chase' || format === districtChaseRules.format);
     recording.disabled = inProgress;
     const records = engine.listDistrictReplays();
     archive.hidden = !records.length || inProgress;
@@ -276,16 +247,62 @@ export function createOnlineRoomDialog({ ui, districtReplayUi, roomRulesForm, en
     if (select.value !== campus) select.value = campus;
   }
 
-  function populateLobbyCourses(campus, currentId) {
+  let setupCourse = null;
+
+  function populateLobbyCourses(campus, current) {
     ui.onlineLobbyCourse.replaceChildren();
-    for (const event of onlineCourseChoices(campus)) {
+    const choices = onlineCourseChoices(campus);
+    if (current && !choices.some(event => event.id === current.id)) choices.push(current);
+    for (const event of choices) {
       const opt = document.createElement('option');
       opt.value = event.id;
-      opt.textContent = courseTitle(event);
+      opt.textContent = courseTitle(current?.id === event.id ? current : event);
       ui.onlineLobbyCourse.append(opt);
     }
-    if (currentId && Array.from(ui.onlineLobbyCourse.options).some(o => o.value === currentId)) {
-      ui.onlineLobbyCourse.value = currentId;
+    if (current) ui.onlineLobbyCourse.value = current.id;
+  }
+
+  function showRouteFields(session, editable, busy, random) {
+    const fields = ui.onlineRouteFields;
+    ui.onlineChangeRoute.hidden = !session || !editable;
+    if (!editable) toggleRoute(false);
+    if (fields.parentElement !== (session ? ui.onlineLobbyRoute : ui.onlineCreatePanel)) {
+      if (session) ui.onlineLobbyRoute.append(fields);
+      else ui.onlineSetupRules.before(fields);
+      ui.onlineRouteCode.value = '';
+      setupCourse = null;
+    }
+    fields.hidden = !editable;
+    if (!editable) return;
+    if (!session && !setupCourse) {
+      const event = worldState.race.event;
+      const choices = onlineCourseChoices(event.campus);
+      setupCourse = choices.some(item => item.id === event.id) ? event : choices[0];
+    }
+    const current = session ? (hasOnlineCourse(session) ? session.course : null) : setupCourse;
+    const campus = session?.state.route?.campus ?? current?.campus ?? getActiveCampus();
+    populateLobbyMaps(campus);
+    populateLobbyCourses(campus, current);
+    ui.onlineLobbyCourse.parentElement.hidden = ui.onlineRouteCode.parentElement.hidden = random;
+    ui.onlineLobbySeed.hidden = !session || !mapDefinition(campus)?.online.includes('seed');
+    for (const control of fields.querySelectorAll('select,input,button')) control.disabled = busy || !current;
+  }
+
+  function importRoute() {
+    try {
+      const course = onlineCourseFromCode(ui.onlineRouteCode.value);
+      ui.onlineRouteCode.value = '';
+      if (engine.getRoom()) void engine.hostUpdateConfig({ route: onlineRoutePayload(course) });
+      else {
+        setupCourse = course;
+        engine.setNotice('路线代码已选中。');
+        render();
+      }
+      return true;
+    } catch (error) {
+      engine.setNotice(error.message);
+      ui.onlineRouteCode.focus();
+      return false;
     }
   }
 
@@ -336,7 +353,25 @@ export function createOnlineRoomDialog({ ui, districtReplayUi, roomRulesForm, en
     ui.onlineSetup.hidden = Boolean(session);
     const hasHost = Boolean(ui.onlineHostInput.value.trim());
     const isStaticPages = !platform.localServices || location.hostname.endsWith('.github.io');
-    const canCreate = onlineAppMode || (onlineSite() && !isStaticPages);
+    const canCreate = canHost();
+    if (lastRoom !== session || lastRoute?.code !== state?.route?.code) {
+      routeChanged = Boolean(session && lastRoom === session && ['lobby','between'].includes(state.phase));
+      if (lastRoom !== session) {
+        ui.onlineHostControls.open = ui.onlineReadOnly.open = false;
+        if (session) ui.onlineActions.before(ui.onlineStatus);
+        else ui.onlineSetup.after(ui.onlineStatus);
+        ui.onlineDialog.scrollTop = 0;
+      }
+      // A map change picks its first course. Keep the picker open for the next choice.
+      if (lastRoom !== session || lastRoute?.campus === state?.route?.campus) toggleRoute(false);
+      lastRoom = session;
+      lastRoute = state?.route;
+    }
+    getApp().setText(ui.onlineHeading, session ? '联机大厅' : '联机骑行');
+    ui.onlineCreateTab.disabled = busy || !canCreate;
+    showInvite(session);
+    ui.onlineJoinTab.disabled = busy;
+    showRouteFields(session, !district && (session ? canConfig : canCreate), busy, !session && format === 'random');
     const canJoin = hasHost || (onlineSite() && !onlineAppMode && !isStaticPages);
     ui.onlineCreate.disabled = busy || !canCreate || !window.RTCPeerConnection;
     ui.onlineCreate.title = !canCreate
@@ -367,10 +402,13 @@ export function createOnlineRoomDialog({ ui, districtReplayUi, roomRulesForm, en
     const weather = knownWeather(state.weather);
     const venue = session.course ? courseTitle(session.course) : translate('载入赛道');
     const time=state.sky ? clockText(state.sky.minute)+' '+(state.sky.period==='fixed'?translate('固定时刻'):state.sky.period+' min')+' · ' : '';
-    getApp().setText(ui.onlineTitle, translate(ONLINE_FORMAT[state.format]) + ' ' + venue + ' ' + time +
-      translate(state.sky && weather==='day'?'晴天':weatherChoices[weather].name));
+    const mapName = mapDefinition(state.route?.campus)?.display.name;
+    getApp().setText(ui.onlineTitle, [mapName && translate(mapName), venue].filter(Boolean).join(' · '));
+    getApp().setText(ui.onlineFormatInfo, [translate(ONLINE_FORMAT[state.format]), translate(ONLINE_VEHICLE_RULE[rule]),
+      time + translate(state.sky && weather==='day'?'晴天':weatherChoices[weather].name)].join(' · '));
     getApp().setText(ui.onlineCode, state.code);
     const activeVeh = onlineVehicleForSession(session);
+    getApp().setText(ui.onlineMyVehicle, translate(vehicleChoices[activeVeh].name));
     const { tyres, gears, brakes } = worldState.race.bike;
     const wSpd = state.windSpeed ?? 0;
     const wLabel = wSpd > 0 ? `${translate(WIND_LABELS[state.windDir ?? 0] || '风')} ${Number(wSpd).toFixed(1)}m/s` : translate('无风');
@@ -397,57 +435,64 @@ export function createOnlineRoomDialog({ ui, districtReplayUi, roomRulesForm, en
         : translate(vehicleChoices[activeVeh].name);
       getApp().setText(ui.onlineBike, message`${translate(ONLINE_VEHICLE_RULE[rule])} 我的配置：${build} ${ruleTags}`);
     }
-    let hostHint = '';
-    if ((session.ownedHost || !session.origin) && session.hostAddresses?.length) {
-      const addresses = session.hostAddresses.slice(0, 3).map(item => message`${item.address}:${item.port}（${translate(item.label)}）`).join(' / ');
-      hostHint = message`房主地址 ${addresses}`;
-    } else if (session.origin) {
-      hostHint = message`已连主机 ${session.origin.replace(/^https?:\/\//, '')}`;
-    }
-    ui.onlineHostHint.hidden = !hostHint;
-    getApp().setText(ui.onlineHostHint, hostHint);
 
     ui.onlineHostControls.hidden = !canConfig;
-    ui.onlineLobbyCampus.closest('.online-rules-grid').hidden=district;
-    if (canConfig && !district) {
-      const routeCampus = state.route?.campus ?? getActiveCampus();
-      populateLobbyMaps(routeCampus);
-      populateLobbyCourses(routeCampus, state.route?.id);
-      ui.onlineLobbyCampus.disabled = ui.onlineLobbyCourse.disabled = busy;
-      if (ui.onlineLobbySeed) {
-        const seeded = mapDefinition(routeCampus)?.online.includes('seed');
-        ui.onlineLobbySeed.hidden = !seeded;
-        ui.onlineLobbySeed.disabled = busy || !seeded;
-      }
-    }
+    ui.onlineReadOnly.hidden = canConfig;
+    const info = canConfig ? ui.onlineHostControls : ui.onlineReadOnly;
+    if (ui.onlineRuleSummary.parentElement !== info) info.append(ui.onlineRuleSummary);
 
     const nextHunterId = isOnlineChaseRoom(session) ? onlineChaseNextHunterId(state) : null;
+    const capacity = district ? districtChaseRules.players : 4;
+    getApp().setText(ui.onlineMemberCount, state.players.length + ' / ' + capacity);
+    const expanded = new Set([...ui.onlinePlayers.querySelectorAll('details[open]')].map(item => item.dataset.rider));
     const roster = state.players.map(player => {
       const row = document.createElement('li');
       const peer = session.peers.get(player.id);
       const connected = player === self || (peer?.pc.connectionState === 'connected' && peer.channel?.readyState === 'open');
       const readyLabel = !player.online ? '重连中' : !connected ? '建连中' :
         tuning ? (player.ready ? '改装完成' : '改装中') :
-        (player.ready && waiting ? '已准备' : '已连接');
+        waiting ? (player.ready ? '已准备' : '未准备') : '已连接';
       const chaseRoleLabel = nextHunterId ? (player.id === nextHunterId ? '捉人者' : '逃跑者') : '';
       const skinLabel = player.skinId && player.skinId !== 'default'
         ? message`皮肤：${onlinePlayerSkin(session.remoteSkins, player)?.label || player.skinId}` : '';
       const locked = state.phase === 'race' ? state.round?.builds?.[player.id] : null;
       const display = locked ? { ...player, vehicle: locked.vehicle, bike: locked.parts, tuning: locked.parts } : player;
-      row.textContent = [
-        player.name + (player === self ? translate('（你）') : ''),
-        player.id === state.host ? translate('房主') : '',
-        chaseRoleLabel ? translate(chaseRoleLabel) : '',
-        translate(readyLabel), playerGearSummary(display, rule), skinLabel,
-      ].filter(Boolean).join(' ');
+      const name = document.createElement('span');
+      name.className = 'online-name';
+      name.textContent = player.name + (player === self ? translate('（你）') : '');
+      const roles = document.createElement('small');
+      roles.textContent = [player.id === state.host && translate('房主'), chaseRoleLabel && translate(chaseRoleLabel)].filter(Boolean).join(' · ');
+      name.append(roles);
+      const gear = document.createElement('details');
+      gear.className = 'online-gear';
+      gear.dataset.rider = player.id;
+      gear.open = expanded.has(player.id);
+      const vehicle = document.createElement('summary');
+      vehicle.textContent = translate(vehicleChoices[knownVehicle(rule === 'any' ? display.vehicle : rule)].name);
+      gear.append(vehicle, [playerGearSummary(display, rule), skinLabel].filter(Boolean).join(' · '));
+      row.append(name, gear);
       if (player !== self) {
         const label = document.createElement('span');
         label.className = 'online-peer-latency';
         label.dataset.latencyPeer = player.id;
         row.append(label);
       }
+      const status = document.createElement('span');
+      status.className = 'online-state';
+      if (player.online && connected && (waiting || tuning)) {
+        status.classList.toggle('ready', player.ready);
+        status.classList.toggle('tuning', tuning && !player.ready);
+      }
+      status.textContent = translate(readyLabel);
+      row.append(status);
       return row;
     });
+    if (state.phase === 'lobby' && roster.length < capacity) {
+      const vacancy = document.createElement('li');
+      vacancy.className = 'online-vacancy';
+      vacancy.textContent = translate('等待玩家加入');
+      roster.push(vacancy);
+    }
     ui.onlinePlayers.replaceChildren(...roster);
     updateLatency(session, performance.now());
     ui.onlineReady.hidden = !(waiting || tuning);
@@ -463,6 +508,18 @@ export function createOnlineRoomDialog({ ui, districtReplayUi, roomRulesForm, en
     ui.onlineGarage.hidden = state.phase === 'race';
     ui.onlineGarage.disabled = busy || (waiting && Boolean(self?.ready));
     ui.onlineInvite.hidden = state.phase !== 'lobby';
+    ui.onlineInvite.classList.toggle('primary', state.players.length === 1);
+    ui.onlineReady.classList.toggle('primary', !self?.ready && !ui.onlineReady.disabled);
+    ui.onlineStart.classList.toggle('primary', !ui.onlineStart.disabled);
+    const pending = state.players.filter(p => !p.ready);
+    if (!waiting || self?.ready) routeChanged = false;
+    const count = message`已准备 ${state.players.length - pending.length}/${state.players.length}`;
+    const reason = !pending.length ? translate(isHost ? '全员已准备，可以发车。' : '等待房主发车。') :
+      self?.ready ? message`等待 ${pending.map(player => player.name).join(' / ')} 准备` : '';
+    const readyToCheck = hasOnlineCourse(session) && session.clockReady && state.players.length > 1 &&
+      linked === state.players.length - 1 && state.players.every(player => player.online);
+    getApp().setText(ui.onlineProgress, waiting ? [count, routeChanged ? translate('赛道已更换，请重新准备。') :
+      readyToCheck && reason].filter(Boolean).join(' · ') : '');
     renderStandings(session);
     updateTuningBanner(session, performance.now());
     if (notice) return;
@@ -471,7 +528,7 @@ export function createOnlineRoomDialog({ ui, districtReplayUi, roomRulesForm, en
       tuning ? (ridersMissing ? '等待骑手重连后再发车。' : '去车库改装，全员完成后自动发车。') :
       state.phase === 'race' ? '本轮进行中。' : state.players.length < 2 ? '复制邀请链接或把房主地址发给好友。' :
       linked !== state.players.length - 1 ? '正在建立骑手间连接…' : district && state.phase === 'between' ? '双方交换角色，准备后开始下一轮。' :
-      '准备前可改车。';
+      self?.ready || routeChanged ? '' : '准备前可改车。';
     getApp().setText(ui.onlineStatus, guidance);
   }
 
@@ -483,6 +540,9 @@ export function createOnlineRoomDialog({ ui, districtReplayUi, roomRulesForm, en
     if (!session && (worldState.hooks.getPendingCampus?.() || phase === 'race' || phase === 'count')) return;
     app.clearInput();
     if (!session) {
+      setupCourse = null;
+      selectTab(!canHost() || Boolean(ui.onlineCodeInput.value));
+      ui.onlineRouteCode.value = '';
       app.setPriorTimestamp(undefined);
       roomRulesForm.showSky(getPreferences());
       ui.onlineWindMode.value = knownWindMode(getPreferences().windMode);
@@ -499,6 +559,7 @@ export function createOnlineRoomDialog({ ui, districtReplayUi, roomRulesForm, en
     }
     render();
     ui.onlineDialog.showModal();
+    if (!session && !ui.onlineJoinForm.hidden && ui.onlineCodeInput.value) ui.onlineJoin.focus({preventScroll:true});
   }
 
   function bindEvents() {
@@ -516,7 +577,11 @@ export function createOnlineRoomDialog({ ui, districtReplayUi, roomRulesForm, en
     const hostParam = params.get('host');
     if (/^[A-Z2-9]{8}$/.test(invite ?? '')) ui.onlineCodeInput.value = invite;
     if (hostParam) ui.onlineHostInput.value = hostParam;
+    else if (ui.onlineCodeInput.value && onlineSite()) ui.onlineHostInput.value = location.origin;
     else if (!onlineSite()) ui.onlineHostInput.value = loadOnlineHost();
+    ui.onlineCreateTab.addEventListener('click', () => { selectTab(false); engine.setNotice(''); render(); });
+    ui.onlineJoinTab.addEventListener('click', () => { selectTab(true); engine.setNotice(''); render(); });
+    ui.onlineChangeRoute.addEventListener('click', () => toggleRoute(ui.onlineLobbyRoute.hidden));
     ui.onlineHostInput.addEventListener('input', render);
     ui.onlineFormat.addEventListener('change', render);
     ui.onlineButton.addEventListener('click', show);
@@ -526,7 +591,12 @@ export function createOnlineRoomDialog({ ui, districtReplayUi, roomRulesForm, en
       if (!engine.getRoom()) getApp().setPriorTimestamp(undefined);
       getApp().focusStage();
     });
-    ui.onlineCreate.addEventListener('click', () => void onJoin());
+    ui.onlineRouteImport.addEventListener('click', importRoute);
+    ui.onlineCreate.addEventListener('click', () => {
+      const district = ui.onlineFormat.value === districtChaseRules.format;
+      if (!district && ui.onlineFormat.value !== 'random' && ui.onlineRouteCode.value.trim() && !importRoute()) return;
+      void onJoin(undefined, district ? null : setupCourse);
+    });
     ui.onlinePersonalRideMode.addEventListener('change', () => {
       if (!ui.onlinePersonalRideMode.disabled) getApp().setPersonalRideMode(ui.onlinePersonalRideMode.value);
       render();
@@ -539,9 +609,19 @@ export function createOnlineRoomDialog({ ui, districtReplayUi, roomRulesForm, en
     });
     ui.onlineLobbyCampus.addEventListener('change', () => {
       const campus = ui.onlineLobbyCampus.value;
+      ui.onlineRouteCode.value = '';
+      if (!engine.getRoom()) {
+        setupCourse = onlineCourseChoices(campus)[0];
+        return render();
+      }
       void engine.hostSelectCourse(campus, coursesByCampus[campus][0].id, false);
     });
     ui.onlineLobbyCourse.addEventListener('change', () => {
+      ui.onlineRouteCode.value = '';
+      if (!engine.getRoom()) {
+        setupCourse = onlineCourseChoices(ui.onlineLobbyCampus.value).find(event => event.id === ui.onlineLobbyCourse.value);
+        return render();
+      }
       void engine.hostSelectCourse(ui.onlineLobbyCampus.value, ui.onlineLobbyCourse.value, false);
     });
     ui.onlineLobbySeed.addEventListener('click', () => {
@@ -554,11 +634,6 @@ export function createOnlineRoomDialog({ ui, districtReplayUi, roomRulesForm, en
       if (session.state.phase === 'tuning' && self?.ready) await engine.lobbyCommand({ action: 'ready', ready: false });
       ui.onlineDialog.close();
       getApp().openSettings('bike');
-    });
-    ui.onlineInvite.addEventListener('click', async () => {
-      const href = onlineInviteLink(engine.getRoom());
-      const copied = await copyOnlineText(href);
-      engine.setNotice(copied ? '邀请链接已复制：' + href : '邀请链接 ' + href);
     });
     ui.onlineReady.addEventListener('click', () => {
       const session = engine.getRoom();

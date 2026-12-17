@@ -361,7 +361,8 @@ export function wheelDynamics(b, s) {
   b.rearLift = mix(b.rearLift ?? 0, clamp((-b.accel - support) * .085, 0, .34), blend(12, dt));
   const roll = chair ? Math.sign(inertia) * clamp((Math.abs(inertia) - 7.2) * .12, 0, .65) : 0;
   b.chairRoll = mix(b.chairRoll ?? 0, roll, blend(7, dt));
-  const tipping = v > 5 && (Math.abs(b.slideAngle) > assist.tipAngle ||
+  const tipAngle = rideMode === 'pro' && !chair ? rules.proTwoWheelTipAngle : assist.tipAngle;
+  const tipping = v > 5 && (Math.abs(b.slideAngle) > tipAngle ||
     (chair && Math.abs(b.chairRoll) > .45 && Math.abs(b.steering) > .9));
   b.tipTimer = tipping ? (b.tipTimer ?? 0) + dt : Math.max(0, (b.tipTimer ?? 0) - dt * 3);
   if (b.tipTimer >= rules.tipTime) recoverImpact(b, rules.slideRetention);

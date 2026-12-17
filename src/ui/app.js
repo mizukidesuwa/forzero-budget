@@ -64,7 +64,7 @@ import { knownTrafficPreference, raceTrafficTime, trialSkyTime, trialSunTime, tr
 import { prepareTraffic } from '../render/traffic.js';
 import {
   bindOnlineApp, findOnlineCourse, getOnlineAppMode, getOnlineChaseSnapshot, getOnlineChaseView, getOnlineRoom, initOnline,
-  onlinePlayerSkin, onlineRaceRank, onlineRiderPoses, renderOnline, tickOnline, triggerOnlineChaseCloak,
+  onlinePlayerSkin, onlineRaceRank, onlineRiderPoses, renderOnline, showOnlineDialog, tickOnline, triggerOnlineChaseCloak,
 } from '../online/client.js';
 import { onlineRoomRuleIds } from '../online/room-rules-ui.js';
 import { draftRenderSpan } from '../ride/drafting.js';
@@ -184,6 +184,10 @@ const ui = Object.fromEntries([
   'onlineButton','onlineDialog','onlineSetup','onlineLobby','onlineFormat','onlineCreate','onlineHostInput','onlineJoinForm','onlineCodeInput',
   'onlineJoin','onlineClose','onlineLeave','onlineTitle','onlineCode','onlinePlayers','onlineStanding','onlineRounds',
   'onlineHostControls','onlineLobbyCampus','onlineLobbyCourse','onlineLobbySeed','onlineTuningBanner','onlineGarage',
+  'onlineRouteFields','onlineRouteCode','onlineRouteImport',
+  'onlineHeading','onlineCreateTab','onlineJoinTab','onlineCreatePanel','onlineRaceRules','onlineLobbyRoute','onlineChangeRoute',
+  'onlineFormatInfo','onlineReadOnly','onlineRuleSummary','onlineMyVehicle','onlineMemberCount','onlineActions','onlineProgress','onlineInviteFallback',
+  'onlineAddress','onlineCustomAddress','onlineCopyIP','onlineCopyAddress',
   ...onlineRoomRuleIds,'settingsTuneBar','settingsTuneText','settingsTuneReady','settingsTuneSkip',
   'onlineInvite','onlineReady','onlineStart','onlineStatus','onlineLatency','onlineRank','onlineBike','onlineHostHint','onlineDistrictHelp','onlineDistrictRow','onlineDistrictScene',
   'onlineTag0','onlineTag1','onlineTag2','draftPill','weatherOverlay','settingsWeather','settingsWindSpeed','settingsWindDir','mapCompare','reviewMapButton','practiceExit',
@@ -1566,7 +1570,8 @@ async function run() {
       refreshBicycleModels();
       gpu.checkUpload();
       ready = true;
-      if(!restoring && preferences.resumeRide && !getOnlineRoom() && !pendingCampus) {
+      if (!restoring && ui.onlineCodeInput.value && !getOnlineRoom()) showOnlineDialog();
+      else if(!restoring && preferences.resumeRide && !getOnlineRoom() && !pendingCampus) {
         const stop=readStop(getStorage());
         if(stop && stop.map===getActiveCampus()) {
           if(resumeStop(race,stop))cameraRevision++;

@@ -726,22 +726,30 @@ function fitArm(shoulder, elbow, wrist, side, grip, bodyPose) {
 }
 
 // The sole under the ball of the foot stays on the upper pedal face as the shoe pitches.
-function fitEverydayBicycleLeg(parts, side, angle, bodyPose, foot = 0) {
+function fitEverydayBicycleLeg(parts, side, angle, bodyPose, foot, stride) {
   const thigh = parts.find(part => part.id.endsWith('_upper_leg'));
   const hip = thigh.from, knee = parts.find(part => part.id.endsWith('_lower_leg')).from;
   const ankle = parts.find(part => part.id.endsWith('_ankle')).to;
   const shoe = parts.find(part => part.id.endsWith('_shoe'));
-  return fitBicycleLeg(hip, knee, ankle, shoe, side, angle, bodyPose, foot);
+  return fitBicycleLeg(hip, knee, ankle, shoe, side, angle, bodyPose, foot, stride);
 }
 
-function fitImportedBicycleLeg(parts, side, angle, bodyPose, foot = 0) {
+function fitImportedBicycleLeg(parts, side, angle, bodyPose, foot, stride) {
   const chain = fittedChain(parts, side, false);
-  return chain ? fitBicycleLeg(chain.a, chain.b, chain.c, chain.end, side, angle, bodyPose, foot) : null;
+  return chain ? fitBicycleLeg(chain.a, chain.b, chain.c, chain.end, side, angle, bodyPose, foot, stride) : null;
 }
 
-function fitBicycleLeg(hip, knee, ankle, shoe, side, angle, bodyPose, foot) {
-  const pedal = lerpPoint(bicyclePedal(side, angle),[-.09,0,side*.23],foot);
-  const roll = shoe.roll + .12 * Math.sin(angle) - .07;
+function bicycleFootTarget(pedal, side, foot, stride) {
+  if (!foot) return pedal;
+  // As the bike rolls backwards, the planted foot moves forward relative to the frame.
+  const ground = stride == null ? [-.09, 0, side * .23] :
+    [-.12 + side * .19 * Math.sin(stride), .095 * Math.max(0, -side * Math.cos(stride)) - PEDAL_SIZE[1] / 2, side * .25];
+  return lerpPoint(pedal, ground, foot);
+}
+
+function fitBicycleLeg(hip, knee, ankle, shoe, side, angle, bodyPose, foot, stride) {
+  const pedal = bicycleFootTarget(bicyclePedal(side, angle), side, foot, stride);
+  const roll = mix(shoe.roll + .12 * Math.sin(angle) - .07, 0, stride == null ? 0 : foot);
   const contact = transform(placement(ORIGIN, 0, 0, roll), [shoe.size[0] * .18, -shoe.size[1] / 2, 0]);
   const center = subtract(add(pedal, [0, PEDAL_SIZE[1] / 2, 0]), contact);
   return fitLeg(hip, knee, ankle, shoe, roll, center, bodyPose);
@@ -917,8 +925,11 @@ export function movingPoweredSkinArms(skinSpec, rig, steering = 0, shape = new S
 
 export function movingParts(distance, steerTransform, grip = grips, rider, shape = new Shape()) {
   const spin = rider?.pedalPhase ?? (-distance / TYRE_RADIUS / WHEEL_TEETH_RATIO);
+  const foot = rider?.footStep ?? 0;
+  const stride = rider?.reversing ? -distance * TAU / 1.2 : null;
   const tuck = rider?.tuck ?? 0, stand = rider?.stand ?? 0;
-  const bob = .009 * Math.cos(spin * 2) + stand * .012 * Math.sin(spin);
+  const bob = .009 * Math.cos(spin * 2) + stand * .012 * Math.sin(spin)
+    + (stride == null ? 0 : foot * (.008 * Math.cos(2 * stride) - .035));
   const bodyPose = bicycleBodyTransform({ tuck, stand, bob, brakePitch: rider?.brakePitch, bodyRoll: rider?.bodyRoll,
     impact: rider?.impact });
   const standard = !rider?.skin || isEverydayRider(rider.skin);
@@ -930,7 +941,7 @@ export function movingParts(distance, steerTransform, grip = grips, rider, shape
       bodyPose, steerTransform, grip, spin, mode: 'bike', crankRadius: CRANK_RADIUS,
       fitArm: standard ? fitEverydayArm : fitImportedArm,
       fitLeg: (parts,side,angle,body) => (standard ? fitEverydayBicycleLeg : fitImportedBicycleLeg)(
-        parts,side,angle,body,rider?.footStep ?? 0),
+        parts,side,angle,body,foot,stride),
     });
     tubes?.draw(shape);
     return { shape, bodyPose };
@@ -943,8 +954,8 @@ export function movingParts(distance, steerTransform, grip = grips, rider, shape
   for (const side of [-1, 1]) {
     const a = spin + (side < 0 ? Math.PI : 0);
     const pedal = bicyclePedal(side, a);
-    const footAngle = .12 * Math.sin(a) - .07;
-    const shoePlacement = placement(add(pedal, [.037, .032, 0]), 0, 0, footAngle);
+    const footAngle = mix(.12 * Math.sin(a) - .07, 0, stride == null ? 0 : foot);
+    const shoePlacement = placement(add(bicycleFootTarget(pedal, side, foot, stride), [.037, .032, 0]), 0, 0, footAngle);
     const hip = transform(bodyPose, [-.222, .990, side * .109]);
     const ankle = transform(shoePlacement, [-.076, .048, 0]);
     const knee = bendLeg(hip, ankle);

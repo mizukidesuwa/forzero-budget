@@ -1,5 +1,12 @@
 # 更新日志（CHANGELOG）
 
+## 6.0.3 · 骑行与联机大厅
+
+- 自行车倒车时双脚交替蹬地，操作和速度不变。专业驾驶的两轮车放宽侧滑摔车判定，减少漂移中突然回正的情况（`src/render/{bicycle-presentation,pose-stream}.js`、`src/ride/models.js`、`src/{data,ride}/dynamics.js`）。
+- 联机分为创建、加入两个页签，比赛规则和环境设置可展开。建房和大厅都能选图或导入 R1 路线码。大厅显示成员、车型和准备进度，换线时提醒重新准备（`src/online/{room-dialog,room-session,room-rules-ui}.js`、`src/index.html`、`src/styles/online.css`）。
+- 房主地址可切换网络或手填，支持分别复制 IP、地址和邀请链接。打开邀请链接后直接显示加入页并填好房间信息（`src/online/{client,room-invite}.js`、`src/ui/app.js`、`src/data/english-text.js`）。
+- 本地通过 `npm run lint`、`npm run typecheck`、`npm run build` 和驾驶、骑手皮肤、运行时架构检查。临时验证了专业模式左右直角弯及双人联机换图发车，未更新基线。
+
 ## 6.0.2 · QSS 2 骑手皮肤与触屏加载优化
 
 - 打开「车库 → 骑手皮肤」，从人形、Q 版、动物、毛绒、机器人和异形六种基础模型中选一款，点「生成草稿」就能试穿。极低自由度只需填写外观参数，低、中、高仍可自由建模。旧版皮肤和提示词继续可用。
