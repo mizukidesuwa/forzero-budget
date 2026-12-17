@@ -1,12 +1,12 @@
 // @ts-check
 import { clamp, mix } from '../core/math.js';
-import { axleRules, chassis, cornerControl as corner, rideAssists, suspension, traction as rules } from '../data/dynamics.js';
+import { axleRules, chassis, rideAssists, suspension, traction as rules } from '../data/dynamics.js';
 import { terrainContactRules } from '../data/surfaces.js';
 
 /** @typedef {keyof typeof chassis} Vehicle
  * @typedef {import('../data/ride-controls.js').RideMode} RideMode
  * @typedef {{ travel:number, rate:number, contact:number, brakeUse:number }} Axle
- * @typedef {{front:Axle, rear:Axle, entry:number, turn:number, arc:number}} Suspension
+ * @typedef {{front:Axle, rear:Axle}} Suspension
  * @typedef {{vehicle:Vehicle, speed:number, throttle:number, brake:number, yawRate:number, steering:number,
  *  suspension?:Suspension, stand?:number, tuck?:number,
  *  heading:number, lean:number, slip:number, gripLoad?:number, skill?:string, powerSlip?:number, cadence?:number,
@@ -18,7 +18,7 @@ import { terrainContactRules } from '../data/surfaces.js';
  *  frontSlipAngle?:number, rearSlipAngle?:number, leftWheelSpeed?:number, rightWheelSpeed?:number, wheelTurn?:number}} Body
  * @typedef {{yaw:number, steer:number, dt:number, velocity:number, grounded:boolean, rideMode:RideMode,
  *   front:number, rear:number, previousSpeed:number, asymmetry:number, brake:boolean, gas:boolean,
- *   loose:boolean, gravity:boolean, wheelLoad:number, boosting:boolean}} Step
+ *   loose:boolean, grass:number, gravity:boolean, wheelLoad:number, boosting:boolean}} Step
  */
 /** @param {number} rate @param {number} dt */
 const blend = (rate, dt) => 1 - Math.exp(-rate * dt);
@@ -103,7 +103,6 @@ function spring(axle, gap, landing, transfer, stroke, omega, damping, dt) {
 export function updateSuspension(b, dt, springType, contact) {
   const state = b.suspension ??= {
     front:{travel:0, rate:0, contact:1, brakeUse:0}, rear:{travel:0, rate:0, contact:1, brakeUse:0},
-    entry:0, turn:0, arc:0,
   };
   const profile = suspension[b.vehicle], car = chassis[b.vehicle];
   const scale = springType === 'soft' ? axleRules.softRate : springType === 'stiff' ? axleRules.stiffRate : 1;
@@ -119,62 +118,6 @@ export function updateSuspension(b, dt, springType, contact) {
 /** @param {number} value @param {number} low @param {number} high */
 const ramp = (value, low, high) => clamp((value - low) / (high - low), 0, 1);
 
-/** Continuous front loading (entry) and signed corner commitment (turn) live
- * on the suspension so a reset, crash or rewind also resets or restores them.
- * Only braking under load can establish entry. The release can carry through
- * one turn, never add to a previous one or survive a direction reversal.
- * @param {Body} b @param {Suspension} state @param {RideMode} mode
- * @param {boolean} bothLoaded @param {boolean} braking @param {number} dt
- * @returns {number} Fraction of controlled cornering available on this step.
- */
-export function updateCornerControl(b, state, mode, bothLoaded, braking, dt) {
-  if (mode === 'standard' || !bothLoaded || b.crashTime || b.speed <= corner.minSpeed) {
-    state.entry = state.turn = state.arc = 0;
-    return 0;
-  }
-  const profile = corner[mode];
-  const slip = Math.max(b.slip, b.brakeLock ?? 0, Math.abs(b.slideAngle ?? 0));
-  const stable = 1 - ramp(slip, corner.slipStart, profile.slipLimit);
-  const pace = ramp(b.speed, corner.minSpeed, corner.fullSpeed);
-  const pressure = ramp(b.brake, corner.minPressure, corner.fullPressure) *
-    (1 - ramp(b.brake, corner.firmPressure, corner.lockPressure));
-  const transfer = (b.frontLoad ?? 0) - chassis[b.vehicle].front;
-  const loaded = ramp(transfer, corner.loadStart, corner.loadFull);
-  const entry = pressure * loaded * pace;
-  state.entry = braking ? mix(state.entry, entry, blend(corner.response, dt)) :
-    Math.max(0, state.entry - dt / corner.releaseSeconds);
-  state.entry = Math.min(state.entry, stable);
-  const side = Math.sign(b.yawRate);
-  if (state.turn * b.steering < 0 || state.turn * side < 0) {
-    if (Math.abs(state.turn) >= corner.turnFull && !braking) state.entry = 0;
-    state.turn = state.arc = 0;
-  }
-  const demand = ramp(Math.abs(b.steering), corner.turnStart, corner.turnFull);
-  const lateral = ramp(b.gripLoad ?? 0, corner.turnStart, corner.turnFull);
-  const turning = side * b.steering > 0 ? Math.sqrt(demand * lateral) : 0;
-  const decay = mix(1, corner.loadedDecay, turning);
-  const carried = Math.max(0, Math.abs(state.turn) - decay * dt / corner.cornerSeconds);
-  state.turn = side * Math.min(stable, pace, Math.max(carried, state.entry * turning));
-  // Integrate real heading change, including vehicles without lean such as chairs.
-  state.arc = state.turn ? Math.min(corner.exitAngle, state.arc + Math.abs(b.yawRate) * dt) : 0;
-  return Math.abs(state.turn);
-}
-
-/** Apply drive as the rider unwinds steering and the rear tyre frees up.
- * No extra force while coasting, at full lock, or beyond the friction budget.
- * @param {Body} b @param {number} force @param {RideMode} mode
- * @param {number} control @param {number} steering
- */
-export function cornerDrive(b, force, mode, control, steering) {
-  if (!control || mode === 'standard' || force <= 0) return force;
-  const load = Math.max(Math.abs(steering), b.gripLoad ?? 0);
-  const arc = (b.suspension?.arc ?? 0) / corner.exitAngle;
-  const release = arc * (1 - ramp(load, corner.exitFull, corner.exitStart));
-  const available = (b.rearGrip ?? 0) * corner.driveLimit;
-  const spare = Math.sqrt(Math.max(0, available ** 2 - (b.lateralForce ?? 0) ** 2));
-  return force + Math.min(Math.max(0, spare - force), force * corner[mode].driveGain * control * release);
-}
-
 /** Split brake pressure between axles and cap each axle's longitudinal
  * acceleration by normal load and remaining traction during cornering.
  * @param {Axle} axle @param {number} demand @param {number} normal
@@ -183,8 +126,10 @@ function brakeAtAxle(axle, demand, normal, grip, lateral, lock) {
   if (!normal) return 0;
   const limit = grip * axle.contact;
   const available = normal * Math.sqrt(Math.max(.05, limit * limit - lateral * lateral));
-  axle.brakeUse = demand / Math.max(.05, available);
-  const slip = clamp((axle.brakeUse - axleRules.lockThreshold) * 2, 0, 1);
+  // Lateral load already reduces available braking. Use the whole contact
+  // budget to convert the brake request back to a longitudinal fraction.
+  axle.brakeUse = demand / Math.max(.05, normal * limit);
+  const slip = clamp((demand / Math.max(.05, available) - axleRules.lockThreshold) * 2, 0, 1);
   return Math.min(demand, available) * (1 - slip * lock * axleRules.brakeSlideLoss);
 }
 
@@ -198,12 +143,8 @@ export function axleBraking(b, state, mode, demand, frontGrip, rearGrip, frontLo
   // Metered braking follows the current axle loads. Overbraking restores
   // the fixed split, so the unloaded wheel can still lock.
   const balance = frontLoaded && rearLoaded && mode !== 'standard'
-    ? 1 - ramp(b.brake, corner.balanceLimit, 1) : 0;
+    ? 1 - ramp(b.brake, axleRules.balanceLimit, 1) : 0;
   const bias = mix(suspension[b.vehicle].brakeBias, load, balance);
-  if (mode !== 'standard') {
-    const straight = 1 - ramp(lateral / Math.max(1, frontGrip), corner.turnStart, corner.lateralLimit);
-    demand *= 1 + corner[mode].brakeGain * state.entry * straight * balance;
-  }
   const front = brakeAtAxle(state.front, demand * bias, frontLoaded ? load : 0, frontGrip, lateral, assist.brakeLock);
   const rear = brakeAtAxle(state.rear, demand * (1 - bias), rearLoaded ? 1 - load : 0, rearGrip, lateral, assist.brakeLock);
   return mix(demand, front + rear, assist.gripBlend * clamp(b.speed / 2, 0, 1));
@@ -285,8 +226,10 @@ export function wheelDynamics(b, s) {
   const brakeDemand = b.brake * clamp(v / 2, 0, 1);
   const angle = Math.abs(b.lean);
   const rearPower = b.throttle * Math.max(0, b.accel) / Math.max(3, s.rear);
-  const frontScale = clamp(1 + (b.frontLoad - car.front) * .48, .72, 1.2);
-  const rearScale = clamp(1 - (b.frontLoad - car.front) * .8, .6, 1.25);
+  const manual = rideMode !== 'standard';
+  const transfer = b.frontLoad - car.front;
+  const frontScale = clamp(1 + transfer * .48, .72, 1.2);
+  const rearScale = clamp(1 - transfer * (manual ? axleRules.loadSensitivity : .8), .6, 1.25);
   // A shared longitudinal/lateral budget on each axle. ABS can only release pressure.
   const frontUse = axle?.front.brakeUse ?? 0, rearUse = axle?.rear.brakeUse ?? 0;
   const speedBlend = assist.gripBlend * clamp(v / 2, 0, 1);
@@ -307,7 +250,9 @@ export function wheelDynamics(b, s) {
   b.frontSlipAngle = Math.atan2(side + front * b.yawRate, speed) - Math.atan2(s.yaw * wheelbase, speed);
   const desired = Math.abs(s.yaw) * v;
   const frontExcess = clamp((desired / Math.max(1, b.frontGrip) - .90) * 1.3, 0, 1);
-  const rearExcess = clamp((desired / Math.max(1, b.rearGrip) - .88) * 1.6 +
+  // Brake torque acts on a lighter rear wheel as the front loads up.
+  const brakingSlip = manual ? Math.max(0, transfer) * Math.min(1, rearUse) * axleRules.brakeSlip : 0;
+  const rearExcess = clamp(brakingSlip + (desired / Math.max(1, b.rearGrip) - .88) * 1.6 +
     (b.powerSlip ?? 0) + Math.max(0, rearDemand - .91) +
     Math.max(0, Math.abs(b.rearSlipAngle) - Math.abs(Math.atan2(back * b.yawRate, speed)) - .05) * (s.loose ? 1.35 : .5) +
     driveSlip * .32, 0, 1);
@@ -328,8 +273,7 @@ export function wheelDynamics(b, s) {
     : steerBalance * (chair ? 1 : clamp(v / rules.walkSpeed, 0, 1));
   const split = s.asymmetry * (chair ? .8 : 0) * clamp(v / 3, 0, 1);
   const yaw = lowYaw + correcting + split;
-  const response = rideMode === 'standard' ? car.response :
-    car.response * (1 + corner[rideMode].responseGain * Math.abs(axle?.turn ?? 0));
+  const response = car.response * (manual ? axleRules.steerResponse : 1);
   b.yawRate = mix(b.yawRate, yaw, blend(response * (1 - .22 * overload), dt));
   if (chair) {
     b.wheelTurn = (b.wheelTurn ?? 0) + b.yawRate * dt;
@@ -341,24 +285,26 @@ export function wheelDynamics(b, s) {
   // rear contact produces an outward velocity until re-grip or counter-steering.
   const available = (b.frontGrip * b.frontLoad + b.rearGrip * (1 - b.frontLoad)) * s.wheelLoad;
   const inertia = b.speed * b.yawRate;
-  const damp = (s.loose ? assist.loose : assist.damping) * (counter ? 1.55 : 1) * (1 - overload * .8);
+  const damp = (s.loose ? assist.loose : assist.damping) * (counter ? 1.55 : 1) *
+    (1 - overload * (manual ? axleRules.slidingLoss : .8));
   const steerScrub = clamp(b.frontSlipAngle * Math.sign(s.yaw) * -1, 0, .45);
-  const target = inertia * (1 - overload * .92 - steerScrub * b.frontSlip * .21) - side * damp;
-  const maxForce = available * (1 - .23 * b.rearSlip);
+  // The front contact follows steering before the whole chassis has rotated.
+  const demand = manual ? mix(inertia, turn * b.speed, b.frontLoad) : inertia;
+  const rearShare = manual ? 1 - b.frontLoad : 1;
+  const target = demand * (1 - overload * rearShare * .92 - steerScrub * b.frontSlip * .21) - side * damp;
+  const maxForce = available * (1 - .23 * b.rearSlip * rearShare);
   const rearBreakaway = driveSlip * Math.sign(s.yaw) * weight * assist.powerSlide;
-  b.lateralForce = mix(b.lateralForce ?? 0, clamp(target, -maxForce, maxForce), blend(response * .89, dt));
-  const lateral = side + dt * (b.lateralForce - inertia - rearBreakaway);
+  b.lateralForce = mix(b.lateralForce ?? 0, clamp(target, -maxForce, maxForce), blend(car.response * (manual ? axleRules.forceResponse : .89), dt));
+  // Grass also resists motion across the tread, including under power.
+  const grassDrag = side * s.grass * axleRules.grassResistance;
+  const lateral = side + dt * (b.lateralForce - inertia - rearBreakaway - grassDrag);
   const maxSide = v * Math.sin(rules.maxSlide);
   b.lateralSpeed = clamp(lateral, -maxSide, maxSide) * mix(Math.exp(-24 * dt), 1, weight);
   b.slideAngle = Math.atan2(b.lateralSpeed, speed);
   b.gripLoad = Math.abs(inertia) / Math.max(.1, available);
   b.slip = Math.max(b.slip, Math.abs(b.slideAngle), b.rearSlip * .73, b.frontSlip * .72, b.brakeLock);
   b.frontLift = mix(b.frontLift ?? 0, clamp((b.accel + (s.boosting ? 1.4 : 0) * clamp(1 - v / 8, 0, 1) - car.wheelie) * .085, 0, .44), blend(10, dt));
-  // A balanced squeeze keeps the rear contact usable. A grab that locks
-  // either wheel loses this margin along with the turn-in response.
-  const support = rideMode === 'standard' || !s.brake ? car.stop :
-    car.stop * (1 + corner[rideMode].brakeGain * corner.liftAllowance * (axle?.entry ?? 0));
-  b.rearLift = mix(b.rearLift ?? 0, clamp((-b.accel - support) * .085, 0, .34), blend(12, dt));
+  b.rearLift = mix(b.rearLift ?? 0, clamp((-b.accel - car.stop) * .085, 0, .34), blend(12, dt));
   const roll = chair ? Math.sign(inertia) * clamp((Math.abs(inertia) - 7.2) * .12, 0, .65) : 0;
   b.chairRoll = mix(b.chairRoll ?? 0, roll, blend(7, dt));
   const tipAngle = rideMode === 'pro' && !chair ? rules.proTwoWheelTipAngle : assist.tipAngle;

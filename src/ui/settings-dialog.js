@@ -273,7 +273,7 @@ export function createSettingsController({
     const active = race.rideEnvironment?.rideMode;
     const hint = locked ? '房主指定，离房后恢复个人选择' :
       active && active !== mode ? '本次发车已锁定，下次发车生效' :
-      mode === 'pro' ? '稳刹过弯、回正补油收益更高。重刹可锁轮，侧滑需手动救车' :
+      mode === 'pro' ? '轻刹转向可甩尾，松油反打能收住车尾。重刹可锁轮' :
       mode === 'advanced' ? '轻带刹入弯，回正再加速。防滑和空中辅助减少' : '自动防滑，空中辅助回正';
     setText(ui.rideModeHint, hint);
   }

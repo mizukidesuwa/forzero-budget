@@ -931,7 +931,7 @@ export const englishText = {
   "自由骑行或区间单练可用，倒回后不计本段最佳": "Free rides and sector practice only. Rewinding disables sector records.",
   "已使用倒回，本段不计最佳": "Rewound · No sector record",
   "轻带刹入弯，回正再加速。防滑和空中辅助减少": "Brake lightly into corners and accelerate as you straighten up. Less traction and midair assistance.",
-  "稳刹过弯、回正补油收益更高。重刹可锁轮，侧滑需手动救车": "Smooth braking and a well-timed exit pay off more. Hard braking can lock the wheels. Recover slides manually.",
+  "轻刹转向可甩尾，松油反打能收住车尾。重刹可锁轮": "Brake lightly into a turn to slide the rear. Lift and countersteer to recover. Hard braking can lock the wheels.",
   "房主指定，离房后恢复个人选择": "Set by the host. Your setting returns when you leave.",
   "本次发车已锁定，下次发车生效": "This run keeps its settings. Changes apply at the next start.",
   "驾驶模式无效。": "Invalid handling mode.",

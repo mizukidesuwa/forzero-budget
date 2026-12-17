@@ -170,7 +170,7 @@ GitHub 上先看 Scope 摘要的选测原因和分组数。Linux 构建一次，
 
 6.0 正式游戏从香港启动，在役图的注册由 src/world/bundled-maps.js 和 src/data/maps.cjs 共同负责。深圳大学粤海校区用 yuehai，伦敦 UCL 用 bloomsbury。旧版 szu、ucl 仅在 src/test-retired-maps.js 中恢复供历史对拍。
 
-驾驶 v8 见 src/data/{ride-controls,dynamics}.js、src/ride/{control-state,dynamics,physics,suspension-pose}.js 和 src/race/ride-rewind.js。进阶、专业的按键刹压由 control-state.js 递增，稳刹、带刹转向与回正补油由 dynamics.js 计算，随车轮悬挂一起倒回。模拟摇杆和扳机直接传入刹力。动态晴雨见 src/data/weather.js、src/render/atmosphere.js 与 src/simulation/step.js。续骑见 src/runtime/resume-ride.js。预算分档见 src/data/solo-budget.js 和 src/race/score-group.js。运行 `node scripts/verify-ride-controls.mjs`、`node scripts/verify-budget-browser.mjs --mobile`、`node scripts/verify-six.mjs`、`node lab/smoke.mjs`。外部剧情使用 scripts/fixtures/visit-contract.mjs 动态生成测试数据，作者套件不附测试内容。
+驾驶 v8 见 src/data/{ride-controls,dynamics}.js、src/ride/{control-state,dynamics,physics,suspension-pose}.js 和 src/race/ride-rewind.js。进阶、专业的按键刹压由 control-state.js 递增，dynamics.js 按前后轮载荷、刹压和侧滑计算轮胎受力，倒回时恢复悬挂与横向速度。模拟摇杆和扳机直接传入刹力。动态晴雨见 src/data/weather.js、src/render/atmosphere.js 与 src/simulation/step.js。续骑见 src/runtime/resume-ride.js。预算分档见 src/data/solo-budget.js 和 src/race/score-group.js。运行 `node scripts/verify-ride-controls.mjs`、`node scripts/verify-budget-browser.mjs --mobile`、`node scripts/verify-six.mjs`、`node lab/smoke.mjs`。外部剧情使用 scripts/fixtures/visit-contract.mjs 动态生成测试数据，作者套件不附测试内容。
 
 5.x 驾驶规则 v7 保留已有地图包、存档和成绩分组。离地按键与重撞恢复由 `src/ride/physics.js` 和 `src/ride/dynamics.js` 共同处理，参数见 `src/data/dynamics.js`。用 `node scripts/verify-ride-controls.mjs` 验双向压弯重撞、滑行转向、持续刹车和空中特技。用 `node scripts/verify-replay-record.mjs` 验停车回正采样，`node scripts/verify-rider-skins.mjs` 验近景握点、缺失部件与缓存，`node scripts/verify-ride-presentation.mjs` 验桌面与触屏第一人称换装。
 
