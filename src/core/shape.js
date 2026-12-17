@@ -249,6 +249,7 @@ export class Shape {
  * @returns {T | PreparedGeometry | SceneShape}
  */
 export function readShapeGeometry(shape) {
+  if (shape instanceof PreparedShape) shape.finishPrefix();
   return shape.borrowedGeometry ?? shape.uploadLayer ?? shape;
 }
 
@@ -312,14 +313,16 @@ export class SceneShape extends Shape {
   /** Only for exclusive, short-lived scene layers. Providers can opt in
    * to final float precision for write-only solids. Collision, editing and
    * procedural work always retain double precision.
-   * @param {number} count @param {boolean} visualOnly @param {number} [indices] @param {boolean} [fixed] */
-  beginUpload(count, visualOnly, indices = 0, fixed = false) {
+   * @param {number} count @param {boolean} visualOnly @param {number} [indices] @param {boolean} [fixed]
+   * @param {Float32Array} [slice] Non-overlapping part of the final solid vertex buffer. */
+  beginUpload(count, visualOnly, indices = 0, fixed = false, slice) {
     const Type = visualOnly ? Float32Array : Float64Array;
-    const limit = sceneStorage.reserveVertices * 11 * Type.BYTES_PER_ELEMENT;
-    this.exclusive = true;
+    const limit = (visualOnly ? sceneStorage.visualReserve : sceneStorage.reserveVertices) * 11 * Type.BYTES_PER_ELEMENT;
+    this.exclusive = !slice;
+    this.sharedUpload = slice?.buffer;
     this.indexWriter = new UploadIndices(indices);
-    let storage;
-    if (!count && !fixed && ArrayBuffer.prototype.resize && ArrayBuffer.prototype.transferToFixedLength) {
+    let storage = slice;
+    if (!slice && !count && !fixed && ArrayBuffer.prototype.resize && ArrayBuffer.prototype.transferToFixedLength) {
       // A browser may refuse the virtual reservation before any pages are used.
       try { storage = new Type(new ArrayBuffer(0, { maxByteLength: limit })); }
       catch (error) { if (!(error instanceof RangeError)) throw error; }
@@ -355,6 +358,7 @@ export class SceneShape extends Shape {
 
   clearGeometry() {
     this.releaseIndices();
+    this.sharedUpload = undefined;
     this.editableIndices.length = 0;
     if (this.exclusive && this.storage.byteLength) this.storage.buffer.transfer?.(0);
     this.vertices = [];
@@ -383,16 +387,16 @@ export class SceneShape extends Shape {
   }
 
   /** Keep allocation and fallback work out of the vertex writer. */
-  growStorage() {
+  growStorage(minimum = this.used + 11) {
     const data = this.storage, buffer = data.buffer;
     const step = sceneStorage.blockVertices * 11;
-    const bytes = (this.used + step) * data.BYTES_PER_ELEMENT;
+    const bytes = Math.max(minimum, this.used + step) * data.BYTES_PER_ELEMENT;
     if (buffer.resizable && bytes <= buffer.maxByteLength) {
       buffer.resize(bytes);
       return data;
     }
     const Type = data instanceof Float32Array ? Float32Array : Float64Array;
-    const length = Math.max(step, Math.ceil(this.used * 1.5 / 11) * 11);
+    const length = Math.max(minimum, step, Math.ceil(this.used * 1.5 / 11) * 11);
     const transfer = this.exclusive && buffer.transferToFixedLength;
     const next = transfer ? new Type(buffer.transferToFixedLength(length * data.BYTES_PER_ELEMENT)) : new Type(length);
     if (!transfer) next.set(data);
@@ -414,6 +418,9 @@ export class SceneShape extends Shape {
   }
 }
 
+/** @type {WeakMap<()=>void,{vertices:number,indices:number,extra:number,elements:number}>} */
+const prefixSizes = new WeakMap();
+
 // Complete prepared layers can borrow their retained source until a caller
 // requests editable arrays. Ordinary dynamically generated Shapes stay unchanged.
 export class PreparedShape extends Shape {
@@ -423,31 +430,108 @@ export class PreparedShape extends Shape {
     this.borrowedGeometry = null;
     /** @type {SceneShape | null} */
     this.uploadLayer = null;
+    this.surfaceCapacity = 0;
+    /** @type {{draw:()=>void, head:SceneShape, capacity:number} | null} */
+    this.prefix = null;
   }
 
   // Generated roads can use the same private binary64 writer as scene
   // solids. A complete prepared layer still takes priority and is never
   // consumed as staging. Inspection and editing retain the plain arrays.
-  /** @param {number} count @param {number} [indices] @param {boolean} [visualOnly] */
-  beginUpload(count, indices = 0, visualOnly = false) {
+  /** @param {number} count @param {number} [indices] @param {boolean} [visualOnly]
+   * @param {number} [surfaceCapacity] Final vertex capacity reserved only when paving is needed. */
+  beginUpload(count, indices = 0, visualOnly = false, surfaceCapacity = 0) {
+    this.surfaceCapacity = surfaceCapacity;
     this.uploadLayer = new SceneShape();
     this.uploadLayer.beginUpload(count, visualOnly, indices);
   }
 
+  /** Delay a self-contained, deterministic visual surface until the first
+   * geometry read. Later primitives use local indices until that point.
+   * @param {()=>void} draw Only writes to this layer, with no random draws. */
+  visualPrefix(draw) {
+    const layer = this.uploadLayer;
+    if (!layer || !(layer.storage instanceof Float32Array) || this.prefix) {
+      draw();
+      return;
+    }
+    // A small terrain patch may precede the paving. Collision sampling
+    // can still read that patch while subsequent markings use a new writer.
+    this.prefix = { draw, head:layer, capacity:this.surfaceCapacity };
+    const size = prefixSizes.get(draw);
+    this.beginUpload(size?.extra ?? 0,size?.elements,true);
+  }
+
+  /** Restore source order before any consumer reads vertices or indices. */
+  finishPrefix() {
+    const prefix = this.prefix, suffix = this.uploadLayer;
+    if (!prefix || !suffix) return;
+    const {draw, head:combined} = prefix;
+    this.prefix = null;
+    const vertices = suffix.vertices, indices = suffix.indices;
+    this.uploadLayer = combined;
+    try {
+      const size = prefixSizes.get(draw);
+      const writer = combined.indexWriter;
+      // At this point the solids and trees have already been submitted.
+      // Move just the small terrain prefix into a WebGL-compatible store
+      // instead of copying the whole draped surface on final upload.
+      if (prefix.capacity && combined.storage.length < prefix.capacity*11) {
+        const length = Math.max(prefix.capacity*11,(size?.vertices ?? 0)*11+vertices.length);
+        const fixed = new Float32Array(length);
+        fixed.set(combined.vertices);
+        combined.storage.buffer.transfer?.(0);
+        combined.storage = fixed;
+        combined.view = fixed.subarray(0,combined.used);
+      }
+      if (size) {
+        const total = size.vertices*11 + vertices.length;
+        if (total > combined.storage.length) combined.growStorage(total);
+        if (size.indices + indices.length > writer.storage.length) writer.grow(size.indices + indices.length);
+      }
+      draw();
+      const base = combined.used/11;
+      prefixSizes.set(draw, { vertices:base, indices:writer.used, extra:vertices.length/11, elements:indices.length });
+      const length = combined.used + vertices.length;
+      if (length > combined.storage.length) combined.growStorage(length);
+      combined.storage.set(vertices, combined.used);
+      combined.used = length;
+      if (writer.used + indices.length > writer.storage.length) writer.grow(writer.used + indices.length);
+      for (let i=0;i<indices.length;i++) writer.storage[writer.used++] = base + indices[i];
+    } finally {
+      suffix.clearGeometry();
+    }
+  }
+
   get indexWriter() { return this.uploadLayer?.indexWriter; }
 
+  // Only complete faces may address the temporary suffix. An explicit
+  // vertex returns an absolute index, so resolve the prefix first.
+  triangle(a,b,c,color,normal,uvs) {
+    if (this.prefix) return this.uploadLayer.triangle(a,b,c,color,normal,uvs);
+    return super.triangle(a,b,c,color,normal,uvs);
+  }
+
+  quad(a,b,c,d,color,normal) {
+    if (this.prefix) return this.uploadLayer.quad(a,b,c,d,color,normal);
+    return super.quad(a,b,c,d,color,normal);
+  }
+
   vertex(p,n,c,u=0,v=0) {
+    this.finishPrefix();
     if (this.uploadLayer) return this.uploadLayer.vertex(p,n,c,u,v);
     return super.vertex(p,n,c,u,v);
   }
 
   get vertices() {
+    this.finishPrefix();
     if (this.uploadLayer) return this.uploadLayer.vertices;
     this.makeWritable();
     return this.editableVertices;
   }
   set vertices(value) { this.makeWritable(); this.editableVertices = value; }
   get indices() {
+    this.finishPrefix();
     if (this.uploadLayer) return this.uploadLayer.indices;
     this.makeWritable();
     return this.editableIndices;
@@ -455,6 +539,7 @@ export class PreparedShape extends Shape {
   set indices(value) { this.makeWritable(); this.editableIndices = value; }
 
   makeWritable() {
+    this.finishPrefix();
     const source = this.borrowedGeometry ?? this.uploadLayer;
     if (!source) return;
     this.editableVertices = Array.from(source.vertices);
@@ -478,6 +563,8 @@ export class PreparedShape extends Shape {
   }
 
   clearGeometry() {
+    this.prefix?.head.clearGeometry();
+    this.prefix = null;
     this.borrowedGeometry = null;
     this.uploadLayer?.clearGeometry();
     this.uploadLayer = null;

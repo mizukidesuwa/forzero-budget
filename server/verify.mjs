@@ -141,6 +141,7 @@ try {
   const legacyBuild = await request('POST','/online/rooms',{name:'Old',protocol:6,format:'bo1',route},undefined,400);
   assert.match(JSON.stringify(legacyBuild), new RegExp('协议 v' + protocol));
   await request('POST','/online/rooms',{name:'Old',protocol:7,format:'bo1',route},undefined,400);
+  await request('POST','/online/rooms',{name:'Old',protocol:8,format:'bo1',route},undefined,400);
   await request('POST','/online/rooms',{name:'BadMode',protocol,format:'bo1',route,rideModeRule:'constructor'},undefined,400);
   for (const campus of ['szu','ucl']) {
     await request('POST','/online/rooms',{name:'Retired',protocol,format:'bo1',
@@ -540,6 +541,8 @@ try {
   assert.equal(tHost.stream.state().windDir,5);
   assert.equal(tHostRes.room.traffic,'standard');
   await request('POST','/online/rooms',{name:'Old',protocol:2,code:tHostRes.room.code},undefined,400);
+  for(const sky of [{minute:1440,period:'6'},{minute:-1,period:'6'},{minute:42.5,period:'fixed'},{minute:0,period:'fast'}])
+    await request('POST','/online/rooms',{name:'BadSky',protocol,format:'bo1',route,sky},undefined,400);
   const tGuestRes = await request('POST','/online/rooms',{name:'TuneG',protocol,code:tHostRes.room.code});
   assert.equal(tGuestRes.room.rideModeRule,'pro');
   const tGuest = {...tGuestRes,stream:emit('GET',tUrl+'/events?id='+tGuestRes.id+'&token='+tGuestRes.token),command:{url:tUrl+'/command?id='+tGuestRes.id,token:tGuestRes.token}};
@@ -713,12 +716,18 @@ try {
   await request('POST','/online/rooms',{name:'Wrong map',protocol,format:district.format,route,...districtClient},undefined,400);
   const districtHost = await enter('District H',district.format,null,{...districtClient,route:districtRoute,weather:'rain',tuningSeconds:30,rideModeRule:'pro'});
   assert.equal(districtHost.room.rideModeRule,'pro');
-  assert.equal(districtHost.room.weather,'day');
+  assert.equal(districtHost.room.weather,'rain');
   assert.equal(districtHost.room.tuningSeconds,0);
   await request('POST','/online/rooms',{name:'Old client',protocol,code:districtHost.room.code},undefined,400);
   const districtGuest = await enter('District G',null,districtHost.room.code,districtClient);
   await request('POST','/online/rooms',{name:'Third rider',protocol,code:districtHost.room.code,...districtClient},undefined,409);
   await command(districtHost,'config',{route},409);
+  const fixedSky={minute:1354,period:'fixed'};
+  await command(districtGuest,'config',{sky:fixedSky},409);
+  await command(districtHost,'config',{sky:fixedSky,weather:'heavy'});
+  assert.deepEqual(districtGuest.stream.state().sky,fixedSky);
+  assert.equal(districtGuest.stream.state().weather,'heavy');
+  assert.equal(districtGuest.stream.state().traffic,'off');
 
   async function startDistrict() {
     await Promise.all([districtHost,districtGuest].map(player=>command(player,'ready',{ready:true})));

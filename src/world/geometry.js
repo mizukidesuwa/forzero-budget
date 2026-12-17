@@ -28,6 +28,7 @@ export const urban = new SceneShape();
 scenery.lodEllipsoids = [];
 
 export const signs = [];
+const namedSigns = new Map();
 export const treeSites = [];
 /** @type {number[][]} */
 export const lampSites = [];
@@ -53,7 +54,7 @@ export function emitTerrain(draw, mesh = terrain) {
   draw(mesh);
   if (mesh !== terrain) {
     const to = readShapeGeometry(mesh).indices.length;
-    if (to > from) terrainSpans.push({ mesh, from, to });
+    if (to > from) terrainSpans.push({ mesh: mesh instanceof PreparedShape ? mesh.uploadLayer ?? mesh : mesh, from, to });
   }
 }
 
@@ -64,6 +65,7 @@ export function clearWorldShapes() {
   for (const shape of worldShapes) shape.clearGeometry();
   foliage.lodEllipsoids.length = scenery.lodEllipsoids.length = 0;
   signs.length = 0;
+  namedSigns.clear();
   terrainSpans.length = 0;
 }
 
@@ -325,9 +327,14 @@ export function fitsBetweenBuildings(a, b) {
 }
 
 export function namedSign(title, subtitle, background, ink) {
+  // Exact text, paper and ink share one texture layer within this scene.
+  // Keep the original plate, placement, culling and draw order for every sign.
+  const fields = [title, subtitle, background, ink];
+  const key = fields.every(value => typeof value === 'string') ? JSON.stringify(fields) : null;
+  if (key && namedSigns.has(key)) return namedSigns.get(key);
   const opaque = /^#[0-9a-f]{6}$/i;
   const palette = opaque.test(background) && opaque.test(ink) ? new Float32Array([...rgb(background), ...rgb(ink)]) : undefined;
-  return signSource(1050, 205, (ctx, w, h, mask) => {
+  const source = signSource(1050, 205, (ctx, w, h, mask) => {
     ctx.fillStyle = mask ? '#000' : background; ctx.fillRect(0, 0, w, h);
     ctx.textAlign = 'center'; ctx.fillStyle = mask ? '#fff' : ink;
     ctx.font = '700 104px "Microsoft YaHei","PingFang SC",sans-serif';
@@ -337,6 +344,8 @@ export function namedSign(title, subtitle, background, ink) {
       ctx.fillText(subtitle, w * .5, 165);
     }
   }, palette);
+  if (key) namedSigns.set(key, source);
+  return source;
 }
 
 export function lotBox(block, u, y, v, w, h, d, color, mesh = masonry) {

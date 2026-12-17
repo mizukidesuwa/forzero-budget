@@ -59,6 +59,10 @@ export function buildGround() {
       mesh.triangle(a,c,d,'#b5aea0',faceNormal(a,c,d));
     }
   },road);
+  road.visualPrefix(paving);
+}
+
+function paving() {
   surface(survey.grass,'#82a264',.019);
   surface(survey.pavement,'#58616a',ROAD_Y);
   surface(survey.walk,'#d3c8b3',ROAD_Y);

@@ -22,7 +22,8 @@ function surfaceAt(x,z) {
     (x>=-320 && x<=-90 && z>=85 && z<=155 && onLakePaving(x,z));
 }
 registerCampus(campusId,{
-  visualSolids:true,visualRoads:true,groundCover:lakeCanopy,
+  // The 12.5 m grid uses exact half-metre coordinates and Float32 heights.
+  immutableLayout:true,visualSolids:true,visualRoads:true,floatTerrain:true,groundCover:lakeCanopy,
   shuttle:yuehaiShuttle(layout),buildTraffic:()=>buildYuehaiTraffic(layout),
   buildNetwork:()=>getRoutes().buildNetwork(), getSeedRoutes:()=>getRoutes().getSeedRoutes(),
   /** @param {unknown} _frame @param {boolean} _city @param {number} width @param {number} [min] */

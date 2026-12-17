@@ -657,7 +657,7 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
     }
     const weather = currentWeather();
     if (pipeline.weather !== weather) {
-      if(u.uDaylight) gl.uniform1i(u.uDaylight,weather.daylight || getActiveWeatherId()==='day'?1:0);
+      if(u.uDaylight) gl.uniform1i(u.uDaylight,(weather.daylight ?? (getActiveWeatherId()==='day'))?1:0);
       gl.uniform3fv(u.uSun, weather.sun);
       gl.uniform3fv(u.uFogColor, weather.fog);
       gl.uniform3fv(u.uFillLow, weather.fillLow);
@@ -722,7 +722,7 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
     gl.uniform3fv(sky.u.uBack, camera.back);
     const weather = currentWeather();
     if (sky.weather !== weather) {
-      if(sky.u.uDaylight) gl.uniform1i(sky.u.uDaylight,weather.daylight || getActiveWeatherId()==='day'?1:0);
+      if(sky.u.uDaylight) gl.uniform1i(sky.u.uDaylight,(weather.daylight ?? (getActiveWeatherId()==='day'))?1:0);
       gl.uniform3fv(sky.u.uSun, weather.sun);
       gl.uniform3fv(sky.u.uSkyLow, weather.skyLow);
       gl.uniform3fv(sky.u.uSkyHigh, weather.skyHigh);
@@ -763,8 +763,8 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
       opaqueSurface.prepareLights();
       terrainSurface.prepareLights();
     }
-    localLights.update(world.lampSites ?? [], riderPosition, weatherId, rideFrame,
-      weatherId === 'cycle' ? Math.max(weather.headlight, weather.wetness * lightingField.rainLight) : canopy ? lightingField.rainLight : 0);
+    localLights.update(world.lampSites ?? [], riderPosition, weather.minute!=null?'cycle':weatherId, rideFrame,
+      weather.minute!=null ? Math.max(weather.headlight, weather.wetness * lightingField.rainLight) : canopy ? lightingField.rainLight : 0);
     const frustum = frustumPlanes(camera.vp,lists.planes);
     if (world!==csm.lastWorld) domain=visibilityDomain(world);
     const {solid,foliage:foliageList,surfaces,ground,decals}=lists;
@@ -1033,7 +1033,7 @@ export function renderer(canvas, lakeBounds = [], { touch = false } = {}) {
         if (target) {
           post.present(width, height, aa, camera, weather.exposure ?? 0.95,
             weather.headlight > 0.5 ? 0.14 : 0.09, weather.aoStrength ?? 0.60,
-            !!import.meta.forzeroSix && getActiveWeatherId()==='day');
+            !!import.meta.forzeroSix && getActiveWeatherId()==='day' && weather.daylight!==false);
         }
       },
     };

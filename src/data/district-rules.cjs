@@ -16,7 +16,7 @@ const DISTRICT_CHASE_RULES = Object.freeze({
   sightHeight: 1.1,
   sightStep: .7,
   roomSettings: Object.freeze({
-    vehicleRule: 'bike', weather: 'day', windSpeed: 0, windDir: 0, windMode: 'steady',
+    vehicleRule: 'bike', windSpeed: 0, windDir: 0, windMode: 'steady',
     traffic: 'off', collision: false, tuningSeconds: 0, budget: 'open', blind: false,
   }),
 });

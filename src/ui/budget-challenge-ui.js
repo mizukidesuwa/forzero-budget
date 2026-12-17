@@ -1,5 +1,6 @@
 import { bindGameplayProfile } from '../core/gameplay-profiles.js';
 import { getActiveCampus, worldState } from '../core/state.js';
+import { clockText, rideWeather } from '../data/weather.js';
 import { RIDE_RULES_REVISION, isKnownRideRulesRevision } from '../data/ride-controls.js';
 import { challengeIdForResult, issueBudgetChallenge, readBudgetChallenge, readChallengeResult, resultFromBudgetAttempt, verifyChallengeParts } from '../race/budget-challenge.js';
 import { BUDGET_CHALLENGE_KEY, mergeChallengeArchives, readChallengeArchive, reviewChallengeEntry } from '../race/budget-challenge-archive.js';
@@ -143,8 +144,8 @@ export function installBudgetChallenges({ ui, race, selectCourse, startChallenge
     if (review.verified) {
       begin.disabled = review.verified.challenge.rulesRevision !== RIDE_RULES_REVISION;
       const { route, environment, challenge } = review.verified;
-      const weatherLabel = [...weather.options].find(option => option.value === environment.weather)?.textContent ?? environment.weather;
-      const heading = `${courseTitle(route.event)} ${weatherLabel} ¥${challenge.budgetLimit}`;
+      const weatherLabel = [...weather.options].find(option => option.value === environment.weather)?.textContent ?? translate(rideWeather[environment.weather].name);
+      const heading = `${courseTitle(route.event)} ${environment.sky?clockText(environment.sky.minute)+' ':''}${weatherLabel} ¥${challenge.budgetLimit}`;
       const parts = selectedParts(race, challenge.vehicle);
       const cost = review.verified.rules.summarize(challenge.vehicle, parts).total;
       const available = challenge.budgetLimit - cost;

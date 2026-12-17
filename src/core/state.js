@@ -15,6 +15,7 @@ export const worldState = {
   customCourses: Object.create(null),
   preferences: {
     weather: 'day',
+    sky: /** @type {import('../data/weather.js').SkySetting | null} */ (null),
     traffic: 'sparse',
     collision: trafficRules.collision.enabledByDefault,
     windSpeed: 0,

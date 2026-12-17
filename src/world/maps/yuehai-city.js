@@ -28,6 +28,11 @@ function canopy(x,z,h,seed) {
   const c=Math.cos(yaw),s=Math.sin(yaw);
   scenery.tube([x,y-.12,z],[x+c*.3,y+.64*h,z+s*.3],.29,.165,'#766655',3,false);
   const leaf=['#608547','#447651','#597840','#6e904f'][seed%4];
+  foliage.cluster(drawCanopy,12,60,[x,y,z],[h,r,0],leaf,yaw,c,s);
+}
+
+/** @type {import('../foliage-layer.js').Cluster} */
+function drawCanopy([x,y,z],[h,r],leaf,yaw,c,s) {
   const top=tint(leaf,1.28),mid=tint(leaf,1.03),base=tint(leaf,.74);
   const root=foliage.vertex([x,y+.49*h,z],[0,-1,0],base);
   foliage.vertex([x-c*r*.33,y+1.04*h,z-s*r*.33],[0,1,0],top);

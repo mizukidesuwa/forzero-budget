@@ -6,6 +6,7 @@ import { getCampusProvider } from './registry.js';
 import { buildCommute } from './commute.js';
 import { clearWorldShapes, commuters, foliage, masonry, road, scenery, terrain, urban, sceneLists, worldShapes } from './geometry.js';
 import { SceneShape } from '../core/shape.js';
+import { sceneStorage, surveyStorage } from '../data/map-assets.js';
 import { mapDefinition, mapDefinitions, startingMapId } from '../data/maps.js';
 import './maps/shunde.js';
 import './maps/shunde2.js';
@@ -55,6 +56,24 @@ refreshPlayableMaps();
 const stagedLayers = worldShapes.filter(shape => shape instanceof SceneShape);
 const layerSizes = new WeakMap();
 
+// Last visit's lengths are hints, never limits. If an emitter runs past
+// its slice, SceneShape grows into a private store without touching its
+// neighbours. The final packing pass will then use the actual lengths.
+function solidStorage(sizes, hint) {
+  const layers = [masonry, scenery, urban];
+  const counts = layers.map((shape,i) => sizes?.layers?.[stagedLayers.indexOf(shape)]?.vertices ??
+    (hint?.solids[i] ?? 0)*sceneStorage.blockVertices);
+  const total = counts.reduce((a,b) => a+b, 0);
+  if (total < sceneStorage.blockVertices) return null;
+  const data = new Float32Array((total + sceneStorage.blockVertices)*11);
+  let cursor = 0;
+  return new Map(layers.map((layer,i) => {
+    const start = cursor;
+    cursor += counts[i]*11;
+    return [layer,data.subarray(start,cursor)];
+  }));
+}
+
 export function buildRidingScene(campus, { legacyUclFence = false, geometryOnly = false, upload = false } = {}) {
   const definition = mapDefinition(campus);
   const provider = getCampusProvider(campus, definition?.mapRevision);
@@ -66,16 +85,19 @@ export function buildRidingScene(campus, { legacyUclFence = false, geometryOnly 
   resetStreetIndex();
   clearWorldShapes();
   const sizes = !legacyUclFence && layerSizes.get(provider);
+  const hint = provider.immutableLayout ? surveyStorage[campus] : null;
   if (upload) {
-    road.beginUpload(sizes?.road?.vertices ?? 0, sizes?.road?.indices, provider.visualRoads === true);
-    terrain.beginUpload(sizes?.terrain?.vertices ?? 0, sizes?.terrain?.indices);
+    road.beginUpload(sizes?.road?.vertices ?? 0, sizes?.road?.indices, provider.visualRoads === true,
+      hint ? hint.surfaces * sceneStorage.blockVertices : 0);
+    terrain.beginUpload(sizes?.terrain?.vertices ?? 0, sizes?.terrain?.indices, provider.floatTerrain === true);
   }
+  const shared = upload && provider.visualSolids === true ? solidStorage(sizes,hint) : null;
   stagedLayers.forEach((shape, i) => {
     const size = sizes?.layers?.[i];
     // Foliage is permuted in place. Use fixed buffers for that hot pass.
     if (upload) shape.beginUpload(size?.vertices ?? 0,
       provider.visualSolids === true && (shape === masonry || shape === scenery || shape === urban),
-      size?.indices, shape === foliage);
+      size?.indices, shape === foliage, shared?.get(shape));
     else if (size) shape.resizeVertices(0, size.vertices);
   });
   // Only providers with write-only solids may defer foliage. In particular,
@@ -94,6 +116,7 @@ export function buildRidingScene(campus, { legacyUclFence = false, geometryOnly 
   worldState.seededLayout = legacyUclFence ? null : provider;
   if (!legacyUclFence) {
     const capacity = shape => shape.borrowedGeometry ? null : { vertices: shape.vertices.length / 11, indices: shape.indices.length };
-    layerSizes.set(provider, { layers: stagedLayers.map(capacity), road: capacity(road), terrain: capacity(terrain) });
+    // Deferred surfaces cache both portions when the last one is materialized.
+    layerSizes.set(provider, { layers: stagedLayers.map(capacity), road: road.prefix ? null : capacity(road), terrain: capacity(terrain) });
   }
 }

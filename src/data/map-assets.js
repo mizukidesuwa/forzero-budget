@@ -178,7 +178,13 @@ export const groundMeshBatching = Object.freeze({ minTriangles: 8192, cellWidth:
 
 // Grow owned staging stores in small increments on engines that can extend
 // them in place. This is a reservation limit, not a limit on map geometry.
-export const sceneStorage = Object.freeze({ blockVertices: 8192, reserveVertices: 393216 });
+export const sceneStorage = Object.freeze({ blockVertices: 8192, reserveVertices: 393216, visualReserve: 1048576 });
+// First-visit allocation hints in 8K-vertex blocks. The three solid writers
+// are masonry, scenery and urban. Surface capacity includes paving and water.
+export const surveyStorage = Object.freeze({
+  yuehai: { solids:[41,72,16], surfaces:122 },
+  bloomsbury: { solids:[90,16,0], surfaces:60 },
+});
 export const visibilityBlockSize = 16;
 // Covers both diagonally opposite corners of the ±4 km package domain,
 // including the seaward margin. The depth reconstruction uses this same far plane.

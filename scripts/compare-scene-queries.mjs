@@ -7,11 +7,21 @@ import { resolve } from 'node:path';
 
 const baseline = process.argv.find(arg => arg.startsWith('--baseline='))?.slice(11);
 assert.ok(baseline, 'Pass --baseline=<source tree containing src/>');
+const active = process.argv.includes('--active');
+assert.ok(!active || process.argv.includes('--uploads'), '--active requires --uploads');
 const cameraSteps = 5000, roadSteps = 60000;
 const digest = values => createHash('sha256').update(values).digest('hex');
 
 async function load(root) {
   const module = name => import(pathToFileURL(resolve(root, 'src', name)).href);
+  if (active) {
+    await module('world/bundled-maps.js');
+    const [state, builder, layers, query, catalog, light, geometry, scene, packing, resources] =
+      await Promise.all(['core/state.js','world/scene-builder.js','world/geometry.js','world/query.js',
+        'data/maps.js','data/lighting-field.js','core/shape.js','render/scene-upload.js',
+        'render/static-vertices.js','render/mesh-resources.js'].map(module));
+    return {game:{...state,...builder,...layers,...query}, catalog, light, geometry, scene, packing, resources};
+  }
   const [game, lake, camera, geometry, scene, packing, resources] = await Promise.all([
     module('test-exports.js'), module('world/maps/shunde2.js'),
     module('render/ride-camera.js'), module('core/shape.js'),
@@ -22,18 +32,28 @@ async function load(root) {
 
 // This is a deterministic live-byte count at the end of construction.
 // It excludes JS objects, indices, borrowed layers and driver storage.
-function inspectUpload({game, geometry, scene, packing, resources}, campus) {
+function inspectUpload({game, geometry, scene, packing, resources, catalog, light}, campus) {
   game.setActiveCampus(campus);
   game.buildRidingScene(campus, {upload:true});
   const layers = game.worldShapes.filter(shape => shape instanceof geometry.SceneShape);
-  const bytes = layers.reduce((total, shape) => total + shape.vertices.buffer.byteLength, 0);
+  const storage = new Set(layers.flatMap(shape=>[shape.vertices.buffer,shape.sharedUpload]).filter(Boolean));
+  const bytes = [...storage].reduce((total, buffer) => total + buffer.byteLength, 0);
   const hash = createHash('sha256');
   const result = scene.uploadRidingScene({
+    hlod:active, voxelLight:active,
     Mesh: class {
       constructor(shape, material) {
-        if (!shape.cellBuffer) return;
+        if (!shape.cellBuffer) {
+          if (active && material===1) {
+            const raw = geometry.readShapeGeometry(shape);
+            hash.update(new Float32Array(raw.vertices)).update(new Uint32Array(raw.indices));
+          }
+          return;
+        }
         const {vertices, indices} = shape;
-        const packed = packing.packStaticMesh(vertices, indices, material);
+        if (active) hash.update(vertices).update(indices);
+        const packed = packing.packStaticMesh(vertices, indices, material, active ? shape.layers : null);
+        if (active && shape.layers) hash.update(JSON.stringify(shape.layers));
         hash.update(packed?.data ?? vertices).update(indices);
         resources.releaseStaging(vertices);
         resources.releaseStaging(indices);
@@ -41,10 +61,35 @@ function inspectUpload({game, geometry, scene, packing, resources}, campus) {
       dispose() {}
     },
     bake() {},
-    instanceMeshes: entries => ({meshes:entries.map(()=>({})),dispose(){}}),
+    instanceMeshes(entries) {
+      if (active) for (const entry of entries) hash.update(entry.instances);
+      return {meshes:entries.map(()=>({})),dispose(){}};
+    },
   }, campus);
+  let probes;
+  if (active) {
+    const {minX,minZ,maxX,maxZ}=catalog.mapDefinition(campus).display.bounds;
+    const query=game.createWorldQuery(campus);
+    const heights=new Float64Array(256*256);
+    for(let j=0;j<256;j++) for(let i=0;i<256;i++){
+      const x=minX+(maxX-minX)*i/255, z=minZ+(maxZ-minZ)*j/255;
+      heights[j*256+i]=query.terrainMeshHeight(x,z)??-Infinity;
+    }
+    const {radiance}=result.world;
+    assert.ok(radiance.valid,campus+' missing voxel grid');
+    const {width,slices,cell}=light.radianceGrid, span=width*cell;
+    const atlas=new Uint8Array(width*width*slices*4), voxels=createHash('sha256');
+    for(let z=Math.floor(minZ/span)*span;z<=maxZ;z+=span){
+      for(let x=Math.floor(minX/span)*span;x<=maxX;x+=span){
+        const y=query.terrainMeshHeight(x+span/2,z+span/2)??0;
+        radiance.extract([x, (Math.floor(y/cell)-4)*cell, z],atlas);
+        voxels.update(atlas);
+      }
+    }
+    probes={terrain:digest(heights),light:voxels.digest('hex'),voxelBytes:radiance.bytes};
+  }
   scene.disposeRidingScene(result.world, result.cars, new Map());
-  return {bytes, digest:hash.digest('hex')};
+  return {bytes, digest:hash.digest('hex'),probes};
 }
 
 function prepare({game, lake, camera, geometry}, campus) {
@@ -106,11 +151,18 @@ const trees = await Promise.all([load(baseline), load(resolve(import.meta.dirnam
 assert.notEqual(trees[0].game, trees[1].game, 'Need two independent source trees');
 const results = [];
 if (process.argv.includes('--uploads')) {
-  for (const campus of ['szu','ucl','shunde','shunde2','gdut','zzu','whut']) {
+  const campuses = tree => tree.catalog.mapDefinitions().map(map=>map.id);
+  if (active) assert.deepEqual(campuses(trees[0]),campuses(trees[1]),'Active maps differ');
+  for (const campus of active ? campuses(trees[0]) : ['szu','ucl','shunde','shunde2','gdut','zzu','whut']) {
     for (const visit of ['first','repeat']) {
       const [before, after] = trees.map(tree => inspectUpload(tree, campus));
       assert.equal(before.digest, after.digest, campus+' '+visit+' packed vertices and indices');
-      results.push({campus,visit,before:before.bytes,after:after.bytes,sha256:after.digest});
+      if (active) {
+        assert.equal(before.probes.terrain,after.probes.terrain,campus+' '+visit+' terrain');
+        assert.equal(before.probes.light,after.probes.light,campus+' '+visit+' lighting atlas');
+      }
+      results.push({campus,visit,before:before.bytes,after:after.bytes,sha256:after.digest,
+        ...(active ? {probes:after.probes,previousVoxelBytes:before.probes.voxelBytes} : {})});
     }
   }
   console.log(JSON.stringify({node:process.version, units:'owned scene vertex bytes',results}, null, 2));

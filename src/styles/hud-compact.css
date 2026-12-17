@@ -151,6 +151,11 @@
   .speedometer,.mini { bottom:var(--touch-hud-bottom); }
 }
 
+/* A large stick raises the map to the height of the phone shortcut. */
+@media (pointer:coarse) and (min-width:641px) and (min-height:501px) {
+  .stage:has(#phoneToggle:not([hidden])) .mini { right:calc(var(--safe-right) + 70px); }
+}
+
 @media (max-width:640px), (max-height:500px) {
   .stage {
     --hud-inset:8px;
@@ -322,7 +327,8 @@
 .touch { align-items:flex-end; left:calc(var(--safe-left) + var(--touch-inset)); right:calc(var(--safe-right) + var(--touch-inset)); bottom:var(--touch-bottom); touch-action:none; }
 .touch .touch-steer { display:flex; align-items:flex-end; gap:var(--touch-gap); touch-action:none; }
 .stage:not([data-touch-buttons]) {
-  --touch-steer-h:clamp(68px,calc(102px * var(--touch-scale)),min(140px,32cqh));
+  --stick-room:calc(var(--touch-room) - var(--touch-brake-w) - var(--touch-gas-w) - 12px);
+  --touch-steer-h:clamp(68px,calc(102px * var(--stick-scale,1)),min(40cqh,42cqw,var(--stick-room)));
   --touch-brake-w:max(50px,calc(var(--touch-steer-w) * .94));
   --touch-gas-w:max(60px,calc(var(--touch-steer-w) * 1.15));
   --touch-sprint-h:max(34px,calc(var(--touch-sprint-base) * var(--touch-scale)));
@@ -333,7 +339,7 @@
 .touch-stick {
   /* Keep the full rectangular hit area around the smaller circular control. */
   --diameter:min(calc(var(--touch-steer-h) * .9),94%);
-  position:relative; width:min(calc(2 * var(--touch-steer-w) + var(--touch-gap)),calc(var(--touch-steer-h) * 1.26));
+  position:relative; width:min(var(--stick-room),calc(var(--touch-steer-h) * 1.26));
   height:var(--touch-steer-h); display:grid; place-items:center;
   pointer-events:auto; touch-action:none; user-select:none; -webkit-touch-callout:none;
 }

@@ -71,6 +71,8 @@ const profile = process.argv.includes('--profile');
 assert.ok(!profile || !gate, 'Extra GL instrumentation requires a separate run');
 const imagesOnly = process.argv.includes('--images-only');
 assert.ok(!gate || !imagesOnly, '--gate needs measured runs');
+const fixedPrelude = process.argv.includes('--fixed-prelude');
+assert.ok(!fixedPrelude || imagesOnly, '--fixed-prelude is only for untimed image comparisons');
 const motion = process.argv.includes('--motion');
 const visualFrames = motion ? Array.from({length:60}, (_, i) => 60 + 6 * i) : process.argv.includes('--bend') ? [233,308,395] : [80,220,370];
 const captureOriginMs = 120000;
@@ -98,10 +100,16 @@ for (const [side,dir] of Object.entries(directories)) {
 }
 
 // Sample actual rAF intervals. Drive the camera and physics on a fixed timeline so both builds draw the same poses.
-function instrument(campus, audit, disableMulti, profileGL) {
+function instrument(campus, audit, disableMulti, profileGL, preludeEpoch) {
   const clock = performance.now.bind(performance);
   const raf = requestAnimationFrame.bind(window);
   const lab = window.renderComparison = { active:false, frame:null, readyAt:null, arrivedAt:null };
+  // The first synchronous draw and course changes initialize the game's
+  // frame clock from performance.now(). Keep it on the same timeline as rAF.
+  if (preludeEpoch) {
+    lab.lastTimestamp=preludeEpoch-.002;
+    performance.now=()=>lab.lastTimestamp;
+  }
   lab.workers=[];
   const NativeWorker=window.Worker;
   window.Worker=class extends NativeWorker {
@@ -204,6 +212,11 @@ function instrument(campus, audit, disableMulti, profileGL) {
   window.requestAnimationFrame = callback => raf(now => {
     const f=window.__FORZERO__;
     if (!lab.active) {
+      // CPU-animated venue markers accumulate time before the first sample.
+      // Keep preparation still. Advance 0.002 ms once to cross the travel
+      // notice's 0.001 ms deadline without advancing a whole simulation
+      // step during dialog close. Timed rides use native timestamps.
+      if (preludeEpoch) now=Number.isFinite(f?.pendingCampus?.at) ? preludeEpoch : lab.lastTimestamp;
       lab.lastTimestamp=now;
       callback(now);
       if (f?.ready && lab.readyAt===null) lab.readyAt=clock();
@@ -351,7 +364,7 @@ async function openRidePage() {
   await call('Page.enable');
   await call('Emulation.setDeviceMetricsOverride',{width:1280,height:720,mobile:false,deviceScaleFactor:1});
   await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
-  await call('Page.addScriptToEvaluateOnNewDocument',{source:`(${instrument})(${JSON.stringify(campus)},${auditMultiDraw},${disableMultiDraw},${profile})`});
+  await call('Page.addScriptToEvaluateOnNewDocument',{source:`(${instrument})(${JSON.stringify(campus)},${auditMultiDraw},${disableMultiDraw},${profile},${fixedPrelude ? captureOriginMs : 0})`});
   await rpc('Target.activateTarget',{targetId});
   return {browserContextId, call, evaluate, wait};
 }
@@ -506,7 +519,7 @@ try {
     }
   }
   const comparison = results.length ? compareRides(results) : [];
-  await writeFile(join(output,'comparison.json'),JSON.stringify({host,browser,traffic,reuseTab,disableMultiDraw,profile,uncapped,captureOriginMs,vehicle:'bike',qualityPreset,comparison,bundleSha256,identities,observed,mapPackages,riders,campus,scenario,capture,imageRuns,viewport:[1280,720],settings:weather + ', ' + resolution + ', FXAA, third person',results,quality},null,2)+'\n');
+  await writeFile(join(output,'comparison.json'),JSON.stringify({host,browser,traffic,reuseTab,disableMultiDraw,profile,uncapped,captureOriginMs,fixedPrelude,vehicle:'bike',qualityPreset,comparison,bundleSha256,identities,observed,mapPackages,riders,campus,scenario,capture,imageRuns,viewport:[1280,720],settings:weather + ', ' + resolution + ', FXAA, third person',results,quality},null,2)+'\n');
   if (gate) {
     console.table(comparison);
     if (!comparison.some(row=>row.metric==='gpuMs')) console.warn('GPU timer unavailable. GPU acceptance pending.');

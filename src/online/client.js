@@ -200,7 +200,7 @@ async function joinOnline(code) {
   try {
     const format = worldState.ui.onlineFormat.value;
     const district = format === districtChaseRules.format;
-    const settings = code ? {} : district ? { rideModeRule: worldState.ui.onlineRideModeRule.value } : roomRulesForm.read();
+    const settings = code ? {} : district ? { ...roomRulesForm.readSky(), rideModeRule: worldState.ui.onlineRideModeRule.value } : roomRulesForm.read();
     if (creatingLocal) {
       const request = desktopHost.acquire();
       hostLease = request.lease;

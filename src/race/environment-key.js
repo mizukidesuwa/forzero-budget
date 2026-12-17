@@ -4,7 +4,7 @@ import { TAU } from '../core/math.js';
 import { customWindLimits } from '../data/environment.js';
 import { courseVariantRules } from '../data/race.js';
 import { trafficRules } from '../data/traffic.js';
-import { knownWeather } from '../data/weather.js';
+import { knownWeather, presetSky, skySetting } from '../data/weather.js';
 import { knownWindMode } from '../world/ride-environment.js';
 import { knownTraffic, trafficSeedFor } from '../world/traffic.js';
 
@@ -15,12 +15,23 @@ const trafficPrefix='env3|';
 /** @typedef {{ speed: number, angle: number }} BaseWind */
 /** @typedef {BaseWind & { weather?: string, seed?: string | number }} CourseEnvironment */
 /** @typedef {{ campus?: string, id?: string, seed?: string | null, variant?: {direction?: string, laps?: number}, environment?: CourseEnvironment | null }} RaceCourse */
-/** @typedef {{ weather?: string, trafficSeed?: string | number | null, trafficMode?: string, collision?: boolean, wind?: BaseWind | null, windMode?: string, windSeed?: string | number | null }} RaceEnvironmentOptions */
-/** @typedef {{ campus: string, course: string, direction: 'forward' | 'reverse', laps: number, weather: string, trafficMode: 'off' | 'sparse' | 'standard' | 'rush', trafficSeed: string | null, collision: boolean, wind: (BaseWind & { mode: 'gust' | 'steady', seed: string | null }) | null }} RaceEnvironmentIdentity */
+/** @typedef {import('../data/weather.js').SkySetting} SkySetting */
+/** @typedef {{ sky?: SkySetting, weather?: string, trafficSeed?: string | number | null, trafficMode?: string, collision?: boolean, wind?: BaseWind | null, windMode?: string, windSeed?: string | number | null }} RaceEnvironmentOptions */
+/** @typedef {{ sky?: SkySetting, campus: string, course: string, direction: 'forward' | 'reverse', laps: number, weather: string, trafficMode: 'off' | 'sparse' | 'standard' | 'rush', trafficSeed: string | null, collision: boolean, wind: (BaseWind & { mode: 'gust' | 'steady', seed: string | null }) | null }} RaceEnvironmentIdentity */
 
 /** @param {RaceCourse} event @param {RaceEnvironmentOptions} [options] @returns {string} */
 export function raceEnvironmentKey(event, options = {}) {
   const courseEnvironment = event?.environment;
+  const sky=options.sky;
+  let weather=knownWeather(options.weather ?? courseEnvironment?.weather);
+  // Preserve existing records for the exact old presets. Other starting
+  // minutes and day lengths must match as strictly as wind and traffic.
+  if(sky?.period==='fixed' && weather==='day'){
+    if(sky.minute===1110)weather='sunset';
+    if(sky.minute===1320)weather='night';
+  }
+  const preset=presetSky(weather);
+  const custom=sky && (sky.minute!==preset.minute || sky.period!==preset.period);
   const trafficMode = knownTraffic(options.trafficMode);
   const trafficSeed = options.trafficSeed ?? trafficSeedFor(event, null);
   const wind = options.wind === undefined ? courseEnvironment : options.wind;
@@ -33,8 +44,9 @@ export function raceEnvironmentKey(event, options = {}) {
   return (trafficMode==='off'?previousPrefix:trafficPrefix) + JSON.stringify([
     event?.campus ?? 'unknown', event?.seed ?? event?.id ?? 'course',
     event?.variant?.direction === 'reverse' ? 'reverse' : 'forward', event?.variant?.laps ?? 1,
-    knownWeather(options.weather ?? courseEnvironment?.weather), trafficMode,
+    weather, trafficMode,
     trafficMode === 'off' ? null : String(trafficSeed), Boolean(options.collision), windFields,
+    ...(custom ? [[sky.minute,sky.period]] : []),
   ]);
 }
 
@@ -50,13 +62,15 @@ export function readRaceEnvironmentKey(value) {
   if(!value.startsWith(prefix)) return null;
   try {
     const fields = JSON.parse(value.slice(prefix.length));
-    if (!Array.isArray(fields) || fields.length !== 9 || prefix + JSON.stringify(fields) !== value) return null;
-    const [campus, course, direction, laps, weather, mode, trafficSeed, collision, wind] = fields;
+    if (!Array.isArray(fields) || (fields.length !== 9 && fields.length !== 10) || prefix + JSON.stringify(fields) !== value) return null;
+    const [campus, course, direction, laps, weather, mode, trafficSeed, collision, wind, time] = fields;
+    const sky = Array.isArray(time) && time.length===2 ? skySetting({minute:time[0],period:time[1]}) : null;
+    if (fields.length===10 && !sky) return null;
     if (!nonemptyString(campus) || !nonemptyString(course) || (direction !== 'forward' && direction !== 'reverse') ||
         !courseVariantRules.laps.includes(laps) || knownWeather(weather) !== weather || knownTraffic(mode) !== mode ||
         (mode === 'off' ? trafficSeed !== null : !nonemptyString(trafficSeed)) || typeof collision !== 'boolean') return null;
     if(prefix===trafficPrefix?mode==='off':mode==='rush') return null;
-    const base = { campus, course, direction, laps, weather, trafficMode: mode, trafficSeed, collision };
+    const base = { campus, course, direction, laps, weather, ...(sky && {sky}), trafficMode: mode, trafficSeed, collision };
     if (wind === null) return { ...base, wind: null };
     if (!Array.isArray(wind) || wind.length !== 4) return null;
     const [speed, angle, windMode, seed] = wind;
@@ -106,7 +120,7 @@ export function rideEnvironmentFromKey(event, key) {
     vector: Object.freeze([Math.cos(recorded.wind.angle), Math.sin(recorded.wind.angle)]),
   });
   const environment = Object.freeze({
-    weather, trafficMode, trafficSeed, collision, wind,
+    weather, ...(recorded.sky && {sky:recorded.sky}), trafficMode, trafficSeed, collision, wind,
     windMode: recorded.wind?.mode ?? 'steady',
     windSeed: recorded.wind?.seed ?? trafficSeed,
   });

@@ -44,6 +44,27 @@ export function frustumPlanes(matrix, planes = []) {
 // Borrowed layers, course meshes and inspection calls remain read-only.
 function stageVertices(sources, lengths, consume) {
   const total = lengths.reduce((sum, length) => sum + length, 0);
+  const shared = consume && sources[0].sharedUpload;
+  if (shared) {
+    // The three writers already occupy their final offsets on a repeat
+    // visit. If a layer grew past its slice, later data must not be
+    // overwritten before it has been copied to the new destination.
+    const fits = total*4 <= shared.byteLength && sources.every(source =>
+      !source.sharedUpload || source.vertices.buffer === shared);
+    const result = fits ? new Float32Array(shared,0,total) : new Float32Array(total);
+    let cursor = 0;
+    for (const [i,source] of sources.entries()) {
+      const v = source.vertices;
+      if (v.buffer !== result.buffer || v.byteOffset !== cursor*4) result.set(v,cursor);
+      cursor += lengths[i];
+      if (source instanceof SceneShape) {
+        source.vertices = [];
+        source.sharedUpload = undefined;
+      }
+    }
+    if (!fits) releaseStaging(new Uint8Array(shared));
+    return result;
+  }
   let owner = consume ? sources.findIndex(source => source instanceof SceneShape &&
     source.vertices.buffer.byteLength >= total * Float32Array.BYTES_PER_ELEMENT) : -1;
   if (owner < 0 && consume && ArrayBuffer.prototype.transferToFixedLength) {

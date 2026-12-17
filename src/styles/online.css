@@ -3,7 +3,9 @@
 .online-create { grid-template-columns:auto minmax(0,1fr) auto; align-items:center; padding:8px 0; }
 .online-join { grid-template-columns:minmax(0,1fr) auto; border-top:1px solid var(--line); margin-top:12px; padding-top:10px; }
 .online-rules-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
-.online-rules-grid.district-rules > :not(.online-handling) { display:none; }
+.online-rules-grid.district-rules > :not(.online-handling,#onlineEnvironment),
+.district-rules #onlineEnvironment label:not(.sky-rule),
+#onlineLobbyRules .district-rules > .online-handling { display:none; }
 .district-rules > .online-handling { grid-column:1 / -1; }
 .online-wide { grid-column:1 / -1; }
 .online-join label,.online-rules-grid label { display:grid; gap:4px; min-width:0; color:var(--muted); }

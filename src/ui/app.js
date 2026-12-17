@@ -29,7 +29,7 @@ import { createRideRewind } from '../race/ride-rewind.js';
 import { rideTransform } from '../render/rider-view.js';
 import { createRideModels } from '../render/ride-models.js';
 import { getActiveWeatherId, currentWeather, drawRainOverlay, sampleAtmosphere } from '../render/atmosphere.js';
-import { knownWeather, londonPeriod, rideWeather } from '../data/weather.js';
+import { knownWeather, londonPeriod, rideWeather, skySetting } from '../data/weather.js';
 import { setActiveWeather, subscribeWeather } from '../world/weather.js';
 import { createRideClipControls } from './ride-clip-controls.js';
 import { createRoadsideCamera, rideCamera } from '../render/ride-camera.js';
@@ -56,7 +56,7 @@ import { getRideLocation } from './ride-location.js';
 import { buildRidingScene, courseByCampus } from '../world/scene-builder.js';
 import { availableCourses, networkForCampus } from '../world/seed-courses.js';
 import { resolveGuidance } from '../world/road-guidance.js';
-import { knownTrafficPreference, raceTrafficTime, trialSkyTime, trialTraffic } from '../world/traffic.js';
+import { knownTrafficPreference, raceTrafficTime, trialSkyTime, trialSunTime, trialTraffic } from '../world/traffic.js';
 import { prepareTraffic } from '../render/traffic.js';
 import {
   bindOnlineApp, findOnlineCourse, getOnlineAppMode, getOnlineChaseSnapshot, getOnlineChaseView, getOnlineRoom, initOnline,
@@ -64,7 +64,7 @@ import {
 } from '../online/client.js';
 import { onlineRoomRuleIds } from '../online/room-rules-ui.js';
 import { draftRenderSpan } from '../ride/drafting.js';
-import { interfaceScale, knownCameraView, knownHudDetail, knownHudScale, knownSoundVolume, knownTouchSize, soundVolumeRange } from '../data/interface.js';
+import { interfaceScale, knownCameraView, knownHudDetail, knownHudScale, knownSoundVolume, knownStickSize, knownTouchSize, soundVolumeRange } from '../data/interface.js';
 import { installRaceOptions, updateRaceOptions } from './race-options.js';
 import { getChaseHud, getOnlineChaseHud, localActivityExitLabel } from './mode-hud.js';
 import { describeCheckpoint, describeRaceCallout, describeRaceNavigation } from './race-hud.js';
@@ -118,7 +118,7 @@ const touchDriving = matchMedia('(pointer: coarse)');
 const touchDevice = touchDriving.matches || navigator.maxTouchPoints > 0;
 
 export const PREF_KEY='szu-litchi-display-1';
-const defaultPreferences={...displayPreferences(),ghost:true,brakeLine:true,cameraMotion:false,rideMode:'standard',weather:import.meta.forzeroSix?'cycle':'day',sound:true,soundVolume:soundVolumeRange.defaultValue,collision:trafficRules.collision.enabledByDefault,trafficHints:true,traffic:'sparse',touchStick:true,swapHands:false,bindings:{},hudDetail:'auto',touchSize:interfaceScale.normal,hudScale:'auto',cameraView:'third',windSpeed:0,windDir:0,fps:true};
+const defaultPreferences={...displayPreferences(),ghost:true,brakeLine:true,cameraMotion:false,rideMode:'standard',weather:import.meta.forzeroSix?'cycle':'day',sound:true,soundVolume:soundVolumeRange.defaultValue,collision:trafficRules.collision.enabledByDefault,trafficHints:true,traffic:'sparse',touchStick:true,swapHands:false,bindings:{},hudDetail:'auto',stickSize:interfaceScale.normal,touchSize:interfaceScale.normal,hudScale:'auto',cameraView:'third',windSpeed:0,windDir:0,fps:true};
 
 function readPreferences() {
   try {
@@ -132,6 +132,7 @@ function readPreferences() {
       rideMode:selectedRideMode(saved),
       weather:knownWeather(saved.weather),
       londonDay:londonPeriod(saved.londonDay),
+      sky:skySetting(saved.sky),
       resumeRide:saved.resumeRide===true,
       sound:typeof saved.sound==='boolean'?saved.sound:true,
       soundVolume:knownSoundVolume(saved.soundVolume),
@@ -145,6 +146,7 @@ function readPreferences() {
       hudDetail:knownHudDetail(saved.hudDetail),
       bindings:knownBindings(saved.bindings),
       touchSize:knownTouchSize(saved.touchSize),
+      stickSize:knownStickSize(saved.stickSize ?? knownTouchSize(saved.touchSize)),
       hudScale:knownHudScale(saved.hudScale),
       cameraView:knownCameraView(saved.cameraView),
       windSpeed:Number.isFinite(Number(saved.windSpeed))?Math.round(clamp(Number(saved.windSpeed),0,15)*10)/10:0,
@@ -186,7 +188,7 @@ const ui = Object.fromEntries([
   'liveDelta','windPill','activityHud','activityTitle','activityDetail','courierButton',
   'touchBell',
   'medalButton','medalDialog','medalClose','medalSummary','medalUnlocks','medalSections',
-  'settingsSound','soundVolume','soundVolumeValue','settingsCollision','settingsTrafficHints','settingsTraffic','settingsTouchStick','settingsSwapHands','settingsHudDetail','settingsTouchSize','settingsTouchSizeValue','settingsHudScale','settingsHudScaleValue','settingsHudAuto','settingsGuideBtn','guideSettings','friendMultiBar','friendMultiCount','friendMultiPlay',
+  'settingsSound','soundVolume','soundVolumeValue','settingsCollision','settingsTrafficHints','settingsTraffic','settingsTouchStick','settingsSwapHands','settingsHudDetail','settingsTouchSize','settingsTouchSizeValue','settingsStickSize','settingsStickSizeValue','settingsHudScale','settingsHudScaleValue','settingsHudAuto','settingsGuideBtn','guideSettings','friendMultiBar','friendMultiCount','friendMultiPlay',
   'friendFilters','friendCampus','gateFlash','friendCourse','friendVehicle','friendBoardNote','friendScores','friendScoreTemplate',
   'seedButton','routeCodeButton','seedDialog','seedForm','seedInput','seedCampus','seedStatus','seedRandom','seedClose',
   'seedTitle','weeklySection','weeklyActions','seedInputLabel','currentRouteSection','currentRouteCode','currentRouteCopy',
@@ -222,6 +224,7 @@ const preview = createCoursePreview(race,timeLabel,updateHud);
 const driveInput = createDriveInput(document.querySelector('.touch'), {
   enabled: () => currentLocks().driveEnabled,
   touchSize: () => preferences.touchSize,
+  stickSize: () => preferences.stickSize,
 });
 export const updateDrive = driveInput.current;
 const clearInput = driveInput.clear;
@@ -1165,7 +1168,6 @@ async function run() {
 
   function drawScene(now, dt, width, height, dpr, requestedScale, controlsLocked) {
     if (!width || !height) return;
-    sampleAtmosphere(trialSkyTime(race));
     const graphics = graphicsPresets[preferences.graphicsQuality];
     const playback = rideClips.next(dt);
     const rider = playback?.sample ?? race.rider;
@@ -1290,7 +1292,7 @@ async function run() {
     const renderedFrame=gpu.draw(previousCamera,world,route,riderMeshes,p,waterTime,ghosts,trafficModels,
       preferences.aa === 'auto' ? adaptiveQuality.aa : preferences.aa,head,getOnlineRoom()?2:1,
       motion.matches?null:draftRenderSpan(rider),trafficBatches,rideFrame,graphics);
-    const showRain=currentWeather().rain||school.rainAfterDark;
+    const showRain=currentWeather().rain||(!preferences.sky && school.rainAfterDark);
     if (ui.weatherOverlay.hidden === showRain) {
       ui.weatherOverlay.hidden = !showRain;
       if (!showRain && touchDevice) sizeCanvas(ui.weatherOverlay, 1, 1);
@@ -1444,6 +1446,7 @@ async function run() {
     const updates = presentationUpdates({
       now, progressChanged, graphicsChanged, settingsOpen, mapOpen, lastHud, lastMapAt, targetChanged: map !== lastMap,
     });
+    if (updates.scene || updates.hud) sampleAtmosphere(trialSkyTime(race),trialSunTime(race));
     if (updates.hud) {
       updateHud();
       lastHud = now;

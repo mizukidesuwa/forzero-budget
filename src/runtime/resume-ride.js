@@ -5,7 +5,7 @@ import { resumePeriod } from '../data/weather.js';
 
 /** @typedef {import('../race/time-trial.js').TimeTrial} Trial */
 /** @typedef {import('../core/browser-storage.js').PlayerStorage} StorageArea */
-/** @typedef {{map:string,revision:string,position:number[],heading:number,clock:number}} Stop */
+/** @typedef {{map:string,revision:string,position:number[],heading:number,clock:number,sunElapsed?:number}} Stop */
 const key='szu-litchi-free-stop-6';
 
 /** A position is valid for just one selected map revision. Never resurrect
@@ -28,7 +28,8 @@ export function rememberStop(trial, storage) {
   const {rider,worldQuery:query}=trial;
   const [x,y,z]=rider.position;
   if(!query.safeToRide(x,z) || !Number.isFinite(y) || Math.abs(y-query.rideElevation(x,z))>1)return;
-  const data={map:query.campus,revision:query.mapRevision,position:[x,y,z],heading:rider.heading,clock:trial.freeClock%resumePeriod(query.campus)};
+  const data={map:query.campus,revision:query.mapRevision,position:[x,y,z],heading:rider.heading,clock:trial.freeClock%resumePeriod(query.campus),
+    sunElapsed:(trial.freeClock-trial.sunOrigin)%(96*60)};
   try {storage?.setItem(key, JSON.stringify(data));}catch { /* Read-only browser storage leaves the current ride intact. */ }
 }
 
@@ -42,6 +43,7 @@ export function resumeStop(trial, stop) {
   Object.assign(trial.rider,{position:[x,y,z],heading:stop.heading,speed:0,terrainContact:undefined,parkedOnResume:true});
   trial.previousRiderPose=null;
   trial.freeClock=stop.clock;
+  trial.sunOrigin=typeof stop.sunElapsed==='number' && stop.sunElapsed>=0 && stop.sunElapsed<96*60 ? stop.clock-stop.sunElapsed : 0;
   trial.moved=true;
   return true;
 }

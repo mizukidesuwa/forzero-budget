@@ -21,6 +21,35 @@ const control = JSON.parse(readFileSync(new URL('./fixtures/next-generation-cont
 const fakeGpu = { Mesh: class {} };
 const shapeNames = baseline.shapeOrder;
 
+// Shrinking slices must close gaps without changing order. A writer which
+// outgrows its slot must not detach or overwrite either neighbour.
+function checkSolidStorage(counts, capacity, expectReuse) {
+  const buffer = new Float32Array(capacity*counts.length*11);
+  const layers = counts.map((n,i) => {
+    const shape = new SceneShape();
+    shape.beginUpload(0,true,0,false,buffer.subarray(i*capacity*11,(i+1)*capacity*11));
+    for (let k=0;k<n;k+=3) shape.triangle([i,k,0],[i,k+1,0],[i,k+2,0],'#123456');
+    return shape;
+  });
+  const expected = layers.flatMap(layer=>[...layer.vertices]);
+  const meshes = game.meshCells({ Mesh: class {
+    constructor({vertices,indices}) {
+      assert.equal(vertices.buffer===buffer.buffer,expectReuse);
+      assert.deepEqual([...vertices],expected);
+      assert.deepEqual([...indices],Array.from({length:counts.reduce((a,b)=>a+b)},(_,i)=>i));
+    }
+  }},layers,0,32,null,true);
+  assert.equal(meshes.length,1);
+  for (const layer of layers) {
+    assert.equal(layer.vertices.length,0);
+    assert.equal(layer.indices.length,0);
+    assert.equal(layer.sharedUpload,undefined);
+  }
+}
+checkSolidStorage([3,6,3],6,true);
+checkSolidStorage([3,9,3],6,false);
+checkSolidStorage([9,6,6],6,false);
+
 // Record scene uploads in Node. Byte counts describe the GL payload and the
 // input canvas area. Browser process memory and driver allocations are sampled separately.
 function inspectUploads(campus) {
@@ -117,12 +146,16 @@ function inspectUploads(campus) {
   // and the complete near/far topology, including unused vertices.
   game.buildRidingScene(campus, { upload: true });
   const layers = game.worldShapes.filter(shape => shape instanceof SceneShape);
-  const stagingBytes = layers.reduce((sum, shape) => sum + shape.vertices.buffer.byteLength, 0);
+  const storage = new Set(layers.flatMap(shape=>[shape.vertices.buffer,shape.sharedUpload]).filter(Boolean));
+  const stagingBytes = [...storage].reduce((sum, buffer) => sum + buffer.byteLength, 0);
+  const solid = game.masonry.sharedUpload;
+  if (['yuehai','bloomsbury'].includes(campus)) assert.ok(solid);
   const actual = createHash('sha256');
   const repeated = uploadRidingScene({
     Mesh: class {
-      constructor(shape) {
+      constructor(shape, material) {
         if (!shape.cellBuffer) return;
+        if (solid && material===0) assert.equal(shape.vertices.buffer,solid,campus+' must reuse the solid buffer');
         assert.ok(!shape.vertices.buffer.resizable);
         actual.update(shape.vertices).update(shape.indices);
         releaseStaging(shape.vertices);

@@ -1,8 +1,10 @@
 // @ts-check
 import {radianceGrid as grid} from '../data/lighting-field.js';
 import {frontageMaterial as wall} from '../data/map-assets.js';
+import {releaseStaging} from './mesh-resources.js';
 
 const {brick:B,cell,width:N,slices:H,columns:C}=grid;
+const volume=B**3, slice=B*B, masks=Math.ceil(slice/32), header=B*(1+masks);
 /** @param {number} x @param {number} y @param {number} z */
 function key(x,y,z){return (y*65536+z)*65536+x;}
 
@@ -11,25 +13,50 @@ function key(x,y,z){return (y*65536+z)*65536+x;}
  * Terrain and road height are injected from the live ground projection.
  */
 export function createRadianceGrid(){
-  /** @type {Map<number,Uint32Array>} */
+  /** @type {Map<number,number>} */
   const pages=new Map();
-  let samples=0,overflow=false;
-  function discard(){pages.clear();overflow=true;}
+  // Use direct addressing while triangle coverage competes for a voxel.
+  // Grow by whole groups of bricks, without moving earlier samples.
+  const batch=N;
+  /** @type {Uint32Array[]} */
+  const blocks=[];
+  /** @type {Uint32Array | null} */
+  let packed=null;
+  let samples=0,occupied=0,overflow=false,finished=false;
+  function releaseBlocks(){
+    for(const block of blocks)releaseStaging(block);
+    blocks.length=0;
+  }
+  function discard(){
+    releaseBlocks();
+    if(packed)releaseStaging(packed);
+    packed=null;
+    pages.clear();
+    overflow=true;
+  }
   /** @param {number} x @param {number} y @param {number} z @param {number} word */
   function put(x,y,z,word){
+    if(overflow)return;
     const a=Math.floor(x/B),b=Math.floor(y/B),c=Math.floor(z/B);
     if(Math.max(Math.abs(a),Math.abs(b),Math.abs(c))>=32768)return;
     const id=key(a,b,c);
-    let page=pages.get(id);
-    if(!page){
+    let index=pages.get(id);
+    if(index===undefined){
       if(pages.size>=grid.maxBricks){discard();return;}
-      pages.set(id,page=new Uint32Array(B*B*B));
+      index=pages.size;
+      if(index%batch===0)blocks.push(new Uint32Array(batch*volume));
+      pages.set(id,index);
     }
-    const i=((y-b*B)*B+z-c*B)*B+x-a*B;
-    if((page[i]>>>24)<(word>>>24))page[i]=word;
+    const page=blocks[Math.floor(index/batch)];
+    const i=index%batch*volume+((y-b*B)*B+z-c*B)*B+x-a*B;
+    if((page[i]>>>24)<(word>>>24)){
+      if(!page[i])occupied++;
+      page[i]=word;
+    }
   }
   /** @param {Float32Array} v @param {Uint32Array} ix @param {number} end @param {number} material */
   function rasterize(v,ix,end,material){
+    if(finished)throw Error('Finalized radiance grid');
     if(overflow||!(material===0||material===6))return;
     for(let i=0;i<end;i+=3){
       const a=ix[i]*11,b=ix[i+1]*11,c=ix[i+2]*11;
@@ -80,10 +107,36 @@ export function createRadianceGrid(){
   }
   /** @param {number[][]} sites */
   function lamps(sites){
+    if(finished)throw Error('Finalized radiance grid');
     for(const site of sites){
       if(overflow)return;
       put(Math.floor(site[0]/cell),Math.floor(site[1]/cell),Math.floor(site[2]/cell),0xff428cff);
     }
+  }
+  /** Freeze the grid after the last lamp. Each horizontal slice has a
+   * starting word and occupancy bits, followed by only its nonzero colors.
+   * Keep dense storage if a custom map fills almost every voxel. */
+  function finish(){
+    if(finished||!pages.size)return;
+    finished=true;
+    const used=pages.size*header+occupied;
+    if(used>=blocks.length*batch*volume)return;
+    packed=new Uint32Array(used);
+    let cursor=pages.size*header;
+    for(let index=0;index<pages.size;index++){
+      const page=blocks[Math.floor(index/batch)];
+      for(let y=0;y<B;y++){
+        const at=index*header+y*(1+masks),start=index%batch*volume+y*slice;
+        packed[at]=cursor;
+        for(let k=0;k<slice;k++){
+          const word=page[start+k];
+          if(!word)continue;
+          packed[at+1+(k>>>5)]|=1<<(k&31);
+          packed[cursor++]=word;
+        }
+      }
+    }
+    releaseBlocks();
   }
   /** @param {ArrayLike<number>} origin Lower corner, aligned to the probe grid.
    * @param {Uint8Array} data RGBA8 slice atlas in row-major order. */
@@ -94,18 +147,32 @@ export function createRadianceGrid(){
     const x=origin[0]/cell,y=origin[1]/cell,z=origin[2]/cell;
     if(x%B||z%B||!Number.isInteger(y))throw RangeError('Misaligned radiance clip');
     for(let j=0;j<H;j++){
-      const by=Math.floor((y+j)/B),layer=(y+j-by*B)*B*B;
+      const by=Math.floor((y+j)/B),layer=y+j-by*B;
       const base=Math.floor(j/C)*N*N*C+(j%C)*N;
       for(let k=0;k<N;k+=B)for(let i=0;i<N;i+=B){
-        const page=pages.get(key((x+i)/B,by,(z+k)/B));
-        if(!page)continue;
+        const index=pages.get(key((x+i)/B,by,(z+k)/B));
+        if(index===undefined)continue;
+        if(packed){
+          const at=index*header+layer*(1+masks);
+          let cursor=packed[at];
+          for(let m=0;m<masks;m++){
+            let bits=packed[at+1+m];
+            while(bits){
+              const pos=m*32+31-Math.clz32(bits&-bits);
+              dest[base+(k+Math.floor(pos/B))*N*C+i+pos%B]=packed[cursor++];
+              bits&=bits-1;
+            }
+          }
+          continue;
+        }
+        const page=blocks[Math.floor(index/batch)],start=index%batch*volume+layer*slice;
         for(let r=0;r<B;r++){
           const out=base+(k+r)*N*C+i;
-          for(let q=0;q<B;q++)dest[out+q]=page[layer+r*B+q];
+          for(let q=0;q<B;q++)dest[out+q]=page[start+r*B+q];
         }
       }
     }
   }
-  return {rasterize,lamps,extract,get valid(){return !overflow&&pages.size>0;},
-    get bytes(){return pages.size*B*B*B*4;},get samples(){return samples;}};
+  return {rasterize,lamps,finish,extract,dispose:discard,get valid(){return !overflow&&pages.size>0;},
+    get bytes(){return packed?.byteLength??blocks.length*batch*volume*4;},get samples(){return samples;}};
 }

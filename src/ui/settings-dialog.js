@@ -10,12 +10,12 @@ import { riderSkinRules, skinDeleteConfirmMs } from '../data/rider-skins.js';
 import { getOnlineRoom, showOnlineDialog, syncOnlineProfile } from '../online/client.js';
 import { ShadowChase } from '../race/chase.js';
 import { isPaintUnlocked } from '../race/records.js';
-import { knownWeather, londonPeriod } from '../data/weather.js';
+import { climateAt, clockText, londonPeriod, parseClock, presetSky, skySetting, weatherType } from '../data/weather.js';
 import { installSettingsIndex } from './control-groups.js';
 import { extractSkinJsonText, knownSkinId, riderSkinRegistry, skinForProfile, skinSpecHash } from '../ride/rider-skin.js';
 import { bicyclePaints, knownPaint, riderName, storeDriverProfile, vehicleChoices } from '../ride/vehicles.js';
 import { knownWindMode } from '../world/environment.js';
-import { knownTrafficPreference } from '../world/traffic.js';
+import { knownTrafficPreference, trialSkyTime, trialSunTime } from '../world/traffic.js';
 import { applySoundVolume } from './audio.js';
 import { applyHudLayout, applyTouchLayout, installHudControls, showCameraMode } from './hud-controls.js';
 import { localActivityExitLabel } from './mode-hud.js';
@@ -52,12 +52,64 @@ export function createSettingsController({
   workshop,
 }) {
   const cameraOrder = Object.keys(cameraViews);
-  const daySetting=document.getElementById('londonDay');
-  function showLondonClock(){
-    if(!daySetting)return;
-    document.getElementById('londonDayRow').hidden=race.event.campus!=='bloomsbury';
-    daySetting.disabled=Boolean(getOnlineRoom())||race.phase!=='free'||preferences.weather!=='cycle';
-    daySetting.value=londonPeriod(preferences.londonDay);
+  const period=document.getElementById('londonDay');
+  const flow=document.getElementById('timeFlow');
+  const time=document.getElementById('rideTime');
+  const minutes=document.getElementById('rideMinutes');
+  const presets=[...document.querySelectorAll('#skyControls [data-minute]')];
+  const london=()=>race.event.campus==='bloomsbury' && !race.rideEnvironment;
+  let lastPeriod='6';
+
+  function showMinute(minute) {
+    time.value=clockText(minute);
+    minutes.value=String(minute);
+    for(const button of presets)button.setAttribute('aria-pressed',String(Number(button.dataset.minute)===minute));
+  }
+
+  function showSky(){
+    const room=getOnlineRoom()?.state;
+    const source=room ?? preferences;
+    const legacyPeriod=london()&&!room ? londonPeriod(source.londonDay) : '6';
+    const weather=room || source.sky ? source.weather : race.event.environment?.weather ?? source.weather;
+    const sky=source.sky ?? presetSky(weather,legacyPeriod);
+    const real=legacyPeriod==='real' && (source.sky || weather==='cycle');
+    period.querySelector('[value="real"]').hidden=!london()||Boolean(room);
+    period.value=real?'real':sky.period;
+    flow.checked=period.value!=='fixed';
+    document.getElementById('londonDayRow').hidden=!flow.checked;
+    if(flow.checked && !real)lastPeriod=period.value;
+    const phase=room || race.rideEnvironment ? null : trialSunTime(race) ?? (weather==='cycle'?trialSkyTime(race):null);
+    showMinute(phase==null?sky.minute:climateAt(phase).minute);
+    ui.settingsWeather.value=weatherType(weather);
+    document.getElementById('skyControls').disabled=Boolean(room);
+    document.getElementById('weatherControls').disabled=Boolean(room);
+    document.getElementById('roomSkyHint').hidden=!room;
+  }
+
+  function editSky(changeTime) {
+    if(getOnlineRoom())return;
+    const minute=parseClock(time.value);
+    if(minute==null){showSky();return;}
+    const speed=period.value;
+    if(speed!=='fixed' && speed!=='real')lastPeriod=speed;
+    if(changeTime || !preferences.sky){
+      const start=changeTime ? minute : presetSky(race.event.environment?.weather ?? preferences.weather).minute;
+      preferences.sky=skySetting({minute:start,period:speed==='real'?'fixed':speed});
+      preferences.londonDay=speed;
+      race.sunOrigin=changeTime ? race.freeClock : 0;
+    }
+    preferences.weather=weatherType(ui.settingsWeather.value);
+    flow.checked=speed!=='fixed';
+    document.getElementById('londonDayRow').hidden=!flow.checked;
+    showMinute(minute);
+    saveEnvironmentPreferences();
+  }
+
+  function setMinute(minute) {
+    if(minute==null){showSky();return;}
+    if(period.value==='real')period.value='fixed';
+    showMinute(minute);
+    editSky(true);
   }
   const skinGroup = document.getElementById('riderSkinGroup');
   const skinManage = document.getElementById('riderSkinManage');
@@ -195,7 +247,7 @@ export function createSettingsController({
     stage.toggleAttribute('data-touch-buttons',!stick);
     ui.settingsSwapHands.checked=preferences.swapHands===true;
     stage.toggleAttribute('data-swap-hands',ui.settingsSwapHands.checked);
-    applyTouchLayout(stage, ui, preferences.touchSize);
+    applyTouchLayout(stage, ui, preferences.touchSize, preferences.stickSize);
   }
 
   function updateVolumeControl() {
@@ -239,8 +291,7 @@ export function createSettingsController({
     showRideMode();
     if (ui.settingsCameraMotion) ui.settingsCameraMotion.checked = preferences.cameraMotion === true;
     if (ui.settingsFps) ui.settingsFps.checked = preferences.fps !== false;
-    ui.settingsWeather.value = knownWeather(preferences.weather);
-    showLondonClock();
+    showSky();
     if (ui.settingsSound) ui.settingsSound.checked = preferences.sound !== false;
     updateVolumeControl();
     applyTouchSize();
@@ -367,6 +418,7 @@ export function createSettingsController({
     if (getSettingsOpen() || getPendingCampus() || (getOnlineRoom() && (panel !== 'bike' || getOnlineRoom().state.phase === 'race'))) return;
     guideReturnScroll = null;
     clearInput(); setPriorTimestamp(undefined); setSettingsOpen(true);
+    showSky();
     setSettingsPanel(panel, section);
     refreshMapPackageControls();
     updateSettingsActions();
@@ -617,17 +669,28 @@ export function createSettingsController({
       preferences.fixedShortEdge = knownShortEdge(Number(ui.fixedResolution.value));
       savePreferences();
     });
-    daySetting?.addEventListener('change',()=>{
-      preferences.londonDay=londonPeriod(daySetting.value);
-      storePreferences();
+    flow.addEventListener('change',()=>{
+      period.value=flow.checked?lastPeriod:'fixed';
+      editSky(true);
     });
-    for (const [key, control] of [['aa', ui.settingsAA], ['weather', ui.settingsWeather]]) {
-      control.addEventListener('change', () => {
-        preferences[key] = control.value;
-        if (key === 'weather') { showLondonClock(); saveEnvironmentPreferences(); }
-        else savePreferences();
-      });
-    }
+    time.addEventListener('change',()=>setMinute(parseClock(time.value)));
+    minutes.addEventListener('input',()=>showMinute(minutes.valueAsNumber));
+    minutes.addEventListener('change',()=>setMinute(minutes.valueAsNumber));
+    for(const button of presets)button.addEventListener('click',()=>setMinute(Number(button.dataset.minute)));
+    period.addEventListener('change',()=>{editSky(true);showSky();});
+    ui.settingsWeather.addEventListener('change',()=>editSky(false));
+    document.getElementById('resetSky').addEventListener('click',()=>{
+      preferences.sky=null;
+      preferences.londonDay='48';
+      preferences.weather='cycle';
+      race.sunOrigin=0;
+      showSky();
+      saveEnvironmentPreferences();
+    });
+    ui.settingsAA.addEventListener('change',()=>{
+      preferences.aa=ui.settingsAA.value;
+      savePreferences();
+    });
     ui.settingsRideMode.addEventListener('change', () => setPersonalRideMode(ui.settingsRideMode.value));
     for (const [key, control] of [['resumeRide',ui.settingsResume], ['ghost', ui.settingsGhost], ['brakeLine', ui.settingsBrakeLine], ['cameraMotion', ui.settingsCameraMotion], ['sound', ui.settingsSound], ['trafficHints', ui.settingsTrafficHints], ['collision', ui.settingsCollision], ['fps', ui.settingsFps]]) {
       if (!control) continue;

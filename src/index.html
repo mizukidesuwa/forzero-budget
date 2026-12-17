@@ -379,13 +379,29 @@
           </details>
         </section>
         <section id="settingsRide" hidden>
-          <div class="setting-line"><label for="settingsWeather">时段与天气</label><select id="settingsWeather">
-            <option value="cycle">动态晴雨</option><option value="day">正午晴天</option><option value="sunset">黄昏日落</option><option value="night">夜间灯光</option><option value="rain">小雨湿地</option>
-          </select></div>
-          <div class="setting-line" id="londonDayRow" hidden><label for="londonDay">伦敦昼夜周期<small>单人自由骑行 · 动态晴雨</small></label><select id="londonDay">
-            <option value="6">6 min</option><option value="24">24 min</option><option selected value="48">48 min</option><option value="96">96 min</option>
-            <option value="real">伦敦当地时间</option><option value="fixed">固定正午</option>
-          </select></div>
+          <fieldset id="skyControls">
+            <legend>时间设置</legend>
+            <div class="setting-line"><label for="timeFlow">时间流动</label><input type="checkbox" id="timeFlow" checked></div>
+            <div class="setting-line"><label for="rideTime">骑行时刻<small>比赛从设定时刻出发</small></label><input id="rideTime" type="time" value="12:00" required></div>
+            <input id="rideMinutes" aria-label="骑行时刻" type="range" min="0" max="1439" step="1" value="720">
+            <div class="time-presets">
+              <button class="action" type="button" data-minute="360">清晨</button><button class="action" type="button" data-minute="720">正午</button>
+              <button class="action" type="button" data-minute="1110">黄昏</button><button class="action" type="button" data-minute="1320">深夜</button>
+            </div>
+            <div class="setting-line" id="londonDayRow"><label for="londonDay">昼夜周期</label><select id="londonDay">
+              <option value="6">6 min</option><option value="24">24 min</option><option value="48">48 min</option><option value="96">96 min</option>
+              <option value="real">伦敦当地时间</option><option value="fixed" hidden>固定时刻</option>
+            </select></div>
+          </fieldset>
+          <fieldset id="weatherControls">
+            <legend>天气设置</legend>
+            <div class="setting-line"><label for="settingsWeather">天气<small>固定时刻也能体验动态晴雨</small></label>
+              <select id="settingsWeather"><option value="day">晴天</option><option value="cloudy">多云</option><option value="overcast">阴天</option>
+              <option value="rain">小雨</option><option value="heavy">大雨</option><option value="cycle">动态晴雨</option></select>
+            </div>
+            <button class="action" id="resetSky" type="button">恢复默认时间和天气</button>
+          </fieldset>
+          <p class="bike-note" id="roomSkyHint" hidden>联机时由房主在房间设置中调整。</p>
           <div class="setting-line"><label for="settingsWindSpeed">地图风速（m/s）<small>0–15 m/s，周赛自带风场时无效</small></label><input id="settingsWindSpeed" type="number" min="0" max="15" step="0.5" value="0"></div>
           <div class="setting-line"><label for="settingsWindMode">风场模式</label><select id="settingsWindMode"><option value="gust">阵风</option><option value="steady">恒定</option></select></div>
           <div class="setting-line"><label for="settingsWindDir">地图风向</label><select id="settingsWindDir">
@@ -454,6 +470,9 @@
               <button id="resetBindings" type="button" class="action">恢复默认按键</button>
             </div>
           </details>
+          <div class="setting-line scale-setting"><label for="settingsStickSize">摇杆和热区大小</label>
+            <div class="scale-control"><input id="settingsStickSize" type="range" min="50" max="300" step="5" value="100"><output id="settingsStickSizeValue" for="settingsStickSize">100%</output></div>
+          </div>
           <div class="setting-line scale-setting"><label for="settingsTouchSize">触屏按键和热区大小</label>
             <div class="scale-control"><input id="settingsTouchSize" type="range" min="50" max="150" step="5" value="100"><output id="settingsTouchSizeValue" for="settingsTouchSize">100%</output></div>
           </div>
@@ -499,7 +518,7 @@
             <li>键盘默认按键：<code>W A S D</code> 或方向键骑行，<code>Shift</code> 冲刺，<code>F</code> 回赛道（+2 秒），<code>M</code> 俯视地图，<code>P</code> 暂停，<code>B / H</code> 摇车铃。</li>
             <li>自由骑行和区间单练时，按 X 或在设置中倒回最多 5 秒。使用倒回的单练不刷新最佳成绩。</li>
             <li>摇杆上推加速，下拉刹车，左右转向。按技能键冲刺或使用当前车型的技能。可在设置中互换左右手。</li>
-            <li>设置里可分别缩放 HUD 和触屏按键（50%–150%）。</li>
+            <li>HUD 和触屏按键可调至 50%–150%，摇杆和热区可单独调至 300%。</li>
             <li>点右上角视角键或按 V 循环切换。选 SIDE 可在骑行中保持侧面跟拍。</li>
           </ul>
         </section>
@@ -687,7 +706,8 @@
           <div class="setting-line"><label for="budgetChallengeVehicle">挑战车型</label>
             <select id="budgetChallengeVehicle"><option value="bike">自行车</option><option value="ebike">新国标电动车</option><option value="chair">轮椅</option><option value="trail">越野车</option></select></div>
           <div class="setting-line"><label for="budgetChallengeWeather">挑战天气</label>
-            <select id="budgetChallengeWeather"><option value="day">晴天</option><option value="cycle">动态晴雨</option><option value="rain">雨天</option><option value="sunset">黄昏</option><option value="night">夜晚</option></select></div>
+            <select id="budgetChallengeWeather"><option value="day">晴天</option><option value="cloudy">多云</option><option value="overcast">阴天</option>
+              <option value="rain">小雨</option><option value="heavy">大雨</option><option value="cycle">动态晴雨</option></select></div>
           <div class="setting-line"><label for="budgetChallengeLimit">配车预算</label>
             <select id="budgetChallengeLimit"><option value="400">¥400</option><option value="700">¥700</option></select></div>
           <div class="settings-actions seed-actions">
@@ -803,11 +823,13 @@
             <details class="online-details online-wide" id="onlineEnvironment">
               <summary>环境设置</summary>
               <div class="online-rules-grid">
-                <label>天气<select id="onlineWeather">
-                  <option value="day">正午晴天</option><option value="sunset">黄昏日落</option>
-                  <option value="night">夜间灯光</option><option value="rain">小雨湿地</option>
-                  <option value="cycle">动态晴雨</option>
+                <label class="online-toggle sky-rule"><input id="onlineTimeFlow" type="checkbox" checked>时间流动</label>
+                <label class="sky-rule">骑行时刻<input id="onlineTime" type="time" value="12:00" required></label>
+                <label class="sky-rule">昼夜周期<select id="onlinePeriod">
+                  <option value="6">6 min</option><option value="24">24 min</option><option value="48">48 min</option><option value="96">96 min</option>
                 </select></label>
+                <label class="sky-rule">天气<select id="onlineWeather"><option value="day">晴天</option><option value="cloudy">多云</option><option value="overcast">阴天</option>
+              <option value="rain">小雨</option><option value="heavy">大雨</option><option value="cycle">动态晴雨</option></select></label>
                 <label>车流密度<select id="onlineTraffic"><option value="auto">按房主当前时间</option>
                   <option value="off">关闭</option><option value="sparse" selected>稀疏</option><option value="standard">标准</option><option value="rush">高峰</option>
                 </select></label>

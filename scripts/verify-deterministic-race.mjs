@@ -14,7 +14,23 @@ for(const [minute,density] of [[0,'sparse'],[389,'sparse'],[390,'standard'],[450
   [540,'standard'],[690,'rush'],[780,'standard'],[1020,'rush'],[1140,'standard'],[1320,'sparse'],[1439,'sparse']]) {
   assert.equal(trafficAtMinute(minute),density);
 }
+for(const [minute,weather] of [[720,'day'],[1110,'sunset'],[1320,'night']]){
+  assert.equal(game.raceEnvironmentKey(event,{weather:'day',sky:{minute,period:'fixed'}}),
+    game.raceEnvironmentKey(event,{weather}));
+}
 const active=game.raceEnvironmentKey(event,{trafficMode:'standard'});
+for(const trafficMode of ['standard','off']){
+  const weather='heavy',sky={minute:1367,period:'fixed'};
+  const key=game.raceEnvironmentKey(event,{weather,sky,trafficMode});
+  assert.notEqual(key,game.raceEnvironmentKey(event,{weather,trafficMode}));
+  const restored=rideEnvironmentFromKey(event,key);
+  assert.deepEqual(restored.sky,sky);
+  assert.ok(Object.isFrozen(restored.sky));
+  assert.equal(restored.weather,weather);
+  assert.equal(rideEnvironmentFromKey(event,key.replace('1367','1440')),null);
+  assert.equal(rideEnvironmentFromKey(event,key.replace('fixed','fast')),null);
+  assert.notEqual(key,game.raceEnvironmentKey(event,{weather,sky:{...sky,period:'24'},trafficMode}));
+}
 assert.ok(archivedTraffic(previousTrafficKey(active)));
 assert.equal(verifiedHistoricalTraffic(event,previousTrafficKey(active)),true);
 assert.equal(verifiedHistoricalTraffic(reverse,previousTrafficKey(active)),false);

@@ -1,5 +1,39 @@
 # 更新日志（CHANGELOG）
 
+## 6.0.1 · 自选时间与天气、平板摇杆和跨图内存优化
+
+- 在「设置 → 骑行环境」中按分钟选择出发时刻，支持定格天色或让时间流动。六种天气可以与任意时刻组合，伦敦自由骑行还能跟随当地时间。
+- 平板和手机可以单独调整摇杆大小与触控范围，调节范围为 50% 至 300%。原有左右手设置和踏板布局继续可用。
+- 房主可以在大厅设置起始时刻、时间流速和天气。**联机协议已更新至 v9，房主和加入者都需要升级到 6.0.1。** 桌面版支持从 6.0.0 迁移存档。
+- 减少了地图加载时的大块内存复制，离开伦敦后可释放闲置的街道和建筑索引。再次进入伦敦时可能多等约 0.1 秒。Windows 独立窗口八图连骑的进程总工作集峰值中位数约为 1.20 GB，仍高于 1 GB。
+
+## 2026-12-17 · 6.0.1 本地测试版 · 场景上传与独立窗口内存峰值
+
+- `src/core/shape.js`、`src/data/map-assets.js`、`src/world/scene-builder.js` 和 `src/render/bounds.js` 共用只写实体顶点缓冲，延后分配铺面，越界时独立扩容。`src/world/maps/bloomsbury.js` 允许回收离图后闲置的布局。`server/server.mjs` 让本地和房主服务共用压缩快照，按请求流式解压。
+- 压缩版独立窗口八图两圈交错各三次，常驻中位数由 1,059.93 到 1,054.24 MB，进程总工作集峰值中位数由 1,200.01 到 1,202.66 MB，**未达 1 GB**。切图 JS 峰值由 254.55 到 244.16 MB，再进伦敦由 600.2 到 711.3 ms。原始样本和逐图曲线保留在本机 `dist-v2/peak-601`。另跑 `node scripts/verify-performance.mjs --hardware --route --cycles=2`，分开加 `--gpu-memory --travel-input` 和 `--retained-heap`。[测量方法和完整对照](src/render/memory-6.0.1.md)列出开发版结果。
+- `node scripts/compare-scene-queries.mjs --baseline=dist-v2/peak-601/before --uploads --active` 首访与再访共 16 组摘要一致，禁用 WeakRef 与 ArrayBuffer 扩容、转移接口后重验一致。`node scripts/verify-map-assets-perf.mjs --uploads --harbor` 通过，增加共用底层缓冲的收拢、扩容及释放检查。未重采基线。
+- `npm run lint`、`npm run typecheck`、`npm run build`、`npm test -- --skip-build --summary` 34 项和 `node scripts/verify-all.mjs --skip-build --file=<改动路径> --summary` 25 项通过，含运行时架构、运行时一致性、四人联机和浏览器骑行。
+- `scripts/verify-whut-browser.mjs` 分别校验武理 97 块牌面与 76 层纹理、广工和郑大各 13 块牌面与 12 层纹理，逐块核对文字、颜色、层号和三角形索引。`node scripts/verify-all.mjs --skip-build --file=scripts/verify-whut-browser.mjs --summary` 8 项通过，含触屏旅行与剧情。确定性比赛和 `--check=browser` 的桌面与手机两部分通过。
+- `node scripts/verify-player-performance.mjs --hardware --desktop-only --require-target --baseline=dist-v2/peak-601/before/desktop` 和 `node scripts/compare-ride-rendering.mjs` 的栖霭湖四骑雨天性能检查通过。粤海晴天、伦敦夜间和栖霭湖雨天九对画面 RGB 一致。
+- `npm run build:release:win -- --out=dist-v2/peak-601/local` 的五项清单哈希、`node scripts/verify-desktop-start.mjs` 两种解压包的启动与传输编码校验通过。`node scripts/verify-mobile-lifecycle.mjs --build=dist-v2/peak-601/local --rounds=2` 完成 16 次旅行和 3 次 WebGL 恢复。版本保留 6.0.1，未发布。
+
+## 2026-12-17 · 6.0.1 本地测试版 · 场景内存与八图对照
+
+- `src/world/{mesh-surface,collision-index,registry,geometry,scene-builder,foliage-layer}.js`、`src/core/shape.js`、`src/data/map-assets.js` 和 `src/world/maps/{yuehai,bloomsbury}*.js` 复用规则地形角点，按需建立查询索引与铺面网格，推迟展开树冠并复用相同路牌。非规则地形保留原三角形顺序和双精度坐标。`src/render/{radiance-grid,scene-upload}.js` 压紧光照体素并释放中间缓冲。
+- `node scripts/verify-performance.mjs --hardware --route --gpu-memory --cycles=2 --travel-input` 同机交错各三次。骑行 JS 中位数从 215.34 降至 174.03 MiB，切图 JS 采样峰值从 525.04 降至 309.84 MiB。Chrome 全进程工作集中位数增加 0.46%，峰值下降 0.47%，均在轮次波动内。帧间隔 P95 中位数持平，切图中位数增加 5.7 ms。未达到原占用 10% 的目标。[八图实测与复测](src/render/memory-6.0.1.md)另列回收后留存、压缩包和画面对照。
+- `node scripts/compare-scene-queries.mjs --baseline=<对照源码目录> --uploads --active` 的八图首访与再访共 16 组摘要一致。旧上传范围、地表高程和跟车相机对照、`node scripts/verify-map-assets-perf.mjs --uploads --harbor` 通过。`scripts/verify-six.mjs`、`scripts/verify-terrain-transition.mjs` 扩充光照与地形边界用例，`scripts/verify-browser-startup.mjs` 分别核对六种天气和四个时段的中英文选项。未修改回归基线。
+- `npm run lint`、`npm run typecheck`、`npm run build` 和 `npm test -- --skip-build --summary` 的 34 项快速回归通过。`node scripts/verify-all.mjs --file=<改动路径> --summary` 通过 31 项，含运行时架构、运行时一致性和确定性比赛。其余两项用 `--skip-build --check=browser-startup` 与 `--skip-build --check=ride-presentation` 分别复验通过。
+- `npm run build:release:win -- --out=dist-v2/optimized-6.0.1` 单独输出本地包。五项清单校验、`node scripts/verify-desktop-start.mjs` 两种桌面包、`node scripts/verify-all.mjs --skip-build --check=browser --part=desktop --summary` 和 `--part=mobile` 通过。`node scripts/verify-mobile-lifecycle.mjs --rounds=2` 在离线触屏模拟中完成 16 次旅行与 3 次上下文恢复。版本仍为 6.0.1，未公开发布。
+
+## 2026-12-17 · 6.0.1 本地测试版 · 平板摇杆与骑行环境
+
+- `src/data/interface.js`、`src/ui/{drive-input,hud-controls,settings-dialog}.js`、`src/styles/hud-compact.css` 增加独立的 50% 至 300% 摇杆和触摸区域缩放。保留旧尺寸偏好、推满行程、左右手互换和双键踏板，平板小地图避开手机按钮。
+- `src/index.html`、`src/data/{weather,english-text}.js`、`src/world/{traffic,ride-environment}.js`、`src/render/{atmosphere,webgl-renderer}.js`、`src/runtime/resume-ride.js` 将骑行时刻与降雨分开。全天可按分钟设置，支持固定、流动、四个快捷时段和六种天气。自选天色不改变车辆、比赛或剧情任务计时。
+- `src/data/{shared-rules,district-rules,tuning-190}.cjs`、`src/online/`、`server/server.mjs` 通过联机协议 v9 同步房主的起始时刻、流速和天气。发车时锁定，街区捉人两轮共用。`src/race/environment-key.js` 沿用旧预设的成绩标识，自定义环境单独匹配影子。桌面启动器兼容 6.0.0 存档。公开下载仍指向 6.0.0。
+- `npm run lint`、`npm run typecheck`、`npm run build`、`npm test -- --skip-build --summary` 通过，快速回归 34 项。`node scripts/verify-all.mjs --skip-build --checks=six,deterministic-race,runtime-architecture --summary` 通过，含 1,440 个时分值、跨日、动态晴雨和旧成绩兼容。未修改回归基线。
+- Chrome 159 下 `node scripts/verify-all.mjs --skip-build` 的 `--check=browser --part=desktop`、`--check=browser --part=mobile`、`--check=bloomsbury-browser --part=ride` 和 `--checks=ui,phone-browser` 通过。覆盖窗口、全屏、横竖屏触控模拟、300% 摇杆、固定夜雨与离线续档。`node scripts/verify-phone-browser.mjs --build=dist-v2 --story` 通过。`--check=multiplayer-network` 与 `FORZERO_BROWSER_GPU=hardware` 下的 `node scripts/verify-four-player.mjs` 均通过，四端同步时分和天气，验证发车、排名、重连及捉人换边。
+- `npm run build:release:win -- --out=dist-v2/local-6.0.1` 完成本地打包。清单 5 项 SHA-256 一致，两个 ZIP 解压后分别使用 `node scripts/verify-desktop-start.mjs` 和 `--portable` 验证启动、存档隔离及旧版迁移。未发布。
+
 ## 2026-12-17 · CI 并行验收与发行候选保护
 
 - `scripts/verify-mobile-lifecycle.mjs` 读取构建目录与浏览器通信时限，按地图输出切换、像素读取、冻结、唤醒和 WebGL 恢复进度。托管软件渲染单次通信上限 120 秒，任务上限 30 分钟。对 Windows 发行构建执行 `node scripts/verify-all.mjs --skip-build --check=mobile-lifecycle --summary` 通过，8 次旅行、3 次上下文恢复，隐藏页的目标缓冲区均已释放。保留原分辨率和全部断言。

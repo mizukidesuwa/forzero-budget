@@ -564,11 +564,37 @@ function trackMapUploads() {
   }});
   const proto=WebGL2RenderingContext.prototype;
   const named=(w,h)=>(w===512&&h===100)||(w===1050&&h===205);
+  // Each plate still has four vertices and six indices. Only identical
+  // artwork may use the same array layer. Observe both sides of that link.
+  const text=new WeakMap(),ctx=globalThis.CanvasRenderingContext2D.prototype;
+  const fill=ctx.fillText,buffer=proto.bufferData;
+  let batch=null;
+  ctx.fillText=function(value,...args) {
+    if(named(this.canvas.width,this.canvas.height)){
+      if(!text.has(this.canvas))text.set(this.canvas,[]);
+      text.get(this.canvas).push(String(value));
+    }
+    return fill.call(this,value,...args);
+  };
+  proto.bufferData=function(target,data,...args) {
+    if(batch&&target===this.ARRAY_BUFFER&&data instanceof Float32Array){
+      for(let p=0;p<data.length;p+=15)
+        batch.vertices.push([data[p+14],...data.subarray(p+11,p+14),...data.subarray(p+6,p+9)]);
+    }else if(batch&&target===this.ELEMENT_ARRAY_BUFFER&&data instanceof Uint32Array){
+      batch.indices=[...data];
+      globalThis.signBatch=batch;
+      batch=null;
+    }
+    return buffer.call(this,target,data,...args);
+  };
   function record(canvas,mask) {
     if(!seen.has(canvas)){seen.add(canvas);stats.canvases++;}
     stats.labels++;
     stats.pixels+=canvas.width*canvas.height;
     if(mask)stats.maskPixels+=canvas.width*canvas.height;
+    const words=text.get(canvas);
+    text.delete(canvas);
+    return words;
   }
   const upload=proto.texImage2D,remove=proto.deleteTexture;
   const allocate=proto.texStorage3D,uploadLayer=proto.texSubImage3D,mipmap=proto.generateMipmap;
@@ -593,7 +619,7 @@ function trackMapUploads() {
     const [target,levels,format,width,height,depth]=args;
     if(target===this.TEXTURE_2D_ARRAY&&named(width,height)) {
       const texture=this.getParameter(this.TEXTURE_BINDING_2D_ARRAY);
-      labels.set(texture,{width,height,depth,format,levels,layers:new Set()});
+      labels.set(texture,{width,height,depth,format,levels,layers:new Set(),text:[]});
       stats.live+=depth;
       stats.arrays++;
       stats.liveArrays++;
@@ -606,7 +632,7 @@ function trackMapUploads() {
       const array=labels.get(this.getParameter(this.TEXTURE_BINDING_2D_ARRAY));
       recordLayer(array,level,x,y,layer,width,height,depth);
       if(width!==canvas.width||height!==canvas.height)globalThis.issues.push('Cropped campus sign');
-      record(canvas,array?.format===this.R8&&format===this.RED&&type===this.UNSIGNED_BYTE);
+      array.text[layer]=record(canvas,array.format===this.R8&&format===this.RED&&type===this.UNSIGNED_BYTE);
     }
     return uploadLayer.apply(this,args);
   };
@@ -631,7 +657,7 @@ function trackMapUploads() {
       if(!image||image.pending||level!==0||x!==0||y!==0||image.width!==canvas.width||image.height!==canvas.height)
         globalThis.issues.push('Missing, overwritten or partial campus sign staging texture');
       else image.pending=true;
-      record(canvas,image?.format===this.R8&&format===this.RED&&type===this.UNSIGNED_BYTE);
+      image.words=record(canvas,image.format===this.R8&&format===this.RED&&type===this.UNSIGNED_BYTE);
     }
     return stage.apply(this,args);
   };
@@ -643,7 +669,7 @@ function trackMapUploads() {
       recordLayer(array,level,x,y,layer,width,height,1);
       if(!image?.pending||sx!==0||sy!==0||image.width!==width||image.height!==height||image.format!==array?.format)
         globalThis.issues.push('Expected a full copy from the matching campus sign attachment');
-      else {image.pending=false;stats.copiedLayers++;}
+      else {array.text[layer]=image.words;image.pending=false;stats.copiedLayers++;}
     }
     return copy.apply(this,args);
   };
@@ -654,6 +680,7 @@ function trackMapUploads() {
         if(array.layers.size!==array.depth||array.levels!==1+Math.floor(Math.log2(Math.max(array.width,array.height))))
           globalThis.issues.push('Incomplete campus sign mip chain');
         stats.mipLayers+=array.layers.size;
+        batch={text:array.text,vertices:[]};
       }
     }
     return mipmap.call(this,target);
@@ -669,13 +696,49 @@ function trackMapUploads() {
   };
 }
 
+// Derive the expected layers from the unmasked paint commands, independent
+// of texture identity. Keep the original face counts even for shared text.
+async function expectedPlates(id,faces) {
+  const game=await import('../src/test-exports.js');
+  game.setActiveCampus(id);
+  game.buildRidingScene(id);
+  const keys=new Map(),text=[],vertices=[],indices=[];
+  try{
+    assert.equal(game.signs.length,faces);
+    for(const {canvas,shape} of game.signs){
+      const words=[],colors=[];
+      canvas.paint({fillRect(){},fillText(value){words.push(String(value));},
+        set fillStyle(value){colors.push(value);}},canvas.width,canvas.height);
+      const key=JSON.stringify([words,colors]);
+      if(!keys.has(key)){
+        keys.set(key,keys.size);
+        text.push(words);
+      }
+      const palette=colors.flatMap(color=>game.rgb(color).map(Math.fround));
+      assert.equal(palette.length,6);
+      const base=vertices.length;
+      for(let i=0;i<4;i++)vertices.push([keys.get(key),...palette]);
+      for(const index of shape.indices)indices.push(base+index);
+    }
+    assert.equal(indices.length,faces*6);
+    return {text,vertices,indices};
+  }finally{game.clearWorldShapes();}
+}
+
 async function measureTravel(before) {
   const cycles=[];
+  const expected=new Map();
   const checkLabels=async(id,prior)=>{
     const now=await evaluate('uploadStats');
     assert.equal(now.liveScratch,0,'Sign staging texture left allocated after upload');
-    const count={whut:97,gdut:13,zzu:13}[id];
-    if(count){
+    const faces={whut:97,gdut:13,zzu:13}[id];
+    if(faces){
+      if(!expected.has(id))expected.set(id,await expectedPlates(id,faces));
+      const original=expected.get(id),count=original.text.length;
+      assert.equal(count,faces-(id==='whut'?21:1),'Only duplicate sign artwork is shared');
+      const uploaded=await evaluate('signBatch');
+      assert.equal(uploaded.vertices.length,faces*4);
+      assert.deepEqual(uploaded,original,id+' plate text, layer, paper, ink and triangle order');
       assert.equal(now.canvases,1,'All named signs use the same scratch canvas');
       assert.equal(now.labels-prior.labels,count);
       assert.equal(now.live,count,'Previous campus textures still allocated');
