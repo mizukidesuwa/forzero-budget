@@ -5,10 +5,14 @@ import { mapDefinition } from '../data/maps.js';
 /** @typedef {import('../data/maps.cjs').MapBounds} MapBounds */
 /** @typedef {{ length?: number, width?: number, rows: readonly { p: readonly number[] }[] }} ReplayPath */
 /**
+ * With immutableLayout, building footprints and replay paths remain
+ * fixed throughout the lifetime of the registered revision.
  * @typedef {Record<string, any> & {
  *   inBounds?: (x: number, z: number) => boolean,
  *   detailAt?: (x: number, z: number, kind: string, scene: import('./query.js').SceneQueries) => string | undefined,
  *   visualSolids?: boolean,
+ *   floatTerrain?: boolean,
+ *   immutableLayout?: boolean,
  *   getReplayPaths?: () => Iterable<ReplayPath>,
  *   roadsideHalfWidth?: (path: ReplayPath, distance: number) => number,
  *   refineCourses?: () => void,
@@ -81,10 +85,14 @@ export function createMapProjection(bounds, rotation, width, height, padding = 0
 /** @param {Readonly<import('../data/maps.cjs').MapDefinition>} definition @param {Readonly<CampusProvider>} provider */
 function makeMapView(definition, provider) {
   const { id, mapRevision, display, labels } = definition;
-  const polylines = Object.freeze(Array.from(provider.getReplayPaths?.() ?? [], path =>
+  const snapshot = () => Object.freeze(Array.from(provider.getReplayPaths?.() ?? [], path =>
     Object.freeze(path.rows.map(({ p }) => Object.freeze([...p])))));
+  // Survey charts use their own plan. Only a replay needs a frozen copy
+  // of every street. Mutable maps must still snapshot on first resolution.
+  let polylines = provider.immutableLayout ? null : snapshot();
   return Object.freeze({
-    mapId: id, mapRevision, name: display.name, bounds: display.bounds, polylines,
+    mapId: id, mapRevision, name: display.name, bounds: display.bounds,
+    get polylines() { return polylines ??= snapshot(); },
     rideElevation: provider.rideElevation,
     /** @param {number} width @param {number} height @param {number} [padding] */
     projection: (width, height, padding) => createMapProjection(display.bounds, labels.rotation ?? 0, width, height, padding),

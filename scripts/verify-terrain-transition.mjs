@@ -9,9 +9,9 @@ import { resolveVehicleCollisions } from '../src/ride/physics.js';
 import { rideCamera } from '../src/render/ride-camera.js';
 import { cacheLastElevation } from '../src/world/query.js';
 import { indexStreets, streetCell } from '../src/world/spatial-grid.js';
-import { Shape } from '../src/core/shape.js';
+import { PreparedShape, readShapeGeometry, Shape } from '../src/core/shape.js';
 import { worldState } from '../src/core/state.js';
-import { preparedTerrainIndex, sampleMeshSurface } from '../src/world/mesh-surface.js';
+import { indexSceneTerrain, indexSurfaceTriangles, preparedTerrainIndex, sampleMeshSurface } from '../src/world/mesh-surface.js';
 import { terrainContactRules } from '../src/data/surfaces.js';
 import { crossesRaceLine } from '../src/race/records.js';
 import { onlineContactRules } from '../src/data/traffic.js';
@@ -41,6 +41,50 @@ import { readRiderContact } from '../src/online/rider-contact-channel.js';
   assert.equal(samples, 1);
   assert.equal(elevation(1 + Number.EPSILON, -2), -1 + Number.EPSILON);
   assert.equal(samples, 2, 'Adjacent positions always receive their exact height');
+}
+
+{
+  // Use the editable triangle path as the reference for both the grid
+  // representation and the generic fallbacks. Include exact shared edges.
+  const mesh = new Shape();
+  const point = (i,j) => [i*12.5, Math.sin(i*2+j)*5, j*8];
+  for (let j=-2;j<2;j++) for (let i=-3;i<3;i++) {
+    const a=point(i,j), b=point(i,j+1), c=point(i+1,j+1), d=point(i+1,j);
+    mesh.triangle(a,b,c,'#ffffff');
+    mesh.triangle(a,c,d,'#ffffff');
+  }
+  const span={mesh,from:0,to:mesh.indices.length};
+  function compare(limit,regular) {
+    const indexed=indexSceneTerrain([span],limit);
+    assert.equal('heights' in indexed,regular);
+    const reference=indexSurfaceTriangles(mesh,0,span.to,{maxCellsPerFace:limit});
+    for(let i=-25;i<=25;i++)for(let j=-17;j<=17;j++)for(const epsilon of [0,1e-10,-1e-10,.00005]){
+      const x=12.5*i/8+epsilon,z=j;
+      assert.deepEqual(sampleMeshSurface(indexed,x,z),sampleMeshSurface(reference,x,z),x+','+z);
+    }
+  }
+  compare(64,true);
+  compare(1,false);
+  mesh.vertices[3*11+1]+=.000001;
+  compare(64,false);
+  const layer=new PreparedShape();
+  const paving=()=>layer.triangle(point(1,1),point(2,2),point(1,2),'#337711');
+  for (const upload of [false,true,true]) {
+    layer.clearGeometry();
+    if(upload)layer.beginUpload(0,0,true);
+    layer.triangle(point(0,0),point(1,1),point(1,0),'#ffff00');
+    layer.visualPrefix(paving);
+    layer.quad(point(2,2),point(3,2),point(3,3),point(2,3),'#ffffff');
+    assert.equal(layer.vertex([0,0,0],[0,1,0],[1,1,1]),10);
+    const {indices,vertices}=readShapeGeometry(layer);
+    assert.deepEqual(Array.from(indices),[0,1,2,3,4,5,6,7,8,6,8,9]);
+    assert.equal(vertices[3*11],12.5);
+    assert.equal(vertices[6*11],25);
+  }
+  layer.beginUpload(0,0,true);
+  layer.visualPrefix(()=>{throw Error('Stale paving after failed travel');});
+  layer.clearGeometry();
+  assert.equal(layer.vertices.length,0);
 }
 
 const roadY = ROAD_Y + .002;

@@ -2,6 +2,8 @@ import { storyPackageRules } from '../../data/career-actions.js';
 import { getActiveCampus,worldState } from '../../core/state.js';
 import { getGameplayProfileId } from '../../core/gameplay-profiles.js';
 import { mapDefinition } from '../../data/maps.js';
+import { trialSunTime } from '../../world/traffic.js';
+import { climateAt } from '../../data/weather.js';
 import { createRideStatus } from '../ride-status.js';
 import { getLanguage } from '../language.js';
 import { createPhone } from './shell.js';
@@ -46,7 +48,8 @@ export function installPhone({race,career,source,status,controls,available,reset
       owner={source:source(),rider:race.rider,attempt:race.gameplay.active,profile:getGameplayProfileId(),
         map:getActiveCampus(),revision:revision(),resume:!race.paused};
       const date=new Date();
-      const time=source()?.minute??race.storyMinute??(date.getHours()*60+date.getMinutes());
+      const phase=trialSunTime(race);
+      const time=source()?.minute??race.storyMinute??(phase==null?date.getHours()*60+date.getMinutes():climateAt(phase).minute);
       el('phoneTime').textContent=[Math.floor(time/60),Math.floor(time%60)].map(n=>String(n).padStart(2,'0')).join(':');
       resetInput();
       if(owner.resume)setPaused(true);

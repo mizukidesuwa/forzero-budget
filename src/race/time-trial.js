@@ -47,6 +47,7 @@ export class TimeTrial {
     this.nextGate = 0;
     this.startFailure = null;
     this.freeClock = 0;
+    this.sunOrigin = 0;
     this.rejoinReason = null;
     this.freeHazardNotice = null;
     this.extraOpponents = [];

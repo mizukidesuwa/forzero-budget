@@ -29,7 +29,8 @@ export function createRideSession({ race, clearInput }) {
 
   function syncWeather(/** @type {string|undefined} */ storyWeather=undefined) {
     if (worldState.onlineRoom) return;
-    setActiveWeather(race.rideEnvironment?.weather ?? storyWeather ?? race.event.environment?.weather ?? getPreferences().weather);
+    const prefs=getPreferences();
+    setActiveWeather(race.rideEnvironment?.weather ?? (prefs.sky ? prefs.weather : storyWeather ?? race.event.environment?.weather ?? prefs.weather));
   }
 
   return {

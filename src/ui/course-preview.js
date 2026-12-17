@@ -1,7 +1,7 @@
 // @ts-check
 import { workshopDurationMs } from '../data/routes.js';
 import { getPreferences } from '../core/state.js';
-import { knownWeather, rideWeather } from '../data/weather.js';
+import { clockText, knownWeather, rideWeather } from '../data/weather.js';
 import { vehicleBenchmark } from '../race/records.js';
 import { drawTrace } from './course-trace.js';
 import { courseDescription, courseTitle, getLanguage, message, setText, translate } from './language.js';
@@ -41,9 +41,10 @@ export function createCoursePreview(race, timeLabel, refresh) {
     const index = picker.selectedIndex + 1;
     setText(el('rcCourseIndex'), index ? (en ? 'Course ' : '赛道 ') + String(index).padStart(2, '0') :
       (en ? 'Custom course' : '自选赛道'));
-    const weather = knownWeather(event.environment?.weather ?? getPreferences().weather);
+    const prefs=getPreferences();
+    const weather = knownWeather(prefs.sky ? prefs.weather : event.environment?.weather ?? prefs.weather);
     const gain = event.elevation?.gain;
-    setText(el('rcConditions'), (weather === 'cycle' ? (en ? 'Shower at 0:15 · Clears at 1:17' : '约 15 秒起雨 · 1 分 17 秒雨停') : translate(rideWeather[weather].name)) +
+    setText(el('rcConditions'), (prefs.sky ? clockText(prefs.sky.minute)+' · ' : '') + (weather === 'cycle' ? (en ? 'Shower at 0:15 · Clears at 1:17' : '约 15 秒起雨 · 1 分 17 秒雨停') : translate(prefs.sky && weather==='day'?'晴天':rideWeather[weather].name)) +
       (gain ? (en ? '  Ascent ' : '　爬升 ') + gain.toFixed(1) + ' m' : ''));
     setText(el('rcCourseTitle').firstElementChild, courseTitle(base));
     setText(el('rcCourseTitle').lastElementChild, courseTitle(event).slice(courseTitle(base).length));

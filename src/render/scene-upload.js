@@ -117,6 +117,7 @@ export function uploadRidingScene(gpu, campus) {
     gpu.checkUpload?.(scene, owned);
     return scene;
   } catch (error) {
+    staging.radiance?.dispose();
     for (const resource of owned) resource.dispose?.();
     clearWorldShapes();
     throw error;
@@ -139,6 +140,8 @@ function buildSceneResources(gpu, campus) {
   const detail = gpu.hlod ? { model: IDENTITY, detail:mapLod.foliage } : null;
   const foliageMeshes = meshCells(gpu, [sculptedFoliage], 6, undefined, detail, true).map(mesh => [mesh, IDENTITY]);
   releaseShapes(sculptedFoliage);
+  gpu.radiance?.lamps(lampSites);
+  gpu.radiance?.finish();
   // The panorama occupies the final range in the solid VAO. It can be
   // submitted alongside nearby buildings, but never casts a local shadow.
   const horizon = mountains && solid.at(-1);
@@ -161,7 +164,6 @@ function buildSceneResources(gpu, campus) {
     provider.groundCover, provider.groundCoverTrees?.() ?? treeSites, readShapeGeometry(road));
   const surfaces = meshCells(gpu,[road,pavement,water],8,undefined,null,true).map(mesh=>[mesh,IDENTITY]);
   releaseShapes(road,pavement,water);
-  gpu.radiance?.lamps(lampSites);
   const world = {
     radiance:gpu.radiance,
     walls,
@@ -209,6 +211,7 @@ export function disposeRidingScene(world, cars, routeMeshes) {
     for (const [mesh] of [...arrows, ...braking]) meshes.add(mesh.owner ?? mesh);
   }
   for (const mesh of meshes) mesh.dispose();
+  world.radiance?.dispose();
   world.groundCover?.dispose();
   world.roadsideProps?.dispose?.();
   routeMeshes.clear();

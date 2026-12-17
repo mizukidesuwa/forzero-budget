@@ -38,15 +38,20 @@ GitHub 上先看 Scope 摘要的选测原因和分组数。Linux 构建一次，
 
 ### 触屏旅行与资源回收
 
+- 6.0.1 时间与天气见 `src/data/weather.js`、`src/world/traffic.js`、`src/render/atmosphere.js`、`src/ui/settings-dialog.js`。联机协议 v9 见 `src/data/shared-rules.cjs`、`src/online/room-rules-ui.js` 和 `server/server.mjs`。执行 `node scripts/verify-six.mjs`、`node scripts/verify-deterministic-race.mjs`、`node server/verify.mjs`、`node scripts/verify-four-player.mjs` 验时分、天气、成绩兼容和房主同步。手机实骑覆盖平板横竖屏 300% 摇杆。
 - 手机实骑用 `node scripts/verify-browser.mjs --mobile-only` 验横竖屏。默认左摇杆以落指点为原点，横拖精细转向，上推加速、下拉制动，斜推合并两轴。技能键与摇杆中心等高。核对直行按技能时转向维持零、任一指取消时另一指不丢输入。「左右手互换」只调换两侧区域。关闭「触屏摇杆」后验双键与踏板。仅详细 HUD 显示随加速和刹车变化的轮载表。
 - 本地双键验收见 `.dsh/skills/verify-forzero/SKILL.md`。手势在 `verify.mjs`，帧校验在 `frames.mjs`。
 
 - [移动端稳定性实测](src/render/mobile-stability.md) 记录分配口径、同机对照和真机排查。画布改尺寸走 `src/core/canvas-size.js`，触屏布局合并走 `src/render/viewport.js`。前后台与上下文事件共用 `src/ui/render-loop.js` 的帧调度，重建时保留 `src/runtime/world-lifecycle.js` 的当前索引和车流，骑手与车身资源按上下文重新创建，见 `src/render/ride-models.js`。
 - 构建后用 `node scripts/verify-mobile-lifecycle.mjs --rounds=10` 在离线触屏包上执行七图十轮、四天气、分辨率和抗锯齿切换、页面冻结与 WebGL 丢失恢复。报告写入构建目录下的 `mobile-lifecycle.json`。选测 `node scripts/verify-all.mjs --skip-build --check=mobile-lifecycle` 跑一轮。旧构建加 `--build=<目录> --measure-only` 只采集共同指标。
 - `node scripts/compare-scene-queries.mjs --baseline=<修改前含 src 的目录> --uploads` 对比七图首次和再次建图的独占顶点容量，核对打包后顶点及近远景索引摘要。去掉 `--uploads` 验高程、地表及跟车相机。
+- 6.0.1 在上述上传命令后加 `--active`，加载当前八图，逐图对照首访与再访的分块顶点、近远景索引、实例、65,536 处地形高度和光照图集。查看[内存实测与复测口径](src/render/memory-6.0.1.md)。`scripts/verify-performance.mjs` 的 `sampledJsHeapMedian` 取每图预热后 300 帧的中位数，`--retained-heap` 单独运行。
+- `node scripts/verify-map-assets-perf.mjs --uploads --harbor` 检查共用顶点缓冲的缩短、扩容与释放，按底层缓冲去重统计暂存。伦敦换图后的索引回收用 `node scripts/verify-performance.mjs --hardware --route --cycles=2 --retained-heap` 比较第二圈。桌面本地服务和房主端对两种传输编码的内容校验见 `node scripts/verify-desktop-start.mjs`。
+- 拍动态标记时可给 `scripts/compare-ride-rendering.mjs` 加 `--images-only --fixed-prelude` 对齐进图前的时钟。遇到差异时用同一份构建对拍核验。计时和性能门槛检查不使用这个选项。
 
 - `src/core/sign-source.js` 保存路牌绘制参数，`src/render/mesh-resources.js` 按来源管理纹理。触屏宽度上限在 `src/data/display-resolution.js`。旅行目的地预加载见 `src/ui/medal-travel.js`。同图和跨图旅行在 `src/runtime/travel-activity.js` 统一选线和结算，跨图预加载后按本次活动快照复核修订和目标赛道，上传成功后再选线。切图顺序和失败回滚见 `src/runtime/world-lifecycle.js`。
-- 运行 `node scripts/verify-whut-browser.mjs --build=dist-v2 --platform=mobile --memory` 或 `npm run verify:all -- --check=touch-travel`，覆盖三倍像素密度的竖屏出发、深大与武理往返、横竖屏切入广工和郑大、大地图缩放定位和栖霭湖按需加载。检查画布复用、纹理释放和 WebGL 错误。浏览器报告的堆和缓冲区采样不能代替 iPhone 真机进程测量。
+- 运行 `node scripts/verify-whut-browser.mjs --build=dist-v2 --platform=mobile --memory` 或 `npm run verify:all -- --check=touch-travel`，覆盖三倍像素密度的竖屏出发、香港与武理往返、横竖屏切入广工和郑大、大地图缩放定位和栖霭湖按需加载。检查画布复用、纹理释放和 WebGL 错误。浏览器报告的堆和缓冲区采样不能代替 iPhone 真机进程测量。
+- 路牌的牌面和纹理层分开计数。上述 `--memory` 检查按绘制文字及底色、墨色计算预期图层，并核对浏览器实际上传的各块牌面、顶点层号、配色、索引、纹理分辨率和完整 mip 链。
 
 ### 游戏手机与剧情工坊
 

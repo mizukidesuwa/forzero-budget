@@ -13,7 +13,7 @@ import {createRadianceGrid} from '../src/render/radiance-grid.js';
 import {radianceGrid as grid} from '../src/data/lighting-field.js';
 import {createHierarchy} from '../src/render/hlod.js';
 import { score } from './score-six.mjs';
-import { climateAt, cycleSeconds, rideWeather } from '../src/data/weather.js';
+import { climateAt, clockText, cycleSeconds, parseClock, rideWeather, skySetting, sunlightAt } from '../src/data/weather.js';
 import { currentWeather, previewLight, sampleAtmosphere, setActiveWeather } from '../src/render/atmosphere.js';
 import { readGrade } from '../lab/scene-tools.js';
 import { comparisonDirectory, comparisonShots, routeShots } from '../lab/comparison-output.mjs';
@@ -161,6 +161,29 @@ assert.throws(()=>voxels.extract([1,0,0],payload),/Misaligned/);
 voxels.extract([128,0,128],payload);
 assert.ok(payload.every(n=>n===0),'Stale bytes after grid move');
 
+// Exercise both halves of a slice, including bits 31 and 63, negative
+// bricks, mixed materials and non-brick-aligned vertical clip origins.
+const points=new Float32Array(11*64);
+for(let i=0;i<64;i++){
+  points.set([(i%8-8)*4,i%3*4,(Math.floor(i/8)-8)*4,0,1,0,i/64,.5,.3,0,0],i*11);
+}
+const faces=Uint32Array.from({length:64*3},(_,i)=>Math.floor(i/3));
+voxels.rasterize(points,faces,faces.length,6);
+voxels.rasterize(points,faces,faces.length,0);
+voxels.lamps([[-1,0,-1],[-1,-1,-1],[28,28,28]]);
+const clips=[[-128,-20,-128],[-32,0,-32],[0,4,0],[256,0,256]];
+const original=clips.map(origin=>{voxels.extract(origin,payload);return payload.slice();});
+const staging=voxels.bytes;
+voxels.finish();
+assert.ok(voxels.valid && voxels.bytes<staging);
+for(const [i,origin] of clips.entries()){
+  voxels.extract(origin,payload);
+  assert.deepEqual(payload,original[i],'Compaction changed the lighting atlas at '+origin);
+}
+voxels.dispose();
+assert.equal(voxels.bytes,0);
+assert.ok(!voxels.valid);
+
 const tree=createHierarchy(), owner={}, model=new Float32Array(16);
 /** @typedef {Parameters<typeof tree.query>[0][number]} Cell */
 /** @param {number} i @returns {Cell} */
@@ -218,6 +241,39 @@ assert.equal(climateAt(62).gripScale,rideWeather.rain.gripScale);
 assert.equal(climateAt(90).precipitation,0);
 assert.ok(climateAt(90).wetness>.6 && climateAt(90).brakeScale<1);
 assert.equal(climateAt(135).gripScale,1);
+for(let minute=0;minute<1440;minute++){
+  const fixed=skySetting({minute,period:'fixed'});
+  assert.ok(fixed);
+  assert.equal(parseClock(clockText(minute)),minute);
+  const phase=sunlightAt(987,fixed);
+  assert.equal(climateAt(phase).minute,minute);
+  sampleAtmosphere(47,phase);
+  assert.equal(currentWeather().minute,minute);
+}
+for(const period of ['6','24','48','96']){
+  const flow=skySetting({minute:1439,period});
+  assert.ok(flow);
+  assert.equal(climateAt(sunlightAt(Number(period)*60,flow)).minute,1439);
+  assert.ok(climateAt(sunlightAt(Number(period),flow)).minute<60);
+}
+const dark=sunlightAt(0,{minute:1320,period:'fixed'});
+for(const weather of ['cycle','day','cloudy','overcast','rain','heavy']){
+  setActiveWeather(weather);
+  sampleAtmosphere(47,dark);
+  const night=currentWeather();
+  assert.equal(night.minute,1320);
+  assert.ok(night.headlight>.9 && !night.daylight);
+  assert.equal(night.rain,['cycle','rain','heavy'].includes(weather));
+  sampleAtmosphere(135,dark);
+  assert.equal(currentWeather().minute,1320);
+  assert.equal(currentWeather().rain,['rain','heavy'].includes(weather));
+  sampleAtmosphere(135,0);
+  assert.equal(currentWeather().minute,720);
+  assert.ok(currentWeather().headlight<.5);
+}
+assert.ok(rideWeather.heavy.gripScale<rideWeather.rain.gripScale && rideWeather.heavy.brakeScale<rideWeather.rain.brakeScale);
+setActiveWeather('cycle');
+sampleAtmosphere(0);
 const sky=currentWeather();
 previewLight(grade);
 assert.equal(currentWeather().exposure,sky.exposure*grade.exposure);

@@ -121,7 +121,7 @@ const engine = createSaveSyncEngine({
     if (preferences) Object.assign(preferences, saveCallbacks.readPreferences());
     saveCallbacks.fillPreferences();
     saveCallbacks.applyTouchSize?.();
-    if (!onlineRoom) setActiveWeather(race?.rideEnvironment?.weather ?? race?.event?.environment?.weather ?? preferences.weather);
+    if (!onlineRoom) setActiveWeather(race?.rideEnvironment?.weather ?? (preferences.sky ? preferences.weather : race?.event?.environment?.weather ?? preferences.weather));
     applyPendingSaveVehicle();
     race?.refreshPreviewRecords();
     saveCallbacks.rebuildCourseHud();

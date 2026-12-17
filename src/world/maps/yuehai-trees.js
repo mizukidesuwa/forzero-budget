@@ -48,6 +48,11 @@ function limb(a,b,c,radius,bark) {
  * @param {number[]} p @param {number} w @param {number} h @param {number} a
  * @param {string} leaf @param {number} light @param {number} sides */
 function crown(p,w,h,a,leaf,light,sides) {
+  foliage.cluster(drawCrown,2+sides*2,sides*12,p,[w,h,0],leaf,a,light,sides);
+}
+
+/** @type {import('../foliage-layer.js').Cluster} */
+function drawCrown(p,[w,h],leaf,a,light,sides) {
   const low=tint(leaf,light*.69), mid=tint(leaf,light), sun=tint(leaf,light*1.23);
   low[0]*=.85;low[2]*=1.19;sun[0]=Math.min(1,sun[0]*1.1);sun[2]*=.88;
   const b=foliage.vertex(offset(p,a,.09*w,-.79*h),[0,-1,0],low);
@@ -86,6 +91,11 @@ function lychees(p,a,maturity) {
 
 /** @param {number[]} p @param {number} yaw @param {number} size @param {string} leaf */
 function shoots(p,yaw,size,leaf) {
+  foliage.cluster(drawShoots,30,30,p,[size,0,0],leaf,yaw);
+}
+
+/** @type {import('../foliage-layer.js').Cluster} */
+function drawShoots(p,[size],leaf,yaw) {
   for(let i=0;i<5;i++) {
     const a=yaw+i*1.27;
     const fan=offset(p,a,size*.76,size*(.24+.38*Math.sin(a)));

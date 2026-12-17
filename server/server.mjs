@@ -5,7 +5,9 @@ import { networkInterfaces } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
-import { gzipSync } from 'node:zlib';
+import { createGzip, createGunzip, gzipSync } from 'node:zlib';
+import { createReadStream } from 'node:fs';
+import { pipeline } from 'node:stream/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import rules from './room-rules.cjs';
 import tuning190 from './tuning-190.cjs';
@@ -24,7 +26,14 @@ const ROOM_LIMIT = 500;
 const RECONNECT = 15_000;
 const VEHICLE_RULES = new Set(['bike','trail','ebike','chair','any']);
 const VEHICLES = new Set(['bike','trail','ebike','chair']);
-const WEATHERS = new Set(['day','sunset','night','rain','cycle']);
+const WEATHERS = new Set(sharedRules.roomWeatherIds);
+
+/** @param {unknown} value @returns {import('../src/data/shared-rules.cjs').SkySetting | null} */
+function roomSky(value) {
+  if (value == null) return null;
+  if (!sharedRules.isSkySetting(value)) throw new RoomError('时间设置无效。',400);
+  return {minute:value.minute,period:value.period};
+}
 const PAINTS = new Set(['classic','shared','bay','red','white','amethyst','obsidian']);
 const SKIN_CONSTANTS = sharedRules.SKIN_CONSTANTS;
 const SKIN_VERSION = SKIN_CONSTANTS.schemaVersion;
@@ -411,7 +420,7 @@ function roomState(room) {
     ? tuning190.normalizeBudget(budgetRule.mode==='fixed'?budgetRule.limit:'open')
     : (room.budget==='party'?'open':room.budget);
   return {protocol:tuning190.protocol,code:room.code,matchId:room.matchId,host:room.host,route:room.route,format:room.format,
-    vehicleRule:room.vehicleRule,rideModeRule:room.rideModeRule,weather:room.weather,phase:room.phase,
+    vehicleRule:room.vehicleRule,rideModeRule:room.rideModeRule,weather:room.weather,sky:room.sky,phase:room.phase,
     windSpeed:room.windSpeed??0,windDir:room.windDir??0,windMode:room.windMode,windSeed:room.windSeed,
     budget:legacyBudget,blind:budgetRule.mode==='random',budgetRule,allowIllegalParts,
     budgetProblems:room.phase==='race'?[]:roomBudgetProblems(room),
@@ -518,7 +527,8 @@ function applyCommand(room,player,body) {
         throw new RoomError('请选择街区捉人并新建房间。');
       }
       if (room.format===DISTRICT_CHASE_RULES.format &&
-          (room.phase!=='done' || Object.keys(body).some(key=>key!=='action'))) {
+          !((room.phase==='done' && Object.keys(body).every(key=>key==='action')) ||
+            (room.phase==='lobby' && Object.keys(body).every(key=>['action','sky','weather'].includes(key))))) {
         throw new RoomError('街区捉人使用固定房规。');
       }
       if (room.phase==='tuning' && Object.keys(body).some(key=>key!=='action'&&key!=='tuningSeconds')) {
@@ -527,6 +537,7 @@ function applyCommand(room,player,body) {
       const budgets=roomBudgetSettings(body,room);
       const updatedRoute = body.route===undefined ? null : resolveRoomRoute(body,room.installedMaps,room.hostedMap);
       const {format,vehicleRule,rideModeRule,weather} = body;
+      const sky=body.sky===undefined ? room.sky : roomSky(body.sky);
       if (format!==undefined && (typeof format !== 'string' || !Object.hasOwn(ROOM_ROUNDS,format))) throw new RoomError('赛制无效。',400);
       if (vehicleRule!==undefined && !VEHICLE_RULES.has(vehicleRule)) throw new RoomError('车型规则无效。',400);
       if (rideModeRule!==undefined && !sharedRules.isRideModeRule(rideModeRule)) throw new RoomError('驾驶模式无效。',400);
@@ -535,6 +546,7 @@ function applyCommand(room,player,body) {
       if (vehicleRule!==undefined) room.vehicleRule = vehicleRule;
       if (rideModeRule!==undefined) room.rideModeRule = rideModeRule;
       if (weather!==undefined) room.weather = weather;
+      room.sky=sky;
       if (updatedRoute) Object.assign(room,updatedRoute);
       if (body.windSpeed!==undefined) room.windSpeed = clampWindSpeed(body.windSpeed,room.windSpeed??0);
       if (body.windDir!==undefined) room.windDir = clampWindDir(body.windDir,room.windDir??0);
@@ -670,7 +682,19 @@ function applyCommand(room,player,body) {
   publish(room);
 }
 
-export async function loadStaticAssets(dirUrl) {
+// Only the installed server owns these immutable bytes. Editor and test
+// callers of loadStaticAssets still receive independent, editable buffers.
+const compressedScript = Symbol('compressedScript');
+
+async function readScript(url) {
+  const chunks = [];
+  await pipeline(createReadStream(url), createGzip(), async stream => {
+    for await (const chunk of stream) chunks.push(chunk);
+  });
+  return Buffer.concat(chunks);
+}
+
+export async function loadStaticAssets(dirUrl, { compressScript = false } = {}) {
   const specs = [
     ['/index.html','index.html','text/html; charset=utf-8',true],
     ['/game.js','game.js','application/javascript; charset=utf-8',false],
@@ -679,7 +703,10 @@ export async function loadStaticAssets(dirUrl) {
   const assets = {};
   for (const [route,file,contentType,required] of specs) {
     try {
-      assets[route] = {contentType,body:await readFile(new URL(file,dirUrl))};
+      const url = new URL(file,dirUrl);
+      assets[route] = compressScript && route==='/game.js'
+        ? {contentType,[compressedScript]:await readScript(url)}
+        : {contentType,body:await readFile(url)};
     } catch (error) {
       if (error.code!=='ENOENT' || required) throw error;
     }
@@ -698,7 +725,10 @@ function buildStaticFiles({page,assets,instanceId}) {
     staticFiles.set(route,{contentType,raw,gzip:gzipSync(raw)});
   };
   if (assets) {
-    for (const [route,entry] of Object.entries(assets)) addStatic(route,entry.contentType,entry.body);
+    for (const [route,entry] of Object.entries(assets)) {
+      if (entry[compressedScript]) staticFiles.set(route,{contentType:entry.contentType,gzip:entry[compressedScript]});
+      else addStatic(route,entry.contentType,entry.body);
+    }
   }
   if (page && !staticFiles.has('/index.html')) addStatic('/index.html','text/html; charset=utf-8',page);
   if (staticFiles.has('/index.html')) staticFiles.set('/',staticFiles.get('/index.html'));
@@ -711,7 +741,11 @@ function serveStatic(req,res,staticFiles,pathname) {
   const useGzip = /(?:^|,\s*)gzip(?:,|$)/i.test(req.headers['accept-encoding']??'');
   res.writeHead(200,{'Content-Type':asset.contentType,'Vary':'Accept-Encoding','Cache-Control':'no-cache',
     'Referrer-Policy':'no-referrer',...(useGzip?{'Content-Encoding':'gzip'}:{})});
-  res.end(useGzip?asset.gzip:asset.raw);
+  if (useGzip || asset.raw) res.end(useGzip?asset.gzip:asset.raw);
+  else {
+    // Backpressure limits the transient output even with a slow LAN client.
+    void pipeline([asset.gzip],createGunzip(),res).catch(error=>res.destroy(error));
+  }
   return true;
 }
 
@@ -786,7 +820,7 @@ export function createRideServer({page,assets,soundDir,iceServers=[{urls:'stun:s
       }
       if (req.method==='POST' && pathname==='/online/rooms') {
         const body = await readRequest(req,hostedMapRequestBytes);
-        if (body?.protocol!==tuning190.protocol) throw new RoomError('联机版本不匹配，请更新到支持协议 v8 的版本。',400);
+        if (body?.protocol!==tuning190.protocol) throw new RoomError('联机版本不匹配，请更新到支持协议 v9 的版本。',400);
         const joining = typeof body.code==='string';
         let room = joining?rooms.get(body.code):null;
         if (joining && !room) throw new RoomError('找不到房间。',404);
@@ -820,7 +854,7 @@ export function createRideServer({page,assets,soundDir,iceServers=[{urls:'stun:s
             ...roomBudgetSettings(params?.roomSettings??body),
             windMode:normalizeWindMode(body.windMode),windSeed:randomBytes(4).readUInt32LE(),
             vehicleRule,rideModeRule,weather,windSpeed,windDir,tuningSeconds,collision,traffic,tuning:null,phase:'lobby',round:null,roster:[],history:[],standing:[],winners:[],
-            ...(scene && {districtScene:scene,districtRules:params,...params.roomSettings})};
+            ...(scene && {districtScene:scene,districtRules:params,...params.roomSettings}),sky:roomSky(body.sky)};
         }
         if (req.destroyed && !req.complete) return;
         if (joining && room.route.mapHash && body.mapHash!==room.route.mapHash) {
@@ -940,7 +974,7 @@ async function listenWithFallback(server,host,requestedPort,allowFallback) {
 const gameVersion = (page, assets) => /(?:FORZERO:\s*BUDGET[^<]*?|荔园环骑)\s+([0-9.]+)<\/title>/
   .exec(String(assets?.['/index.html']?.body ?? page))?.[1] ?? null;
 
-const desktopSaveVersions = ['5.10.3','5.10.2','5.10.1','5.10.0','5.9.0','5.8.2','5.8.1','5.8.0','5.7.2','5.7.1','5.7.0','5.6.2','5.6.1','5.6.0','5.5.0','5.4.1','5.4.0','5.3.0','5.2.2','5.2.1','5.2.0','5.1.1','5.1.0','5.0.3','5.0.2','5.0.1','5.0.0','4.1.0','4.0.5','4.0.4','4.0.3','4.0.2','4.0.1','4.0.0','3.1.19','3.1.18','3.1.17','3.1.16','3.1.15','3.1.14','3.1.13','3.1.12','3.1.11','3.1.10','3.1.9','3.1.8','3.1.7','3.1.6','3.1.5','3.1.4','3.1.3','3.1.2','3.1.1','3.1.0','3.0.2','3.0.1','3.0.0','2.6.6fork-b7','2.6.6fork-b6','2.6.6fork-b5','2.6.6','2.6.5','2.6.4','2.6.3','2.6.2','2.6.1','2.6.0','2.5.7','2.5.6','2.5.5','2.5.4','2.5.3','2.5.2','2.5.1.1','2.5.1','2.5.0','2.4.0','2.3.4','2.3.3.1','2.3.3','2.3.2','2.3.1',
+const desktopSaveVersions = ['6.0.0','5.10.3','5.10.2','5.10.1','5.10.0','5.9.0','5.8.2','5.8.1','5.8.0','5.7.2','5.7.1','5.7.0','5.6.2','5.6.1','5.6.0','5.5.0','5.4.1','5.4.0','5.3.0','5.2.2','5.2.1','5.2.0','5.1.1','5.1.0','5.0.3','5.0.2','5.0.1','5.0.0','4.1.0','4.0.5','4.0.4','4.0.3','4.0.2','4.0.1','4.0.0','3.1.19','3.1.18','3.1.17','3.1.16','3.1.15','3.1.14','3.1.13','3.1.12','3.1.11','3.1.10','3.1.9','3.1.8','3.1.7','3.1.6','3.1.5','3.1.4','3.1.3','3.1.2','3.1.1','3.1.0','3.0.2','3.0.1','3.0.0','2.6.6fork-b7','2.6.6fork-b6','2.6.6fork-b5','2.6.6','2.6.5','2.6.4','2.6.3','2.6.2','2.6.1','2.6.0','2.5.7','2.5.6','2.5.5','2.5.4','2.5.3','2.5.2','2.5.1.1','2.5.1','2.5.0','2.4.0','2.3.4','2.3.3.1','2.3.3','2.3.2','2.3.1',
   '2.1.0','2.0.0','1.9.1.1','1.9.1','1.9.0','1.8.8','1.8.7','1.8.6','1.8.5','1.8.1'];
 const legacySaveVersions = ['1.8.0','1.7.0','1.6.6','1.6.5','1.6.4','1.6.3','1.6.2','1.6.1','1.6.0','1.5.0'];
 
@@ -1295,7 +1329,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
   if (process.env.RIDE_HTML) {
     page = await readFile(process.env.RIDE_HTML);
   } else {
-    assets = await loadStaticAssets(new URL('./',import.meta.url)).catch(error=>{
+    assets = await loadStaticAssets(new URL('./',import.meta.url),{compressScript:true}).catch(error=>{
       if (error.code!=='ENOENT') throw error;
       return null;
     });
@@ -1304,7 +1338,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
       saveDir = fileURLToPath(new URL('./save',import.meta.url));
       previousSaveFile = previousDesktopSaveFiles(import.meta.url, gameVersion(page, assets));
     } else {
-      assets = await loadStaticAssets(new URL('../dist-v2/desktop/',import.meta.url)).catch(error=>{
+      assets = await loadStaticAssets(new URL('../dist-v2/desktop/',import.meta.url),{compressScript:true}).catch(error=>{
         if (error.code==='ENOENT') {
           throw new Error('未找到构建产物 dist-v2/desktop/index.html，请先运行 npm run build。 / Build output dist-v2/desktop/index.html not found; run "npm run build" first.');
         }

@@ -26,9 +26,9 @@ function stickAxis(delta, travel) {
 
 /**
  * @param {HTMLElement | null} touchPad
- * @param {{enabled: () => boolean, touchSize: () => number}} options
+ * @param {{enabled: () => boolean, touchSize: () => number, stickSize?: () => number}} options
  */
-export function createDriveInput(touchPad, { enabled, touchSize }) {
+export function createDriveInput(touchPad, { enabled, touchSize, stickSize = touchSize }) {
   const buttons = Array.from(touchPad?.querySelectorAll('[data-drive]') ?? []).filter(button => button instanceof HTMLButtonElement);
   const leftButton = buttons.find(button => button.dataset.drive === 'left');
   const rightButton = buttons.find(button => button.dataset.drive === 'right');
@@ -218,7 +218,7 @@ export function createDriveInput(touchPad, { enabled, touchSize }) {
         // pedals but cannot move the origin of an active stick.
         if (activeTouches().steering?.stickScale) return;
         const {minScale,maxScale} = touchSteering.stick;
-        const stickScale = clamp(touchSize()/100, minScale, maxScale);
+        const stickScale = clamp(stickSize()/100, minScale, maxScale);
         touches.set(id, null);
         steeringTouches.set(id,{start:clientX, startY:clientY, pedal:0,
           startTime:inputTime(event), fullMs:touchSteering.fullMs, value:0, sliding:true, stickScale});

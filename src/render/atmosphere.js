@@ -111,30 +111,78 @@ if (import.meta.forzeroSix) {
 }
 
 weatherChoices.cycle = { ...weatherChoices.day, ...rideWeather.cycle };
-let cycleFrame = weatherChoices.cycle, skyTick = -1;
+for (const id of ['cloudy','overcast','heavy']) {
+  weatherChoices[id]={...weatherChoices[id==='heavy'?'rain':'day'], ...rideWeather[id]};
+}
+let cycleFrame = weatherChoices.cycle, sampledId='cycle', skyTick = -1, sunTick=-1;
 
-// Light injection, shadows and irradiance share one immutable sample. The
-// tyre model evaluates the same curve at every physics tick, independent of FPS.
-export function sampleAtmosphere(seconds) {
-  if (getActiveWeatherId() !== 'cycle') return;
-  const tick = Math.floor(Math.max(0, seconds) * 8);
-  if (tick === skyTick) return;
-  const state = climateAt(tick / 8);
-  const {from, to, blend, precipitation} = state;
-  const low = weatherChoices[from], high = weatherChoices[to];
-  const light = { ...rideWeather.cycle, ...state };
+function mixPalette(light,low,high,blend) {
   for (const [key, value] of Object.entries(low)) {
     if (key in light) continue;
     if (Array.isArray(value)) light[key] = value.map((v, i) => v + (high[key][i] - v) * blend);
     else if (typeof value === 'number') light[key] = value + (high[key] - value) * blend;
   }
+}
+
+// Apply cloud cover to the selected light, retaining headlamps and the
+// dark palette at night. The old shower curve still supplies road saturation.
+function timedLight(id,phase,weather) {
+  const sun=climateAt(phase);
+  const palette=key=>weatherChoices[key==='rain'?'day':key];
+  const wet=id==='cycle'?weather:rideWeather[id];
+  const precipitation=id==='cycle'?weather.precipitation:id==='heavy'?1:id==='rain'?.5:0;
+  const storm=id==='cycle'?(weather.from==='rain'?1-weather.blend:0)+(weather.to==='rain'?weather.blend:0)
+    :({cloudy:.28,overcast:.68,rain:.85,heavy:1}[id]??0);
+  const light={...rideWeather[id],...wet,minute:sun.minute,precipitation,storm,rain:precipitation>.01};
+  mixPalette(light,palette(sun.from),palette(sun.to),sun.blend);
+  const cover=storm*Math.max(0,1-light.headlight);
+  const rain=weatherChoices.rain;
+  for(const key of ['sunColor','fillLow','fillHigh','fog','skyLow','skyHigh','sunGlow','sunScatter','cloudColor']){
+    light[key]=light[key].map((v,i)=>(v+(rain[key][i]-v)*cover)*(1-.2*storm*light.headlight));
+  }
+  light.sun=normalize(light.sun);
+  light.fogDensity+=(rain.fogDensity-light.fogDensity)*cover + (id==='heavy'?.0012:0);
+  light.cloudAlpha+=(1-light.cloudAlpha)*storm;
+  light.cloudShadow*=1-.9*storm;
+  light.daylight=light.headlight<.1 && storm<.5;
+  light.headlight=Math.max(light.headlight,precipitation*rain.headlight);
+  light.noon=((palette(sun.from)===weatherChoices.day?1-sun.blend:0)+(palette(sun.to)===weatherChoices.day?sun.blend:0))*(1-storm);
+  return light;
+}
+
+// Light injection, shadows and irradiance share one immutable sample. The
+// tyre model evaluates the same curve at every physics tick, independent of FPS.
+/** @param {number} seconds Rain timeline in simulation seconds.
+ * @param {number|null} [phase] Independent lighting phase, null for a legacy preset. */
+export function sampleAtmosphere(seconds,phase=null) {
+  const id=getActiveWeatherId();
+  if(phase==null && (id==='cloudy'||id==='overcast'||id==='heavy'))phase=0;
+  const tick=id==='cycle'?Math.floor(Math.max(0,seconds)*8):0;
+  // Several consecutive night minutes may fall in one 1/8 s lighting tick.
+  const sun=phase==null?-1:Math.floor(phase*8)*1440+climateAt(phase).minute;
+  if (id===sampledId && tick===skyTick && sun===sunTick) return;
+  sampledId=id;
+  skyTick=tick;
+  sunTick=sun;
+  if(phase!=null){
+    cycleFrame=timedLight(id,phase,id==='cycle'?climateAt(tick/8):null);
+    return;
+  }
+  if(id!=='cycle'){
+    cycleFrame=weatherChoices[id];
+    return;
+  }
+  const state = climateAt(tick / 8);
+  const {from, to, blend, precipitation} = state;
+  const low = weatherChoices[from], high = weatherChoices[to];
+  const light = { ...rideWeather.cycle, ...state };
+  mixPalette(light,low,high,blend);
   light.sun = normalize(light.sun);
   light.storm = (from === 'rain' ? 1 - blend : 0) + (to === 'rain' ? blend : 0);
   light.noon = (from === 'day' ? 1 - blend : 0) + (to === 'day' ? blend : 0);
   light.rain = precipitation > .01;
   light.daylight = (from === 'day' || to === 'day') && light.headlight < .1;
   cycleFrame = light;
-  skyTick = tick;
 }
 
 let grade, original, graded;
@@ -146,7 +194,7 @@ export function previewLight(settings) {
 
 export function currentWeather() {
   const id = getActiveWeatherId();
-  const current = id === 'cycle' ? cycleFrame : weatherChoices[id];
+  const current = id === sampledId ? cycleFrame : weatherChoices[id];
   if (!grade) return current;
   if (original !== current) {
     const scale = (values, k) => values.map(v=>v*k);

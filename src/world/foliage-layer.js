@@ -7,7 +7,8 @@ function discard(buffer) { buffer.transfer?.(0); }
 
 // Two cursors, two vectors, RGB, four primitive parameters and a tag.
 const stride=16;
-const oval=0, stem=1, cappedStem=2;
+const oval=0, stem=1, cappedStem=2, custom=3;
+/** @typedef {(point:number[],size:number[],color:number[],a:number,b:number,c:number,d:number)=>void} Cluster */
 
 /** Opaque solids and crowns need not occupy their full vertex arrays at
  * the same time. Only batch self-contained primitives on write-only layers.
@@ -21,6 +22,8 @@ export class FoliageLayer extends SceneShape {
   extraIndices=0;
   /** @type {{start:number,lon:number,lat:number}[]} */
   lodEllipsoids=[];
+  /** @type {Cluster[]} */
+  emitters=[];
 
   /** Record exact placement and colour after the map's random choices.
    * Only call on a freshly opened upload writer. */
@@ -51,6 +54,21 @@ export class FoliageLayer extends SceneShape {
     data[i+11]=a; data[i+12]=b; data[i+13]=c; data[i+14]=d;
     data[i+15]=kind;
     this.written+=stride;
+  }
+
+  /** A self-contained cluster has no external indices or random choices.
+   * Its emitter must consume all three vectors synchronously. The same
+   * emitter runs immediately on editable shapes and during inspection.
+   * @param {Cluster} emit @param {number} vertices @param {number} indices
+   * @param {number[]} p @param {number[]} size @param {number[]|string} color
+   * @param {number} a @param {number} [b] @param {number} [c] @param {number} [d] */
+  cluster(emit,vertices,indices,p,size,color,a,b=0,c=0,d=0) {
+    if(!this.pending)return emit(p,size,rgb(color),a,b,c,d);
+    let id=this.emitters.indexOf(emit);
+    if(id<0)id=this.emitters.push(emit)-1;
+    this.record(custom+id,p,size,color,a,b,c,d);
+    this.extraVertices+=vertices;
+    this.extraIndices+=indices;
   }
 
   /** @param {number[]} p @param {number[]} radii @param {number[] | string} color */
@@ -101,18 +119,21 @@ export class FoliageLayer extends SceneShape {
         p[k]=primitives[j+2+k]; r[k]=primitives[j+5+k]; tint[k]=primitives[j+8+k];
       }
       const a=primitives[j+11], b=primitives[j+12], c=primitives[j+13], kind=primitives[j+15];
-      if(kind===oval) super.ellipsoid(p,r,tint,a,b,c,primitives[j+14]);
+      if(kind>=custom)this.emitters[kind-custom](p,r,tint,a,b,c,primitives[j+14]);
+      else if(kind===oval) super.ellipsoid(p,r,tint,a,b,c,primitives[j+14]);
       else super.tube(p,r,a,b,tint,c,kind===cappedStem);
     }
     discard(primitives.buffer);
     discard(v.buffer);
     discard(q.buffer);
     discard(remap.buffer);
+    this.emitters.length=0;
   }
 
   clearGeometry() {
     if (this.pending) discard(this.pending.buffer);
     this.pending=null;
+    this.emitters.length=0;
     super.clearGeometry();
   }
 }

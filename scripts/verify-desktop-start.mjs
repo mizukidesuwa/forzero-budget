@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { createHash } from 'node:crypto';
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -83,6 +84,19 @@ async function waitForApp(port, process) {
     await delay(80);
   }
   throw Error('The installed app did not start: '+process.diagnostics());
+}
+
+async function verifyScript(port, expected) {
+  for (const encoding of ['gzip','identity']) {
+    const response = await fetch(`http://127.0.0.1:${port}/game.js`, {
+      headers:{'accept-encoding':encoding}, signal:AbortSignal.timeout(10000),
+    });
+    assert.equal(response.status,200);
+    assert.equal(response.headers.get('content-encoding'),encoding==='gzip' ? 'gzip' : null);
+    const hash = createHash('sha256');
+    for await (const chunk of response.body) hash.update(chunk);
+    assert.equal(hash.digest('hex'),expected,`Client bytes changed under ${encoding}`);
+  }
 }
 
 async function seedSave(path, data) {
@@ -173,6 +187,8 @@ try {
   const host = await request(base,'/app/host/start',{});
   assert.equal(host.status,200);
   const {port:roomPort} = await host.json();
+  const clientHash = createHash('sha256').update(await readFile(join(second,'game.js'))).digest('hex');
+  await Promise.all([verifyScript(base,clientHash),verifyScript(roomPort,clientHash)]);
   const room = await request(roomPort,'/online/rooms',{name:'Desktop QA',protocol,format:'bo1',
     route:{campus:'shunde',id:'qingyun-lake',seed:null,layout:'0123abcd'}});
   assert.equal(room.status,200);

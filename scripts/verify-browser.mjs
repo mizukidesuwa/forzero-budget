@@ -1558,6 +1558,11 @@ try {
   await evaluate(`(()=>{
     const f=__FORZERO__,u=f.ui;
     f.openSettings();
+    // Archived clear-day ghosts were recorded under the fixed noon preset.
+    const flow=document.getElementById('timeFlow');
+    if(flow.checked)flow.click();
+    document.querySelector('#skyControls [data-minute="720"]').click();
+    if(f.preferences.sky.minute!==720 || f.preferences.sky.period!=='fixed')throw Error('Fixed noon preset');
     for (const [control,value] of [[u.settingsWeather,'day'],[u.settingsTraffic,'sparse'],
       [u.settingsWindSpeed,'0'],[u.settingsWindDir,'0'],[u.settingsWindMode,'steady']]) {
       control.value=value;control.dispatchEvent(new Event('change'));
@@ -2378,6 +2383,65 @@ try {
       await verifyTouchLayout(stick);
     }
     await verifyTouchLayout(true);
+    for(const [width,height,swap] of [[1024,768,false],[768,1024,true],[390,844,false],[844,390,true]]){
+      await rpc('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:true},sessionId);
+      await wait(`innerWidth===${width} && innerHeight===${height}`,'Touch viewport');
+      const dimensions=await evaluate(`(async()=>{
+        const f=__FORZERO__,u=f.ui;
+        f.openSettings('display','settingsInterface');
+        const slider=u.settingsStickSize;
+        if(!slider.getClientRects().length || slider.max!=='300')throw Error('Missing stick slider');
+        if(u.settingsSwapHands.checked!==${swap})u.settingsSwapHands.click();
+        slider.value=300;
+        slider.dispatchEvent(new Event('input'));
+        slider.dispatchEvent(new Event('change'));
+        f.closeSettings();
+        await globalThis.qaSceneReady();
+        const rect=s=>document.querySelector(s).getBoundingClientRect();
+        const stick=rect('.touch-stick'),ring=rect('.touch-stick i'),button=rect('[data-drive=sprint]');
+        const map=rect('.mini'),phone=rect('#phoneToggle');
+        if(phone.width && map.width && map.right>phone.left && map.left<phone.right && map.bottom>phone.top && map.top<phone.bottom)
+          throw Error('Large stick pushed the map into the phone shortcut');
+        const hit=(r,s)=>Boolean(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest(s));
+        return {size:f.preferences.stickSize,buttons:f.preferences.touchSize,width:ring.width,
+          fit:stick.left>=0 && stick.right<=innerWidth && stick.bottom<=innerHeight && stick.top>=0 &&
+            (stick.right<button.left || button.right<stick.left) && Math.abs(stick.y+stick.height/2-button.y-button.height/2)<1 &&
+            hit(stick,'.touch-stick') && hit(button,'[data-drive=sprint]')};
+      })()`);
+      assert.equal(dimensions.size,300);
+      assert.equal(dimensions.buttons,100);
+      assert.ok(dimensions.fit && (Math.min(width,height)<700 || dimensions.width>=245),JSON.stringify({width,height,dimensions}));
+    }
+    await rpc('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:2,mobile:true},sessionId);
+    await evaluate(`(()=>{
+      const f=__FORZERO__,u=f.ui;
+      f.openSettings('display','settingsInterface');
+      u.settingsSwapHands.click();
+      u.settingsStickSize.value=100;
+      u.settingsStickSize.dispatchEvent(new Event('change'));
+      f.closeSettings();
+      f.openSettings('display','settingsRide');
+      const time=document.getElementById('rideTime'),flow=document.getElementById('timeFlow');
+      if(flow.checked)flow.click();
+      time.value='00:05';
+      time.dispatchEvent(new Event('change'));
+      u.settingsWeather.value='heavy';
+      u.settingsWeather.dispatchEvent(new Event('change'));
+      f.closeSettings();
+    })()`);
+    await wait("document.querySelector('#roadClimate time').textContent==='00:05' && !__FORZERO__.ui.weatherOverlay.hidden",'Fixed night rain');
+    assert.deepEqual(await evaluate(`(()=>{
+      const f=__FORZERO__;
+      f.openSettings('display','settingsRide');
+      const snapshot=[f.preferences.sky,f.preferences.weather,document.getElementById('rideTime').value];
+      document.querySelector('[data-minute="1110"]').click();
+      snapshot.push(f.preferences.sky);
+      document.getElementById('timeFlow').click();
+      snapshot.push(f.preferences.sky);
+      document.getElementById('resetSky').click();
+      f.closeSettings();
+      return snapshot;
+    })()`),[{minute:5,period:'fixed'},'heavy','00:05',{minute:1110,period:'fixed'},{minute:1110,period:'6'}]);
     const mobileSlots = await evaluate(`(()=>{
       const f=__FORZERO__, u=f.ui;
       f.openSettings('bike');

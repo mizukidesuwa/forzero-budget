@@ -281,7 +281,7 @@ for (const [version, file] of editions) {
           await frame();
         }
         let last=await frame(),peak=performance.memory?.usedJSHeapSize??null,low=peak;
-        const before={...gpuAudit},times=[];
+        const before={...gpuAudit},times=[],heapSamples=[];
         for(let i=0;i<300;i++){
           if(${followRoute}) {
             const framePos=cf(r.event.path, r.event.length * i / 300);
@@ -291,11 +291,13 @@ for (const [version, file] of editions) {
           const now=await frame();times.push(now-last);last=now;
           if(peak!==null){
             const used=performance.memory.usedJSHeapSize;
+            heapSamples.push(used);
             peak=Math.max(peak,used);
             low=Math.min(low,used);
           }
         }
         const sorted=times.slice().sort((a,b)=>a-b);
+        heapSamples.sort((a,b)=>a-b);
         const mean=xs=>xs.reduce((sum,value)=>sum+value,0)/xs.length;
         const delta=Object.fromEntries(Object.keys(before).map(k=>[k,gpuAudit[k]-before[k]]));
         return {pedalWarmup,intervals:times,meanMs:mean(times),fps:1000/mean(times),low1Fps:1000/mean(sorted.slice(-3)),
@@ -303,7 +305,9 @@ for (const [version, file] of editions) {
           trianglesPerFrame:delta.triangles/times.length,meshSubmissions:delta.meshSubmissions/times.length,
           buffersCreated:delta.created,buffersDeleted:delta.deleted,buffersLive:gpuAudit.buffers,
           texturesLive:gpuAudit.textures,vertexArraysLive:gpuAudit.vertexArrays,
-          sampledJsHeapPeak:peak,sampledJsHeapLow:low,glError:gl.getError(),canvas:[c.width,c.height]};
+          sampledJsHeapPeak:peak,sampledJsHeapLow:low,
+          sampledJsHeapMedian:heapSamples.length ? (heapSamples[149]+heapSamples[150])/2 : null,
+          glError:gl.getError(),canvas:[c.width,c.height]};
       })()`);
       if (retainedHeap) {
         // Separate diagnostic run. Forced collection can change later switch peaks.

@@ -11,6 +11,7 @@ import {
 import { replayFromArchivedGhost } from '../replay/ghost-replay.js';
 import { vehicleChoices } from '../ride/vehicles.js';
 import { selectedBudgetClass } from '../ride/budget.js';
+import { clockText } from '../data/weather.js';
 import { weatherChoices } from '../render/atmosphere.js';
 import { captureRideEnvironment, WIND_LABELS } from '../world/environment.js';
 import { campuses, coursesByCampus } from '../world/scene-builder.js';
@@ -18,12 +19,13 @@ import { courseTitle, message, setLabel as setText, setText as setRawText, trans
 import { budgetLabel, ghostLabel } from './presentation-text.js';
 
 function friendEnvironmentLabel(key) {
-  const { weather, wind, trafficMode, collision } = readRaceEnvironmentKey(key);
+  const { weather, sky, wind, trafficMode, collision } = readRaceEnvironmentKey(key);
   const traffic = { off: '无车流', sparse: '稀疏车流', standard: '标准车流', rush:'高峰车流' };
   const windLabel = wind ?
     message`${translate(WIND_LABELS[Math.round(wind.angle / (Math.PI / 4)) % 8])} ${wind.speed} m/s（${translate(wind.mode === 'gust' ? '阵风' : '恒定')}）` :
     translate('无风');
-  return [translate(weatherChoices[weather].name), windLabel, translate(traffic[trafficMode]),
+  return [sky ? clockText(sky.minute)+' '+(sky.period==='fixed'?translate('固定时刻'):sky.period+' min') : '',
+    translate(sky && weather==='day'?'晴天':weatherChoices[weather].name), windLabel, translate(traffic[trafficMode]),
     translate(collision ? '碰撞开启' : '碰撞关闭')].join(' ');
 }
 

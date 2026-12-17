@@ -5,6 +5,7 @@ import { districtChaseRules, districtScene, districtScenes, districtSceneReferen
 import { districtReplayRules } from '../data/district-replay.js';
 import { rideModeNames, selectedRideMode } from '../data/ride-controls.js';
 import { isOnlineChaseRoom, onlineChaseNextHunterId } from '../race/online-chase.js';
+import { clockText } from '../data/weather.js';
 import { knownWeather, weatherChoices } from '../render/atmosphere.js';
 import { workshopBudget } from '../ride/budget.js';
 import { tuning190 } from '../ride/tuning-rules.js';
@@ -327,7 +328,7 @@ export function createOnlineRoomDialog({ ui, districtReplayUi, roomRulesForm, en
     const format = state?.format ?? ui.onlineFormat.value;
     const district = format === districtChaseRules.format;
     const isHost = Boolean(state && session.id === state.host);
-    const canConfig = isHost && state.phase !== 'race' && state.phase !== 'tuning' && !district;
+    const canConfig = isHost && state.phase !== 'race' && state.phase !== 'tuning' && (!district || state.phase==='lobby');
     roomRulesForm?.show(state, { busy, hostEdits: canConfig, district, allRound: format === 'triathlon' });
     renderDistrictReplay(session);
     if (notice) showMessage(notice);
@@ -365,7 +366,9 @@ export function createOnlineRoomDialog({ ui, districtReplayUi, roomRulesForm, en
     const rule = state.vehicleRule ?? 'bike';
     const weather = knownWeather(state.weather);
     const venue = session.course ? courseTitle(session.course) : translate('载入赛道');
-    getApp().setText(ui.onlineTitle, translate(ONLINE_FORMAT[state.format]) + ' ' + venue + ' ' + translate(weatherChoices[weather].name));
+    const time=state.sky ? clockText(state.sky.minute)+' '+(state.sky.period==='fixed'?translate('固定时刻'):state.sky.period+' min')+' · ' : '';
+    getApp().setText(ui.onlineTitle, translate(ONLINE_FORMAT[state.format]) + ' ' + venue + ' ' + time +
+      translate(state.sky && weather==='day'?'晴天':weatherChoices[weather].name));
     getApp().setText(ui.onlineCode, state.code);
     const activeVeh = onlineVehicleForSession(session);
     const { tyres, gears, brakes } = worldState.race.bike;
@@ -405,7 +408,8 @@ export function createOnlineRoomDialog({ ui, districtReplayUi, roomRulesForm, en
     getApp().setText(ui.onlineHostHint, hostHint);
 
     ui.onlineHostControls.hidden = !canConfig;
-    if (canConfig) {
+    ui.onlineLobbyCampus.closest('.online-rules-grid').hidden=district;
+    if (canConfig && !district) {
       const routeCampus = state.route?.campus ?? getActiveCampus();
       populateLobbyMaps(routeCampus);
       populateLobbyCourses(routeCampus, state.route?.id);
@@ -480,7 +484,7 @@ export function createOnlineRoomDialog({ ui, districtReplayUi, roomRulesForm, en
     app.clearInput();
     if (!session) {
       app.setPriorTimestamp(undefined);
-      ui.onlineWeather.value = knownWeather(getPreferences().weather);
+      roomRulesForm.showSky(getPreferences());
       ui.onlineWindMode.value = knownWindMode(getPreferences().windMode);
       if (ui.onlineWindSpeed) ui.onlineWindSpeed.value = String(getPreferences().windSpeed ?? 0);
       if (ui.onlineWindDir) ui.onlineWindDir.value = String(getPreferences().windDir ?? 0);

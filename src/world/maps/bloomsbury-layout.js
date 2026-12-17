@@ -71,7 +71,7 @@ export function makeLayout() {
     id,kind,half,points,name,path:travelTable(points.map(([x,z])=>[x,ROAD_Y,z]),half),
   }));
   const paths=lines.map(line=>line.path);
-  const grid=indexStreets(paths);
+  const grid=indexStreets(paths,undefined,true);
   /** @param {number} x @param {number} z @param {number} [extra] */
   function paved(x,z,extra=0){
     return grid.get(streetCell(x,z))?.some(e=>streetGapSquared(e,x,z)<=(e.path.width+extra)**2)??false;

@@ -311,6 +311,29 @@ try {
   assert.equal(await pages[1].evalPage('/[\\p{Script=Han}]/u.test(__FORZERO__.ui.onlineBike.textContent)'), false);
   console.log(`PASS: real HTTP room, protocol v${protocol}, four browsers and 12 connected peer channels`);
   const [host, guest] = pages;
+  await host.evalPage(`(()=>{
+    const u=__FORZERO__.ui;
+    u.onlineTime.value='22:37';
+    u.onlineTimeFlow.checked=false;
+    u.onlineWeather.value='cloudy';
+    u.onlineWeather.dispatchEvent(new Event('change'));
+  })()`);
+  for(const page of pages){
+    await wait(page,`__FORZERO__.onlineRoom.state.sky?.minute===1357 &&
+      __FORZERO__.onlineRoom.state.sky.period==='fixed' && __FORZERO__.onlineRoom.state.weather==='cloudy' &&
+      document.querySelector('#roadClimate time').textContent==='22:37'`,'host sky synced to all four riders');
+  }
+  assert.equal(await guest.evalPage('__FORZERO__.ui.onlineHostControls.hidden'),true);
+  await wait(host,'!__FORZERO__.ui.onlineTime.disabled','host can edit time');
+  await host.evalPage(`(()=>{
+    const u=__FORZERO__.ui;
+    u.onlineTime.value='12:00';
+    u.onlineTimeFlow.checked=true;
+    u.onlinePeriod.value='6';
+    u.onlineWeather.value='cycle';
+    u.onlineTime.dispatchEvent(new Event('change'));
+  })()`);
+  await wait(host,"!__FORZERO__.ui.onlineTime.disabled && __FORZERO__.onlineRoom.state.sky?.period==='6'",'restore flowing day');
   if (shunde2) {
     await host.evalPage(`(() => {
       const selector = __FORZERO__.ui.onlineLobbyCampus;

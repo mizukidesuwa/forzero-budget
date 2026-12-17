@@ -74,10 +74,21 @@ function isRideModeRule(rule) {
   return rule === 'free' || rule === 'standard' || rule === 'advanced' || rule === 'pro';
 }
 
+const roomWeatherIds = Object.freeze(['day','sunset','night','rain','cycle','cloudy','overcast','heavy']);
+/** @typedef {Readonly<{minute:number,period:'fixed'|'6'|'24'|'48'|'96'}>} SkySetting */
+/** Only a deterministic time can be shared by a room or recorded ride.
+ * @param {unknown} value @returns {value is SkySetting} */
+function isSkySetting(value) {
+  return isRecord(value) && Object.keys(value).length===2 &&
+    typeof value.minute==='number' && Number.isInteger(value.minute) && value.minute>=0 && value.minute<1440 &&
+    typeof value.period==='string' && ['fixed','6','24','48','96'].includes(value.period);
+}
+
 /** Check the room envelope before changing local state. Routes and skins have separate validators.
  * @param {unknown} state @param {number} protocol @returns {boolean} */
 function validRoomSnapshot(state, protocol) {
   if (!isRecord(state) || state.protocol !== protocol || !isRideModeRule(state.rideModeRule) ||
+      typeof state.weather!=='string' || !roomWeatherIds.includes(state.weather) || (state.sky!=null && !isSkySetting(state.sky)) ||
       typeof state.phase !== 'string' || !Object.hasOwn(ROOM_TRANSITIONS,state.phase) ||
       typeof state.format !== 'string' || !Object.hasOwn(ROOM_ROUNDS,state.format) ||
       typeof state.matchId !== 'string' || !state.matchId || !isRecord(state.route) ||
@@ -522,6 +533,7 @@ function computeSkinSpecHash(spec) {
 }
 
 module.exports = {
+  roomWeatherIds, isSkySetting,
   MAX_SAVE_BYTES: 10_000_000,
   ONLINE_CHASE_RULES,
   ROOM_ROUNDS, ALL_ROUND_VEHICLES, canChangeRoomPhase, roundCommandFields, isCurrentRound, validRoomSnapshot, isRideModeRule,

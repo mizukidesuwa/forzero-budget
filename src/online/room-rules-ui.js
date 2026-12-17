@@ -1,3 +1,4 @@
+import { clockText, parseClock, presetSky, skySetting, weatherType } from '../data/weather.js';
 import { trafficRules } from '../data/traffic.js';
 import { liveTraffic } from '../world/traffic.js';
 import { clamp } from '../core/math.js';
@@ -6,7 +7,7 @@ import { message, translate } from '../ui/language.js';
 
 export const onlineRoomRuleIds = [
   'onlineRuleFields','onlineSetupRules','onlineLobbyRules','onlineEnvironment','onlinePersonalRideMode',
-  'onlineVehicleRule','onlineRideModeRule','onlineWeather','onlineTuningTime','onlineCollision','onlineTraffic','onlineWindMode','onlineWindDir','onlineWindSpeed',
+  'onlineVehicleRule','onlineRideModeRule','onlineWeather','onlineTime','onlinePeriod','onlineTimeFlow','onlineTuningTime','onlineCollision','onlineTraffic','onlineWindMode','onlineWindDir','onlineWindSpeed',
   'onlineBudget','onlineBudgetRange','onlineBudgetMin','onlineBudgetMax','onlineBudgetApply','onlineAllowIllegal',
 ];
 
@@ -17,13 +18,28 @@ export function createOnlineRoomRulesForm(ui, change) {
     onlineBudgetMin:min,onlineBudgetMax:max,onlineAllowIllegal:illegal,onlineEnvironment:environment,
     onlineVehicleRule:vehicle,onlineRideModeRule:handling,onlineCollision:collision,onlineTuningTime:tuning,onlineWeather:weather,
     onlineTraffic:traffic,onlineWindMode:windMode,onlineWindSpeed:windSpeed,onlineWindDir:windDir}=ui;
+  const {onlineTime:time,onlineTimeFlow:flow,onlinePeriod:period}=ui;
+
+  function readSky() {
+    const sky=skySetting({minute:parseClock(time.value),period:flow.checked?period.value:'fixed'});
+    if(!sky)throw new Error(translate('时间设置无效。'));
+    return {sky,weather:weather.value};
+  }
+
+  function showSky(source) {
+    const sky=source.sky ?? presetSky(source.weather);
+    weather.value=weatherType(source.weather);
+    time.value=clockText(sky.minute);
+    flow.checked=sky.period!=='fixed';
+    if(flow.checked)period.value=sky.period;
+  }
+
   collision.checked=trafficRules.collision.enabledByDefault;
   const controls=[...fields.querySelectorAll('select,input,button')];
   const alternateFixed=document.createElement('option');
   const settings=[
     [vehicle,'vehicleRule',()=>vehicle.value],
     [handling,'rideModeRule',()=>handling.value],
-    [weather,'weather',()=>weather.value],
     [traffic,'traffic',()=>liveTraffic(traffic.value)],
     [windMode,'windMode',()=>windMode.value],
     [windSpeed,'windSpeed',()=>Math.round(clamp(Number(windSpeed.value)||0,0,15)*10)/10],
@@ -32,7 +48,7 @@ export function createOnlineRoomRulesForm(ui, change) {
     [collision,'collision',()=>collision.checked],
     [illegal,'allowIllegalParts',()=>illegal.checked],
   ];
-  let setup=null, lastBudget='', canEdit=false;
+  let setup=null, lastBudget='', lastSky='', canEdit=false;
   min.max=max.max=String(tuning190.maxRoomBudget);
 
   function readBudget() {
@@ -67,7 +83,7 @@ export function createOnlineRoomRulesForm(ui, change) {
       reportRange();
       throw new Error(budgetError);
     }
-    return {...Object.fromEntries(settings.map(([,key,value])=>[key,value()])),budgetRule};
+    return {...readSky(),...Object.fromEntries(settings.map(([,key,value])=>[key,value()])),budgetRule};
   }
 
   function show(state, {busy,hostEdits,district,allRound}) {
@@ -82,14 +98,16 @@ export function createOnlineRoomRulesForm(ui, change) {
       environment.open=setup.environmentOpen;
       setup=null;
       lastBudget='';
+      lastSky='';
     }
-    fields.hidden=district && Boolean(state);
+    fields.hidden=Boolean(state) && !hostEdits;
     fields.classList.toggle('district-rules',district);
     canEdit=Boolean(state&&hostEdits);
     if (canEdit) {
       vehicle.value=state.vehicleRule;
       handling.value=state.rideModeRule;
-      weather.value=state.weather??'day';
+      const skyKey=JSON.stringify([state.sky,state.weather]);
+      if(lastSky!==skyKey){showSky(state);lastSky=skyKey;}
       traffic.value=state.traffic??'sparse';
       windMode.value=state.windMode??'gust';
       windSpeed.value=String(state.windSpeed??0);
@@ -119,6 +137,7 @@ export function createOnlineRoomRulesForm(ui, change) {
     } else if (!state && allRound) vehicle.value='bike';
     for (const control of controls) control.disabled=busy;
     vehicle.disabled=busy||allRound;
+    period.disabled=busy||!flow.checked;
     showRange();
   }
 
@@ -140,5 +159,12 @@ export function createOnlineRoomRulesForm(ui, change) {
       if (canEdit) void change({[key]:next});
     });
   }
-  return {read,show};
+  for(const control of [time,flow,period,weather])control.addEventListener('change',()=>{
+    period.disabled=!flow.checked;
+    if(canEdit && time.reportValidity()){
+      lastSky='';
+      void change(readSky());
+    }
+  });
+  return {read,show,readSky,showSky};
 }

@@ -2,6 +2,8 @@
 import { getGameplayProfileId } from '../core/gameplay-profiles.js';
 import { getActiveCampus, worldState } from '../core/state.js';
 import { VENUE_CATEGORY_META, venueAmount } from '../data/map-venues.js';
+import { trialSunTime } from '../world/traffic.js';
+import { climateAt } from '../data/weather.js';
 import { mapContent } from '../runtime/content-catalog.js';
 import { networkForCampus } from '../world/seed-courses.js';
 import { getLanguage, translate } from './language.js';
@@ -126,6 +128,8 @@ export function installMapVenues({
     getLanguage,
     translate,
     nowMinutes: () => {
+      const phase=trialSunTime(race);
+      if(phase!=null && race.storyMinute==null)return climateAt(phase).minute;
       const date = new Date();
       return date.getHours() * 60 + date.getMinutes();
     },

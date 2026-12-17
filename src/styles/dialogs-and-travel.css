@@ -23,6 +23,14 @@
 .setting-index button[aria-pressed="true"] { border-color:var(--accent); font-weight:700; }
 #settingsDialog:has(#displaySettings:not([hidden])) { width:min(620px,calc(100% - 20px)); }
 #displaySettings section { min-height:min(43svh,400px); }
+#settingsRide fieldset { margin:8px 0 14px; padding:0 12px 10px; min-width:0; border:1px solid var(--line); border-radius:8px; }
+#settingsRide legend { padding:0 6px; color:var(--signal); font-weight:700; }
+#rideTime,#onlineTime { color-scheme:dark; font-variant-numeric:tabular-nums; min-width:0; }
+#rideMinutes { display:block; width:100%; margin:0; height:36px; accent-color:var(--accent); }
+.time-presets { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:5px; }
+.time-presets button { padding:4px 0; min-height:var(--target); font-size:.84rem; }
+.time-presets button[aria-pressed="true"] { color:var(--bg); background:var(--signal); border-color:var(--signal); }
+#resetSky { width:100%; }
 .setting-line {
   display:grid; align-items:center; grid-template-columns:minmax(0,1.2fr) minmax(120px,1fr);
   gap:var(--gap); font-size:.9rem; padding-block:8px; min-height:55px;

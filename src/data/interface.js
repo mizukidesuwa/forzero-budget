@@ -45,6 +45,7 @@ export const menuMapNames = new Map([
 ]);
 
 export const interfaceScale = Object.freeze({ min: 50, max: 150, step: 5, normal: 100 });
+export const stickSizeRange = Object.freeze({ ...interfaceScale, max: 300 });
 /** @param {unknown} value */
 export function knownHudDetail(value) {
   return value==='compact'||value==='detailed'?value:'auto';
@@ -111,12 +112,17 @@ export const alternateCamera = Object.freeze({
 /** @type {Readonly<Record<string, number>>} */
 const previousTouchSizes = { compact: 80, standard: 100, large: 110 };
 
-/** @template T @param {unknown} value @param {T} fallback @returns {number | T} */
-function normaliseScale(value, fallback) {
+/** @template T @param {unknown} value @param {T} fallback @param {number} [max] @returns {number | T} */
+function normaliseScale(value, fallback, max = interfaceScale.max) {
   if (typeof value === 'string' && /^\d+$/.test(value)) value = Number(value);
   if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
-  const { min, max, step } = interfaceScale;
+  const { min, step } = interfaceScale;
   return Math.max(min, Math.min(max, Math.round(value / step) * step));
+}
+
+/** @param {unknown} value @returns {number} */
+export function knownStickSize(value) {
+  return normaliseScale(value, stickSizeRange.normal, stickSizeRange.max);
 }
 
 /** @param {unknown} value @returns {number | 'auto'} */

@@ -178,8 +178,12 @@ export function emitLandscape() {
       mesh.triangle(a,c,d,tint,faceNormal(a,c,d));
     }
   });
+  road.visualPrefix(paving);
+  drape(survey.water,water,'#559caa',waterLift);
+}
+
+function paving() {
   drape(survey.pavement,road,'#526168',ROAD_Y);
   drape(survey.walk,road,'#d6c9ad',ROAD_Y);
   drape(survey.fields,road,'#70a487',.025);
-  drape(survey.water,water,'#559caa',waterLift);
 }

@@ -1,5 +1,5 @@
 import { clamp } from '../core/math.js';
-import { cameraViews, interfaceScale, knownHudScale, knownTouchSize } from '../data/interface.js';
+import { cameraViews, interfaceScale, knownHudScale, knownStickSize, knownTouchSize, stickSizeRange } from '../data/interface.js';
 import { factoryController, factoryMotor, rocketSkill, vehicleSkills } from '../data/vehicle-skills.js';
 import { updateDraftHud } from './draft-hud.js';
 import { getLanguage, message, setLabel, setLanguageAttribute, setText, translate } from './language.js';
@@ -30,7 +30,8 @@ export function createDrivingHud(stage, ui) {
         minutes<480||minutes>=1030?'twilight':'clear';
       const name={rain:['阵雨','Showers'],drying:['雨后湿地','Wet road'],night:['夜骑','Night'],
         twilight:minutes<720?['晨光','Dawn']:['日落','Dusk'],clear:['晴天','Clear']}[tone];
-      setText(state,name[en?1:0]);
+      const label=['多云','阴天','大雨'].includes(sky.name)?sky.name:sky.name==='小雨湿地'?'小雨':null;
+      setText(state,label?translate(label):name[en?1:0]);
       if(climate.dataset.tone!==tone)climate.dataset.tone=tone;
       const wet=Math.round(100*sky.wetness)+'%';
       if(climate.style.getPropertyValue('--saturation')!==wet)climate.style.setProperty('--saturation',wet);
@@ -114,7 +115,12 @@ export function applyHudLayout(stage, ui, value) {
   setLabel(ui.settingsHudScaleValue, hudScale === 'auto' ? '自动' : `${hudScale}%`);
 }
 
-export function applyTouchLayout(stage, ui, value) {
+export function applyTouchLayout(stage, ui, value, stickValue) {
+  const stick = knownStickSize(stickValue);
+  stage.style.setProperty('--stick-scale', stick / 100);
+  ui.settingsStickSize.value = stick;
+  ui.settingsStickSizeValue.value = `${stick}%`;
+  ui.settingsStickSize.closest('.setting-line').hidden = !ui.settingsTouchStick.checked;
   const size = knownTouchSize(value);
   stage.style.setProperty('--touch-scale', size / 100);
   ui.settingsTouchSize.value = size;
@@ -122,9 +128,9 @@ export function applyTouchLayout(stage, ui, value) {
 }
 
 export function installHudControls(ui, preferences, applyHud, applyTouch, save) {
-  const { min, max, step } = interfaceScale;
-  for (const [key, input, apply] of [
+  for (const [key, input, apply, { min, max, step } = interfaceScale] of [
     ['hudScale', ui.settingsHudScale, applyHud], ['touchSize', ui.settingsTouchSize, applyTouch],
+    ['stickSize', ui.settingsStickSize, applyTouch, stickSizeRange],
   ]) {
     Object.assign(input, { min, max, step });
     const preview = () => {
