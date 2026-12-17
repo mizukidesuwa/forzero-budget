@@ -12,6 +12,7 @@
 
 - `scripts/build-pages.mjs` 按页面、样式、游戏脚本和 Service Worker 源码生成注册版本。用 `node scripts/verify-pages-pwa.mjs --prebuilt` 验证新旧注册地址、缓存切换、离线重开与存档保留，Chrome 软件渲染和硬件加速通过。另用 6.0.1 和 6.0.2 两份实际页面验证离线升级。没有变更性能或画面基线。
 - `npm run release:github` 白名单导出的隔离副本通过 35 项检查。解压两种桌面包后运行 `node scripts/verify-desktop-start.mjs` 与 `--portable`，核对 5 份附件 SHA-256。硬件加速下 `node scripts/verify-all.mjs --skip-build --check=yuehai-interactions` 与 `--check=multiplayer-host` 通过。
+- `scripts/verify-browser.mjs` 在横屏切换后确认比赛恢复并连续运行，再发送双指输入。`scripts/verify-yuehai-life.mjs` 在送达提示收起前后检查候车键，等位置稳定后再点击。保留原有断言、超时和自动暂停规则。`node scripts/verify-all.mjs --skip-build --check=browser --part=mobile`、`--check=yuehai-interactions` 与 `--checks=player-performance,performance` 通过。
 
 ## 2026-12-17 · 6.0.2 本地测试版 · QSS 2 骑手皮肤
 

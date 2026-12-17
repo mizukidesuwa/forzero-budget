@@ -283,6 +283,10 @@ async function browserCheck() {
       await park(shuttle.stops[0].platforms[0].p);
       await wait('!schoolBoard.hidden&&schoolBoard.textContent.includes("候车")');
       await checkHud('#schoolBoard');
+      // The delivery receipt expires on wall time and moves the button up one row.
+      // Check both layouts and take the click coordinates only after the move.
+      await wait('rideBanner.hidden&&!schoolBoard.hidden&&schoolBoard.textContent.includes("候车")');
+      await checkHud('#schoolBoard');
       await click('#schoolBoard');
       await wait('schoolDialog.open&&schoolActions.children.length===7');
       await click('#schoolActions button:first-child');

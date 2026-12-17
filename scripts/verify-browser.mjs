@@ -2900,6 +2900,21 @@ try {
       })()`);
       assert.deepEqual(pausedControls,[true,'paused',true,true,false], 'Paused touch controls at ' + width);
       if (width === 844) {
+        // A landscape resize can queue more than one expensive GPU frame. Require
+        // uninterrupted racing before the first two-finger input. Never replay a touch.
+        await wait(`(async () => {
+          const {race,ui}=__FORZERO__;
+          if (race.phase!=='race') throw Error('Lost race during landscape resize');
+          if (race.paused) {
+            if (ui.callout.dataset.mode!=='paused') throw Error('Missing pause controls after resize');
+            ui.pause.click();
+            if (race.paused) throw Error('Could not resume the landscape race');
+          }
+          await globalThis.qaSceneReady();
+          if (race.paused) return false;
+          await globalThis.qaSceneReady();
+          return !race.paused && race.phase==='race' && innerWidth===844 && innerHeight===390;
+        })()`, 'Race did not settle after landscape resize');
         await verifyTouchRightToLeft();
         await verifyTouchSteering();
         await scaleHud(50, 50);
