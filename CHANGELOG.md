@@ -1,5 +1,12 @@
 # 更新日志（CHANGELOG）
 
+## 6.0.4 · 漂移与反打
+
+- 进阶和专业驾驶中，轻带刹车转向时后轮更容易甩出。反打时前轮更早改变实际走线，草地也会拖慢横滑。入弯过快或持续猛给油仍可能滑出弯道。四种车沿用原有动力与限速。
+- 移除过弯累计的额外制动、抓地、转向和出弯动力倍率。按前后轮载荷分配抓地，减少带刹转弯时重复扣除的轮胎余量。标准驾驶保持原轨迹。涉及 `src/data/dynamics.js`、`src/ride/{dynamics,physics}.js`、`src/ui/settings-dialog.js` 和 `src/data/english-text.js`。
+- 原厂越野小摩托晴天、无风无车流，按 120 Hz 模拟。每档每条赛道试 24 组相同范围的走线和操作参数，按顺序过门取最快完赛。标准、进阶、专业在南坡林径分别为 14.979、14.057、13.939 秒，在伯乐山起伏为 17.540、17.067、16.429 秒，在香港抽水站跨线天桥为 12.264、11.658、11.586 秒。伯乐山起伏的专业组有 16 次完赛。试跑只作调校参考。
+- `node scripts/verify-all.mjs --file=src/ride/physics.js --file=src/ride/dynamics.js --file=src/data/dynamics.js --summary` 的 8 项检查通过，含 lint、typecheck、build、驾驶、地形过渡、轨迹对拍和确定性比赛。另跑 `node scripts/verify-all.mjs --skip-build --checks=runtime-architecture,save,replay-record,data,online --summary`，5 项通过。未新增断言或更新基线。
+
 ## 6.0.3 · 骑行与联机大厅
 
 - 自行车倒车时双脚交替蹬地，操作和速度不变。专业驾驶的两轮车放宽侧滑摔车判定，减少漂移中突然回正的情况（`src/render/{bicycle-presentation,pose-stream}.js`、`src/ride/models.js`、`src/{data,ride}/dynamics.js`）。
