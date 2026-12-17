@@ -21,7 +21,7 @@ import { driveFixedCourse } from './lib/drive-fixed-course.mjs';
 // Exercise the original chapter, both choices, retry branches and rewards on installed 6.0 maps.
 // Other verification suites still use the historical fixture unchanged.
 const chapterFixture = JSON.parse(await readFile(new URL('./fixtures/career-placeholder.json', import.meta.url), 'utf8'));
-const home = { mapId:'tai-tam-tuk', mapRevision:'4' };
+const home = { mapId:'tai-tam-tuk', mapRevision:'5' };
 const destination = { mapId:'shunde', mapRevision:'2.6.6' };
 const landmarkId = 'pump-hall';
 const courseId = 'pumping-station-flyover';

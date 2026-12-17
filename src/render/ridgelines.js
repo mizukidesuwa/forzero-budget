@@ -14,7 +14,7 @@ export function ridgelines(campus, native = false) {
   const profile = ridgeProfiles[campus];
   const map = mapDefinition(campus);
   const bounds = map?.display.bounds;
-  const reservoir = native && campus === 'tai-tam-tuk' && map?.mapRevision === '4';
+  const reservoir = native && campus === 'tai-tam-tuk' && (map?.mapRevision === '4' || map?.mapRevision === '5');
   if ((!profile && !reservoir) || !bounds) return null;
   const { minX,maxX,minZ,maxZ } = bounds;
   const x=(maxX+minX)/2,z=(maxZ+minZ)/2;

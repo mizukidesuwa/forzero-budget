@@ -32,7 +32,7 @@ assert.equal(opened,2);
 assert.equal(cleaned,2);
 assert.ok(!live()&&!phone.open({id:'test'}));
 const spec=visitContract();
-const content={apps:['map','messages','schedule'],map:(id,rev)=>id==='tai-tam-tuk'&&rev==='4',
+const content={apps:['map','messages','schedule'],map:(id,rev)=>id==='tai-tam-tuk'&&rev==='5',
   landmark:p=>p.landmarkId==='pump-hall'};
 const story=loadStoryPackage(spec,content);
 const store=createCareerStore({id:'rehearsal',storage:null});

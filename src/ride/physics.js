@@ -350,7 +350,11 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
   if (!grounded) {
     rider.speed *= Math.exp(-terrainContactRules.airDrag * dt);
   } else if (input.brake) {
-    const demand = wheelGrip * (1 - .12 * (rider.brakeLock ?? 0)) * rider.brake * (rider.frontMaterialGrip * .69 + rider.rearMaterialGrip * .31) * handling.brakeBase * (bike.brakePower ?? 1) * wetBrake * (poweredOnGravel ? bike.gravelBrake : 1);
+    // The axle solver already accounts for each wheel's lock loss.
+    const assistedLock = (rider.brakeLock ?? 0) * (1 - rideAssists[rideMode].gripBlend);
+    const demand = wheelGrip * (1 - .12 * assistedLock) * rider.brake * (manual ? axleRules.manualBrakeRatio : 1) *
+      (rider.frontMaterialGrip * .69 + rider.rearMaterialGrip * .31) * handling.brakeBase *
+      (bike.brakePower ?? 1) * wetBrake * (poweredOnGravel ? bike.gravelBrake : 1);
     // Lateral and brake forces draw on each tyre separately. On a boundary,
     // front and rear can be on different surfaces for a full wheelbase.
     const tyreGrip = surface => surface === 'paved' ? bike.roadGrip * wetGripScale(bike, weather.gripScale)
@@ -467,13 +471,12 @@ export function moveCyclist(rider, input, dt, exploring = false, wind = null, tr
   const overScrub = Math.max(0, load - corneringPhysics.understeerStart) *
     (vehicle === 'chair' ? corneringPhysics.chairOverLimitScrub : corneringPhysics.overLimitScrub);
   if (grounded && velocity > 4.2 && (rider.slip > .04 || overScrub > 0)) {
-    // The axle solver already spends tyre force on braking and cornering.
-    // Avoid double-counting the assisted overspeed penalty as free wet braking.
-    // Actual slip dissipates speed. The standard assist also scrubs speed
-    // when the requested turn exceeds available grip.
+    // The manual modes lose speed in proportion to actual slip and slide
+    // angle (radians), even when the requested steering exceeds tyre grip.
     const steerLoss = manual
       ? rider.slip * axleRules.loadDrag + Math.abs(rider.slideAngle) * axleRules.slideDrag
       : rider.slip * (vehicle === 'chair' ? 1.05 : 2.30) + overScrub;
+    // The axle solver already spends tyre force on braking and cornering.
     const transferred = rideAssists[rideMode].gripBlend * rider.brake;
     rider.speed -= forward * (steerLoss * (1 - transferred)) * dt;
   }

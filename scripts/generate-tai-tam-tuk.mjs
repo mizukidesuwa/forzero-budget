@@ -393,35 +393,50 @@ function course(id, name, description, sections, checkpoints, halfWidth) {
   const path = joinTrack(sections, []);
   return { id, name, description,
     sections: sections.map(s => ({ road: s.road, start: s.start / s.path.length, end: s.end / s.path.length })),
-    gates: checkpoints.map(([p, name]) => ({ name, halfWidth, at: Array.isArray(p) ? pointDistance(path, p) / path.length : p })),
+    gates: checkpoints.map(([p, name, width = halfWidth]) => ({ name, halfWidth: width, at: Array.isArray(p) ? pointDistance(path, p) / path.length : p })),
   };
 }
+// Share road landmarks, not fractions: each race starts at a different distance.
+// Allow room to drift back onto the road on either approach to the switchbacks.
+const northInlet = [[107, -141], '北湾坡道', 3.25];
+const eastBluff = [[186, -45], '东崖直道', 3.25];
+const westRidge = [[-9, -210], '西脊弯道', 3.25];
+const pineRidge = [[-124, -207], '松林山脊', 2.8];
+const northTrail = [[-71, -166], '北坡林径', 2.8];
+const fernValley = [[-85, -89], '蕨谷'];
+const westTrail = [[-138, -60], '西坡林径', 2.8];
+const westBay = [[-169, 45], '西湾林隙'];
 const courses = [
   course('tai-tam-endurance', '大潭山海综合耐力赛', '自花岗岩弧坝出发，穿过抽水站桥下，沿临水公路爬上望塘亭。翻过柏架山鞍部，循石峡林道下到棕榈湾，再绕南岬回坝冲线。',
     [section(dam, 24), section(coast), section(forest), section(palm), section(dam, 0, 24)],
-    [[0, '坝上发车'], [[114, 94], '抽水站桥下'], [[83, -54], '拱廊临湾'], [[153, -84], '山腰别舍'],
-      [pass, '望塘亭'], [[-157, -115], '鹰嘴折弯'], [[0, -113], '石门峡'], [cove, '棕榈湾林务站'], [[-56, 222], '南岬'], [1, '石坝终点']], 2.7),
+    [[0, '坝上发车'], [[114, 94], '抽水站桥下'], [[83, -54], '拱廊临湾'], northInlet, [[153, -84], '山腰别舍'],
+      eastBluff, westRidge, [pass, '望塘亭'], pineRidge, [[-157, -115], '鹰嘴折弯'], northTrail, fernValley,
+      [[0, -113], '石门峡'], westTrail, westBay, [cove, '棕榈湾林务站'], [[-164, 181], '棕榈湾南坡', 3.25],
+      [[-56, 222], '南岬'], [[-27, 168], '回坝路', 3.25], [1, '石坝终点']], 2.7),
   course('corniche-road-gp', '大潭海滨公路竞速', '离开坝顶，看水湾在弯外展开。穿桥后绕过石拱栈道和半山别舍，沿东脊越过最后一道坡顶。',
     [section(dam, 14), section(coast, 0, coast.path.length - 15)],
     [[0, '花岗岩坝'], [[114, 94], '抽水站桥下'], [[34, 10], '海岬'], [[83, -54], '花岗岩拱廊'],
-      [[153, -84], '半山别舍'], [[143, -180], '东脊'], [1, '柏架垭口']], 2.7),
+      northInlet, [[153, -84], '半山别舍'], eastBluff, [[143, -180], '东脊'], westRidge, [1, '柏架垭口']], 2.7),
   course('parker-lmd-downhill', '柏架山林道速降', '从望塘亭外的林门入山。西崖下的鹰嘴弯收紧，石门峡豁然开朗；穿过林荫与山涧，抵达棕榈湾的林务站。',
-    [section(forest, 16, forest.path.length - 12)], [[0, '望塘亭林门'], [[-173, -121], '鹰嘴崖'],
-      [[-85, -89], '蕨谷'], [[0, -113], '石门峡'], [[-60, -12], '旧防火径'], [[-169, 45], '西湾林隙'], [1, '林务站']], 2.45),
+    [section(forest, 16, forest.path.length - 12)], [[0, '望塘亭林门'], pineRidge, [[-173, -121], '鹰嘴崖'],
+      northTrail, fernValley, [[0, -113], '石门峡'], [[-60, -12], '旧防火径'], westTrail, westBay, [1, '林务站']], 2.45),
   { ...course('pumping-station-flyover', '抽水站跨线天桥', '从机房庭院的西坡上桥，在百年泵房前横跨下沉的公路，再沿东坡下到值房。',
     [section(court, court.path.length - 7), section(fly), section(eastYard, 0, 7)], [[0, '泵房西院'], [.5, '天桥桥心'], [1, '值房东院']], 1.45), flyover: true },
 ];
 const courierSites = [
-  ['dam-keeper', '坝顶巡检处', '大潭笃水坝', 1, 0], ['pump-hall', '红砖泵房', '1907 抽水站', 1, 1],
-  ['station-yard', '值房东院', '1907 抽水站', 3, 2], ['cottages', '半山邮亭', '大潭道', 1, 4],
-  ['watchman', '望塘亭', '柏架山', 2, 0], ['granite-cut', '石门峡工棚', '柏架山', 2, 3],
-  ['forestry', '西湾林务站', '棕榈湾', 2, 6], ['south-cape', '南岬巡护点', '南岬', 0, 8],
-].map(([id, name, district, index, gateIndex]) => ({ id, name, district, courseId: courses[index].id, gateIndex }));
+  ['dam-keeper', '坝顶巡检处', '大潭笃水坝', 1, '花岗岩坝'], ['pump-hall', '红砖泵房', '1907 抽水站', 1, '抽水站桥下'],
+  ['station-yard', '值房东院', '1907 抽水站', 3, '值房东院'], ['cottages', '半山邮亭', '大潭道', 1, '半山别舍'],
+  ['watchman', '望塘亭', '柏架山', 2, '望塘亭林门'], ['granite-cut', '石门峡工棚', '柏架山', 2, '石门峡'],
+  ['forestry', '西湾林务站', '棕榈湾', 2, '林务站'], ['south-cape', '南岬巡护点', '南岬', 0, '南岬'],
+].map(([id, name, district, index, gateName]) => ({
+  id, name, district, courseId: courses[index].id,
+  gateIndex: courses[index].gates.findIndex(gate => gate.name === gateName),
+}));
 function location(l, d) {
   const { x, z, yaw } = offset(l.path, d);
   return { point: [x, z], heading: -yaw };
 }
-const base = { format: 'forzero-map', schemaVersion: 2, assetVersion: 7, id: 'tai-tam-tuk', mapRevision: '4',
+const base = { format: 'forzero-map', schemaVersion: 2, assetVersion: 7, id: 'tai-tam-tuk', mapRevision: '5',
   name: '香港 · 大潭笃水塘 & 柏架山道', station: '大潭笃水塘 · 百年抽水站', bounds, terrain: makeTerrain(),
   roads: lanes.map(({ id, surface, halfWidth, points }) => ({ id, surface, halfWidth, points })),
   courses, spawn: location(coast, 230), resetPoints: [location(dam, 28), location(coast, 665), location(forest, 21),

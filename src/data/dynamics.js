@@ -25,10 +25,12 @@ export const rideAssists = Object.freeze({
 // Steering and tyre relaxation rates relative to the chassis response.
 // Lateral damping is in 1/s. Loose surfaces dissipate more sideways motion.
 export const axleRules = Object.freeze({
+  // Manual brake leverage acts before tyre saturation and wheel lock.
+  manualBrakeRatio:1.06,
   balanceLimit:.84, loadSensitivity:1.45, brakeSlip:4.8,
   grassResistance:1.2,
   steerResponse:1.52, forceResponse:2.15, slidingLoss:.38,
-  loadDrag:.68, slideDrag:3.6,
+  loadDrag:.68, slideDrag:2.4,
   standingRise:.095, tuckedDrop:.14,
   stiffRate:1.23, softRate:.81, brakingStiffness:.44,
   brakeSlideLoss:.18, lockThreshold:.96,
